@@ -55,7 +55,7 @@ export function toolDiff(tool: string, input: Record<string, unknown>): { file: 
       }
       if (line.startsWith('@@')) {
         hunk = index + 1;
-        return { kind: 'ctx', text: line };
+        return { kind: 'ctx', text: line, path };
       }
       if (line.startsWith('+++ ') && rows[index - 1]?.startsWith('--- ')) {
         return { kind: 'ctx', text: line };
@@ -63,7 +63,7 @@ export function toolDiff(tool: string, input: Record<string, unknown>): { file: 
       if (line.startsWith('+')) return { kind: 'add', text: line.slice(1), hunk, path };
       if (line.startsWith('-')) return { kind: 'del', text: line.slice(1), hunk, path };
       if (line.startsWith(' ')) return { kind: 'ctx', text: line.slice(1), hunk, path };
-      return { kind: 'ctx', text: line };
+      return { kind: 'ctx', text: line, ...(line.startsWith('\\ ') && { path }) };
     });
     return { file, lines, targets };
   }

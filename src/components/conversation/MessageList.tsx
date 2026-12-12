@@ -33,6 +33,7 @@ import { Markdown } from './Markdown';
 import { splitWebLinks, WebLink } from './WebLink';
 import { FileLink, fileParts, fileReference, type OpenFile } from './fileLinks';
 import { ToolCard } from './ToolCard';
+import { TurnChanges } from './TurnChanges';
 import { hcSubagentStatus, SubagentTrace } from '@/components/panels/SubagentTrace';
 
 export const COLUMN = 'mx-auto w-full max-w-[1368px] px-6';
@@ -45,9 +46,10 @@ export type ConversationTranscript = Pick<SessionView, 'items' | 'streaming'>;
 
 const estimatedRowHeight = 120;
 
-export function MessageList({ sessionId, workspaceId, working, agentName, transcript, sendCount, onEditMessage, onFork }: {
+export function MessageList({ sessionId, workspaceId, workDir, working, agentName, transcript, sendCount, onEditMessage, onFork }: {
   sessionId: string;
   workspaceId?: string;
+  workDir?: string;
   working: boolean;
   agentName: string;
   transcript?: ConversationTranscript;
@@ -403,7 +405,7 @@ export function MessageList({ sessionId, workspaceId, working, agentName, transc
                       onSelect={selectImage} openFile={openFile} />
                   ) : entry ? (
                     <Row transcript={transcript} sessionId={sessionId} index={entry.index} blockStart={entry.blockStart} blockEnd={entry.blockEnd}
-                      startsReply={startsReply} onSelect={selectImage} openFile={openFile} onEditMessage={onEditMessage}
+                      turnStart={entry.turnStart} workDir={workDir} startsReply={startsReply} onSelect={selectImage} openFile={openFile} onEditMessage={onEditMessage}
                       rowKey={entry.key} onFork={transcript ? undefined : onFork} open={disclosures.get(entry.key)} setOpen={setOpen} />
                   ) : sending && row.index === count ? (
                     <Message>
@@ -441,7 +443,9 @@ export function MessageList({ sessionId, workspaceId, working, agentName, transc
   );
 }
 
-const Row = memo(function Row({ transcript, sessionId, index, blockStart, blockEnd, startsReply, onSelect, openFile, rowKey, open, setOpen, onEditMessage, onFork }: ItemPosition & {
+const Row = memo(function Row({ transcript, sessionId, index, blockStart, blockEnd, turnStart, workDir, startsReply, onSelect, openFile, rowKey, open, setOpen, onEditMessage, onFork }: ItemPosition & {
+  turnStart?: number;
+  workDir?: string;
   transcript?: ConversationTranscript;
   sessionId: string;
   startsReply: boolean;
@@ -465,6 +469,10 @@ const Row = memo(function Row({ transcript, sessionId, index, blockStart, blockE
       {startsReply && item.kind === 'assistant' ? <div className="pt-2" /> : null}
       <Message align={item.kind === 'user' ? 'end' : 'start'}>
         <MessageContent>
+          {turnStart !== undefined && (
+            <TurnChanges sessionId={sessionId} transcript={transcript} workDir={workDir} start={turnStart} end={index}
+              disclosure={{ open, onOpenChange: (next) => setOpen(rowKey, next) }} />
+          )}
           <ItemView item={item} sessionId={sessionId} blockStart={blockStart} blockEnd={blockEnd} onSelect={onSelect} openFile={openFile}
             disclosure={{ open, onOpenChange: (next) => setOpen(rowKey, next) }} />
           {(text.trim() || fork) && <MessageActions text={text} onEdit={item.kind === 'user' && text.trim() && seq != null && !transcript && onEditMessage
