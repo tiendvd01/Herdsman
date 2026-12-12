@@ -1,7 +1,7 @@
 import type { Item } from '@/stores/useSessionStore';
 
 export type ItemPosition = { index: number; blockStart?: number; blockEnd?: number };
-type MessageRow = ItemPosition & { kind: 'message'; key: string };
+type MessageRow = ItemPosition & { kind: 'message'; key: string; turnStart?: number };
 export type ActivityRow = {
   kind: 'activity';
   key: string;
@@ -16,6 +16,7 @@ export function conversationRows(items: readonly Item[] = []) {
   const userMessageIndices: number[] = [];
   let group: ActivityRow | undefined;
   let turnGroups: ActivityRow[] = [];
+  let turnStart = 0;
 
   function step(key: string, position: ItemPosition) {
     if (!group) {
@@ -26,7 +27,7 @@ export function conversationRows(items: readonly Item[] = []) {
     group.steps.push({ key, ...position });
   }
 
-  function message(key: string, position: ItemPosition) {
+  function message(key: string, position: ItemPosition & Pick<MessageRow, 'turnStart'>) {
     group = undefined;
     rows.push({ kind: 'message', key, ...position });
   }
@@ -64,8 +65,11 @@ export function conversationRows(items: readonly Item[] = []) {
         group = undefined;
         break;
       case 'user':
-        for (const activity of turnGroups) activity.closed = true;
-        turnGroups = [];
+        if (item.source !== 'steer') {
+          turnStart = index + 1;
+          for (const activity of turnGroups) activity.closed = true;
+          turnGroups = [];
+        }
         userMessageIndices.push(rows.length);
         message(item.submissionId ? `prompt:${item.submissionId}` : key, { index });
         break;
@@ -75,7 +79,8 @@ export function conversationRows(items: readonly Item[] = []) {
           activity.closed = true;
         }
         turnGroups = [];
-        message(key, { index });
+        message(key, { index, ...(!item.interrupted && !item.failed && { turnStart }) });
+        turnStart = index + 1;
         break;
       case 'notice':
         message(key, { index });
