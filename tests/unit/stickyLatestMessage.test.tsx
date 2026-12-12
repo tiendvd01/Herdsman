@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -127,6 +127,87 @@ it.each(['idle', 'working'] as const)('jumps to the latest when submitting from 
   const { sendingPrompts, finishSendingPrompt } = useSessionStore.getState();
   const sending = sendingPrompts[session.id];
   if (sending) act(() => finishSendingPrompt(session.id, sending.id));
+});
+
+it('quotes a delivered message or selection in the current draft and jumps back to its source', async () => {
+  const session: Session = {
+    id: 'claude', workspace_id: 'workspace-a', engine: 'claude', status: 'idle', permission_mode: 'ask',
+    hc_terminal: null, title: null, model: null, engine_session_id: null, last_seen_seq: 0,
+    pinned_tab: true, created_at: 0, updated_at: 0, ended_at: null,
+  };
+  const ws: Workspace = {
+    id: session.workspace_id, project_id: 'project-a', dir_kind: 'worktree', work_dir: '/workspace',
+    name: null, branch: null, base_branch: null, archived_at: null, worktree_removed: false, created_at: 0,
+  };
+  const enqueue = vi.fn();
+  mockIPC((command, args) => {
+    if (command === 'session_open') useSessionStore.getState().applyEvents(session.id, replies(1, 19));
+    if (command === 'session_list_commands') return { commands: [] };
+    if (command === 'session_list_models') return { models: [] };
+    if (command === 'session_prompt_queue') enqueue(args);
+  });
+  const queryClient = new QueryClient();
+  const { container } = render(
+    <QueryClientProvider client={queryClient}>
+      <TooltipProvider>
+        <SessionView session={session} ws={ws} />
+      </TooltipProvider>
+    </QueryClientProvider>,
+  );
+  const composer = screen.getByLabelText('Message the agent') as HTMLTextAreaElement;
+  await waitFor(() => expect(composer.disabled).toBe(false));
+  const viewport = screen.getByRole('region', { name: 'Conversation' });
+  scroll(viewport, 1440);
+
+  fireEvent.change(composer, { target: { value: 'Can you expand?' } });
+  const file = new File(['reference'], 'reference.txt', { type: 'text/plain' });
+  fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [file] } });
+  await screen.findByRole('button', { name: 'Remove reference.txt' });
+  const reply = within(screen.getByText('Reply 13').closest<HTMLElement>('[data-slot="message"]')!);
+  fireEvent.click(reply.getByRole('button', { name: 'Reply to message' }));
+  expect(screen.getByText('Replying to Claude')).toBeTruthy();
+  expect(composer.value).toBe('Can you expand?');
+  expect(document.activeElement).toBe(composer);
+  scroll(viewport, 0);
+  expect(within(viewport).queryByText('Reply 13')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Jump to quoted message' }));
+  expect(viewport.scrollTop).toBeGreaterThan(0);
+  expect(document.activeElement).toBe(viewport);
+  fireEvent.scroll(viewport);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Remove quote' }));
+  expect(screen.queryByRole('button', { name: 'Jump to quoted message' })).toBeNull();
+  expect(composer.value).toBe('Can you expand?');
+
+  const range = document.createRange();
+  const copy = within(screen.getByText('Reply 13').closest<HTMLElement>('[data-slot="message"]')!).getByRole('button', { name: 'Copy message' });
+  range.selectNodeContents(copy);
+  window.getSelection()!.addRange(range);
+  fireEvent(document, new Event('selectionchange'));
+  expect(screen.queryByRole('button', { name: 'Add to chat' })).toBeNull();
+  window.getSelection()!.removeAllRanges();
+  const replyText = screen.getByText('Reply 13').firstChild!;
+  range.setStart(replyText, 0);
+  range.setEnd(replyText, 5);
+  Object.assign(range, { getBoundingClientRect: () => new DOMRect(12, 80, 60, 16) });
+  window.getSelection()!.addRange(range);
+  fireEvent(document, new Event('selectionchange'));
+  fireEvent.click(screen.getByRole('button', { name: 'Add to chat' }));
+  expect(screen.getByText('Quoting Claude')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Remove reference.txt' })).toBeTruthy();
+  expect(enqueue).not.toHaveBeenCalled();
+
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
+  expect(enqueue).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    id: session.id,
+    action: expect.objectContaining({
+      kind: 'enqueue',
+      text: 'Can you expand?\n\n> Quoting Claude:\n> Reply',
+      files: [expect.objectContaining({ name: 'reference.txt' })],
+    }),
+  }));
+  expect(screen.queryByRole('button', { name: 'Jump to quoted message' })).toBeNull();
+  expect(composer.value).toBe('');
 });
 
 it('restores the reading position and the latest message across repeated workspace switches', () => {

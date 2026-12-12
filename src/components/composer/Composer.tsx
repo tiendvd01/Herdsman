@@ -2,7 +2,7 @@ import { TruncatedText } from '@/components/ui/truncated-text';
 // Message box: send, paste/attach images, slash commands, interrupt a turn; permission mode.
 import { useEffect, useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Content as DialogContent } from '@radix-ui/react-dialog';
-import { ArrowUp, FileIcon, FolderIcon, Gauge, GitFork, ImageIcon, Maximize2, Minimize2, Paperclip, Square, X } from 'lucide-react';
+import { ArrowUp, FileIcon, FolderIcon, Gauge, GitFork, ImageIcon, Maximize2, Minimize2, Paperclip, Quote, Square, X } from 'lucide-react';
 import { create } from 'zustand';
 import { skipToken, useIsMutating, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, errCode, errMsg, type PromptQueueAction } from '@/lib/api';
@@ -21,7 +21,7 @@ import { ImagePreview, type ImageSelection } from '@/components/conversation/Ima
 import { Markdown } from '@/components/conversation/Markdown';
 import { Dialog, DialogClose, DialogHeader } from '@/components/ui/dialog';
 import { Spinner } from '@/components/ui/spinner';
-import { COLUMN } from '@/components/conversation/MessageList';
+import { COLUMN, type ConversationQuote } from '@/components/conversation/MessageList';
 import { ResizeHandle } from '@/components/layout/ResizeHandle';
 import {
   Attachment, AttachmentAction, AttachmentActions, AttachmentContent, AttachmentDescription,
@@ -162,6 +162,7 @@ function DraftAttachmentItem({ image, onSelect, onRemove }: {
 interface Draft {
   text: string;
   images: DraftAttachment[];
+  quote?: ConversationQuote;
 }
 
 const emptyDraft: Draft = { text: '', images: [] };
@@ -173,13 +174,24 @@ function updateDraft(sessionId: string, update: (draft: Draft) => Draft) {
     const draft = update(current);
     if (draft === current) return drafts;
     const next = new Map(drafts);
-    if (draft.text || draft.images.length) next.set(sessionId, draft);
+    if (draft.text || draft.images.length || draft.quote) next.set(sessionId, draft);
     else next.delete(sessionId);
     return next;
   }, true);
 }
 export function setComposerDraft(sessionId: string, text: string) {
   updateDraft(sessionId, (current) => ({ ...current, text }));
+}
+
+export function setComposerQuote(sessionId: string, quote: ConversationQuote) {
+  updateDraft(sessionId, (current) => ({ ...current, quote }));
+}
+
+function promptText(text: string, quote?: ConversationQuote) {
+  if (!quote) return text;
+  const lead = quote.kind === 'reply' ? 'Replying to' : 'Quoting';
+  const excerpt = quote.excerpt.split(/\r?\n/).map((line) => `> ${line}`).join('\n');
+  return `${text}\n\n> ${lead} ${quote.author}:\n${excerpt}`;
 }
 
 /** `@query` right before the caret: the file mention being typed. */
@@ -236,6 +248,7 @@ export function Composer({
   firstPrompt,
   branch,
   forkRef,
+  onJumpToQuote,
   launch,
   projectId,
 }: ({
@@ -257,6 +270,7 @@ export function Composer({
   firstPrompt?: boolean;
   branch?: ReactNode;
   forkRef?: Ref<(throughSeq: number) => Promise<void>>;
+  onJumpToQuote?: (rowKey: string) => void;
   /** Enables `@` file mentions from this project (and the session's workspace). */
   projectId?: string;
 }) {
@@ -275,12 +289,13 @@ export function Composer({
   const sessionDraft = useDrafts((drafts) => drafts.get(sessionId) ?? emptyDraft);
   const [launchDraft, setLaunchDraft] = useState(emptyDraft);
   const draft = launch ? launchDraft : sessionDraft;
-  const { text, images } = draft;
+  const { text, images, quote } = draft;
   function editDraft(update: (current: Draft) => Draft) {
     if (launch) setLaunchDraft(update);
     else updateDraft(sessionId, update);
   }
   const setText = (text: string) => editDraft((current) => ({ ...current, text }));
+  const removeQuote = () => editDraft((current) => ({ ...current, quote: undefined }));
   const setImages = (update: (images: DraftAttachment[]) => DraftAttachment[]) =>
     editDraft((current) => ({ ...current, images: update(current.images) }));
   const [preview, setPreview] = useState<ImageSelection | null>(null);
@@ -318,15 +333,18 @@ export function Composer({
     setPreview(null);
   }, [sessionId]);
   useEffect(() => {
+    if (quote && !ta.current?.closest('[inert]')) ta.current?.focus({ preventScroll: true });
+  }, [quote]);
+  useEffect(() => {
     const submitted = queuedDrafts.get(sessionId);
     if (sending || !submitted) return;
     if (!queue?.entries.some(({ id }) => id === submitted.id) && outcomes?.[submitted.id]?.status !== 'accepted') return;
     queuedDrafts.delete(sessionId);
-    if (text.trim() === submitted.text && images === submitted.images) {
+    if (promptText(text.trim(), quote) === submitted.text && images === submitted.images) {
       updateDraft(sessionId, (current) => current === draft ? emptyDraft : current);
       setExpanded(false);
     }
-  }, [draft, images, outcomes, queue, sending, sessionId, text]);
+  }, [draft, images, outcomes, queue, quote, sending, sessionId, text]);
   // Engine-reported commands: built-ins plus the project's/user's skills and custom commands.
   const commands = useQuery({
     queryKey: commandsKey(sessionId),
@@ -555,14 +573,15 @@ export function Composer({
     }
     const directCompact = body === '/compact' && (compact || images.length === 0);
     const queued = !forking && !(clearCommand && !compact) && !directCompact;
+    const outgoingText = queued ? promptText(body, quote) : body;
     const previous = queuedDrafts.get(sessionId);
     const id = queued
-      ? previous?.text === body && previous.images === images ? previous.id : crypto.randomUUID()
+      ? previous?.text === outgoingText && previous.images === images ? previous.id : crypto.randomUUID()
       : undefined;
     const { startSendingPrompt, finishSendingPrompt } = useSessionStore.getState();
     if (id && !queueOnSend && !useSessionStore.getState().sendingPrompts[sessionId]) {
       startSendingPrompt(sessionId, {
-        id, text: body, attachments: images.map(({ name, media_type, url }) => ({
+        id, text: outgoingText, attachments: images.map(({ name, media_type, url }) => ({
           name, media_type, ...(url ? {} : { kind: 'file' }),
         })),
       });
@@ -595,9 +614,9 @@ export function Composer({
         if (directCompact) {
           await api.sessionPrompt(sessionId, body, attachments.images);
         } else if (id) {
-          queuedDrafts.set(sessionId, { text: body, images, id });
+          queuedDrafts.set(sessionId, { text: outgoingText, images, id });
           await api.sessionPromptQueue(sessionId, {
-            kind: 'enqueue', message_id: id, text: body, ...attachments,
+            kind: 'enqueue', message_id: id, text: outgoingText, ...attachments,
           });
           queuedDrafts.delete(sessionId);
           if (!useSessionStore.getState().sessions[sessionId]) finishSendingPrompt(sessionId, id);
@@ -843,6 +862,24 @@ export function Composer({
         {!launch && <UsageIndicators sessionId={sessionId} contextWindow={contextWindow}
           onCompact={engine === 'claude' || engine === 'codex' ? () => void send(true) : undefined}
           compactDisabled={disabled || working || sending} />}
+        {quote && (
+          <div className="flex min-w-0 shrink-0 items-center gap-1 border-l-2 border-border bg-muted/40 px-2 py-1">
+            <Quote aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+            <Button type="button" variant="ghost" size="sm" aria-label="Jump to quoted message"
+              className="h-auto min-w-0 flex-1 flex-col items-start gap-0 py-1 text-left"
+              onClick={() => onJumpToQuote?.(quote.rowKey)}>
+              <span className="text-xs text-muted-foreground">{quote.kind === 'reply' ? 'Replying to' : 'Quoting'} {quote.author}</span>
+              <TruncatedText className="block w-full truncate text-xs font-normal">{quote.excerpt}</TruncatedText>
+            </Button>
+            <Button type="button" variant="ghost" size="icon-sm" className="shrink-0" aria-label="Remove quote"
+              onClick={() => {
+                removeQuote();
+                ta.current?.focus({ preventScroll: true });
+              }}>
+              <X />
+            </Button>
+          </div>
+        )}
         {images.length ? (
           <AttachmentGroup aria-label="Attachments" role="group">
             {images.map((img) => (
@@ -915,6 +952,9 @@ export function Composer({
               if (slash.length) {
                 setSlashOpen(false);
                 if (typedSlash || typedSkill) setText('');
+              } else if (quote) {
+                e.preventDefault();
+                removeQuote();
               } else if (expanded) setExpanded(false);
               else if (working) interrupt();
               return;

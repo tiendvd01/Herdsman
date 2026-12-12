@@ -1,6 +1,6 @@
 import { findText, renderedMatches } from '@/lib/renderedFind';
 // Long conversations use a virtual list; each row subscribes on its own so deltas only re-render the live part.
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { motion } from 'motion/react';
 import { useShallow } from 'zustand/react/shallow';
 import { ActivityTrace, activityStatusLabel, stepStatus, type Disclosure } from './ActivityTrace';
@@ -8,7 +8,7 @@ import { conversationRows, type ActivityRow, type ItemPosition } from './convers
 import { skipToken, useQuery } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { saveSessionScroll, sessionScroll } from '@/lib/sessionScroll';
-import { AlertCircle, ArrowUp, Check, Copy, FileIcon, GitFork, Info, Pencil, Terminal, TriangleAlert } from 'lucide-react';
+import { AlertCircle, ArrowUp, Check, Copy, FileIcon, GitFork, Info, Pencil, Quote, Reply, Terminal, TriangleAlert } from 'lucide-react';
 import { selectSendingPrompt, useSessionStore, type Item, type SessionView } from '@/stores/useSessionStore';
 import { api, errMsg } from '@/lib/api';
 import { interfaceTransition, useReduceInterfaceMotion } from '@/lib/interfaceMotion';
@@ -43,9 +43,24 @@ function attachmentCountLabel(attachments: ChatAttachment[]) {
 
 export type ConversationTranscript = Pick<SessionView, 'items' | 'streaming'>;
 
+export type ConversationQuote = {
+  rowKey: string;
+  author: string;
+  excerpt: string;
+  kind: 'reply' | 'selection';
+};
+
+function quoteExcerpt(text: string) {
+  const excerpt = text.trim();
+  if (excerpt.length <= 420) return excerpt;
+  return excerpt.slice(0, 420).trimEnd().replace(/[\uD800-\uDBFF]$/, '') + '…';
+}
+
+type SelectionAction = { quote: ConversationQuote; left: number; top: number };
+
 const estimatedRowHeight = 120;
 
-export function MessageList({ sessionId, workspaceId, working, agentName, transcript, sendCount, onEditMessage, onFork }: {
+export function MessageList({ sessionId, workspaceId, working, agentName, transcript, sendCount, onEditMessage, onFork, onQuote, jumpToQuoteRef }: {
   sessionId: string;
   workspaceId?: string;
   working: boolean;
@@ -54,6 +69,8 @@ export function MessageList({ sessionId, workspaceId, working, agentName, transc
   sendCount?: number;
   onEditMessage?: (text: string, seq: number) => void;
   onFork?: (throughSeq: number) => Promise<void>;
+  onQuote?: (quote: ConversationQuote) => void;
+  jumpToQuoteRef?: Ref<(rowKey: string) => boolean>;
 }) {
   const items = useSessionStore((s) => transcript ? transcript.items : s.sessions[sessionId]?.items);
   const { rows: conversation, userMessageIndices } = useMemo(() => conversationRows(items), [items]);
@@ -200,6 +217,60 @@ export function MessageList({ sessionId, workspaceId, working, agentName, transc
     findInput.current?.focus();
     findInput.current?.select();
   });
+  useImperativeHandle(jumpToQuoteRef, () => (rowKey) => {
+    const index = conversation.findIndex((row) => row.key === rowKey);
+    if (index === -1) return false;
+    readingAnchor.current = undefined;
+    stick.current = false;
+    parentRef.current?.focus({ preventScroll: true });
+    v.scrollToIndex(index, { align: 'center' });
+    return true;
+  }, [conversation, stick, v]);
+
+  const [selectionAction, setSelectionAction] = useState<SelectionAction>();
+  useEffect(() => {
+    const viewport = parentRef.current;
+    const scope = findScope.current;
+    if (!onQuote || !viewport || !scope) return;
+    function updateSelection() {
+      const selection = window.getSelection();
+      const range = selection?.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0) : undefined;
+      const contentOf = (node: Node) => {
+        const element = node instanceof Element ? node : node.parentElement;
+        return element?.closest('button, [role="button"]') ? null : element?.closest<HTMLElement>('[data-quote-row]');
+      };
+      const content = range && contentOf(range.startContainer);
+      if (!range || !content || content !== contentOf(range.endContainer) || !viewport?.contains(content)
+        || content.closest('[hidden], [inert]')) {
+        setSelectionAction(undefined);
+        return;
+      }
+      const excerpt = quoteExcerpt(selection?.toString() ?? '');
+      const rowKey = content.dataset.quoteRow;
+      const author = content.dataset.quoteAuthor;
+      const bounds = range.getBoundingClientRect();
+      const frame = viewport.getBoundingClientRect();
+      if (!scope || !excerpt || !rowKey || !author || bounds.bottom < frame.top || bounds.top > frame.bottom) {
+        setSelectionAction(undefined);
+        return;
+      }
+      const anchor = scope.getBoundingClientRect();
+      setSelectionAction({
+        quote: { rowKey, author, excerpt, kind: 'selection' },
+        left: Math.max(8, Math.min(bounds.left - anchor.left, anchor.width - 128)),
+        top: Math.max(frame.top - anchor.top, Math.min(bounds.top - 32, frame.bottom - 32) - anchor.top),
+      });
+    }
+    updateSelection();
+    document.addEventListener('selectionchange', updateSelection);
+    viewport.addEventListener('scroll', updateSelection);
+    window.addEventListener('resize', updateSelection);
+    return () => {
+      document.removeEventListener('selectionchange', updateSelection);
+      viewport.removeEventListener('scroll', updateSelection);
+      window.removeEventListener('resize', updateSelection);
+    };
+  }, [findScope, onQuote, sessionId]);
   const needle = finding ? query.trim() : '';
   const streamingText = useSessionStore((s) => needle
     ? (transcript ? transcript.streaming : s.sessions[sessionId]?.streaming)?.text ?? ''
@@ -404,7 +475,8 @@ export function MessageList({ sessionId, workspaceId, working, agentName, transc
                   ) : entry ? (
                     <Row transcript={transcript} sessionId={sessionId} index={entry.index} blockStart={entry.blockStart} blockEnd={entry.blockEnd}
                       startsReply={startsReply} onSelect={selectImage} openFile={openFile} onEditMessage={onEditMessage}
-                      rowKey={entry.key} onFork={transcript ? undefined : onFork} open={disclosures.get(entry.key)} setOpen={setOpen} />
+                      rowKey={entry.key} agentName={agentName} onQuote={transcript ? undefined : onQuote}
+                      onFork={transcript ? undefined : onFork} open={disclosures.get(entry.key)} setOpen={setOpen} />
                   ) : sending && row.index === count ? (
                     <Message>
                       <MessageContent>
@@ -428,6 +500,18 @@ export function MessageList({ sessionId, workspaceId, working, agentName, transc
         </div>
         <ImagePreview image={selection} onClose={closeImage} />
       </MessageScrollerViewport>
+      {onQuote && selectionAction && (
+        <Button type="button" variant="outline" size="sm" className="absolute z-20 shadow-sm"
+          style={{ top: selectionAction.top, left: selectionAction.left }}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => {
+            onQuote(selectionAction.quote);
+            window.getSelection()?.removeAllRanges();
+            setSelectionAction(undefined);
+          }}>
+          <Quote aria-hidden="true" /> Add to chat
+        </Button>
+      )}
       {awayFromLatest && (
         <MessageScrollerButton onClick={() => {
           releaseReadingAnchor();
@@ -441,11 +525,13 @@ export function MessageList({ sessionId, workspaceId, working, agentName, transc
   );
 }
 
-const Row = memo(function Row({ transcript, sessionId, index, blockStart, blockEnd, startsReply, onSelect, openFile, rowKey, open, setOpen, onEditMessage, onFork }: ItemPosition & {
+const Row = memo(function Row({ transcript, sessionId, index, blockStart, blockEnd, startsReply, onSelect, openFile, rowKey, open, setOpen, onEditMessage, onFork, onQuote, agentName }: ItemPosition & {
   transcript?: ConversationTranscript;
   sessionId: string;
   startsReply: boolean;
   rowKey: string;
+  agentName: string;
+  onQuote?: (quote: ConversationQuote) => void;
   onFork?: (throughSeq: number) => Promise<void>;
   onEditMessage?: (text: string, seq: number) => void;
   open?: boolean;
@@ -460,22 +546,35 @@ const Row = memo(function Row({ transcript, sessionId, index, blockStart, blockE
   const text = item.kind === 'user' ? item.text : item.kind === 'assistant'
     ? item.blocks.slice(blockStart, blockEnd).filter((block) => block.kind === 'text').map((block) => block.text).join('\n\n')
     : '';
+  const author = item.kind === 'user' ? 'You' : agentName;
+  const excerpt = !onQuote ? '' : quoteExcerpt(text) || (item.kind === 'user' && item.images.length
+    ? attachmentCountLabel(item.images) : '');
   return (
     <>
       {startsReply && item.kind === 'assistant' ? <div className="pt-2" /> : null}
       <Message align={item.kind === 'user' ? 'end' : 'start'}>
         <MessageContent>
-          <ItemView item={item} sessionId={sessionId} blockStart={blockStart} blockEnd={blockEnd} onSelect={onSelect} openFile={openFile}
-            disclosure={{ open, onOpenChange: (next) => setOpen(rowKey, next) }} />
-          {(text.trim() || fork) && <MessageActions text={text} onEdit={item.kind === 'user' && text.trim() && seq != null && !transcript && onEditMessage
-              ? () => onEditMessage(text, seq) : undefined} onFork={fork} />}
+          <div className="contents" data-quote-row={excerpt ? rowKey : undefined} data-quote-author={excerpt ? author : undefined}>
+            <ItemView item={item} sessionId={sessionId} blockStart={blockStart} blockEnd={blockEnd} onSelect={onSelect} openFile={openFile}
+              disclosure={{ open, onOpenChange: (next) => setOpen(rowKey, next) }} />
+          </div>
+          {(text.trim() || fork || excerpt) && (
+            <MessageActions text={text} onEdit={item.kind === 'user' && text.trim() && seq != null && !transcript && onEditMessage
+              ? () => onEditMessage(text, seq) : undefined} onFork={fork}
+              onReply={onQuote && excerpt ? () => onQuote({ rowKey, author, excerpt, kind: 'reply' }) : undefined} />
+          )}
         </MessageContent>
       </Message>
     </>
   );
 });
 
-function MessageActions({ text, onEdit, onFork }: { text: string; onEdit?: () => void; onFork?: () => Promise<void> }) {
+function MessageActions({ text, onEdit, onFork, onReply }: {
+  text: string;
+  onEdit?: () => void;
+  onFork?: () => Promise<void>;
+  onReply?: () => void;
+}) {
   const [copied, setCopied] = useState(false);
   const [forking, setForking] = useState(false);
 
@@ -502,6 +601,13 @@ function MessageActions({ text, onEdit, onFork }: { text: string; onEdit?: () =>
             {copied ? <Check /> : <Copy />}
           </Button>
         </Tooltip>}
+        {onReply && (
+          <Tooltip content="Reply">
+            <Button type="button" variant="ghost" size="icon-sm" aria-label="Reply to message" onClick={onReply}>
+              <Reply />
+            </Button>
+          </Tooltip>
+        )}
         {onFork && (
           <Tooltip content="Fork conversation">
             <Button type="button" variant="ghost" size="icon-sm" aria-label="Fork conversation" disabled={forking} onClick={async () => {

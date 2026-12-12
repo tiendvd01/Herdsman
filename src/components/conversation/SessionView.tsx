@@ -14,11 +14,11 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader } from '@/components/
 import { toast } from '@/components/ui/toast';
 import { useLiveStatus } from '@/components/layout/WorkspaceView';
 import { ENGINE_LABEL } from '@/components/ui/engine-icon';
-import { COLUMN, MessageList } from './MessageList';
+import { COLUMN, MessageList, type ConversationQuote } from './MessageList';
 import { EmptySession } from './EmptySession';
 import { SessionTasks } from './SessionTasks';
 import { BranchPicker, BranchLabel } from '@/components/composer/BranchPicker';
-import { Composer } from '@/components/composer/Composer';
+import { Composer, setComposerQuote } from '@/components/composer/Composer';
 import { QuestionCard, type UserQuestion } from '@/components/permission/QuestionCard';
 import { PermissionCard } from '@/components/permission/PermissionCard';
 
@@ -105,6 +105,11 @@ export function SessionView({ session, ws, visible = true }: { session: Session;
   const canCompose = !historyOnly && !opening && !view?.error && (!view?.closed || needsResume);
   const forkRef = useRef<((throughSeq: number) => Promise<void>) | null>(null);
   const forkConversation = useCallback(async (throughSeq: number) => { await forkRef.current?.(throughSeq); }, []);
+  const jumpToQuoteRef = useRef<((rowKey: string) => boolean) | null>(null);
+  const quoteMessage = useCallback((quote: ConversationQuote) => setComposerQuote(session.id, quote), [session.id]);
+  const jumpToQuote = useCallback((rowKey: string) => {
+    if (!jumpToQuoteRef.current?.(rowKey)) toast('The quoted message is no longer in this conversation.', 'error');
+  }, []);
   const canFork = canCompose && session.engine === 'claude' && !working && !view?.hasQueuedPrompts;
   const canEdit = session.engine !== 'echo' && canCompose && (needsResume || (!view?.closed && status === 'idle')) && !view?.syncError && !view?.hasQueuedPrompts;
   const editMessage = useCallback((text: string, seq: number) => setEdited({ text, seq, id: crypto.randomUUID() }), []);
@@ -137,7 +142,7 @@ export function SessionView({ session, ws, visible = true }: { session: Session;
         <EmptySession />
       ) : (
         <MessageList key={session.id} sessionId={session.id} workspaceId={ws.id} working={working} agentName={agentName}
-          sendCount={sendCount}
+          sendCount={sendCount} onQuote={canCompose ? quoteMessage : undefined} jumpToQuoteRef={jumpToQuoteRef}
           onEditMessage={canEdit ? editMessage : undefined} onFork={canFork ? forkConversation : undefined} />
       )}
       {view?.syncError && !view.error ? (
@@ -196,6 +201,7 @@ export function SessionView({ session, ws, visible = true }: { session: Session;
         session={session}
         visible={visible}
         forkRef={forkRef}
+        onJumpToQuote={jumpToQuote}
         projectId={ws.project_id}
         status={status}
         mode={view?.mode ?? session.permission_mode}
