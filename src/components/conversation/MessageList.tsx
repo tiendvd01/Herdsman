@@ -8,7 +8,7 @@ import { conversationRows, type ActivityRow, type ItemPosition } from './convers
 import { skipToken, useQuery } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { saveSessionScroll, sessionScroll } from '@/lib/sessionScroll';
-import { AlertCircle, ArrowUp, Check, Copy, FileIcon, GitFork, Info, Pencil, Quote, Reply, Terminal, TriangleAlert } from 'lucide-react';
+import { AlertCircle, ArrowUp, Check, ChevronRight, Copy, FileIcon, GitFork, Info, Pencil, Quote, Reply, Terminal, TriangleAlert } from 'lucide-react';
 import { selectSendingPrompt, useSessionStore, type Item, type SessionView } from '@/stores/useSessionStore';
 import { api, errMsg } from '@/lib/api';
 import { interfaceTransition, useReduceInterfaceMotion } from '@/lib/interfaceMotion';
@@ -75,14 +75,22 @@ export function MessageList({ sessionId, workspaceId, workDir, working, agentNam
   jumpToQuoteRef?: Ref<(rowKey: string) => boolean>;
 }) {
   const items = useSessionStore((s) => transcript ? transcript.items : s.sessions[sessionId]?.items);
-  const { rows: conversation, userMessageIndices } = useMemo(() => conversationRows(items), [items]);
+  const { rows: history } = useMemo(() => conversationRows(items), [items]);
+  const [disclosures, setDisclosures] = useState<Map<string, boolean>>(() => new Map());
+  useEffect(() => setDisclosures(new Map()), [sessionId]);
+  const { conversation, userMessageIndices } = useMemo(() => {
+    const conversation = history.filter((row) => !row.foldKey || disclosures.get(row.foldKey));
+    const userMessageIndices: number[] = [];
+    conversation.forEach((row, index) => {
+      if (row.kind === 'message' && items?.[row.index]?.kind === 'user') userMessageIndices.push(index);
+    });
+    return { conversation, userMessageIndices };
+  }, [disclosures, history, items]);
   const sending = useSessionStore((s) => transcript ? undefined : selectSendingPrompt(s, sessionId));
   const count = conversation.length;
   const streamIndex = count + Number(!!sending);
-  const [disclosures, setDisclosures] = useState<Map<string, boolean>>(() => new Map());
-  useEffect(() => setDisclosures(new Map()), [sessionId]);
   const setOpen = useCallback((key: string, open: boolean) => {
-    setDisclosures((previous) => new Map(previous).set(key, open));
+    setDisclosures((previous) => previous.get(key) === open ? previous : new Map(previous).set(key, open));
   }, []);
   const hasStream = useSessionStore((s) => !!(transcript ? transcript.streaming : s.sessions[sessionId]?.streaming));
   const hasStreamText = useSessionStore((s) => !!(transcript ? transcript.streaming : s.sessions[sessionId]?.streaming)?.text);
@@ -219,15 +227,27 @@ export function MessageList({ sessionId, workspaceId, workDir, working, agentNam
     findInput.current?.focus();
     findInput.current?.select();
   });
+  const pendingQuote = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (pendingQuote.current === undefined) return;
+    const index = conversation.findIndex((row) => row.key === pendingQuote.current);
+    pendingQuote.current = undefined;
+    if (index !== -1) v.scrollToIndex(index, { align: 'center' });
+  }, [conversation, v]);
   useImperativeHandle(jumpToQuoteRef, () => (rowKey) => {
-    const index = conversation.findIndex((row) => row.key === rowKey);
-    if (index === -1) return false;
+    const row = history.find((row) => row.key === rowKey);
+    if (!row) return false;
     readingAnchor.current = undefined;
     stick.current = false;
     parentRef.current?.focus({ preventScroll: true });
-    v.scrollToIndex(index, { align: 'center' });
+    const index = conversation.indexOf(row);
+    if (index !== -1) v.scrollToIndex(index, { align: 'center' });
+    else if (row.foldKey) {
+      pendingQuote.current = rowKey;
+      setOpen(row.foldKey, true);
+    }
     return true;
-  }, [conversation, stick, v]);
+  }, [conversation, history, setOpen, stick, v]);
 
   const [selectionAction, setSelectionAction] = useState<SelectionAction>();
   useEffect(() => {
@@ -279,28 +299,31 @@ export function MessageList({ sessionId, workspaceId, workDir, working, agentNam
     : '');
   const historyMatches = useMemo(() => {
     if (!needle) return [];
-    const found: { row: number; occurrence: number }[] = [];
-    function appendMatches(text: string, row: number) {
-      findText(text, needle).forEach((_, occurrence) => found.push({ row, occurrence }));
-    }
-    conversation.forEach((row, index) => {
+    const found: { key?: string; foldKey?: string; occurrence: number }[] = [];
+    history.forEach((row) => {
       if (row.kind !== 'message') return;
       const item = items?.[row.index];
       const text = item?.kind === 'assistant'
         ? item.blocks.slice(row.blockStart, row.blockEnd).map((block) => block.text).join('')
         : item?.kind === 'user' || item?.kind === 'notice' ? item.text : '';
-      appendMatches(text, index);
+      findText(text, needle).forEach((_, occurrence) => found.push({ key: row.key, foldKey: row.foldKey, occurrence }));
     });
     return found;
-  }, [conversation, items, needle]);
+  }, [history, items, needle]);
   const matches = useMemo(() => streamingText
-    ? historyMatches.concat(findText(streamingText, needle).map((_, occurrence) => ({ row: streamIndex, occurrence })))
-    : historyMatches, [historyMatches, needle, streamingText, streamIndex]);
+    ? historyMatches.concat(findText(streamingText, needle).map((_, occurrence) => ({ occurrence })))
+    : historyMatches, [historyMatches, needle, streamingText]);
   const currentMatch = Math.min(matchIndex, matches.length - 1);
-  const matchRow = matches[currentMatch]?.row;
-  const occurrence = matches[currentMatch]?.occurrence;
+  const match = matches[currentMatch];
+  const matchKey = match?.key;
+  const matchFold = match?.foldKey;
+  const matchRow = matchKey ? conversation.findIndex((row) => row.key === matchKey) : match ? streamIndex : -1;
+  const occurrence = match?.occurrence;
   useLayoutEffect(() => {
-    if (matchRow === undefined) return;
+    if (matchFold) setOpen(matchFold, true);
+  }, [matchFold, matchKey, occurrence, query, setOpen]);
+  useLayoutEffect(() => {
+    if (matchRow < 0) return;
     readingAnchor.current = undefined;
     stick.current = false;
     v.scrollToIndex(matchRow, { align: 'center' });
@@ -470,7 +493,10 @@ export function MessageList({ sessionId, workspaceId, workDir, working, agentNam
                   animate={{ opacity: 1, y: 0 }}
                   transition={interfaceTransition(reducedMotion)}
                 >
-                  {entry?.kind === 'activity' ? (
+                  {entry?.kind === 'turn_summary' ? (
+                    <TurnSummary end={entry.end} collapsible={entry.collapsible} open={disclosures.get(entry.key) ?? false}
+                      onToggle={() => setOpen(entry.key, !disclosures.get(entry.key))} />
+                  ) : entry?.kind === 'activity' ? (
                     <ActivityGroup transcript={transcript} row={entry} sessionId={sessionId} startsReply={startsReply} working={working}
                       disclosures={disclosures} setOpen={setOpen}
                       onSelect={selectImage} openFile={openFile} />
@@ -527,6 +553,26 @@ export function MessageList({ sessionId, workspaceId, workDir, working, agentNam
   );
 }
 
+function TurnSummary({ end, collapsible, open, onToggle }: {
+  end: Extract<Item, { kind: 'turn_end' }>;
+  collapsible: boolean;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const status = end.interrupted ? 'Stopped' : end.failed ? 'Failed' : undefined;
+  if (!collapsible) {
+    return <p className="pt-3 text-sm text-muted-foreground">{status}</p>;
+  }
+  const duration = end.durationMs == null ? undefined : `Worked for ${formatElapsed(Math.round(end.durationMs / 1000))}`;
+  return (
+    <button type="button" aria-expanded={open} onClick={onToggle}
+      className="mt-3 inline-flex cursor-pointer items-center gap-1 rounded py-1 text-sm text-muted-foreground tabular-nums hover:text-foreground focus-visible:outline-ring">
+      {duration ?? 'Activity'}{status && ` · ${status.toLowerCase()}`}
+      <ChevronRight aria-hidden="true" className={`size-4 transition-transform motion-reduce:transition-none ${open ? 'rotate-90' : ''}`} />
+    </button>
+  );
+}
+
 const Row = memo(function Row({ transcript, sessionId, index, blockStart, blockEnd, turnStart, workDir, startsReply, onSelect, openFile, rowKey, open, setOpen, onEditMessage, onFork, onQuote, agentName }: ItemPosition & {
   turnStart?: number;
   workDir?: string;
@@ -566,8 +612,8 @@ const Row = memo(function Row({ transcript, sessionId, index, blockStart, blockE
             <ItemView item={item} sessionId={sessionId} blockStart={blockStart} blockEnd={blockEnd} onSelect={onSelect} openFile={openFile}
               disclosure={{ open, onOpenChange: (next) => setOpen(rowKey, next) }} />
           </div>
-          {(text.trim() || fork || excerpt) && (
-            <MessageActions text={text} onEdit={item.kind === 'user' && item.source !== 'steer' && text.trim() && seq != null && !transcript && onEditMessage
+          {(item.kind === 'user' || item.kind === 'assistant') && (
+            <MessageActions text={text} ts={item.ts} onEdit={item.kind === 'user' && item.source !== 'steer' && text.trim() && seq != null && !transcript && onEditMessage
               ? () => onEditMessage(text, seq) : undefined} onFork={fork}
               onReply={onQuote && excerpt ? () => onQuote({ rowKey, author, excerpt, kind: 'reply' }) : undefined} />
           )}
@@ -577,14 +623,17 @@ const Row = memo(function Row({ transcript, sessionId, index, blockStart, blockE
   );
 });
 
-function MessageActions({ text, onEdit, onFork, onReply }: {
+function MessageActions({ text, ts, onEdit, onFork, onReply }: {
   text: string;
+  ts: number;
   onEdit?: () => void;
   onFork?: () => Promise<void>;
   onReply?: () => void;
 }) {
   const [copied, setCopied] = useState(false);
   const [forking, setForking] = useState(false);
+  const sent = new Date(ts);
+  const hasTimestamp = ts > 0 && Number.isFinite(sent.getTime());
 
   useEffect(() => {
     if (!copied) return;
@@ -636,6 +685,11 @@ function MessageActions({ text, onEdit, onFork, onReply }: {
               <Pencil />
             </Button>
           </Tooltip>
+        )}
+        {hasTimestamp && (
+          <time className="tabular-nums" dateTime={sent.toISOString()} title={sent.toLocaleString()}>
+            {clockTime(ts)}
+          </time>
         )}
       </MessageFooter>
     </TooltipProvider>
@@ -872,21 +926,8 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
         </div>
       );
     case 'permission_boundary':
+    case 'turn_end':
       return null;
-    case 'turn_end': {
-      const seconds = item.durationMs == null ? null : Math.round(item.durationMs / 1000);
-      const finished = new Date(item.ts);
-      return (
-        <div className="flex items-baseline gap-2 pt-4 font-sans text-sm text-muted-foreground">
-          <span aria-hidden="true">✻</span>
-          <span>
-            {seconds != null && `Worked for ${formatElapsed(seconds)} · `}
-            {item.interrupted ? 'stopped ' : item.failed ? 'failed ' : 'done '}
-            <time dateTime={finished.toISOString()} title={finished.toLocaleString()}>{clockTime(item.ts)}</time>
-          </span>
-        </div>
-      );
-    }
     case 'notice': {
       const { Icon, style } = {
         info: { Icon: Info, style: 'border-border bg-background' },

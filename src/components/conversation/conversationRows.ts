@@ -9,14 +9,21 @@ export type ActivityRow = {
   closed: boolean;
   end?: Extract<Item, { kind: 'turn_end' }>;
 };
-export type ConversationRow = MessageRow | ActivityRow;
+type TurnSummaryRow = {
+  kind: 'turn_summary';
+  key: string;
+  end: Extract<Item, { kind: 'turn_end' }>;
+  collapsible: boolean;
+};
+export type ConversationRow = (MessageRow | ActivityRow | TurnSummaryRow) & { foldKey?: string };
 
 export function conversationRows(items: readonly Item[] = []) {
   const rows: ConversationRow[] = [];
-  const userMessageIndices: number[] = [];
   let group: ActivityRow | undefined;
   let turnGroups: ActivityRow[] = [];
   let turnStart = 0;
+  let turnRowStart = 0;
+  let replyBoundary = 0;
 
   function step(key: string, position: ItemPosition) {
     if (!group) {
@@ -30,6 +37,33 @@ export function conversationRows(items: readonly Item[] = []) {
   function message(key: string, position: ItemPosition & Pick<MessageRow, 'turnStart'>) {
     group = undefined;
     rows.push({ kind: 'message', key, ...position });
+  }
+
+  function summarizeTurn(key: string, end: TurnSummaryRow['end']) {
+    let collapsible = false;
+    let replyIndex: number | undefined;
+    let workBeforeReply = false;
+    // Keep the trailing reply visible, including text split by thinking in the same message.
+    for (let i = rows.length - 1; i >= turnRowStart; i--) {
+      const row = rows[i];
+      if (row.kind === 'turn_summary') continue;
+      if (row.kind === 'message') {
+        const item = items[row.index];
+        if (item.kind !== 'assistant' || i < replyBoundary) continue;
+        if ((!workBeforeReply || row.index === replyIndex) &&
+          item.blocks.slice(row.blockStart, row.blockEnd).some((block) => block.text.trim())) {
+          replyIndex = row.index;
+          continue;
+        }
+      } else if (replyIndex !== undefined) {
+        workBeforeReply = true;
+      }
+      row.foldKey = key;
+      collapsible = true;
+    }
+    if (collapsible || end.interrupted || end.failed) {
+      rows.splice(turnRowStart, 0, { kind: 'turn_summary', key, end, collapsible });
+    }
   }
 
   items.forEach((item, index) => {
@@ -63,6 +97,7 @@ export function conversationRows(items: readonly Item[] = []) {
         break;
       case 'permission_boundary':
         group = undefined;
+        replyBoundary = rows.length;
         break;
       case 'user':
         if (item.source !== 'steer') {
@@ -70,8 +105,9 @@ export function conversationRows(items: readonly Item[] = []) {
           for (const activity of turnGroups) activity.closed = true;
           turnGroups = [];
         }
-        userMessageIndices.push(rows.length);
         message(item.submissionId ? `prompt:${item.submissionId}` : key, { index });
+        if (item.source !== 'steer') turnRowStart = rows.length;
+        replyBoundary = rows.length;
         break;
       case 'turn_end':
         for (const activity of turnGroups) {
@@ -79,8 +115,12 @@ export function conversationRows(items: readonly Item[] = []) {
           activity.closed = true;
         }
         turnGroups = [];
-        message(key, { index, ...(!item.interrupted && !item.failed && { turnStart }) });
+        group = undefined;
+        summarizeTurn(`worked:${key}`, item);
+        if (!item.interrupted && !item.failed) message(key, { index, turnStart });
         turnStart = index + 1;
+        turnRowStart = rows.length;
+        replyBoundary = turnRowStart;
         break;
       case 'notice':
         message(key, { index });
@@ -88,5 +128,5 @@ export function conversationRows(items: readonly Item[] = []) {
     }
   });
 
-  return { rows, userMessageIndices };
+  return { rows };
 }

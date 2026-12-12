@@ -1,8 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { createRef } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MessageList } from '@/components/conversation/MessageList';
 import { conversationRows } from '@/components/conversation/conversationRows';
+import { openFindInView } from '@/lib/findInView';
 import type { AgentEvent } from '@/lib/types';
 import { useSessionStore } from '@/stores/useSessionStore';
 
@@ -52,13 +54,20 @@ it('keeps activity open through replies and preserves user choices across update
 
   act(() => store.applyEvents(sessionId, [
     { type: 'assistant_message', seq: 7, ts: 7, message_id: 'reply', blocks: [{ kind: 'text', text: 'Done.' }] },
-    { type: 'turn_end', seq: 8, ts: 8, interrupted: false },
+    { type: 'turn_end', seq: 8, ts: 8, interrupted: false, duration_ms: 70000 },
   ]));
-  expect(summary.getAttribute('aria-expanded')).toBe('false');
-  fireEvent.click(summary);
+  const worked = screen.getByRole('button', { name: 'Worked for 1m 10s' });
+  expect(worked.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.queryByRole('button', { name: /Activity · 3 steps/ })).toBeNull();
+  expect(worked.compareDocumentPosition(screen.getByText('Done.')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(worked);
+  const restored = screen.getByRole('button', { name: /Activity · 3 steps/ });
+  expect(restored.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(restored);
   expect(within(screen.getByRole('list', { name: 'Activity steps' })).getByText('Status unknown')).toBeTruthy();
-  fireEvent.click(summary);
+  fireEvent.click(worked);
   expect(screen.queryByRole('list', { name: 'Activity steps' })).toBeNull();
+  expect(screen.getByText('Done.')).toBeTruthy();
 });
 
 it('replays each step once and keeps resolved questions and reply text as group boundaries', () => {
@@ -73,7 +82,12 @@ it('replays each step once and keeps resolved questions and reply text as group 
       { kind: 'thinking', text: 'Summary of next steps' },
     ] },
     ...Array.from({ length: 7 }, (_, i) => tool(6 + i, `step ${i}`)),
-    { type: 'turn_end', seq: 13, ts: 13, interrupted: false },
+    { type: 'assistant_message', seq: 13, ts: 13, message_id: 'answer', blocks: [
+      { kind: 'text', text: 'Final answer' },
+      { kind: 'thinking', text: 'Last thought' },
+      { kind: 'text', text: 'Final details' },
+    ] },
+    { type: 'turn_end', seq: 14, ts: 14, interrupted: false, duration_ms: 8000 },
   ];
   const project = () => conversationRows(useSessionStore.getState().sessions[sessionId].items).rows;
   store.applyEvents(sessionId, events.slice(0, 6));
@@ -82,14 +96,28 @@ it('replays each step once and keeps resolved questions and reply text as group 
   store.release(sessionId);
   store.applyEvents(sessionId, events);
   expect(project()).toEqual(live);
-  expect(live.map((row) => row.kind === 'activity' ? row.steps.length : row.kind)).toEqual([1, 2, 'message', 8, 'message']);
-  render(<MessageList sessionId={sessionId} working={false} agentName="Claude" />);
+  expect(live.flatMap((row) => row.kind === 'activity' ? [row.steps.length] : [])).toEqual([1, 2, 8, 1]);
+  const jumpToQuoteRef = createRef<(rowKey: string) => boolean>();
+  render(<MessageList sessionId={sessionId} working={false} agentName="Claude" jumpToQuoteRef={jumpToQuoteRef} />);
+  expect(screen.getByText('Final answer')).toBeTruthy();
+  expect(screen.getByText('Final details')).toBeTruthy();
+  expect(screen.queryByText('Progress update')).toBeNull();
+  act(() => { openFindInView(screen.getByRole('region', { name: 'Conversation' })); });
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Find in conversation' }), { target: { value: 'Progress update' } });
+  expect(screen.getByText('1 of 1 matches')).toBeTruthy();
   expect(screen.getByText('Progress update')).toBeTruthy();
-  expect(screen.getAllByRole('button', { name: /Activity ·/ }).map((button) => button.getAttribute('aria-expanded'))).toEqual(['true', 'true', 'true']);
+  const worked = screen.getByRole('button', { name: 'Worked for 8s' });
+  expect(worked.getAttribute('aria-expanded')).toBe('true');
   const thinking = screen.getByText('Summary of earlier steps').closest('details');
   expect(thinking?.open).toBe(true);
   fireEvent.click(within(thinking!).getByText('Thinking'));
   expect(thinking?.open).toBe(false);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Close find' }));
+  fireEvent.click(worked);
+  const progress = live.find((row) => row.kind === 'message' && row.blockStart === 1)!;
+  act(() => { expect(jumpToQuoteRef.current?.(progress.key)).toBe(true); });
+  expect(screen.getByText('Progress update')).toBeTruthy();
 });
 
 it('keeps known interruption distinct from missing results and updates late results in place', () => {
@@ -100,6 +128,7 @@ it('keeps known interruption distinct from missing results and updates late resu
     { type: 'turn_end', seq: 4, ts: 4, interrupted: true },
   ]);
   render(<MessageList sessionId={sessionId} working={false} agentName="Claude" />);
+  fireEvent.click(screen.getByRole('button', { name: 'Activity · stopped' }));
   const steps = within(screen.getByRole('list', { name: 'Activity steps' }));
   expect(steps.getByText('Interrupted')).toBeTruthy();
   expect(steps.getByText('Status unknown')).toBeTruthy();
@@ -136,6 +165,7 @@ it('replays a subagent once, independent of the parent turn, while a Bash sleep 
   });
   rerender(<SubagentConversation />);
   expect(screen.getAllByRole('button', { name: /Reviewer Completed/ })).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Activity' }));
   expect(screen.getByRole('button', { name: /sleep 300/ })).toBeTruthy();
 });
 

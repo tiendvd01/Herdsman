@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Content as DialogContent } from '@radix-ui/react-dialog';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Bot, ChevronDown, ChevronUp, Square, Terminal, X } from 'lucide-react';
@@ -11,9 +11,10 @@ import { hcSubagentStatus } from '@/components/panels/SubagentTrace';
 import { api, errMsg } from '@/lib/api';
 import { qk } from '@/lib/queries';
 import { currentZoomFactor } from '@/lib/uiZoom';
+import { cn } from '@/lib/utils';
 import type { ActivityStatus, AgentNode, Session } from '@/lib/types';
 import { useSessionStore, type Item } from '@/stores/useSessionStore';
-import { activityStatusLabel } from './ActivityTrace';
+import { activityStatusLabel, stepStatus } from './ActivityTrace';
 import { COLUMN } from './MessageList';
 import { ToolCard } from './ToolCard';
 
@@ -33,6 +34,20 @@ function isActive(task: Task) {
   return ['running', 'pending', 'blocked', 'idle'].includes(task.status);
 }
 
+function isSubagent(task: Task) {
+  return !!(task.agent?.subagent || task.terminal);
+}
+
+function countLabel(count: number, name: string) {
+  return `${count} ${name}${count === 1 ? '' : 's'}`;
+}
+
+type BackgroundCommands = Awaited<ReturnType<typeof api.sessionBackgroundTasks>>;
+
+function commandKey({ id, item_id }: BackgroundCommands[number]) {
+  return JSON.stringify([id, item_id]);
+}
+
 function terminalTasks(nodes: AgentNode[]): Task[] {
   return nodes.flatMap((node) => [{
     key: `terminal:${node.terminal}`,
@@ -47,6 +62,8 @@ export function SessionTasks({ session, items }: { session: Session; items: Item
   const [expanded, setExpanded] = useState(false);
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<Task>();
+  const [observed, setObserved] = useState<{ turnKey?: string; commands: BackgroundCommands }>();
+  const rosterId = useId();
   const opener = useRef<HTMLButtonElement | null>(null);
   const summary = useRef<HTMLButtonElement>(null);
   const tree = useQuery({
@@ -65,50 +82,115 @@ export function SessionTasks({ session, items }: { session: Session; items: Item
   });
 
   const tasks: Task[] = [];
+  const tools = new Map<string, Extract<Item, { kind: 'tool' }>>();
+  const recent = new Set<string>();
+  let turnKey: string | undefined;
   for (const item of items) {
+    if (item.kind === 'user') {
+      turnKey = item.key;
+      recent.clear();
+    }
+    if (item.kind === 'tool' && session.engine === 'codex') tools.set(item.tool_use_id, item);
     if (item.kind !== 'activity_status' || !item.activityId) continue;
     const target = item.codex ? item.agentId : item.activityId.startsWith('claude-task:') ? item.activityId : undefined;
     if (!target || (!item.subagent && !item.background && selected?.key !== item.key)) continue;
     tasks.push({ key: item.key, target, label: item.label, status: item.status, agent: item, toolUseId: item.taskToolUseId, turnId: item.agentTurnId });
+    recent.add(item.key);
   }
   tasks.push(...terminalTasks(tree.data?.children ?? []));
-  for (const { id, label, item_id } of background.data ?? []) {
-    tasks.push({ key: `background:${id}`, target: id, label, status: 'running', background: true, toolUseId: item_id });
+
+  // Codex only lists live commands. Keep visible rows so the transcript can supply their final status.
+  const liveCommands = background.data;
+  useEffect(() => {
+    if (!expanded || !liveCommands?.length) return;
+    setObserved((previous) => {
+      const earlier = previous?.turnKey === turnKey ? previous?.commands ?? [] : [];
+      const commands = new Map(earlier.map((command) => [commandKey(command), command]));
+      for (const command of liveCommands) commands.set(commandKey(command), command);
+      return { turnKey, commands: [...commands.values()] };
+    });
+  }, [expanded, liveCommands, turnKey]);
+
+  const earlier = expanded && observed?.turnKey === turnKey ? observed?.commands ?? [] : [];
+  const commands = new Map(earlier.map((command) => [commandKey(command), { command, running: false }]));
+  for (const command of liveCommands ?? []) commands.set(commandKey(command), { command, running: true });
+  for (const [id, { command, running }] of commands) {
+    const key = `background:${id}`;
+    const tool = command.item_id ? tools.get(command.item_id) : undefined;
+    const status = tool ? stepStatus(tool, running, !running) : running ? 'running' : 'unknown';
+    tasks.push({ key, target: command.id, label: command.label, status, background: true, toolUseId: command.item_id });
+    recent.add(key);
   }
 
   const active = tasks.filter(isActive);
+  const roster = tasks.filter((entry) => isActive(entry) || recent.has(entry.key));
+  const groups = [
+    { label: 'Subagents', name: 'subagent', Icon: Bot, entries: roster.filter(isSubagent) },
+    { label: 'Background tasks', name: 'background task', Icon: Terminal, entries: roster.filter((entry) => !isSubagent(entry)) },
+  ];
+  const counts = groups.flatMap(({ name, entries }) => {
+    const count = entries.filter(isActive).length;
+    return count ? [countLabel(count, name)] : [];
+  });
   const task = selected && (tasks.find(({ key }) => key === selected.key)
     ?? { ...selected, status: 'unknown' as const });
+  const showRoster = active.length > 0 || (expanded && roster.length > 0);
 
-  if (!active.length && !task) return null;
+  function toggleRoster() {
+    if (expanded) setObserved(undefined);
+    setExpanded(!expanded);
+  }
+
+  if (!showRoster && !task) return null;
 
   return (
     <Dialog modal={false} open={open} onOpenChange={setOpen}>
-      {!!active.length && (
-        <div className={`${COLUMN} flex shrink-0 flex-col items-center gap-1.5 pb-2`}>
-          {expanded && (
-            <ul aria-label="Active tasks" className="flex max-h-28 w-full flex-col gap-1 overflow-y-auto">
-              {active.map((entry) => (
-                <li key={entry.key}>
-                  <Button variant="outline" size="sm" className="w-full justify-start"
-                    aria-haspopup="dialog" onClick={(event) => {
-                      opener.current = event.currentTarget;
-                      setSelected(entry);
-                      setOpen(true);
-                    }}>
-                    {entry.status === 'running' ? <Spinner /> : entry.agent?.subagent || entry.terminal ? <Bot /> : <Terminal />}
-                    <span className="min-w-0 flex-1 truncate text-left">{entry.label}</span>
-                    <span className="shrink-0 text-xs text-muted-foreground">{activityStatusLabel[entry.status]}</span>
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          )}
+      {showRoster && (
+        <div className={`${COLUMN} relative flex shrink-0 justify-center pb-2`} onKeyDown={(event) => {
+          if (event.key === 'Escape' && expanded && !open) {
+            event.stopPropagation();
+            summary.current?.focus();
+            toggleRoster();
+          }
+        }}>
           <Button ref={summary} type="button" variant="secondary" size="xs" className="rounded-full"
-            aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-            <span aria-hidden="true"><Spinner /></span>
-            {active.length} active {active.length === 1 ? 'task' : 'tasks'} <ChevronDown />
+            aria-expanded={expanded} aria-controls={expanded ? rosterId : undefined} onClick={toggleRoster}>
+            <span aria-hidden="true">
+              {active.some((entry) => entry.status === 'running') ? <Spinner /> : active.some(isSubagent) ? <Bot /> : <Terminal />}
+            </span>
+            {counts.length ? counts.join(' · ') : 'Recent tasks'}
+            {expanded ? <ChevronDown /> : <ChevronUp />}
           </Button>
+          {expanded && (
+            <div id={rosterId} role="region" aria-label="Session tasks"
+              className="absolute inset-x-6 bottom-full z-20 mx-auto mb-1.5 max-h-[min(14rem,32dvh)] max-w-xl overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-lg">
+              {groups.map(({ label, Icon, entries }) => entries.length > 0 && (
+                <div key={label} className="not-first:mt-1 not-first:border-t not-first:border-border not-first:pt-1">
+                  <div className="px-2 py-1 text-xs font-medium text-muted-foreground">{label}</div>
+                  <ul aria-label={label}>
+                    {entries.map((entry) => (
+                      <li key={entry.key}>
+                        <Button type="button" variant="ghost" size="sm" className="w-full justify-start gap-2 px-2"
+                          aria-haspopup="dialog" onClick={(event) => {
+                            opener.current = event.currentTarget;
+                            setSelected(entry);
+                            setOpen(true);
+                          }}>
+                          <span aria-hidden="true"><Icon /></span>
+                          <span className={cn('min-w-0 flex-1 truncate text-left', !isSubagent(entry) && 'font-mono text-xs')}
+                            title={entry.label}>{entry.label}</span>
+                          {' '}
+                          <span className={cn('shrink-0 text-xs', entry.status === 'failed' ? 'text-destructive' : 'text-muted-foreground')}>
+                            {activityStatusLabel[entry.status]}
+                          </span>
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
       {task && selected && (
@@ -212,7 +294,7 @@ function TaskSheet({ task, expectedTurnId, sessionId, open, restoreFocus, onStop
         </div>
         <div hidden={collapsed} className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
           <div className="flex h-full min-w-0 flex-col gap-3">
-            {(agent?.subagent || task.terminal) ? (
+            {isSubagent(task) ? (
               <SubagentDetail fill sessionId={sessionId} target={task.terminal ? task.target : agent?.agentId}
                 toolUseId={agent?.agentToolUseId} codex={agent?.codex} terminal={task.terminal}
                 running={isActive(task) && !stop.isSuccess} prompt={agent?.prompt} model={agent?.model} detail={agent?.detail} />
@@ -243,6 +325,6 @@ function BackgroundOutput({ task, sessionId }: { task: Task; sessionId: string }
     steps: 0, ts: 0,
   } : undefined;
 
-  return command ? <ToolCard item={command} sessionId={sessionId} liveDetails />
+  return command ? <ToolCard item={command} sessionId={sessionId} liveDetails disconnected={task.status === 'unknown'} />
     : task.agent?.detail && <p className="whitespace-pre-wrap break-words text-sm">{task.agent.detail}</p>;
 }

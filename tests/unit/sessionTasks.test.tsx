@@ -48,8 +48,8 @@ it('opens a task sheet, retries a failed stop and updates when the selected task
   const { rerender } = render(view([shell, second]));
 
   expect(screen.queryByRole('button', { name: /Run checks/ })).toBeNull();
-  expect(screen.getByRole('button', { name: '2 active tasks' }).querySelector('svg.animate-spin')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '2 active tasks' }));
+  expect(screen.getByRole('button', { name: '2 background tasks' }).querySelector('svg.animate-spin')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '2 background tasks' }));
   fireEvent.click(screen.getByRole('button', { name: /Run checks/ }));
   const panel = screen.getByRole('dialog', { name: 'Run checks' });
   expect(panel.style.height).toBe('450px');
@@ -116,7 +116,7 @@ it('opens a task sheet, retries a failed stop and updates when the selected task
   rerender(view([{ ...shell, status: 'stopped' }, second]));
   expect(within(reopened).getByText('Stopped')).toBeTruthy();
   fireEvent.click(within(reopened).getByRole('button', { name: 'Close' }));
-  expect(screen.getByRole('button', { name: '1 active task' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '1 background task' })).toBeTruthy();
   expect(screen.getByRole('button', { name: /Collect results/ })).toBeTruthy();
 });
 
@@ -134,7 +134,7 @@ it('requires reopening a Codex task when its selected turn changes', async () =>
   const stop = vi.mocked(api.sessionStopTask);
   stop.mockClear().mockResolvedValue(undefined);
   const { rerender } = render(view('old-turn'));
-  fireEvent.click(screen.getByRole('button', { name: '1 active task' }));
+  fireEvent.click(screen.getByRole('button', { name: '1 subagent' }));
   fireEvent.click(screen.getByRole('button', { name: /Review/ }));
   rerender(view('new-turn'));
   const stale = screen.getByRole<HTMLButtonElement>('button', { name: 'Reopen task to stop' });
@@ -168,10 +168,51 @@ it('renders the selected Claude subagent with the shared conversation viewport',
       <SessionTasks session={session} items={[agent]} />
     </QueryClientProvider>,
   );
-  fireEvent.click(screen.getByRole('button', { name: '1 active task' }));
+  fireEvent.click(screen.getByRole('button', { name: '1 subagent' }));
   fireEvent.click(screen.getByRole('button', { name: /Review/ }));
   const conversation = within(screen.getByRole('region', { name: 'Subagent conversation' }));
   expect(conversation.getByText('Check the tests')).toBeTruthy();
   expect(conversation.getByText('Tests passed').tagName).toBe('STRONG');
   expect(conversation.getByText('Checking coverage')).toBeTruthy();
+});
+
+it('groups subagents and background commands and keeps settled output in the open roster', async () => {
+  const session = { id: 'session-1', engine: 'codex' } as Session;
+  const client = new QueryClient();
+  const command = { id: 'process', item_id: 'shell-tool', label: 'pnpm test' };
+  vi.mocked(api.sessionBackgroundTasks).mockResolvedValueOnce([command]);
+  const store = useSessionStore.getState();
+  store.applyEvents(session.id, [
+    { type: 'tool_use', seq: 1, ts: 0, tool_use_id: 'shell-tool', tool: 'Bash', input: { command: command.label }, live_shell: true },
+  ]);
+  const agent: Item = {
+    kind: 'activity_status', key: 'agent', activityId: 'codex-agent:child', label: 'Review',
+    status: 'idle', subagent: true, codex: true, agentId: 'child', ts: 0,
+  };
+  const view = (item: Item) => (
+    <QueryClientProvider client={client}>
+      <SessionTasks session={session} items={[item, ...useSessionStore.getState().sessions[session.id].items]} />
+    </QueryClientProvider>
+  );
+  const { rerender } = render(view(agent));
+  const chip = await screen.findByRole('button', { name: '1 subagent · 1 background task' });
+  fireEvent.click(chip);
+  expect(within(screen.getByRole('list', { name: 'Subagents' })).getByRole('button', { name: 'Review Idle' })).toBeTruthy();
+  const background = within(screen.getByRole('list', { name: 'Background tasks' }));
+  expect(background.getByRole('button', { name: 'pnpm test In progress' })).toBeTruthy();
+
+  act(() => client.setQueryData(['background-tasks', session.id], []));
+  expect(await background.findByRole('button', { name: 'pnpm test Status unknown' })).toBeTruthy();
+  act(() => store.applyEvents(session.id, [
+    { type: 'shell_update', seq: 2, ts: 0, tool_use_id: 'shell-tool', status: 'failed', output: 'Tests failed' },
+  ]));
+  rerender(view({ ...agent, status: 'completed' }));
+  expect(screen.getByRole('button', { name: 'Recent tasks' })).toBeTruthy();
+  fireEvent.click(background.getByRole('button', { name: 'pnpm test Failed' }));
+  const sheet = within(screen.getByRole('dialog', { name: 'pnpm test' }));
+  expect(sheet.getByText('Tests failed')).toBeTruthy();
+  expect(sheet.queryByRole('button', { name: 'Stop' })).toBeNull();
+  fireEvent.click(sheet.getByRole('button', { name: 'Close' }));
+  fireEvent.keyDown(background.getByRole('button', { name: 'pnpm test Failed' }), { key: 'Escape' });
+  expect(screen.queryByRole('region', { name: 'Session tasks' })).toBeNull();
 });

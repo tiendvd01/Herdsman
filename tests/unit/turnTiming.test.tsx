@@ -62,31 +62,32 @@ it.each(['Claude', 'Codex'])('shows and restores live elapsed time for %s', (age
   act(() => vi.advanceTimersByTime(10_000));
   expect(screen.getByText('Waiting for input (1m 2s · ↓ 150 tokens)')).toBeTruthy();
   act(() => store.applyEvents('session', [
-    { type: 'turn_end', seq: 5, interrupted: true, ts: Date.now(), duration_ms: 73000 },
-    { ...start, state: 'idle', seq: 6, ts: Date.now() },
+    { type: 'tool_use', seq: 5, ts: Date.now(), tool_use_id: 'tool', tool: 'Bash', input: { command: 'echo test' } },
+    { type: 'turn_end', seq: 6, interrupted: true, ts: Date.now(), duration_ms: 73000 },
+    { ...start, state: 'idle', seq: 7, ts: Date.now() },
   ]));
   expect(screen.queryByText(/^Working \(/)).toBeNull();
   expect(screen.getByText(/Worked for 1m 2s · stopped/)).toBeTruthy();
-  act(() => store.applyEvents('session', [{ ...start, seq: 7, ts: Date.now() }]));
+  act(() => store.applyEvents('session', [{ ...start, seq: 8, ts: Date.now() }]));
   expect(screen.getByText('Working (0s)')).toBeTruthy();
 });
 
-it.each([
-  { engine: 'Claude', duration_ms: 72000, label: 'done', elapsed: '1m 12s' },
-  { engine: 'Codex', duration_ms: 133000, label: 'stopped', elapsed: '2m 13s', interrupted: true },
-  { engine: 'Codex', label: 'failed', elapsed: '1m 5s', is_error: true },
-])('shows only elapsed and end time for $engine ($label)', ({ engine, duration_ms, label, elapsed, interrupted, is_error }) => {
+it('shows each message time and omits the standalone completion line', () => {
+  const promptTime = new Date(2026, 10, 29, 13, 22);
+  const replyTime = new Date(2026, 10, 29, 13, 23);
   const finished = new Date(2026, 10, 29, 13, 24);
   useSessionStore.getState().applyEvents('session', [
-    { type: 'user_message', seq: 1, ts: finished.getTime() - 65000, text: 'Work', source: 'app' },
+    { type: 'user_message', seq: 1, ts: promptTime.getTime(), text: 'Work', source: 'app' },
+    { type: 'assistant_message', seq: 2, ts: replyTime.getTime(), message_id: 'answer', blocks: [{ kind: 'text', text: 'Result' }] },
     {
-      type: 'turn_end', seq: 2, ts: finished.getTime() + 60000, completed_at: finished.getTime(),
-      interrupted: !!interrupted, is_error, duration_ms, cost_usd: 0.1087,
-      usage: { input_tokens: 25283, cache_creation_input_tokens: 25273, output_tokens: 86 },
+      type: 'turn_end', seq: 3, ts: finished.getTime(), interrupted: false, duration_ms: 72000,
     },
   ]);
-  render(<MessageList sessionId="session" working={false} agentName={engine} />);
-  const timestamp = screen.getByText('1:24 PM', { selector: 'time' });
-  expect(timestamp.getAttribute('datetime')).toBe(finished.toISOString());
-  expect(timestamp.parentElement?.textContent).toBe(`Worked for ${elapsed} · ${label} 1:24 PM`);
+  render(<MessageList sessionId="session" working={false} agentName="Codex" />);
+  const [prompt, reply] = screen.getAllByText(/^1:2[23] PM$/, { selector: 'time' });
+  expect(prompt.getAttribute('datetime')).toBe(promptTime.toISOString());
+  expect(reply.getAttribute('datetime')).toBe(replyTime.toISOString());
+  expect(prompt.closest('[data-align="end"]')?.textContent).toContain('Work');
+  expect(reply.closest('[data-align="start"]')?.textContent).toContain('Result');
+  expect(screen.queryByText(/Worked for|1:24 PM/)).toBeNull();
 });

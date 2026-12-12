@@ -461,7 +461,7 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
       <Tabs value={view} orientation="vertical" onValueChange={(value) => tracker.selectView(value as ContentView)}
         className="grid min-h-0 min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)]">
         <header className="col-span-full flex min-h-14 items-center border-b border-border bg-surface">
-          <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
+          <div className="w-full px-4">
             <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-2">
               <h1 id="pull-requests-title" className="flex items-center gap-2 text-sm font-semibold">
                 <GitPullRequest aria-hidden="true" className="size-4 shrink-0 text-git-rename-fg" />

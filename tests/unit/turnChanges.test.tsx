@@ -143,5 +143,6 @@ it('keeps work from before a Codex steer message in the same turn', () => {
     { kind: 'turn_end', key: 'done', ts: 4, interrupted: false },
   ]);
   expect(rows[rows.length - 1]).toMatchObject({ kind: 'message', turnStart: 1 });
-  expect(rows[1]).toMatchObject({ kind: 'activity', closed: true, end: { kind: 'turn_end' } });
+  expect(rows[1]).toMatchObject({ kind: 'turn_summary', collapsible: true });
+  expect(rows[2]).toMatchObject({ kind: 'activity', closed: true, foldKey: rows[1].key, end: { kind: 'turn_end' } });
 });
