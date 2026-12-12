@@ -162,6 +162,23 @@ function findPromptIndex(messages, target, history) {
   return index;
 }
 
+function claudeUserMessage(text, images, sessionId) {
+  const content = images.map((img) => ({
+    type: 'image', source: { type: 'base64', media_type: img.media_type, data: img.data_b64 },
+  }));
+  content.push({ type: 'text', text });
+  return { type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, session_id: sessionId || '' };
+}
+
+function namesInput(frame, id) {
+  return frame.user_message_uuid === id || frame.user_message_uuids?.includes(id) ||
+    (frame.type === 'user' && frame.uuid === id);
+}
+
+function steerUnconfirmed() {
+  return Object.assign(new Error('Could not confirm whether Claude received the message.'), { code: 'steer_unconfirmed' });
+}
+
 export function createClaudeEngine(ctx, runQuery = query) {
   const activity = createClaudeActivity(ctx.emit, ctx.recordedClaudeTodos);
   let input = null;
@@ -193,6 +210,11 @@ export function createClaudeEngine(ctx, runQuery = query) {
   let lastTurnModel = null;
   let fallbackChange;
   let queuedPromptId;
+  let stepInputId;
+  let pendingSteer;
+  let unconfirmedSteer = false;
+  let compacting = false;
+  let cancelQueuedOnStop = false;
   let pendingSubmission;
   let lastResultId;
   let initial = ctx.inheritedModel && model
@@ -228,10 +250,39 @@ export function createClaudeEngine(ctx, runQuery = query) {
     return true;
   }
 
+  function settleSteer(error) {
+    const steer = pendingSteer;
+    if (!steer) return;
+    pendingSteer = undefined;
+    clearTimeout(steer.timer);
+    if (!error) {
+      stepInputId = steer.id;
+      steer.onFailure = undefined;
+      try {
+        steer.accept?.();
+        unconfirmedSteer = false;
+        steer.resolve();
+        return;
+      } catch {
+        error = steerUnconfirmed();
+      }
+    }
+    unconfirmedSteer = true;
+    steer.reject(error);
+    steer.onFailure?.();
+  }
+
+  function publishEngineError(err) {
+    if (input?.closed) return;
+    ctx.emit('error', { code: 'engine', message: String(err?.message || err), recoverable: true });
+    ctx.onTurnState('error');
+  }
+
   function start(effort) {
     input = new InputQueue();
     appliedEffort = effort ?? null;
     contextWindow = undefined;
+    cancelQueuedOnStop = false;
     const options = {
       cwd: ctx.cwd,
       pathToClaudeCodeExecutable: ctx.claudeBinary ?? resolveClaudeCodeExecutable(),
@@ -273,11 +324,7 @@ export function createClaudeEngine(ctx, runQuery = query) {
     running = true;
     shells = trackClaudeShells(q, ctx.emit, ctx.onShellActivity);
     tasks = trackClaudeTasks(ctx.emit);
-    pumpDone = pump(q, shells, tasks).catch((err) => {
-      if (input?.closed) return;
-      ctx.emit('error', { code: 'engine', message: String(err?.message || err), recoverable: true });
-      ctx.onTurnState('error');
-    }).finally(() => {
+    pumpDone = pump(q, shells, tasks).catch(publishEngineError).finally(() => {
       shells.close();
       tasks.close();
       activity.endTurn();
@@ -293,14 +340,21 @@ export function createClaudeEngine(ctx, runQuery = query) {
       const submission = pendingSubmission;
       pendingSubmission = undefined;
       submission?.unknown?.(false);
+      if (pendingSteer) pendingSteer.onFailure = undefined;
+      settleSteer(steerUnconfirmed());
       queuedPromptId = undefined;
+      stepInputId = undefined;
       q = null;
     });
   }
 
   function endStoppedTurn() {
     if (betweenTurns || !interrupted || !running || initial?.prompt) return;
+    if (pendingSteer) pendingSteer.onFailure = undefined;
+    settleSteer(steerUnconfirmed());
     activity.endTurn();
+    queuedPromptId = undefined;
+    stepInputId = undefined;
     selfStartedTurn = false;
     interrupted = false;
     betweenTurns = true;
@@ -373,12 +427,56 @@ export function createClaudeEngine(ctx, runQuery = query) {
       outputTokens += tokens - (previous ?? 0);
       ctx.emit('turn_usage', { output_tokens: outputTokens }, { live: true });
     }
+    async function finishResult(msg) {
+      clearTimeout(stopTimer);
+      selfStartedTurn = false;
+      lastResultId = msg.uuid;
+      activity.endTurn();
+      const contextUsage = lastAssistantUsage;
+      lastAssistantUsage = undefined;
+      lastContextUsed = undefined;
+      outputTokens = 0;
+      messageOutputTokens.clear();
+      mainMessageId = null;
+      if (initial?.prompt && msg.is_error && await retryInitialTurn(stream)) return;
+      if (initial?.prompt) finishInitialTurn();
+      queuedPromptId = undefined;
+      stepInputId = undefined;
+      compacting = false;
+      const submission = pendingSubmission;
+      pendingSubmission = undefined;
+      submission?.unknown(false);
+      const isError = !interrupted && !!msg.is_error;
+      if (isError) activity.notice(claudeFailure(msg, assistantError), 'error');
+      assistantError = undefined;
+      const u = msg.usage || {};
+      ctx.emit('turn_end', {
+        interrupted,
+        is_error: isError,
+        usage: msg.usage ? {
+          input_tokens: (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0),
+          cache_read_input_tokens: u.cache_read_input_tokens || 0,
+          cache_creation_input_tokens: u.cache_creation_input_tokens || 0,
+          output_tokens: u.output_tokens || 0,
+        } : null,
+        cost_usd: msg.total_cost_usd ?? null,
+        ...(msg.total_cost_usd != null && { cost_scope: 'session' }),
+        duration_ms: msg.duration_ms ?? null,
+        model: lastTurnModel ?? model ?? undefined,
+      });
+      const completed = !interrupted && !isError && !unconfirmedSteer;
+      unconfirmedSteer = false;
+      contextRevision++;
+      interrupted = false;
+      const window = msg.modelUsage?.[lastTurnModel ?? model]?.contextWindow;
+      void readContextUsage(stream, { usage: contextUsage, max: window, publish: true });
+      betweenTurns = true;
+      ctx.onTurnState(isError && msg.subtype !== 'success' ? 'error' : 'idle', completed ? 'turn_complete' : undefined);
+    }
     for await (const msg of stream) {
       const rejectedRewind = rewindSourceId && msg.type === 'result' && msg.is_error
         && msg.errors?.some((error) => error.startsWith('Resume rejected'));
-      if (pendingSubmission && !rejectedRewind && !msg.parent_tool_use_id &&
-        (msg.user_message_uuid === pendingSubmission.id || msg.user_message_uuids?.includes(pendingSubmission.id)
-          || (msg.type === 'user' && msg.uuid === pendingSubmission.id))) {
+      if (pendingSubmission && !rejectedRewind && !msg.parent_tool_use_id && namesInput(msg, pendingSubmission.id)) {
         const submission = pendingSubmission;
         pendingSubmission = undefined;
         if (freshSessionId) {
@@ -388,13 +486,17 @@ export function createClaudeEngine(ctx, runQuery = query) {
         resumeAt = undefined;
         freshSessionId = undefined;
         rewindSourceId = undefined;
-        submission.accept();
+        submission.accept(queuedPromptId);
+      }
+      if (pendingSteer && !msg.parent_tool_use_id && namesInput(msg, pendingSteer.id)) {
+        settleSteer();
       }
       switch (msg.type) {
         case 'system':
           if (msg.subtype === 'init') {
             resumeId = msg.session_id;
             model = msg.model || model;
+            if (Array.isArray(msg.capabilities)) cancelQueuedOnStop = msg.capabilities.includes('interrupt_cancel_queued_v1');
             if (!freshSessionId) ctx.onEngineSession(msg.session_id, msg.model);
             // say which Herdsman MCP servers could not start; the session keeps going.
             for (const server of Array.isArray(msg.mcp_servers) ? msg.mcp_servers : []) {
@@ -418,7 +520,13 @@ export function createClaudeEngine(ctx, runQuery = query) {
           } else if (msg.subtype === 'session_state_changed' && msg.state === 'running') {
             if (!stopEndedTurn) startSelfStartedTurn();
           } else {
+            if (!msg.parent_tool_use_id && msg.subtype === 'status') compacting = msg.status === 'compacting';
+            if (!msg.parent_tool_use_id && msg.subtype === 'session_state_changed' && msg.state === 'idle') {
+              compacting = false;
+              if (pendingSteer?.onFailure) settleSteer(steerUnconfirmed());
+            }
             if (msg.subtype === 'compact_boundary') {
+              if (!msg.parent_tool_use_id) compacting = false;
               contextRevision++;
               lastAssistantUsage = undefined;
               lastContextUsed = undefined;
@@ -516,55 +624,39 @@ export function createClaudeEngine(ctx, runQuery = query) {
         case 'rate_limit_event':
           activity.rateLimit(msg.rate_limit_info);
           break;
+        case 'command_lifecycle':
+          if (pendingSteer?.id === msg.command_uuid && msg.state === 'cancelled') {
+            // Cancellation may follow a consumed message whose receipt was lost.
+            settleSteer(steerUnconfirmed());
+          }
+          break;
         case 'result': {
+          if (msg.parent_tool_use_id) break;
           if (stopEndedTurn) {
             stopEndedTurn = false;
             break;
           }
-          clearTimeout(stopTimer);
           if (msg.origin?.kind && msg.origin.kind !== 'human' && !selfStartedTurn) break;
-          selfStartedTurn = false;
           if (msg.uuid && msg.uuid === lastResultId) break;
-          if (queuedPromptId && msg.user_message_uuids?.length && !msg.user_message_uuids.includes(queuedPromptId)) break;
-          lastResultId = msg.uuid;
-          activity.endTurn();
-          const contextUsage = lastAssistantUsage;
-          lastAssistantUsage = undefined;
-          lastContextUsed = undefined;
-          outputTokens = 0;
-          messageOutputTokens.clear();
-          mainMessageId = null;
-          if (initial?.prompt && msg.is_error && await retryInitialTurn(stream)) break;
-          if (initial?.prompt) finishInitialTurn();
-          queuedPromptId = undefined;
-          const submission = pendingSubmission;
-          pendingSubmission = undefined;
-          submission?.unknown(false);
-          const isError = !interrupted && !!msg.is_error;
-          if (isError) activity.notice(claudeFailure(msg, assistantError), 'error');
-          assistantError = undefined;
-          const u = msg.usage || {};
-          ctx.emit('turn_end', {
-            interrupted,
-            is_error: isError,
-            usage: msg.usage ? {
-              input_tokens: (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0),
-              cache_read_input_tokens: u.cache_read_input_tokens || 0,
-              cache_creation_input_tokens: u.cache_creation_input_tokens || 0,
-              output_tokens: u.output_tokens || 0,
-            } : null,
-            cost_usd: msg.total_cost_usd ?? null,
-            ...(msg.total_cost_usd != null && { cost_scope: 'session' }),
-            duration_ms: msg.duration_ms ?? null,
-            model: lastTurnModel ?? model ?? undefined,
-          });
-          const completed = !interrupted && !isError;
-          contextRevision++;
-          interrupted = false;
-          const window = msg.modelUsage?.[lastTurnModel ?? model]?.contextWindow;
-          void readContextUsage(stream, { usage: contextUsage, max: window, publish: true });
-          betweenTurns = true;
-          ctx.onTurnState(isError && msg.subtype !== 'success' ? 'error' : 'idle', completed ? 'turn_complete' : undefined);
+          const hasStepReceipt = msg.user_message_uuids?.length ||
+            ((pendingSteer || stepInputId !== queuedPromptId) && msg.user_message_uuid);
+          const namesOtherStep = stepInputId && hasStepReceipt && !namesInput(msg, stepInputId);
+          if (pendingSteer && !interrupted) {
+            if (namesOtherStep) break;
+            // A priority input interrupts the current API step. Wait for the receipt
+            // and result of its continuation before releasing the app's turn queue.
+            lastResultId = msg.uuid;
+            pendingSteer.onFailure = () => { void finishResult(msg).catch(publishEngineError); };
+            mainMessageId = null;
+            ctx.emit('delta', { message_id: null, text: '', parent_tool_use_id: null }, { live: true });
+            break;
+          }
+          if (namesOtherStep && !interrupted) break;
+          if (pendingSteer) {
+            pendingSteer.onFailure = undefined;
+            settleSteer(steerUnconfirmed());
+          }
+          await finishResult(msg);
           break;
         }
         default:
@@ -580,15 +672,13 @@ export function createClaudeEngine(ctx, runQuery = query) {
       stopEndedTurn = false;
       betweenTurns = false;
       selfStartedTurn = false;
+      unconfirmedSteer = false;
+      compacting = false;
       if (!running) start(rewindSourceId ? submission?.effort : undefined);
-      const content = [];
-      for (const img of images) {
-        content.push({ type: 'image', source: { type: 'base64', media_type: img.media_type, data: img.data_b64 } });
-      }
-      content.push({ type: 'text', text });
-      const message = { type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, session_id: resumeId || '' };
+      const message = claudeUserMessage(text, images, resumeId);
       if (submission?.id) {
         queuedPromptId = submission.id;
+        stepInputId = submission.id;
         message.uuid = submission.id;
         if (submission.accept) pendingSubmission = submission;
       }
@@ -598,6 +688,34 @@ export function createClaudeEngine(ctx, runQuery = query) {
       }
       if (initial) initial.prompt = message;
       input.push(message);
+    },
+    async steer(text, images, { id, expectedTurnId, accept }) {
+      if (!q || input.closed || betweenTurns || interrupted || selfStartedTurn ||
+          !queuedPromptId || expectedTurnId !== queuedPromptId || pendingSubmission ||
+          (initial?.prompt && !initial.hasOutput)) {
+        throw new Error('Claude no longer has the active turn this message was meant for.');
+      }
+      if (!cancelQueuedOnStop || typeof q.request !== 'function') {
+        throw new Error('Update Claude Code to steer a turn safely.');
+      }
+      if (compacting) throw new Error('Wait for Claude to finish compacting before steering.');
+      if (pendingSteer || unconfirmedSteer) throw new Error('Wait for Claude to acknowledge the previous steer.');
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          // The host can still consume the input after the UI request times out.
+          // Retain its receipt handler until Claude confirms it or actually goes idle.
+          unconfirmedSteer = true;
+          reject(steerUnconfirmed());
+        }, ctx.steerReceiptTimeoutMs ?? 10_000);
+        timer.unref?.();
+        pendingSteer = { id, accept, resolve, reject, timer };
+        input.push({
+          ...claudeUserMessage(text, images, resumeId),
+          uuid: id,
+          priority: 'now',
+          origin: { kind: 'human' },
+        });
+      });
     },
     async stopTask(target) {
       if (!running || !tasks) throw new Error('This Claude session is not running.');
@@ -618,10 +736,10 @@ export function createClaudeEngine(ctx, runQuery = query) {
         stopTimer = setTimeout(endStoppedTurn, ctx.interruptGraceMs ?? 5000);
         stopTimer.unref?.();
       }
-      const results = await Promise.allSettled([
-        activeTurn ? q.interrupt() : undefined,
-        shells?.stop(!activeTurn),
-      ]);
+      const interrupt = pendingSteer || unconfirmedSteer
+        ? q.request({ subtype: 'interrupt', cancel_queued: true })
+        : activeTurn ? q.interrupt() : undefined;
+      const results = await Promise.allSettled([interrupt, shells?.stop(!activeTurn)]);
       const failed = results.find(({ status }) => status === 'rejected');
       if (failed) throw failed.reason;
     },

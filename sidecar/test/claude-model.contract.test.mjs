@@ -41,10 +41,13 @@ function fixture(t, initialModel, respond, controls = {}, options = {}) {
         model = next;
       },
       async *[Symbol.asyncIterator]() {
-        yield { type: 'system', subtype: 'init', session_id: 'engine-id', model: model ?? 'claude-default' };
+        yield {
+          type: 'system', subtype: 'init', session_id: 'engine-id', model: model ?? 'claude-default',
+          capabilities: controls.capabilities,
+        };
         for await (const request of prompt) {
           requests.push(request.message.content.at(-1).text);
-          yield* respond(model, requests.length);
+          yield* respond(model, requests.length, request);
         }
       },
     };
@@ -790,4 +793,128 @@ test('Claude composer interrupt stops background shells while the main turn is i
   await s.engine.interrupt();
   assert.deepEqual(stopped, ['shell-a', 'shell-b']);
   assert.equal(s.events.filter(({ type }) => type === 'turn_end').length, 1);
+});
+
+
+function deferred() {
+  let resolve;
+  const promise = new Promise((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
+const steerControls = {
+  capabilities: ['interrupt_cancel_queued_v1'],
+  async request() {},
+};
+
+test('Claude steers in the same logical turn across the cut-off result and echoes exactly once', { timeout: 3000 }, async (t) => {
+  const firstStarted = deferred();
+  const cutFirstStep = deferred();
+  const steerRead = deferred();
+  const finishSteer = deferred();
+  const s = fixture(t, undefined, async function* (model, n, message) {
+    if (n === 1) {
+      yield { ...assistant(model, [{ type: 'text', text: 'Original reply' }]), user_message_uuid: message.uuid };
+      firstStarted.resolve();
+      await cutFirstStep.promise;
+      yield {
+        ...result(true), uuid: 'cut-off', terminal_reason: 'aborted_streaming', user_message_uuid: message.uuid,
+      };
+    } else {
+      steerRead.resolve(message);
+      await finishSteer.promise;
+      yield { type: 'user', isReplay: true, uuid: message.uuid, parent_tool_use_id: null };
+      yield { ...assistant(model, [{ type: 'text', text: 'Steered reply' }]), user_message_uuid: message.uuid };
+      // A duplicate receipt at result time does not submit the message again.
+      yield { ...result(), uuid: 'done', user_message_uuids: ['original', message.uuid] };
+    }
+  }, steerControls);
+  const accepted = [];
+  s.engine.prompt('Start', [], { id: 'original', accept: (id) => accepted.push(id) });
+  await firstStarted.promise;
+  const steer = s.engine.steer('Change direction', [{ media_type: 'image/png', data_b64: 'aGVsbG8=' }], {
+    id: 'steer', expectedTurnId: 'original', accept: () => accepted.push('steer'),
+  });
+  cutFirstStep.resolve();
+  assert.deepEqual(await steerRead.promise, {
+    type: 'user',
+    message: {
+      role: 'user',
+      content: [
+        { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'aGVsbG8=' } },
+        { type: 'text', text: 'Change direction' },
+      ],
+    },
+    parent_tool_use_id: null, session_id: 'engine-id', uuid: 'steer', origin: { kind: 'human' }, priority: 'now',
+  });
+  assert.deepEqual(s.states, []);
+  assert.deepEqual(accepted, ['original']);
+  finishSteer.resolve();
+  await steer;
+  await s.waitForTurns(1);
+  assert.deepEqual(accepted, ['original', 'steer']);
+  assert.deepEqual(s.states, [{ state: 'idle', kind: 'turn_complete' }]);
+  assert.equal(s.events.filter(({ type }) => type === 'turn_end').length, 1);
+  await assert.rejects(s.engine.steer('Too late', [], { id: 'late', expectedTurnId: 'original' }), /active turn/);
+});
+
+test('Claude records a steer from the final result before ending the turn even after the request timed out', { timeout: 3000 }, async (t) => {
+  const ready = deferred();
+  const cutFirstStep = deferred();
+  const finish = deferred();
+  const s = fixture(t, undefined, async function* (model, n, message) {
+    if (n === 1) {
+      yield { ...assistant(model), user_message_uuid: message.uuid };
+      ready.resolve();
+      await cutFirstStep.promise;
+      // The first step can finish just as Claude receives the new input.
+      yield { ...result(), uuid: 'first', user_message_uuid: message.uuid };
+    } else {
+      await finish.promise;
+      yield { ...result(), uuid: 'second', user_message_uuid: message.uuid };
+    }
+  }, steerControls, { steerReceiptTimeoutMs: 15 });
+  s.engine.prompt('Start', [], { id: 'original', accept() {} });
+  await ready.promise;
+  await assert.rejects(s.engine.steer('Wrong turn', [], { id: 'wrong', expectedTurnId: 'different' }), /active turn/);
+  const steer = s.engine.steer('New direction', [], {
+    id: 'steer', expectedTurnId: 'original',
+    accept: () => {
+      assert.ok(!s.events.some(({ type }) => type === 'turn_end'));
+      s.events.push({ type: 'accepted_steer' });
+    },
+  });
+  cutFirstStep.resolve();
+  await Promise.all([
+    assert.rejects(steer, { code: 'steer_unconfirmed' }),
+    new Promise((resolve) => setTimeout(resolve, 25)),
+  ]);
+  assert.deepEqual(s.states, []);
+  finish.resolve();
+  await s.waitForTurns(1);
+  assert.deepEqual(s.events.filter(({ type }) => ['turn_end', 'accepted_steer'].includes(type)).map(({ type }) => type),
+    ['accepted_steer', 'turn_end']);
+  assert.deepEqual(s.states, [{ state: 'idle', kind: 'turn_complete' }]);
+});
+
+test('Claude Stop cancels inputs already sent for a pending steer', { timeout: 3000 }, async (t) => {
+  const started = deferred();
+  const stopped = deferred();
+  const controls = { ...steerControls, async request(params) { stopped.resolve(params); } };
+  const s = fixture(t, undefined, async function* (model, _n, message) {
+    yield { ...assistant(model), user_message_uuid: message.uuid };
+    started.resolve();
+    await stopped.promise;
+    yield { ...result(true), uuid: 'stopped', terminal_reason: 'aborted_streaming', user_message_uuid: message.uuid };
+  }, controls);
+  s.engine.prompt('Start', [], { id: 'original', accept() {} });
+  await started.promise;
+  const steer = s.engine.steer('Change course', [], { id: 'steer', expectedTurnId: 'original' });
+  const unconfirmed = assert.rejects(steer, { code: 'steer_unconfirmed' });
+  await s.engine.interrupt();
+  assert.deepEqual(await stopped.promise, { subtype: 'interrupt', cancel_queued: true });
+  await unconfirmed;
+  await s.waitForTurns(1);
+  assert.equal(s.events.find(({ type }) => type === 'turn_end').interrupted, true);
+  assert.deepEqual(s.states, [{ state: 'idle', kind: undefined }]);
 });
