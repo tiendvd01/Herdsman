@@ -95,6 +95,48 @@ test('Stop pauses queued messages and restart preserves them until resume', asyn
   }
 });
 
+test('editing text and reordering keep queued attachment identities across a restart', async () => {
+  const dataDir = tmpDataDir();
+  let sidecar = await startSidecar({ dataDir });
+  let client;
+  try {
+    client = await connect(sidecar);
+    await command(client, { cmd: 'prompt', text: 'slow first' });
+    const first = randomUUID();
+    const second = randomUUID();
+    await command(client, { cmd: 'queue_prompt', id: first, text: 'First' });
+    await command(client, {
+      cmd: 'queue_prompt_with_files', id: second, text: 'Second',
+      images: [{ media_type: 'image/png', data_b64: 'aW1hZ2U=' }],
+      files: [{ name: 'notes.txt', data_b64: 'dGV4dA==' }],
+    });
+    const queued = await client.waitFor((event) => event.type === 'prompt_queue' && event.entries[1]?.id === second);
+    await command(client, { cmd: 'edit_queued_prompt', id: second, expected_text: 'Second', text: 'Updated second' });
+    await command(client, { cmd: 'move_queued_prompt', id: second, before_id: first });
+    client.send({ cmd: 'edit_queued_prompt', id: second, expected_text: 'Second', text: 'Stale edit', req: 'stale-edit' });
+    assert.equal((await client.waitFor((event) => event.req === 'stale-edit')).code, 'queue_changed');
+    await command(client, { cmd: 'interrupt' });
+    await client.waitFor((event) => event.type === 'turn_end' && event.interrupted);
+    client.close();
+    await sidecar.stop();
+
+    sidecar = await startSidecar({ dataDir });
+    client = await connect(sidecar);
+    const restored = await client.waitFor((event) => event.type === 'prompt_queue' && event.reason === 'Session restarted.');
+    assert.deepEqual(restored.entries.map(({ id, text }) => [id, text]), [[second, 'Updated second'], [first, 'First']]);
+    assert.deepEqual(restored.entries[0].attachments, queued.entries[1].attachments);
+    await command(client, { cmd: 'resume_prompt_queue' });
+    const sent = await client.waitFor((event) => event.type === 'user_message' && event.submission_id === second);
+    assert.deepEqual([...sent.images, ...sent.files], queued.entries[1].attachments);
+    const last = await client.waitFor((event) => event.type === 'user_message' && event.submission_id === first);
+    assert.ok(last.seq > sent.seq);
+  } finally {
+    client?.close();
+    await sidecar.stop();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
 test('a restart never replays a dispatch with unconfirmed delivery', async () => {
   const dataDir = tmpDataDir();
   let sidecar = await startSidecar({ dataDir });
@@ -119,6 +161,10 @@ test('a restart never replays a dispatch with unconfirmed delivery', async () =>
     client = await connect(sidecar);
     const restored = await client.waitFor((event) => event.type === 'prompt_queue' && event.reason === 'Session restarted.');
     assert.equal(restored.entries[0].state, 'uncertain');
+    client.send({ cmd: 'edit_queued_prompt', id, text: 'unsafe edit', expected_text: 'unconfirmed', req: 'unsafe-edit' });
+    assert.equal((await client.waitFor((event) => event.req === 'unsafe-edit')).code, 'queue_changed');
+    client.send({ cmd: 'move_queued_prompt', id, before_id: null, req: 'unsafe-move' });
+    assert.equal((await client.waitFor((event) => event.req === 'unsafe-move')).code, 'queue_changed');
     client.send({ cmd: 'resume_prompt_queue', req: 1 });
     assert.equal((await client.waitFor((event) => event.req === 1)).code, 'agent_busy');
     assert.equal(client.events.some((event) => event.type === 'user_message' && event.text === 'unconfirmed'), false);

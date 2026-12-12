@@ -494,7 +494,10 @@ function submitPrompt(text, images = [], source = 'app', reasoning, queued, exis
       accept: (turnId) => {
         try {
           reasoning?.beforeAccept?.();
-          emit('user_message', { ...message, submission_id: id, ...(turnId && { codex_turn_id: turnId }) });
+          emit('user_message', {
+            ...message, submission_id: id,
+            ...(turnId && (args.engine === 'codex' ? { codex_turn_id: turnId } : { agent_turn_id: turnId })),
+          });
           if (queued) settleQueued(queued);
           reasoning?.onAccepted?.();
         } catch (error) {
@@ -546,6 +549,8 @@ try {
   promptQueue = { entries: [], seen: [], reason: null };
 }
 let dispatchingPrompt = false;
+let preparingQueueEntryId;
+const steerSubmissions = new Map();
 let interruptRequested = false;
 let preparingClaude = false;
 let forkingClaude = false;
@@ -578,13 +583,14 @@ function settleQueued(entry, state, reason) {
     ? promptQueue.entries.map((item) => item.id === entry.id ? { ...item, state } : item)
     : promptQueue.entries.filter((item) => item.id !== entry.id);
   saveQueue({ ...promptQueue, entries, reason: entries.length ? reason ?? promptQueue.reason : null });
+  if (preparingQueueEntryId === entry.id) preparingQueueEntryId = undefined;
 }
 
 function shouldQueuePrompt() {
   return promptQueue.entries.length > 0 || rewinding || forkingClaude || preparingClaude || status === 'working' || status === 'blocked';
 }
 
-function enqueuePrompt({ id, text, images = [], files = [], reasoning_effort: effort, source = 'app' }) {
+function validatePromptInput({ id, text, images = [], files = [], reasoning_effort: effort }) {
   if (typeof id !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)
     || typeof text !== 'string' || !text.trim() || !Array.isArray(images) || !Array.isArray(files)
     || files.some((file) => !file || !validAttachmentName(file.name)
@@ -595,8 +601,12 @@ function enqueuePrompt({ id, text, images = [], files = [], reasoning_effort: ef
       || (image.name !== undefined && !validAttachmentName(image.name)))
     || (effort != null && (typeof effort !== 'string' || !effort.trim()))
     || (args.engine === 'claude' && effort != null && !['low', 'medium', 'high', 'xhigh', 'max'].includes(effort))) {
-    throw Object.assign(new Error('Invalid queued message.'), { code: 'invalid_prompt' });
+    throw Object.assign(new Error('Invalid message.'), { code: 'invalid_prompt' });
   }
+}
+
+function enqueuePrompt({ id, text, images = [], files = [], reasoning_effort: effort, source = 'app' }) {
+  validatePromptInput({ id, text, images, files, reasoning_effort: effort });
   if (text.trim() === '/compact' && !images.length && !files.length) {
     throw Object.assign(new Error('Wait for the message queue to finish before compacting.'), { code: 'agent_busy' });
   }
@@ -623,6 +633,7 @@ function beginQueueHandoff(entry) {
   const head = promptQueue.entries[0];
   if (shuttingDown || promptQueue.reason || head?.id !== entry.id || head.state !== 'waiting') return false;
   saveQueue({ ...promptQueue, entries: [{ ...head, state: 'dispatching' }, ...promptQueue.entries.slice(1)] });
+  preparingQueueEntryId = undefined;
   return true;
 }
 
@@ -635,6 +646,7 @@ async function drainQueue() {
   if (!canDrainQueue(promptQueue)) return;
   const entry = promptQueue.entries[0];
   dispatchingPrompt = true;
+  preparingQueueEntryId = entry.id;
   try {
     const images = [];
     for (const attachment of entry.attachments) {
@@ -647,7 +659,10 @@ async function drainQueue() {
       }
     }
     if (args.engine === 'claude') await engine.setReasoningEffort(entry.effort ?? null);
-    if (args.engine !== 'codex' && !beginQueueHandoff(entry)) return;
+    if (args.engine !== 'codex' && !beginQueueHandoff(entry)) {
+      preparingQueueEntryId = undefined;
+      return;
+    }
     submitPrompt(entry.text, images, entry.source, args.engine === 'codex' ? entry : undefined, entry);
   } catch (error) {
     const handedOff = promptQueue.entries[0]?.id === entry.id && promptQueue.entries[0].state === 'dispatching';
@@ -779,6 +794,7 @@ async function onCommand(cmd) {
         }
       }
       if (!target) throw new Error('This message is no longer in the conversation.');
+      if (target.source === 'steer') throw new Error('Edit the opening message to redo a steered turn.');
       const attachments = [...(target.images ?? []), ...(target.files ?? [])];
       const images = [];
       for (const attachment of attachments) {
@@ -862,6 +878,77 @@ async function onCommand(cmd) {
     case 'queue_prompt_with_files':
       enqueuePrompt(cmd);
       return;
+    case 'edit_queued_prompt':
+    case 'move_queued_prompt': {
+      const available = (entry) => entry?.state === 'waiting'
+        && entry.id !== preparingQueueEntryId && entry.id !== immediatePromptId;
+      const entry = promptQueue.entries.find(({ id }) => id === cmd.id);
+      const changed = () => Object.assign(new Error('This queued message changed or is being sent.'), { code: 'queue_changed' });
+      if (!available(entry)) throw changed();
+      let entries;
+      if (cmd.cmd === 'edit_queued_prompt') {
+        const text = cmd.text.trim();
+        if (!text || (text === '/compact' && !entry.attachments.length)) {
+          throw Object.assign(new Error('Enter a message to queue.'), { code: 'invalid_prompt' });
+        }
+        if (text === entry.text) return;
+        if (entry.text !== cmd.expected_text) throw changed();
+        entries = promptQueue.entries.map((item) => item === entry ? { ...item, text } : item);
+      } else {
+        if (cmd.before_id === entry.id) return;
+        entries = promptQueue.entries.filter((item) => item !== entry);
+        const index = cmd.before_id === null ? entries.length : entries.findIndex(({ id }) => id === cmd.before_id);
+        if (index < 0 || (index < entries.length && !available(entries[index]))) throw changed();
+        entries.splice(index, 0, entry);
+      }
+      saveQueue({ ...promptQueue, entries });
+      return;
+    }
+    case 'steer_prompt': {
+      if (!engine.steer) throw Object.assign(new Error('This agent does not support steering.'), { code: 'unsupported' });
+      if (steerSubmissions.has(cmd.id)) {
+        const result = steerSubmissions.get(cmd.id);
+        if (result === 'accepted') return;
+        throw Object.assign(new Error('Check the conversation before sending this message again.'), { code: 'steer_unconfirmed' });
+      }
+      if (status !== 'working' || pending.size || interruptRequested) {
+        throw Object.assign(new Error('The agent has no running turn that can be steered.'), { code: 'agent_busy' });
+      }
+      const { id, text, expected_turn_id: expectedTurnId, images = [], files = [] } = cmd;
+      validatePromptInput(cmd);
+      validateAttachmentSizes([...images, ...files]);
+      if (text.trimStart().startsWith('/')) throw new Error('Send commands from the composer with Enter.');
+      const { attachments, discard } = storePromptAttachments(images, files);
+      const storedFiles = attachments.filter(({ kind }) => kind === 'file');
+      steerSubmissions.set(id, 'sending');
+      const accept = () => {
+        if (steerSubmissions.get(id) === 'accepted') return;
+        try {
+          emit('user_message', {
+            text, source: 'steer', submission_id: id, agent_turn_id: expectedTurnId,
+            images: attachments.filter(({ kind }) => kind !== 'file'),
+            ...(storedFiles.length && { files: storedFiles }),
+          });
+        } catch {
+          throw Object.assign(new Error('Could not save the steered message.'), { code: 'steer_unconfirmed' });
+        }
+        steerSubmissions.set(id, 'accepted');
+      };
+      try {
+        await engine.steer(promptText(text, storedFiles), images, { id, expectedTurnId, accept });
+        accept();
+      } catch (error) {
+        if (steerSubmissions.get(id) === 'accepted') return;
+        if (error.code === 'steer_unconfirmed') {
+          steerSubmissions.set(id, 'unknown');
+          throw Object.assign(new Error('Could not confirm the steer was delivered. Check the conversation before sending it again.'), { code: 'steer_unconfirmed' });
+        }
+        steerSubmissions.delete(id);
+        discard();
+        throw error;
+      }
+      return;
+    }
     case 'cancel_queued_prompt': {
       const entry = promptQueue.entries.find(({ id }) => id === cmd.id);
       if (!entry) throw Object.assign(new Error('This message has already been sent or removed.'), { code: 'queue_changed' });

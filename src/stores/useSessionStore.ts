@@ -48,6 +48,7 @@ export interface SessionView {
   mode: PermissionMode | null;
   status: SessionStatus | null;
   turnStartedAt: number | null;
+  activeTurnId?: string;
   turnWorkedMs?: number;
   turnOutputTokens?: number;
   lastSeq: number;
@@ -152,6 +153,7 @@ export function applyEvent(v: SessionView, ev: AgentEvent) {
       }
       break;
     case 'session_started':
+      delete v.activeTurnId;
       v.mode = ev.permission_mode;
       if (ev.model) v.model = ev.model;
       if (ev.resumed) {
@@ -184,6 +186,7 @@ export function applyEvent(v: SessionView, ev: AgentEvent) {
       v.items.push({ kind: 'notice', key, tone: 'info', text: `Switched model to ${modelLabel(ev.model)}`, ts: ev.ts });
       break;
     case 'history_rewind': {
+      delete v.activeTurnId;
       const cut = v.items.findIndex((item) => item.kind === 'user' && item.seq === ev.before_seq);
       if (cut >= 0) {
         v.items.splice(cut);
@@ -206,6 +209,7 @@ export function applyEvent(v: SessionView, ev: AgentEvent) {
       // Older Claude imports saved background task notifications as user events.
       const text = ev.text.trim();
       if (ev.transcript_uuid && text.startsWith('<task-notification>') && text.endsWith('</task-notification>')) break;
+      if (ev.source !== 'steer') v.activeTurnId = ev.agent_turn_id ?? ev.codex_turn_id;
       if (ev.submission_id && v.promptQueue?.immediate_id === ev.submission_id) {
         v.promptQueue.entries = v.promptQueue.entries.filter(({ id }) => id !== ev.submission_id);
         delete v.promptQueue.immediate_id;
@@ -356,6 +360,7 @@ export function applyEvent(v: SessionView, ev: AgentEvent) {
       } else {
         v.turnStartedAt = null;
         delete v.turnWorkedMs;
+        delete v.activeTurnId;
         delete v.turnOutputTokens;
       }
       break;
@@ -371,6 +376,7 @@ export function applyEvent(v: SessionView, ev: AgentEvent) {
       if (ev.context_tokens !== undefined) v.contextTokens = ev.context_tokens;
       break;
     case 'turn_end': {
+      delete v.activeTurnId;
       delete v.turnOutputTokens;
       v.streaming = null;
       const ts = ev.completed_at ?? ev.ts;

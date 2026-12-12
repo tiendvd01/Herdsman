@@ -200,6 +200,7 @@ const MENTION = /(?:^|\s)@([^\s@]*)$/;
 const SESSION_COMMAND = /^\/(btw|fork)(?:\s+([\s\S]*))?$/;
 const forkRequests = new Map<string, string>();
 const queuedDrafts = new Map<string, Draft & { id: string }>();
+const unconfirmedSteers = new WeakSet<Draft>();
 
 function UsageLimitBanner({ text, blocked, resetsAt }: { text: string; blocked: boolean; resetsAt?: number }) {
   const [hidden, setHidden] = useState(false);
@@ -318,6 +319,11 @@ export function Composer({
   const fileRef = useRef<HTMLInputElement>(null);
   const working = status === 'working' || status === 'blocked';
   const queue = useSessionStore((state) => state.sessions[sessionId]?.promptQueue);
+  const activeTurnId = useSessionStore((state) => {
+    const view = state.sessions[sessionId];
+    return view?.closed || view?.syncError ? undefined : view?.activeTurnId;
+  });
+  const steerable = !launch && !onNeedResume && status === 'working' && !!activeTurnId && (engine === 'codex' || engine === 'claude');
   const usageLimit = useSessionStore((state) => state.sessions[sessionId]?.usageLimit);
   const queueOnSend = working || !!queue?.entries.length;
   const [queueUpdating, setQueueUpdating] = useState(false);
@@ -536,6 +542,10 @@ export function Composer({
     const body = forkFromMessage ? '/fork' : compact ? '/compact' : text.trim();
     const command = forkFromMessage ? SESSION_COMMAND.exec(body) : sessionCommand;
     if (!body || disabled || launch?.canCreate === false || sendInFlight.current || (!compact && (changingReasoning || readingAttachments))) return;
+    if (!forkFromMessage && !compact && unconfirmedSteers.has(draft)) {
+      toast('Check the conversation for the steered message before editing and sending this draft again.', 'error');
+      return;
+    }
     if (!compact && command && engine !== 'claude') {
       toast('This command is only available for Claude sessions.', 'error');
       return;
@@ -640,13 +650,58 @@ export function Composer({
 
   useImperativeHandle(forkRef, () => (throughSeq) => send(false, throughSeq));
 
+  async function steer() {
+    if (disabled || stopping || sendInFlight.current || readingAttachments) return;
+    const body = text.trim();
+    if (!body) return;
+    if (!steerable || body.startsWith('/')) {
+      toast('This message cannot steer the current turn. Use Enter to queue it.', 'error');
+      return;
+    }
+    if (unconfirmedSteers.has(draft)) {
+      toast('Check the conversation for the steered message before editing and sending this draft again.', 'error');
+      return;
+    }
+    const queued = queuedDrafts.get(sessionId);
+    if (queued?.text === body && queued.images === images) {
+      toast('Wait for the previous send to be confirmed before steering.', 'error');
+      return;
+    }
+    const id = crypto.randomUUID();
+    sendInFlight.current = true;
+    setSending(true);
+    onSend?.();
+    try {
+      await api.sessionPromptQueue(sessionId, {
+        kind: 'steer', message_id: id, expected_turn_id: activeTurnId, text: promptText(body, quote), ...promptAttachments(images),
+      });
+      updateDraft(sessionId, (current) => current === draft ? emptyDraft : current);
+    } catch (error) {
+      const code = errCode(error);
+      if (useSessionStore.getState().sessions[sessionId]?.submissions[id]?.status === 'accepted') {
+        updateDraft(sessionId, (current) => current === draft ? emptyDraft : current);
+      } else if (code === 'steer_unconfirmed' || code === 'timeout' || code === 'sidecar_closed') {
+        unconfirmedSteers.add(draft);
+        toast('Steer delivery is unconfirmed. Check the conversation before sending this draft again.', 'error');
+      } else {
+        toast(errMsg(error), 'error');
+      }
+    } finally {
+      sendInFlight.current = false;
+      setSending(false);
+      ta.current?.focus();
+    }
+  }
+
   async function updateQueue(action: PromptQueueAction) {
     setQueueUpdating(true);
     try {
       if (onNeedResume) await onNeedResume();
       await api.sessionPromptQueue(sessionId, action);
+      return true;
     } catch (error) {
       toast(errMsg(error), 'error');
+      return false;
     } finally {
       setQueueUpdating(false);
     }
@@ -919,6 +974,11 @@ export function Composer({
             }
           }}
           onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.nativeEvent.isComposing && working && !launch) {
+              e.preventDefault();
+              void steer();
+              return;
+            }
             if (mentions.length && !e.nativeEvent.isComposing) {
               if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                 e.preventDefault();
@@ -1020,6 +1080,13 @@ export function Composer({
               {(engine === 'codex' || engine === 'claude') && <ReasoningSwitcher session={session} disabled={!!disabled || !!onNeedResume || working || sending} />}
             </> : launch.controls}
           </div>
+          {steerable && !!text.trim() && !text.trimStart().startsWith('/') && (
+            <Button size="sm" type="button" variant="outline" className="shrink-0"
+              disabled={disabled || sending || stopping || readingAttachments > 0} onClick={() => void steer()}
+              title="Steer the running turn (Cmd/Ctrl+Enter)">
+              Steer
+            </Button>
+          )}
           {working && sessionCommand && (
             <Button size="icon-sm" className="shrink-0" variant="destructive" type="button"
               onClick={interrupt} disabled={disabled || stopping} aria-label="Stop" title="Stop">

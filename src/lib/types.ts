@@ -252,7 +252,7 @@ export type AgentEvent = Base &
     | { type: 'session_started'; engine: string; model: string | null; cwd: string; permission_mode: PermissionMode; resumed: boolean }
     | { type: 'engine_session'; engine_session_id?: string; model?: string | null }
     | { type: 'history_rewind'; before_seq: number; edit_id: string }
-    | { type: 'user_message'; text: string; images?: ChatAttachment[]; files?: ChatAttachment[]; source: 'app' | 'hc_send'; submission_id?: string; transcript_uuid?: string }
+    | { type: 'user_message'; text: string; images?: ChatAttachment[]; files?: ChatAttachment[]; source: 'app' | 'hc_send' | 'steer'; submission_id?: string; transcript_uuid?: string; codex_turn_id?: string; agent_turn_id?: string }
     | { type: 'prompt_submission'; submission_id: string; status: 'rejected' | 'unknown'; message: string }
     | { type: 'delta'; message_id: string | null; text: string; parent_tool_use_id?: string | null }
     | { type: 'assistant_message'; message_id: string | null; blocks: { kind: 'text' | 'thinking'; text: string }[]; parent_tool_use_id?: string | null }

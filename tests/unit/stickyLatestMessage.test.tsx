@@ -64,6 +64,68 @@ afterEach(() => {
   useSessionStore.getState().release('claude');
 });
 
+it.each(['claude', 'codex'] as const)('uses the active %s turn for Steer and keeps regular Enter queued', async (engine) => {
+  const session: Session = {
+    id: engine, workspace_id: 'workspace-a', engine, status: 'working', permission_mode: 'ask',
+    hc_terminal: null, title: null, model: null, engine_session_id: null, last_seen_seq: 0,
+    pinned_tab: true, created_at: 0, updated_at: 0, ended_at: null,
+  };
+  const ws: Workspace = {
+    id: session.workspace_id, project_id: 'project-a', dir_kind: 'worktree', work_dir: '/workspace',
+    name: null, branch: null, base_branch: null, archived_at: null, worktree_removed: false, created_at: 0,
+  };
+  const submit = vi.fn();
+  mockIPC((command, args) => {
+    if (command === 'session_open') {
+      useSessionStore.getState().applyEvents(engine, [
+        { type: 'status', state: 'working', kind: null, seq: 1, ts: 1 },
+        { type: 'user_message', seq: 2, ts: 2, text: 'Running prompt', source: 'app',
+          ...(engine === 'claude' ? { agent_turn_id: 'turn-a' } : { codex_turn_id: 'turn-a' }) },
+      ]);
+    }
+    if (command === 'session_list_commands') return { commands: [] };
+    if (command === 'session_list_models') return { models: [] };
+    if (command === 'session_prompt_queue') return submit(args);
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <TooltipProvider>
+        <SessionView session={session} ws={ws} />
+      </TooltipProvider>
+    </QueryClientProvider>,
+  );
+  const box = screen.getByLabelText('Message the agent') as HTMLTextAreaElement;
+  await waitFor(() => expect(box.disabled).toBe(false));
+
+  fireEvent.change(box, { target: { value: 'Queue this' } });
+  await act(async () => fireEvent.keyDown(box, { key: 'Enter' }));
+  expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+    action: expect.objectContaining({ kind: 'enqueue', text: 'Queue this' }),
+  }));
+
+  submit.mockImplementationOnce(() => { throw { code: 'steer_unconfirmed', message: 'Unconfirmed' }; });
+  fireEvent.change(box, { target: { value: 'Steer this' } });
+  expect(screen.getByRole('button', { name: 'Steer' })).toBeTruthy();
+  await act(async () => fireEvent.keyDown(box, { key: 'Enter', metaKey: true }));
+  expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({
+    action: expect.objectContaining({ kind: 'steer', text: 'Steer this', expected_turn_id: 'turn-a' }),
+  }));
+  expect(box.value).toBe('Steer this');
+
+  await act(async () => fireEvent.keyDown(box, { key: 'Enter' }));
+  expect(submit).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole('button', { name: 'Reply to message' }));
+  fireEvent.change(box, { target: { value: 'Updated steer' } });
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Steer' })));
+  expect(submit).toHaveBeenCalledTimes(3);
+  expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({
+    action: expect.objectContaining({
+      kind: 'steer', text: 'Updated steer\n\n> Replying to You:\n> Running prompt', expected_turn_id: 'turn-a',
+    }),
+  }));
+  expect(box.value).toBe('');
+});
+
 it('animates a newly appended message when following the conversation', () => {
   const { applyEvents } = useSessionStore.getState();
   applyEvents('codex', [userMessage(1, 'Previous message')]);

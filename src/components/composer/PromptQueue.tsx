@@ -1,6 +1,6 @@
 // Queue composition adapted from shadcn/ui AI Elements (MIT).
 import { useState } from 'react';
-import { ChevronDown, ListTodo, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, ListTodo, Pencil, X } from 'lucide-react';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Trace, TraceIcon, TraceLine, TraceTitle } from '@/components/ui/trace';
@@ -14,10 +14,11 @@ export function PromptQueue({ queue, sessionId, blocked, updating, updateQueue, 
   sessionId: string;
   blocked: boolean;
   updating: boolean;
-  updateQueue: (action: PromptQueueAction) => Promise<void>;
+  updateQueue: (action: PromptQueueAction) => Promise<boolean>;
   onSelect: (image: ImageSelection) => void;
 }) {
   const [retryId, setRetryId] = useState<string | null>(null);
+  const [edit, setEdit] = useState<{ id: string; original: string; text: string } | null>(null);
   const entries = queue.entries.filter((entry) => entry.id !== queue.immediate_id);
   if (!entries.length) return null;
   const head = entries[0];
@@ -43,36 +44,84 @@ export function PromptQueue({ queue, sessionId, blocked, updating, updateQueue, 
           )}
           {queue.reason && <p className="mt-1 text-xs text-muted-foreground">{queue.reason}</p>}
           <ol className="mt-1 flex max-h-36 flex-col gap-1 overflow-y-auto">
-            {entries.map((entry, index) => (
-              <li key={entry.id} className="rounded border border-border px-2 py-1">
-                <div className="flex items-center gap-2">
-                  <span className="min-w-0 flex-1 truncate text-sm text-content" title={entry.text}>{entry.text}</span>
-                  {entry.state !== 'waiting' && (
-                    <span className="text-xs text-muted-foreground">
-                      {entry.state === 'dispatching' ? 'Sending…' : 'Delivery unconfirmed'}
-                    </span>
-                  )}
-                  {index === 0 && unconfirmed && (
-                    <Button size="sm" disabled={blocked} onClick={() => setRetryId(entry.id)}>
-                      Retry
+            {entries.map((entry, index) => {
+              const editable = entry.state === 'waiting';
+              const previous = entries[index - 1];
+              const next = entries[index + 1];
+              const editing = edit?.id === entry.id ? edit : null;
+              return (
+                <li key={entry.id} className="rounded border border-border px-2 py-1">
+                  <div className="flex items-center gap-2">
+                    <span className="min-w-0 flex-1 truncate text-sm text-content" title={entry.text}>{entry.text}</span>
+                    {entry.state !== 'waiting' && (
+                      <span className="text-xs text-muted-foreground">
+                        {entry.state === 'dispatching' ? 'Sending…' : 'Delivery unconfirmed'}
+                      </span>
+                    )}
+                    {index === 0 && unconfirmed && (
+                      <Button size="sm" disabled={blocked} onClick={() => setRetryId(entry.id)}>
+                        Retry
+                      </Button>
+                    )}
+                    {editable && (
+                      <>
+                        <Button size="icon-sm" type="button" variant="ghost" disabled={updating || !!editing}
+                          aria-label={`Edit queued message ${index + 1}`} onClick={() => setEdit({ id: entry.id, original: entry.text, text: entry.text })}>
+                          <Pencil aria-hidden="true" />
+                        </Button>
+                        <Button size="icon-sm" type="button" variant="ghost" disabled={updating || previous?.state !== 'waiting'}
+                          aria-label={`Move queued message ${index + 1} up`}
+                          onClick={() => void updateQueue({ kind: 'move', message_id: entry.id, before_id: previous.id })}>
+                          <ArrowUp aria-hidden="true" />
+                        </Button>
+                        <Button size="icon-sm" type="button" variant="ghost" disabled={updating || next?.state !== 'waiting'}
+                          aria-label={`Move queued message ${index + 1} down`}
+                          onClick={() => void updateQueue({ kind: 'move', message_id: entry.id, before_id: entries[index + 2]?.id ?? null })}>
+                          <ArrowDown aria-hidden="true" />
+                        </Button>
+                      </>
+                    )}
+                    <Button size="sm" variant="ghost" disabled={entry.state === 'dispatching' || updating}
+                      aria-label={`Remove queued message ${index + 1}`}
+                      onClick={() => void updateQueue({ kind: 'cancel', message_id: entry.id })}>
+                      <X aria-hidden="true" />
                     </Button>
-                  )}
-                  <Button size="sm" variant="ghost" disabled={entry.state === 'dispatching' || updating}
-                    aria-label={`Remove queued message ${index + 1}`}
-                    onClick={() => void updateQueue({ kind: 'cancel', message_id: entry.id })}>
-                    <X aria-hidden="true" />
-                  </Button>
-                </div>
-                {!!entry.attachments.length && (
-                  <div className="flex flex-wrap gap-1">
-                    {entry.attachments.map((image, imageIndex) => (
-                      <HistoryAttachment key={image.attachment_id} sessionId={sessionId} image={image}
-                        label={`Queued message ${index + 1} image ${imageIndex + 1}`} onSelect={onSelect} />
-                    ))}
                   </div>
-                )}
-              </li>
-            ))}
+                  {editing && editable && (
+                    <div className="my-1 flex flex-col gap-1">
+                      <textarea aria-label="Queued message text" autoFocus rows={3} value={editing.text}
+                        className="w-full rounded border border-border bg-background px-2 py-1 text-sm"
+                        onChange={(event) => setEdit({ ...editing, text: event.target.value })}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Escape') {
+                            event.stopPropagation();
+                            setEdit(null);
+                          }
+                        }} />
+                      <div className="flex justify-end gap-1">
+                        <Button size="sm" type="button" variant="ghost" onClick={() => setEdit(null)}>Cancel</Button>
+                        <Button size="sm" type="button" disabled={updating || !editing.text.trim() || editing.text.trim() === editing.original}
+                          onClick={async () => {
+                            if (await updateQueue({ kind: 'edit', message_id: entry.id, text: editing.text.trim(), expected_text: editing.original })) {
+                              setEdit((current) => current?.id === entry.id ? null : current);
+                            }
+                          }}>
+                          Save
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                  {!!entry.attachments.length && (
+                    <div className="flex flex-wrap gap-1">
+                      {entry.attachments.map((image, imageIndex) => (
+                        <HistoryAttachment key={image.attachment_id} sessionId={sessionId} image={image}
+                          label={`Queued message ${index + 1} image ${imageIndex + 1}`} onSelect={onSelect} />
+                      ))}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
           </ol>
         </div>
       </details>

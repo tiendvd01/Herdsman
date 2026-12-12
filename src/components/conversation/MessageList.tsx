@@ -567,7 +567,7 @@ const Row = memo(function Row({ transcript, sessionId, index, blockStart, blockE
               disclosure={{ open, onOpenChange: (next) => setOpen(rowKey, next) }} />
           </div>
           {(text.trim() || fork || excerpt) && (
-            <MessageActions text={text} onEdit={item.kind === 'user' && text.trim() && seq != null && !transcript && onEditMessage
+            <MessageActions text={text} onEdit={item.kind === 'user' && item.source !== 'steer' && text.trim() && seq != null && !transcript && onEditMessage
               ? () => onEditMessage(text, seq) : undefined} onFork={fork}
               onReply={onQuote && excerpt ? () => onQuote({ rowKey, author, excerpt, kind: 'reply' }) : undefined} />
           )}
