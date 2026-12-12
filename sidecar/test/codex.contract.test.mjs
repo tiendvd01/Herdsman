@@ -204,8 +204,15 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
       ...extraRoots.flatMap((root) => skillAt(root, 'user')),
       ...skillsIn(path.join(msg.params.cwds[0], '.agents/skills'), 'repo'),
     ] }] }); break;
+    case 'config/read': result({ config: { mcp_servers: { 'fixture-tool': { enabled: true } } } }); break;
     case 'thread/start':
-      if (fs.existsSync(path.join(cwd, 'slow-shutdown-init'))) {
+      if (msg.params.ephemeral) {
+        if (msg.params.approvalPolicy !== 'never' || msg.params.permissions !== ':read-only' ||
+            msg.params.environments?.length !== 0 || msg.params.config.mcp_servers['fixture-tool']?.enabled !== false) {
+          throw new Error('Expected a tool-free read-only title thread');
+        }
+        result({ thread: { id: 'title-thread', ephemeral: true }, approvalPolicy: 'never', sandbox: { type: 'readOnly' } });
+      } else if (fs.existsSync(path.join(cwd, 'slow-shutdown-init'))) {
         setTimeout(() => result({ thread, model: 'test-model' }), 5000);
       } else result({ thread, model: 'test-model' });
       break;
@@ -222,6 +229,15 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
       break;
     case 'turn/start': {
       const text = msg.params.input[0].text;
+      if (msg.params.threadId === 'title-thread') {
+        if (msg.params.outputSchema?.required[0] !== 'title') throw new Error('Expected structured title output');
+        const title = text.includes('nửa đêm') ? JSON.stringify({ title: 'Sửa lỗi ngày lúc nửa đêm' }) : 'Invalid JSON';
+        result({ turn: { id: 'title-turn' } });
+        notify('item/agentMessage/delta', { threadId: 'title-thread', itemId: 'title-reply', delta: title });
+        notify('item/completed', { threadId: 'title-thread', item: { type: 'agentMessage', id: 'title-reply', text: title } });
+        notify('turn/completed', { threadId: 'title-thread', turn: { id: 'title-turn', status: 'completed' } });
+        break;
+      }
       const stopBeforeReply = path.join(cwd, 'hold-turn-reply');
       if (text === 'handoff recovery' && fs.existsSync(stopBeforeReply)) {
         fs.writeFileSync(path.join(cwd, 'received-turn'), msg.params.clientUserMessageId);
@@ -328,6 +344,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
       }
       break;
     }
+    case 'thread/unsubscribe': result(); break;
     case 'turn/interrupt':
       if (msg.params.threadId === 'child-thread' && msg.params.turnId === 'child-turn') {
         childStatus = 'interrupted';
@@ -795,6 +812,32 @@ test('Codex history, live turns, approval reconnect and interrupt use the existi
     client?.close();
     await reopened.stop();
   }
+});
+
+test('Codex saves a generated title without adding its turn to the conversation', async (t) => {
+  const dataDir = tmpDataDir();
+  const binary = path.join(dataDir, 'codex-fixture');
+  fs.writeFileSync(binary, `#!/bin/sh\nexec "${process.execPath}" "${binary}.mjs" "$@"\n`, { mode: 0o700 });
+  const prompt = 'Giúp mình kiểm tra vì sao lịch hiện sai ngày lúc nửa đêm';
+  fs.writeFileSync(binary + '.mjs', fixture.replace("name: 'CLI conversation', preview: 'Old prompt'", `name: null, preview: '${prompt}'`));
+  const sidecar = await startSidecar({ dataDir, codexBinary: binary, engine: 'codex' });
+  const client = await Client.connect(sidecar.sock);
+  t.after(async () => {
+    client.close();
+    await sidecar.stop();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+  await client.hello();
+  await client.subscribe(0);
+  client.send({ cmd: 'prompt', text: prompt });
+  await client.waitFor((e) => e.type === 'turn_end');
+  const metaPath = path.join(dataDir, 'sessions', 's1', 'meta.json');
+  const readTitle = () => JSON.parse(fs.readFileSync(metaPath, 'utf8')).session_title;
+  for (let attempt = 0; attempt < 50 && !readTitle(); attempt++) await delay(20);
+  assert.equal(readTitle(), 'Sửa lỗi ngày lúc nửa đêm');
+  assert.equal(client.events.filter((event) => event.type === 'assistant_message').length, 1);
+  assert.equal(client.events.filter((event) => event.type === 'turn_end').length, 1);
+  assert.equal(client.events.some((event) => event.message_id === 'title-reply'), false);
 });
 
 test('Codex streams and replays transcript activity before and after reconnecting', async (t) => {
