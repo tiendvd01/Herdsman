@@ -162,6 +162,30 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
       result();
       break;
     case 'turn/steer':
+      if (msg.params.threadId === thread.id && msg.params.expectedTurnId === String(turn)) {
+        const text = msg.params.input[0].text;
+        if (text === 'reject this steer') {
+          send({ id: msg.id, error: { code: -32602, message: 'Rejected steer' } });
+          break;
+        }
+        if (text === 'ambiguous steer') {
+          result({ turnId: 'unexpected' });
+          break;
+        }
+        if (!msg.params.clientUserMessageId || !text.startsWith('Change direction') ||
+            !text.includes('Attached files') || msg.params.input[1]?.url !== 'data:image/png;base64,YWJj') {
+          throw new Error('Unexpected steer');
+        }
+        const item = {
+          type: 'userMessage', id: 'steer-' + turn, clientId: msg.params.clientUserMessageId, content: msg.params.input,
+        };
+        thread.turns.at(-1).items.push(item);
+        notify('item/started', { turnId: String(turn), item });
+        notify('item/completed', { turnId: String(turn), item });
+        complete('completed');
+        result({ turnId: String(turn) });
+        break;
+      }
       if (msg.params.threadId !== 'child-thread' || msg.params.expectedTurnId !== 'child-turn' ||
           msg.params.input[0].text !== 'Check the tests') {
         send({ id: msg.id, error: { code: -32602, message: 'Wrong steer target' } });
@@ -997,6 +1021,55 @@ test('Codex applies the selected effort, resets to workspace defaults, and rejec
   const unsupported = await submit('high', 'should not start');
   assert.equal(unsupported.status, 'rejected');
   assert.match(unsupported.message, /does not support/);
+});
+
+test('Codex explicitly steers the identified main turn without enqueuing or replaying', async (t) => {
+  const dataDir = fs.realpathSync(tmpDataDir());
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const binary = path.join(dataDir, 'codex-fixture');
+  fs.writeFileSync(binary, '#!/bin/sh\nexec "' + process.execPath + '" "' + binary + '.mjs" "$@"\n', { mode: 0o700 });
+  fs.writeFileSync(binary + '.mjs', fixture);
+  const sidecar = await startSidecar({ dataDir, codexBinary: binary, engine: 'codex' });
+  const client = await Client.connect(sidecar.sock);
+  try {
+    await client.hello();
+    await client.subscribe(0);
+    const opening = randomUUID();
+    client.send({ cmd: 'queue_prompt', id: opening, text: 'interrupt' });
+    const started = await client.waitFor((e) => e.type === 'user_message' && e.submission_id === opening);
+    await client.waitFor((e) => e.type === 'tool_use' && e.tool_use_id === 'interrupted');
+
+    const steer = { cmd: 'steer_prompt', id: randomUUID(), text: 'Change direction', expected_turn_id: started.codex_turn_id };
+    client.send({ ...steer, expected_turn_id: 'earlier-turn', req: 101 });
+    assert.equal((await client.waitFor((e) => e.req === 101)).code, 'steer_unavailable');
+    client.send({ ...steer, text: 'reject this steer', req: 102 });
+    assert.equal((await client.waitFor((e) => e.req === 102)).type, 'error');
+    const ambiguous = { ...steer, id: randomUUID(), text: 'ambiguous steer' };
+    client.send({ ...ambiguous, req: 103 });
+    assert.equal((await client.waitFor((e) => e.req === 103)).code, 'steer_unconfirmed');
+    client.send({ ...ambiguous, req: 104 });
+    assert.equal((await client.waitFor((e) => e.req === 104)).code, 'steer_unconfirmed');
+
+    client.send({
+      ...steer, req: 105, images: [{ media_type: 'image/png', data_b64: 'YWJj' }],
+      files: [{ name: 'notes.txt', data_b64: 'dGV4dA==' }],
+    });
+    const accepted = await client.waitFor((e) => e.type === 'user_message' && e.submission_id === steer.id);
+    const ended = await client.waitFor((e) => e.type === 'turn_end');
+    assert.equal(accepted.source, 'steer');
+    assert.equal(accepted.agent_turn_id, started.codex_turn_id);
+    assert.equal(accepted.files[0].name, 'notes.txt');
+    assert.equal(accepted.images[0].media_type, 'image/png');
+    assert.ok(accepted.seq < ended.seq);
+    assert.equal((await client.waitFor((e) => e.req === 105)).type, 'ack');
+    client.send({ ...steer, req: 106 });
+    assert.equal((await client.waitFor((e) => e.req === 106)).type, 'ack');
+    assert.deepEqual(client.events.filter((e) => e.type === 'user_message').map(({ text }) => text), ['interrupt', 'Change direction']);
+    assert.equal(client.events.some((e) => e.type === 'prompt_queue' && e.entries.some(({ id }) => id === steer.id)), false);
+  } finally {
+    client.close();
+    await sidecar.stop();
+  }
 });
 
 test('Codex queue waits for approval, preserves attachments and pauses on rejection', async (t) => {

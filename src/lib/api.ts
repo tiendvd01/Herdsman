@@ -28,6 +28,9 @@ import type {
 export type PromptQueueAction =
   | { kind: 'enqueue'; message_id: string; text: string; images: { media_type: string; data_b64: string; name?: string }[]; files?: { name: string; data_b64: string }[] }
   | { kind: 'cancel' | 'retry'; message_id: string }
+  | { kind: 'edit'; message_id: string; text: string; expected_text: string }
+  | { kind: 'move'; message_id: string; before_id: string | null }
+  | { kind: 'steer'; message_id: string; expected_turn_id: string; text: string; images: { media_type: string; data_b64: string; name?: string }[]; files?: { name: string; data_b64: string }[] }
   | { kind: 'resume' };
 
 export type ProjectCodegraphAction = 'init' | 'refresh' | 'exclude';

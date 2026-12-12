@@ -211,6 +211,16 @@ pub enum PromptQueueAction {
     },
     Cancel { message_id: String },
     Retry { message_id: String },
+    Edit { message_id: String, text: String, expected_text: String },
+    Move { message_id: String, before_id: Option<String> },
+    Steer {
+        message_id: String,
+        expected_turn_id: String,
+        text: String,
+        images: Vec<ImageInput>,
+        #[serde(default)]
+        files: Vec<FileInput>,
+    },
     Resume,
 }
 
@@ -232,11 +242,24 @@ pub async fn session_prompt_queue(st: St<'_>, id: String, action: PromptQueueAct
         }
         PromptQueueAction::Cancel { message_id } => json!({"cmd": "cancel_queued_prompt", "id": message_id}),
         PromptQueueAction::Retry { message_id } => json!({"cmd": "retry_queued_prompt", "id": message_id}),
+        PromptQueueAction::Edit { message_id, text, expected_text } => {
+            json!({"cmd": "edit_queued_prompt", "id": message_id, "text": text, "expected_text": expected_text})
+        },
+        PromptQueueAction::Move { message_id, before_id } => {
+            json!({"cmd": "move_queued_prompt", "id": message_id, "before_id": before_id})
+        },
+        PromptQueueAction::Steer { message_id, expected_turn_id, text, images, files } => {
+            json!({"cmd": "steer_prompt", "id": message_id, "expected_turn_id": expected_turn_id,
+                "text": text, "images": images, "files": files})
+        },
         PromptQueueAction::Resume => json!({"cmd": "resume_prompt_queue"}),
     };
     let has_files = command["cmd"] == "queue_prompt_with_files";
+    let needs_current_sidecar = matches!(command["cmd"].as_str(), Some("edit_queued_prompt" | "move_queued_prompt" | "steer_prompt"));
     agent::command(&st, &id, command).await.map_err(|error| {
-        if has_files && error.code == "unknown_command" {
+        if needs_current_sidecar && matches!(error.code.as_str(), "unknown_command" | "invalid_command") {
+            AppError::new("unsupported", "Restart the agent session to use these chat controls.")
+        } else if has_files && error.code == "unknown_command" {
             AppError::new("unsupported", "Reopen the agent session to send file attachments.")
         } else {
             error

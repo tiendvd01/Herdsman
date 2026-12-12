@@ -221,6 +221,7 @@ export function createCodexEngine(ctx) {
   let model = ctx.model;
   let threadId = ctx.resumeId;
   let turnId;
+  let steering;
   let interruptOnStart = false;
   let turnStartedAt;
   let acceptPrompt;
@@ -522,6 +523,12 @@ export function createCodexEngine(ctx) {
       ctx.emit('delta', { message_id: params.itemId, text: params.delta }, { live: true });
     }
     activity.onNotification(method, params);
+    if (steering && (method === 'item/started' || method === 'item/completed') && item?.type === 'userMessage'
+      && params.turnId === steering.expectedTurnId && item.clientId === steering.id) {
+      steering.echoed = true;
+      // The RPC receipt retries persistence if this early echo could not be stored.
+      try { steering.accept(); } catch {}
+    }
     if (method === 'item/completed') {
       if (item.type === 'userMessage') recordedItems.add(item.id);
       else if (item.type === 'contextCompaction') publishContext(null);
@@ -802,6 +809,30 @@ export function createCodexEngine(ctx) {
       await rpc.request('turn/steer', {
         threadId: id, expectedTurnId: turn.id, input: [{ type: 'text', text: message, text_elements: [] }],
       });
+    },
+    async steer(text, images, { id, expectedTurnId, accept }) {
+      if (!active || !turnId || turnId !== expectedTurnId || turnStartedAt == null || interruptOnStart || stopped || steering) {
+        throw Object.assign(new Error('The Codex turn changed or is not ready to steer.'), { code: 'steer_unavailable' });
+      }
+      const input = [{ type: 'text', text, text_elements: [] }, ...images.map((image) => ({
+        type: 'image', url: `data:${image.media_type};base64,${image.data_b64}`,
+      }))];
+      const admission = { id, expectedTurnId, accept };
+      steering = admission;
+      try {
+        const { turnId: acknowledgedTurnId } = await rpc.request('turn/steer', {
+          threadId, expectedTurnId, clientUserMessageId: id, input,
+        }, 8000);
+        if (acknowledgedTurnId !== expectedTurnId) {
+          throw new Error('Codex did not confirm the target turn.');
+        }
+        accept();
+      } catch (error) {
+        if (!admission.echoed && (error.rejected || error.unavailable)) throw error;
+        throw Object.assign(new Error('Could not confirm the steer was delivered.'), { code: 'steer_unconfirmed' });
+      } finally {
+        if (steering === admission) steering = undefined;
+      }
     },
     async listCommands() {
       const { skills } = await workspaceSkills();

@@ -467,7 +467,7 @@ const Row = memo(function Row({ transcript, sessionId, index, blockStart, blockE
         <MessageContent>
           <ItemView item={item} sessionId={sessionId} blockStart={blockStart} blockEnd={blockEnd} onSelect={onSelect} openFile={openFile}
             disclosure={{ open, onOpenChange: (next) => setOpen(rowKey, next) }} />
-          {(text.trim() || fork) && <MessageActions text={text} onEdit={item.kind === 'user' && text.trim() && seq != null && !transcript && onEditMessage
+          {(text.trim() || fork) && <MessageActions text={text} onEdit={item.kind === 'user' && item.source !== 'steer' && text.trim() && seq != null && !transcript && onEditMessage
               ? () => onEditMessage(text, seq) : undefined} onFork={fork} />}
         </MessageContent>
       </Message>
