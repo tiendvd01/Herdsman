@@ -134,6 +134,7 @@ export function useBackendEvents() {
         void openSessionFromNotification(qc, sessionId).catch(console.error);
       }),
       listen('workspace:changed', () => {
+        qc.invalidateQueries({ queryKey: qk.allOrchestrationWorkspaceLinks });
         qc.invalidateQueries({ queryKey: qk.allWorkspaces });
         qc.invalidateQueries({ queryKey: qk.allSessions });
         qc.invalidateQueries({ queryKey: qk.historySessions });

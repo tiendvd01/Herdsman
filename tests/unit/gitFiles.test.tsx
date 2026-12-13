@@ -19,6 +19,7 @@ import { useUiStore } from '@/stores/useUiStore';
 
 vi.mock('@/lib/api', () => ({
   api: {
+    orchestrationWorkspaceLinks: vi.fn(async () => []),
     projectList: vi.fn(), filesChanged: vi.fn(), fileDiff: vi.fn(), gitHistory: vi.fn(async () => null),
     projectFiles: vi.fn(async () => []), projectFilesChanged: vi.fn(async () => []),
     removedProjects: vi.fn(async () => []),
@@ -473,4 +474,39 @@ it('highlights the old and new code inside Git diff rows while retaining row col
     expect(token.getAttribute('style')).toContain('--syntax-keyword');
     expect(token.parentElement?.classList.contains(rowColor)).toBe(true);
   }
+});
+
+it('nests existing worker workspaces under their coordinator and keeps orphaned workers visible', () => {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+  client.setQueryData(qk.projects, [{ id: 'p1', name: 'Demo project', path: '/demo' }]);
+  client.setQueryData(qk.workspaces('p1', true), [
+    { id: 'worker-a', name: 'Check tests', dir_kind: 'worktree' },
+    { id: 'worker-b', name: 'Read repo', dir_kind: 'worktree' },
+    { id: 'w1', name: 'Coordinator', dir_kind: 'project' },
+    { id: 'orphan', name: 'Archived parent worker', dir_kind: 'worktree' },
+  ]);
+  client.setQueryData(qk.orchestrationWorkspaceLinks('p1'), [
+    { workspace_id: 'worker-a', parent_workspace_id: 'w1' },
+    { workspace_id: 'worker-b', parent_workspace_id: 'w1' },
+    { workspace_id: 'orphan', parent_workspace_id: 'missing-parent' },
+  ]);
+  useUiStore.setState({ sidebarOpen: true, collapsed: {} });
+  render(
+    <QueryClientProvider client={client}>
+      <TooltipProvider><Sidebar /></TooltipProvider>
+    </QueryClientProvider>
+  );
+
+  const workers = screen.getByRole('list', { name: 'Worker workspaces' });
+  const parent = screen.getByText('Coordinator').closest('li');
+  expect(parent?.contains(workers)).toBe(true);
+  expect(workers.contains(screen.getByRole('button', { name: /Archived parent worker/ }))).toBe(false);
+  expect(within(workers).getAllByRole('button')).toHaveLength(2);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Collapse workers for Coordinator' }));
+  expect(screen.queryByRole('list', { name: 'Worker workspaces' })).toBeNull();
+  act(() => useUiStore.getState().selectWorkspace('p1', 'worker-a'));
+  expect(screen.getByRole('button', { name: /Check tests/ }).getAttribute('aria-current')).toBe('page');
+  fireEvent.click(within(workers).getByRole('button', { name: /Read repo/ }));
+  expect(useUiStore.getState().workspaceId).toBe('worker-b');
 });

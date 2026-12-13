@@ -245,8 +245,35 @@ function ProjectNode({ project, reorder, switcher, pulls, removeProject }: {
   const reopenedWorkspaceIds = useUiStore((s) => s.reopenedWorkspaceIds);
   const { data: projectWorkspaces = [], isSuccess: workspacesLoaded } = useWorkspaces(project.id, true);
   const workspaces = projectWorkspaces.filter((w) => w.deleted_at == null && (w.archived_at == null || reopenedWorkspaceIds.includes(w.id)));
-  const workspaceOrder = useNavigationOrder(`workspaces:${project.id}`, workspaces.map((w) => w.id), 'vertical', workspacesLoaded);
+  const { data: links = [], isSuccess: linksLoaded } = useQuery({
+    queryKey: qk.orchestrationWorkspaceLinks(project.id),
+    queryFn: () => api.orchestrationWorkspaceLinks(project.id),
+    enabled: workspaces.length > 0,
+    retry: false,
+  });
   const workspacesById = new Map(workspaces.map((w) => [w.id, w]));
+  const parents = new Map<string, string>();
+  for (const link of links) {
+    if (!workspacesById.has(link.workspace_id) || !workspacesById.has(link.parent_workspace_id)) continue;
+    // A coordinator session can move to another workspace after dispatch.
+    let ancestor: string | undefined = link.parent_workspace_id;
+    while (ancestor && ancestor !== link.workspace_id) ancestor = parents.get(ancestor);
+    if (!ancestor) parents.set(link.workspace_id, link.parent_workspace_id);
+  }
+  const childrenByParent = new Map<string, string[]>();
+  const selectedAncestors = new Set<string>();
+  for (const { id: child } of workspaces) {
+    const parent = parents.get(child);
+    if (!parent) continue;
+    const children = childrenByParent.get(parent) ?? [];
+    children.push(child);
+    childrenByParent.set(parent, children);
+  }
+  for (let parent = selectedWs ? parents.get(selectedWs) : undefined; parent; parent = parents.get(parent)) {
+    selectedAncestors.add(parent);
+  }
+  const roots = workspaces.filter((w) => !parents.has(w.id)).map((w) => w.id);
+  const workspaceOrder = useNavigationOrder(`workspaces:${project.id}`, roots, 'vertical', workspacesLoaded && (linksLoaded || !workspaces.length));
   const [renaming, setRenaming] = useState(false);
   const [editingPostscript, setEditingPostscript] = useState(false);
   const [showCodegraph, setShowCodegraph] = useState(false);
@@ -262,6 +289,21 @@ function ProjectNode({ project, reorder, switcher, pulls, removeProject }: {
     for (const branchPulls of pullsByBranch.values()) {
       branchPulls.sort((a, b) => Number(b.state === 'OPEN') - Number(a.state === 'OPEN') || b.number - a.number);
     }
+  }
+
+  function renderWorkspace(id: string, order: ReturnType<typeof useNavigationOrder>): ReactNode {
+    const workspace = workspacesById.get(id)!;
+    const children = childrenByParent.get(id);
+    const linkedPulls = workspace.dir_kind === 'worktree' && !workspace.worktree_removed && workspace.branch
+      ? pullsByBranch.get(workspace.branch) : undefined;
+    return (
+      <WorkspaceTreeItem key={id} workspace={workspace} reorder={order} selected={selectedWs === id}
+        repository={repository} linkedPulls={linkedPulls}
+        activeDescendant={selectedAncestors.has(id) ? selectedWs : undefined}
+        onSelect={() => useUiStore.getState().selectWorkspace(project.id, id)}>
+        {children && <WorkerWorkspaces parentId={id} ids={children} renderWorkspace={renderWorkspace} />}
+      </WorkspaceTreeItem>
+    );
   }
 
   return (
@@ -328,23 +370,7 @@ function ProjectNode({ project, reorder, switcher, pulls, removeProject }: {
       <AnimatePresence initial={false}>
         {(switcher || !collapsed) && <ProjectList>
           {workspaces.length === 0 ? <li className="px-2 py-1.5 text-xs text-muted-foreground">No workspaces yet</li> : null}
-          {workspaceOrder.order.map((id) => {
-            const w = workspacesById.get(id)!;
-            const on = selectedWs === w.id;
-            const isWt = w.dir_kind === 'worktree';
-            const linkedPulls = isWt && !w.worktree_removed && w.branch ? pullsByBranch.get(w.branch) : undefined;
-            return (
-              <WorkspaceTreeItem
-                key={w.id}
-                workspace={w}
-                reorder={workspaceOrder}
-                selected={on}
-                repository={repository}
-                linkedPulls={linkedPulls}
-                onSelect={() => useUiStore.getState().selectWorkspace(project.id, w.id)}
-              />
-            );
-          })}
+          {workspaceOrder.order.map((id) => renderWorkspace(id, workspaceOrder))}
         </ProjectList>}
       </AnimatePresence>
       <RenameDialog
@@ -360,6 +386,19 @@ function ProjectNode({ project, reorder, switcher, pulls, removeProject }: {
       {showCodegraph && <ProjectCodegraphDialog project={project} onClose={() => setShowCodegraph(false)} />}
       {editingPostscript && <WorktreePostscriptDialog projectId={project.id} onClose={() => setEditingPostscript(false)} />}
     </div>
+  );
+}
+
+function WorkerWorkspaces({ parentId, ids, renderWorkspace }: {
+  parentId: string;
+  ids: string[];
+  renderWorkspace: (id: string, order: ReturnType<typeof useNavigationOrder>) => ReactNode;
+}) {
+  const order = useNavigationOrder(`worker-workspaces:${parentId}`, ids, 'vertical');
+  return (
+    <ul aria-label="Worker workspaces" className="flex flex-col gap-0.5">
+      {order.order.map((id) => renderWorkspace(id, order))}
+    </ul>
   );
 }
 

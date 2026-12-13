@@ -105,6 +105,37 @@ pub(crate) fn orchestration_workers(st: St<'_>, session_id: String) -> AppResult
     list(&st, &session_id)
 }
 
+#[derive(Serialize)]
+pub(crate) struct WorkerWorkspaceLink {
+    workspace_id: String,
+    parent_workspace_id: String,
+}
+
+#[tauri::command]
+pub(crate) fn orchestration_workspace_links(
+    st: St<'_>,
+    project_id: String,
+) -> AppResult<Vec<WorkerWorkspaceLink>> {
+    let db = st.db.lock();
+    let mut query = db.prepare(
+        "SELECT dispatch.workspace_id, coordinator.workspace_id
+         FROM worker_dispatches dispatch
+         JOIN sessions coordinator ON coordinator.id = dispatch.coordinator_session_id
+         JOIN workspaces parent ON parent.id = coordinator.workspace_id
+         JOIN workspaces child ON child.id = dispatch.workspace_id
+         WHERE parent.project_id = ?1 AND child.project_id = ?1 AND child.id <> parent.id",
+    )?;
+    let links = query
+        .query_map([project_id], |row| {
+            Ok(WorkerWorkspaceLink {
+                workspace_id: row.get(0)?,
+                parent_workspace_id: row.get(1)?,
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(links)
+}
+
 #[tauri::command]
 pub(crate) fn orchestration_open_worker(
     st: St<'_>,

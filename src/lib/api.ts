@@ -383,6 +383,8 @@ export const api = {
   projectCheckout: (projectId: string) =>
     invoke<{ kind: 'branch'; name: string } | { kind: 'detached' } | null>('project_checkout', { projectId }),
 
+  orchestrationWorkspaceLinks: (projectId: string) =>
+    invoke<{ workspace_id: string; parent_workspace_id: string }[]>('orchestration_workspace_links', { projectId }),
   orchestrationWorkers: (sessionId: string) =>
     invoke<OrchestrationWorker[]>('orchestration_workers', { sessionId }),
   orchestrationOpenWorker: (sessionId: string, dispatchId: string) =>

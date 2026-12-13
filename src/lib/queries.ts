@@ -15,6 +15,8 @@ export const qk = {
   allWorkspaceTerminals: ['workspace-terminals'] as const,
   workspaceTerminals: (workspaceId: string) => ['workspace-terminals', workspaceId] as const,
   orchestration: ['orchestration'] as const,
+  allOrchestrationWorkspaceLinks: ['orchestration', 'workspace-links'] as const,
+  orchestrationWorkspaceLinks: (projectId: string) => ['orchestration', 'workspace-links', projectId] as const,
   orchestrationWorkers: (sessionId: string) => ['orchestration', sessionId] as const,
   agentTree: (sessionId: string) => ['agentTree', sessionId] as const,
   projectCheckout: (projectId: string) => ['project-checkout', projectId] as const,

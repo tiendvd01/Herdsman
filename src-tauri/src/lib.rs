@@ -505,6 +505,7 @@ pub fn run() {
             worktree_postscript::project_postscript_set,
             worktree_postscript::workspace_postscript_get,
             orchestration::orchestration_workers,
+            orchestration::orchestration_workspace_links,
             orchestration::orchestration_open_worker,
             commands::workspaces::workspace_rename,
             commands::workspaces::workspace_open_in_zed,
