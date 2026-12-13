@@ -10,6 +10,7 @@ const checks = vi.hoisted(() => ({
   attach: vi.fn(async (_id: string, _address: string, _rows: number, _cols: number, _onOutput: (buffer: ArrayBuffer) => void) => {}),
   closeWindow: vi.fn(async () => {}),
   onData: vi.fn(),
+  keyHandler: vi.fn<(handler: (event: KeyboardEvent) => boolean) => void>(),
   input: vi.fn(async (_id: string, _data: Uint8Array) => {}),
   detach: vi.fn(async () => {}),
   fit: vi.fn(),
@@ -24,6 +25,7 @@ const checks = vi.hoisted(() => ({
 }));
 
 vi.mock('@xterm/addon-fit', () => ({ FitAddon: class { fit = checks.fit; } }));
+vi.mock('@/lib/platform', () => ({ IS_MAC: true }));
 
 vi.mock('@tauri-apps/api/window', () => ({
   getCurrentWindow: () => ({ close: checks.closeWindow }),
@@ -47,7 +49,11 @@ vi.mock('@xterm/xterm', () => ({
     loadAddon() {}
     open() {}
     focus = checks.focus;
+    attachCustomKeyEventHandler = checks.keyHandler;
+    private dataListener?: (data: string) => void;
+    input(data: string) { this.dataListener?.(data); }
     onData(listener: (data: string) => void) {
+      this.dataListener = listener;
       checks.onData(listener);
       return { dispose() {} };
     }
@@ -234,6 +240,33 @@ it('navigates the terminal buffer and clears the selection on Escape', () => {
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(checks.clearDecorations).toHaveBeenCalled();
     expect(screen.queryByRole('searchbox')).toBeNull();
+  } finally {
+    view.unmount();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('forwards the whole OpenKey replacement to Neovim while leaving ordinary keys to xterm', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  const view = render(<WorkspaceTerminal workspaceId="ws" address="nvim" live neovim />);
+  try {
+    const handler = checks.keyHandler.mock.lastCall?.[0];
+    expect(handler).toBeDefined();
+    if (!handler) return;
+    await act(async () => {});
+    const replacement = new KeyboardEvent('keydown', { key: 'ếng Việt', code: 'KeyA', cancelable: true });
+    await act(async () => {
+      expect(handler(replacement)).toBe(false);
+    });
+    expect(replacement.defaultPrevented).toBe(true);
+    expect(checks.input.mock.lastCall?.[1]).toEqual(new TextEncoder().encode('ếng Việt'));
+
+    for (const init of [
+      { key: 'â' }, { key: 'Escape' }, { key: 'p', ctrlKey: true },
+      { key: 'ếng', metaKey: true }, { key: 'ếng', isComposing: true },
+    ]) {
+      expect(handler(new KeyboardEvent('keydown', init))).toBe(true);
+    }
   } finally {
     view.unmount();
     vi.unstubAllGlobals();

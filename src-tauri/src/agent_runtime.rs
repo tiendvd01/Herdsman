@@ -14,7 +14,7 @@ pub(crate) enum Runtime {
 static CLAUDE_INSTALL: Mutex<()> = Mutex::const_new(());
 static CODEX_INSTALL: Mutex<()> = Mutex::const_new(());
 
-fn executable(path: &Path) -> bool {
+pub(crate) fn executable(path: &Path) -> bool {
     path.metadata()
         .is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
 }

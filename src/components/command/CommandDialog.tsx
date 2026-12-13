@@ -63,6 +63,7 @@ export function CommandDialog() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.isComposing || e.defaultPrevented || document.querySelector('[data-record-shortcut]')) return;
+      if (e.target instanceof Element && e.target.closest('[data-neovim-terminal]') && !(IS_MAC && e.metaKey)) return;
       const find = (e.code === 'KeyF' || e.key?.toLowerCase() === 'f') && !e.altKey && !e.shiftKey
         && (IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey);
       if (find && !isDialogOpen() && openFindInView(e.target)) {

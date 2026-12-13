@@ -214,6 +214,14 @@ export interface ProjectFileDocument {
 export interface WorkspaceTerminalRef {
   address: string;
   state: string;
+  labels?: Record<string, string>;
+}
+
+export interface BinaryIntegration {
+  name: string;
+  path: string | null;
+  status: 'connected' | 'disconnected' | 'detected' | 'missing';
+  version: string | null;
 }
 
 export interface ProcessUsage {
@@ -266,6 +274,10 @@ export const api = {
     invoke<WorkspaceTerminalRef[]>('workspace_terminal_list', { workspaceId }),
   workspaceTerminalCreate: (workspaceId: string) =>
     invoke<WorkspaceTerminalRef>('workspace_terminal_create', { workspaceId }),
+  workspaceTerminalCreateTab: (workspaceId: string) =>
+    invoke<WorkspaceTerminalRef>('workspace_terminal_create_tab', { workspaceId }),
+  workspaceTerminalOpenNeovim: (workspaceId: string, path: string) =>
+    invoke<WorkspaceTerminalRef>('workspace_terminal_open_neovim', { workspaceId, path }),
   workspaceTerminalStop: (workspaceId: string, address: string) =>
     invoke<void>('workspace_terminal_stop', { workspaceId, address }),
   workspaceTerminalAttach: (id: string, workspaceId: string, address: string, rows: number, cols: number, onOutput: (bytes: ArrayBuffer) => void) =>
@@ -296,6 +308,7 @@ export const api = {
     invoke<void>('project_markdown_download', { projectId, workspaceId, path, text }),
 
   appInfo: () => invoke<AppInfo>('app_info'),
+  binaryIntegrations: () => invoke<BinaryIntegration[]>('binary_integrations'),
   issueMentions: (githubAccount: string | null) => invoke<IssueMention[]>('issue_mentions', { githubAccount }),
   issueMentionContext: (githubAccount: string | null, repository: string, number: number) =>
     invoke<IssueMentionContext>('issue_mention_context', { githubAccount, repository, number }),

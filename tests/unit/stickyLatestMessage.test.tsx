@@ -126,6 +126,18 @@ it.each(['claude', 'codex'] as const)('uses the active %s turn for Steer and kee
   expect(box.value).toBe('');
 });
 
+it.each(['Quoting Codex', 'Replying to You'])('renders %s as a blockquote in message history', (attribution) => {
+  useSessionStore.getState().applyEvents('codex', [userMessage(1,
+    `Is 5 > 3?\n\n> ${attribution}:\n> User OAuth Token\n> \n> https://slack.com`,
+  )]);
+  const { container } = render(<MessageList sessionId="codex" working={false} agentName="Codex" />);
+
+  const quote = container.querySelector('blockquote');
+  expect(quote?.textContent).toBe(`${attribution}:User OAuth Token\n\nhttps://slack.com`);
+  expect(quote?.querySelector('a')?.getAttribute('href')).toBe('https://slack.com');
+  expect(screen.getByText('Is 5 > 3?').closest('blockquote')).toBeNull();
+});
+
 it('animates a newly appended message when following the conversation', () => {
   const { applyEvents } = useSessionStore.getState();
   applyEvents('codex', [userMessage(1, 'Previous message')]);

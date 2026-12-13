@@ -26,6 +26,8 @@ interface UiState {
   projectId: string | null;
   workspaceId: string | null;
   sessionByWorkspace: Record<string, string>;
+  workspaceTerminalTab: Record<string, { address: string } | undefined>;
+  selectWorkspaceTerminalTab: (workspaceId: string, address?: string) => void;
   recentWorkspaceIds: string[];
   reopenedWorkspaceIds: string[];
   tempTabs: Record<string, string[]>; // finished sessions reopened from history (temporary tabs)
@@ -158,6 +160,10 @@ export const useUiStore = create<UiState>()(
       newWorkspaceFor: null,
       screen: 'projects',
       workspaceTerminalNames: {},
+      workspaceTerminalTab: {},
+      selectWorkspaceTerminalTab: (workspaceId, address) => set((s) => ({
+        workspaceTerminalTab: { ...s.workspaceTerminalTab, [workspaceId]: address ? { address } : undefined },
+      })),
       setWorkspaceTerminalName: (address, name) => set((s) => {
         const workspaceTerminalNames = { ...s.workspaceTerminalNames };
         if (name) workspaceTerminalNames[address] = name;
@@ -191,7 +197,10 @@ export const useUiStore = create<UiState>()(
           const sessionByWorkspace = { ...s.sessionByWorkspace };
           if (sessionId === null) delete sessionByWorkspace[workspaceId];
           else sessionByWorkspace[workspaceId] = sessionId;
-          return sessionId === null ? { sessionByWorkspace } : { workspaceId, sessionByWorkspace };
+          return sessionId === null ? { sessionByWorkspace } : {
+            workspaceId, sessionByWorkspace,
+            workspaceTerminalTab: { ...s.workspaceTerminalTab, [workspaceId]: undefined },
+          };
         }),
       addTempTab: (workspaceId, sessionId) =>
         set((s) => {
@@ -203,6 +212,7 @@ export const useUiStore = create<UiState>()(
       openHistoryTab: (workspaceId, tab) => set((s) => ({
         historyTabs: { ...s.historyTabs, [workspaceId]: { ...s.historyTabs[workspaceId], [tab.session.id]: tab } },
         sessionByWorkspace: { ...s.sessionByWorkspace, [workspaceId]: tab.session.id },
+        workspaceTerminalTab: { ...s.workspaceTerminalTab, [workspaceId]: undefined },
       })),
       hideHistoryTab: (workspaceId, sessionId) => set((s) => {
         const tabs = { ...s.historyTabs[workspaceId] };

@@ -7,6 +7,7 @@ import { useQueries, useQuery } from '@tanstack/react-query';
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
 import { AlertCircle, ChevronRight, Folder, Search, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { api, errMsg, type ProjectFileEntry } from '@/lib/api';
@@ -21,13 +22,19 @@ interface Row extends ProjectFileEntry {
   parent: string;
 }
 
-export function FileTree({ project, workspaceId, tabWorkspaceId = workspaceId }: { project: Project; workspaceId?: string; tabWorkspaceId?: string }) {
+export function FileTree({ project, workspaceId, tabWorkspaceId = workspaceId, neovim }: {
+  project: Project;
+  workspaceId?: string;
+  tabWorkspaceId?: string;
+  neovim?: { root: string; pending: boolean; open: (path: string) => void };
+}) {
   const scope = workspaceId ? [workspaceId] as const : [] as const;
   const [expanded, setExpanded] = useState<string[]>([]);
   const [focused, setFocused] = useState('');
   const [searchFocused, setSearchFocused] = useState('');
   const [searchText, setSearchText] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [menu, setMenu] = useState<{ path: string; x: number; y: number }>();
   const searchInput = useRef<HTMLInputElement>(null);
   const home = useContext(HomeDirectory);
   const entered = searchText.trimStart();
@@ -115,6 +122,14 @@ export function FileTree({ project, workspaceId, tabWorkspaceId = workspaceId }:
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     const row = rows[focusIndex];
     if (!row) return;
+    if ((event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) && canOpenInNeovim(row)) {
+      const bounds = document.getElementById(`file-tree-${focusIndex}`)?.getBoundingClientRect();
+      if (!bounds) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setMenu({ path: row.path, x: bounds.left, y: bounds.bottom });
+      return;
+    }
     let next = focusIndex;
     switch (event.key) {
       case 'ArrowDown': next++; break;
@@ -152,6 +167,11 @@ export function FileTree({ project, workspaceId, tabWorkspaceId = workspaceId }:
     const relative = path.startsWith(prefix) ? path.slice(prefix.length) : '';
     const inProject = relative && relative.split('/').every((part) => part && part !== '.' && part !== '..');
     return inProject ? relative : path;
+  }
+
+  function canOpenInNeovim(row: Row) {
+    return neovim && !row.directory && (!row.path.startsWith('/')
+      || (neovim.root && row.path.startsWith(`${neovim.root.replace(/\/+$/, '')}/`)));
   }
 
   const root = queries[0];
@@ -222,6 +242,12 @@ export function FileTree({ project, workspaceId, tabWorkspaceId = workspaceId }:
                   aria-selected={row.directory ? undefined : selected}
                   aria-label={ignored ? `${rowLabel}, Git ignored` : change ? `${rowLabel}, Git status: ${change.label}` : searching ? rowLabel : undefined}
                   onClick={() => { host.current?.focus({ preventScroll: true }); select(row); }}
+                  onContextMenu={(event) => {
+                    if (!canOpenInNeovim(row)) return;
+                    event.preventDefault();
+                    focusRow(row.path);
+                    setMenu({ path: row.path, x: event.clientX, y: event.clientY });
+                  }}
                   style={{ top: start, height: size - 2, paddingLeft: 8 + row.depth * 14 }}
                   className={cn('absolute inset-x-0', fileRow,
                     selected && selectedFileRow,
@@ -239,6 +265,18 @@ export function FileTree({ project, workspaceId, tabWorkspaceId = workspaceId }:
           </div>
         </div>
       ) : null}
+      <DropdownMenu open={!!menu} onOpenChange={(open) => { if (!open) setMenu(undefined); }}>
+        <DropdownMenuTrigger aria-hidden="true" tabIndex={-1} className="pointer-events-none fixed size-0"
+          style={{ left: menu?.x, top: menu?.y }} />
+        <DropdownMenuContent sideOffset={0} onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          host.current?.focus({ preventScroll: true });
+        }}>
+          <DropdownMenuItem disabled={neovim?.pending} onSelect={() => { if (menu) neovim?.open(menu.path); }}>
+            Open in Neovim
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </>
   );
 }

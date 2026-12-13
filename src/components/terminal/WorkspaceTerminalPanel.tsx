@@ -11,13 +11,23 @@ import { toast } from '@/components/ui/toast';
 import { api, errMsg, type WorkspaceTerminalRef } from '@/lib/api';
 import { qk } from '@/lib/queries';
 import { useUiStore } from '@/stores/useUiStore';
+import { useFileStore } from '@/stores/useFileStore';
 import { cn } from '@/lib/utils';
 
 const WorkspaceTerminal = lazy(() => import('./WorkspaceTerminal'));
 
-export function useWorkspaceTerminals(workspaceId: string | undefined, visible: boolean) {
+export function isNeovimTerminal(terminal: WorkspaceTerminalRef) {
+  return !!terminal.labels?.['herdsman.nvim_socket'];
+}
+
+export function activateWorkspaceTerminalTab(workspaceId: string, address: string) {
+  void useFileStore.getState().activate(workspaceId);
+  useUiStore.getState().selectWorkspaceTerminalTab(workspaceId, address);
+}
+
+export function useWorkspaceTerminals(workspaceId: string | undefined, visible: boolean, inTab = false) {
   const queryKey = qk.workspaceTerminals(workspaceId ?? '');
-  const createKey = [...queryKey, 'create'];
+  const createKey = [...queryKey, inTab ? 'create-tab' : 'create'];
   const client = useQueryClient();
   const [selected, setSelected] = useState<string>();
   const list = useQuery({
@@ -28,21 +38,37 @@ export function useWorkspaceTerminals(workspaceId: string | undefined, visible: 
     refetchInterval: ({ state }) => state.error || state.data?.length ? 1000 : false,
     refetchIntervalInBackground: true,
   });
-  const terminals = list.isError ? [] : list.data ?? [];
+  const terminals = list.isError ? [] : (list.data ?? []).filter((terminal) =>
+    (isNeovimTerminal(terminal) || terminal.labels?.['herdsman.terminal_view'] === 'tab') === inTab);
   const active = terminals.find(({ address }) => address === selected)?.address ?? terminals[0]?.address;
+  async function cacheTerminal(terminal: WorkspaceTerminalRef, id: string) {
+    const queryKey = qk.workspaceTerminals(id);
+    await client.cancelQueries({ queryKey });
+    client.setQueryData<WorkspaceTerminalRef[]>(queryKey, (items = []) => items.some(({ address }) => address === terminal.address)
+      ? items.map((item) => item.address === terminal.address ? terminal : item)
+      : [...items, terminal]);
+    void client.invalidateQueries({ queryKey });
+  }
   const create = useMutation({
     mutationKey: createKey,
-    mutationFn: (id: string) => api.workspaceTerminalCreate(id),
+    mutationFn: (id: string) => inTab ? api.workspaceTerminalCreateTab(id) : api.workspaceTerminalCreate(id),
     onSuccess: async (terminal, id) => {
-      const queryKey = qk.workspaceTerminals(id);
-      await client.cancelQueries({ queryKey });
-      client.setQueryData<WorkspaceTerminalRef[]>(queryKey, (items) => [
-        ...(items ?? []).filter(({ address }) => address !== terminal.address),
-        terminal,
-      ]);
-      if (useUiStore.getState().workspaceId === id) setSelected(terminal.address);
-      void client.invalidateQueries({ queryKey });
+      await cacheTerminal(terminal, id);
+      if (useUiStore.getState().workspaceId !== id) return;
+      if (inTab) activateWorkspaceTerminalTab(id, terminal.address);
+      else setSelected(terminal.address);
     },
+    onError: (error) => { if (inTab) toast(errMsg(error), 'error'); },
+  });
+  const openNeovim = useMutation({
+    mutationFn: ({ id, path }: { id: string; path: string }) => api.workspaceTerminalOpenNeovim(id, path),
+    onSuccess: async (terminal, { id }) => {
+      await cacheTerminal(terminal, id);
+      const ui = useUiStore.getState();
+      if (ui.workspaceId !== id || ui.screen !== 'projects') return;
+      activateWorkspaceTerminalTab(id, terminal.address);
+    },
+    onError: (error) => toast(errMsg(error), 'error'),
   });
   const close = useMutation({
     mutationKey: [...queryKey, 'close'],
@@ -59,7 +85,7 @@ export function useWorkspaceTerminals(workspaceId: string | undefined, visible: 
   });
 
   const creating = useIsMutating({ mutationKey: createKey }) > 0;
-  return { terminals, active, setSelected, list, create, close, creating };
+  return { terminals, active, setSelected, list, create, close, creating, openNeovim };
 }
 
 export function WorkspaceTerminalPanel({ workspaceId, visible, terminals, active, setSelected, list, create, close, creating }:

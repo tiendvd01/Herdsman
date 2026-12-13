@@ -26,7 +26,7 @@ import { useFindInView } from '@/lib/findInView';
 import { useFileStore } from '@/stores/useFileStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { isHcShell } from '@/lib/hcShell';
-import { clockTime } from '@/lib/utils';
+import { clockTime, cn } from '@/lib/utils';
 import type { ChatAttachment, OrchestrationWorker } from '@/lib/types';
 import { ImagePreview, ImageThumbnail, UnavailableImage, type ImageSelection } from './ImagePreview';
 import { Markdown } from './Markdown';
@@ -809,7 +809,14 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
   openFile: OpenFile;
 }) {
   switch (item.kind) {
-    case 'user':
+    case 'user': {
+      // Match the quote appended by Composer's promptText, including in saved messages.
+      const quote = /(?:^|\r?\n\r?\n)> ((?:Quoting|Replying to) [^\r\n]+:)\r?\n((?:> [^\r\n]*(?:\r?\n|$))+)$/u.exec(item.text);
+      const renderText = (text: string) => splitWebLinks(text).map((part, index) => index % 2
+        ? <WebLink key={index} href={part}><span className="underline underline-offset-2">{part}</span></WebLink>
+        : fileParts(part).map(({ text, path }, i) => path
+          ? <FileLink sessionId={sessionId} key={`${index}-${i}`} {...fileReference(path)} open={openFile}>{text}</FileLink>
+          : text));
       return (
         <Bubble align="end" className="items-end gap-2 pt-4">
           {item.images.length > 0 && (
@@ -836,11 +843,13 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
                 <Terminal className="size-3" /> via hc send
               </div>
             ) : null}
-            {splitWebLinks(item.text).map((part, index) => index % 2
-              ? <WebLink key={index} href={part}><span className="underline underline-offset-2">{part}</span></WebLink>
-              : fileParts(part).map(({ text, path }, i) => path
-                ? <FileLink sessionId={sessionId} key={`${index}-${i}`} {...fileReference(path)} open={openFile}>{text}</FileLink>
-                : text))}
+            {renderText(quote ? item.text.slice(0, quote.index) : item.text)}
+            {quote && (
+              <blockquote className={cn('border-l-2 border-muted-foreground/40 pl-3', quote.index > 0 && 'mt-2')}>
+                <div className="text-xs font-medium text-muted-foreground">{quote[1]}</div>
+                <div>{renderText(quote[2].replace(/^> /gm, ''))}</div>
+              </blockquote>
+            )}
           </BubbleContent>
           {sending && (
             <span role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -849,6 +858,7 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
           )}
         </Bubble>
       );
+    }
     case 'assistant':
       return (
         <div className="flex flex-col gap-4 pt-2">

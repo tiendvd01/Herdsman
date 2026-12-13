@@ -1,8 +1,9 @@
 use super::St;
+use crate::agent_runtime::{executable, Runtime};
 use crate::error::{AppError, AppResult};
 use crate::store;
 use serde::Serialize;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 
 #[derive(Serialize)]
@@ -23,6 +24,89 @@ pub fn app_info(st: St<'_>) -> AppInfo {
         node_path: st.node.as_ref().map(|p| p.to_string_lossy().into()),
         data_dir: st.data_dir.to_string_lossy().into(),
     }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum BinaryStatus {
+    Connected,
+    Disconnected,
+    Detected,
+    Missing,
+}
+
+#[derive(Serialize)]
+pub struct BinaryIntegration {
+    name: &'static str,
+    path: Option<String>,
+    status: BinaryStatus,
+    version: Option<String>,
+}
+
+impl BinaryIntegration {
+    fn detect(name: &'static str, path: Option<PathBuf>) -> Self {
+        let path = path
+            .filter(|path| executable(path))
+            .map(|path| path.to_string_lossy().into_owned());
+        let status = if path.is_some() {
+            BinaryStatus::Detected
+        } else {
+            BinaryStatus::Missing
+        };
+        Self {
+            name,
+            path,
+            status,
+            version: None,
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn binary_integrations(st: St<'_>) -> AppResult<Vec<BinaryIntegration>> {
+    let st = st.inner().clone();
+    let local = tokio::task::spawn_blocking(move || {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let on_path = |name: &str| {
+            std::env::split_paths(&path)
+                .filter(|dir| dir.is_absolute())
+                .map(|dir| dir.join(name))
+                .find(|candidate| executable(candidate))
+        };
+        let detect = BinaryIntegration::detect;
+        let mut hc = detect("hc", st.hc.as_ref().map(|hc| hc.bin.clone()));
+        if hc.path.is_some() {
+            hc.status = if st.hc_connected.load(Ordering::SeqCst) {
+                BinaryStatus::Connected
+            } else {
+                BinaryStatus::Disconnected
+            };
+            hc.version = st.hc_version.lock().clone();
+        }
+        vec![
+            hc,
+            detect("Node.js", st.node.clone()),
+            detect("Codex", Runtime::Codex.installed(&st)),
+            detect("Claude Code", Runtime::Claude.installed(&st)),
+            detect("Neovim", crate::workspace_terminal::neovim_on_path()),
+            detect("Git", on_path("git")),
+            detect(
+                "TypeScript language server",
+                crate::hc::which_in_login_shell("typescript-language-server")
+                    .or_else(|| on_path("typescript-language-server")),
+            ),
+        ]
+    });
+    let (local, github, codegraph) = tokio::join!(
+        local,
+        crate::pull_requests::github_cli_binary(),
+        crate::project_codegraph::find_tool(),
+    );
+    let mut integrations =
+        local.map_err(|err| AppError::new("binary_integrations", err.to_string()))?;
+    integrations.push(BinaryIntegration::detect("GitHub CLI", github));
+    integrations.push(BinaryIntegration::detect("CodeGraph", codegraph));
+    Ok(integrations)
 }
 
 /// Installed font family names, sorted, without hidden `.`-prefixed system families.
@@ -117,6 +201,24 @@ pub fn settings_get(st: St<'_>, key: String) -> AppResult<Option<String>> {
 #[tauri::command]
 pub fn settings_set(st: St<'_>, key: String, value: String) -> AppResult<()> {
     store::setting_set(&st.db.lock(), &key, &value)
+}
+
+#[cfg(test)]
+#[test]
+fn binary_integrations_require_an_executable_file() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("tool");
+    std::fs::write(&path, "").unwrap();
+    let missing = BinaryIntegration::detect("Tool", Some(path.clone()));
+    assert!(matches!(missing.status, BinaryStatus::Missing));
+    assert!(missing.path.is_none());
+
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let detected = BinaryIntegration::detect("Tool", Some(path.clone()));
+    assert!(matches!(detected.status, BinaryStatus::Detected));
+    assert_eq!(detected.path.as_deref(), path.to_str());
 }
 
 #[cfg(test)]

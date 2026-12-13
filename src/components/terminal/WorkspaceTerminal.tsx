@@ -12,15 +12,19 @@ import { CODE_FONT_SIZE } from '@/lib/uiZoom';
 import { withAlpha } from '@/theme/color';
 import { useUiStore } from '@/stores/useUiStore';
 import { Button } from '@/components/ui/button';
+import { IS_MAC } from '@/lib/platform';
+import { forwardNeovimText } from './neovimInput';
 
 let nextFontAlias = 0;
 
-export default function WorkspaceTerminal({ workspaceId, address, live, visible = true, onCloseWindow }: {
+export default function WorkspaceTerminal({ workspaceId, address, live, visible = true, onCloseWindow, focusRequest, neovim }: {
   workspaceId?: string;
   address: string;
   live: boolean;
   visible?: boolean;
   onCloseWindow?: () => Promise<void>;
+  focusRequest?: { address: string };
+  neovim?: boolean;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const renderer = useRef<{ terminal: Terminal; fit: FitAddon; search: SearchAddon }>();
@@ -81,6 +85,9 @@ export default function WorkspaceTerminal({ workspaceId, address, live, visible 
       terminal.loadAddon(search);
       terminal.open(element);
       terminal.textarea?.setAttribute('spellcheck', 'false');
+      if (neovim && IS_MAC) {
+        terminal.attachCustomKeyEventHandler((event) => forwardNeovimText(event, (text) => terminal.input(text)));
+      }
     } catch (error) {
       terminal.dispose();
       throw error;
@@ -136,7 +143,7 @@ export default function WorkspaceTerminal({ workspaceId, address, live, visible 
       terminal.dispose();
       void attachment.then(() => api.workspaceTerminalDetach(id)).catch(() => {});
     };
-  }, [workspaceId, address, attempt, onCloseWindow]);
+  }, [workspaceId, address, attempt, onCloseWindow, neovim]);
 
   useEffect(() => {
     if (!visible) return;
@@ -146,7 +153,7 @@ export default function WorkspaceTerminal({ workspaceId, address, live, visible 
     } else {
       renderer.current?.terminal.focus();
     }
-  }, [visible, workspaceId, address, attempt]);
+  }, [visible, workspaceId, address, attempt, focusRequest]);
 
   useEffect(() => {
     const view = renderer.current;
@@ -229,7 +236,7 @@ export default function WorkspaceTerminal({ workspaceId, address, live, visible 
           }} />
       )}
       <div className="flex min-h-0 flex-1 flex-col p-2">
-        <div ref={container} aria-label="Terminal" style={{ fontFamily, fontSize }}
+        <div ref={container} aria-label="Terminal" data-neovim-terminal={neovim || undefined} style={{ fontFamily, fontSize }}
           className="terminal-viewport min-h-0 flex-1 overflow-hidden font-mono" />
       </div>
       {!live || error ? (

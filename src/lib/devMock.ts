@@ -83,6 +83,18 @@ export function installDevMock() {
           return [];
         case 'app_info':
           return { hc_connected: true, hc_version: 'hc 0.1.21', hc_path: '/usr/local/bin/hc', node_path: '/usr/local/bin/node', data_dir: '~' };
+        case 'binary_integrations':
+          return [
+            { name: 'hc', path: '/usr/local/bin/hc', status: 'connected', version: 'hc 0.1.21' },
+            { name: 'Node.js', path: '/usr/local/bin/node', status: 'detected', version: null },
+            { name: 'Codex', path: '/usr/local/bin/codex', status: 'detected', version: null },
+            { name: 'Claude Code', path: '/usr/local/bin/claude', status: 'detected', version: null },
+            { name: 'Neovim', path: '/usr/local/bin/nvim', status: 'detected', version: null },
+            { name: 'Git', path: '/usr/bin/git', status: 'detected', version: null },
+            { name: 'TypeScript language server', path: null, status: 'missing', version: null },
+            { name: 'GitHub CLI', path: '/usr/local/bin/gh', status: 'detected', version: null },
+            { name: 'CodeGraph', path: null, status: 'missing', version: null },
+          ];
         case 'project_list':
           return projects.filter((project) => a.includeClosed || Boolean(a.removed) === Boolean(project.removed)).map((project) => ({ ...project, closed: Boolean(project.removed) }));
         case 'project_add': {
@@ -165,6 +177,8 @@ export function installDevMock() {
         case 'workspace_terminal_list':
           return [];
         case 'workspace_terminal_create':
+        case 'workspace_terminal_create_tab':
+        case 'workspace_terminal_open_neovim':
           throw new Error('Terminal requires the desktop app.');
         case 'project_postscript_get':
           return postscripts.get(a.projectId) || null;

@@ -18,6 +18,7 @@ vi.mock('@/lib/api', () => ({
     projectSkillChange: vi.fn(async () => {}),
     fontFamilies: vi.fn(async () => ['Arial', 'Courier New', 'Georgia', 'Menlo']),
     notificationsRequestPermission: vi.fn(async () => {}),
+    binaryIntegrations: vi.fn(),
   },
   errMsg: String,
 }));
@@ -59,6 +60,31 @@ function SettingsScreen() {
 }
 
 describe('SettingsView', () => {
+  it('shows detected binaries and refreshes their availability', async () => {
+    vi.mocked(api.binaryIntegrations)
+      .mockResolvedValueOnce([
+        { name: 'hc', path: '/tools/hc', status: 'connected', version: 'hc 1.0' },
+        { name: 'Neovim', path: null, status: 'missing', version: null },
+      ])
+      .mockResolvedValueOnce([
+        { name: 'hc', path: '/tools/hc', status: 'disconnected', version: 'hc 1.0' },
+        { name: 'Neovim', path: '/tools/nvim', status: 'detected', version: null },
+      ]);
+    render(<SettingsScreen />);
+    const section = screen.getByRole('button', { name: 'Integrations' });
+    fireEvent.click(section);
+    expect(section.getAttribute('aria-current')).toBe('page');
+    const list = await screen.findByRole('list', { name: 'Binary integrations' });
+    expect(within(list).getByText('Connected')).toBeTruthy();
+    expect(within(list).getByText('Not found')).toBeTruthy();
+    expect(within(list).getByText('hc 1.0')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await within(list).findByText('/tools/nvim')).toBeTruthy();
+    expect(within(list).getByText('Detected')).toBeTruthy();
+    expect(within(list).getByText('Disconnected')).toBeTruthy();
+  });
+
   it('manages skills for the selected project and shows native skills as read only', async () => {
     const managed = { source_id: 'shared', directory: 'review', name: 'Review', path: '/shared/review', description: 'Review changes', enabled: false, native: false, global: false, reason: null };
     vi.mocked(api.projectSkillCatalog).mockResolvedValue({

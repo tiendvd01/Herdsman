@@ -21,8 +21,15 @@ vi.mock('@/lib/api', () => ({
       id: 's2', title: 'New session', status: 'idle', engine, pinned_tab: true,
     })),
     terminalRead: vi.fn(async () => 'Agent terminal output'),
+    projectFiles: vi.fn(async () => [
+      { path: 'first.ts', name: 'first.ts', directory: false },
+      { path: 'second.ts', name: 'second.ts', directory: false },
+    ]),
+    projectFilesChanged: vi.fn(async () => []),
     workspaceTerminalList: vi.fn(async () => []),
     workspaceTerminalCreate: vi.fn(async () => ({ address: 't1', state: 'live' })),
+    workspaceTerminalCreateTab: vi.fn(),
+    workspaceTerminalOpenNeovim: vi.fn(),
     workspaceTerminalStop: vi.fn(async () => {}),
   },
   errMsg: String,
@@ -31,7 +38,8 @@ vi.mock('@/components/conversation/SessionView', () => ({
   SessionView: ({ session }: { session: { id: string } }) => <div data-testid={`session-view-${session.id}`} />,
 }));
 vi.mock('@/components/terminal/WorkspaceTerminal', () => ({
-  default: ({ address }: { address: string }) => <div>Connected to {address}</div>,
+  default: ({ address, neovim }: { address: string; neovim?: boolean }) =>
+    <div data-neovim-terminal={neovim || undefined}>Connected to {address}</div>,
 }));
 
 function mountWorkspace(empty = false) {
@@ -69,11 +77,16 @@ describe('workspace launcher', () => {
       terminals.push(terminal);
       return terminal;
     });
+    vi.mocked(api.workspaceTerminalCreateTab).mockImplementation(async () => {
+      const terminal = { address: `t${nextTerminal++}`, state: 'live', labels: { 'herdsman.terminal_view': 'tab' } };
+      terminals.push(terminal);
+      return terminal;
+    });
     vi.mocked(api.workspaceTerminalStop).mockImplementation(async (_, address) => {
       terminals.splice(terminals.findIndex((terminal) => terminal.address === address), 1);
     });
     useUiStore.setState({
-      projectId: 'p1', workspaceId: 'w1', rightOpen: true, rightTab: 'history', screen: 'projects', workspaceTerminalOpen: false, workspaceTerminalNames: {}, sessionLauncherOpen: false, sessionByWorkspace: { w1: 's1' }, tempTabs: {}, statuses: {},
+      projectId: 'p1', workspaceId: 'w1', rightOpen: true, rightTab: 'history', screen: 'projects', workspaceTerminalOpen: false, workspaceTerminalNames: {}, workspaceTerminalTab: {}, sessionLauncherOpen: false, sessionByWorkspace: { w1: 's1' }, tempTabs: {}, statuses: {},
     });
   });
 
@@ -104,8 +117,7 @@ describe('workspace launcher', () => {
     const shortcut = IS_MAC ? { metaKey: true } : { ctrlKey: true };
     fireEvent.keyDown(trigger, { ...shortcut, code: 'KeyT', key: 't' });
     const menu = screen.getByRole('menu');
-    expect(within(menu).queryByRole('menuitem', { name: 'Terminal' })).toBeNull();
-    fireEvent.keyDown(document.activeElement!, { key: 't' });
+    expect(within(menu).getByRole('menuitem', { name: 'Terminal' })).toBeTruthy();
     expect(api.sessionCreate).not.toHaveBeenCalled();
 
     expect(menu.contains(document.activeElement)).toBe(true);
@@ -113,6 +125,32 @@ describe('workspace launcher', () => {
     expect(screen.queryByRole('menu')).toBeNull();
     expect((await screen.findByRole('tab', { name: tabName })).getAttribute('aria-selected')).toBe('true');
     expect(api.sessionCreate).toHaveBeenCalledWith('w1', key === '1' ? 'claude' : 'codex', undefined, undefined);
+  });
+
+  it.each(['menu', 'keyboard'] as const)('opens a terminal in the workspace tab row from the %s', async (method) => {
+    const trigger = renderWorkspace();
+    fireEvent.click(trigger, { detail: 0 });
+    const menu = screen.getByRole('menu');
+    if (method === 'keyboard') fireEvent.keyDown(menu, { key: 't' });
+    else fireEvent.click(within(menu).getByRole('menuitem', { name: 'Terminal' }));
+
+    const tabs = within(screen.getByRole('tablist', { name: 'Workspace tabs' }));
+    const terminal = await tabs.findByRole('tab', { name: 'Terminal 1', selected: true });
+    const content = await screen.findByText('Connected to t1');
+    expect(screen.getByRole('tabpanel', { name: 'Terminal 1' }).contains(content)).toBe(true);
+    expect(api.workspaceTerminalCreateTab).toHaveBeenCalledExactlyOnceWith('w1');
+    expect(api.workspaceTerminalCreate).not.toHaveBeenCalled();
+    expect(useUiStore.getState().workspaceTerminalOpen).toBe(false);
+
+    const agent = tabs.getByRole('tab', { name: /Existing agent/ });
+    fireEvent.click(agent);
+    expect(content.closest('[hidden]')).toBeTruthy();
+    fireEvent.click(terminal);
+    expect(screen.getByText('Connected to t1')).toBe(content);
+    fireEvent.click(tabs.getByRole('button', { name: 'Close Terminal 1' }));
+    await waitFor(() => expect(tabs.queryByRole('tab', { name: 'Terminal 1' })).toBeNull());
+    expect(api.workspaceTerminalStop).toHaveBeenCalledExactlyOnceWith('w1', 't1');
+    expect(agent.getAttribute('aria-selected')).toBe('true');
   });
 
   it('opens and dismisses the menu by keyboard and uses the chosen agent', async () => {
@@ -221,6 +259,47 @@ describe('workspace launcher', () => {
     await waitFor(() => expect(panel.queryByText('Connected to t1')).toBeNull());
     expect(panel.getByRole('tab', { name: 'Terminal 1', selected: true }).getAttribute('title')).toBe('t2');
     expect(api.workspaceTerminalStop).toHaveBeenCalledWith('w1', 't1');
+  });
+
+  it('opens worktree files in the same Neovim tab in the main workspace', async () => {
+    const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(288);
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(240);
+    const previous = { address: 'previous-nvim', state: 'live', labels: { 'herdsman.nvim_socket': '/tmp/previous-nvim' } };
+    const neovim = {
+      address: 'nvim', state: 'live',
+      labels: { 'herdsman.nvim_socket': '/tmp/nvim', 'herdsman.nvim_native_tui': '1' },
+    };
+    vi.mocked(api.workspaceTerminalList).mockResolvedValue([previous]);
+    vi.mocked(api.workspaceTerminalOpenNeovim).mockImplementation(async () => {
+      vi.mocked(api.workspaceTerminalList).mockResolvedValue([previous, neovim]);
+      return neovim;
+    });
+    useUiStore.setState({ workspaceId: 'w2', rightTab: 'project-files' });
+    mountWorkspace();
+
+    const tree = await screen.findByRole('tree', { name: 'Project files' });
+    fireEvent.contextMenu(await within(tree).findByRole('treeitem', { name: 'first.ts' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Open in Neovim' }));
+    const tabs = within(screen.getByRole('tablist', { name: 'Workspace tabs' }));
+    expect(await tabs.findByRole('tab', { name: 'Neovim', selected: true })).toBeTruthy();
+    expect(tabs.getByRole('tab', { name: 'Neovim (previous session)', selected: false })).toBeTruthy();
+    expect(useUiStore.getState().workspaceTerminalOpen).toBe(false);
+    const terminal = await screen.findByText('Connected to nvim');
+    fireEvent.keyDown(terminal, { ctrlKey: true, code: 'KeyP', key: 'p' });
+    expect(useUiStore.getState().cmdOpen).toBe(false);
+    fireEvent.keyDown(tree, { key: 'ArrowDown' });
+    fireEvent.keyDown(tree, { key: 'F10', shiftKey: true });
+    const action = await screen.findByRole('menuitem', { name: 'Open in Neovim' });
+    await waitFor(() => expect(action.getAttribute('aria-disabled')).toBeNull());
+    fireEvent.click(action);
+    await waitFor(() => expect(vi.mocked(api.workspaceTerminalOpenNeovim).mock.calls).toEqual([
+      ['w2', 'first.ts'],
+      ['w2', 'second.ts'],
+    ]));
+    expect(tabs.getAllByRole('tab', { name: 'Neovim' })).toHaveLength(1);
+    expect(screen.getByText('Connected to nvim')).toBe(terminal);
+    height.mockRestore();
+    width.mockRestore();
   });
 
   it('keeps the terminal renderer mounted across toolbar screen switches', async () => {

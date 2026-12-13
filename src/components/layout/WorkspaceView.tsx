@@ -10,11 +10,11 @@ import { useFileClose } from '@/components/files/FileCloseDialog';
 import { isDirty, useFileStore } from '@/stores/useFileStore';
 import { TruncatedText } from '@/components/ui/truncated-text';
 // Center column: workspace header, session tab row, conversation.
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
-import { FileDiff, FileText, PanelLeft, PanelRight, Plus, X } from 'lucide-react';
+import { FileDiff, FileText, PanelLeft, PanelRight, Plus, SquareTerminal, X } from 'lucide-react';
 import { Button, Kbd } from '@/components/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Badge } from '@/components/ui/badge';
 import { Empty, EmptyDescription, EmptyHeader } from '@/components/ui/empty';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
@@ -27,7 +27,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { OverlayScrollbarX } from '@/components/ui/overlay-scrollbar';
 import { SessionLog } from '@/components/conversation/SessionLog';
 import { SessionView } from '@/components/conversation/SessionView';
-import { api, errMsg } from '@/lib/api';
+import { activateWorkspaceTerminalTab, isNeovimTerminal, useWorkspaceTerminals } from '@/components/terminal/WorkspaceTerminalPanel';
+import { api, errMsg, type WorkspaceTerminalRef } from '@/lib/api';
 import { toast } from '@/components/ui/toast';
 import { createSession } from '@/lib/actions';
 import { qk, useProjects, useSessions, useWorkspaces } from '@/lib/queries';
@@ -36,6 +37,9 @@ import { useNavigationOrder } from '@/lib/useNavigationOrder';
 import { cn } from '@/lib/utils';
 import { effectiveShortcut, shortcutLabel, useShortcutBindings } from '@/lib/keyboardShortcuts';
 import { sessionTabStatus, useUiStore } from '@/stores/useUiStore';
+
+const WorkspaceTerminal = lazy(() => import('@/components/terminal/WorkspaceTerminal'));
+const terminalKey = (address: string) => `terminal:${address}`;
 
 export function useLiveStatus(s: Session | undefined): SessionStatus {
   const live = useUiStore((st) => (s ? st.statuses[s.id]?.state : undefined));
@@ -148,6 +152,10 @@ function WorkspacePane({ project, ws, visible }: { project: Project; ws?: Worksp
   const selectedDiff = workspaceDiffs.find((diff) => diff.id === fileId);
   const selectedFile = workspaceFiles.find((file) => file.id === fileId);
   const selectedDocument = selectedFile ?? selectedDiff;
+  const canCreateSession = ws != null && ws.archived_at == null;
+  const terminalTabs = useWorkspaceTerminals(canCreateSession ? ws.id : undefined, visible, true);
+  const terminalSelection = useUiStore((s) => workspaceId ? s.workspaceTerminalTab[workspaceId] : undefined);
+  const terminalNames = useUiStore((s) => s.workspaceTerminalNames);
   const launcherOpen = useUiStore((s) => s.sessionLauncherOpen);
   const setLauncherOpen = useUiStore((s) => s.setSessionLauncherOpen);
   const launcherShortcut = effectiveShortcut('new-session', useShortcutBindings());
@@ -159,6 +167,14 @@ function WorkspacePane({ project, ws, visible }: { project: Project; ws?: Worksp
     void createSession(qc, workspaceId, engine).then((session) => {
       if (!session) return;
       useFileStore.getState().activate(tabScope);
+    });
+  }
+
+  function launchTerminal() {
+    if (!workspaceId || terminalTabs.creating) return;
+    launched.current = true;
+    terminalTabs.create.mutate(workspaceId, {
+      onError: () => { if (inContext()) newSessionRef.current?.focus(); },
     });
   }
 
@@ -218,16 +234,24 @@ function WorkspacePane({ project, ws, visible }: { project: Project; ws?: Worksp
     .concat(historySessions);
   // Never fall back to the tab being closed, or the effect below would select it again.
   const active = tabs.find((s) => s.id === current) ?? tabs.find((s) => s.id !== pendingClose?.id);
-  // Keep the selected tab (session, file or diff) visible in the scrolling tab row.
+  const activeTerminal = terminalTabs.terminals.find(({ address }) => address === terminalSelection?.address);
+  const selectedTerminal = selectedDocument ? undefined : activeTerminal ?? (!active ? terminalTabs.terminals[0] : undefined);
+  useEffect(() => {
+    if (workspaceId && terminalSelection && !activeTerminal && terminalTabs.list.isSuccess) {
+      useUiStore.getState().selectWorkspaceTerminalTab(workspaceId);
+    }
+  }, [activeTerminal, terminalSelection, terminalTabs.list.isSuccess, workspaceId]);
+  // Keep the selected tab visible in the scrolling tab row.
   useEffect(() => {
     activeFileTab.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-  }, [fileId, workspaceId, active?.id]);
-  const visibleSession = visible && !selectedDocument ? active : undefined;
+  }, [fileId, workspaceId, active?.id, selectedTerminal?.address]);
+  const visibleSession = visible && !selectedDocument && !selectedTerminal ? active : undefined;
   const sessionKey = (id: string) => `session:${id}`;
   const fileKey = (id: string) => `file:${id}`;
   const diffKey = (id: string) => `diff:${id}`;
   const tabKeys = [
     ...tabs.map((session) => sessionKey(session.id)),
+    ...terminalTabs.terminals.map(({ address }) => terminalKey(address)),
     ...workspaceFiles.map((file) => fileKey(file.id)),
     ...workspaceDiffs.map((diff) => diffKey(diff.id)),
   ];
@@ -239,7 +263,7 @@ function WorkspacePane({ project, ws, visible }: { project: Project; ws?: Worksp
   const reorderKey = (key: string) => reorderKeys.get(key) ?? key;
   const tabByReorderKey = new Map(tabKeys.map((key) => [reorderKey(key), key]));
   const tabReorder = useNavigationOrder(workspaceId ? `tabs:${workspaceId}` : `project-tabs:${project.id}`,
-    [...tabByReorderKey.keys()], 'horizontal', !workspaceId || sessionsLoaded);
+    [...tabByReorderKey.keys()], 'horizontal', !workspaceId || (sessionsLoaded && (!canCreateSession || !terminalTabs.list.isPending)));
   const order = tabReorder.order.map((key) => tabByReorderKey.get(key)!);
   const currentOrder = useRef(order);
   useLayoutEffect(() => { currentOrder.current = order; }, [order]);
@@ -265,6 +289,10 @@ function WorkspacePane({ project, ws, visible }: { project: Project; ws?: Worksp
     const index = prior.indexOf(key);
     const candidates = index < 0 ? prior : [...prior.slice(index + 1), ...prior.slice(0, index).reverse()];
     return candidates.find((candidate) => {
+      if (candidate.startsWith('terminal:')) {
+        return workspaceId && qc.getQueryData<WorkspaceTerminalRef[]>(qk.workspaceTerminals(workspaceId))
+          ?.some(({ address }) => terminalKey(address) === candidate);
+      }
       if (candidate.startsWith('diff:')) return useFileStore.getState().diffs.some((diff) => diffKey(diff.id) === candidate);
       if (candidate.startsWith('file:')) return useFileStore.getState().tabs.some((file) => fileKey(file.id) === candidate);
       const ui = useUiStore.getState();
@@ -276,12 +304,34 @@ function WorkspacePane({ project, ws, visible }: { project: Project; ws?: Worksp
   }
 
   function selectNeighbor(key: string | undefined) {
-    if (key?.startsWith('file:') || key?.startsWith('diff:')) {
+    if (key?.startsWith('terminal:') && workspaceId) {
+      activateWorkspaceTerminalTab(workspaceId, key.slice(9));
+    } else if (key?.startsWith('file:') || key?.startsWith('diff:')) {
       useFileStore.getState().activate(tabScope, key.slice(5));
     } else if (key?.startsWith('session:') && workspaceId) {
       useFileStore.getState().activate(tabScope);
       useUiStore.getState().selectSession(workspaceId, key.slice(8));
     }
+  }
+
+  function closeTerminal(address: string) {
+    if (!workspaceId) return;
+    const key = terminalKey(address);
+    const wasSelected = selectedTerminal?.address === address;
+    terminalTabs.close.mutate({ id: workspaceId, address }, {
+      onSuccess: () => {
+        const ui = useUiStore.getState();
+        const selection = ui.workspaceTerminalTab[workspaceId];
+        if (selection?.address === address) ui.selectWorkspaceTerminalTab(workspaceId);
+        if (!inContext()) return;
+        const stillSelected = wasSelected && (!selection || selection.address === address)
+          && !useFileStore.getState().active[tabScope]
+          && ui.sessionByWorkspace[workspaceId] === current;
+        const target = stillSelected ? nextTab(key, order) : undefined;
+        if (target) selectNeighbor(target);
+        focusAfterClose(target ?? '');
+      },
+    });
   }
 
   function requestFileClose(file: typeof workspaceFiles[number], trigger: HTMLButtonElement) {
@@ -321,8 +371,10 @@ function WorkspacePane({ project, ws, visible }: { project: Project; ws?: Worksp
   }, [current, tabScope]);
 
   useEffect(() => {
-    if (workspaceId && !selectedDocument && active && active.id !== current) useUiStore.getState().selectSession(workspaceId, active.id);
-  }, [active, current, selectedDocument, workspaceId]);
+    if (workspaceId && !selectedDocument && !selectedTerminal && active && active.id !== current) {
+      useUiStore.getState().selectSession(workspaceId, active.id);
+    }
+  }, [active, current, selectedDocument, selectedTerminal, workspaceId]);
 
 
   const [closing, setClosing] = useState<Session | null>(null);
@@ -331,7 +383,7 @@ function WorkspacePane({ project, ws, visible }: { project: Project; ws?: Worksp
     if (workspaceId && historyTabs?.[s.id]) {
       const ui = useUiStore.getState();
       ui.hideHistoryTab(workspaceId, s.id);
-      const target = !selectedDocument && active?.id === s.id ? nextTab(sessionKey(s.id), order) : undefined;
+      const target = !selectedDocument && !selectedTerminal && active?.id === s.id ? nextTab(sessionKey(s.id), order) : undefined;
       selectNeighbor(target);
       focusAfterClose(target ?? '');
       return;
@@ -347,7 +399,7 @@ function WorkspacePane({ project, ws, visible }: { project: Project; ws?: Worksp
 
   async function closeTab(s: Session) {
     if (!ws) return;
-    const wasSelected = !selectedDocument && active?.id === s.id;
+    const wasSelected = !selectedDocument && !selectedTerminal && active?.id === s.id;
     let unpinned = false;
     const hadDialog = !!closing;
     setPendingClose({ id: s.id, wasDone: statusOf(s) === 'done' });
@@ -365,6 +417,7 @@ function WorkspacePane({ project, ws, visible }: { project: Project; ws?: Worksp
       const hasDocument = files.tabs.some((file) => file.id === activeId)
         || files.diffs.some((diff) => diff.id === activeId && diff.workspaceId === ws.id);
       const stillSelected = wasSelected && !hasDocument
+        && !ui.workspaceTerminalTab[ws.id]
         && (ui.sessionByWorkspace[ws.id] ?? s.id) === s.id;
       ui.removeTempTab(ws.id, s.id);
       if (ui.sessionByWorkspace[ws.id] === s.id) ui.selectSession(ws.id, null);
@@ -400,7 +453,7 @@ function WorkspacePane({ project, ws, visible }: { project: Project; ws?: Worksp
     ...tabs.map((s) => {
       const key = sessionKey(s.id);
       const indicator = sessionTabStatus(s, statuses[s.id], viewedCompletions[s.id]);
-      const selected = !selectedDocument && s.id === active?.id;
+      const selected = !selectedDocument && !selectedTerminal && s.id === active?.id;
       return (
         <WorkspaceTab
           key={key}
@@ -435,6 +488,26 @@ function WorkspacePane({ project, ws, visible }: { project: Project; ws?: Worksp
             disabled={closePending}
             aria-label={`Hide tab ${s.title ?? 'session'}`}
           />
+        </WorkspaceTab>
+      );
+    }),
+    ...terminalTabs.terminals.map((terminal, index) => {
+      const { address } = terminal;
+      const key = terminalKey(address);
+      const selected = selectedTerminal?.address === address;
+      const defaultName = !isNeovimTerminal(terminal) ? `Terminal ${index + 1}`
+        : terminal.labels?.['herdsman.nvim_native_tui'] === '1' ? 'Neovim' : 'Neovim (previous session)';
+      const name = terminalNames[address] ?? defaultName;
+      return (
+        <WorkspaceTab key={key} {...tabReorder.row(key)} className={tabReorder.indicator} selected={selected}>
+          <WorkspaceTabTrigger {...tabReorder.item(key)} id={domId(key, 'tab')} aria-controls={domId(key, 'panel')}
+            aria-selected={selected} tabIndex={selected ? 0 : -1} ref={selected ? activeFileTab : undefined}
+            onClick={() => { if (workspaceId) activateWorkspaceTerminalTab(workspaceId, address); }}>
+            <SquareTerminal data-icon="inline-start" />
+            <TruncatedText className="truncate">{name}</TruncatedText>
+          </WorkspaceTabTrigger>
+          <WorkspaceTabClose aria-label={`Close ${name}`} onClick={() => closeTerminal(address)}
+            tabIndex={selected ? 0 : -1} disabled={terminalTabs.close.isPending} />
         </WorkspaceTab>
       );
     }),
@@ -477,8 +550,7 @@ function WorkspacePane({ project, ws, visible }: { project: Project; ws?: Worksp
     }),
   ].map((node) => [node.key, node]));
 
-  const empty = order.length === 0 && !sessionsLoading;
-  const canCreateSession = ws != null && ws.archived_at == null;
+  const empty = order.length === 0 && !sessionsLoading && (!canCreateSession || !terminalTabs.list.isPending);
   const showEmptySessionLauncher = empty && canCreateSession;
   const sessionLauncher = canCreateSession ? (
     <DropdownMenu open={visible && launcherOpen} onOpenChange={setLauncherOpen}>
@@ -501,13 +573,19 @@ function WorkspacePane({ project, ws, visible }: { project: Project; ws?: Worksp
         event.preventDefault();
       }} onKeyDown={(event) => {
         if (event.defaultPrevented || event.nativeEvent.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-        const choice = event.key;
-        if (choice !== '1' && choice !== '2') return;
+        const choice = event.key.toLowerCase();
+        if (choice !== 't' && choice !== '1' && choice !== '2') return;
         event.preventDefault();
-        if (event.repeat) return;
+        if (event.repeat || (choice === 't' && terminalTabs.creating)) return;
         setLauncherOpen(false);
-        launchAgent(choice === '1' ? 'claude' : 'codex');
+        if (choice === 't') launchTerminal();
+        else launchAgent(choice === '1' ? 'claude' : 'codex');
       }}>
+        <DropdownMenuItem aria-keyshortcuts="T" disabled={terminalTabs.creating} onSelect={launchTerminal}>
+          <SquareTerminal aria-hidden="true" /> Terminal
+          <Kbd aria-hidden="true" className="ml-auto">T</Kbd>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
         {(['claude', 'codex'] as const).map((engine, index) => (
           <DropdownMenuItem key={engine} aria-keyshortcuts={String(index + 1)} onSelect={() => launchAgent(engine)}>
             <EngineIcon engine={engine} /> {engine === 'claude' ? 'Claude Code' : 'Codex'}
@@ -557,6 +635,15 @@ function WorkspacePane({ project, ws, visible }: { project: Project; ws?: Worksp
             id={domId(sessionKey(session.id), 'panel')} tabId={domId(sessionKey(session.id), 'tab')}
             visible={session.id === visibleSession?.id} />
         ))}
+        {ws && terminalTabs.terminals.map((terminal) => {
+          const key = terminalKey(terminal.address);
+          return (
+            <TerminalTabPanel key={key} terminal={terminal} workspaceId={ws.id}
+              id={domId(key, 'panel')} tabId={domId(key, 'tab')}
+              visible={visible && selectedTerminal?.address === terminal.address}
+              focusRequest={terminalSelection?.address === terminal.address ? terminalSelection : undefined} />
+          );
+        })}
         {selectedFile ? (
           <div role="tabpanel" id={domId(fileKey(selectedFile.id), 'panel')} aria-labelledby={domId(fileKey(selectedFile.id), 'tab')}
             className={cn('flex', contentTabFrame)}>
@@ -569,7 +656,7 @@ function WorkspacePane({ project, ws, visible }: { project: Project; ws?: Worksp
             <FileChanges key={selectedDiff.id} tab={selectedDiff} />
           </div>
         ) : null}
-        {order.filter((key) => !key.startsWith('session:')
+        {order.filter((key) => !key.startsWith('session:') && !key.startsWith('terminal:')
           && key !== (selectedFile && fileKey(selectedFile.id))
           && key !== (selectedDiff && diffKey(selectedDiff.id))).map((key) => (
           <div key={key} role="tabpanel" id={domId(key, 'panel')} aria-labelledby={domId(key, 'tab')} hidden />
@@ -579,7 +666,7 @@ function WorkspacePane({ project, ws, visible }: { project: Project; ws?: Worksp
             <EmptyHeader className="max-w-[420px]">
               <h2 className="text-xl font-semibold tracking-tight">Start with a session</h2>
               <EmptyDescription>
-                Choose Claude or Codex to ask questions and work on your project.
+                Choose Claude or Codex to work with an agent, or open a terminal.
               </EmptyDescription>
             </EmptyHeader>
             {sessionLauncher}
@@ -587,6 +674,30 @@ function WorkspacePane({ project, ws, visible }: { project: Project; ws?: Worksp
         )}
         {empty && !canCreateSession && <CreateWorkspaceEmptyState projects={[project]} />}
       </div>
+    </div>
+  );
+}
+
+function TerminalTabPanel({ terminal, workspaceId, id, tabId, visible, focusRequest }: {
+  terminal: WorkspaceTerminalRef;
+  workspaceId: string;
+  id: string;
+  tabId: string;
+  visible: boolean;
+  focusRequest?: { address: string };
+}) {
+  const [opened, setOpened] = useState(visible);
+  if (visible && !opened) setOpened(true);
+
+  return (
+    <div role="tabpanel" id={id} aria-labelledby={tabId}
+      hidden={!visible} className={cn(visible && 'flex', contentTabFrame)}>
+      {opened && (
+        <Suspense fallback={<Spinner label="Opening terminal" className="m-3 text-muted-foreground" />}>
+          <WorkspaceTerminal workspaceId={workspaceId} address={terminal.address} live={terminal.state === 'live'}
+            visible={visible} neovim={isNeovimTerminal(terminal)} focusRequest={focusRequest} />
+        </Suspense>
+      )}
     </div>
   );
 }

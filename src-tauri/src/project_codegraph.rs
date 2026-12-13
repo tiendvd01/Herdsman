@@ -199,7 +199,7 @@ async fn ensure_excluded(root: &Path) -> AppResult<()> {
     Ok(())
 }
 
-async fn find_tool() -> Option<PathBuf> {
+pub(crate) async fn find_tool() -> Option<PathBuf> {
     let candidates = env::var_os("PATH")
         .into_iter()
         .flat_map(|path| env::split_paths(&path).collect::<Vec<_>>())

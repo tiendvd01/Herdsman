@@ -221,6 +221,10 @@ async fn github_cli() -> AppResult<GitHubCli> {
     Ok(GitHubCli { path, token: None })
 }
 
+pub(crate) async fn github_cli_binary() -> Option<std::path::PathBuf> {
+    github_cli().await.ok().map(|cli| cli.path)
+}
+
 #[tauri::command]
 pub async fn github_accounts() -> AppResult<Vec<String>> {
     let mut cmd = github_cli().await?.command();

@@ -83,7 +83,12 @@ export function RightPanel() {
                 </Alert>
               )
             ) : (
-              <FileTree key={worktreeId ?? project.id} project={project} workspaceId={worktreeId} tabWorkspaceId={workspaceId ?? undefined} />
+              <FileTree key={worktreeId ?? project.id} project={project} workspaceId={worktreeId} tabWorkspaceId={workspaceId ?? undefined}
+                neovim={terminalWorkspaceId && workspace ? {
+                  root: workspace.work_dir,
+                  pending: terminals.openNeovim.isPending,
+                  open: (path) => terminals.openNeovim.mutate({ id: terminalWorkspaceId, path }),
+                } : undefined} />
             )}
           </div>
         </>
