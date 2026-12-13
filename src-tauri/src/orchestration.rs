@@ -235,6 +235,7 @@ async fn launch(
         },
         Some(worker.engine.clone()),
         Some(mode),
+        Some(parent.worktree_repo.as_deref().unwrap_or(&parent.work_dir)),
     )
     .await?;
     let session = created.session;
@@ -625,7 +626,7 @@ mod tests {
         let data = root.path().join("data");
         std::fs::create_dir_all(data.join("sock")).unwrap();
         let db_path = data.join("herdsman.db");
-        let db = store::open(&db_path).unwrap();
+        let mut db = store::open(&db_path).unwrap();
         let project = store::project_add(&db, "Demo", repo.to_str().unwrap()).unwrap();
         let parent = store::workspace_insert(
             &db,
@@ -638,6 +639,10 @@ mod tests {
             None,
         )
         .unwrap();
+        let destination = root.path().join("destination");
+        std::fs::create_dir(&destination).unwrap();
+        let destination = store::project_add(&db, "Destination", destination.to_str().unwrap()).unwrap();
+        let parent = store::workspace_move(&mut db, &parent.id, &project.id, &destination.id).unwrap();
         let coordinator = store::session_insert(&db, &parent.id, "codex", "auto", None).unwrap();
         let (mut first, _) = reserve(&db, &coordinator.id, &input("first", "claude")).unwrap();
         let (mut second, _) = reserve(&db, &coordinator.id, &input("second", "codex")).unwrap();

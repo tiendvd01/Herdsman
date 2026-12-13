@@ -19,7 +19,8 @@ export const qk = {
   orchestrationWorkspaceLinks: (projectId: string) => ['orchestration', 'workspace-links', projectId] as const,
   orchestrationWorkers: (sessionId: string) => ['orchestration', sessionId] as const,
   agentTree: (sessionId: string) => ['agentTree', sessionId] as const,
-  projectCheckout: (projectId: string) => ['project-checkout', projectId] as const,
+  projectCheckout: (projectId: string, workspaceId?: string) =>
+    ['project-checkout', projectId, ...(workspaceId ? [workspaceId] : [])] as const,
   gitHistory: (workspaceId: string) => ['git-history', workspaceId] as const,
   files: (workspaceId: string) => ['files', workspaceId] as const,
   projectFilesChanged: (projectId: string) => ['files', 'project', projectId] as const,

@@ -64,6 +64,45 @@ afterEach(() => {
   useSessionStore.getState().release('claude');
 });
 
+it('replaces the conversation viewport when Resume reloads chat history', async () => {
+  const session: Session = {
+    id: 'claude', workspace_id: 'workspace-a', engine: 'claude', status: 'done', permission_mode: 'ask',
+    hc_terminal: null, title: null, model: null, engine_session_id: null, last_seen_seq: 0,
+    pinned_tab: true, created_at: 0, updated_at: 0, ended_at: null,
+  };
+  const ws: Workspace = {
+    id: session.workspace_id, project_id: 'project-a', dir_kind: 'worktree', work_dir: '/workspace',
+    name: null, branch: null, base_branch: null, archived_at: null, worktree_removed: false, created_at: 0,
+  };
+  const history = [userMessage(1, 'Earlier prompt'), ...replies(2, 1)];
+  const open = vi.fn().mockImplementationOnce(() => {
+    useSessionStore.getState().applyEvents(session.id, history, { closed: true });
+  });
+  mockIPC((command) => {
+    if (command === 'session_open') return open();
+    if (command === 'session_list_commands') return { commands: [] };
+    if (command === 'session_list_models') return { models: [] };
+    if (command === 'orchestration_workers') return [];
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <TooltipProvider>
+        <SessionView session={session} ws={ws} />
+      </TooltipProvider>
+    </QueryClientProvider>,
+  );
+
+  const resume = await screen.findByRole('button', { name: 'Resume' });
+  const previousViewport = screen.getByRole('region', { name: 'Conversation' });
+  await act(async () => fireEvent.click(resume));
+  expect(open).toHaveBeenCalledTimes(2);
+  act(() => useSessionStore.getState().applyEvents(session.id, history, { synced: true }));
+
+  expect(screen.getAllByRole('region', { name: 'Conversation' })).toHaveLength(1);
+  expect(previousViewport.isConnected).toBe(false);
+  expect(screen.getAllByText('Reply 0')).toHaveLength(1);
+});
+
 it.each(['claude', 'codex'] as const)('uses the active %s turn for Steer and keeps regular Enter queued', async (engine) => {
   const session: Session = {
     id: engine, workspace_id: 'workspace-a', engine, status: 'working', permission_mode: 'ask',

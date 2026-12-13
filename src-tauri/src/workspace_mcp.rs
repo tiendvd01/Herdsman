@@ -168,6 +168,7 @@ async fn dispatch(st: &Arc<AppState>, request: Request) -> AppResult<Value> {
                 dir,
                 Some(session.engine),
                 None,
+                None,
             )
             .await?;
             st.emit(

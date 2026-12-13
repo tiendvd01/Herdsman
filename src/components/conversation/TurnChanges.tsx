@@ -72,6 +72,7 @@ export function TurnChanges({ sessionId, transcript, workDir, start, end, disclo
   const [openedFiles, setOpenedFiles] = useState<Set<string>>(() => new Set());
   const { files, add, del } = summary;
   if (!files.size) return null;
+  const open = disclosure.open ?? true;
 
   function toggleFile(path: string) {
     setOpenedFiles((previous) => {
@@ -83,19 +84,19 @@ export function TurnChanges({ sessionId, transcript, workDir, start, end, disclo
 
   return (
     <details className="group/turn-changes mt-3 rounded-lg border border-border bg-surface text-sm"
-      open={disclosure.open ?? false}>
+      open={open}>
       <summary
         className="flex cursor-pointer list-none items-center gap-2 rounded-lg px-3 py-2 focus-visible:outline-ring"
         onClick={(event) => {
           event.preventDefault();
-          disclosure.onOpenChange(!disclosure.open);
+          disclosure.onOpenChange(!open);
         }}>
         <Files aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
         <span className="flex-1">{files.size} {files.size === 1 ? 'file' : 'files'} changed</span>
         <DiffStat add={add} del={del} />
         <ChevronDown aria-hidden="true" className="size-3.5 text-muted-foreground group-open/turn-changes:rotate-180" />
       </summary>
-      {disclosure.open && (
+      {open && (
         <ul aria-label="Files changed in this turn" className="divide-y divide-border border-t border-border">
           {Array.from(files, ([path, file]) => (
             <li key={path}>

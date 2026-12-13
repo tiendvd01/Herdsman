@@ -20,23 +20,24 @@ export function BranchLabel({ label }: { label: string }) {
   );
 }
 
-export function BranchPicker({ projectId, label, current }: { projectId: string; label: string; current?: string }) {
+export function BranchPicker({ projectId, workspaceId, label, current }: { projectId: string; workspaceId?: string; label: string; current?: string }) {
   const [open, setOpen] = useState(false);
   const qc = useQueryClient();
-  const branchKey = ['branches', projectId];
-  const mutationKey = ['switch-branch', projectId];
+  const scope = workspaceId ? [workspaceId] as const : [] as const;
+  const branchKey = ['branches', projectId, ...scope];
+  const mutationKey = ['switch-branch', projectId, ...scope];
   const switching = useIsMutating({ mutationKey }) > 0;
   const branches = useQuery({
     queryKey: branchKey,
-    queryFn: () => api.gitBranches(projectId),
+    queryFn: () => api.gitBranches(projectId, ...scope),
     enabled: open,
     staleTime: 0,
   });
   const switchBranch = useMutation({
     mutationKey,
-    mutationFn: (branch: string) => api.projectSwitchBranch(projectId, branch),
+    mutationFn: (branch: string) => api.projectSwitchBranch(projectId, branch, ...scope),
     onSuccess: async (_, name) => {
-      const queryKey = qk.projectCheckout(projectId);
+      const queryKey = qk.projectCheckout(projectId, ...scope);
       await qc.cancelQueries({ queryKey });
       qc.setQueryData(queryKey, { kind: 'branch', name });
       await Promise.all([

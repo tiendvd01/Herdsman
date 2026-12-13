@@ -41,6 +41,7 @@ interface FileState {
   active: Record<string, string | undefined>;
   open: (project: { id: string }, path: string, name: string, workspaceId?: string, position?: FilePosition, tabWorkspaceId?: string) => Promise<void>;
   openSessionFile: (sessionId: string, path: string, isCurrent: () => boolean, position?: FilePosition, allowExternal?: boolean, tabWorkspaceId?: string) => Promise<void>;
+  moveWorkspace: (workspaceId: string, projectId: string, scopeProjectFiles: boolean) => void;
   activate: (scope: string, id?: string) => Promise<void>;
   refresh: (id: string) => void;
   previews: Record<string, boolean | undefined>;
@@ -83,6 +84,21 @@ export const useFileStore = create<FileState>((set, get) => {
   return {
     tabs: [],
     diffs: [],
+    moveWorkspace: (workspaceId, projectId, scopeProjectFiles) => {
+      set((state) => ({
+        tabs: state.tabs.map((file) => {
+          if (file.workspaceId === workspaceId) return { ...file, projectId };
+          if (file.tabWorkspaceId !== workspaceId) return file;
+          if (file.path.startsWith('/')) return { ...file, projectId };
+          return scopeProjectFiles && !file.workspaceId ? { ...file, projectId, workspaceId } : file;
+        }),
+        diffs: state.diffs.map((diff) => diff.workspaceId === workspaceId ? { ...diff, projectId } : diff),
+      }));
+      for (const file of get().tabs) {
+        if ((file.workspaceId === workspaceId || file.tabWorkspaceId === workspaceId)
+          && file.projectId === projectId && !file.document) void refresh(file);
+      }
+    },
     previews: {},
     setPreview: (id, preview) => set((state) => ({ previews: { ...state.previews, [id]: preview } })),
     openDiff: (projectId, workspaceId, path, commit, base) => set((state) => {
@@ -113,15 +129,17 @@ export const useFileStore = create<FileState>((set, get) => {
     open: async (project, path, name, workspaceId, position, tabWorkspaceId = workspaceId) => {
       const projectId = project.id;
       const scope = tabWorkspaceId ?? projectId;
-      const id = JSON.stringify([projectId, path, tabWorkspaceId, workspaceId]);
-      const existing = get().tabs.find((file) => file.id === id);
+      const existing = get().tabs.find((file) => file.projectId === projectId && file.path === path
+        && file.tabWorkspaceId === tabWorkspaceId && file.workspaceId === workspaceId);
       if (existing) {
+        const { id } = existing;
         if (!position) return get().activate(scope, id);
         await Promise.all([reads.get(existing), get().activate(scope, id)]);
         update(id, (file) => file.openedId === existing.openedId ? { ...file, position } : file);
         return;
       }
-      const tab = { id, openedId: crypto.randomUUID(), projectId, workspaceId, tabWorkspaceId, path, name, position };
+      const id = crypto.randomUUID();
+      const tab = { id, openedId: id, projectId, workspaceId, tabWorkspaceId, path, name, position };
       set((state) => ({ tabs: [...state.tabs, tab], active: { ...state.active, [scope]: id } }));
       await refresh(tab);
     },
@@ -130,10 +148,11 @@ export const useFileStore = create<FileState>((set, get) => {
       const { projectId, path, document } = await api.sessionFileRead(sessionId, reference, allowExternal);
       if (!isCurrent()) return;
       const scope = tabWorkspaceId ?? projectId;
-      const id = JSON.stringify([projectId, path, tabWorkspaceId, null]);
       set((state) => {
+        const existing = state.tabs.find((file) => file.projectId === projectId && file.path === path
+          && file.tabWorkspaceId === tabWorkspaceId && !file.workspaceId);
+        const id = existing?.id ?? crypto.randomUUID();
         const active = { ...state.active, [scope]: id };
-        const existing = state.tabs.find((file) => file.id === id);
         if (existing?.document) {
           const refresh = previousTabs.includes(existing) && !existing.saving && !isDirty(existing);
           const tab = {
@@ -145,7 +164,7 @@ export const useFileStore = create<FileState>((set, get) => {
             ...(position && { previews: { ...state.previews, [id]: false } }) };
         }
         const tab = {
-          id, openedId: existing?.openedId ?? crypto.randomUUID(), projectId, tabWorkspaceId, path,
+          id, openedId: existing?.openedId ?? id, projectId, tabWorkspaceId, path,
           name: path.slice(path.lastIndexOf('/') + 1), document, draft: document.text, position,
         };
         const tabs = existing

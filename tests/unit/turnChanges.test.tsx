@@ -67,7 +67,6 @@ it('shows the completed Codex turn diff per file without counting individual edi
   act(() => apply([done], events.length + 1));
   const summary = screen.getByText('2 files changed').closest('summary')!;
   expect(summary.textContent).toContain('+1 −2');
-  fireEvent.click(summary);
   const files = within(screen.getByRole('list', { name: 'Files changed in this turn' }));
   expect(files.getByText('src/delete.ts').closest('summary')?.textContent).toContain('+0 −1');
   fireEvent.click(files.getByText('src/app.ts'));
@@ -75,6 +74,10 @@ it('shows the completed Codex turn diff per file without counting individual edi
   expect(diff.getByText('finished app')).toBeTruthy();
   expect(diff.queryByText('intermediate app')).toBeNull();
   expect(diff.queryByText('deleted text')).toBeNull();
+  fireEvent.click(summary);
+  expect(screen.queryByRole('list', { name: 'Files changed in this turn' })).toBeNull();
+  fireEvent.click(summary);
+  expect(screen.getByRole('list', { name: 'Files changed in this turn' })).toBeTruthy();
 });
 
 it('groups successful recorded edits by path in replayed history and keeps turns separate', () => {
@@ -99,7 +102,7 @@ it('groups successful recorded edits by path in replayed history and keeps turns
   expect(first.textContent).toContain('+2 −2');
   expect(second.textContent).toContain('+1 −1');
 
-  fireEvent.click(first);
+  fireEvent.click(second);
   const files = within(screen.getByRole('list', { name: 'Files changed in this turn' }));
   expect(files.getAllByRole('listitem')).toHaveLength(1);
   fireEvent.click(files.getByText('src/app.ts'));

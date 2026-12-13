@@ -2,6 +2,10 @@ import { useCallback, useLayoutEffect, useRef, useState, type DragEvent, type Ke
 import { toast } from '@/components/ui/toast';
 
 type Placement = { id: string; side: 'before' | 'after' };
+type ExternalDrop = {
+  target: (element: Element | null) => HTMLElement | null;
+  move: (target: HTMLElement) => void;
+};
 type Drag = {
   id: string;
   pointerId: number;
@@ -9,6 +13,8 @@ type Drag = {
   y: number;
   moved: boolean;
   scroll: HTMLElement | null;
+  externalDrop?: ExternalDrop;
+  dropTarget?: HTMLElement;
 };
 
 function readOrder(key: string): string[] | null {
@@ -94,8 +100,8 @@ export function useNavigationOrder(scope: string, ids: string[], axis: 'horizont
     if (!save(persisted)) focus.current = null;
   }
 
-  function targetAt(x: number, y: number, source: string): Placement | null {
-    const row = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-reorder-scope]');
+  function targetAt(element: Element | null, x: number, y: number, source: string): Placement | null {
+    const row = element?.closest<HTMLElement>('[data-reorder-scope]');
     if (row?.dataset.reorderScope !== scope) return null;
     const id = row.dataset.reorderId;
     if (!id || id === source || !visible.has(id)) return null;
@@ -108,6 +114,7 @@ export function useNavigationOrder(scope: string, ids: string[], axis: 'horizont
     cancelAnimationFrame(frame.current);
     frame.current = 0;
     if (drag.current?.moved) document.body.classList.remove('reordering-navigation');
+    drag.current?.dropTarget?.removeAttribute('data-reorder-drop');
     drag.current = null;
     setPlacement(null);
   }, []);
@@ -123,6 +130,7 @@ export function useNavigationOrder(scope: string, ids: string[], axis: 'horizont
     return () => {
       window.removeEventListener('keydown', escape, true);
       if (drag.current?.moved) document.body.classList.remove('reordering-navigation');
+      drag.current?.dropTarget?.removeAttribute('data-reorder-drop');
       cancelAnimationFrame(frame.current);
     };
   }, [cancel]);
@@ -133,7 +141,14 @@ export function useNavigationOrder(scope: string, ids: string[], axis: 'horizont
   });
 
   function updatePlacement(active: Drag, x: number, y: number) {
-    const target = targetAt(x, y, active.id);
+    const element = document.elementFromPoint(x, y);
+    const dropTarget = active.externalDrop?.target(element) ?? undefined;
+    if (dropTarget !== active.dropTarget) {
+      active.dropTarget?.removeAttribute('data-reorder-drop');
+      dropTarget?.setAttribute('data-reorder-drop', '');
+      active.dropTarget = dropTarget;
+    }
+    const target = dropTarget ? null : targetAt(element, x, y, active.id);
     setPlacement((current) => current?.id === target?.id && current?.side === target?.side ? current : target);
   }
 
@@ -170,7 +185,7 @@ export function useNavigationOrder(scope: string, ids: string[], axis: 'horizont
     indicator: horizontal
       ? 'relative before:hidden data-[reorder-edge]:before:block before:pointer-events-none before:absolute before:inset-y-0 before:w-0.5 before:bg-primary data-[reorder-edge=before]:before:left-0 data-[reorder-edge=after]:before:right-0'
       : 'relative before:hidden data-[reorder-edge]:before:block before:pointer-events-none before:absolute before:inset-x-0 before:h-0.5 before:bg-primary data-[reorder-edge=before]:before:top-0 data-[reorder-edge=after]:before:bottom-0',
-    item: (id: string) => ({
+    item: (id: string, externalDrop?: ExternalDrop) => ({
       'aria-keyshortcuts': `Alt+${backward} Alt+${forward}`,
       onKeyDown(event: KeyboardEvent<HTMLElement>) {
         if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
@@ -184,10 +199,11 @@ export function useNavigationOrder(scope: string, ids: string[], axis: 'horizont
       onPointerDown(event: PointerEvent<HTMLElement>) {
         if (event.button !== 0 || !event.isPrimary) return;
         suppressClick.current = false;
-        if (order.length < 2) return;
+        if (order.length < 2 && !externalDrop) return;
         drag.current = {
           id, pointerId: event.pointerId, x: event.clientX, y: event.clientY, moved: false,
           scroll: event.currentTarget.closest<HTMLElement>('[data-reorder-scroll]'),
+          externalDrop,
         };
         event.currentTarget.setPointerCapture(event.pointerId);
       },
@@ -206,9 +222,12 @@ export function useNavigationOrder(scope: string, ids: string[], axis: 'horizont
       onPointerUp(event: PointerEvent<HTMLElement>) {
         const active = drag.current;
         if (active?.pointerId !== event.pointerId) return;
-        const target = active.moved ? targetAt(event.clientX, event.clientY, active.id) : null;
+        const element = active.moved ? document.elementFromPoint(event.clientX, event.clientY) : null;
+        const dropTarget = active.externalDrop?.target(element);
+        const target = dropTarget ? null : targetAt(element, event.clientX, event.clientY, active.id);
         cancel();
-        if (target) move(active.id, target);
+        if (dropTarget) active.externalDrop?.move(dropTarget);
+        else if (target) move(active.id, target);
       },
       onPointerCancel: cancel,
       onLostPointerCapture: cancel,

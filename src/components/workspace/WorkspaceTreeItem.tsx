@@ -27,6 +27,8 @@ interface WorkspaceTreeItemProps {
   repository?: string;
   linkedPulls?: WorktreePull[];
   onSelect: () => void;
+  externalDrop?: Parameters<ReturnType<typeof useNavigationOrder>['item']>[1];
+  moveTo?: React.ComponentProps<typeof WorkspaceMenu>['moveTo'];
   activeDescendant?: string | null;
   children?: ReactNode;
 }
@@ -38,6 +40,8 @@ export function WorkspaceTreeItem({
   repository,
   linkedPulls,
   onSelect,
+  externalDrop,
+  moveTo,
   activeDescendant,
   children,
 }: WorkspaceTreeItemProps) {
@@ -77,7 +81,7 @@ export function WorkspaceTreeItem({
   const WorkspaceIcon = isWt ? GitBranch : Square;
   return (
     <li>
-      <WorkspaceMenu ws={workspace} row={
+      <WorkspaceMenu ws={workspace} moveTo={moveTo} row={
         <div {...reorder.row(workspace.id)} className={cn(reorder.indicator,
           'rounded-md transition-colors motion-reduce:transition-none hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground data-menu-open:bg-sidebar-accent data-menu-open:text-sidebar-accent-foreground',
           selected && 'bg-sidebar-accent text-sidebar-accent-foreground hover:bg-sidebar-accent')}>
@@ -90,7 +94,7 @@ export function WorkspaceTreeItem({
               </Button>
             )}
             <button
-              {...reorder.item(workspace.id)}
+              {...reorder.item(workspace.id, externalDrop)}
               type="button"
               aria-current={selected ? 'page' : undefined}
               title={isWt ? `Worktree · ${workspace.branch ?? workspace.work_dir}` : 'Project folder'}

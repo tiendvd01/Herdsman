@@ -1,6 +1,6 @@
 import { Blob } from 'node:buffer';
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { act } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RightPanel } from '@/components/panels/RightPanel';
@@ -24,7 +24,7 @@ vi.mock('@/lib/api', () => ({
     projectFiles: vi.fn(async () => []), projectFilesChanged: vi.fn(async () => []),
     removedProjects: vi.fn(async () => []),
     commitChanges: vi.fn(), commitFileDiff: vi.fn(), branchChanges: vi.fn(), branchFileDiff: vi.fn(), projectCheckout: vi.fn(),
-    gitBranches: vi.fn(), projectSwitchBranch: vi.fn(),
+    gitBranches: vi.fn(), projectSwitchBranch: vi.fn(), workspaceList: vi.fn(), workspaceMove: vi.fn(),
     sessionHistory: vi.fn(async () => []), sessionOpen: vi.fn(async () => {}), sessionCloseView: vi.fn(async () => {}),
     sessionListModels: vi.fn(async () => ({ models: [] })),
     sessionListCommands: vi.fn(async () => ({ commands: [] })),
@@ -509,4 +509,58 @@ it('nests existing worker workspaces under their coordinator and keeps orphaned 
   expect(screen.getByRole('button', { name: /Check tests/ }).getAttribute('aria-current')).toBe('page');
   fireEvent.click(within(workers).getByRole('button', { name: /Read repo/ }));
   expect(useUiStore.getState().workspaceId).toBe('worker-b');
+});
+
+it('moves a lone workspace onto a collapsed project without losing its selection or working folder', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+  const workspace = {
+    id: 'w1', project_id: 'p1', name: 'Move this workspace', dir_kind: 'project', work_dir: '/source',
+    branch: null, base_branch: null, archived_at: null, worktree_removed: false, created_at: 1,
+  } satisfies Workspace;
+  const moved = { ...workspace, project_id: 'p2' };
+  client.setQueryData(qk.projects, [
+    { id: 'p1', name: 'Source project', path: '/source' },
+    { id: 'p2', name: 'Destination project', path: '/destination' },
+  ]);
+  client.setQueryData(qk.workspaces('p1', true), [workspace]);
+  client.setQueryData(qk.workspaces('p2', true), []);
+  vi.mocked(api.workspaceMove).mockResolvedValue(moved);
+  vi.mocked(api.workspaceList).mockImplementation(async (id) => id === 'p2' ? [moved] : []);
+  useUiStore.setState({ sidebarOpen: true, collapsed: { p2: true }, sessionByWorkspace: { w1: 's1' } });
+  useFileStore.setState({
+    tabs: [{
+      id: 'file', projectId: 'p1', tabWorkspaceId: 'w1', path: 'README.md', name: 'README.md',
+      document: { text: 'Saved', writable: true }, draft: 'Unsaved',
+    }],
+    active: { w1: 'file' },
+  });
+  render(<QueryClientProvider client={client}><TooltipProvider><Sidebar /></TooltipProvider></QueryClientProvider>);
+  const source = screen.getByRole('button', { name: /Move this workspace/ });
+  const target = screen.getByRole('button', { name: 'Destination project' });
+  const header = target.closest('[data-workspace-drop-project]');
+  source.setPointerCapture = vi.fn();
+  const hitTest = vi.fn(() => target);
+  const original = Object.getOwnPropertyDescriptor(document, 'elementFromPoint');
+  Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: hitTest });
+  try {
+    const pointer = { pointerId: 1, button: 0, isPrimary: true };
+    fireEvent.pointerDown(source, { ...pointer, clientX: 10, clientY: 10 });
+    fireEvent.pointerMove(source, { ...pointer, clientX: 10, clientY: 40 });
+    expect(header?.hasAttribute('data-reorder-drop')).toBe(true);
+    fireEvent.pointerUp(source, { ...pointer, clientX: 10, clientY: 40 });
+    expect(header?.hasAttribute('data-reorder-drop')).toBe(false);
+    await waitFor(() => expect(useUiStore.getState().projectId).toBe('p2'));
+    expect(api.workspaceMove).toHaveBeenCalledExactlyOnceWith('w1', 'p1', 'p2');
+    expect(useUiStore.getState().sessionByWorkspace.w1).toBe('s1');
+    expect(useFileStore.getState().tabs[0]).toMatchObject({
+      id: 'file', projectId: 'p2', workspaceId: 'w1', draft: 'Unsaved',
+    });
+    expect(useFileStore.getState().active.w1).toBe('file');
+    expect(screen.getByRole('button', { name: 'Collapse Destination project' })).toBeTruthy();
+    expect(client.getQueryData(qk.workspaces('p1', true))).toEqual([]);
+    expect(client.getQueryData(qk.workspaces('p2', true))).toEqual([moved]);
+  } finally {
+    if (original) Object.defineProperty(document, 'elementFromPoint', original);
+    else Reflect.deleteProperty(document, 'elementFromPoint');
+  }
 });

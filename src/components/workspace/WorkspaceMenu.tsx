@@ -6,21 +6,27 @@ import { Button, Kbd } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { SidebarContextMenu } from '@/components/layout/SidebarContextMenu';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
+import { Dialog, DialogContent, DialogHeader } from '@/components/ui/dialog';
 import { ProjectCodegraphDialog } from '@/components/project/ProjectCodegraphDialog';
 import { RenameDialog } from '@/components/project/RenameDialog';
 import { toast } from '@/components/ui/toast';
 import { api, errMsg } from '@/lib/api';
 import { openInRex, openWorkspaceInZed } from '@/lib/actions';
 import { effectiveShortcut, shortcutLabel, useShortcutBindings } from '@/lib/keyboardShortcuts';
-import type { Workspace } from '@/lib/types';
+import type { Project, Workspace } from '@/lib/types';
 import { useUiStore } from '@/stores/useUiStore';
 
-export function WorkspaceMenu({ ws, row }: { ws: Workspace; row?: ReactElement }) {
+export function WorkspaceMenu({ ws, row, moveTo }: {
+  ws: Workspace;
+  row?: ReactElement;
+  moveTo?: { projects: Project[]; run: (projectId: string) => void };
+}) {
   const qc = useQueryClient();
   const zedShortcut = effectiveShortcut('open-in-zed', useShortcutBindings());
   const isCurrent = useUiStore((s) => s.screen === 'projects' && s.workspaceId === ws.id);
   const [codegraphOpen, setCodegraphOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  const [choosingProject, setChoosingProject] = useState(false);
   const [action, setAction] = useState<'archive' | 'delete' | null>(null);
   const [removeWt, setRemoveWt] = useState(false);
   const [dirty, setDirty] = useState<string[] | null>(null);
@@ -81,6 +87,7 @@ export function WorkspaceMenu({ ws, row }: { ws: Workspace; row?: ReactElement }
       <DropdownMenuSeparator />
       <DropdownMenuGroup>
         <DropdownMenuItem onSelect={() => setRenaming(true)}>Rename</DropdownMenuItem>
+        {moveTo && <DropdownMenuItem onSelect={() => setChoosingProject(true)}>Move to project…</DropdownMenuItem>}
         <DropdownMenuItem onSelect={() => setAction('archive')}>Archive</DropdownMenuItem>
       </DropdownMenuGroup>
       <DropdownMenuSeparator />
@@ -119,6 +126,19 @@ export function WorkspaceMenu({ ws, row }: { ws: Workspace; row?: ReactElement }
           qc.invalidateQueries({ queryKey: ['workspaces'] });
         }}
       />
+      {moveTo && (
+        <Dialog open={choosingProject} onOpenChange={setChoosingProject}>
+          <DialogContent>
+            <DialogHeader title="Move workspace to project" description="The workspace keeps its working folder and conversations." />
+            {moveTo.projects.map((project) => (
+              <Button key={project.id} variant="outline" title={project.path} onClick={() => {
+                setChoosingProject(false);
+                moveTo.run(project.id);
+              }}>{project.name}</Button>
+            ))}
+          </DialogContent>
+        </Dialog>
+      )}
       <ConfirmDialog
         open={!!action}
         onOpenChange={(o) => !o && setAction(null)}

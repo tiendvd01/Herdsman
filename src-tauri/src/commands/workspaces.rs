@@ -77,7 +77,21 @@ pub async fn project_delete(st: St<'_>, id: String, confirm: bool, permanent: Op
 
 async fn kill_live_terminals(st: &AppState, label: &str, id: &str) -> AppResult<()> {
     if let Some(hc) = &st.hc {
-        let terminals = hc.list(&[("herdsman.app", "1"), (label, id)], false).await?;
+        let terminals = if label == "herdsman.project" {
+            // Live terminals keep their launch labels when a workspace moves.
+            let terminals = hc.list(&[("herdsman.app", "1")], false).await?;
+            let db = st.db.lock();
+            terminals.into_iter().filter(|terminal| {
+                let workspace = terminal.label("herdsman.workspace")
+                    .and_then(|id| store::workspace_get(&db, id).ok());
+                match workspace {
+                    Some(workspace) => workspace.project_id == id,
+                    None => terminal.label(label) == Some(id),
+                }
+            }).collect()
+        } else {
+            hc.list(&[("herdsman.app", "1"), (label, id)], false).await?
+        };
         for terminal in terminals {
             if let Err(error) = hc.kill(&terminal.address).await {
                 if hc.get(&terminal.address).await?.state == "live" {
@@ -152,7 +166,7 @@ pub async fn workspace_create(
     permission_mode: Option<String>,
     name_from_prompt: Option<bool>,
 ) -> AppResult<CreatedWorkspace> {
-    let created = create_workspace(st.inner(), project_id, name, dir, engine, permission_mode).await?;
+    let created = create_workspace(st.inner(), project_id, name, dir, engine, permission_mode, None).await?;
     if name_from_prompt.unwrap_or(false) && created.workspace.name.is_some() {
         store::workspace_mark_name_from_prompt(&st.db.lock(), &created.workspace.id)?;
     }
@@ -166,6 +180,7 @@ pub(crate) async fn create_workspace(
     dir: DirChoice,
     engine: Option<String>,
     permission_mode: Option<String>,
+    worktree_repo: Option<&str>,
 ) -> AppResult<CreatedWorkspace> {
     let engine = engine.unwrap_or_else(|| "claude".into());
     check_engine(&engine)?;
@@ -184,7 +199,7 @@ pub(crate) async fn create_workspace(
     let name = name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
     let ws_id = store::new_id();
 
-    let repo = Path::new(&project.path);
+    let repo = Path::new(worktree_repo.unwrap_or(&project.path));
     if !matches!(&dir, DirChoice::Project) && !git::is_repo(repo).await {
         return Err(AppError::new("not_a_repo", "The project is not a git repo; cannot create a worktree"));
     }
@@ -220,7 +235,9 @@ pub(crate) async fn create_workspace(
 
     let created = {
         let db = st.db.lock();
-        let ws = store::workspace_insert(&db, &ws_id, &project_id, name.as_deref(), dir_kind, &work_dir, branch.as_deref(), base.as_deref());
+        let ws = store::workspace_insert_in_repo(
+            &db, &ws_id, &project_id, name.as_deref(), dir_kind, &work_dir, branch.as_deref(), base.as_deref(), worktree_repo,
+        );
         match ws {
             Ok(ws) => store::new_conversation_insert(&db, &ws.id, &engine, mode, None).map(|s| (ws, s)),
             Err(e) => Err(e),
@@ -234,7 +251,7 @@ pub(crate) async fn create_workspace(
         Err(e) => {
             rollback(st);
             if dir_kind == "worktree" {
-                let _ = git::worktree_remove(Path::new(&project.path), Path::new(&work_dir), true).await;
+                let _ = git::worktree_remove(repo, Path::new(&work_dir), true).await;
             }
             return Err(e);
         }
@@ -243,7 +260,7 @@ pub(crate) async fn create_workspace(
         rollback(st);
         let _ = std::fs::remove_dir_all(crate::project_skills::plugin_path(&st.session_dir(&session.id)));
         if dir_kind == "worktree" {
-            let _ = git::worktree_remove(Path::new(&project.path), Path::new(&work_dir), true).await;
+            let _ = git::worktree_remove(repo, Path::new(&work_dir), true).await;
         }
         return Err(e);
     }
@@ -267,6 +284,14 @@ pub(crate) async fn create_workspace(
 #[tauri::command]
 pub fn workspace_rename(st: St<'_>, id: String, name: String) -> AppResult<Workspace> {
     store::workspace_rename(&st.db.lock(), &id, name.trim())
+}
+
+#[tauri::command]
+pub async fn workspace_move(st: St<'_>, id: String, from_project_id: String, project_id: String) -> AppResult<Workspace> {
+    let _lifecycle = crate::workspace_terminal::LIFECYCLE.lock().await;
+    let workspace = store::workspace_move(&mut st.db.lock(), &id, &from_project_id, &project_id)?;
+    st.emit("workspace:changed", json!({"project_id": workspace.project_id}));
+    Ok(workspace)
 }
 
 #[tauri::command]
@@ -315,8 +340,8 @@ async fn remove_worktree(st: &AppState, ws: &Workspace, confirm_dirty: bool) -> 
     if !files.is_empty() && !confirm_dirty {
         return Err(AppError::new("dirty_confirm_required", format!("The worktree has {} uncommitted file(s)", files.len())));
     }
-    let project = store::project_get(&st.db.lock(), &ws.project_id)?;
-    git::worktree_remove(Path::new(&project.path), Path::new(&ws.work_dir), true).await
+    let repo = ws.worktree_repo.as_deref().ok_or_else(|| AppError::new("not_a_repo", "The worktree repository is unavailable."))?;
+    git::worktree_remove(Path::new(repo), Path::new(&ws.work_dir), true).await
 }
 
 async fn stop_workspace_sessions(st: &AppState, ws_id: &str) {
@@ -411,25 +436,28 @@ pub struct BranchInfo {
 }
 
 #[tauri::command]
-pub async fn project_checkout(st: St<'_>, project_id: String) -> AppResult<Option<git::Checkout>> {
-    let project = store::project_get(&st.db.lock(), &project_id)?;
-    Ok(git::checkout(Path::new(&project.path)).await)
+pub async fn project_checkout(st: St<'_>, project_id: String, workspace_id: Option<String>) -> AppResult<Option<git::Checkout>> {
+    let dir = super::files::file_root(&st.db.lock(), &project_id, workspace_id.as_deref())?;
+    Ok(git::checkout(Path::new(&dir)).await)
 }
 
 #[tauri::command]
-pub async fn project_switch_branch(st: St<'_>, project_id: String, branch: String) -> AppResult<()> {
-    let project = store::project_get(&st.db.lock(), &project_id)?;
-    git::switch_branch(Path::new(&project.path), &branch).await
+pub async fn project_switch_branch(st: St<'_>, project_id: String, branch: String, workspace_id: Option<String>) -> AppResult<()> {
+    let dir = super::files::file_root(&st.db.lock(), &project_id, workspace_id.as_deref())?;
+    git::switch_branch(Path::new(&dir), &branch).await
 }
 
 #[tauri::command]
-pub async fn git_branches(st: St<'_>, project_id: String) -> AppResult<BranchInfo> {
-    let project = store::project_get(&st.db.lock(), &project_id)?;
-    project_branches(&project).await
+pub async fn git_branches(st: St<'_>, project_id: String, workspace_id: Option<String>) -> AppResult<BranchInfo> {
+    let dir = super::files::file_root(&st.db.lock(), &project_id, workspace_id.as_deref())?;
+    branches_in(Path::new(&dir)).await
 }
 
 pub(crate) async fn project_branches(project: &Project) -> AppResult<BranchInfo> {
-    let dir = Path::new(&project.path);
+    branches_in(Path::new(&project.path)).await
+}
+
+async fn branches_in(dir: &Path) -> AppResult<BranchInfo> {
     if !git::is_repo(dir).await {
         return Ok(BranchInfo { is_repo: false, branches: vec![], checked_out: vec![], default_branch: None, current: None });
     }
@@ -441,6 +469,52 @@ pub(crate) async fn project_branches(project: &Project) -> AppResult<BranchInfo>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn moving_a_worktree_keeps_its_sessions_search_and_repository() {
+        let root = tempfile::tempdir().unwrap();
+        let repo = root.path().join("source");
+        let dest = root.path().join("destination");
+        std::fs::create_dir(&repo).unwrap();
+        std::fs::create_dir(&dest).unwrap();
+        for args in [
+            &["init", "-b", "main"][..],
+            &["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "Initial"],
+        ] {
+            assert!(std::process::Command::new("git").current_dir(&repo).args(args).status().unwrap().success());
+        }
+        let checkout = root.path().join("checkout");
+        git::worktree_add(&repo, &checkout, "feature", "main").await.unwrap();
+        let st = AppState::new(Box::new(|_, _| {}), store::open_memory().unwrap(), root.path().into(), None, None, Default::default());
+        let (source, destination, moved) = {
+            let mut db = st.db.lock();
+            let source = store::project_add(&db, "Source", repo.to_str().unwrap()).unwrap();
+            let destination = store::project_add(&db, "Destination", dest.to_str().unwrap()).unwrap();
+            let dir = checkout.to_str().unwrap();
+            let ws = store::workspace_insert(&db, "ws", &source.id, Some("Feature"), "worktree", dir, Some("feature"), Some("main")).unwrap();
+            store::workspace_insert(&db, "other", &destination.id, None, "worktree", destination.path.as_str(), Some("feature"), None).unwrap();
+            let session = store::session_insert(&db, &ws.id, "echo", "ask", None).unwrap();
+            store::index_messages(&db, &[store::IndexItem {
+                session_id: &session.id, workspace_id: &ws.id, project_id: &source.id,
+                seq: 1, role: "user", text: "Find this conversation",
+            }], &session.id, 1).unwrap();
+            let moved = store::workspace_move(&mut db, &ws.id, &source.id, &destination.id).unwrap();
+            assert_eq!(moved.work_dir, ws.work_dir);
+            assert_eq!(moved.branch, ws.branch);
+            assert_eq!(moved.worktree_repo.as_deref(), Some(source.path.as_str()));
+            assert_eq!(store::session_list(&db, &moved.id).unwrap()[0].id, session.id);
+            assert!(store::search_sessions(&db, "conversation", Some(&source.id), None, 10).unwrap().is_empty());
+            assert_eq!(store::search_sessions(&db, "conversation", Some(&destination.id), None, 10).unwrap()[0].session_id, session.id);
+            // A retry after committing the move still returns the same workspace.
+            assert_eq!(store::workspace_move(&mut db, &ws.id, &source.id, &destination.id).unwrap().project_id, destination.id);
+            (source, destination, moved)
+        };
+        import_startup_worktrees(&st).await.unwrap();
+        assert!(store::workspace_list(&st.db.lock(), Some(&source.id), true).unwrap().is_empty());
+        assert_eq!(store::workspace_list(&st.db.lock(), Some(&destination.id), true).unwrap().len(), 2);
+        remove_worktree(&st, &moved, false).await.unwrap();
+        assert!(!checkout.exists());
+    }
 
     #[tokio::test]
     async fn startup_imports_linked_worktrees_from_the_former_dev_directory() {

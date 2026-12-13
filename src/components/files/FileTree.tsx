@@ -22,9 +22,10 @@ interface Row extends ProjectFileEntry {
   parent: string;
 }
 
-export function FileTree({ project, workspaceId, tabWorkspaceId = workspaceId, neovim }: {
+export function FileTree({ project, workspaceId, workspaceRoot, tabWorkspaceId = workspaceId, neovim }: {
   project: Project;
   workspaceId?: string;
+  workspaceRoot?: string;
   tabWorkspaceId?: string;
   neovim?: { root: string; pending: boolean; open: (path: string) => void };
 }) {
@@ -116,7 +117,8 @@ export function FileTree({ project, workspaceId, tabWorkspaceId = workspaceId, n
       return;
     }
     const path = tabPath(row.path);
-    void useFileStore.getState().open(project, path, row.name, row.path.startsWith('/') ? undefined : workspaceId, undefined, tabWorkspaceId);
+    const scope = (workspaceRoot ? path : row.path).startsWith('/') ? undefined : workspaceId;
+    void useFileStore.getState().open(project, path, row.name, scope, undefined, tabWorkspaceId);
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -163,7 +165,7 @@ export function FileTree({ project, workspaceId, tabWorkspaceId = workspaceId, n
 
   function tabPath(path: string) {
     if (!path.startsWith('/')) return path;
-    const prefix = `${project.path.replace(/\/+$/, '')}/`;
+    const prefix = `${(workspaceRoot ?? project.path).replace(/\/+$/, '')}/`;
     const relative = path.startsWith(prefix) ? path.slice(prefix.length) : '';
     const inProject = relative && relative.split('/').every((part) => part && part !== '.' && part !== '..');
     return inProject ? relative : path;

@@ -189,6 +189,16 @@ export function installDevMock() {
           return null;
         case 'workspace_list':
           return WS.filter((w) => projects.some((project) => project.id === w.project_id && (a.includeClosed || !project.removed)) && (!a.projectId || w.project_id === a.projectId) && (a.includeArchived || !w.archived_at)).map((w) => ({ ...w }));
+        case 'workspace_move': {
+          const w = WS.find((x) => x.id === a.id && !x.deleted_at);
+          const target = projects.find((p) => p.id === a.projectId && !p.removed && !p.missing);
+          if (!w || !target || (w.project_id !== a.fromProjectId && w.project_id !== target.id)) {
+            throw new Error('Could not move workspace.');
+          }
+          w.worktree_repo ??= w.dir_kind === 'worktree' ? projects.find((p) => p.id === w.project_id)?.path : undefined;
+          w.project_id = target.id;
+          return { ...w };
+        }
         case 'workspace_rename': {
           const w = WS.find((x) => x.id === a.id);
           if (w) w.name = a.name;

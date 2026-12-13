@@ -59,7 +59,8 @@ export function RightPanel() {
   const workspace = workspaces.data?.find((item) => item.id === workspaceId);
   const terminalWorkspaceId = workspace?.archived_at == null ? workspace?.id : undefined;
   const terminals = useWorkspaceTerminals(terminalWorkspaceId, visible);
-  const worktreeId = workspace?.dir_kind === 'worktree' ? workspace.id : undefined;
+  const workspaceRoot = workspace?.work_dir && workspace.work_dir !== project?.path ? workspace.work_dir : undefined;
+  const filesWorkspaceId = workspace?.dir_kind === 'worktree' || workspaceRoot ? workspace?.id : undefined;
   const sessionId = useUiStore((s) => (s.workspaceId ? s.sessionByWorkspace[s.workspaceId] : undefined));
   const filesPanel = (
     <section aria-label="Files" className="flex min-h-0 flex-1 flex-col">
@@ -83,7 +84,8 @@ export function RightPanel() {
                 </Alert>
               )
             ) : (
-              <FileTree key={worktreeId ?? project.id} project={project} workspaceId={worktreeId} tabWorkspaceId={workspaceId ?? undefined}
+              <FileTree key={filesWorkspaceId ?? project.id} project={project} workspaceId={filesWorkspaceId}
+                workspaceRoot={workspaceRoot} tabWorkspaceId={workspaceId ?? undefined}
                 neovim={terminalWorkspaceId && workspace ? {
                   root: workspace.work_dir,
                   pending: terminals.openNeovim.isPending,

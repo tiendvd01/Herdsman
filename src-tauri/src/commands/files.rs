@@ -11,7 +11,7 @@ pub struct ChangedFile {
     path: String,
 }
 
-fn file_root(db: &rusqlite::Connection, project_id: &str, workspace_id: Option<&str>) -> AppResult<String> {
+pub(super) fn file_root(db: &rusqlite::Connection, project_id: &str, workspace_id: Option<&str>) -> AppResult<String> {
     let Some(workspace_id) = workspace_id else {
         return Ok(store::project_get(db, project_id)?.path);
     };

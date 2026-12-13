@@ -51,10 +51,12 @@ export function SessionView({ session, ws, visible = true }: { session: Session;
     retry: false,
   });
 
+  const projectPath = qc.getQueryData<{ id: string; path: string }[]>(qk.projects)?.find((p) => p.id === ws.project_id)?.path;
+  const branchScope = ws.work_dir && projectPath && ws.work_dir !== projectPath ? [ws.id] as const : [] as const;
   const watchCheckout = visible && !historyOnly && ws.dir_kind === 'project';
   const { data: checkout, refetch: refetchCheckout } = useQuery({
-    queryKey: qk.projectCheckout(ws.project_id),
-    queryFn: () => api.projectCheckout(ws.project_id),
+    queryKey: qk.projectCheckout(ws.project_id, ...branchScope),
+    queryFn: () => api.projectCheckout(ws.project_id, ...branchScope),
     enabled: watchCheckout,
     refetchInterval: 5000,
   });
@@ -180,7 +182,7 @@ export function SessionView({ session, ws, visible = true }: { session: Session;
         ? <QuestionCard key={`${session.id}:${p.id}`} sessionId={session.id} requestId={p.id} questions={p.input.questions as UserQuestion[]} agentName={agentName} />
         : <PermissionCard key={`${session.id}:${p.id}`} sessionId={session.id} req={p} agentName={agentName} />)}
       {visible && !historyOnly && (
-        <SessionTasks key={session.id} session={session} workers={workers}
+        <SessionTasks key={`tasks:${session.id}`} session={session} workers={workers}
           items={view?.loaded && !view.closed && !view.error && !view.syncError ? view.items : undefined} />
       )}
       <Dialog open={!!edited} onOpenChange={(open) => { if (!open && !resending) setEdited(undefined); }}>
@@ -220,7 +222,7 @@ export function SessionView({ session, ws, visible = true }: { session: Session;
         agentName={agentName}
         firstPrompt={!!isEmpty}
         branch={branch && (ws.dir_kind === 'project'
-          ? <BranchPicker projectId={ws.project_id} label={branch} current={checkout?.kind === 'branch' ? checkout.name : undefined} />
+          ? <BranchPicker projectId={ws.project_id} workspaceId={branchScope[0]} label={branch} current={checkout?.kind === 'branch' ? checkout.name : undefined} />
           : <BranchLabel label={branch} />)}
       />}
     </motion.div>

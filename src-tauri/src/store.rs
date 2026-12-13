@@ -22,6 +22,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0013_notes.sql"),
     include_str!("../migrations/0014_workspace_name_from_prompt.sql"),
     include_str!("../migrations/0015_worker_dispatches.sql"),
+    include_str!("../migrations/0016_worktree_repository.sql"),
 ];
 
 pub fn now_ms() -> i64 {
@@ -174,9 +175,10 @@ pub struct Workspace {
     pub deleted_at: Option<i64>,
     pub worktree_removed: bool,
     pub created_at: i64,
+    pub worktree_repo: Option<String>,
 }
 
-const WS_COLS: &str = "id, project_id, name, dir_kind, work_dir, branch, base_branch, archived_at, worktree_removed, created_at, deleted_at";
+const WS_COLS: &str = "id, project_id, name, dir_kind, work_dir, branch, base_branch, archived_at, worktree_removed, created_at, deleted_at, worktree_repo";
 
 fn ws_row(r: &Row) -> rusqlite::Result<Workspace> {
     Ok(Workspace {
@@ -191,6 +193,7 @@ fn ws_row(r: &Row) -> rusqlite::Result<Workspace> {
         worktree_removed: r.get::<_, i64>(8)? != 0,
         created_at: r.get(9)?,
         deleted_at: r.get(10)?,
+        worktree_repo: r.get(11)?,
     })
 }
 
@@ -219,10 +222,12 @@ pub fn import_worktrees(
     worktrees: Vec<(PathBuf, Option<String>)>,
 ) -> AppResult<()> {
     let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let mut known = workspace_list(&tx, Some(project_id), true)?;
+    let project = project_get(&tx, project_id)?;
+    let mut known = workspace_list_with_closed_projects(&tx, None, true, true)?;
     for (path, branch) in worktrees {
         if known.iter().any(|ws| {
-            !ws.worktree_removed && (Path::new(&ws.work_dir) == path
+            !ws.worktree_removed && (ws.dir_kind == "worktree" || ws.project_id == project_id)
+                && (Path::new(&ws.work_dir) == path
                 || std::fs::canonicalize(&ws.work_dir).is_ok_and(|existing| existing == path))
         }) {
             continue;
@@ -231,7 +236,8 @@ pub fn import_worktrees(
         let name = branch.as_deref().or_else(|| path.file_name()?.to_str());
         // A saved workspace can still reserve the branch after an external move or removal.
         let available_branch = branch.as_deref().filter(|branch| !known.iter().any(|ws| {
-            ws.dir_kind == "worktree" && ws.deleted_at.is_none() && ws.branch.as_deref() == Some(*branch)
+            ws.worktree_repo.as_deref() == Some(project.path.as_str()) && ws.deleted_at.is_none()
+                && ws.branch.as_deref() == Some(*branch)
         }));
         known.push(workspace_insert(&tx, &new_id(), project_id, name, "worktree", work_dir, available_branch, None)?);
     }
@@ -250,10 +256,26 @@ pub fn workspace_insert(
     branch: Option<&str>,
     base_branch: Option<&str>,
 ) -> AppResult<Workspace> {
+    workspace_insert_in_repo(c, id, project_id, name, dir_kind, work_dir, branch, base_branch, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn workspace_insert_in_repo(
+    c: &Connection,
+    id: &str,
+    project_id: &str,
+    name: Option<&str>,
+    dir_kind: &str,
+    work_dir: &str,
+    branch: Option<&str>,
+    base_branch: Option<&str>,
+    worktree_repo: Option<&str>,
+) -> AppResult<Workspace> {
     c.execute(
-        "INSERT INTO workspaces (id, project_id, name, dir_kind, work_dir, branch, base_branch, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-        params![id, project_id, name, dir_kind, work_dir, branch, base_branch, now_ms()],
+        "INSERT INTO workspaces (id, project_id, name, dir_kind, work_dir, branch, base_branch, created_at, worktree_repo)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
+                 CASE WHEN ?4 = 'worktree' THEN COALESCE(?9, (SELECT path FROM projects WHERE id = ?2)) END)",
+        params![id, project_id, name, dir_kind, work_dir, branch, base_branch, now_ms(), worktree_repo],
     )?;
     workspace_get(c, id)
 }
@@ -267,6 +289,29 @@ pub fn workspace_mark_name_from_prompt(c: &Connection, id: &str) -> AppResult<()
 pub fn workspace_rename(c: &Connection, id: &str, name: &str) -> AppResult<Workspace> {
     c.execute("UPDATE workspaces SET name = ?2, name_from_prompt = 0 WHERE id = ?1", params![id, name])?;
     workspace_get(c, id)
+}
+
+pub fn workspace_move(c: &mut Connection, id: &str, from_project_id: &str, project_id: &str) -> AppResult<Workspace> {
+    let tx = c.transaction()?;
+    let workspace = workspace_get(&tx, id)?;
+    if workspace.project_id == project_id {
+        return Ok(workspace);
+    }
+    if workspace.project_id != from_project_id {
+        return Err(AppError::new("workspace_moved", "This workspace has already moved. Try again."));
+    }
+    if workspace.deleted_at.is_some() {
+        return Err(AppError::new("workspace_deleted", "This workspace was deleted."));
+    }
+    let project = project_get(&tx, project_id)?;
+    if project.closed || project.missing {
+        return Err(AppError::new("project_missing", "Choose an open project with an available folder."));
+    }
+    tx.execute("UPDATE workspaces SET project_id = ?2 WHERE id = ?1", params![id, project_id])?;
+    tx.execute("UPDATE message_fts SET project_id = ?2 WHERE workspace_id = ?1", params![id, project_id])?;
+    let moved = workspace_get(&tx, id)?;
+    tx.commit()?;
+    Ok(moved)
 }
 
 pub fn workspace_set_archived(c: &Connection, id: &str, archived: bool, worktree_removed: Option<bool>) -> AppResult<Workspace> {
@@ -658,8 +703,18 @@ mod tests {
         let one = session_insert(&c, &workspace.id, "codex", "custom", None).unwrap();
         let two = session_insert(&c, &workspace.id, "claude", "ask", None).unwrap();
         // Roll back to just before 0011 (reasoning effort); later migrations rerun too.
-        c.execute_batch("ALTER TABLE sessions DROP COLUMN reasoning_effort; DROP TABLE slack_threads; DROP TABLE notes; ALTER TABLE workspaces DROP COLUMN name_from_prompt; DROP TABLE worker_dispatches").unwrap();
-        c.pragma_update(None, "user_version", MIGRATIONS.len() - 5).unwrap();
+        c.execute_batch(
+            "ALTER TABLE sessions DROP COLUMN reasoning_effort;
+             DROP TABLE slack_threads;
+             DROP TABLE notes;
+             ALTER TABLE workspaces DROP COLUMN name_from_prompt;
+             DROP TABLE worker_dispatches;
+             DROP INDEX workspaces_branch;
+             ALTER TABLE workspaces DROP COLUMN worktree_repo;
+             CREATE UNIQUE INDEX workspaces_branch ON workspaces(project_id, branch)
+               WHERE dir_kind = 'worktree' AND deleted_at IS NULL;
+             PRAGMA user_version = 10;",
+        ).unwrap();
         drop(c);
 
         let c = open(&path).unwrap();

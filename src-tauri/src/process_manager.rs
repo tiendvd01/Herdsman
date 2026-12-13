@@ -196,8 +196,7 @@ fn managed_rows(
             let kind = managed_kind(&term)?.to_owned();
             let workspace = term
                 .label("herdsman.workspace")
-                .and_then(|id| store::workspace_get(&db, id).ok())
-                .filter(|ws| term.label("herdsman.project") == Some(ws.project_id.as_str()));
+                .and_then(|id| store::workspace_get(&db, id).ok());
             let project = workspace
                 .as_ref()
                 .and_then(|ws| projects.get(&ws.project_id).cloned());

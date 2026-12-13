@@ -36,6 +36,7 @@ export interface Workspace {
   name: string | null;
   dir_kind: 'project' | 'worktree';
   work_dir: string;
+  worktree_repo?: string | null;
   branch: string | null;
   base_branch: string | null;
   archived_at: number | null;

@@ -387,14 +387,16 @@ export const api = {
   workspaceDirtyCheck: (id: string) => invoke<{ dirty: boolean; files: string[] }>('workspace_dirty_check', { id }),
   workspaceArchive: (id: string, removeWorktreeDir: boolean, confirmDirty = false) =>
     invoke<Workspace>('workspace_archive', { id, removeWorktreeDir, confirmDirty }),
+  workspaceMove: (id: string, fromProjectId: string, projectId: string) =>
+    invoke<Workspace>('workspace_move', { id, fromProjectId, projectId }),
   workspaceUnarchive: (id: string) => invoke<Workspace>('workspace_unarchive', { id }),
   workspaceDelete: (id: string, removeWorktreeDir: boolean, confirmDirty = false) =>
     invoke<void>('workspace_delete', { id, removeWorktreeDir, confirmDirty }),
-  gitBranches: (projectId: string) => invoke<BranchInfo>('git_branches', { projectId }),
-  projectSwitchBranch: (projectId: string, branch: string) =>
-    invoke<void>('project_switch_branch', { projectId, branch }),
-  projectCheckout: (projectId: string) =>
-    invoke<{ kind: 'branch'; name: string } | { kind: 'detached' } | null>('project_checkout', { projectId }),
+  gitBranches: (projectId: string, workspaceId?: string) => invoke<BranchInfo>('git_branches', { projectId, workspaceId }),
+  projectSwitchBranch: (projectId: string, branch: string, workspaceId?: string) =>
+    invoke<void>('project_switch_branch', { projectId, branch, workspaceId }),
+  projectCheckout: (projectId: string, workspaceId?: string) =>
+    invoke<{ kind: 'branch'; name: string } | { kind: 'detached' } | null>('project_checkout', { projectId, workspaceId }),
 
   orchestrationWorkspaceLinks: (projectId: string) =>
     invoke<{ workspace_id: string; parent_workspace_id: string }[]>('orchestration_workspace_links', { projectId }),

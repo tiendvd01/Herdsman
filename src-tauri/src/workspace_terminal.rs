@@ -56,7 +56,6 @@ async fn list(hc: &Hc, ws: &Workspace, all: bool) -> AppResult<Vec<Terminal>> {
             &[
                 ("herdsman.app", "1"),
                 ("herdsman.kind", "terminal"),
-                ("herdsman.project", &ws.project_id),
                 ("herdsman.workspace", &ws.id),
             ],
             all,
@@ -69,7 +68,6 @@ async fn list(hc: &Hc, ws: &Workspace, all: bool) -> AppResult<Vec<Terminal>> {
 fn belongs_to(terminal: &Terminal, ws: &Workspace) -> bool {
     terminal.label("herdsman.app") == Some("1")
         && terminal.label("herdsman.kind") == Some("terminal")
-        && terminal.label("herdsman.project") == Some(ws.project_id.as_str())
         && terminal.label("herdsman.workspace") == Some(ws.id.as_str())
 }
 
@@ -228,6 +226,7 @@ async fn start_neovim(hc: &Hc, ws: &Workspace, bin: &Path, path: &str) -> AppRes
         "--".into(),
         path.into(),
     ]);
+    // hc owns the editor across app restarts. A remote UI attachment only owns its viewer.
     let mut terminal = hc
         .run(
             &argv,
@@ -242,6 +241,19 @@ async fn start_neovim(hc: &Hc, ws: &Workspace, bin: &Path, path: &str) -> AppRes
             ],
         )
         .await?;
+    if let Err(error) = wait_for_neovim(&socket).await {
+        if let Err(cleanup) = stop(hc, terminal.clone()).await {
+            let _ = socket_dir.keep();
+            return Err(AppError::new(
+                "nvim_start_cleanup",
+                format!(
+                    "{} Could not stop terminal {}: {}",
+                    error.message, terminal.address, cleanup.message
+                ),
+            ));
+        }
+        return Err(error);
+    }
     terminal
         .labels
         .insert(NVIM_SOCKET.into(), socket.into_owned());
@@ -291,6 +303,46 @@ pub(crate) async fn workspace_terminal_list(
     list(st.hc()?, &ws, false).await
 }
 
+async fn close_neovim_tab(hc: &Hc, ws: &Workspace, address: &str) -> AppResult<()> {
+    let _lifecycle = LIFECYCLE.lock().await;
+    let terminal = owned_terminal(hc, ws, address).await?;
+    if terminal.state != "live" {
+        return hc.rm(address).await;
+    }
+    let socket = terminal
+        .label(NVIM_SOCKET)
+        .ok_or_else(|| AppError::new("nvim_unavailable", "Neovim socket is missing."))?;
+    let bin = neovim_on_path().ok_or_else(|| {
+        AppError::new("nvim_unavailable", "Neovim is no longer available on PATH.")
+    })?;
+    wait_for_neovim(socket).await?;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        let output = tokio::process::Command::new(bin)
+            .args([
+                "--server",
+                socket,
+                "--remote-expr",
+                "execute('try | qall | catch | echo v:exception | endtry')",
+            ])
+            .kill_on_drop(true)
+            .output()
+            .await?;
+        let message = String::from_utf8_lossy(&output.stdout);
+        if output.status.success() && !message.trim().is_empty() {
+            return Err(AppError::new("nvim_close", message.trim()));
+        }
+
+        // A successful :qall disconnects the RPC client before it can get a reply.
+        while hc.get(address).await?.state == "live" {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|_| AppError::new("nvim_timeout", "Neovim did not exit."))??;
+    hc.rm(address).await
+}
+
 #[tauri::command]
 pub(crate) async fn workspace_terminal_stop(
     st: St<'_>,
@@ -299,7 +351,11 @@ pub(crate) async fn workspace_terminal_stop(
 ) -> AppResult<()> {
     let ws = workspace(&st, &workspace_id)?;
     let hc = st.hc()?;
-    stop(hc, owned_terminal(hc, &ws, &address).await?).await
+    let terminal = owned_terminal(hc, &ws, &address).await?;
+    if terminal.label(NVIM_NATIVE_TUI) == Some("1") {
+        return close_neovim_tab(hc, &ws, &address).await;
+    }
+    stop(hc, terminal).await
 }
 
 fn size(rows: u16, cols: u16) -> PtySize {
@@ -959,7 +1015,10 @@ mod tests {
         let launcher = root.join("nvim-clean");
         std::fs::write(
             &launcher,
-            format!("#!/bin/sh\nexec {} --clean \"$@\"\n", shell_quote(&nvim)),
+            format!(
+                "#!/bin/sh\nexec {} --clean --cmd 'set directory=.' \"$@\"\n",
+                shell_quote(&nvim)
+            ),
         )
         .unwrap();
         std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -987,6 +1046,8 @@ mod tests {
         let (viewer, reader) = attach(command, size(29, 143)).unwrap();
         let screen = wait_for_output(reader);
         expect_output(&screen, "NATIVE-PTY-CONTENT");
+        let editor_pid: u32 = neovim_expr(&nvim, socket, "getpid()").await.parse().unwrap();
+        assert_eq!(selected.pid, Some(editor_pid));
         assert_eq!(
             neovim_expr(&nvim, socket, "printf('%dx%d', &lines, &columns)").await,
             "29x143"
@@ -1012,11 +1073,13 @@ mod tests {
 
         drop(viewer);
         drop(screen);
+        let (reattached, _) = find_neovim_for_tab(list(hc, worktree, false).await.unwrap()).unwrap();
+        assert_eq!(reattached.pid, Some(editor_pid));
         open_neovim_buffer(&nvim, socket, second.to_str().unwrap())
             .await
             .unwrap();
         let command = neovim_attach_command(&nvim, socket).await.unwrap();
-        let (_viewer, reader) = attach(command, size(36, 151)).unwrap();
+        let (mut viewer, reader) = attach(command, size(36, 151)).unwrap();
         let screen = wait_for_output(reader);
         expect_output(&screen, "second");
         assert_eq!(
@@ -1027,19 +1090,55 @@ mod tests {
             )
         );
 
-        let output = tokio::process::Command::new(&nvim)
-            .args(["--server", socket, "--remote-send", "<Esc>:qa!<CR>"])
-            .output()
+        let saved_line = "// REOPENED-SAVED-CHANGE";
+        neovim_expr(&nvim, socket, &format!("setline(1, '{saved_line}')")).await;
+        let swap = neovim_expr(&nvim, socket, "swapname('%')").await;
+        let swap = Path::new(&swap);
+        assert!(swap.is_file());
+        let error = close_neovim_tab(hc, worktree, &terminal.address)
+            .await
+            .unwrap_err();
+        assert!(error.message.contains("E37"), "{}", error.message);
+        assert_eq!(hc.get(&terminal.address).await.unwrap().state, "live");
+        assert_eq!(neovim_expr(&nvim, socket, "getline(1)").await, saved_line);
+
+        neovim_expr(&nvim, socket, "execute('write')").await;
+        close_neovim_tab(hc, worktree, &terminal.address)
             .await
             .unwrap();
-        assert!(output.status.success());
         tokio::time::timeout(Duration::from_secs(5), async {
-            while Path::new(socket).parent().unwrap().exists() {
+            while viewer.child.try_wait().unwrap().is_none() {
                 tokio::time::sleep(Duration::from_millis(50)).await;
             }
         })
         .await
-        .expect("Neovim should clean up its socket directory on exit");
+        .expect("the remote UI should exit when its Neovim server stops");
+        assert!(!swap.exists());
+        assert!(!Path::new(socket).parent().unwrap().exists());
+        assert!(list(hc, worktree, true).await.unwrap().is_empty());
+
+        let reopened = start_neovim(hc, worktree, &launcher, second.to_str().unwrap())
+            .await
+            .unwrap();
+        let socket = reopened.label(NVIM_SOCKET).unwrap();
+        let command = neovim_attach_command(&nvim, socket).await.unwrap();
+        let (_viewer, reader) = attach(command, size(36, 151)).unwrap();
+        let screen = wait_for_output(reader);
+        expect_output(&screen, saved_line);
+        close_neovim_tab(hc, worktree, &reopened.address)
+            .await
+            .unwrap();
+        assert!(list(hc, worktree, true).await.unwrap().is_empty());
+
+        // A process that stays alive without opening the RPC socket must be rolled back.
+        let stalled = root.join("nvim-stalled");
+        std::fs::write(&stalled, "#!/bin/sh\nexec sleep 60\n").unwrap();
+        std::fs::set_permissions(&stalled, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let error = start_neovim(hc, worktree, &stalled, second.to_str().unwrap())
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, "nvim_timeout");
+        assert!(list(hc, worktree, true).await.unwrap().is_empty());
     }
 
     async fn neovim_expr(nvim: &Path, socket: &str, expr: &str) -> String {

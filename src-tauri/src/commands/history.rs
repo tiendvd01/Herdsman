@@ -267,13 +267,14 @@ fn rehome_session_in(
     } else {
         // The worktree is gone: reopen in the project folder instead.
         let project = store::project_get(db, &old.project_id)?;
-        if !Path::new(&project.path).is_dir() {
+        let repo = old.worktree_repo.as_deref().unwrap_or(&project.path);
+        if !Path::new(repo).is_dir() {
             return Ok(old);
         }
         // Claude resumes only transcripts under the cwd's project folder, so copy it across.
         if let (Some(projects), Some(id), "claude") = (projects, session.engine_session_id.as_deref(), session.engine.as_str()) {
             if let Some(source) = crate::claude_history::session_path(projects, id) {
-                let dir = claude_project_dir(projects, &project.path);
+                let dir = claude_project_dir(projects, repo);
                 let target = dir.join(format!("{id}.jsonl"));
                 if !target.exists() {
                     std::fs::create_dir_all(&dir)?;
@@ -281,7 +282,7 @@ fn rehome_session_in(
                 }
             }
         }
-        project.path
+        repo.to_owned()
     };
     let title = session.title.as_deref().unwrap_or("Untitled session");
     let workspace = store::workspace_insert(

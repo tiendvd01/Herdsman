@@ -5,6 +5,7 @@ import { usePathLabel } from '@/lib/homePath';
 import { SidebarContextMenu } from './SidebarContextMenu';
 import { SidebarLayout } from './SidebarLayout';
 import { TruncatedText } from '@/components/ui/truncated-text';
+import { toast } from '@/components/ui/toast';
 // Left sidebar: app header, ⌘K search, projects → workspaces, hc status.
 import { useEffect, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -15,6 +16,7 @@ import type { Project, Workspace } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { effectiveShortcut, shortcutLabel, useShortcutBindings } from '@/lib/keyboardShortcuts';
 import { useUiStore } from '@/stores/useUiStore';
+import { useFileStore } from '@/stores/useFileStore';
 import { Button, Kbd } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -33,6 +35,7 @@ import { readProjectOrder, useNavigationOrder } from '@/lib/useNavigationOrder';
 import type { WorktreePull } from './PullRequests';
 
 type ProjectPulls = { repository?: string; error?: string; stale?: boolean; worktreePulls?: WorktreePull[] };
+type MoveWorkspace = (workspace: Workspace, projectId: string) => void;
 
 const focusDemo = import.meta.env.DEV
   && new URLSearchParams(location.search).has('mock') && new URLSearchParams(location.search).has('project-focus');
@@ -71,6 +74,45 @@ export function Sidebar({ pullRequestsByProject }: { pullRequestsByProject?: Rec
     },
     onError: (error) => console.error('Could not remove project', error),
   });
+  const moveWorkspace = useMutation({
+    mutationFn: ({ workspace, projectId }: { workspace: Workspace; projectId: string }) =>
+      api.workspaceMove(workspace.id, workspace.project_id, projectId),
+    onSuccess: async (moved, { workspace }) => {
+      await qc.cancelQueries({ queryKey: qk.allWorkspaces });
+      const source = workspace.project_id;
+      const target = moved.project_id;
+      for (const archived of [true, false]) {
+        qc.setQueryData<Workspace[]>(qk.workspaces(source, archived), (items) =>
+          items?.filter((item) => item.id !== moved.id));
+        if (archived || moved.archived_at == null) {
+          qc.setQueryData<Workspace[]>(qk.workspaces(target, archived), (items) =>
+            [moved, ...(items ?? []).filter((item) => item.id !== moved.id)]);
+        }
+      }
+      useFileStore.getState().moveWorkspace(moved.id, target, workspace.work_dir === projectsById.get(source)?.path);
+      useUiStore.setState((state) => ({
+        collapsed: { ...state.collapsed, [target]: false },
+        ...(state.workspaceId === moved.id && { projectId: target }),
+        historyTabs: Object.fromEntries(Object.entries(state.historyTabs).map(([id, tabs]) => [
+          id, Object.fromEntries(Object.entries(tabs).map(([sid, tab]) => [
+            sid, tab.workspace.id === moved.id ? { ...tab, workspace: moved } : tab,
+          ])),
+        ])),
+      }));
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: qk.allWorkspaces }),
+        qc.invalidateQueries({ queryKey: qk.historySessions }),
+        qc.invalidateQueries({ queryKey: ['history-claude'] }),
+        qc.invalidateQueries({ queryKey: ['history-codex'] }),
+        qc.invalidateQueries({ queryKey: qk.allOrchestrationWorkspaceLinks }),
+        qc.invalidateQueries({ queryKey: ['palette-search'] }),
+      ]);
+    },
+    onError: (error) => toast(errMsg(error), 'error'),
+  });
+  const move: MoveWorkspace = (workspace, projectId) => {
+    if (!moveWorkspace.isPending) moveWorkspace.mutate({ workspace, projectId });
+  };
 
   return (
     <>
@@ -111,7 +153,8 @@ export function Sidebar({ pullRequestsByProject }: { pullRequestsByProject?: Rec
               {projects.length === 0 ? (
                 <p className="px-2 py-6 text-center text-xs text-muted-foreground">No projects yet. Click + to add or restore a project.</p>
               ) : (
-                projectOrder.order.map((id) => <ProjectNode key={id} project={projectsById.get(id)!} reorder={projectOrder} pulls={pullRequestsByProject?.[id]} removeProject={removeProject} />)
+                projectOrder.order.map((id) => <ProjectNode key={id} project={projectsById.get(id)!} reorder={projectOrder}
+                  projects={projects} pullsByProject={pullRequestsByProject} removeProject={removeProject} moveWorkspace={move} />)
               )}
             </nav>
           </div>}
@@ -230,12 +273,15 @@ function FocusProjectSwitcher({ project, projects }: { project: Project; project
   );
 }
 
-function ProjectNode({ project, reorder, switcher, pulls, removeProject }: {
+function ProjectNode({ project, reorder, switcher, pulls, projects = [], pullsByProject, removeProject, moveWorkspace }: {
   project: Project;
   reorder: ReturnType<typeof useNavigationOrder>;
   switcher?: ReactNode;
   pulls?: ProjectPulls;
+  projects?: Project[];
+  pullsByProject?: Record<string, ProjectPulls>;
   removeProject: ProjectRemoval;
+  moveWorkspace?: MoveWorkspace;
 }) {
   const pathLabel = usePathLabel();
   const collapsed = useUiStore((s) => !!s.collapsed[project.id]);
@@ -278,27 +324,32 @@ function ProjectNode({ project, reorder, switcher, pulls, removeProject }: {
   const [editingPostscript, setEditingPostscript] = useState(false);
   const [showCodegraph, setShowCodegraph] = useState(false);
   const qc = useQueryClient();
-  const repository = !project.missing && (!pulls?.error || pulls.stale) ? pulls?.repository : undefined;
-  const pullsByBranch = new Map<string, WorktreePull[]>();
-  if (repository) {
-    for (const pull of pulls?.worktreePulls ?? []) {
-      const branchPulls = pullsByBranch.get(pull.headRefName) ?? [];
-      branchPulls.push(pull);
-      pullsByBranch.set(pull.headRefName, branchPulls);
-    }
-    for (const branchPulls of pullsByBranch.values()) {
-      branchPulls.sort((a, b) => Number(b.state === 'OPEN') - Number(a.state === 'OPEN') || b.number - a.number);
-    }
-  }
+  const destinations = projects.filter((item) => item.id !== project.id && !item.missing && !item.closed);
 
   function renderWorkspace(id: string, order: ReturnType<typeof useNavigationOrder>): ReactNode {
     const workspace = workspacesById.get(id)!;
     const children = childrenByParent.get(id);
+    const repoProject = workspace.worktree_repo && workspace.worktree_repo !== project.path
+      ? projects.find((item) => item.path === workspace.worktree_repo) : project;
+    const repoPulls = repoProject?.id === project.id ? pulls ?? pullsByProject?.[project.id]
+      : repoProject && pullsByProject?.[repoProject.id];
+    const repository = repoProject && !repoProject.missing && (!repoPulls?.error || repoPulls.stale) ? repoPulls?.repository : undefined;
     const linkedPulls = workspace.dir_kind === 'worktree' && !workspace.worktree_removed && workspace.branch
-      ? pullsByBranch.get(workspace.branch) : undefined;
+      ? repoPulls?.worktreePulls?.filter((pull) => pull.headRefName === workspace.branch)
+        .sort((a, b) => Number(b.state === 'OPEN') - Number(a.state === 'OPEN') || b.number - a.number)
+      : undefined;
+    const moveTo = moveWorkspace && destinations.length ? (projectId: string) => moveWorkspace(workspace, projectId) : undefined;
     return (
       <WorkspaceTreeItem key={id} workspace={workspace} reorder={order} selected={selectedWs === id}
         repository={repository} linkedPulls={linkedPulls}
+        moveTo={moveTo && { projects: destinations, run: moveTo }}
+        externalDrop={moveTo && {
+          target: (element) => {
+            const header = element?.closest<HTMLElement>('[data-workspace-drop-project]');
+            return header && destinations.some((p) => p.id === header.dataset.workspaceDropProject) ? header : null;
+          },
+          move: (header) => moveTo(header.dataset.workspaceDropProject!),
+        }}
         activeDescendant={selectedAncestors.has(id) ? selectedWs : undefined}
         onSelect={() => useUiStore.getState().selectWorkspace(project.id, id)}>
         {children && <WorkerWorkspaces parentId={id} ids={children} renderWorkspace={renderWorkspace} />}
@@ -309,7 +360,9 @@ function ProjectNode({ project, reorder, switcher, pulls, removeProject }: {
   return (
     <div className="flex flex-col">
       <SidebarContextMenu label={`Options for project ${project.name}`} row={
-        <div {...(switcher ? {} : reorder.row(project.id))} className={cn('flex items-center rounded-lg transition-colors motion-reduce:transition-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-menu-open:bg-sidebar-accent data-menu-open:text-sidebar-accent-foreground',
+        <div {...(switcher ? {} : reorder.row(project.id))}
+          data-workspace-drop-project={moveWorkspace && !project.missing ? project.id : undefined}
+          className={cn('flex items-center rounded-lg transition-colors motion-reduce:transition-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-menu-open:bg-sidebar-accent data-menu-open:text-sidebar-accent-foreground data-[reorder-drop]:bg-sidebar-accent data-[reorder-drop]:outline-2 data-[reorder-drop]:outline-sidebar-primary data-[reorder-drop]:-outline-offset-2',
           selectedProject && (selectedWs ? 'bg-muted/55' : 'bg-sidebar-accent font-medium text-sidebar-accent-foreground ring-1 ring-inset ring-sidebar-primary/25'), reorder.indicator)}>
           {!switcher && (
             <Button type="button" variant="ghost" size="icon-sm" className="shrink-0"
