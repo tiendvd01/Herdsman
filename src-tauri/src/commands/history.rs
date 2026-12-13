@@ -34,8 +34,10 @@ pub struct ClaudeHistory {
 }
 
 #[tauri::command]
-pub async fn history_claude(st: St<'_>, query: String, workspace_id: Option<String>) -> AppResult<ClaudeHistory> {
-    search_claude(st, query, None, workspace_id, true, true).await
+pub async fn history_claude(
+    st: St<'_>, query: String, workspace_id: Option<String>, project_id: Option<String>,
+) -> AppResult<ClaudeHistory> {
+    search_claude(st, query, project_id, workspace_id, true, true).await
 }
 
 #[tauri::command]
@@ -184,10 +186,12 @@ pub struct StoredHistoryEntry {
 }
 
 #[tauri::command]
-pub async fn history_stored(st: St<'_>, query: String, workspace_id: Option<String>) -> AppResult<Vec<StoredHistoryEntry>> {
+pub async fn history_stored(
+    st: St<'_>, query: String, workspace_id: Option<String>, project_id: Option<String>,
+) -> AppResult<Vec<StoredHistoryEntry>> {
     let state = st.inner().clone();
     tokio::task::spawn_blocking(move || {
-        let mut entries = stored_history(&state.db.lock(), &query, workspace_id.as_deref())?;
+        let mut entries = stored_history(&state.db.lock(), &query, workspace_id.as_deref(), project_id.as_deref())?;
         for entry in &mut entries {
             let log = state.session_dir(&entry.session.id).join("events.ndjson");
             entry.completed_at = agent::last_turn_completed_at(&log);
@@ -197,15 +201,17 @@ pub async fn history_stored(st: St<'_>, query: String, workspace_id: Option<Stri
         .await.map_err(|error| AppError::new("search_failed", error.to_string()))?
 }
 
-fn stored_history(db: &rusqlite::Connection, query: &str, workspace_id: Option<&str>) -> AppResult<Vec<StoredHistoryEntry>> {
+fn stored_history(
+    db: &rusqlite::Connection, query: &str, workspace_id: Option<&str>, project_id: Option<&str>,
+) -> AppResult<Vec<StoredHistoryEntry>> {
     let projects = store::project_list_by_status(db, None)?.into_iter().map(|project| (project.id, project.name)).collect::<HashMap<_, _>>();
-    let workspaces = store::workspace_list_with_closed_projects(db, None, true, true)?.into_iter()
+    let workspaces = store::workspace_list_with_closed_projects(db, project_id, true, true)?.into_iter()
         .filter(|ws| workspace_id.is_none_or(|id| ws.id == id))
         .map(|ws| (ws.id.clone(), ws)).collect::<HashMap<_, _>>();
     let matches = if query.trim().is_empty() {
         None
     } else {
-        Some(store::search_sessions(db, query, None, workspace_id, i64::MAX)?
+        Some(store::search_sessions(db, query, project_id, workspace_id, i64::MAX)?
             .into_iter().map(|hit| (hit.session_id, hit.snippet)).collect::<HashMap<_, _>>())
     };
     let sessions = match workspace_id {
@@ -460,16 +466,30 @@ fn save_claude_fork_from_path(
 }
 
 #[tauri::command]
-pub async fn history_codex(st: St<'_>, workspace_id: Option<String>) -> AppResult<Vec<CodexHistoryEntry>> {
+pub async fn history_codex(
+    st: St<'_>, workspace_id: Option<String>, project_id: Option<String>,
+) -> AppResult<Vec<CodexHistoryEntry>> {
     let probe = agent::codex_probe(&st, &st.data_dir.to_string_lossy(), &["history"]).await?;
     let mut rows: Vec<CodexHistoryEntry> = serde_json::from_value(probe)?;
-    if let Some(id) = workspace_id {
-        let (workspace, sessions) = {
-            let db = st.db.lock();
-            (store::workspace_get(&db, &id)?, store::session_all(&db)?)
+    let (workspaces, project_path, sessions) = {
+        let db = st.db.lock();
+        let (workspaces, project_path) = match (workspace_id.as_deref(), project_id.as_deref()) {
+            (Some(id), project_id) => {
+                let workspace = store::workspace_get(&db, id)?;
+                if project_id.is_some_and(|id| id != workspace.project_id) {
+                    return Ok(vec![]);
+                }
+                (vec![workspace], None)
+            }
+            (None, Some(id)) => (
+                store::workspace_list_with_closed_projects(&db, Some(id), true, true)?,
+                Some(store::project_get(&db, id)?.path),
+            ),
+            (None, None) => return Ok(rows),
         };
-        scope_codex_history(&mut rows, &workspace, &sessions);
-    }
+        (workspaces, project_path, store::session_all(&db)?)
+    };
+    scope_codex_history(&mut rows, &workspaces, project_path.as_deref(), &sessions);
     Ok(rows)
 }
 
@@ -482,24 +502,28 @@ pub struct CodexHistoryEntry {
     updated_at: i64,
 }
 
-fn scope_codex_history(rows: &mut Vec<CodexHistoryEntry>, workspace: &Workspace, sessions: &[Session]) {
+fn scope_codex_history(
+    rows: &mut Vec<CodexHistoryEntry>, workspaces: &[Workspace], project_path: Option<&str>, sessions: &[Session],
+) {
+    let workspace_ids: HashSet<_> = workspaces.iter().map(|ws| ws.id.as_str()).collect();
     let mut linked_here = HashSet::new();
     let mut linked_elsewhere = HashSet::new();
     for session in sessions.iter().filter(|s| s.engine == "codex") {
         if let Some(id) = session.engine_session_id.as_deref() {
-            if session.workspace_id == workspace.id {
+            if workspace_ids.contains(session.workspace_id.as_str()) {
                 linked_here.insert(id);
             } else {
                 linked_elsewhere.insert(id);
             }
         }
     }
-    let work_dir = Path::new(&workspace.work_dir).canonicalize().ok();
+    let work_dirs: HashSet<_> = workspaces.iter().map(|ws| ws.work_dir.as_str()).chain(project_path).collect();
+    let canonical_dirs: HashSet<_> = work_dirs.iter().filter_map(|dir| Path::new(dir).canonicalize().ok()).collect();
     rows.retain(|row| {
-        linked_here.contains(row.id.as_str()) || (!linked_elsewhere.contains(row.id.as_str())
-            && (row.cwd == workspace.work_dir || work_dir.as_ref().is_some_and(|dir| {
-                Path::new(&row.cwd).canonicalize().is_ok_and(|cwd| &cwd == dir)
-            })))
+        if linked_here.contains(row.id.as_str()) { return true; }
+        if linked_elsewhere.contains(row.id.as_str()) { return false; }
+        work_dirs.contains(row.cwd.as_str()) || (!canonical_dirs.is_empty()
+            && Path::new(&row.cwd).canonicalize().is_ok_and(|cwd| canonical_dirs.contains(&cwd)))
     });
 }
 
@@ -710,24 +734,34 @@ mod retained_session_tests {
         let dir = tempfile::tempdir().unwrap();
         let cwd = dir.path().to_str().unwrap();
         let db = store::open_memory().unwrap();
-        let project = store::project_add(&db, "Project", cwd).unwrap();
+        let project = store::project_add(&db, "Project", "/project-root").unwrap();
         let workspace = store::workspace_insert(&db, "current", &project.id, None, "project", cwd, None, None).unwrap();
-        let shared = store::workspace_insert(&db, "shared", &project.id, None, "project", cwd, None, None).unwrap();
-        for (ws, thread) in [(&workspace, "here"), (&shared, "elsewhere")] {
+        let worktree = store::workspace_insert(&db, "worktree", &project.id, None, "worktree", "/worktree", None, None).unwrap();
+        let other = store::project_add(&db, "Other", "/other").unwrap();
+        let foreign = store::workspace_insert(&db, "foreign", &other.id, None, "project", "/other", None, None).unwrap();
+        for (ws, thread) in [(&workspace, "here"), (&worktree, "elsewhere"), (&foreign, "foreign")] {
             let session = store::session_insert(&db, &ws.id, "codex", "ask", Some(thread)).unwrap();
             store::session_set_field(&db, &session.id, "engine_session_id", Some(thread)).unwrap();
         }
-        let claude = store::session_insert(&db, &shared.id, "claude", "ask", None).unwrap();
+        let claude = store::session_insert(&db, &worktree.id, "claude", "ask", None).unwrap();
         store::session_set_field(&db, &claude.id, "engine_session_id", Some("independent")).unwrap();
 
         let alias = dir.path().join(".");
-        let mut rows = [
-            ("here", "/moved"), ("elsewhere", cwd), ("independent", alias.to_str().unwrap()), ("outside", "/outside"),
+        let rows = || [
+            ("here", "/moved"), ("elsewhere", cwd), ("independent", alias.to_str().unwrap()),
+            ("foreign", cwd), ("outside", "/outside"), ("worktree-cli", "/worktree"), ("root-cli", "/project-root"),
         ].into_iter().map(|(id, cwd)| CodexHistoryEntry {
             id: id.into(), cwd: cwd.into(), name: String::new(), preview: String::new(), updated_at: 1,
-        }).collect();
-        scope_codex_history(&mut rows, &workspace, &store::session_all(&db).unwrap());
-        assert_eq!(rows.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(), ["here", "independent"]);
+        }).collect::<Vec<_>>();
+        let mut workspace_rows = rows();
+        let sessions = store::session_all(&db).unwrap();
+        scope_codex_history(&mut workspace_rows, std::slice::from_ref(&workspace), None, &sessions);
+        assert_eq!(workspace_rows.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(), ["here", "independent"]);
+
+        let mut project_rows = rows();
+        scope_codex_history(&mut project_rows, &[workspace, worktree], Some(&project.path), &sessions);
+        assert_eq!(project_rows.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(),
+            ["here", "elsewhere", "independent", "worktree-cli", "root-cli"]);
     }
 
     #[test]
@@ -744,19 +778,27 @@ mod retained_session_tests {
             seq: 1, role: "user", text: "A searchable historical message",
         }], &old.id, 1).unwrap();
 
-        let scoped = stored_history(&db, "", Some(&active.id)).unwrap();
+        let scoped = stored_history(&db, "", Some(&active.id), None).unwrap();
         assert_eq!(scoped.len(), 1);
         assert_eq!(scoped[0].session.id, current.id);
         assert_eq!(scoped[0].session.title, None);
-        assert_eq!(stored_history(&db, "", None).unwrap().len(), 2);
-        assert!(stored_history(&db, "historical", Some(&active.id)).unwrap().is_empty());
-        assert!(stored_history(&db, "historical", None).unwrap()[0].snippet.as_deref().unwrap().contains("[[historical]]"));
-        assert_eq!(stored_history(&db, "archived", None).unwrap()[0].session.id, old.id);
+        assert_eq!(stored_history(&db, "", None, None).unwrap().len(), 2);
+        assert!(stored_history(&db, "historical", Some(&active.id), None).unwrap().is_empty());
+        assert!(stored_history(&db, "historical", None, None).unwrap()[0].snippet.as_deref().unwrap().contains("[[historical]]"));
+        assert_eq!(stored_history(&db, "archived", None, None).unwrap()[0].session.id, old.id);
 
         store::project_delete(&db, &project.id).unwrap();
         assert!(store::project_list(&db).unwrap().is_empty());
-        assert_eq!(stored_history(&db, "", None).unwrap().len(), 2);
-        assert_eq!(stored_history(&db, "historical", None).unwrap()[0].session.id, old.id);
+        assert_eq!(stored_history(&db, "", None, None).unwrap().len(), 2);
+        assert_eq!(stored_history(&db, "historical", None, None).unwrap()[0].session.id, old.id);
+
+        let other = store::project_add(&db, "Other", "/other").unwrap();
+        let foreign = store::workspace_insert(&db, "foreign", &other.id, None, "project", "/other", None, None).unwrap();
+        store::session_insert(&db, &foreign.id, "echo", "ask", Some("Historical conversation")).unwrap();
+        assert_eq!(stored_history(&db, "", None, Some(&project.id)).unwrap().len(), 2);
+        let matches = stored_history(&db, "historical", None, Some(&project.id)).unwrap();
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].session.id, old.id);
     }
 
     #[test]
@@ -784,7 +826,7 @@ mod retained_session_tests {
         for i in 0..20 {
             let query = format!("marker{}", 480 + i);
             let start = std::time::Instant::now();
-            let stored = stored_history(&db, &query, None).unwrap();
+            let stored = stored_history(&db, &query, None, None).unwrap();
             let (cli, partial) = crate::claude_history::search_in(&root.path().join("projects"), &query, usize::MAX, |_| true);
             elapsed.push(start.elapsed());
             assert!(!partial);

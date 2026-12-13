@@ -75,7 +75,8 @@ function historyRows(stored: StoredHistoryEntry[], claude: ClaudeHit[], codex: C
   return [...rows.entries()].sort(([idA, a], [idB, b]) => b.time - a.time || idA.localeCompare(idB));
 }
 
-export function HistoryPanel({ workspaceId, selectedSessionId, active }: {
+export function HistoryPanel({ projectId, workspaceId, selectedSessionId, active }: {
+  projectId: string | null;
   workspaceId: string | null;
   selectedSessionId?: string;
   active: boolean;
@@ -85,11 +86,12 @@ export function HistoryPanel({ workspaceId, selectedSessionId, active }: {
   const statuses = useUiStore((state) => state.statuses);
   const [input, setInput] = useState('');
   const [query, setQuery] = useState('');
-  const [scope, setScope] = useState<'workspace' | 'all'>(() => workspaceId ? 'workspace' : 'all');
+  const [scope, setScope] = useState(() => workspaceId ? 'workspace' : 'all');
   const [engineFilter, setEngineFilter] = useState('all');
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState('');
   const scopedId = scope === 'workspace' ? workspaceId ?? undefined : undefined;
+  const scopedProjectId = scope === 'project' ? projectId ?? undefined : undefined;
   const ready = input.trim() === query;
   useEffect(() => {
     const timer = window.setTimeout(() => setQuery(input.trim()), input.trim() ? 150 : 0);
@@ -97,24 +99,24 @@ export function HistoryPanel({ workspaceId, selectedSessionId, active }: {
   }, [input]);
 
   const stored = useQuery({
-    queryKey: [...qk.historySessions, scopedId, 'browse'],
-    queryFn: () => api.historyStored('', scopedId),
+    queryKey: [...qk.historySessions, scopedId, scopedProjectId, 'browse'],
+    queryFn: () => api.historyStored('', scopedId, scopedProjectId),
     enabled: active,
   });
   const search = useQuery({
-    queryKey: [...qk.historySessions, scopedId, 'search', query],
-    queryFn: () => api.historyStored(query, scopedId),
+    queryKey: [...qk.historySessions, scopedId, scopedProjectId, 'search', query],
+    queryFn: () => api.historyStored(query, scopedId, scopedProjectId),
     enabled: active && ready && !!query,
   });
   const claude = useQuery({
-    queryKey: ['history-claude', scopedId, query],
-    queryFn: () => api.historyClaude(query, scopedId),
+    queryKey: ['history-claude', scopedId, scopedProjectId, query],
+    queryFn: () => api.historyClaude(query, scopedId, scopedProjectId),
     enabled: active && ready,
     retry: false,
   });
   const codex = useQuery({
-    queryKey: ['history-codex', scopedId],
-    queryFn: () => api.historyCodex(scopedId),
+    queryKey: ['history-codex', scopedId, scopedProjectId],
+    queryFn: () => api.historyCodex(scopedId, scopedProjectId),
     enabled: active,
     retry: false,
   });
@@ -151,10 +153,10 @@ export function HistoryPanel({ workspaceId, selectedSessionId, active }: {
 
   async function open(row: HistoryRow) {
     if (opening || (row.codex && !row.stored && stored.isPending)) return;
-    if (!workspaceId) setScope('all');
+    if (!scopedId && !scopedProjectId) setScope('all');
     setOpenError('');
     setOpening(true);
-    const targetWorkspaceId = scope === 'all' ? workspaceId : null;
+    const targetWorkspaceId = scopedId ? null : workspaceId;
     async function show(entry: { workspace: Workspace; session: Session }) {
       if (targetWorkspaceId && targetWorkspaceId !== entry.workspace.id) {
         const ui = useUiStore.getState();
@@ -204,11 +206,12 @@ export function HistoryPanel({ workspaceId, selectedSessionId, active }: {
             className="h-8 pl-8" onChange={(event) => setInput(event.target.value)} />
         </div>
         <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] gap-2">
-          <Select value={scopedId ? 'workspace' : 'all'} onValueChange={(value) => setScope(value === 'workspace' ? 'workspace' : 'all')}>
+          <Select value={scopedId ? 'workspace' : scopedProjectId ? 'project' : 'all'} onValueChange={setScope}>
             <SelectTrigger aria-label="History scope" className="min-w-0 px-2 text-xs"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectGroup>
                 <SelectItem value="workspace" disabled={!workspaceId}>Workspace</SelectItem>
+                <SelectItem value="project" disabled={!projectId}>This project</SelectItem>
                 <SelectItem value="all">All projects</SelectItem>
               </SelectGroup>
             </SelectContent>

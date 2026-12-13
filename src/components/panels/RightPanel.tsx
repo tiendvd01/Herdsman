@@ -153,7 +153,7 @@ export function RightPanel() {
             {tab === 'project-files' && filesPanel}
           </TabsContent>
           <TabsContent value="history" forceMount className="flex min-h-0 flex-1 flex-col overflow-hidden data-[state=inactive]:hidden">
-            <HistoryPanel workspaceId={workspaceId} selectedSessionId={sessionId} active={tab === 'history'} />
+            <HistoryPanel projectId={projectId} workspaceId={workspaceId} selectedSessionId={sessionId} active={tab === 'history'} />
           </TabsContent>
         </Tabs>
         {terminalWorkspaceId && (

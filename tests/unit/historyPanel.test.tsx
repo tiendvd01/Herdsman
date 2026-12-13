@@ -102,7 +102,7 @@ it('combines duplicates, keeps readable sessions on a partial CLI error and pres
   const panel = renderPanel();
   const search = within(panel).getByRole('searchbox');
   fireEvent.change(search, { target: { value: 'query' } });
-  await waitFor(() => expect(api.historyClaude).toHaveBeenCalledWith('query', 'w1'));
+  await waitFor(() => expect(api.historyClaude).toHaveBeenCalledWith('query', 'w1', undefined));
   const row = await within(panel).findByRole('button', { name: /Saved session/ });
   expect(within(panel).queryByText('Original CLI title')).toBeNull();
   expect(within(panel).getByText('A query from Herdsman')).toBeTruthy();
@@ -143,7 +143,7 @@ it('finds a linked Codex session by CLI preview and opens the stored session onc
   ]);
   const panel = renderPanel();
   await within(panel).findByRole('button', { name: /Independent Codex/ });
-  expect(api.historyCodex).toHaveBeenCalledWith('w1');
+  expect(api.historyCodex).toHaveBeenCalledWith('w1', undefined);
   fireEvent.change(within(panel).getByRole('searchbox'), { target: { value: 'REVIEW prompt' } });
   await waitFor(() => expect(within(panel).getAllByRole('listitem')).toHaveLength(1));
   const linkedRow = within(panel).getByRole('button', { name: /Managed Codex/ });
@@ -188,9 +188,47 @@ it('refreshes history in the current scope without clearing the search', async (
 
   fireEvent.click(within(panel).getByRole('button', { name: 'Refresh session history' }));
   await waitFor(() => expect(api.historyCodex).toHaveBeenCalledTimes(2));
-  expect(vi.mocked(api.historyStored).mock.calls).toEqual([['', 'w1'], ['query', 'w1'], ['', 'w1'], ['query', 'w1']]);
-  expect(api.historyClaude).toHaveBeenLastCalledWith('query', 'w1');
+  expect(vi.mocked(api.historyStored).mock.calls).toEqual([
+    ['', 'w1', undefined], ['query', 'w1', undefined], ['', 'w1', undefined], ['query', 'w1', undefined],
+  ]);
+  expect(api.historyClaude).toHaveBeenLastCalledWith('query', 'w1', undefined);
   expect(search.value).toBe('query');
+});
+
+it('browses and searches all history sources in the selected project', async () => {
+  Element.prototype.scrollIntoView ??= () => {};
+  const worktree = { ...workspace, id: 'w2', name: 'Worktree', dir_kind: 'worktree' as const };
+  const worktreeSession = {
+    ...saved, workspace: worktree,
+    session: { ...saved.session, id: 's2', workspace_id: worktree.id, title: 'Worktree session', engine_session_id: null },
+  };
+  vi.mocked(api.historyStored).mockImplementation(async (_, workspaceId, projectId) =>
+    workspaceId === 'w1' ? [saved] : projectId === 'p1' ? [worktreeSession] : []);
+  vi.mocked(api.historyClaude).mockImplementation(async (_, __, projectId) => ({
+    hits: projectId === 'p1' ? [{ ...standalone, title: 'Project Claude query', project_id: 'p1' }] : [],
+    partial: false,
+  }));
+  vi.mocked(api.historyCodex).mockImplementation(async (_, projectId) =>
+    projectId === 'p1' ? [{ ...codexOutside, name: 'Project Codex query' }] : []);
+
+  const panel = renderPanel();
+  expect(await within(panel).findByText('1 session')).toBeTruthy();
+  fireEvent.keyDown(within(panel).getByRole('combobox', { name: 'History scope' }), { key: 'Enter' });
+  fireEvent.keyDown(await screen.findByRole('option', { name: 'This project' }), { key: 'Enter' });
+  expect(await within(panel).findByText('3 sessions')).toBeTruthy();
+  expect(within(panel).getByRole('button', { name: /Worktree session/ })).toBeTruthy();
+  expect(api.historyStored).toHaveBeenLastCalledWith('', undefined, 'p1');
+  expect(api.historyCodex).toHaveBeenLastCalledWith(undefined, 'p1');
+
+  fireEvent.change(within(panel).getByRole('searchbox'), { target: { value: 'query' } });
+  expect(await within(panel).findByText('3 results')).toBeTruthy();
+  expect(api.historyStored).toHaveBeenLastCalledWith('query', undefined, 'p1');
+  expect(api.historyClaude).toHaveBeenLastCalledWith('query', undefined, 'p1');
+
+  act(() => useUiStore.setState({ projectId: 'p2', workspaceId: null }));
+  expect(await within(panel).findByText('0 results')).toBeTruthy();
+  expect(api.historyCodex).toHaveBeenLastCalledWith(undefined, 'p2');
+  expect(within(panel).getByRole('combobox', { name: 'History scope' }).textContent).toBe('This project');
 });
 
 it('opens an All projects result in the selected workspace using its original working folder', async () => {

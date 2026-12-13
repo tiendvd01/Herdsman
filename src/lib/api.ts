@@ -442,12 +442,13 @@ export const api = {
   sessionKill: (id: string) => invoke<void>('session_kill', { id }),
   sessionSetPinned: (id: string, pinned: boolean) => invoke<void>('session_set_pinned', { id, pinned }),
   search: (query: string, workspaceId?: string, projectId?: string) => invoke<SearchHit[]>('search', { query, workspaceId, projectId }),
-  historyStored: (query: string, workspaceId?: string) =>
-    invoke<StoredHistoryEntry[]>('history_stored', { query, workspaceId }),
-  historyClaude: (query: string, workspaceId?: string) =>
-    invoke<{ hits: ClaudeHit[]; partial: boolean }>('history_claude', { query, workspaceId }),
+  historyStored: (query: string, workspaceId?: string, projectId?: string) =>
+    invoke<StoredHistoryEntry[]>('history_stored', { query, workspaceId, projectId }),
+  historyClaude: (query: string, workspaceId?: string, projectId?: string) =>
+    invoke<{ hits: ClaudeHit[]; partial: boolean }>('history_claude', { query, workspaceId, projectId }),
   historyClaudeRunning: () => invoke<string[]>('history_claude_running'),
-  historyCodex: (workspaceId?: string) => invoke<CodexHistoryEntry[]>('history_codex', { workspaceId }),
+  historyCodex: (workspaceId?: string, projectId?: string) =>
+    invoke<CodexHistoryEntry[]>('history_codex', { workspaceId, projectId }),
   claudeSearch: (query: string, scope?: { workspaceId?: string; projectId?: string }) =>
     invoke<ClaudeHit[]>('claude_search', { query, ...scope, palette: !!scope }),
   codexThreads: (workspaceId: string) => invoke<{ id: string; name: string }[]>('codex_threads', { workspaceId }),
