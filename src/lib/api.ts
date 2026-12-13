@@ -13,6 +13,7 @@ import type {
   ThemeFile,
   BranchInfo,
   GitHistory,
+  OrchestrationWorker,
   ChangedFile,
   Engine,
   PermissionMode,
@@ -382,6 +383,10 @@ export const api = {
   projectCheckout: (projectId: string) =>
     invoke<{ kind: 'branch'; name: string } | { kind: 'detached' } | null>('project_checkout', { projectId }),
 
+  orchestrationWorkers: (sessionId: string) =>
+    invoke<OrchestrationWorker[]>('orchestration_workers', { sessionId }),
+  orchestrationOpenWorker: (sessionId: string, dispatchId: string) =>
+    invoke<{ workspace: Workspace; session: Session }>('orchestration_open_worker', { sessionId, dispatchId }),
   sessionHistory: (workspaceId: string) => invoke<Session[]>('session_history', { workspaceId }),
   sessionGet: (id: string) => invoke<Session>('session_get', { id }),
   sessionExportDiagnostics: (id: string) => invoke<boolean>('session_export_diagnostics', { id }),

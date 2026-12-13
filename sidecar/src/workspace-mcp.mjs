@@ -6,6 +6,14 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 
 const [dataDir, session] = process.argv.slice(2);
+function workerTool(name, description, properties, required, readOnlyHint = false) {
+  return {
+    name, description,
+    inputSchema: { type: 'object', properties, required, additionalProperties: false },
+    annotations: { readOnlyHint, openWorldHint: false },
+  };
+}
+
 const tools = [
   {
     name: 'workspace_context',
@@ -29,6 +37,27 @@ const tools = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
+  workerTool('worker_start',
+    'When the user asks to delegate or run a parallel coding task, start one supervised agent in a new worktree from the committed tip of the current branch. Up to two can be active. Provide a self-contained task and a stable request ID. Reuse the same request ID if a response is lost. Returns the dispatch immediately. Use worker_list to await and read reports, then summarize them for the user.',
+    {
+      request_id: { type: 'string', maxLength: 100 },
+      title: { type: 'string', maxLength: 100 },
+      spec: { type: 'string', maxLength: 4000 },
+      engine: { enum: ['claude', 'codex'] },
+    }, ['request_id', 'title', 'spec', 'engine']),
+  workerTool('worker_list',
+    'List work delegated by this session and the saved outcomes. Set wait_for to a dispatch ID to wait up to 20 seconds for its outcome. If still active, call again or use the time for other work.',
+    { wait_for: { type: 'string' } }, [], true),
+  workerTool('worker_progress',
+    'Report a progress milestone for the dispatch assigned to this worker session.',
+    { dispatch_id: { type: 'string' }, note: { type: 'string', maxLength: 500 } }, ['dispatch_id', 'note']),
+  workerTool('worker_done',
+    'Finish the dispatch assigned to this worker session and send the result to the coordinator. Include changes, checks, and blockers in the summary.',
+    {
+      dispatch_id: { type: 'string' },
+      outcome: { enum: ['succeeded', 'failed'] },
+      summary: { type: 'string', maxLength: 3000 },
+    }, ['dispatch_id', 'outcome', 'summary']),
 ];
 
 async function callHerdsman(method, args) {

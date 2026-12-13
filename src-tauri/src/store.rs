@@ -21,6 +21,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0012_slack_threads.sql"),
     include_str!("../migrations/0013_notes.sql"),
     include_str!("../migrations/0014_workspace_name_from_prompt.sql"),
+    include_str!("../migrations/0015_worker_dispatches.sql"),
 ];
 
 pub fn now_ms() -> i64 {
@@ -657,8 +658,8 @@ mod tests {
         let one = session_insert(&c, &workspace.id, "codex", "custom", None).unwrap();
         let two = session_insert(&c, &workspace.id, "claude", "ask", None).unwrap();
         // Roll back to just before 0011 (reasoning effort); later migrations rerun too.
-        c.execute_batch("ALTER TABLE sessions DROP COLUMN reasoning_effort; DROP TABLE slack_threads; DROP TABLE notes; ALTER TABLE workspaces DROP COLUMN name_from_prompt").unwrap();
-        c.pragma_update(None, "user_version", MIGRATIONS.len() - 4).unwrap();
+        c.execute_batch("ALTER TABLE sessions DROP COLUMN reasoning_effort; DROP TABLE slack_threads; DROP TABLE notes; ALTER TABLE workspaces DROP COLUMN name_from_prompt; DROP TABLE worker_dispatches").unwrap();
+        c.pragma_update(None, "user_version", MIGRATIONS.len() - 5).unwrap();
         drop(c);
 
         let c = open(&path).unwrap();

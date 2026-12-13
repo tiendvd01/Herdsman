@@ -1,0 +1,102 @@
+import { ArrowUpRight, GitBranch } from 'lucide-react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { EngineIcon } from '@/components/ui/engine-icon';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Message, MessageContent } from '@/components/ui/message';
+import { toast } from '@/components/ui/toast';
+import { openStoredSession } from '@/lib/actions';
+import { api, errMsg } from '@/lib/api';
+import type { OrchestrationWorker } from '@/lib/types';
+import { clockTime } from '@/lib/utils';
+import { useUiStore } from '@/stores/useUiStore';
+
+const statusLabel: Record<OrchestrationWorker['state'], string> = {
+  starting: 'Setting up',
+  delivering: 'Sending task',
+  running: 'Running',
+  blocked: 'Needs attention',
+  awaiting_report: 'Awaiting report',
+  disconnected: 'Disconnected',
+  succeeded: 'Completed',
+  failed: 'Failed',
+};
+
+function useOpenWorker(sessionId: string, dispatchId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (showChanges: boolean) => {
+      const entry = await api.orchestrationOpenWorker(sessionId, dispatchId);
+      await openStoredSession(client, entry);
+      if (showChanges) useUiStore.getState().setRightTab('files');
+    },
+    onError: (error) => toast(errMsg(error), 'error'),
+  });
+}
+
+export function WorkerRosterRow({ sessionId, worker }: { sessionId: string; worker: OrchestrationWorker }) {
+  const open = useOpenWorker(sessionId, worker.id);
+  const content = (
+    <>
+      <EngineIcon engine={worker.engine} tooltip={false} />
+      <span className="min-w-0 flex-1 truncate text-left" title={worker.title}>{worker.title}</span>
+      <Badge variant={worker.state === 'failed' ? 'danger' : worker.state === 'succeeded' ? 'success' : 'outline'}>
+        {statusLabel[worker.state]}
+      </Badge>
+      {worker.worker_session_id && <ArrowUpRight data-icon="inline-end" aria-hidden="true" />}
+    </>
+  );
+  return (
+    <li className="py-0.5">
+      {worker.worker_session_id ? (
+        <Button type="button" variant="ghost" size="sm" className="w-full justify-start gap-2 px-2"
+          disabled={open.isPending} onClick={() => open.mutate(false)}>
+          {content}
+        </Button>
+      ) : <div className="flex min-h-8 items-center gap-2 px-2 text-sm">{content}</div>}
+      <p className="break-words px-2 pb-1 pl-8 text-xs text-muted-foreground">
+        {worker.branch}{worker.note && <> · {worker.note}</>}
+      </p>
+    </li>
+  );
+}
+
+export function WorkerActivity({ sessionId, worker, phase, ts }: {
+  sessionId: string;
+  worker: OrchestrationWorker;
+  phase: 'started' | 'finished';
+  ts: number;
+}) {
+  const open = useOpenWorker(sessionId, worker.id);
+  const started = phase === 'started';
+  const heading = started ? 'Started worker' : worker.state === 'failed' ? 'Worker failed' : 'Update from worker';
+  return (
+    <Message>
+      <MessageContent>
+        <details className="my-1 rounded-lg border border-border bg-card text-sm" open={started ? undefined : true}>
+          <summary className="cursor-pointer px-3 py-2">
+            <span className="inline-flex max-w-[calc(100%-1rem)] items-center gap-2 align-middle">
+              <EngineIcon engine={worker.engine} tooltip={false} />
+              <span className="shrink-0 text-muted-foreground">{heading}</span>
+              <span className="min-w-0 truncate font-medium" title={worker.title}>{worker.title}</span>
+              <time className="shrink-0 text-xs text-muted-foreground" dateTime={new Date(ts).toISOString()}>{clockTime(ts)}</time>
+            </span>
+          </summary>
+          <div className="flex flex-col gap-2 px-3 pb-3">
+            <p className="whitespace-pre-wrap break-words">{started ? worker.spec : worker.result}</p>
+            {worker.worker_session_id && (
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" size="xs" disabled={open.isPending} onClick={() => open.mutate(false)}>
+                  <ArrowUpRight data-icon="inline-start" aria-hidden="true" /> Open worker
+                </Button>
+                {!started && <Button variant="ghost" size="xs" disabled={open.isPending} onClick={() => open.mutate(true)}>
+                  <GitBranch data-icon="inline-start" aria-hidden="true" /> Open Git
+                </Button>}
+              </div>
+            )}
+          </div>
+        </details>
+      </MessageContent>
+    </Message>
+  );
+}

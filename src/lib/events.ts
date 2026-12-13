@@ -138,7 +138,9 @@ export function useBackendEvents() {
         qc.invalidateQueries({ queryKey: qk.allSessions });
         qc.invalidateQueries({ queryKey: qk.historySessions });
       }),
+      listen('orchestration:changed', () => qc.invalidateQueries({ queryKey: qk.orchestration })),
       listen('hc:connection', () => {
+        qc.invalidateQueries({ queryKey: qk.orchestration });
         qc.invalidateQueries({ queryKey: qk.appInfo });
         qc.invalidateQueries({ queryKey: qk.allWorkspaceTerminals });
       }),

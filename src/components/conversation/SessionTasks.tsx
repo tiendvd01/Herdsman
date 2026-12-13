@@ -12,11 +12,12 @@ import { api, errMsg } from '@/lib/api';
 import { qk } from '@/lib/queries';
 import { currentZoomFactor } from '@/lib/uiZoom';
 import { cn } from '@/lib/utils';
-import type { ActivityStatus, AgentNode, Session } from '@/lib/types';
+import type { ActivityStatus, AgentNode, OrchestrationWorker, Session } from '@/lib/types';
 import { useSessionStore, type Item } from '@/stores/useSessionStore';
 import { activityStatusLabel, stepStatus } from './ActivityTrace';
 import { COLUMN } from './MessageList';
 import { ToolCard } from './ToolCard';
+import { WorkerRosterRow } from './WorkerActivity';
 
 type Task = {
   key: string;
@@ -58,7 +59,11 @@ function terminalTasks(nodes: AgentNode[]): Task[] {
   }, ...terminalTasks(node.children)]);
 }
 
-export function SessionTasks({ session, items }: { session: Session; items: Item[] }) {
+export function SessionTasks({ session, items, workers = [] }: {
+  session: Session;
+  items?: Item[];
+  workers?: OrchestrationWorker[];
+}) {
   const [expanded, setExpanded] = useState(false);
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<Task>();
@@ -69,14 +74,14 @@ export function SessionTasks({ session, items }: { session: Session; items: Item
   const tree = useQuery({
     queryKey: qk.agentTree(session.id),
     queryFn: () => api.agentTree(session.id),
-    enabled: !!session.hc_terminal,
+    enabled: !!items && !!session.hc_terminal,
     refetchInterval: 5000,
     retry: false,
   });
   const background = useQuery({
     queryKey: ['background-tasks', session.id],
     queryFn: () => api.sessionBackgroundTasks(session.id),
-    enabled: session.engine === 'codex',
+    enabled: !!items && session.engine === 'codex',
     refetchInterval: (query) => query.state.error ? 15_000 : 3000,
     retry: false,
   });
@@ -85,7 +90,7 @@ export function SessionTasks({ session, items }: { session: Session; items: Item
   const tools = new Map<string, Extract<Item, { kind: 'tool' }>>();
   const recent = new Set<string>();
   let turnKey: string | undefined;
-  for (const item of items) {
+  for (const item of items ?? []) {
     if (item.kind === 'user') {
       turnKey = item.key;
       recent.clear();
@@ -97,10 +102,10 @@ export function SessionTasks({ session, items }: { session: Session; items: Item
     tasks.push({ key: item.key, target, label: item.label, status: item.status, agent: item, toolUseId: item.taskToolUseId, turnId: item.agentTurnId });
     recent.add(item.key);
   }
-  tasks.push(...terminalTasks(tree.data?.children ?? []));
+  if (items) tasks.push(...terminalTasks(tree.data?.children ?? []));
 
   // Codex only lists live commands. Keep visible rows so the transcript can supply their final status.
-  const liveCommands = background.data;
+  const liveCommands = items ? background.data : undefined;
   useEffect(() => {
     if (!expanded || !liveCommands?.length) return;
     setObserved((previous) => {
@@ -134,7 +139,17 @@ export function SessionTasks({ session, items }: { session: Session; items: Item
   });
   const task = selected && (tasks.find(({ key }) => key === selected.key)
     ?? { ...selected, status: 'unknown' as const });
-  const showRoster = active.length > 0 || (expanded && roster.length > 0);
+  const needsAttention = workers.filter(({ state }) => state === 'blocked' || state === 'disconnected').length;
+  const runningWorkers = workers.filter(({ finished_at }) => finished_at === null).length - needsAttention;
+  const completedWorkers = workers.filter(({ state }) => state === 'succeeded').length;
+  const failedWorkers = workers.filter(({ state }) => state === 'failed').length;
+  counts.unshift(...[
+    runningWorkers ? `${countLabel(runningWorkers, 'worker')} active` : '',
+    needsAttention ? `${needsAttention} need${needsAttention === 1 ? 's' : ''} attention` : '',
+    completedWorkers ? `${completedWorkers} completed` : '',
+    failedWorkers ? `${failedWorkers} failed` : '',
+  ].filter(Boolean));
+  const showRoster = workers.length > 0 || active.length > 0 || (expanded && roster.length > 0);
 
   function toggleRoster() {
     if (expanded) setObserved(undefined);
@@ -156,7 +171,8 @@ export function SessionTasks({ session, items }: { session: Session; items: Item
           <Button ref={summary} type="button" variant="secondary" size="xs" className="rounded-full"
             aria-expanded={expanded} aria-controls={expanded ? rosterId : undefined} onClick={toggleRoster}>
             <span aria-hidden="true">
-              {active.some((entry) => entry.status === 'running') ? <Spinner /> : active.some(isSubagent) ? <Bot /> : <Terminal />}
+              {workers.some((worker) => worker.state === 'running' || worker.state === 'starting' || worker.state === 'delivering')
+                || active.some((entry) => entry.status === 'running') ? <Spinner /> : active.some(isSubagent) ? <Bot /> : <Terminal />}
             </span>
             {counts.length ? counts.join(' · ') : 'Recent tasks'}
             {expanded ? <ChevronDown /> : <ChevronUp />}
@@ -164,6 +180,14 @@ export function SessionTasks({ session, items }: { session: Session; items: Item
           {expanded && (
             <div id={rosterId} role="region" aria-label="Session tasks"
               className="absolute inset-x-6 bottom-full z-20 mx-auto mb-1.5 max-h-[min(14rem,32dvh)] max-w-xl overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-lg">
+              {workers.length > 0 && (
+                <div>
+                  <div className="px-2 py-1 text-xs font-medium text-muted-foreground">Workers</div>
+                  <ul aria-label="Workers">
+                    {workers.map((worker) => <WorkerRosterRow key={worker.id} sessionId={session.id} worker={worker} />)}
+                  </ul>
+                </div>
+              )}
               {groups.map(({ label, Icon, entries }) => entries.length > 0 && (
                 <div key={label} className="not-first:mt-1 not-first:border-t not-first:border-border not-first:pt-1">
                   <div className="px-2 py-1 text-xs font-medium text-muted-foreground">{label}</div>

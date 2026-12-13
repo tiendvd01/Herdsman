@@ -1,0 +1,729 @@
+//! Supervised local workers. The coordinator session owns the run and its durable reports.
+use crate::commands::{
+    workspaces::{create_workspace, DirChoice},
+    St,
+};
+use crate::error::{AppError, AppResult};
+use crate::state::AppState;
+use crate::store::{self, Session, Workspace};
+use crate::{agent, git, worktree_postscript};
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{
+    path::Path,
+    sync::{atomic::Ordering, Arc},
+    time::Duration,
+};
+
+#[derive(Debug, Serialize)]
+pub(crate) struct Worker {
+    id: String,
+    worker_session_id: Option<String>,
+    workspace_id: Option<String>,
+    title: String,
+    spec: String,
+    engine: String,
+    branch: String,
+    state: String,
+    note: Option<String>,
+    result: Option<String>,
+    created_at: i64,
+    started_at: Option<i64>,
+    finished_at: Option<i64>,
+}
+
+const COLUMNS: &str =
+    "id, worker_session_id, workspace_id, title, spec, engine, branch, state, note,
+    result, created_at, started_at, finished_at";
+
+fn worker_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Worker> {
+    Ok(Worker {
+        id: row.get(0)?,
+        worker_session_id: row.get(1)?,
+        workspace_id: row.get(2)?,
+        title: row.get(3)?,
+        spec: row.get(4)?,
+        engine: row.get(5)?,
+        branch: row.get(6)?,
+        state: row.get(7)?,
+        note: row.get(8)?,
+        result: row.get(9)?,
+        created_at: row.get(10)?,
+        started_at: row.get(11)?,
+        finished_at: row.get(12)?,
+    })
+}
+
+fn get(db: &Connection, id: &str) -> AppResult<Worker> {
+    Ok(db.query_row(
+        &format!("SELECT {COLUMNS} FROM worker_dispatches WHERE id = ?1"),
+        [id],
+        worker_row,
+    )?)
+}
+
+fn list(st: &AppState, coordinator: &str) -> AppResult<Vec<Worker>> {
+    let db = st.db.lock();
+    let mut query = db.prepare(&format!(
+        "SELECT {COLUMNS} FROM worker_dispatches WHERE coordinator_session_id = ?1 ORDER BY created_at, id"
+    ))?;
+    let mut workers = query
+        .query_map([coordinator], worker_row)?
+        .collect::<Result<Vec<_>, _>>()?;
+    let terminals = st.terminals.lock();
+    let connected = st.hc_connected.load(Ordering::SeqCst);
+    for worker in workers
+        .iter_mut()
+        .filter(|worker| worker.state == "running")
+    {
+        let session = worker
+            .worker_session_id
+            .as_ref()
+            .map(|id| store::session_get(&db, id))
+            .transpose()?;
+        let terminal = session
+            .as_ref()
+            .and_then(|session| terminals.get(session.hc_terminal.as_deref()?));
+        worker.state = match terminal.filter(|_| connected) {
+            Some(terminal) if terminal.state == "live" => {
+                match terminal.status.as_ref().map(|status| status.state.as_str()) {
+                    Some("blocked") => "blocked",
+                    Some("working") => "running",
+                    _ => "awaiting_report",
+                }
+            }
+            _ => "disconnected",
+        }
+        .into();
+    }
+    Ok(workers)
+}
+
+#[tauri::command]
+pub(crate) fn orchestration_workers(st: St<'_>, session_id: String) -> AppResult<Vec<Worker>> {
+    list(&st, &session_id)
+}
+
+#[tauri::command]
+pub(crate) fn orchestration_open_worker(
+    st: St<'_>,
+    session_id: String,
+    dispatch_id: String,
+) -> AppResult<Value> {
+    let db = st.db.lock();
+    let worker_id: Option<String> = db.query_row(
+        "SELECT worker_session_id FROM worker_dispatches WHERE coordinator_session_id = ?1 AND id = ?2",
+        params![session_id, dispatch_id],
+        |row| row.get(0),
+    )?;
+    let session = store::session_get(
+        &db,
+        &worker_id.ok_or_else(|| {
+            AppError::new("worker_unavailable", "This worker has no session to open.")
+        })?,
+    )?;
+    let workspace = store::workspace_get(&db, &session.workspace_id)?;
+    Ok(json!({ "session": session, "workspace": workspace }))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StartInput {
+    request_id: String,
+    title: String,
+    spec: String,
+    engine: String,
+}
+
+fn validated_text(value: &str, max: usize) -> AppResult<&str> {
+    let value = value.trim();
+    if value.is_empty() || value.len() > max {
+        return Err(AppError::new(
+            "invalid_worker_input",
+            format!("Expected 1 to {max} bytes of text."),
+        ));
+    }
+    Ok(value)
+}
+
+fn changed(st: &AppState) {
+    st.emit("orchestration:changed", json!({}));
+}
+
+fn reserve(db: &Connection, coordinator: &str, input: &StartInput) -> AppResult<(Worker, bool)> {
+    let id = store::new_id();
+    let slug = git::slug(&input.title);
+    let label = if slug.is_empty() { "worker" } else { &slug };
+    let branch = format!("herdsman/{id}-{label}");
+    let inserted = db.execute(
+        "INSERT INTO worker_dispatches (id, coordinator_session_id, request_id, title, spec, engine, branch, state, created_at)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, 'starting', ?8
+         WHERE NOT EXISTS (SELECT 1 FROM worker_dispatches WHERE worker_session_id = ?2)
+           AND (SELECT count(*) FROM worker_dispatches
+                WHERE coordinator_session_id = ?2 AND state IN ('starting', 'delivering', 'running')) < 2
+         ON CONFLICT(coordinator_session_id, request_id) DO NOTHING",
+        params![id, coordinator, input.request_id, input.title, input.spec, input.engine, branch, store::now_ms()],
+    )?;
+    if inserted == 1 {
+        return Ok((get(db, &id)?, true));
+    }
+    let existing: Option<Worker> = db.query_row(
+        &format!("SELECT {COLUMNS} FROM worker_dispatches WHERE coordinator_session_id = ?1 AND request_id = ?2"),
+        params![coordinator, input.request_id],
+        worker_row,
+    ).optional()?;
+    match existing {
+        Some(worker) if worker.title == input.title && worker.spec == input.spec && worker.engine == input.engine => Ok((worker, false)),
+        Some(_) => Err(AppError::new("worker_request_conflict", "Use a new request ID for a different task.")),
+        None => Err(AppError::new("worker_limit", "A coordinator can have two active workers. Worker sessions cannot start nested workers.")),
+    }
+}
+
+async fn launch(
+    st: &Arc<AppState>,
+    parent: &Workspace,
+    mode: String,
+    worker: &Worker,
+) -> AppResult<()> {
+    let base_branch = git::current_branch(Path::new(&parent.work_dir))
+        .await
+        .ok_or_else(|| {
+            AppError::new(
+                "base_not_found",
+                "Check out a local branch in the coordinator workspace before delegating.",
+            )
+        })?;
+    let created = create_workspace(
+        st,
+        parent.project_id.clone(),
+        Some(worker.title.clone()),
+        DirChoice::Worktree {
+            branch: Some(worker.branch.clone()),
+            base_branch: Some(base_branch),
+        },
+        Some(worker.engine.clone()),
+        Some(mode),
+    )
+    .await?;
+    let session = created.session;
+    let workspace = created.workspace;
+    st.db.lock().execute(
+        "UPDATE worker_dispatches SET worker_session_id = ?2, workspace_id = ?3 WHERE id = ?1",
+        params![worker.id, session.id, workspace.id],
+    )?;
+    st.emit(
+        "workspace:changed",
+        json!({ "project_id": workspace.project_id, "workspace_id": workspace.id }),
+    );
+    changed(st);
+    worktree_postscript::wait_ready(st, &workspace).await?;
+    st.db.lock().execute(
+        "UPDATE worker_dispatches SET state = 'delivering' WHERE id = ?1 AND state = 'starting'",
+        [&worker.id],
+    )?;
+    deliver(st, worker, &session.id).await
+}
+
+fn prompt_id(id: &str) -> AppResult<String> {
+    let id: ulid::Ulid = id
+        .parse()
+        .map_err(|_| AppError::new("invalid_dispatch", "Invalid worker dispatch ID."))?;
+    let hex = format!("{:032x}", u128::from(id));
+    Ok(format!(
+        "{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..]
+    ))
+}
+
+async fn deliver(st: &AppState, worker: &Worker, session_id: &str) -> AppResult<()> {
+    let prompt = format!(
+        "You are a Herdsman worker. Work in this workspace and stay within the task below. Use worker_progress to report milestones. \
+         When finished, call the Herdsman workspace MCP tool worker_done with dispatch_id {:?}, outcome succeeded or failed, \
+         and a summary with your changes, checks and blockers. Do not start other workers.\n\nTask: {}\n{}",
+        worker.id, worker.title, worker.spec,
+    );
+    let command = json!({ "cmd": "queue_prompt", "id": prompt_id(&worker.id)?, "text": prompt });
+    // The sidecar persists the queue ID before acknowledging, so retrying a lost reply is safe.
+    if let Err(error) = agent::command(st, session_id, command.clone()).await {
+        if !uncertain_delivery(&error) {
+            return Err(error);
+        }
+        if let Err(error) = agent::command(st, session_id, command).await {
+            if !uncertain_delivery(&error) {
+                return Err(error);
+            }
+            st.db.lock().execute(
+                "UPDATE worker_dispatches SET note = 'Prompt delivery is unconfirmed. Open the worker to check its chat.'
+                 WHERE id = ?1 AND state = 'delivering' AND note IS NULL",
+                [&worker.id],
+            )?;
+            changed(st);
+            return Ok(());
+        }
+    }
+    st.db.lock().execute(
+        "UPDATE worker_dispatches SET state = 'running', started_at = coalesce(started_at, ?2)
+         WHERE id = ?1 AND state = 'delivering'",
+        params![worker.id, store::now_ms()],
+    )?;
+    changed(st);
+    Ok(())
+}
+
+fn uncertain_delivery(error: &AppError) -> bool {
+    matches!(error.code.as_str(), "timeout" | "io" | "sidecar_closed")
+}
+
+fn fail(st: &AppState, id: &str, error: AppError) {
+    let result = st.db.lock().execute(
+        "UPDATE worker_dispatches SET state = 'failed', result = ?2, finished_at = ?3
+         WHERE id = ?1 AND state IN ('starting', 'delivering')",
+        params![id, error.message, store::now_ms()],
+    );
+    match result {
+        Ok(1) => changed(st),
+        Err(error) => eprintln!("Could not save worker failure: {error}"),
+        _ => {}
+    }
+}
+
+pub(crate) fn recover(st: &Arc<AppState>) -> AppResult<()> {
+    let workers = {
+        let db = st.db.lock();
+        db.execute(
+            "UPDATE worker_dispatches SET state = 'failed', result = 'Herdsman closed while setting up the worker.', finished_at = ?1
+             WHERE state = 'starting'",
+            [store::now_ms()],
+        )?;
+        let mut query = db.prepare(&format!(
+            "SELECT {COLUMNS} FROM worker_dispatches WHERE state = 'delivering'"
+        ))?;
+        let workers = query
+            .query_map([], worker_row)?
+            .collect::<Result<Vec<_>, _>>()?;
+        workers
+    };
+    for worker in workers {
+        let st = st.clone();
+        tokio::spawn(async move {
+            if let Some(session_id) = worker.worker_session_id.as_deref() {
+                if let Err(error) = deliver(&st, &worker, session_id).await {
+                    fail(&st, &worker.id, error);
+                }
+            } else {
+                fail(
+                    &st,
+                    &worker.id,
+                    AppError::new("worker_unavailable", "The worker session is unavailable."),
+                );
+            }
+        });
+    }
+    Ok(())
+}
+
+pub(crate) fn worker_exited(db: &Connection, session_id: &str) -> AppResult<bool> {
+    Ok(db.execute(
+        "UPDATE worker_dispatches SET state = 'failed', result = 'Worker exited before reporting a result.', finished_at = ?2
+         WHERE worker_session_id = ?1 AND state IN ('starting', 'delivering', 'running')",
+        params![session_id, store::now_ms()],
+    )? > 0)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Report {
+    dispatch_id: String,
+    outcome: String,
+    summary: String,
+}
+
+fn report(db: &Connection, caller: &str, input: &Report) -> AppResult<Worker> {
+    let state = match input.outcome.as_str() {
+        "succeeded" => "succeeded",
+        "failed" => "failed",
+        _ => return Err(AppError::new("invalid_outcome", "Use succeeded or failed.")),
+    };
+    let summary = validated_text(&input.summary, 3000)?;
+    db.execute(
+        "UPDATE worker_dispatches SET state = ?3, result = ?4, started_at = coalesce(started_at, ?5), finished_at = ?5
+         WHERE id = ?1 AND worker_session_id = ?2 AND state IN ('delivering', 'running')",
+        params![input.dispatch_id, caller, state, summary, store::now_ms()],
+    )?;
+    let worker = get(db, &input.dispatch_id)?;
+    if worker.worker_session_id.as_deref() != Some(caller)
+        || worker.state != state
+        || worker.result.as_deref() != Some(summary)
+    {
+        return Err(AppError::new(
+            "worker_report_refused",
+            "The dispatch does not accept a report from this session.",
+        ));
+    }
+    Ok(worker)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Progress {
+    dispatch_id: String,
+    note: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ListInput {
+    wait_for: Option<String>,
+}
+
+pub(crate) async fn call(
+    st: &Arc<AppState>,
+    session: Session,
+    workspace: Workspace,
+    method: &str,
+    args: Value,
+) -> AppResult<Value> {
+    match method {
+        "worker_start" => {
+            if session.engine == "codex" && session.permission_mode == "ask" {
+                return Err(AppError::new(
+                    "read_only",
+                    "Choose a writable permission mode in Herdsman to delegate work.",
+                ));
+            }
+            let mut input: StartInput = serde_json::from_value(args)?;
+            input.request_id = validated_text(&input.request_id, 100)?.to_owned();
+            input.title = validated_text(&input.title, 100)?.to_owned();
+            input.spec = validated_text(&input.spec, 4000)?.to_owned();
+            if !matches!(input.engine.as_str(), "claude" | "codex")
+                || input.title.contains(['\r', '\n'])
+            {
+                return Err(AppError::new(
+                    "invalid_worker_input",
+                    "Choose Claude or Codex and provide a single-line title.",
+                ));
+            }
+            let (worker, is_new) = reserve(&st.db.lock(), &session.id, &input)?;
+            let receipt = serde_json::to_value(&worker)?;
+            if is_new {
+                changed(st);
+                let st = st.clone();
+                let mode = match session.permission_mode.as_str() {
+                    "auto" | "accept_edits" => session.permission_mode,
+                    _ => "ask".into(),
+                };
+                tokio::spawn(async move {
+                    if let Err(error) = launch(&st, &workspace, mode, &worker).await {
+                        fail(&st, &worker.id, error);
+                    }
+                });
+            }
+            Ok(receipt)
+        }
+        "worker_list" => {
+            let args: ListInput = serde_json::from_value(args)?;
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+            loop {
+                let workers = list(st, &session.id)?;
+                if !workers.iter().any(|worker| {
+                    Some(&worker.id) == args.wait_for.as_ref()
+                        && !matches!(
+                            worker.state.as_str(),
+                            "failed" | "succeeded" | "disconnected"
+                        )
+                }) || tokio::time::Instant::now() >= deadline
+                {
+                    return Ok(json!({ "workers": workers }));
+                }
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+        }
+        "worker_progress" => {
+            let input: Progress = serde_json::from_value(args)?;
+            let note = validated_text(&input.note, 500)?;
+            let updated = st.db.lock().execute(
+                "UPDATE worker_dispatches SET note = ?3
+                 WHERE id = ?1 AND worker_session_id = ?2 AND state IN ('delivering', 'running')",
+                params![input.dispatch_id, session.id, note],
+            )?;
+            if updated == 0 {
+                return Err(AppError::new(
+                    "worker_report_refused",
+                    "The dispatch does not accept progress from this session.",
+                ));
+            }
+            changed(st);
+            Ok(json!({ "dispatch_id": input.dispatch_id }))
+        }
+        "worker_done" => {
+            let input: Report = serde_json::from_value(args)?;
+            let worker = report(&st.db.lock(), &session.id, &input)?;
+            changed(st);
+            Ok(serde_json::to_value(worker)?)
+        }
+        _ => Err(AppError::new("unknown_tool", "Unknown orchestration tool.")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn input(key: &str, engine: &str) -> StartInput {
+        StartInput {
+            request_id: key.into(),
+            title: "Check the docs".into(),
+            spec: "Review and report.".into(),
+            engine: engine.into(),
+        }
+    }
+
+    #[test]
+    fn reservations_are_idempotent_and_reports_are_bound_to_the_dispatch_session() {
+        let db = store::open_memory().unwrap();
+        let project = store::project_add(&db, "Demo", "/tmp").unwrap();
+        let workspace = store::workspace_insert(
+            &db,
+            "workspace",
+            &project.id,
+            None,
+            "project",
+            "/tmp",
+            None,
+            None,
+        )
+        .unwrap();
+        let coordinator = store::session_insert(&db, &workspace.id, "codex", "auto", None).unwrap();
+        let worker = store::session_insert(&db, &workspace.id, "claude", "ask", None).unwrap();
+        let first = input("first", "claude");
+        let (one, is_new) = reserve(&db, &coordinator.id, &first).unwrap();
+        assert!(is_new);
+        let (duplicate, is_new) = reserve(&db, &coordinator.id, &first).unwrap();
+        assert!(!is_new);
+        assert_eq!(duplicate.id, one.id);
+        assert_eq!(
+            reserve(&db, &coordinator.id, &input("first", "codex"))
+                .unwrap_err()
+                .code,
+            "worker_request_conflict"
+        );
+        let (two, _) = reserve(&db, &coordinator.id, &input("second", "codex")).unwrap();
+        assert_eq!(
+            reserve(&db, &coordinator.id, &input("third", "codex"))
+                .unwrap_err()
+                .code,
+            "worker_limit"
+        );
+
+        db.execute(
+            "UPDATE worker_dispatches SET worker_session_id = ?2, state = 'delivering' WHERE id = ?1",
+            params![one.id, worker.id],
+        ).unwrap();
+        let mut result = Report {
+            dispatch_id: one.id.clone(),
+            outcome: "succeeded".into(),
+            summary: "Three checks passed.".into(),
+        };
+        assert_eq!(
+            report(&db, &coordinator.id, &result).unwrap_err().code,
+            "worker_report_refused"
+        );
+        assert_eq!(get(&db, &one.id).unwrap().state, "delivering");
+        assert_eq!(report(&db, &worker.id, &result).unwrap().state, "succeeded");
+        assert!(get(&db, &one.id).unwrap().started_at.is_some());
+        assert_eq!(
+            report(&db, &worker.id, &result).unwrap().result.as_deref(),
+            Some("Three checks passed.")
+        );
+        result.summary = "Changed result".into();
+        assert!(report(&db, &worker.id, &result).is_err());
+        assert!(!worker_exited(&db, &worker.id).unwrap());
+        assert_eq!(get(&db, &two.id).unwrap().state, "starting");
+        assert!(
+            reserve(&db, &coordinator.id, &input("third", "codex"))
+                .unwrap()
+                .1
+        );
+        assert!(reserve(&db, &worker.id, &input("nested", "codex")).is_err());
+    }
+
+    #[tokio::test]
+    async fn workers_get_separate_worktrees_and_keep_reports_after_reopening() {
+        let (Some(hc_bin), Some(node)) = (
+            crate::hc::find_hc(),
+            crate::hc::which_in_login_shell("node"),
+        ) else {
+            return;
+        };
+        let root = tempfile::Builder::new()
+            .prefix("hs-workers-")
+            .tempdir_in("/tmp")
+            .unwrap();
+        let repo = root.path().join("repo");
+        std::fs::create_dir(&repo).unwrap();
+        for args in [
+            &["init", "-b", "main"][..],
+            &[
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.com",
+                "commit",
+                "--allow-empty",
+                "-m",
+                "Initial",
+            ],
+        ] {
+            let result = tokio::process::Command::new("git")
+                .args(args)
+                .current_dir(&repo)
+                .output()
+                .await
+                .unwrap();
+            assert!(
+                result.status.success(),
+                "{}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+        }
+        let data = root.path().join("data");
+        std::fs::create_dir_all(data.join("sock")).unwrap();
+        let db_path = data.join("herdsman.db");
+        let db = store::open(&db_path).unwrap();
+        let project = store::project_add(&db, "Demo", repo.to_str().unwrap()).unwrap();
+        let parent = store::workspace_insert(
+            &db,
+            "parent",
+            &project.id,
+            None,
+            "project",
+            &project.path,
+            None,
+            None,
+        )
+        .unwrap();
+        let coordinator = store::session_insert(&db, &parent.id, "codex", "auto", None).unwrap();
+        let (mut first, _) = reserve(&db, &coordinator.id, &input("first", "claude")).unwrap();
+        let (mut second, _) = reserve(&db, &coordinator.id, &input("second", "codex")).unwrap();
+        // Run the real worktree, sidecar and prompt queue without making model requests.
+        first.engine = "echo".into();
+        second.engine = "echo".into();
+        let st = Arc::new(AppState::new(
+            Box::new(|_, _| {}),
+            db,
+            data,
+            Some(crate::hc::Hc { bin: hc_bin }),
+            Some(node),
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../sidecar/src/index.mjs")
+                .canonicalize()
+                .unwrap(),
+        ));
+
+        let (first_launch, second_launch) = tokio::join!(
+            launch(&st, &parent, "ask".into(), &first),
+            launch(&st, &parent, "ask".into(), &second),
+        );
+        let read = |id| get(&st.db.lock(), id).unwrap();
+        let first = read(&first.id);
+        let second = read(&second.id);
+        let result = (|| -> AppResult<_> {
+            first_launch?;
+            second_launch?;
+            let db = st.db.lock();
+            let one = report(
+                &db,
+                first.worker_session_id.as_deref().unwrap(),
+                &Report {
+                    dispatch_id: first.id.clone(),
+                    outcome: "succeeded".into(),
+                    summary: "Reviewed.".into(),
+                },
+            )?;
+            assert!(one.started_at.is_some());
+            assert_eq!(second.state, "running");
+            assert_ne!(first.workspace_id, second.workspace_id);
+            let one = store::workspace_get(&db, first.workspace_id.as_deref().unwrap())?;
+            let two = store::workspace_get(&db, second.workspace_id.as_deref().unwrap())?;
+            assert_eq!(one.base_branch.as_deref(), Some("main"));
+            assert_eq!(two.base_branch.as_deref(), Some("main"));
+            assert_ne!(one.work_dir, two.work_dir);
+            Ok(())
+        })();
+        for worker in [&first, &second] {
+            let terminal = worker
+                .worker_session_id
+                .as_ref()
+                .and_then(|id| store::session_get(&st.db.lock(), id).ok()?.hc_terminal);
+            if let Some(terminal) = terminal {
+                let hc = st.hc().unwrap();
+                let _ = hc.kill(&terminal).await;
+                let _ = hc.rm(&terminal).await;
+            }
+        }
+        result.unwrap();
+        drop(st);
+        assert_eq!(
+            get(&store::open(&db_path).unwrap(), &first.id)
+                .unwrap()
+                .result
+                .as_deref(),
+            Some("Reviewed.")
+        );
+    }
+
+    #[test]
+    fn disconnect_is_observational_but_confirmed_exit_is_durable() {
+        let db = store::open_memory().unwrap();
+        let project = store::project_add(&db, "Demo", "/tmp").unwrap();
+        let workspace = store::workspace_insert(
+            &db,
+            "workspace",
+            &project.id,
+            None,
+            "project",
+            "/tmp",
+            None,
+            None,
+        )
+        .unwrap();
+        let coordinator = store::session_insert(&db, &workspace.id, "codex", "auto", None).unwrap();
+        let worker = store::session_insert(&db, &workspace.id, "claude", "ask", None).unwrap();
+        let (dispatch, _) = reserve(&db, &coordinator.id, &input("first", "claude")).unwrap();
+        store::session_set_terminal(&db, &worker.id, Some("worker-terminal")).unwrap();
+        db.execute(
+            "UPDATE worker_dispatches SET worker_session_id = ?2, state = 'running' WHERE id = ?1",
+            params![dispatch.id, worker.id],
+        )
+        .unwrap();
+        let st = AppState::new(
+            Box::new(|_, _| {}),
+            db,
+            "/tmp".into(),
+            None,
+            None,
+            "".into(),
+        );
+        assert_eq!(list(&st, &coordinator.id).unwrap()[0].state, "disconnected");
+        assert_eq!(get(&st.db.lock(), &dispatch.id).unwrap().state, "running");
+
+        let terminal = serde_json::from_value(json!({
+            "address": "worker-terminal", "state": "live", "status": {"state": "blocked"}
+        }))
+        .unwrap();
+        st.terminals
+            .lock()
+            .insert("worker-terminal".into(), terminal);
+        st.hc_connected.store(true, Ordering::SeqCst);
+        assert_eq!(list(&st, &coordinator.id).unwrap()[0].state, "blocked");
+        assert!(worker_exited(&st.db.lock(), &worker.id).unwrap());
+        let workers = list(&st, &coordinator.id).unwrap();
+        assert_eq!(workers[0].state, "failed");
+        assert!(workers[0].finished_at.is_some());
+    }
+}

@@ -43,6 +43,14 @@ export function SessionView({ session, ws, visible = true }: { session: Session;
   const agentName = ENGINE_LABEL[session.engine] ?? 'Agent';
   const historyOnly = ws.deleted_at != null;
 
+  const { data: workers } = useQuery({
+    queryKey: qk.orchestrationWorkers(session.id),
+    queryFn: () => api.orchestrationWorkers(session.id),
+    enabled: visible,
+    refetchInterval: (query) => query.state.data?.some((worker) => worker.finished_at === null) ? 3000 : false,
+    retry: false,
+  });
+
   const watchCheckout = visible && !historyOnly && ws.dir_kind === 'project';
   const { data: checkout, refetch: refetchCheckout } = useQuery({
     queryKey: qk.projectCheckout(ws.project_id),
@@ -99,7 +107,7 @@ export function SessionView({ session, ws, visible = true }: { session: Session;
     }
   }
 
-  const isEmpty = view?.loaded && view.items.length === 0 && !view.hasStream;
+  const isEmpty = view?.loaded && view.items.length === 0 && !view.hasStream && !workers?.length;
   const working = !historyOnly && !view?.closed && !view?.error && (status === 'working' || status === 'blocked');
 
   const canCompose = !historyOnly && !opening && !view?.error && (!view?.closed || needsResume);
@@ -142,7 +150,7 @@ export function SessionView({ session, ws, visible = true }: { session: Session;
         <EmptySession />
       ) : (
         <MessageList key={session.id} sessionId={session.id} workspaceId={ws.id} workDir={ws.work_dir} working={working} agentName={agentName}
-          sendCount={sendCount} onQuote={canCompose ? quoteMessage : undefined} jumpToQuoteRef={jumpToQuoteRef}
+          sendCount={sendCount} workers={workers} onQuote={canCompose ? quoteMessage : undefined} jumpToQuoteRef={jumpToQuoteRef}
           onEditMessage={canEdit ? editMessage : undefined} onFork={canFork ? forkConversation : undefined} />
       )}
       {view?.syncError && !view.error ? (
@@ -171,8 +179,9 @@ export function SessionView({ session, ws, visible = true }: { session: Session;
       {!view?.closed && !view?.error && view?.pending.map((p) => p.tool === 'UserQuestion'
         ? <QuestionCard key={`${session.id}:${p.id}`} sessionId={session.id} requestId={p.id} questions={p.input.questions as UserQuestion[]} agentName={agentName} />
         : <PermissionCard key={`${session.id}:${p.id}`} sessionId={session.id} req={p} agentName={agentName} />)}
-      {visible && !historyOnly && view?.loaded && !view.closed && !view.error && !view.syncError && (
-        <SessionTasks key={session.id} session={session} items={view.items} />
+      {visible && !historyOnly && (
+        <SessionTasks key={session.id} session={session} workers={workers}
+          items={view?.loaded && !view.closed && !view.error && !view.syncError ? view.items : undefined} />
       )}
       <Dialog open={!!edited} onOpenChange={(open) => { if (!open && !resending) setEdited(undefined); }}>
         <DialogContent hideClose={resending}>

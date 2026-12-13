@@ -8,6 +8,7 @@ mod mcp;
 mod slack;
 mod notes;
 mod workspace_mcp;
+mod orchestration;
 mod diagnostics;
 pub mod secrets;
 mod editor_lsp;
@@ -503,6 +504,8 @@ pub fn run() {
             worktree_postscript::project_postscript_get,
             worktree_postscript::project_postscript_set,
             worktree_postscript::workspace_postscript_get,
+            orchestration::orchestration_workers,
+            orchestration::orchestration_open_worker,
             commands::workspaces::workspace_rename,
             commands::workspaces::workspace_open_in_zed,
             commands::workspaces::workspace_dirty_check,

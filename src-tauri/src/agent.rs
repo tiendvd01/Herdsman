@@ -1126,7 +1126,14 @@ fn reconcile(st: &AppState, t: &Terminal) {
             }
             let state = derive_status(t);
             let _ = store::session_set_status(&db, sid, state);
+            let worker_exited = t.state == "finished" && crate::orchestration::worker_exited(&db, sid).unwrap_or_else(|error| {
+                eprintln!("Could not record worker exit: {error}");
+                false
+            });
             drop(db);
+            if worker_exited {
+                st.emit("orchestration:changed", json!({}));
+            }
             // Each app instance has its own frontend, even when they share the database.
             let mut kind = t.status.as_ref().and_then(|s| s.kind.as_deref());
             let completion = if state == "idle" || kind == Some("turn_complete") {

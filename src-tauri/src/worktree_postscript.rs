@@ -85,6 +85,31 @@ fn get_run(db: &Connection, workspace_id: &str) -> AppResult<Option<PostscriptRu
         .optional()?)
 }
 
+pub(crate) async fn wait_ready(st: &AppState, workspace: &store::Workspace) -> AppResult<()> {
+    loop {
+        let (active, run, configured) = {
+            let db = st.db.lock();
+            let current = store::workspace_get(&db, &workspace.id)?;
+            (
+                current.archived_at.is_none() && current.deleted_at.is_none(),
+                get_run(&db, &workspace.id)?,
+                get_command(&db, &workspace.project_id)?.is_some(),
+            )
+        };
+        if !active {
+            return Err(AppError::new("workspace_unavailable", "The worker workspace is no longer active."));
+        }
+        match run {
+            Some(run) if run.status == "succeeded" => return Ok(()),
+            Some(run) if run.status == "running" => {},
+            Some(run) => return Err(AppError::new("setup_failed", run.error.unwrap_or_else(|| format!("Worktree setup {}.", run.status)))),
+            None if !configured => return Ok(()),
+            None => return Err(AppError::new("setup_failed", "The configured worktree setup did not start.")),
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
+}
+
 #[tauri::command]
 pub fn workspace_postscript_get(
     st: St<'_>,

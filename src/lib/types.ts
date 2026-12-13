@@ -4,6 +4,22 @@ export type SessionStatus = 'idle' | 'working' | 'blocked' | 'done' | 'error';
 export type PermissionMode = 'ask' | 'accept_edits' | 'auto' | 'bypass' | 'custom';
 export type Engine = 'claude' | 'codex' | 'echo';
 
+export interface OrchestrationWorker {
+  id: string;
+  worker_session_id: string | null;
+  workspace_id: string | null;
+  title: string;
+  spec: string;
+  engine: 'claude' | 'codex';
+  branch: string;
+  state: 'starting' | 'delivering' | 'running' | 'blocked' | 'awaiting_report' | 'disconnected' | 'succeeded' | 'failed';
+  note: string | null;
+  result: string | null;
+  created_at: number;
+  started_at: number | null;
+  finished_at: number | null;
+}
+
 export interface Project {
   id: string;
   name: string;

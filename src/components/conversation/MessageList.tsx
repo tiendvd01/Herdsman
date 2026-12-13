@@ -27,12 +27,13 @@ import { useFileStore } from '@/stores/useFileStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { isHcShell } from '@/lib/hcShell';
 import { clockTime } from '@/lib/utils';
-import type { ChatAttachment } from '@/lib/types';
+import type { ChatAttachment, OrchestrationWorker } from '@/lib/types';
 import { ImagePreview, ImageThumbnail, UnavailableImage, type ImageSelection } from './ImagePreview';
 import { Markdown } from './Markdown';
 import { splitWebLinks, WebLink } from './WebLink';
 import { FileLink, fileParts, fileReference, type OpenFile } from './fileLinks';
 import { ToolCard } from './ToolCard';
+import { WorkerActivity } from './WorkerActivity';
 import { TurnChanges } from './TurnChanges';
 import { hcSubagentStatus, SubagentTrace } from '@/components/panels/SubagentTrace';
 
@@ -61,13 +62,14 @@ type SelectionAction = { quote: ConversationQuote; left: number; top: number };
 
 const estimatedRowHeight = 120;
 
-export function MessageList({ sessionId, workspaceId, workDir, working, agentName, transcript, sendCount, onEditMessage, onFork, onQuote, jumpToQuoteRef }: {
+export function MessageList({ sessionId, workspaceId, workDir, working, agentName, transcript, workers, sendCount, onEditMessage, onFork, onQuote, jumpToQuoteRef }: {
   sessionId: string;
   workspaceId?: string;
   workDir?: string;
   working: boolean;
   agentName: string;
   transcript?: ConversationTranscript;
+  workers?: OrchestrationWorker[];
   sendCount?: number;
   onEditMessage?: (text: string, seq: number) => void;
   onFork?: (throughSeq: number) => Promise<void>;
@@ -75,7 +77,7 @@ export function MessageList({ sessionId, workspaceId, workDir, working, agentNam
   jumpToQuoteRef?: Ref<(rowKey: string) => boolean>;
 }) {
   const items = useSessionStore((s) => transcript ? transcript.items : s.sessions[sessionId]?.items);
-  const { rows: history } = useMemo(() => conversationRows(items), [items]);
+  const { rows: history } = useMemo(() => conversationRows(items, workers), [items, workers]);
   const [disclosures, setDisclosures] = useState<Map<string, boolean>>(() => new Map());
   useEffect(() => setDisclosures(new Map()), [sessionId]);
   const { conversation, userMessageIndices } = useMemo(() => {
@@ -496,6 +498,8 @@ export function MessageList({ sessionId, workspaceId, workDir, working, agentNam
                   {entry?.kind === 'turn_summary' ? (
                     <TurnSummary end={entry.end} collapsible={entry.collapsible} open={disclosures.get(entry.key) ?? false}
                       onToggle={() => setOpen(entry.key, !disclosures.get(entry.key))} />
+                  ) : entry?.kind === 'worker' ? (
+                    <WorkerActivity sessionId={sessionId} worker={entry.worker} phase={entry.phase} ts={entry.ts} />
                   ) : entry?.kind === 'activity' ? (
                     <ActivityGroup transcript={transcript} row={entry} sessionId={sessionId} startsReply={startsReply} working={working}
                       disclosures={disclosures} setOpen={setOpen}

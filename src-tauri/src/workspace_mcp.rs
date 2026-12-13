@@ -56,6 +56,9 @@ pub(crate) async fn start(st: Arc<AppState>) -> AppResult<()> {
         }
         Err(error) => return Err(error.into()),
     };
+    if let Err(error) = crate::orchestration::recover(&st) {
+        eprintln!("Could not recover orchestration workers: {error}");
+    }
     tokio::spawn(async move {
         while let Ok((socket, _)) = listener.accept().await {
             let st = st.clone();
@@ -123,6 +126,9 @@ async fn dispatch(st: &Arc<AppState>, request: Request) -> AppResult<Value> {
     }
 
     match request.method.as_str() {
+        "worker_start" | "worker_list" | "worker_progress" | "worker_done" => {
+            crate::orchestration::call(st, session, workspace, &request.method, request.arguments).await
+        }
         "workspace_context" => Ok(json!({
             "project": { "id": project.id, "name": project.name, "path": project.path },
             "workspace": { "id": workspace.id, "path": workspace.work_dir, "branch": workspace.branch },
@@ -274,9 +280,15 @@ mod tests {
           }));
           try {
             const { tools } = await client.listTools();
-            assert.deepEqual(tools.map(({ name }) => name), ['workspace_context', 'create_worktree']);
+            assert.deepEqual(tools.map(({ name }) => name), ['workspace_context', 'create_worktree', 'worker_start', 'worker_list', 'worker_progress', 'worker_done']);
             const context = await client.callTool({ name: 'workspace_context' });
             assert.equal(context.structuredContent.git.default_branch, 'main');
+            const workers = await client.callTool({ name: 'worker_list' });
+            assert.deepEqual(workers.structuredContent, { workers: [] });
+            const invalidWorker = await client.callTool({
+              name: 'worker_start', arguments: { request_id: 'invalid', title: 'Invalid engine', spec: 'Check', engine: 'echo' },
+            });
+            assert.equal(invalidWorker.isError, true);
             const wrongProject = await client.callTool({
               name: 'create_worktree', arguments: { branch: 'must-not-exist', project_id: 'another-project' },
             });

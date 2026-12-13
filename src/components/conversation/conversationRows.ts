@@ -1,3 +1,4 @@
+import type { OrchestrationWorker } from '@/lib/types';
 import type { Item } from '@/stores/useSessionStore';
 
 export type ItemPosition = { index: number; blockStart?: number; blockEnd?: number };
@@ -15,9 +16,16 @@ type TurnSummaryRow = {
   end: Extract<Item, { kind: 'turn_end' }>;
   collapsible: boolean;
 };
-export type ConversationRow = (MessageRow | ActivityRow | TurnSummaryRow) & { foldKey?: string };
+type WorkerRow = {
+  kind: 'worker';
+  key: string;
+  worker: OrchestrationWorker;
+  phase: 'started' | 'finished';
+  ts: number;
+};
+export type ConversationRow = (MessageRow | ActivityRow | TurnSummaryRow | WorkerRow) & { foldKey?: string };
 
-export function conversationRows(items: readonly Item[] = []) {
+export function conversationRows(items: readonly Item[] = [], workers?: readonly OrchestrationWorker[]) {
   const rows: ConversationRow[] = [];
   let group: ActivityRow | undefined;
   let turnGroups: ActivityRow[] = [];
@@ -128,5 +136,28 @@ export function conversationRows(items: readonly Item[] = []) {
     }
   });
 
-  return { rows };
+  if (!workers?.length) return { rows };
+
+  const updates: WorkerRow[] = [];
+  for (const worker of workers) {
+    if (worker.started_at !== null) updates.push({
+      kind: 'worker', key: `worker:${worker.id}:started`, worker, phase: 'started', ts: worker.started_at,
+    });
+    if (worker.finished_at !== null) updates.push({
+      kind: 'worker', key: `worker:${worker.id}:finished`, worker, phase: 'finished', ts: worker.finished_at,
+    });
+  }
+  updates.sort((a, b) => a.ts - b.ts);
+  let cursor = 0;
+  const timeline: ConversationRow[] = [];
+  for (const row of rows) {
+    const index = row.kind === 'message' ? row.index : row.kind === 'activity' ? row.steps[0]?.index : undefined;
+    const ts = index === undefined ? undefined : items[index]?.ts;
+    while (ts !== undefined && cursor < updates.length && updates[cursor].ts < ts) {
+      timeline.push(updates[cursor++]);
+    }
+    timeline.push(row);
+  }
+  timeline.push(...updates.slice(cursor));
+  return { rows: timeline };
 }
