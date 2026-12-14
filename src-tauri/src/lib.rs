@@ -356,6 +356,54 @@ fn exit_after_file_review(app: tauri::AppHandle, restart: Option<bool>) {
     }
 }
 
+fn allows_webview_command(label: &str, command: &str) -> bool {
+    label == "main"
+        || (label.starts_with("terminal-")
+            && matches!(
+                command,
+                "floating_terminal_attach"
+                    | "workspace_terminal_detach"
+                    | "workspace_terminal_input"
+                    | "workspace_terminal_resize"
+                    | "terminal_font_data"
+            ))
+}
+
+fn restrict_webview_commands<R: tauri::Runtime>(
+    dispatch: impl Fn(tauri::ipc::Invoke<R>) -> bool,
+) -> impl Fn(tauri::ipc::Invoke<R>) -> bool {
+    move |invoke| {
+        if allows_webview_command(invoke.message.webview().label(), invoke.message.command()) {
+            dispatch(invoke)
+        } else {
+            invoke.resolver.reject(error::AppError::new(
+                "permission_denied",
+                "This window cannot call this command.",
+            ));
+            true
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn terminal_webviews_only_have_terminal_commands() {
+    assert!(allows_webview_command("main", "absolute_file_read"));
+    for command in [
+        "floating_terminal_attach",
+        "workspace_terminal_detach",
+        "workspace_terminal_input",
+        "workspace_terminal_resize",
+        "terminal_font_data",
+    ] {
+        assert!(allows_webview_command("terminal-window", command));
+        assert!(!allows_webview_command("unregistered", command));
+    }
+    for command in ["absolute_file_read", "session_file_read", "open_terminal_window"] {
+        assert!(!allows_webview_command("terminal-window", command));
+    }
+}
+
 pub fn run() {
     // Before any thread starts: every program Herdsman spawns inherits the login shell PATH.
     shell_env::apply_to_process();
@@ -384,7 +432,14 @@ pub fn run() {
                 None => app.path().app_data_dir()?,
             };
             let sock_dir = data_dir.join("sock");
-            std::fs::create_dir_all(&sock_dir)?;
+            let mut data_dirs = std::fs::DirBuilder::new();
+            data_dirs.recursive(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::DirBuilderExt;
+                data_dirs.mode(0o700);
+            }
+            data_dirs.create(&sock_dir)?;
             if !std::fs::symlink_metadata(&sock_dir)?.is_dir() {
                 return Err("Invalid session socket directory".into());
             }
@@ -436,7 +491,7 @@ pub fn run() {
         .manage(workspace_terminal::Viewers::default())
         .manage(editor_lsp::EditorLsp::default())
         .manage(pull_requests::PullRequests::default())
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(restrict_webview_commands(tauri::generate_handler![
             commands::browser::open_web_url,
             pull_requests::github_accounts,
             pull_requests::mentions::issue_mentions,
@@ -583,6 +638,7 @@ pub fn run() {
             commands::files::editor_lsp_close,
             commands::files::session_file_read,
             commands::files::session_file_exists,
+            commands::files::session_file_reveal,
             commands::files::absolute_file_read,
             commands::files::absolute_files_search,
             commands::files::project_file_save,
@@ -591,7 +647,7 @@ pub fn run() {
             notify,
             exit_after_file_review,
             set_shortcut_accelerators,
-        ])
+        ]))
         .on_window_event(|window, event| {
             if cfg!(target_os = "macos") && window.label() == "main" {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {

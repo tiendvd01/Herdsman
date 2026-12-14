@@ -2,7 +2,7 @@ import { TruncatedText } from '@/components/ui/truncated-text';
 // Message box: send, paste/attach images, slash commands, interrupt a turn; permission mode.
 import { useEffect, useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Content as DialogContent } from '@radix-ui/react-dialog';
-import { ArrowUp, FileIcon, FolderIcon, Gauge, GitFork, ImageIcon, Maximize2, Minimize2, Paperclip, Quote, Square, X } from 'lucide-react';
+import { ArrowUp, FileIcon, FolderIcon, Gauge, GitFork, ImageIcon, Maximize2, Minimize2, Paperclip, Square, X } from 'lucide-react';
 import { create } from 'zustand';
 import { skipToken, useIsMutating, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, errCode, errMsg, type PromptQueueAction } from '@/lib/api';
@@ -19,6 +19,7 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { toast } from '@/components/ui/toast';
 import { ImagePreview, type ImageSelection } from '@/components/conversation/ImagePreview';
 import { Markdown } from '@/components/conversation/Markdown';
+import { MessageQuote } from '@/components/conversation/MessageQuote';
 import { Dialog, DialogClose, DialogHeader } from '@/components/ui/dialog';
 import { Spinner } from '@/components/ui/spinner';
 import { COLUMN, type ConversationQuote } from '@/components/conversation/MessageList';
@@ -918,22 +919,16 @@ export function Composer({
           onCompact={engine === 'claude' || engine === 'codex' ? () => void send(true) : undefined}
           compactDisabled={disabled || working || sending} />}
         {quote && (
-          <div className="flex min-w-0 shrink-0 items-center gap-1 border-l-2 border-border bg-muted/40 px-2 py-1">
-            <Quote aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-            <Button type="button" variant="ghost" size="sm" aria-label="Jump to quoted message"
-              className="h-auto min-w-0 flex-1 flex-col items-start gap-0 py-1 text-left"
-              onClick={() => onJumpToQuote?.(quote.rowKey)}>
-              <span className="text-xs text-muted-foreground">{quote.kind === 'reply' ? 'Replying to' : 'Quoting'} {quote.author}</span>
-              <TruncatedText className="block w-full truncate text-xs font-normal">{quote.excerpt}</TruncatedText>
-            </Button>
-            <Button type="button" variant="ghost" size="icon-sm" className="shrink-0" aria-label="Remove quote"
-              onClick={() => {
-                removeQuote();
-                ta.current?.focus({ preventScroll: true });
-              }}>
-              <X />
-            </Button>
-          </div>
+          <MessageQuote
+            attribution={`${quote.kind === 'reply' ? 'Replying to' : 'Quoting'} ${quote.author}`}
+            onJump={() => onJumpToQuote?.(quote.rowKey)}
+            onRemove={() => {
+              removeQuote();
+              ta.current?.focus({ preventScroll: true });
+            }}
+          >
+            <TruncatedText className="block w-full truncate text-xs font-normal">{quote.excerpt}</TruncatedText>
+          </MessageQuote>
         )}
         {images.length ? (
           <AttachmentGroup aria-label="Attachments" role="group">

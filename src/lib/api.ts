@@ -298,6 +298,8 @@ export const api = {
     invoke<boolean>('session_file_exists', { sessionId, path, allowExternal }),
   sessionFileRead: (sessionId: string, path: string, allowExternal?: boolean) =>
     invoke<{ projectId: string; path: string; document: ProjectFileDocument }>('session_file_read', { sessionId, path, allowExternal }),
+  sessionFileReveal: (sessionId: string, path: string) =>
+    invoke<void>('session_file_reveal', { sessionId, path }),
   absoluteFileRead: (path: string) =>
     invoke<ProjectFileDocument>('absolute_file_read', { path }),
   absoluteFilesSearch: (path: string, fuzzy?: boolean) =>

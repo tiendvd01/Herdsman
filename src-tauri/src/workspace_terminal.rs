@@ -37,7 +37,17 @@ impl Drop for Viewer {
 }
 
 #[derive(Clone, Default)]
-pub(crate) struct Viewers(Arc<Mutex<HashMap<(String, String), Viewer>>>);
+pub(crate) struct Viewers {
+    entries: Arc<Mutex<HashMap<(String, String), Viewer>>>,
+    window_addresses: Arc<Mutex<HashMap<String, String>>>,
+}
+
+impl Viewers {
+    fn can_attach_floating(&self, label: &str, address: &str) -> bool {
+        label == "main"
+            || self.window_addresses.lock().get(label).map(String::as_str) == Some(address)
+    }
+}
 
 fn workspace(st: &AppState, id: &str) -> AppResult<Workspace> {
     let ws = store::workspace_get(&st.db.lock(), id)?;
@@ -430,7 +440,7 @@ async fn start_view(
     };
 
     let key = (window.label().to_owned(), id);
-    let mut entries = viewers.0.lock();
+    let mut entries = viewers.entries.lock();
     if window.get_webview_window(window.label()).is_none() {
         return Err(AppError::new(
             "terminal_view",
@@ -459,7 +469,7 @@ async fn start_view(
                 break;
             }
         }
-        let viewer = viewers.0.lock().remove(&key);
+        let viewer = viewers.entries.lock().remove(&key);
         drop(viewer);
         let _ = output.send(InvokeResponseBody::Raw(Vec::new()));
     });
@@ -548,6 +558,12 @@ pub(crate) async fn open_terminal_window(
     let hc = st.hc()?.clone();
     let label = format!("terminal-{}", ulid::Ulid::new());
     let encoded_address = serde_json::Value::String(terminal.address.clone());
+    let viewers = app.state::<Viewers>().inner().clone();
+    // The terminal page can attach as soon as its WebView loads.
+    viewers
+        .window_addresses
+        .lock()
+        .insert(label.clone(), terminal.address.clone());
     let window = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html".into()))
         .title("Herdsman Terminal")
         .inner_size(800.0, 500.0)
@@ -559,21 +575,22 @@ pub(crate) async fn open_terminal_window(
     let window = match window {
         Ok(window) => window,
         Err(error) => {
+            viewers.window_addresses.lock().remove(&label);
             let _ = stop(&hc, terminal).await;
             return Err(pty_error(error));
         }
     };
 
     let address = terminal.address;
-    let viewers = app.state::<Viewers>().inner().clone();
     window.on_window_event(move |event| {
         if matches!(event, WindowEvent::Destroyed) {
+            viewers.window_addresses.lock().remove(&label);
             let hc = hc.clone();
             let address = address.clone();
             let label = label.clone();
             let viewers = viewers.clone();
             tauri::async_runtime::spawn(async move {
-                viewers.0.lock().retain(|(owner, _), _| owner != &label);
+                viewers.entries.lock().retain(|(owner, _), _| owner != &label);
                 if let Ok(terminal) = hc.get(&address).await {
                     let _ = stop(&hc, terminal).await;
                 }
@@ -713,8 +730,8 @@ pub(crate) async fn floating_terminal_attach(
     cols: u16,
     output: Channel<InvokeResponseBody>,
 ) -> AppResult<()> {
-    if window.label() != "main" && !window.label().starts_with("terminal-") {
-        return Err(AppError::new("terminal_view", "Expected a terminal window."));
+    if !viewers.can_attach_floating(window.label(), &address) {
+        return Err(AppError::new("terminal_view", "This window cannot attach to this terminal."));
     }
     let hc = st.hc()?;
     let terminal = owned_floating_terminal(hc, &address).await?;
@@ -738,7 +755,7 @@ pub(crate) async fn workspace_terminal_input(
     data: Vec<u8>,
 ) -> AppResult<()> {
     let writer = viewers
-        .0
+        .entries
         .lock()
         .get(&(window.label().to_owned(), id))
         .map(|viewer| viewer.writer.clone());
@@ -758,7 +775,7 @@ pub(crate) fn workspace_terminal_resize(
     rows: u16,
     cols: u16,
 ) -> AppResult<()> {
-    if let Some(viewer) = viewers.0.lock().get(&(window.label().to_owned(), id)) {
+    if let Some(viewer) = viewers.entries.lock().get(&(window.label().to_owned(), id)) {
         viewer.master.resize(size(rows, cols)).map_err(pty_error)?;
     }
     Ok(())
@@ -770,7 +787,7 @@ pub(crate) async fn workspace_terminal_detach(
     window: WebviewWindow,
     id: String,
 ) -> AppResult<()> {
-    let viewer = viewers.0.lock().remove(&(window.label().to_owned(), id));
+    let viewer = viewers.entries.lock().remove(&(window.label().to_owned(), id));
     drop(viewer);
     Ok(())
 }
@@ -782,6 +799,20 @@ mod tests {
     use std::path::Path;
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn standalone_terminal_can_only_attach_to_its_address() {
+        let viewers = Viewers::default();
+        viewers
+            .window_addresses
+            .lock()
+            .insert("terminal-first".into(), "shell-first".into());
+
+        assert!(viewers.can_attach_floating("main", "shell-second"));
+        assert!(viewers.can_attach_floating("terminal-first", "shell-first"));
+        assert!(!viewers.can_attach_floating("terminal-first", "shell-second"));
+        assert!(!viewers.can_attach_floating("terminal-second", "shell-first"));
+    }
 
     struct TestCore(Hc);
 

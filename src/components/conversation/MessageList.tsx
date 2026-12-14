@@ -16,6 +16,7 @@ import { toast } from '@/components/ui/toast';
 import { Attachment, AttachmentContent, AttachmentDescription, AttachmentMedia, AttachmentTitle } from '@/components/ui/attachment';
 import { Bubble, BubbleContent } from '@/components/ui/bubble';
 import { Message, MessageContent, MessageFooter } from '@/components/ui/message';
+import { MessageQuote } from './MessageQuote';
 import { MessageScroller, MessageScrollerButton, MessageScrollerViewport, useMessageScroller } from './MessageScroller';
 import { Reasoning } from './Reasoning';
 import { Spinner } from '@/components/ui/spinner';
@@ -811,7 +812,7 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
   switch (item.kind) {
     case 'user': {
       // Match the quote appended by Composer's promptText, including in saved messages.
-      const quote = /(?:^|\r?\n\r?\n)> ((?:Quoting|Replying to) [^\r\n]+:)\r?\n((?:> [^\r\n]*(?:\r?\n|$))+)$/u.exec(item.text);
+      const quote = /(?:^|\r?\n\r?\n)> ((?:Quoting|Replying to) [^\r\n]+):\r?\n((?:> [^\r\n]*(?:\r?\n|$))+)$/u.exec(item.text);
       const renderText = (text: string) => splitWebLinks(text).map((part, index) => index % 2
         ? <WebLink key={index} href={part}><span className="underline underline-offset-2">{part}</span></WebLink>
         : fileParts(part).map(({ text, path }, i) => path
@@ -845,10 +846,9 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
             ) : null}
             {renderText(quote ? item.text.slice(0, quote.index) : item.text)}
             {quote && (
-              <blockquote className={cn('border-l-2 border-muted-foreground/40 pl-3', quote.index > 0 && 'mt-2')}>
-                <div className="text-xs font-medium text-muted-foreground">{quote[1]}</div>
-                <div>{renderText(quote[2].replace(/^> /gm, ''))}</div>
-              </blockquote>
+              <MessageQuote attribution={quote[1]} className={cn('bg-foreground/5', quote.index > 0 && 'mt-2')}>
+                <span className="block">{renderText(quote[2].replace(/^> /gm, ''))}</span>
+              </MessageQuote>
             )}
           </BubbleContent>
           {sending && (

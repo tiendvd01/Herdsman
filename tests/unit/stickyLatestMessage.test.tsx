@@ -172,7 +172,8 @@ it.each(['Quoting Codex', 'Replying to You'])('renders %s as a blockquote in mes
   const { container } = render(<MessageList sessionId="codex" working={false} agentName="Codex" />);
 
   const quote = container.querySelector('blockquote');
-  expect(quote?.textContent).toBe(`${attribution}:User OAuth Token\n\nhttps://slack.com`);
+  expect(screen.getByText(attribution).closest('blockquote')).toBe(quote);
+  expect(quote?.textContent).toBe(`${attribution}User OAuth Token\n\nhttps://slack.com`);
   expect(quote?.querySelector('a')?.getAttribute('href')).toBe('https://slack.com');
   expect(screen.getByText('Is 5 > 3?').closest('blockquote')).toBeNull();
 });

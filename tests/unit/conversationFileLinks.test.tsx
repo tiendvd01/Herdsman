@@ -20,6 +20,11 @@ vi.mock('@tanstack/react-virtual', () => ({
   }),
 }));
 
+vi.mock('@/lib/platform', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/platform')>(),
+  IS_MAC: true,
+}));
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -153,6 +158,26 @@ it('resolves locations and inline filenames while checking only the file path', 
   expect(exists).toHaveBeenCalledWith('session', 'src/main.ts', true);
 });
 
+it('reveals an underlined file in Finder or opens it in Herdsman at its linked position', async () => {
+  const open = vi.fn();
+  const reveal = vi.spyOn(api, 'sessionFileReveal').mockResolvedValue(undefined);
+  vi.spyOn(api, 'sessionFileExists').mockResolvedValue(true);
+  render(<QueryClientProvider client={new QueryClient()}>
+    <Markdown text="See `src/main.ts:12:5`." sessionId="session" openFile={open} />
+  </QueryClientProvider>);
+
+  const link = await screen.findByRole('link', { name: 'src/main.ts:12:5' });
+  expect(fireEvent.contextMenu(screen.getByText('src/main.ts:12:5'), { clientX: 20, clientY: 30 })).toBe(false);
+  expect(reveal).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Reveal in Finder' }));
+  expect(reveal).toHaveBeenCalledWith('session', 'src/main.ts');
+  expect(open).not.toHaveBeenCalled();
+
+  fireEvent.keyDown(link, { key: 'F10', shiftKey: true });
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Open in Herdsman' }));
+  expect(open).toHaveBeenCalledExactlyOnceWith('src/main.ts', { line: 12, column: 5 });
+});
+
 it.each([
   ['Grep', 'src/a file.ts:12:match', 'src/a file.ts:12', ['src/a file.ts', { line: 12 }]],
   ['Glob', '/vault/note.md', '/vault/note.md', ['/vault/note.md']],
@@ -227,7 +252,8 @@ it('opens an external Read tool path from the conversation', async () => {
     <MessageList sessionId="session" workspaceId="w1" working={false} agentName="Claude" />
   </TooltipProvider></QueryClientProvider>);
 
-  fireEvent.click(screen.getByRole('link', { name: path }));
+  fireEvent.contextMenu(screen.getByRole('link', { name: path }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Open in Herdsman' }));
   expect(read).toHaveBeenCalledWith('session', path, true);
   await waitFor(() => expect(useFileStore.getState().tabs[0]).toMatchObject({ path, document, tabWorkspaceId: 'w1' }));
 });

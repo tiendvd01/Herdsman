@@ -1,5 +1,5 @@
 import { Trace, TraceIcon, TraceLine, TraceTitle } from '@/components/ui/trace';
-import { FileLink, ToolOutputLinks, type OpenFile } from './fileLinks';
+import { FileLink, FileLinkButton, ToolOutputLinks, useFileLinkTarget, type OpenFile } from './fileLinks';
 import { usePathLabel } from '@/lib/homePath';
 import { TruncatedText } from '@/components/ui/truncated-text';
 // A tool call as a collapsible card; Edit/Write show their diff.
@@ -151,10 +151,9 @@ export function ToolCard({ item, disconnected = false, action, openFile, session
   const Trigger = hasDetails ? 'button' : 'span';
   const agentName = (item.tool === 'Task' || item.tool === 'Agent') && typeof item.input.subagent_type === 'string' ? item.input.subagent_type : null;
   const path = item.input.file_path ?? diff?.file;
-  const openPath = openFile && (item.tool === 'Read' || item.tool === 'Write' || item.tool === 'Edit' || item.tool === 'MultiEdit') && !diff?.targets?.length &&
-    typeof path === 'string' && path.trim()
-    ? () => openFile(path)
-    : undefined;
+  const linkPath = openFile && (item.tool === 'Read' || item.tool === 'Write' || item.tool === 'Edit' || item.tool === 'MultiEdit') && !diff?.targets?.length &&
+    typeof path === 'string' && path.trim() ? path : '';
+  const target = useFileLinkTarget(linkPath);
   const output = item.result?.content ?? '';
   const preview = !open && !hideOutput && item.previewOutput
     ? ((finalOutput ?? shell?.output)?.split('\n', 3).join('\n').trimEnd() ?? '') : '';
@@ -180,23 +179,24 @@ export function ToolCard({ item, disconnected = false, action, openFile, session
   return (
     <Trace className={cn('gap-0 overflow-hidden rounded-lg border bg-surface', error ? 'border-destructive/40' : 'border-border')}>
       <div className="flex items-center">
-        {openPath ? (
+        {linkPath && openFile ? (
           <div className="flex min-w-0 flex-1 items-center gap-2 pl-3">
             {toolLabel}
-            <button type="button" role="link" onClick={openPath} className="min-w-0 cursor-pointer text-left font-mono text-xs text-primary underline underline-offset-2 focus-visible:outline-ring">
+            <FileLinkButton sessionId={sessionId} path={target} open={openFile}
+              className="min-w-0 cursor-pointer text-left font-mono text-xs text-primary underline underline-offset-2 focus-visible:outline-ring">
               <TruncatedText className="block truncate">{summary}</TruncatedText>
-            </button>
+            </FileLinkButton>
           </div>
         ) : null}
         <Trigger
           type={hasDetails ? 'button' : undefined}
-          className={cn('flex h-10 min-w-0 items-center gap-2 px-3 text-left', openPath ? 'shrink-0' : 'flex-1')}
+          className={cn('flex h-10 min-w-0 items-center gap-2 px-3 text-left', linkPath ? 'shrink-0' : 'flex-1')}
           onClick={hasDetails ? () => (disclosure?.onOpenChange ?? setExpanded)(!open) : undefined}
           aria-expanded={hasDetails ? open : undefined}
-          aria-label={openPath ? `${open ? 'Collapse' : 'Expand'} ${item.tool} details` : undefined}
+          aria-label={linkPath ? `${open ? 'Collapse' : 'Expand'} ${item.tool} details` : undefined}
         >
           <TraceLine className="w-full" status={error ? 'error' : pending ? 'running' : undefined}>
-            {openPath ? null : (
+            {linkPath ? null : (
               <>
                 {toolLabel}
                 {item.tool === 'Bash' ? (

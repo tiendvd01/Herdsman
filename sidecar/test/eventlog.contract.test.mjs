@@ -12,6 +12,14 @@ function fixture(t) {
   return { dir, file: path.join(dir, 'events.ndjson') };
 }
 
+test('new session history is accessible only to its owner', { skip: process.platform === 'win32' }, (t) => {
+  const { dir } = fixture(t);
+  const log = new EventLog(path.join(dir, 'new-session'));
+  log.append('started');
+  assert.equal(fs.statSync(log.dir).mode & 0o777, 0o700);
+  assert.equal(fs.statSync(log.file).mode & 0o777, 0o600);
+});
+
 test('restart preserves a complete record without a newline and repairs a truncated UTF-8 tail', (t) => {
   const { dir, file } = fixture(t);
   fs.writeFileSync(file, '{"seq":9,"type":"old"}');

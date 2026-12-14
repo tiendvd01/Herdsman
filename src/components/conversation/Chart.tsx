@@ -15,13 +15,16 @@ export function Chart({ code }: { code: string }) {
     let alive = true;
     (async () => {
       try {
-        const spec = JSON.parse(code);
+        const { usermeta, ...spec } = JSON.parse(code);
+        // Embed options supplied by the conversation can override the app's options.
+        delete usermeta?.embedOptions;
         const { default: embed } = await import('vega-embed');
         if (!alive || !target.current) return;
         const k = theme.colors;
         const dark = theme.appearance === 'dark';
         const font = currentFontSans();
-        const res = await embed(target.current, { width: 'container', ...spec, $schema: spec.$schema ?? 'https://vega.github.io/schema/vega-lite/v6.json' }, {
+        const res = await embed(target.current, { width: 'container', ...spec, usermeta, $schema: spec.$schema ?? 'https://vega.github.io/schema/vega-lite/v6.json' }, {
+          ast: true,
           actions: false,
           renderer: 'svg',
           theme: dark ? 'dark' : undefined,

@@ -205,6 +205,16 @@ pub async fn session_file_read(
 }
 
 #[tauri::command]
+pub async fn session_file_reveal(st: St<'_>, session_id: String, path: String) -> AppResult<()> {
+    let workspace = session_workspace(&st, &session_id)?;
+    tokio::task::spawn_blocking(move || {
+        crate::project_files::reveal_reference(Path::new(&workspace.work_dir), Path::new(&path))
+    })
+    .await
+    .map_err(|error| AppError::new("file_task", error.to_string()))?
+}
+
+#[tauri::command]
 pub async fn absolute_files_search(path: String, fuzzy: Option<bool>) -> AppResult<Vec<crate::project_files::Entry>> {
     tokio::task::spawn_blocking(move || {
         if fuzzy.unwrap_or(false) {

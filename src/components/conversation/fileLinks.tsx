@@ -1,7 +1,11 @@
-import { HomeDirectory, usePathLabel } from '@/lib/homePath';
 import { cloneElement, isValidElement, useContext, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { SidebarContextMenu } from '@/components/layout/SidebarContextMenu';
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
+import { toast } from '@/components/ui/toast';
+import { api, errMsg } from '@/lib/api';
+import { HomeDirectory, usePathLabel } from '@/lib/homePath';
+import { IS_MAC } from '@/lib/platform';
 import type { FilePosition } from '@/stores/useFileStore';
 
 export type OpenFile = (path: string, position?: FilePosition) => void;
@@ -12,6 +16,11 @@ export function fileReference(reference: string) {
     : { path: reference };
 }
 
+export function useFileLinkTarget(path: string) {
+  const home = useContext(HomeDirectory);
+  return home?.startsWith('/') && path.startsWith('~/') ? home.replace(/\/+$/, '') + path.slice(1) : path;
+}
+
 export function FileLink({ sessionId, path, position, open, children }: {
   sessionId: string;
   path: string;
@@ -20,8 +29,7 @@ export function FileLink({ sessionId, path, position, open, children }: {
   children: ReactNode;
 }) {
   const pathLabel = usePathLabel();
-  const home = useContext(HomeDirectory);
-  const target = home?.startsWith('/') && path.startsWith('~/') ? home.replace(/\/+$/, '') + path.slice(1) : path;
+  const target = useFileLinkTarget(path);
   const { data: exists } = useQuery({
     queryKey: ['session-file-exists', sessionId, target, true],
     queryFn: () => api.sessionFileExists(sessionId, target, true),
@@ -33,14 +41,43 @@ export function FileLink({ sessionId, path, position, open, children }: {
     ? cloneElement(children, {}, pathLabel(path))
     : children === path ? pathLabel(path) : children;
   return (
-    <button
-      type="button"
-      role="link"
+    <FileLinkButton
+      sessionId={sessionId}
+      path={target}
+      open={open}
+      position={position}
       className="max-w-full cursor-pointer wrap-anywhere text-left text-primary underline underline-offset-2 focus-visible:outline-ring"
-      onClick={() => position ? open(target, position) : open(target)}
     >
       {label}
+    </FileLinkButton>
+  );
+}
+
+export function FileLinkButton({ sessionId, path, position, open, className, children }: {
+  sessionId?: string;
+  path: string;
+  position?: FilePosition;
+  open: OpenFile;
+  className: string;
+  children: ReactNode;
+}) {
+  const openInHerdsman = () => position ? open(path, position) : open(path);
+  const link = (
+    <button type="button" role="link" aria-haspopup="menu" className={className} onClick={openInHerdsman}>
+      {children}
     </button>
+  );
+  return (
+    <SidebarContextMenu row={link} label="File actions">
+      {IS_MAC && sessionId && (
+        <DropdownMenuItem onSelect={() => {
+          void api.sessionFileReveal(sessionId, path).catch((error) => toast(`Could not reveal file: ${errMsg(error)}`, 'error'));
+        }}>
+          Reveal in Finder
+        </DropdownMenuItem>
+      )}
+      <DropdownMenuItem onSelect={openInHerdsman}>Open in Herdsman</DropdownMenuItem>
+    </SidebarContextMenu>
   );
 }
 

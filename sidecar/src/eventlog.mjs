@@ -48,7 +48,7 @@ export class EventLog {
     this.dir = dir;
     this.file = path.join(dir, 'events.ndjson');
     this.seq = 0;
-    fs.mkdirSync(dir, { recursive: true });
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     let last;
     for (const record of this.#records()) {
       if (record.event) this.seq = record.event.seq;
@@ -59,7 +59,7 @@ export class EventLog {
         fs.truncateSync(this.file, last.offset);
         recordDiagnostic(this.dir, 'runtime_history_repaired', this.seq);
       }
-      else if (last && !last.terminated) fs.appendFileSync(this.file, '\n');
+      else if (last && !last.terminated) fs.appendFileSync(this.file, '\n', { mode: 0o600 });
     } catch {
       throw logError('write', 'Could not repair the end of session history. Check storage access and try Resume again.');
     }
@@ -78,7 +78,7 @@ export class EventLog {
     let fd;
     let offset;
     try {
-      fd = fs.openSync(this.file, 'a');
+      fd = fs.openSync(this.file, 'a', 0o600);
       offset = fs.fstatSync(fd).size;
       fs.writeFileSync(fd, bytes);
     } catch {
@@ -191,7 +191,7 @@ export function writeMeta(dir, meta) {
   const target = path.join(dir, 'meta.json');
   const staged = path.join(dir, `.meta-${randomUUID()}.tmp`);
   try {
-    fs.mkdirSync(dir, { recursive: true });
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     fs.writeFileSync(staged, JSON.stringify(meta, null, 2), { flag: 'wx', mode: 0o600 });
     fs.renameSync(staged, target);
   } catch {

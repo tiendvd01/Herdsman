@@ -30,6 +30,23 @@ describe('Markdown', () => {
     await waitFor(() => expect(screen.getByText(/Chart error/)).toBeTruthy());
   });
 
+  it('renders chart expressions while keeping the app embed options', async () => {
+    const spec = {
+      width: 100,
+      height: 100,
+      mark: 'bar',
+      data: { values: [{ amount: 2 }] },
+      transform: [{ calculate: 'datum.amount * 2', as: 'total' }],
+      encoding: { y: { field: 'total', type: 'quantitative' } },
+      usermeta: { embedOptions: { ast: false, renderer: 'canvas', actions: true } },
+    };
+    render(<Markdown text={'```chart\n' + JSON.stringify(spec) + '\n```'} />);
+    const chart = screen.getByTestId('chart');
+    await waitFor(() => expect(chart.querySelector('svg')).not.toBeNull());
+    expect(chart.querySelector('canvas')).toBeNull();
+    expect(chart.querySelector('.vega-actions')).toBeNull();
+  });
+
   it('shows malformed math as source and renders neighboring content', () => {
     const { container } = render(<Markdown text={'$$\\frac{$$\n\n# Next heading'} />);
     expect(container.querySelector('.katex-error')?.textContent).toBe('\\frac{');
