@@ -614,12 +614,20 @@ async fn run_view(st: Arc<AppState>, sid: &str) -> AppResult<()> {
                 let session = store::session_get(&st.db.lock(), sid)?;
                 if let Ok(terminals) = session_terminals(&st, &session).await {
                     if !terminals.iter().any(|term| term.state == "live") {
-                        let state = terminals.iter()
-                            .find(|term| Some(term.address.as_str()) == session.hc_terminal.as_deref())
-                            .map(derive_status)
-                            .unwrap_or(if session.status == "done" { "done" } else { "error" });
-                        if store::session_set_status(&st.db.lock(), sid, state)? {
-                            st.emit("status:changed", json!({"session_id": sid, "workspace_id": session.workspace_id, "state": state}));
+                        let terminal = terminals.iter()
+                            .find(|term| Some(term.address.as_str()) == session.hc_terminal.as_deref());
+                        let (state, kind, changed) = {
+                            let db = st.db.lock();
+                            let current = store::session_get(&db, sid)?;
+                            if current.hc_terminal != session.hc_terminal || current.workspace_id != session.workspace_id {
+                                continue;
+                            }
+                            let (state, kind) = reconciled_session_status(&st, &current, terminal);
+                            let changed = store::session_set_status(&db, sid, state)?;
+                            (state, kind, changed)
+                        };
+                        if changed || kind == Some("stopped_by_restart") {
+                            st.emit("status:changed", json!({"session_id": sid, "workspace_id": session.workspace_id, "state": state, "kind": kind}));
                         }
                         record(&session_dir, BridgeEvent::ReadingSavedHistory, cursor);
                         emit_saved_history(&st, sid).await?;
@@ -778,6 +786,9 @@ fn contiguous_events(events: &mut Vec<Value>, mut cursor: u64) -> (u64, bool, bo
 fn persist_events(st: &AppState, sid: &str, events: &[Value]) {
     let db = st.db.lock();
     let Ok(session) = store::session_get(&db, sid) else { return };
+    let terminal_stopped_by_restart = session.hc_terminal.as_ref().is_some_and(|address| {
+        st.terminals.lock().get(address).is_some_and(stopped_by_restart)
+    });
     let ws = store::workspace_get(&db, &session.workspace_id).ok();
     let mut max_seq = session.last_seen_seq;
     let mut items: Vec<(i64, String, String)> = Vec::new();
@@ -788,7 +799,8 @@ fn persist_events(st: &AppState, sid: &str, events: &[Value]) {
         // Event đã thấy (phát lại khi mở lại view) không được ghi đè trạng thái hiện tại.
         let fresh = seq > session.last_seen_seq;
         match if fresh { ev.get("type").and_then(|t| t.as_str()).unwrap_or("") } else { "" } {
-            "status" => {
+            // Saved statuses describe the agent before hc stopped its terminal.
+            "status" if !terminal_stopped_by_restart => {
                 let state = ev.get("state").and_then(|s| s.as_str()).unwrap_or("idle");
                 let kind = ev.get("kind").cloned().unwrap_or(Value::Null);
                 let completed = kind.as_str() == Some("turn_complete");
@@ -1055,6 +1067,29 @@ pub(crate) fn derive_status(t: &Terminal) -> &'static str {
     }
 }
 
+fn reconciled_session_status<'a>(
+    st: &AppState,
+    session: &Session,
+    terminal: Option<&'a Terminal>,
+) -> (&'static str, Option<&'a str>) {
+    let kind = match terminal {
+        Some(t) if stopped_by_restart(t) => "stopped_by_restart",
+        Some(t) => return (derive_status(t), t.status.as_ref().and_then(|status| status.kind.as_deref())),
+        None if session.status == "done" => return ("done", None),
+        None if session.hc_terminal.is_none() || session.status == "error" => return ("error", None),
+        None => "lost",
+    };
+    if completed_turn(&st.session_dir(&session.id).join("events.ndjson")).is_some() {
+        ("done", None)
+    } else {
+        ("error", Some(kind))
+    }
+}
+
+fn stopped_by_restart(t: &Terminal) -> bool {
+    t.state != "live" && t.reason.as_deref() == Some("stopped_by_restart")
+}
+
 // Some hc versions omit the kind on idle statuses. Read the latest turn from the
 // sidecar log, starting at the tail so long conversations usually cost one read.
 pub(crate) fn completed_turn(log: &Path) -> Option<(u64, i64)> {
@@ -1124,7 +1159,7 @@ fn reconcile(st: &AppState, t: &Terminal) {
                 }
                 let _ = store::session_set_terminal(&db, sid, Some(&t.address));
             }
-            let state = derive_status(t);
+            let (state, mut kind) = reconciled_session_status(st, &s, Some(t));
             let _ = store::session_set_status(&db, sid, state);
             let worker_exited = t.state == "finished" && crate::orchestration::worker_exited(&db, sid).unwrap_or_else(|error| {
                 eprintln!("Could not record worker exit: {error}");
@@ -1135,7 +1170,6 @@ fn reconcile(st: &AppState, t: &Terminal) {
                 st.emit("orchestration:changed", json!({}));
             }
             // Each app instance has its own frontend, even when they share the database.
-            let mut kind = t.status.as_ref().and_then(|s| s.kind.as_deref());
             let completion = if state == "idle" || kind == Some("turn_complete") {
                 completed_turn(&st.session_dir(sid).join("events.ndjson"))
             } else {
@@ -1155,14 +1189,15 @@ fn reconcile(st: &AppState, t: &Terminal) {
     st.emit("agents:changed", json!({"terminal": t.address}));
 }
 
-/// Session có terminal không còn trong hc (mất do reboot/rm): đánh dấu lỗi để người dùng Resume.
+/// Restore the session state when hc no longer has its terminal.
 fn mark_lost(st: &AppState, known: &HashMap<String, Terminal>) {
     let db = st.db.lock();
     let Ok(all) = store::session_all(&db) else { return };
     for s in all {
-        if let Some(t) = &s.hc_terminal {
-            if !known.contains_key(t) && s.status != "done" && s.status != "error" && store::session_set_status(&db, &s.id, "error").unwrap_or(false) {
-                st.emit("status:changed", json!({"session_id": s.id, "workspace_id": s.workspace_id, "state": "error", "kind": "lost"}));
+        if s.hc_terminal.as_ref().is_some_and(|t| !known.contains_key(t)) && !matches!(s.status.as_str(), "done" | "error") {
+            let (state, kind) = reconciled_session_status(st, &s, None);
+            if store::session_set_status(&db, &s.id, state).unwrap_or(false) {
+                st.emit("status:changed", json!({"session_id": s.id, "workspace_id": s.workspace_id, "state": state, "kind": kind}));
             }
         }
     }
@@ -1195,11 +1230,11 @@ pub async fn watch_hc(st: Arc<AppState>) {
                 st.emit("hc:connection", json!({"connected": true, "version": *st.hc_version.lock()}));
                 let terms: Vec<Terminal> = serde_json::from_value(params.get("terminals").cloned().unwrap_or(json!([]))).unwrap_or_default();
                 let map: HashMap<String, Terminal> = terms.into_iter().map(|t| (t.address.clone(), t)).collect();
+                *st.terminals.lock() = map.clone();
                 for t in map.values() {
                     reconcile(&st, t);
                 }
                 mark_lost(&st, &map);
-                *st.terminals.lock() = map;
                 if first {
                     first = false;
                     eprintln!("[herdsman] restored state from hc in {} ms", started.elapsed().as_millis());
@@ -1520,6 +1555,64 @@ mod tests {
         std::fs::write(&log, events.map(|event| event.to_string()).join("\n")).unwrap();
         assert_eq!(completed_turn(&log), None);
         assert_eq!(completed_turn_before(&log, Some(2)), Some((1, 100)));
+    }
+
+    #[test]
+    fn restores_stopped_terminals_using_the_latest_saved_turn() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = store::open_memory().unwrap();
+        let project = store::project_add(&db, "Project", "/project").unwrap();
+        store::workspace_insert(&db, "ws", &project.id, None, "project", "/project", None, None).unwrap();
+        let statuses = Arc::new(parking_lot::Mutex::new(Vec::new()));
+        let emitted = statuses.clone();
+        let st = AppState::new(Box::new(move |event, payload| {
+            if event == "status:changed" {
+                emitted.lock().push(payload);
+            }
+        }), db, dir.path().into(), None, None, Default::default());
+        let completed = json!({"type": "turn_end", "seq": 1, "ts": 100});
+        let idle = json!({"type": "status", "seq": 2, "state": "idle", "kind": "turn_complete"});
+        let working = json!({"type": "user_message", "seq": 3, "ts": 102, "text": "Another task"});
+        let interrupted = json!({"type": "turn_end", "seq": 4, "ts": 103, "interrupted": true});
+        for (reason, tail, saved_state, state, kind) in [
+            (Some("stopped_by_restart"), &[][..], "error", "done", None),
+            (Some("stopped_by_restart"), &[&working][..], "working", "error", Some("stopped_by_restart")),
+            (Some("stopped_by_restart"), &[&working, &interrupted][..], "working", "error", Some("stopped_by_restart")),
+            (Some("exited"), &[][..], "idle", "error", None),
+            (None, &[][..], "idle", "done", None),
+            (None, &[&working][..], "working", "error", Some("lost")),
+        ] {
+            let session = {
+                let db = st.db.lock();
+                let session = store::session_insert(&db, "ws", "echo", "ask", None).unwrap();
+                store::session_set_terminal(&db, &session.id, Some("t1")).unwrap();
+                store::session_set_status(&db, &session.id, saved_state).unwrap();
+                session
+            };
+            let folder = st.session_dir(&session.id);
+            std::fs::create_dir_all(&folder).unwrap();
+            let events = std::iter::once(&completed).chain(std::iter::once(&idle)).chain(tail.iter().copied());
+            std::fs::write(folder.join("events.ndjson"), events.map(Value::to_string).collect::<Vec<_>>().join("\n")).unwrap();
+
+            if let Some(reason) = reason {
+                let terminal: Terminal = serde_json::from_value(json!({
+                    "address": "t1", "state": "finished", "reason": reason,
+                    "exit_code": (reason == "exited").then_some(1),
+                    "labels": {"herdsman.kind": "session", "herdsman.session": session.id},
+                })).unwrap();
+                st.terminals.lock().insert(terminal.address.clone(), terminal.clone());
+                reconcile(&st, &terminal);
+                if reason == "stopped_by_restart" {
+                    persist_events(&st, &session.id, std::slice::from_ref(&idle));
+                }
+            } else {
+                mark_lost(&st, &HashMap::new());
+            }
+
+            assert_eq!(store::session_get(&st.db.lock(), &session.id).unwrap().status, state);
+            let statuses = std::mem::take(&mut *statuses.lock());
+            assert_eq!(statuses, [json!({"session_id": session.id, "workspace_id": "ws", "state": state, "kind": kind})]);
+        }
     }
 
     #[test]

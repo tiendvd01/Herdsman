@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
+    path::Path,
     sync::Arc,
     time::Duration,
 };
@@ -143,15 +144,20 @@ async fn command(mut command: Command) -> AppResult<std::process::Output> {
         .map_err(|_| error("unavailable", "Could not run a required command."))
 }
 
-async fn discover(path: &str) -> Option<String> {
+pub(crate) async fn discover_github_origin(path: &Path) -> Option<String> {
     let mut git = Command::new("git");
     // Let Git apply includes and url.*.insteadOf before resolving any SSH alias.
-    git.args(["-C", path, "remote", "get-url", "origin"]);
+    git.arg("-C").arg(path).args(["remote", "get-url", "--", "origin"]);
     let result = command(git).await.ok()?;
     if !result.status.success() {
         return None;
     }
-    let (host, repo) = origin_repo(std::str::from_utf8(&result.stdout).ok()?)?;
+    let urls = std::str::from_utf8(&result.stdout).ok()?;
+    let mut urls = urls.lines();
+    let (host, repo) = origin_repo(urls.next()?)?;
+    if urls.next().is_some() {
+        return None;
+    }
     is_github_host(host).await.then_some(repo)
 }
 
@@ -657,7 +663,7 @@ async fn discover_projects(st: &AppState) -> AppResult<Vec<GitHubProject>> {
     let projects = store::project_list_by_status(&st.db.lock(), None)?;
     let mut repositories = Vec::new();
     for project in projects.into_iter().filter(|project| !project.missing) {
-        if let Some(repository) = discover(&project.path).await {
+        if let Some(repository) = discover_github_origin(Path::new(&project.path)).await {
             repositories.push(GitHubProject { project, repository });
         }
     }
@@ -1041,10 +1047,10 @@ mod tests {
             assert!(command(git).await.unwrap().status.success());
         }
 
-        let path = repo.path().to_str().unwrap();
-        assert!(discover(path).await.is_none());
+        let path = repo.path();
+        assert!(discover_github_origin(path).await.is_none());
         git(repo.path(), &["init", "--quiet"]).await;
-        assert!(discover(path).await.is_none());
+        assert!(discover_github_origin(path).await.is_none());
         git(
             repo.path(),
             &[
@@ -1067,7 +1073,7 @@ mod tests {
         .await;
 
         assert_eq!(
-            discover(path).await.as_deref(),
+            discover_github_origin(path).await.as_deref(),
             Some("org/repo")
         );
     }

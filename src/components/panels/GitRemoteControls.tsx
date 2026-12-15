@@ -1,0 +1,79 @@
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { openOriginal, type WorktreePull } from '@/components/layout/PullRequests';
+import { Button } from '@/components/ui/button';
+import { api, errMsg, type GitRemoteStatus } from '@/lib/api';
+import { qk } from '@/lib/queries';
+
+export function useGitRemoteStatus(workspaceId: string | null) {
+  return useQuery({
+    queryKey: ['git-remote-status', workspaceId],
+    queryFn: () => api.gitRemoteStatus(workspaceId!),
+    enabled: !!workspaceId,
+    retry: false,
+    refetchInterval: 15_000,
+  });
+}
+
+export type WorktreePullsByProject = Record<string, {
+  repository?: string;
+  error?: string;
+  stale?: boolean;
+  worktreePulls?: WorktreePull[];
+}>;
+
+export function GitRemoteControls({ workspaceId, status, pullRequestsByProject }: {
+  workspaceId: string;
+  status: GitRemoteStatus;
+  pullRequestsByProject?: WorktreePullsByProject;
+}) {
+  const queryClient = useQueryClient();
+  const [pushing, setPushing] = useState(false);
+  const [error, setError] = useState<string>();
+  const { branch, head, upstream, remote, ahead, behind, writable, github_repository } = status;
+  const canPush = writable && !!branch && !!head && !!remote
+    && (!upstream || (ahead !== null && ahead > 0 && behind === 0));
+  const publishedBranch = remote === 'origin' && upstream?.startsWith('origin/')
+    ? upstream.slice('origin/'.length) : undefined;
+  const openPull = writable && github_repository && publishedBranch
+    ? Object.values(pullRequestsByProject ?? {}).find((project) =>
+      project.repository?.toLowerCase() === github_repository.toLowerCase() && (!project.error || project.stale))
+      ?.worktreePulls?.find((pull) => pull.state === 'OPEN' && pull.headRefName === publishedBranch)
+    : undefined;
+
+  async function push() {
+    if (!canPush || !branch || !head || pushing) return;
+    setPushing(true);
+    setError(undefined);
+    try {
+      await api.gitPushBranch(workspaceId, branch, head);
+      await queryClient.invalidateQueries({ queryKey: qk.gitHistory(workspaceId) });
+    } catch (error) {
+      setError(errMsg(error));
+    } finally {
+      await queryClient.invalidateQueries({ queryKey: ['git-remote-status', workspaceId] });
+      setPushing(false);
+    }
+  }
+
+  return (
+    <section aria-label="Git remote" className="shrink-0 border-t border-border px-3 py-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <div className="min-w-0 flex-1 text-xs" title={upstream ?? remote ?? undefined}>
+          <div className="truncate font-medium">{branch ?? (head ? 'Detached HEAD' : 'No commits')}</div>
+          {upstream ? <div className="truncate text-muted-foreground">
+            {upstream}{ahead !== null && behind !== null && ` · ${ahead} ahead · ${behind} behind`}
+          </div> : branch && remote && <div className="truncate text-muted-foreground">No upstream on {remote}</div>}
+        </div>
+        {canPush && <Button size="xs" variant="outline" disabled={pushing} onClick={() => void push()}>
+          {pushing ? 'Pushing…' : upstream ? 'Push' : 'Publish branch'}
+        </Button>}
+        {openPull && github_repository && <Button size="xs" variant="outline"
+          onClick={() => void openOriginal(github_repository, openPull.number)}>
+          View PR #{openPull.number}
+        </Button>}
+      </div>
+      {error && <p role="alert" className="mt-2 max-h-24 overflow-auto whitespace-pre-wrap break-words text-xs text-destructive">{error}</p>}
+    </section>
+  );
+}

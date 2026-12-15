@@ -748,10 +748,10 @@ it('reuses review details when reopening a PR and polls while it is open', async
   expect(await screen.findByText('Details revision 2', {}, { timeout: 6500 })).toBeTruthy();
 }, 9000);
 
-it('opens Process Manager from the sidebar and confirms stopping the filtered runtime', async () => {
+it('filters HC processes by status and confirms stopping a running terminal', async () => {
   useUiStore.getState().setScreen('projects');
   const terminal = {
-    address: 'hc:terminal', kind: 'floating-terminal', leftover: false, name: 'Dev shell',
+    address: 'hc:terminal', kind: 'floating-terminal', state: 'live', exit_code: null, reason: null, leftover: false, name: 'Dev shell',
     project: null, workspace: null, session: null, cwd: '/dev/app', created_ms: 42, pid: 1234, command: 'node', launch_command: null,
     usage: [
       { pid: 1234, name: 'shell', command: '/bin/zsh -l', cpu_percent: 1, memory_bytes: 128 * 1024 ** 2 },
@@ -762,13 +762,17 @@ it('opens Process Manager from the sidebar and confirms stopping the filtered ru
     ...terminal, address: 'hc:leftover', kind: 'terminal', leftover: true, name: 'Old shell', pid: 5678,
     usage: [{ pid: 5678, name: 'shell', command: '/bin/zsh', cpu_percent: 2.5, memory_bytes: 512 * 1024 ** 2 }],
   };
-  let entries = [terminal, leftover];
+  const ended = {
+    ...terminal, address: 'hc:ended', state: 'finished', exit_code: 7, reason: 'Command exited',
+    name: 'Finished shell', pid: null, launch_command: 'node ./build.js', usage: [],
+  };
+  let entries = [terminal, leftover, ended];
   native.invoke.mockImplementation(async (command) => {
     if (command === 'pull_requests_refresh') return { projects: {}, notifications: [] };
     if (command === 'managed_process_list') return {
       processes: entries, logical_cpus: 8, total_memory_bytes: 8 * 1024 ** 3,
     };
-    if (command === 'managed_process_stop') entries = [leftover];
+    if (command === 'managed_process_stop') entries = [leftover, ended];
   });
 
   render(<QueryClientProvider client={new QueryClient()}><TooltipProvider><AppShell /></TooltipProvider></QueryClientProvider>);
@@ -778,6 +782,18 @@ it('opens Process Manager from the sidebar and confirms stopping the filtered ru
   const totals = within(screen.getByRole('region', { name: 'Total resource usage' }));
   expect(totals.getByText('7.5%')).toBeTruthy();
   expect(totals.getByText('1.00 GiB / 8.00 GiB')).toBeTruthy();
+  expect(screen.queryByText('Finished shell')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Ended' }));
+  expect(screen.getByText('Finished shell')).toBeTruthy();
+  expect(screen.getByText('finished · exit 7')).toBeTruthy();
+  expect(screen.getByText('node ./build.js')).toBeTruthy();
+  expect(screen.queryByText('Dev shell')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Stop Finished shell' })).toBeNull();
+  expect(totals.getByText('7.5%')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'All' }));
+  expect(screen.getByText('Dev shell')).toBeTruthy();
+  expect(screen.getByText('Finished shell')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Running' }));
   fireEvent.change(screen.getByRole('textbox', { name: 'Search processes' }), { target: { value: '--port 3000' } });
   expect(screen.queryByText('Old shell')).toBeNull();
   expect(totals.getByText('7.5%')).toBeTruthy();

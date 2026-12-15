@@ -93,6 +93,14 @@ it('replaces the conversation viewport when Resume reloads chat history', async 
   );
 
   const resume = await screen.findByRole('button', { name: 'Resume' });
+  expect(screen.getByText('The agent is stopped')).toBeTruthy();
+  const { statuses } = useUiStore.getState();
+  try {
+    act(() => useUiStore.getState().setStatus(session.id, { state: 'error', kind: 'stopped_by_restart' }));
+    expect(screen.getByText('The agent stopped when hc restarted')).toBeTruthy();
+  } finally {
+    act(() => useUiStore.setState({ statuses }));
+  }
   const previousViewport = screen.getByRole('region', { name: 'Conversation' });
   await act(async () => fireEvent.click(resume));
   expect(open).toHaveBeenCalledTimes(2);

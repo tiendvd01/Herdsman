@@ -141,6 +141,7 @@ export interface GitCommit {
   subject: string;
   parents: string[];
   branches?: { name: string; remote: boolean }[];
+  tags?: string[];
 }
 
 export interface GitHistory {

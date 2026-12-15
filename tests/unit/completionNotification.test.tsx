@@ -134,6 +134,20 @@ it('ignores historical completion and terminal exit and respects denied permissi
   expect(send).not.toHaveBeenCalled();
 });
 
+it('reports when hc stopped an unfinished agent and stays quiet for completed sessions', async () => {
+  vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+  mountEvents();
+  act(() => {
+    status('restored-completed', 'done');
+    listeners.get('status:changed')?.({
+      payload: { session_id: 'restored-interrupted', workspace_id: 'workspace', state: 'error', kind: 'stopped_by_restart' },
+    });
+  });
+  await waitFor(() => expect(send).toHaveBeenCalledExactlyOnceWith({
+    title: 'Agent stopped when hc restarted', body: 'Build project',
+  }));
+});
+
 it('applies live preferences without replaying muted completions or suppressing approval alerts', async () => {
   vi.spyOn(document, 'hasFocus').mockReturnValue(false);
   mountEvents();

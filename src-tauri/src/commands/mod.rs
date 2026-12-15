@@ -3,6 +3,8 @@
 pub(crate) mod agent_output;
 pub(crate) mod browser;
 pub(crate) mod files;
+pub(crate) mod git_index;
+pub(crate) mod git_remote;
 pub(crate) mod history;
 pub(crate) mod sessions;
 pub(crate) mod settings;

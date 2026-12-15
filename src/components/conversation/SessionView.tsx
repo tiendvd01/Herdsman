@@ -7,6 +7,7 @@ import { api, errMsg } from '@/lib/api';
 import { interfaceTransition, useReduceInterfaceMotion } from '@/lib/interfaceMotion';
 import type { Session, Workspace } from '@/lib/types';
 import { selectSendingPrompt, useSessionStore } from '@/stores/useSessionStore';
+import { useUiStore } from '@/stores/useUiStore';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { qk } from '@/lib/queries';
 import { Button } from '@/components/ui/button';
@@ -34,6 +35,7 @@ export function SessionView({ session, ws, visible = true }: { session: Session;
   }));
   const sending = useSessionStore((s) => ws.deleted_at == null && !!selectSendingPrompt(s, session.id));
   const status = useLiveStatus(session);
+  const stoppedByRestart = useUiStore((s) => s.statuses[session.id]?.kind === 'stopped_by_restart');
   const [opening, setOpening] = useState(true);
   const [resuming, setResuming] = useState(false);
   const [nonce, setNonce] = useState(0);
@@ -91,6 +93,8 @@ export function SessionView({ session, ws, visible = true }: { session: Session;
   }, [session.id, historyOnly, nonce]);
 
   const needsResume = !opening && !!view?.closed && (status === 'error' || status === 'done');
+  const stoppedTitle = stoppedByRestart ? 'The agent stopped when hc restarted'
+    : status === 'error' ? 'The agent stopped unexpectedly' : 'The agent is stopped';
 
   async function resumeAgent() {
     await api.sessionResume(session.id);
@@ -169,7 +173,7 @@ export function SessionView({ session, ws, visible = true }: { session: Session;
         <div className={`${COLUMN} pb-2`}>
           <div role="status" className="flex items-start gap-3 rounded-lg border border-border bg-background py-3 pl-4 pr-2">
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="text-sm font-medium">{view?.error ? 'Could not connect to the agent' : status === 'error' ? 'The agent stopped unexpectedly' : 'The agent is stopped'}</span>
+              <span className="text-sm font-medium">{view?.error ? 'Could not connect to the agent' : stoppedTitle}</span>
               <span className="text-xs text-muted-foreground">{view?.error ?? 'Resume to continue the conversation.'}</span>
             </div>
             <Button size="sm" variant="outline" onClick={resume} disabled={resuming}>

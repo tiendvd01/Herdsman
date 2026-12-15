@@ -664,6 +664,165 @@ const REX_SCRIPT: &str = r#"on run argv
 end run"#;
 
 #[tauri::command]
+pub(crate) async fn workspace_open_neovim_in_rex(st: St<'_>, workspace_id: String) -> AppResult<()> {
+    static REX_NEOVIM_LIFECYCLE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _lifecycle = REX_NEOVIM_LIFECYCLE.lock().await;
+    let ws = workspace(&st, &workspace_id)?;
+    if ws.worktree_removed || !Path::new(&ws.work_dir).is_dir() {
+        return Err(AppError::new(
+            "invalid_path",
+            "The workspace folder is unavailable.",
+        ));
+    }
+    let cwd = Path::new(&ws.work_dir).canonicalize()?;
+    let app_path = rex_neovim_output(
+        tokio::process::Command::new("/usr/bin/osascript")
+            .args(["-e", r#"POSIX path of (path to application "Rex")"#]),
+    )
+    .await?;
+    let rex = Path::new(app_path.trim_end_matches('\n'))
+        .join("Contents/Helpers/Rex Server.rex/Contents/MacOS/rex");
+    let editor_pids = tokio::task::spawn_blocking({
+        let cwd = cwd.clone();
+        move || neovim_terminal_pids(&cwd)
+    })
+    .await
+    .map_err(|error| AppError::new("rex_unavailable", error.to_string()))?;
+    let args = serde_json::to_string(&serde_json::json!({ "editor_pids": editor_pids }))?;
+    let session = rex_neovim_output(
+        tokio::process::Command::new(rex)
+            .env_remove("REX_SERVER")
+            .env_remove("REX_SESSION")
+            .env_remove("REX_BLOCK")
+            .args(["do", "-e", REX_FIND_NEOVIM, "--args", &args, "--json"]),
+    )
+    .await?;
+    let session: String = serde_json::from_str(&session)?;
+    let mut show = tokio::process::Command::new("/usr/bin/osascript");
+    show.args(["-e", REX_NEOVIM_SCRIPT, "--", &session]);
+    if session.is_empty() {
+        let name = store::project_get(&st.db.lock(), &ws.project_id)?.name;
+        let bin = neovim_on_path().ok_or_else(|| {
+            AppError::new(
+                "nvim_unavailable",
+                "Install Neovim and make nvim available on your shell PATH.",
+            )
+        })?;
+        show.arg(name).arg(cwd).arg(bin);
+    }
+    rex_neovim_output(&mut show).await?;
+    Ok(())
+}
+
+fn neovim_terminal_pids(cwd: &Path) -> std::collections::HashSet<u32> {
+    use sysinfo::{ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System, UpdateKind};
+
+    let mut system = System::new();
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing().with_cwd(UpdateKind::Always).without_tasks(),
+    );
+    let mut pids = std::collections::HashSet::new();
+    for editor in system.processes().values().filter(|process| {
+        process.name() == "nvim"
+            && process.cwd() == Some(cwd)
+            && !matches!(process.status(), ProcessStatus::Dead | ProcessStatus::Zombie)
+    }) {
+        pids.insert(editor.pid().as_u32());
+        // Rex may report the terminal's login process while Neovim is running below it.
+        let mut child = editor;
+        while let Some(parent_id) = child.parent() {
+            let Some(parent) = system.process(parent_id) else {
+                break;
+            };
+            if parent.start_time() > child.start_time() || !pids.insert(parent_id.as_u32()) {
+                break;
+            }
+            if parent.name() == "login" {
+                break;
+            }
+            child = parent;
+        }
+    }
+    pids
+}
+
+async fn rex_neovim_output(command: &mut tokio::process::Command) -> AppResult<String> {
+    let output = tokio::time::timeout(Duration::from_secs(15), command.kill_on_drop(true).output())
+        .await
+        .map_err(|_| AppError::new("rex_unavailable", "Rex did not respond."))?
+        .map_err(|error| AppError::new("rex_unavailable", format!("Could not launch Rex: {error}")))?;
+    if !output.status.success() {
+        return Err(AppError::new(
+            "rex_unavailable",
+            format!(
+                "Could not open Neovim in Rex: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ),
+        ));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+const REX_FIND_NEOVIM: &str = r#"
+local editor_pids = {}
+for _, pid in ipairs(rex.args.editor_pids) do editor_pids[pid] = true end
+if next(editor_pids) == nil then return "" end
+
+local terminal = "com.superlogical.terminal"
+local host = assert(rex.call("server.status")).host_id
+local sessions = assert(rex.call("session.list")).sessions or {}
+
+for _, session in ipairs(sessions) do
+  local session_id = session.session_id
+  if rex.session.attach{session_id = session_id} then
+    local listing = rex.session.list_blocks{session_id = session_id}
+    for _, block in ipairs(listing and listing.blocks or {}) do
+      if block.placement == "placed" and block.creator_name == terminal and block.host_id == host then
+        local target = {session_id = session_id, block_id = block.block_id}
+        local process = rex.block.call(terminal, "process", target)
+        if process and not process.last_exit and process.child
+          and editor_pids[process.child.pid] and rex.session.focus_block(target) then
+          return session_id
+        end
+      end
+    end
+  end
+end
+return ""
+"#;
+
+const REX_NEOVIM_SCRIPT: &str = r#"on run argv
+  set targetSession to item 1 of argv
+  if targetSession is not "" then
+    tell application "Rex"
+      repeat with s in sessions
+        if remote of s is false and ((id of s) is targetSession or (id of s) ends with ("/" & targetSession)) then
+          show s
+          return
+        end if
+      end repeat
+    end tell
+    error "The Neovim session has closed."
+  end if
+  set sessionName to item 2 of argv
+  set folderPath to item 3 of argv
+  set editorCommand to "exec " & quoted form of (item 4 of argv) & " ."
+  tell application "Rex"
+    activate
+    repeat with s in sessions
+      if name of s is sessionName and remote of s is false then
+        show s
+        run command editorCommand in s at folderPath
+        return
+      end if
+    end repeat
+    new session named sessionName at folderPath running editorCommand
+  end tell
+end run"#;
+
+#[tauri::command]
 pub(crate) async fn floating_terminal_create(
     window: WebviewWindow,
     app: AppHandle,

@@ -27,6 +27,14 @@ export async function openWorkspaceInZed(workspaceId: string) {
   }
 }
 
+export async function openWorkspaceInNeovim(workspaceId: string) {
+  try {
+    await api.workspaceOpenNeovimInRex(workspaceId);
+  } catch (error) {
+    toast(errMsg(error), 'error');
+  }
+}
+
 export async function createWorkspaceSession(qc: QueryClient, workspaceId: string, engine: Engine, title?: string) {
   const session = await api.sessionCreate(workspaceId, engine, undefined, title);
   // WorkspacePane needs the new ID in the cache before it can select it.

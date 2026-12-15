@@ -19,6 +19,16 @@ afterEach(async () => {
 });
 
 describe('keyboard shortcuts', () => {
+  it('keeps a custom binding that already uses the Neovim default', async () => {
+    const chord = effectiveShortcut('open-in-neovim', {});
+    await saveShortcut('sidebar', chord);
+    expect(effectiveShortcut('open-in-neovim')).toBe('');
+    expect(matchShortcut(new KeyboardEvent('keydown', { ...modifier, code: 'KeyE', shiftKey: true }))).toBe('sidebar');
+    await expect(saveShortcut('open-in-neovim', chord)).rejects.toThrow('Shortcut conflict');
+    await saveShortcut('open-in-neovim', chord.replace('KeyE', 'KeyI'));
+    expect(matchShortcut(new KeyboardEvent('keydown', { ...modifier, code: 'KeyI', shiftKey: true }))).toBe('open-in-neovim');
+  });
+
   it('selects positions 1–9 from the rendered order after reordering', () => {
     const pick = vi.fn();
     const client = new QueryClient();

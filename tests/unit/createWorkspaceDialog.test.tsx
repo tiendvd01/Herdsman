@@ -9,6 +9,7 @@ import { useUiStore } from '@/stores/useUiStore';
 vi.mock('@/lib/api', () => ({
   api: {
     gitBranches: vi.fn(),
+    gitRemoteBranches: vi.fn(),
     workspaceCreate: vi.fn(),
     workspaceModelCatalog: vi.fn(),
     sessionSetModel: vi.fn(),
@@ -62,6 +63,7 @@ beforeAll(() => {
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(api.gitBranches).mockResolvedValue(branchInfo);
+  vi.mocked(api.gitRemoteBranches).mockResolvedValue(['origin/release']);
   vi.mocked(api.workspaceModelCatalog).mockResolvedValue({
     current: null, default_model: 'baseline', models: [
       { value: 'advanced', display_name: 'Advanced', description: '', reasoning_efforts: [{ value: 'high' }] },
@@ -169,6 +171,23 @@ it('does not turn a removed existing branch into a new branch on retry', async (
   fireEvent.click(createButton());
   await screen.findByText('This branch is no longer available.');
   expect(createButton().disabled).toBe(true);
+});
+
+it.each([
+  ['origin/release', { kind: 'remote', name: 'origin/release' }],
+  ['f'.repeat(40), { kind: 'commit', sha: 'f'.repeat(40) }],
+])('creates a branch from %s', async (base, expectedRef) => {
+  openDialog();
+  enterPrompt();
+  fireEvent.change(await enterBranch(), { target: { value: 'feature/new' } });
+  fireEvent.change(screen.getByLabelText('Branch from'), { target: { value: base } });
+  await screen.findByText(`New branches start from ${base}.`);
+  fireEvent.click(screen.getByRole('button', { name: 'Use branch' }));
+  fireEvent.click(createButton());
+  await waitFor(() => expect(api.workspaceCreate).toHaveBeenCalledWith(expect.objectContaining({
+    dir: { kind: 'worktree_from_ref', branch: 'feature/new', base_ref: expectedRef },
+  })));
+  await waitFor(() => expect(api.sessionPromptQueue).toHaveBeenCalled());
 });
 
 it('retries a failed first prompt in the same workspace with the same message ID', async () => {

@@ -121,7 +121,7 @@ export function useBackendEvents() {
               .then((title) => notify('Agent finished', title, sound, session_id)).catch(console.error);
           }
         }
-        const title = NOTIFY[state];
+        const title = state === 'error' && kind === 'stopped_by_restart' ? 'Agent stopped when hc restarted' : NOTIFY[state];
         const viewingSession = ui.screen === 'projects' && !ui.sessionLauncherOpen
           && !!ui.workspaceId && ui.sessionByWorkspace[ui.workspaceId] === session_id;
         if (title && prev !== state && (!document.hasFocus() || !viewingSession)) {

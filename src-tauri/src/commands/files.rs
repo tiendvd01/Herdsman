@@ -23,16 +23,6 @@ pub(super) fn file_root(db: &rusqlite::Connection, project_id: &str, workspace_i
 }
 
 #[tauri::command]
-pub async fn files_changed(st: St<'_>, workspace_id: String) -> AppResult<Vec<ChangedFile>> {
-    let ws = store::workspace_get(&st.db.lock(), &workspace_id)?;
-    let dir = Path::new(&ws.work_dir);
-    if !git::is_repo(dir).await {
-        return Ok(vec![]);
-    }
-    Ok(git::changed_files(dir).await?.into_iter().map(|(status, path)| ChangedFile { status, path }).collect())
-}
-
-#[tauri::command]
 pub async fn git_history(st: St<'_>, workspace_id: String) -> AppResult<Option<git::History>> {
     let ws = store::workspace_get(&st.db.lock(), &workspace_id)?;
     git::history(Path::new(&ws.work_dir)).await
@@ -67,12 +57,6 @@ pub async fn project_files_changed(st: St<'_>, project_id: String, workspace_id:
     let root = file_root(&st.db.lock(), &project_id, workspace_id.as_deref())?;
     Ok(git::project_changed_files(Path::new(&root)).await?.into_iter()
         .map(|(status, path)| ChangedFile { status, path }).collect())
-}
-
-#[tauri::command]
-pub async fn file_diff(st: St<'_>, workspace_id: String, path: String) -> AppResult<String> {
-    let ws = store::workspace_get(&st.db.lock(), &workspace_id)?;
-    git::file_diff(Path::new(&ws.work_dir), &path).await
 }
 
 #[tauri::command]

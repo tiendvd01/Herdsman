@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { api, errMsg, type ProjectFileDocument } from '@/lib/api';
+import { api, errMsg, type GitIndexArea, type ProjectFileDocument } from '@/lib/api';
 
 export type FilePosition = { line: number; column?: number };
 
@@ -19,24 +19,26 @@ export interface FileTab {
   position?: FilePosition;
 }
 
-export interface DiffTab {
+export type DiffTarget =
+  | { commit: { id: string; shortId: string; original?: string }; base?: never; area?: never }
+  | { commit?: never; base: { ref: string; label: string; original?: string }; area?: never }
+  | { commit?: never; base?: never; area: GitIndexArea };
+
+export type DiffTab = DiffTarget & {
   id: string;
   openedId?: string;
   projectId: string;
   workspaceId: string;
   path: string;
   name: string;
-  commit?: { id: string; shortId: string; original?: string };
-  /** Changes on HEAD since it forked from `ref` (a local branch or commit ID). */
-  base?: { ref: string; label: string; original?: string };
-}
+};
 
 export const isDirty = (file: FileTab) => file.document !== undefined && file.draft !== file.document.text;
 
 interface FileState {
   tabs: FileTab[];
   diffs: DiffTab[];
-  openDiff: (projectId: string, workspaceId: string, path: string, commit?: DiffTab['commit'], base?: DiffTab['base']) => void;
+  openDiff: (projectId: string, workspaceId: string, path: string, target: DiffTarget) => void;
   closeDiff: (id: string) => void;
   active: Record<string, string | undefined>;
   open: (project: { id: string }, path: string, name: string, workspaceId?: string, position?: FilePosition, tabWorkspaceId?: string) => Promise<void>;
@@ -101,10 +103,12 @@ export const useFileStore = create<FileState>((set, get) => {
     },
     previews: {},
     setPreview: (id, preview) => set((state) => ({ previews: { ...state.previews, [id]: preview } })),
-    openDiff: (projectId, workspaceId, path, commit, base) => set((state) => {
+    openDiff: (projectId, workspaceId, path, target) => set((state) => {
+      const { commit, base, area } = target;
       const id = JSON.stringify(commit ? ['commit-diff', workspaceId, commit.id, path]
-        : base ? ['branch-diff', workspaceId, base.ref, path] : ['diff', workspaceId, path]);
-      const tab = { id, openedId: crypto.randomUUID(), projectId, workspaceId, path, name: path.slice(path.lastIndexOf('/') + 1), commit, base };
+        : base ? ['branch-diff', workspaceId, base.ref, path]
+        : ['git-index-diff', workspaceId, area, path]);
+      const tab = { id, openedId: crypto.randomUUID(), projectId, workspaceId, path, name: path.slice(path.lastIndexOf('/') + 1), ...target };
       return {
         diffs: state.diffs.some((diff) => diff.id === id) ? state.diffs : [...state.diffs, tab],
         active: { ...state.active, [workspaceId]: id },

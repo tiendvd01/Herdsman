@@ -192,7 +192,9 @@ export function AppShell() {
           )}
           </div>
         </main>
-        <div hidden={!projectsVisible} className={!projectsVisible ? undefined : 'contents'}><RightPanel /></div>
+        <div hidden={!projectsVisible} className={!projectsVisible ? undefined : 'contents'}>
+          <RightPanel pullRequestsByProject={pullRequests.worktreePullsByProject} />
+        </div>
         <ZoomIndicator />
       </div>
       <StatusBar workspaceId={workspaceId} projectId={terminalProjectId ?? null}

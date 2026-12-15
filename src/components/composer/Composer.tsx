@@ -184,6 +184,12 @@ export function setComposerDraft(sessionId: string, text: string) {
   updateDraft(sessionId, (current) => ({ ...current, text }));
 }
 
+export function appendComposerDraft(sessionId: string, text: string) {
+  updateDraft(sessionId, (current) => ({
+    ...current, text: current.text.trim() ? `${current.text}\n\n${text}` : text,
+  }));
+}
+
 export function setComposerQuote(sessionId: string, quote: ConversationQuote) {
   updateDraft(sessionId, (current) => ({ ...current, quote }));
 }

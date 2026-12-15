@@ -15,6 +15,7 @@ export const shortcuts = [
   { id: 'new-session', label: 'New Session', defaultKey: key('KeyT') },
   { id: 'new-note', label: 'New Note', defaultKey: key('Shift+KeyN') },
   { id: 'open-in-zed', label: 'Open in Zed', defaultKey: key('KeyG') },
+  { id: 'open-in-neovim', label: 'Open in Neovim', defaultKey: key('Shift+KeyE') },
   { id: 'theme', label: 'Toggle Theme', defaultKey: key('Shift+KeyL') },
   { id: 'sidebar', label: 'Toggle Sidebar', defaultKey: key('KeyB') },
   { id: 'side-panel', label: 'Toggle Side Panel', defaultKey: key('KeyR') },
@@ -41,6 +42,7 @@ const punctuation: Record<string, string> = {
 const supportedKey = /^(?:Key[A-Z]|Digit[0-9]|F(?:[1-9]|1[0-9]|2[0-4])|Arrow(?:Up|Down|Left|Right)|Backspace|Delete|End|Home|PageUp|PageDown|Space|Enter)$/;
 
 export function shortcutLabel(binding: string, aria = false) {
+  if (!binding) return aria ? '' : 'Unassigned';
   const names: Record<string, string> = aria ? {} : IS_MAC
     ? { Meta: '⌘', Control: '⌃', Shift: '⇧', Alt: '⌥' }
     : { Control: 'Ctrl' };
@@ -49,7 +51,10 @@ export function shortcutLabel(binding: string, aria = false) {
 }
 
 export function effectiveShortcut(id: ShortcutId, bindings: Bindings = current) {
-  return bindings[id] ?? shortcuts.find((entry) => entry.id === id)!.defaultKey;
+  const defaultKey = shortcuts.find((entry) => entry.id === id)!.defaultKey;
+  // A saved shortcut can already use the new Neovim default.
+  if (id === 'open-in-neovim' && !bindings[id] && Object.values(bindings).includes(defaultKey)) return '';
+  return bindings[id] ?? defaultKey;
 }
 
 function validBinding(binding: string) {
@@ -77,6 +82,7 @@ function validate(bindings: Bindings) {
   const seen = new Map<string, string>();
   for (const { id, label, defaultKey } of shortcuts) {
     const binding = effectiveShortcut(id, bindings);
+    if (id === 'open-in-neovim' && !binding) continue;
     if (!validBinding(binding)) throw new Error('Press a supported key with Command, Ctrl, or Alt.');
     if (reserved(binding)) throw new Error('This shortcut is reserved.');
     for (const combination of [binding, ...shortcutAliases(id, binding, defaultKey)]) {
@@ -138,8 +144,10 @@ export function saveShortcut(id?: ShortcutId, binding?: string) {
 
 async function commitShortcut(id?: ShortcutId, binding?: string) {
   const next = id ? { ...current } : {};
-  if (id && binding && binding !== effectiveShortcut(id, {})) next[id] = binding;
-  else if (id) delete next[id];
+  if (id) {
+    delete next[id];
+    if (binding && binding !== effectiveShortcut(id, next)) next[id] = binding;
+  }
   validate(next);
   try {
     await syncShortcutMenu(next);

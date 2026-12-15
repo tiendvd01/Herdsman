@@ -12,19 +12,23 @@ import type { Session, Workspace } from '@/lib/types';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { runTabShortcut } from '@/lib/keyboardShortcuts';
-import { api } from '@/lib/api';
+import { api, type GitIndexStatus, type GitRemoteStatus } from '@/lib/api';
 import { qk } from '@/lib/queries';
 import { useFileStore } from '@/stores/useFileStore';
 import { useUiStore } from '@/stores/useUiStore';
+import { Composer, setComposerDraft } from '@/components/composer/Composer';
 
 vi.mock('@/lib/api', () => ({
   api: {
     orchestrationWorkspaceLinks: vi.fn(async () => []),
-    projectList: vi.fn(), filesChanged: vi.fn(), fileDiff: vi.fn(), gitHistory: vi.fn(async () => null),
+    projectList: vi.fn(), gitHistory: vi.fn(async () => null),
+    gitIndexStatus: vi.fn(async () => null), gitIndexDiff: vi.fn(),
+    gitRemoteStatus: vi.fn(async () => null),
     projectFiles: vi.fn(async () => []), projectFilesChanged: vi.fn(async () => []),
     removedProjects: vi.fn(async () => []),
     commitChanges: vi.fn(), commitFileDiff: vi.fn(), branchChanges: vi.fn(), branchFileDiff: vi.fn(), projectCheckout: vi.fn(),
-    gitBranches: vi.fn(), projectSwitchBranch: vi.fn(), workspaceList: vi.fn(), workspaceMove: vi.fn(),
+    gitBranches: vi.fn(), projectSwitchBranch: vi.fn(), workspaceList: vi.fn(async () => []), workspaceMove: vi.fn(),
+    historyClaudeRunning: vi.fn(async () => []),
     sessionHistory: vi.fn(async () => []), sessionOpen: vi.fn(async () => {}), sessionCloseView: vi.fn(async () => {}),
     sessionListModels: vi.fn(async () => ({ models: [] })),
     sessionListCommands: vi.fn(async () => ({ commands: [] })),
@@ -43,10 +47,15 @@ beforeEach(() => {
   vi.clearAllMocks();
   useUiStore.setState({
     projectId: 'p1', workspaceId: 'w1', rightOpen: true, rightTab: 'files', gitTreeView: false,
-    gitCompareTreeView: false, sidebarOpen: false, sessionByWorkspace: {}, tempTabs: {}, statuses: {},
+    gitCompareTreeView: false, sidebarOpen: false, sessionByWorkspace: {}, historyTabs: {}, tempTabs: {}, statuses: {},
   });
   useFileStore.setState({ tabs: [], diffs: [], active: {} });
 });
+
+function indexStatus(unstaged: { path: string; status: string }[] = [], staged: { path: string; status: string }[] = []): GitIndexStatus {
+  return { unstaged: unstaged.map((file) => ({ ...file, original: null })),
+    staged: staged.map((file) => ({ ...file, original: null })), conflicts: [] };
+}
 
 it('shows and refreshes the checkout below the chat composer', async () => {
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
@@ -125,6 +134,26 @@ it('switches the shared project checkout for all project-folder sessions', async
   expect(screen.getByText('occupied')).toBeTruthy();
 });
 
+it('shows only one Changes section when switching workspaces with Git remote controls', () => {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+  client.setQueryData(qk.projects, [{ id: 'p1', name: 'Project' }]);
+  const branches = { w1: 'main', w2: 'develop' };
+  for (const [workspaceId, branch] of Object.entries(branches)) {
+    client.setQueryData(qk.gitIndex(workspaceId), indexStatus());
+    client.setQueryData<GitRemoteStatus>(['git-remote-status', workspaceId], {
+      branch, head: 'abc123', upstream: `origin/${branch}`, remote: 'origin', ahead: 0, behind: 0,
+      writable: false, github_repository: null,
+    });
+  }
+
+  render(<QueryClientProvider client={client}><TooltipProvider><RightPanel /></TooltipProvider></QueryClientProvider>);
+
+  expect(screen.getByRole('region', { name: 'Git remote' }).textContent).toContain('origin/main');
+  act(() => useUiStore.setState({ workspaceId: 'w2' }));
+  expect(screen.getAllByRole('heading', { name: 'Changes (0)' })).toHaveLength(1);
+  expect(screen.getByRole('region', { name: 'Git remote' }).textContent).toContain('origin/develop');
+});
+
 it('keeps the list open and separates diff tabs from other files, workspaces and editor drafts', async () => {
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const path = 'src/main.ts';
@@ -145,13 +174,13 @@ it('keeps the list open and separates diff tabs from other files, workspaces and
   ]);
   for (const workspace of ['w1', 'w2']) {
     client.setQueryData(qk.sessions(workspace), []);
-    client.setQueryData(qk.files(workspace), changes);
+    client.setQueryData(qk.gitIndex(workspace), indexStatus(changes));
   }
   useFileStore.setState({
     tabs: [{ id: fileId, projectId: 'p1', tabWorkspaceId: 'w1', path, name: 'main.ts', draft: 'Unsaved draft' }],
     active: { w1: fileId },
   });
-  vi.mocked(api.fileDiff).mockImplementation(async (workspace, file) => {
+  vi.mocked(api.gitIndexDiff).mockImplementation(async (workspace, file) => {
     if (file === otherPath) return '';
     return `+Patch for ${workspace}`;
   });
@@ -163,7 +192,7 @@ it('keeps the list open and separates diff tabs from other files, workspaces and
   );
 
   const selectChange = (file: string) => fireEvent.click(screen.getByRole('button', { name: `Changes for ${file}, Git status M: Modified` }));
-  const diffTab = (file: string) => screen.getByRole('tab', { name: `Changes: ${file}` });
+  const diffTab = (file: string) => screen.getByRole('tab', { name: `Changes: ${file} (Unstaged)` });
 
   for (const { path: changedPath, status, label } of changes) {
     const row = screen.getByRole('button', { name: `Changes for ${changedPath}, Git status ${status}: ${label}` });
@@ -180,10 +209,10 @@ it('keeps the list open and separates diff tabs from other files, workspaces and
 
   selectChange(path);
   selectChange(path);
-  expect(screen.getAllByRole('tab', { name: `Changes: ${path}` })).toHaveLength(1);
+  expect(screen.getAllByRole('tab', { name: `Changes: ${path} (Unstaged)` })).toHaveLength(1);
   expect(diffTab(path).getAttribute('aria-selected')).toBe('true');
   expect(await screen.findByText('Patch for w1')).toBeTruthy();
-  expect(screen.getByRole('list', { name: 'Changed files' })).toBeTruthy();
+  expect(screen.getByRole('list', { name: 'Unstaged files' })).toBeTruthy();
   expect(screen.queryByRole('region', { name: 'Files' })).toBeNull();
   fireEvent.mouseDown(screen.getByRole('tab', { name: 'Files' }), { button: 0 });
   const files = screen.getByRole('region', { name: 'Files' });
@@ -195,7 +224,7 @@ it('keeps the list open and separates diff tabs from other files, workspaces and
   expect(await screen.findByText('No changes to display.')).toBeTruthy();
 
   act(() => useUiStore.setState({ workspaceId: 'w2' }));
-  expect(screen.queryByRole('tab', { name: `Changes: ${path}` })).toBeNull();
+  expect(screen.queryByRole('tab', { name: `Changes: ${path} (Unstaged)` })).toBeNull();
   expect(screen.queryByRole('tab', { name: 'main.ts' })).toBeNull();
   selectChange(path);
   expect(await screen.findByText('Patch for w2')).toBeTruthy();
@@ -205,7 +234,7 @@ it('keeps the list open and separates diff tabs from other files, workspaces and
   fireEvent.click(diffTab(path));
   expect(await screen.findByText('Patch for w1')).toBeTruthy();
   act(() => runTabShortcut('close-tab'));
-  expect(screen.queryByRole('tab', { name: `Changes: ${path}` })).toBeNull();
+  expect(screen.queryByRole('tab', { name: `Changes: ${path} (Unstaged)` })).toBeNull();
   fireEvent.click(screen.getByRole('tab', { name: 'main.ts' }));
   expect(screen.getByText('Unsaved draft')).toBeTruthy();
   expect(useFileStore.getState().diffs).toHaveLength(2);
@@ -229,9 +258,9 @@ it('groups the current workspace changes and keeps the same diff when switching 
     { path: 'README.md', status: '??' },
   ];
   client.setQueryData(qk.projects, [{ id: 'p1', name: 'Project' }]);
-  client.setQueryData(qk.files('w1'), changes);
-  client.setQueryData(qk.files('w2'), [changes[0]]);
-  vi.mocked(api.filesChanged).mockResolvedValue([changes[0], changes[1], changes[3], { path: 'new/file.ts', status: 'A' }]);
+  client.setQueryData(qk.gitIndex('w1'), indexStatus(changes));
+  client.setQueryData(qk.gitIndex('w2'), indexStatus([changes[0]]));
+  vi.mocked(api.gitIndexStatus).mockResolvedValue(indexStatus([changes[0], changes[1], changes[3], { path: 'new/file.ts', status: 'A' }]));
 
   render(
     <QueryClientProvider client={client}>
@@ -253,7 +282,7 @@ it('groups the current workspace changes and keeps the same diff when switching 
   expect(folder('ui').closest('li')?.contains(file('src/ui/index.ts'))).toBe(true);
   expect(folder('lib').closest('li')?.contains(file('src/lib/index.ts'))).toBe(true);
   expect(file('old/removed.ts').textContent).toContain('D');
-  expect(file('README.md').closest('ul')).toBe(screen.getByRole('list', { name: 'Changed files' }));
+  expect(file('README.md').closest('ul')).toBe(screen.getByRole('list', { name: 'Unstaged files' }));
 
   fireEvent.click(file('src/ui/index.ts'));
   expect(file('src/ui/index.ts').getAttribute('aria-current')).toBe('true');
@@ -282,6 +311,71 @@ it('groups the current workspace changes and keeps the same diff when switching 
   act(() => useUiStore.setState({ rightTab: 'history' }));
   act(() => useUiStore.setState({ rightTab: 'files' }));
   expect(toggle().getAttribute('aria-pressed')).toBe('true');
+});
+
+it('shows both versions of a partially staged file without index write controls', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+  const file = { path: 'src/main.ts', status: 'M' };
+  client.setQueryData(qk.projects, [{ id: 'p1', name: 'Project' }]);
+  client.setQueryData(qk.workspaces('p1', true), [
+    { id: 'w1', project_id: 'p1', name: 'One', dir_kind: 'worktree' },
+    { id: 'w2', project_id: 'p1', name: 'Two', dir_kind: 'project' },
+  ]);
+  client.setQueryData(qk.gitIndex('w1'), indexStatus([file], [file]));
+  client.setQueryData(qk.gitIndex('w2'), indexStatus([file], [file]));
+  vi.mocked(api.gitIndexStatus).mockResolvedValue(indexStatus([file], [file]));
+  vi.mocked(api.gitIndexDiff).mockImplementation(async (_, __, area) => `+${area} version`);
+
+  render(<QueryClientProvider client={client}><TooltipProvider><WorkspaceView /><RightPanel /></TooltipProvider></QueryClientProvider>);
+
+  for (const area of ['Staged', 'Unstaged']) {
+    fireEvent.click(within(screen.getByRole('list', { name: `${area} files` })).getByRole('button', { name: /Changes for/ }));
+    expect(await screen.findByText(`${area.toLowerCase()} version`)).toBeTruthy();
+  }
+  expect(screen.getByRole('tab', { name: `Changes: ${file.path} (Staged)` })).toBeTruthy();
+  expect(screen.getByRole('tab', { name: `Changes: ${file.path} (Unstaged)` })).toBeTruthy();
+
+  expect(screen.queryByRole('button', { name: /^(?:stage|unstage) /i })).toBeNull();
+  expect(screen.queryByRole('textbox', { name: 'Commit message' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Commit' })).toBeNull();
+
+  act(() => useUiStore.setState({ workspaceId: 'w2' }));
+  expect(screen.getByRole('list', { name: 'Staged files' })).toBeTruthy();
+  expect(screen.getByRole('list', { name: 'Unstaged files' })).toBeTruthy();
+});
+
+it('adds line-anchored review notes to the active agent draft without replacing it', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+  const file = { path: 'src/main.ts', status: 'M' };
+  const session = { id: 'review-agent', workspace_id: 'w1', engine: 'claude', status: 'idle' } as Session;
+  client.setQueryData(qk.projects, [{ id: 'p1', name: 'Project' }]);
+  client.setQueryData(qk.workspaces('p1', true), [{ id: 'w1', project_id: 'p1', name: 'One', dir_kind: 'project' }]);
+  client.setQueryData(qk.gitIndex('w1'), indexStatus([file], [file]));
+  client.setQueryData(qk.sessions('w1'), [session]);
+  vi.mocked(api.gitIndexDiff).mockImplementation(async (_, __, area) => area === 'staged'
+    ? '@@ -20,2 +21,2 @@\n context\n-old\n+staged code\n'
+    : '@@ -21 +21 @@\n-staged code\n+working code\n');
+  useUiStore.setState({ sessionByWorkspace: { w1: session.id } });
+  setComposerDraft(session.id, 'Existing draft');
+
+  render(<QueryClientProvider client={client}><TooltipProvider>
+    <Composer session={session} status="idle" mode="ask" /><RightPanel />
+  </TooltipProvider></QueryClientProvider>);
+
+  fireEvent.click(screen.getByRole('button', { name: 'View all changes' }));
+  const review = within(screen.getByRole('dialog', { name: 'Review changes' }));
+  const location = 'src/main.ts:22 (Staged, new line)';
+  fireEvent.click(await review.findByRole('button', { name: `Add note for ${location}` }));
+  fireEvent.change(review.getByRole('textbox', { name: `Review note for ${location}` }), { target: { value: 'Handle empty input' } });
+  fireEvent.click(review.getByRole('button', { name: 'Save note' }));
+  expect(review.getByRole('list', { name: 'Review notes' }).textContent).toContain('Handle empty input');
+  act(() => client.setQueryData(qk.gitIndex('w1'), indexStatus()));
+  expect(await review.findByText('No changes to display.')).toBeTruthy();
+  fireEvent.click(review.getByRole('button', { name: 'Add notes to agent draft' }));
+  const draft = (screen.getByRole('textbox') as HTMLTextAreaElement).value;
+  expect(draft).toContain('Existing draft\n\nPlease address these Git review notes:');
+  expect(draft).toContain(location);
+  expect(draft).toContain('Handle empty input');
 });
 
 it('restores the saved compare tree preference', async () => {
@@ -321,8 +415,8 @@ it('draws merge edges, switches history with the workspace, and resizes in both 
   try {
     const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     client.setQueryData(qk.projects, []);
-    client.setQueryData(qk.files('w1'), []);
-    client.setQueryData(qk.files('w2'), []);
+    client.setQueryData(qk.gitIndex('w1'), indexStatus());
+    client.setQueryData(qk.gitIndex('w2'), indexStatus());
     client.setQueryData(qk.gitHistory('w1'), { truncated: false, commits: [
       { id: 'merge', short_id: 'mer', subject: 'Merge topic', parents: ['main', 'topic'],
         branches: [{ name: 'develop', remote: false }, { name: 'origin/develop', remote: true }] },
@@ -386,7 +480,7 @@ it('expands one commit and opens independent historical diffs in workspace tabs'
   client.setQueryData(qk.projects, [{ id: 'p1', name: 'Project' }]);
   client.setQueryData(qk.workspaces('p1', true), [{ id: 'w1', project_id: 'p1', name: 'One' }]);
   client.setQueryData(qk.sessions('w1'), []);
-  client.setQueryData(qk.files('w1'), [{ path, status: 'M' }]);
+  client.setQueryData(qk.gitIndex('w1'), indexStatus([{ path, status: 'M' }]));
   client.setQueryData(qk.gitHistory('w1'), { truncated: false, commits: [
     { id: 'first', short_id: 'aaa', subject: 'Rename file', parents: ['second'] },
     { id: 'second', short_id: 'bbb', subject: 'Add file', parents: [] },
@@ -395,7 +489,7 @@ it('expands one commit and opens independent historical diffs in workspace tabs'
     { path, status: id === 'first' ? 'R' : 'A', original: id === 'first' ? 'old.ts' : null },
   ]);
   vi.mocked(api.commitFileDiff).mockImplementation(async (_, id) => `+Committed patch ${id}`);
-  vi.mocked(api.fileDiff).mockResolvedValue('+Working patch');
+  vi.mocked(api.gitIndexDiff).mockResolvedValue('+Working patch');
   render(<QueryClientProvider client={client}><TooltipProvider><WorkspaceView /><RightPanel /></TooltipProvider></QueryClientProvider>);
 
   const first = screen.getByRole('button', { name: /Rename file/ });
@@ -463,8 +557,8 @@ it('highlights the old and new code inside Git diff rows while retaining row col
   client.setQueryData(qk.projects, [{ id: 'p1', name: 'Project' }]);
   client.setQueryData(qk.workspaces('p1', true), [{ id: 'w1', project_id: 'p1', name: 'One' }]);
   client.setQueryData(qk.sessions('w1'), []);
-  client.setQueryData(qk.files('w1'), [{ path, status: 'M' }]);
-  vi.mocked(api.fileDiff).mockResolvedValue('@@ -1 +1 @@\n-let x = "old";\n+const x = "new";\n');
+  client.setQueryData(qk.gitIndex('w1'), indexStatus([{ path, status: 'M' }]));
+  vi.mocked(api.gitIndexDiff).mockResolvedValue('@@ -1 +1 @@\n-let x = "old";\n+const x = "new";\n');
   render(<QueryClientProvider client={client}><TooltipProvider><WorkspaceView /><RightPanel /></TooltipProvider></QueryClientProvider>);
 
   fireEvent.click(screen.getByRole('button', { name: /src\/main.ts.*Modified/ }));

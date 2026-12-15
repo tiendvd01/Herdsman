@@ -19,9 +19,10 @@ export function DiffStat({ add, del, className }: { add: number; del: number; cl
 }
 
 /** Line diff. `bare` drops the outer border/header so it can sit inside a card. */
-export function Diff({ file, lines, maxHeight = 360, bare, original }: {
+export function Diff({ file, lines, maxHeight = 360, bare, original, lineControl }: {
   file?: string; lines: DiffLine[]; maxHeight?: number; bare?: boolean;
   original?: string;
+  lineControl?: (index: number) => React.ReactNode;
 }) {
   const pathLabel = usePathLabel();
   const { add, del } = diffStats(lines);
@@ -59,6 +60,7 @@ export function Diff({ file, lines, maxHeight = 360, bare, original }: {
               l.kind === 'del' && 'bg-diff-del',
             )}
           >
+            {lineControl?.(i)}
             <span className={cn('inline-block w-[1.5ch] select-none', l.kind === 'add' && 'text-diff-add-fg', l.kind === 'del' && 'text-diff-del-fg')}>{l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : ' '}</span>
             {tokens?.has(i) ? <CodeTokens tokens={tokens.get(i)!} /> : (l.text || ' ')}
           </div>

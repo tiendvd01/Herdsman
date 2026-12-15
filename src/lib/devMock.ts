@@ -2,6 +2,7 @@
 // Fakes the backend with @tauri-apps/api/mocks and sample data; never loaded in a build.
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
 import { emit } from '@tauri-apps/api/event';
+import type { GitIndexStatus } from './api';
 import type { Project, Workspace } from './types';
 
 const now = Date.now();
@@ -342,8 +343,20 @@ export function installDevMock() {
             { id: '3', short_id: '67abcde', subject: 'Update README', parents: ['4'] },
             { id: '4', short_id: '89abcde', subject: 'Initial commit', parents: [] },
           ], truncated: false };
-        case 'files_changed':
-          return [{ status: 'M', path: 'README.md' }, { status: '??', path: 'src/auth/pkce.ts' }];
+        case 'git_index_status':
+          return {
+            staged: [],
+            unstaged: [
+              { path: 'README.md', status: 'M', original: null },
+              { path: 'src/auth/pkce.ts', status: '??', original: null },
+            ],
+            conflicts: [],
+          } satisfies GitIndexStatus;
+        case 'git_index_diff':
+          if (a.area !== 'unstaged') return '';
+          if (a.path === 'README.md') return '@@ -1 +1 @@\n-# Agent workspace\n+# Herdsman';
+          if (a.path === 'src/auth/pkce.ts') return '@@ -0,0 +1 @@\n+export const challengeMethod = "S256";';
+          return '';
         case 'git_commit_changes':
           return a.commit === '4' ? [] : [
             { path: 'README.md', status: 'M', original: null },
@@ -355,8 +368,6 @@ export function installDevMock() {
           return `@@ -1 +1 @@\n-# Agent workspace\n+# Herdsman vs ${a.base}`;
         case 'git_commit_file_diff':
           return `@@ -1 +1 @@\n-# Agent workspace\n+# Herdsman at commit ${a.commit}`;
-        case 'file_diff':
-          return '@@ -1 +1 @@\n-# Agent workspace\n+# Herdsman';
         case 'git_branches': {
           const current = projectBranches.get(a.projectId) ?? 'main';
           return { is_repo: true, branches: ['main', 'develop'], checked_out: [current], default_branch: 'main', current };

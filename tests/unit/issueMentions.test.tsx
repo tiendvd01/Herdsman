@@ -104,7 +104,12 @@ it('copies the issue link and keeps the mention unread', async () => {
   expect(invoke).not.toHaveBeenCalledWith('issue_mention_mark_read', expect.anything());
 });
 
-it('creates a new workspace with an editable draft and sends no prompt', async () => {
+it.each([
+  { reason: 'mention', comment: { databaseId: 2, url: 'https://github.com/org/app/issues/42#issuecomment-2' }, anchor: '#issuecomment-2' },
+  { reason: 'mention', comment: { databaseId: 3 }, anchor: '#issuecomment-3' },
+  { reason: 'mention', comment: null, anchor: '' },
+  { reason: 'assign', comment: { databaseId: 2 }, anchor: '' },
+])('opens an editable draft for $reason with link anchor "$anchor"', async ({ reason, comment, anchor }) => {
   const ui = useUiStore.getState();
   ui.setGitHubAccount('alice');
   ui.selectWorkspace('project', null);
@@ -117,7 +122,7 @@ it('creates a new workspace with an editable draft and sends no prompt', async (
   let fail = true;
   invoke.mockImplementation(async (command) => {
     if (command === 'issue_mentions') return [
-      { threadId: '1', repository: 'org/app', number: 42, title: 'Fix the issue', reason: 'mention', unread: true },
+      { threadId: '1', repository: 'org/app', number: 42, title: 'Fix the issue', reason, unread: true },
     ];
     if (command === 'project_list') return [{ id: 'project', name: 'App' }];
     if (command === 'github_projects') return [{ id: 'project', name: 'App', repository: 'org/app' }];
@@ -130,7 +135,7 @@ it('creates a new workspace with an editable draft and sends no prompt', async (
       return {
         viewer: 'alice', title: 'Fix the issue', body: 'The save button is broken.',
         comments: [{ databaseId: 1, author: { login: 'carol' }, body: 'Earlier note' }],
-        mentionedComment: { databaseId: 2, url: 'https://github.com/org/app/issues/42#issuecomment-2', author: { login: 'bob' }, body: '@alice can you take a look?' },
+        mentionedComment: comment && { ...comment, author: { login: 'bob' }, body: '@alice can you take a look?' },
       };
     }
     if (command === 'workspace_create') return { workspace: { id: 'w3', project_id: 'project', name: 'Check org/app #42' }, session: { ...session, workspace_id: 'w3' } };
@@ -161,12 +166,10 @@ it('creates a new workspace with an editable draft and sends no prompt', async (
   fail = false;
   fireEvent.click(open);
   const draft = await screen.findByLabelText<HTMLTextAreaElement>('Message the agent');
-  expect(draft.value).toContain('https://github.com/org/app/issues/42');
-  expect(draft.value).toContain('The save button is broken.');
-  expect(draft.value).toContain('Comment that mentions @alice (by bob)');
-  expect(draft.value).toContain('@alice can you take a look?');
-  expect(draft.value).toContain('#issuecomment-2');
-  expect(draft.value).toContain('Earlier note');
+  expect(draft.value.match(/https:\/\/[^\s]+/g)).toEqual([`https://github.com/org/app/issues/42${anchor}`]);
+  expect(draft.value).not.toContain('The save button is broken.');
+  expect(draft.value).not.toContain('@alice can you take a look?');
+  expect(draft.value).not.toContain('Earlier note');
   expect(invoke).toHaveBeenCalledWith('issue_mention_context', { githubAccount: 'alice', repository: 'org/app', number: 42 });
   expect(invoke).toHaveBeenCalledWith('workspace_create', {
     projectId: 'project', name: 'Check org/app #42', dir: { kind: 'project' }, engine: 'codex',

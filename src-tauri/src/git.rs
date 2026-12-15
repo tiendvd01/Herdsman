@@ -4,7 +4,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use tokio::process::Command;
 
-async fn git(dir: &Path, args: &[&str]) -> AppResult<String> {
+pub mod index;
+
+pub(crate) async fn git(dir: &Path, args: &[&str]) -> AppResult<String> {
     git_output(dir, args, false).await
 }
 
@@ -55,6 +57,7 @@ pub struct Commit {
     subject: String,
     parents: Vec<String>,
     branches: Vec<BranchLabel>,
+    tags: Vec<String>,
 }
 
 #[derive(serde::Serialize)]
@@ -100,14 +103,25 @@ pub async fn history(dir: &Path) -> AppResult<Option<History>> {
     }
     args.push("--");
     let refs = git(dir, &[
-        "for-each-ref", "--sort=refname", "--format=%(objectname)%09%(refname)%09%(symref)",
-        "refs/heads", "refs/remotes",
+        "for-each-ref", "--sort=refname",
+        "--format=%(objectname)%09%(refname)%09%(symref)%09%(objecttype)%09%(*objectname)%09%(*objecttype)",
+        "refs/heads", "refs/remotes", "refs/tags",
     ]).await?;
+    let mut tags = HashMap::<&str, Vec<String>>::new();
     let mut branches = HashMap::<&str, Vec<BranchLabel>>::new();
     for line in refs.lines() {
-        let Some((id, reference)) = line.split_once('\t') else { continue };
-        let Some((reference, symbolic_target)) = reference.split_once('\t') else { continue };
+        let fields: Vec<_> = line.split('\t').collect();
+        let [id, reference, symbolic_target, kind, peeled, peeled_kind] = fields.as_slice() else { continue };
         if !symbolic_target.is_empty() {
+            continue;
+        }
+        if let Some(name) = reference.strip_prefix("refs/tags/") {
+            let commit = match (*kind, *peeled_kind) {
+                ("commit", _) => *id,
+                ("tag", "commit") => *peeled,
+                _ => continue,
+            };
+            tags.entry(commit).or_default().push(name.to_owned());
             continue;
         }
         let (name, remote) = if let Some(name) = reference.strip_prefix("refs/heads/") {
@@ -117,7 +131,7 @@ pub async fn history(dir: &Path) -> AppResult<Option<History>> {
         } else {
             continue;
         };
-        branches.entry(id).or_default().push(BranchLabel { name: name.to_owned(), remote });
+        branches.entry(*id).or_default().push(BranchLabel { name: name.to_owned(), remote });
     }
     let log = git(dir, &args).await?;
     let mut fields = log.split_terminator('\0');
@@ -134,6 +148,7 @@ pub async fn history(dir: &Path) -> AppResult<Option<History>> {
             subject: subject.to_owned(),
             parents: parents.split_whitespace().map(str::to_owned).collect(),
             branches: branches.remove(id).unwrap_or_default(),
+            tags: tags.remove(id).unwrap_or_default(),
         });
     }
     let truncated = commits.len() > HISTORY_LIMIT;
@@ -230,14 +245,21 @@ pub async fn worktree_add(project: &Path, path: &Path, branch: &str, base: &str)
     if !list.iter().any(|b| b == base) {
         return Err(AppError::new("base_not_found", format!("Base branch '{base}' does not exist")));
     }
-    if list.iter().any(|b| b == branch) {
+    add_worktree(project, path, branch, &format!("refs/heads/{base}"), &list).await
+}
+
+pub(crate) async fn worktree_add_from_commit(project: &Path, path: &Path, branch: &str, commit: &str) -> AppResult<()> {
+    add_worktree(project, path, branch, commit, &branches(project).await?).await
+}
+
+async fn add_worktree(project: &Path, path: &Path, branch: &str, base: &str, branches: &[String]) -> AppResult<()> {
+    if branches.iter().any(|b| b == branch) {
         return Err(AppError::new("branch_exists", format!("Branch '{branch}' already exists")));
     }
     if path.exists() {
         return Err(AppError::new("worktree_failed", format!("Folder {} already exists", path.display())));
     }
-    let base_ref = format!("refs/heads/{base}");
-    git(project, &["worktree", "add", "-b", branch, &path.to_string_lossy(), &base_ref])
+    git(project, &["worktree", "add", "-b", branch, "--", &path.to_string_lossy(), base])
         .await
         .map_err(|e| AppError::new("worktree_failed", e.message))?;
     Ok(())
@@ -369,8 +391,9 @@ pub async fn branch_file_diff(dir: &Path, base: &str, path: &str, original: Opti
     branch_diff_output(dir, base, &["--patch"], &literal_paths(path, original)).await
 }
 
-async fn changes(dir: &Path) -> AppResult<Vec<Change>> {
-    let output = git(dir, &["status", "--porcelain=v1", "-z", "--untracked-files=all"]).await?;
+const STATUS_ARGS: &[&str] = &["status", "--porcelain=v1", "-z", "--untracked-files=all"];
+
+fn parse_porcelain_changes(output: &str) -> Vec<Change> {
     let mut fields = output.split_terminator('\0');
     let mut changes = Vec::new();
     while let Some(field) = fields.next() {
@@ -383,13 +406,17 @@ async fn changes(dir: &Path) -> AppResult<Vec<Change>> {
         } else {
             None
         };
-        changes.push(Change { status: status.trim().to_owned(), path: path.to_owned(), original });
+        changes.push(Change { status: status.to_owned(), path: path.to_owned(), original });
     }
-    Ok(changes)
+    changes
 }
 
-pub async fn changed_files(dir: &Path) -> AppResult<Vec<(String, String)>> {
-    Ok(changes(dir).await?.into_iter().map(|change| (change.status, change.path)).collect())
+async fn changed_files(dir: &Path) -> AppResult<Vec<(String, String)>> {
+    let output = git(dir, STATUS_ARGS).await?;
+    Ok(parse_porcelain_changes(&output)
+        .into_iter()
+        .map(|change| (change.status.trim().to_owned(), change.path))
+        .collect())
 }
 
 pub async fn project_changed_files(dir: &Path) -> AppResult<Vec<(String, String)>> {
@@ -416,28 +443,6 @@ pub async fn project_changed_files(dir: &Path) -> AppResult<Vec<(String, String)
         let relative = Path::new(&path).strip_prefix(prefix).ok()?;
         Some((status, relative.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/")))
     }).collect())
-}
-
-pub async fn file_diff(dir: &Path, file: &str) -> AppResult<String> {
-    let Some(change) = changes(dir).await?.into_iter().find(|change| change.path == file) else {
-        return Ok(String::new());
-    };
-    let root = git(dir, &["rev-parse", "--show-toplevel"]).await?;
-    let dir = Path::new(root.strip_suffix('\n').unwrap_or(&root));
-    if change.status == "??" {
-        let file = format!("./{file}");
-        return git_output(dir, &["diff", "--no-index", "--no-ext-diff", "--no-color", "--", "/dev/null", &file], true).await;
-    }
-    let base = if git(dir, &["rev-parse", "--verify", "HEAD"]).await.is_ok() {
-        "HEAD".to_owned()
-    } else {
-        git(dir, &["hash-object", "-t", "tree", "/dev/null"]).await?.trim().to_owned()
-    };
-    let mut args = vec!["--literal-pathspecs", "diff", "--no-ext-diff", "--no-color", &base, "--", file];
-    if let Some(original) = change.original.as_deref() {
-        args.push(original);
-    }
-    git(dir, &args).await
 }
 
 #[cfg(test)]
@@ -547,6 +552,8 @@ mod tests {
         git(root, &["switch", "-c", "topic"]).await.unwrap();
         git(root, &["commit", "--allow-empty", "--allow-empty-message", "-m", ""]).await.unwrap();
         let topic = git(root, &["rev-parse", "HEAD"]).await.unwrap();
+        git(root, &["tag", "topic-tip"]).await.unwrap();
+        git(root, &["tag", "-a", "v1", "-m", "Version one"]).await.unwrap();
         git(root, &["switch", "main"]).await.unwrap();
         git(root, &["merge", "--no-ff", "-m", "Merge topic", "topic"]).await.unwrap();
 
@@ -557,6 +564,8 @@ mod tests {
         assert_eq!(merge.parents.len(), 2);
         assert_eq!(merge.parents[1], topic.trim());
         assert!(merge.parents.iter().all(|id| history_main.commits[1..].iter().any(|commit| &commit.id == id)));
+        let topic_commit = history_main.commits.iter().find(|commit| commit.id == topic.trim()).unwrap();
+        assert_eq!(topic_commit.tags, ["topic-tip", "v1"]);
 
         git(root, &["remote", "add", "origin", "."]).await.unwrap();
         git(root, &["switch", "topic"]).await.unwrap();
@@ -728,25 +737,6 @@ mod tests {
         worktree_remove(repo.path(), &a, true).await.unwrap();
         assert!(!a.exists());
         assert_eq!(current_branch(&b).await.as_deref(), Some("feat-b"));
-    }
-
-    #[tokio::test]
-    async fn file_changes_use_literal_paths_and_show_empty_after_revert() {
-        let repo = init_repo().await;
-        let root = repo.path();
-        let path = "tên [file].md";
-        std::fs::write(root.join(path), "new text\n").unwrap();
-        assert!(changed_files(root).await.unwrap().contains(&("??".into(), path.into())));
-        assert!(file_diff(root, path).await.unwrap().contains("+new text"));
-
-        std::fs::write(root.join("README.md"), "edited\n").unwrap();
-        assert!(file_diff(root, "README.md").await.unwrap().contains("-hello"));
-        std::fs::write(root.join("README.md"), "hello\n").unwrap();
-        assert!(file_diff(root, "README.md").await.unwrap().is_empty());
-
-        git(root, &["mv", "README.md", "signed off.md"]).await.unwrap();
-        assert!(changed_files(root).await.unwrap().contains(&("R".into(), "signed off.md".into())));
-        assert!(file_diff(root, "signed off.md").await.unwrap().contains("rename from README.md"));
     }
 
     #[tokio::test]

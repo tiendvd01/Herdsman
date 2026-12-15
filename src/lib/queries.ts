@@ -22,7 +22,8 @@ export const qk = {
   projectCheckout: (projectId: string, workspaceId?: string) =>
     ['project-checkout', projectId, ...(workspaceId ? [workspaceId] : [])] as const,
   gitHistory: (workspaceId: string) => ['git-history', workspaceId] as const,
-  files: (workspaceId: string) => ['files', workspaceId] as const,
+  gitIndex: (workspaceId: string) => ['git-index', workspaceId] as const,
+  gitIndexDiffs: (workspaceId: string) => ['git-index-diff', workspaceId] as const,
   projectFilesChanged: (projectId: string) => ['files', 'project', projectId] as const,
 };
 

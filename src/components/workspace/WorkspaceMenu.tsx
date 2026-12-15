@@ -11,7 +11,7 @@ import { ProjectCodegraphDialog } from '@/components/project/ProjectCodegraphDia
 import { RenameDialog } from '@/components/project/RenameDialog';
 import { toast } from '@/components/ui/toast';
 import { api, errMsg } from '@/lib/api';
-import { openInRex, openWorkspaceInZed } from '@/lib/actions';
+import { openInRex, openWorkspaceInNeovim, openWorkspaceInZed } from '@/lib/actions';
 import { effectiveShortcut, shortcutLabel, useShortcutBindings } from '@/lib/keyboardShortcuts';
 import type { Project, Workspace } from '@/lib/types';
 import { useUiStore } from '@/stores/useUiStore';
@@ -22,7 +22,10 @@ export function WorkspaceMenu({ ws, row, moveTo }: {
   moveTo?: { projects: Project[]; run: (projectId: string) => void };
 }) {
   const qc = useQueryClient();
-  const zedShortcut = effectiveShortcut('open-in-zed', useShortcutBindings());
+  const bindings = useShortcutBindings();
+  const zedShortcut = effectiveShortcut('open-in-zed', bindings);
+  const neovimShortcut = effectiveShortcut('open-in-neovim', bindings);
+  const neovimDisabled = ws.worktree_removed || ws.archived_at != null;
   const isCurrent = useUiStore((s) => s.screen === 'projects' && s.workspaceId === ws.id);
   const [codegraphOpen, setCodegraphOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
@@ -75,6 +78,14 @@ export function WorkspaceMenu({ ws, row, moveTo }: {
         >
           Open in Zed
           {isCurrent && <Kbd aria-hidden="true" className="ml-auto">{shortcutLabel(zedShortcut)}</Kbd>}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          disabled={neovimDisabled}
+          aria-keyshortcuts={isCurrent && !neovimDisabled && neovimShortcut ? shortcutLabel(neovimShortcut, true) : undefined}
+          onSelect={() => void openWorkspaceInNeovim(ws.id)}
+        >
+          Open in Neovim
+          {isCurrent && !neovimDisabled && neovimShortcut && <Kbd aria-hidden="true" className="ml-auto">{shortcutLabel(neovimShortcut)}</Kbd>}
         </DropdownMenuItem>
         <DropdownMenuItem disabled={ws.worktree_removed || ws.archived_at != null}
           onSelect={() => void openInRex(ws.id)}>

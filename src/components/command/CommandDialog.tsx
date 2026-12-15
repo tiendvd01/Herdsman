@@ -14,7 +14,7 @@ import { openFindInView } from '@/lib/findInView';
 import { IS_MAC } from '@/lib/platform';
 import { runZoomAction } from '@/lib/zoomShortcuts';
 import { api, errMsg } from '@/lib/api';
-import { cycleTheme, openClaudeConversation, openHistorySession, openWorkspaceInZed, reopenSavedProject } from '@/lib/actions';
+import { cycleTheme, openClaudeConversation, openHistorySession, openWorkspaceInNeovim, openWorkspaceInZed, reopenSavedProject } from '@/lib/actions';
 import { qk, usePaletteWorkspaces, useSavedProjects, useSessions } from '@/lib/queries';
 import type { Workspace } from '@/lib/types';
 import { toast } from '@/components/ui/toast';
@@ -75,7 +75,7 @@ export function CommandDialog() {
       if (ui.cmdOpen && modeRef.current && quickOpenNavigation(e)) return;
       const id = matchShortcut(e);
       if (!id) return;
-      if (id === 'open-in-zed' && (ui.screen !== 'projects' || !ui.workspaceId)) return;
+      if ((id === 'open-in-zed' || id === 'open-in-neovim') && (ui.screen !== 'projects' || !ui.workspaceId)) return;
       if (id === 'workspace-terminal') {
         const workspace = qc.getQueryData<Workspace[]>(qk.workspaces(ui.projectId ?? '', true))?.find((entry) => entry.id === ui.workspaceId);
         if (ui.screen !== 'projects' || !workspace || workspace.archived_at != null) return;
@@ -106,6 +106,7 @@ export function CommandDialog() {
         }
         case 'new-note': ui.setNoteDialog({}); break;
         case 'open-in-zed': if (ui.workspaceId) void openWorkspaceInZed(ui.workspaceId); break;
+        case 'open-in-neovim': if (ui.workspaceId) void openWorkspaceInNeovim(ui.workspaceId); break;
         case 'theme': cycleTheme(); break;
         case 'sidebar': toggleSidebar('left'); break;
         case 'side-panel': toggleSidebar('right'); break;

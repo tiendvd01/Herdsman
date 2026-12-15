@@ -12,6 +12,7 @@ vi.mock('@/lib/api', () => ({
     workspaceArchive: vi.fn(async () => ({})),
     workspaceRename: vi.fn(async () => ({})),
     openInRex: vi.fn(async () => undefined),
+    workspaceOpenNeovimInRex: vi.fn(async () => undefined),
     workspaceOpenInZed: vi.fn(async () => undefined),
     workspaceDirtyCheck: vi.fn(async () => ({ dirty: false, files: [] })),
     workspaceCodegraphStatus: vi.fn(async () => ({
@@ -127,6 +128,14 @@ describe('WorkspaceMenu (sidebar)', () => {
     await openMenu('Refactor store');
     fireEvent.click(screen.getByRole('menuitem', { name: 'Open in Terminal' }));
     expect(api.openInRex).toHaveBeenCalledExactlyOnceWith('other', null);
+    expect(useUiStore.getState().workspaceId).toBe('open-ws');
+  });
+
+  it('opens Neovim in Rex for the workspace selected in the menu', async () => {
+    renderMenu({ ...ws('other', 'Refactor store'), dir_kind: 'worktree', work_dir: '/tmp/linked worktree' });
+    await openMenu('Refactor store');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Open in Neovim' }));
+    expect(api.workspaceOpenNeovimInRex).toHaveBeenCalledExactlyOnceWith('other');
     expect(useUiStore.getState().workspaceId).toBe('open-ws');
   });
 

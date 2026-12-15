@@ -444,14 +444,14 @@ describe('workspace launcher', () => {
     act(() => {
       useFileStore.setState({
         tabs: [{ id: 'file', projectId: 'p1', tabWorkspaceId: 'w1', path: 'README.md', name: 'README.md' }],
-        diffs: [{ id: 'diff', projectId: 'p1', workspaceId: 'w1', path: 'main.ts', name: 'main.ts' }],
+        diffs: [{ id: 'diff', projectId: 'p1', workspaceId: 'w1', path: 'main.ts', name: 'main.ts', area: 'unstaged' }],
       });
     });
-    const diff = screen.getByRole('tab', { name: 'Changes: main.ts' });
+    const diff = screen.getByRole('tab', { name: 'Changes: main.ts (Unstaged)' });
     act(() => diff.focus());
     for (let i = 0; i < 3; i++) fireEvent.keyDown(diff, { altKey: true, key: 'ArrowLeft' });
     expect(within(screen.getByRole('tablist', { name: 'Workspace tabs' })).getAllByRole('tab').map((tab) => tab.getAttribute('aria-label') ?? tab.textContent))
-      .toEqual(['Changes: main.ts', 'Existing agent', 'README.md']);
+      .toEqual(['Changes: main.ts (Unstaged)', 'Existing agent', 'README.md']);
     expect(document.activeElement).toBe(diff);
     expect(terminal.getAttribute('aria-selected')).toBe('true');
     expect(screen.getByText('Connected to t1')).toBeTruthy();

@@ -34,6 +34,10 @@ export type PromptQueueAction =
   | { kind: 'steer'; message_id: string; expected_turn_id: string; text: string; images: { media_type: string; data_b64: string; name?: string }[]; files?: { name: string; data_b64: string }[] }
   | { kind: 'resume' };
 
+export type GitIndexArea = 'staged' | 'unstaged' | 'conflicts';
+
+export type GitIndexStatus = Record<GitIndexArea, (ChangedFile & { original: string | null })[]>;
+
 export type ProjectCodegraphAction = 'init' | 'refresh' | 'exclude';
 
 export interface ProjectCodegraphStatus {
@@ -197,7 +201,19 @@ export function errCode(e: unknown): string | undefined {
 export type DirChoice =
   | { kind: 'project' }
   | { kind: 'worktree'; base_branch?: string; branch?: string }
+  | { kind: 'worktree_from_ref'; branch: string; base_ref: { kind: 'remote'; name: string } | { kind: 'commit'; sha: string } }
   | { kind: 'existing_worktree'; branch: string };
+
+export interface GitRemoteStatus {
+  branch: string | null;
+  head: string | null;
+  upstream: string | null;
+  remote: string | null;
+  ahead: number | null;
+  behind: number | null;
+  github_repository: string | null;
+  writable: boolean;
+}
 
 export interface ProjectFileEntry {
   name: string;
@@ -241,6 +257,9 @@ interface ProcessSnapshot {
 export interface ManagedProcess {
   address: string;
   kind: 'session' | 'terminal' | 'floating-terminal';
+  state: string;
+  exit_code: number | null;
+  reason: string | null;
   leftover: boolean;
   name: string;
   project: string | null;
@@ -261,6 +280,8 @@ export const api = {
   openWebUrl: (url: string) => invoke<void>('open_web_url', { url }),
   openInRex: (workspaceId: string | null, projectId: string | null) =>
     invoke<void>('open_in_rex', { workspaceId, projectId }),
+  workspaceOpenNeovimInRex: (workspaceId: string) =>
+    invoke<void>('workspace_open_neovim_in_rex', { workspaceId }),
   openTerminalWindow: (workspaceId: string | null, projectId: string | null) =>
     invoke<void>('open_terminal_window', { workspaceId, projectId }),
   floatingTerminalCreate: (workspaceId: string | null, projectId: string | null) =>
@@ -395,6 +416,10 @@ export const api = {
   workspaceDelete: (id: string, removeWorktreeDir: boolean, confirmDirty = false) =>
     invoke<void>('workspace_delete', { id, removeWorktreeDir, confirmDirty }),
   gitBranches: (projectId: string, workspaceId?: string) => invoke<BranchInfo>('git_branches', { projectId, workspaceId }),
+  gitRemoteBranches: (projectId: string) => invoke<string[]>('git_remote_branches', { projectId }),
+  gitRemoteStatus: (workspaceId: string) => invoke<GitRemoteStatus | null>('git_remote_status', { workspaceId }),
+  gitPushBranch: (workspaceId: string, expectedBranch: string, expectedHead: string) =>
+    invoke<void>('git_push_branch', { workspaceId, expectedBranch, expectedHead }),
   projectSwitchBranch: (projectId: string, branch: string, workspaceId?: string) =>
     invoke<void>('project_switch_branch', { projectId, branch, workspaceId }),
   projectCheckout: (projectId: string, workspaceId?: string) =>
@@ -481,6 +506,9 @@ export const api = {
     invoke<void>('subagent_send', { sessionId, target, message, terminal }),
   agentTree: (sessionId: string) => invoke<AgentNode | null>('agent_tree', { sessionId }),
   gitHistory: (workspaceId: string) => invoke<GitHistory | null>('git_history', { workspaceId }),
+  gitIndexStatus: (workspaceId: string) => invoke<GitIndexStatus | null>('git_index_status', { workspaceId }),
+  gitIndexDiff: (workspaceId: string, path: string, area: GitIndexArea) =>
+    invoke<string>('git_index_diff', { workspaceId, path, area }),
   commitChanges: (workspaceId: string, commit: string) =>
     invoke<(ChangedFile & { original: string | null })[]>('git_commit_changes', { workspaceId, commit }),
   commitFileDiff: (workspaceId: string, commit: string, path: string, original?: string) =>
@@ -489,9 +517,7 @@ export const api = {
     invoke<(ChangedFile & { original: string | null })[]>('git_branch_changes', { workspaceId, base }),
   branchFileDiff: (workspaceId: string, base: string, path: string, original?: string) =>
     invoke<string>('git_branch_file_diff', { workspaceId, base, path, original }),
-  filesChanged: (workspaceId: string) => invoke<ChangedFile[]>('files_changed', { workspaceId }),
   projectFilesChanged: (projectId: string, workspaceId?: string) => invoke<ChangedFile[]>('project_files_changed', { projectId, workspaceId }),
-  fileDiff: (workspaceId: string, path: string) => invoke<string>('file_diff', { workspaceId, path }),
   editorLspOpen: (session: string, projectId: string, workspaceId: string | undefined, path: string, text: string) =>
     invoke<void>('editor_lsp_open', { session, projectId, workspaceId, path, text }),
   editorLspHover: (session: string, text: string, line: number, character: number) =>

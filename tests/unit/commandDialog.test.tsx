@@ -28,6 +28,7 @@ vi.mock('@/lib/api', () => ({
     projectRestore: vi.fn(),
     workspaceList: vi.fn(),
     workspaceOpenInZed: vi.fn(async () => undefined),
+    workspaceOpenNeovimInRex: vi.fn(async () => undefined),
     sessionHistory: vi.fn(async () => []),
     sessionGet: vi.fn(),
     search: vi.fn(),
@@ -376,6 +377,20 @@ describe('CommandDialog', () => {
     pressShortcut();
 
     expect(vi.mocked(api.workspaceOpenInZed).mock.calls).toEqual([['w1'], ['w3']]);
+  });
+
+  it('opens Neovim in Rex for the active workspace and ignores held keys', () => {
+    render(<QueryClientProvider client={new QueryClient()}><CommandDialog /></QueryClientProvider>);
+    const shortcut = { code: 'KeyE', shiftKey: true, metaKey: IS_MAC, ctrlKey: !IS_MAC };
+
+    fireEvent.keyDown(window, shortcut);
+    fireEvent.keyDown(window, { ...shortcut, repeat: true });
+    act(() => useUiStore.getState().selectWorkspace('p2', 'w3'));
+    fireEvent.keyDown(window, shortcut);
+    act(() => useUiStore.getState().selectWorkspace('p2', null));
+    fireEvent.keyDown(window, shortcut);
+
+    expect(vi.mocked(api.workspaceOpenNeovimInRex).mock.calls).toEqual([['w1'], ['w3']]);
   });
 
   it('focuses search on open and restores the invoking control on Escape', async () => {

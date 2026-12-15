@@ -5,6 +5,7 @@ import { useReduceInterfaceMotion } from '@/lib/interfaceMotion';
 import { toggleSidebar } from '@/lib/sidebarShortcuts';
 import { usePathLabel } from '@/lib/homePath';
 import { FileChanges } from '@/components/files/FileChanges';
+import { gitIndexAreaLabel } from '@/components/files/gitPatch';
 import { FileEditor } from '@/components/files/FileEditor';
 import { useFileClose } from '@/components/files/FileCloseDialog';
 import { isDirty, useFileStore } from '@/stores/useFileStore';
@@ -531,17 +532,18 @@ function WorkspacePane({ project, ws, visible }: { project: Project; ws?: Worksp
     ...workspaceDiffs.map((diff) => {
       const key = diffKey(diff.id);
       const selected = diff.id === fileId;
+      const detail = diff.commit ? diff.commit.shortId : diff.base ? `vs ${diff.base.label}` : gitIndexAreaLabel[diff.area];
       return (
         <WorkspaceTab key={key} {...tabReorder.row(reorderKey(key))} className={tabReorder.indicator} selected={selected}>
           <WorkspaceTabTrigger ref={selected ? activeFileTab : undefined}
             {...tabReorder.item(reorderKey(key))}
             aria-selected={selected} title={diff.commit ? `${pathLabel(diff.path)} (${diff.commit.id})` : diff.base ? `${pathLabel(diff.path)} (vs ${diff.base.label})` : pathLabel(diff.path)}
-            aria-label={`Changes: ${pathLabel(diff.path)}${diff.commit ? ` (${diff.commit.shortId})` : diff.base ? ` (vs ${diff.base.label})` : ''}`}
+            aria-label={`Changes: ${pathLabel(diff.path)} (${detail})`}
             id={domId(key, 'tab')} aria-controls={domId(key, 'panel')}
             tabIndex={selected ? 0 : -1}
             onClick={() => useFileStore.getState().activate(tabScope, diff.id)}>
             <FileDiff data-icon="inline-start" />
-            <TruncatedText className="truncate">{diff.name}{diff.commit ? ` · ${diff.commit.shortId}` : diff.base ? ` · vs ${diff.base.label}` : ''}</TruncatedText>
+            <TruncatedText className="truncate">{diff.name} · {detail}</TruncatedText>
           </WorkspaceTabTrigger>
           <WorkspaceTabClose aria-label={`Close changes for ${pathLabel(diff.path)}`}
             onClick={() => closeDiff(diff.id)} tabIndex={selected ? 0 : -1} />

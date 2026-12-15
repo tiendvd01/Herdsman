@@ -55,13 +55,14 @@ function summarize(tools: readonly EditTool[], workDir?: string) {
   return { files, add, del };
 }
 
-export function TurnChanges({ sessionId, transcript, workDir, start, end, disclosure }: {
+export function TurnChanges({ sessionId, transcript, workDir, start, end, disclosure, onFileOpen }: {
   sessionId: string;
   transcript?: ConversationTranscript;
   workDir?: string;
   start: number;
   end: number;
   disclosure: Disclosure;
+  onFileOpen: () => void;
 }) {
   const tools = useSessionStore(useShallow((state) => {
     const items = transcript?.items ?? state.sessions[sessionId]?.items;
@@ -106,6 +107,7 @@ export function TurnChanges({ sessionId, transcript, workDir, start, end, disclo
                     className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 focus-visible:outline-ring"
                     onClick={(event) => {
                       event.preventDefault();
+                      if (!openedFiles.has(path)) onFileOpen();
                       toggleFile(path);
                     }}>
                     <TruncatedText className="min-w-0 flex-1 truncate font-mono text-xs">{pathLabel(path)}</TruncatedText>

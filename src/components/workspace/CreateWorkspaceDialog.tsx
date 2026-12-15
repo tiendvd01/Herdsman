@@ -20,6 +20,7 @@ export function CreateWorkspaceDialog({ project, open, onOpenChange }: {
 }) {
   const qc = useQueryClient();
   const [branchInput, setBranchInput] = useState('');
+  const [baseInput, setBaseInput] = useState('');
   const [branchOpen, setBranchOpen] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
@@ -62,11 +63,24 @@ export function CreateWorkspaceDialog({ project, open, onOpenChange }: {
   const unavailable = info?.checked_out.includes(branch);
   const missing = wasExisting && !existing;
   const defaultBase = info?.default_branch;
-  const canCreate = !branch || (!branchListFailed && !!info?.is_repo && !unavailable && !missing && (existing || !!defaultBase));
+  const choosingBase = !!branch && !existing && !missing;
+  const remoteBranches = useQuery({
+    queryKey: ['remote-branches', project.id],
+    queryFn: () => api.gitRemoteBranches(project.id),
+    enabled: open && branchOpen && !!info?.is_repo && choosingBase,
+    retry: false,
+  });
+  const base = baseInput.trim();
+  const baseRef = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(base) ? { kind: 'commit' as const, sha: base }
+    : remoteBranches.data?.includes(base) ? { kind: 'remote' as const, name: base } : undefined;
+  const canCreate = !branch || (!branchListFailed && !!info?.is_repo && !unavailable && !missing
+    && (existing || (base ? !!baseRef : !!defaultBase)));
   const branchHint = unavailable ? 'This branch is already checked out.'
     : missing ? 'This branch is no longer available.'
     : !branch ? 'Leave blank to work in the project folder.'
     : existing ? 'Use this existing branch.'
+    : baseRef ? `New branches start from ${base}.`
+    : base ? 'Choose a remote branch or enter the full commit SHA.'
     : defaultBase ? `New branches start from ${defaultBase}.`
     : 'No default branch is available.';
 
@@ -81,6 +95,7 @@ export function CreateWorkspaceDialog({ project, open, onOpenChange }: {
 
   function updateBranch(value: string) {
     setBranchInput(value);
+    if (!value.trim() || branches.includes(value.trim())) setBaseInput('');
     setWasExisting(branches.includes(value.trim()));
     setErr(null);
     setActiveIndex(-1);
@@ -107,7 +122,9 @@ export function CreateWorkspaceDialog({ project, open, onOpenChange }: {
     setBusy(true);
     setErr(null);
     const dir: DirChoice = !branch ? { kind: 'project' }
-      : existing ? { kind: 'existing_worktree', branch } : { kind: 'worktree', branch };
+      : existing ? { kind: 'existing_worktree', branch }
+      : baseRef ? { kind: 'worktree_from_ref', branch, base_ref: baseRef }
+      : { kind: 'worktree', branch };
     const name = Array.from(prompt.text.replace(/\s+/g, ' ')).slice(0, 80).join('').trimEnd();
     try {
       const result = created ?? await api.workspaceCreate({
@@ -130,6 +147,7 @@ export function CreateWorkspaceDialog({ project, open, onOpenChange }: {
     } catch (error) {
       setErr(errMsg(error));
       void qc.invalidateQueries({ queryKey: ['workspaces', project.id] });
+      if (dir.kind === 'worktree_from_ref') void qc.invalidateQueries({ queryKey: ['remote-branches', project.id] });
     } finally {
       if (dir.kind !== 'project') void qc.invalidateQueries({ queryKey: branchKey });
       setBusy(false);
@@ -234,6 +252,22 @@ export function CreateWorkspaceDialog({ project, open, onOpenChange }: {
                         </ul>
                       )}
                     </div>
+                    {choosingBase && <>
+                      <Label htmlFor={`${branchListId}-base`}>Branch from</Label>
+                      <Input
+                        id={`${branchListId}-base`}
+                        list={remoteBranches.data?.length ? `${branchListId}-remote` : undefined}
+                        placeholder={defaultBase || 'Remote branch or full commit SHA'}
+                        value={baseInput}
+                        aria-invalid={!!base && !baseRef}
+                        aria-describedby={`${branchListId}-hint`}
+                        onChange={(event) => { setBaseInput(event.target.value); setErr(null); }}
+                      />
+                      <datalist id={`${branchListId}-remote`}>
+                        {remoteBranches.data?.map((name) => <option key={name} value={name} />)}
+                      </datalist>
+                      {remoteBranches.isError && <p className="text-xs text-muted-foreground">Could not load remote branches.</p>}
+                    </>}
                     <p id={`${branchListId}-hint`} className="text-xs text-muted-foreground">{branchHint}</p>
                   </>}
                 {branch && <div className="flex justify-between gap-2">

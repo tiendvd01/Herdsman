@@ -117,7 +117,18 @@ pub fn workspace_list(st: St<'_>, project_id: Option<String>, include_archived: 
 pub enum DirChoice {
     Project,
     Worktree { base_branch: Option<String>, branch: Option<String> },
+    WorktreeFromRef { base_ref: super::git_remote::WorktreeBaseRef, branch: Option<String> },
     ExistingWorktree { branch: String },
+}
+
+fn new_worktree_branch(branch: Option<String>, name: Option<&str>, workspace_id: &str) -> String {
+    branch.map(|branch| branch.trim().to_owned())
+        .filter(|branch| !branch.is_empty())
+        .unwrap_or_else(|| {
+            let slug = name.map(git::slug).filter(|slug| !slug.is_empty())
+                .unwrap_or_else(|| workspace_id[workspace_id.len() - 6..].to_owned());
+            format!("herdsman/{slug}")
+        })
 }
 
 #[derive(Serialize)]
@@ -211,17 +222,19 @@ pub(crate) async fn create_workspace(
                 None => git::default_branch(repo, &git::branches(repo).await?).await
                     .ok_or_else(|| AppError::new("base_not_found", "No default branch is available"))?,
             };
-            let branch = branch
-                .map(|b| b.trim().to_string())
-                .filter(|b| !b.is_empty())
-                .unwrap_or_else(|| {
-                    let base_name = name.as_deref().map(git::slug).filter(|s| !s.is_empty());
-                    format!("herdsman/{}", base_name.unwrap_or_else(|| ws_id[ws_id.len() - 6..].to_string()))
-                });
+            let branch = new_worktree_branch(branch, name.as_deref(), &ws_id);
             let slug = git::slug(&branch);
             let path = git::worktree_path(repo, &slug, &st.data_dir.join("worktrees"));
             git::worktree_add(repo, &path, &branch, &base_branch).await?;
             ("worktree", path.to_string_lossy().to_string(), Some(branch), Some(base_branch))
+        }
+        DirChoice::WorktreeFromRef { base_ref, branch } => {
+            let commit = base_ref.resolve(repo).await?;
+            let branch = new_worktree_branch(branch, name.as_deref(), &ws_id);
+            let slug = git::slug(&branch);
+            let path = git::worktree_path(repo, &slug, &st.data_dir.join("worktrees"));
+            git::worktree_add_from_commit(repo, &path, &branch, &commit).await?;
+            ("worktree", path.to_string_lossy().to_string(), Some(branch), Some(base_ref.label().to_owned()))
         }
         DirChoice::ExistingWorktree { branch } => {
             let folder = format!("{}-{ws_id}", git::slug(&branch));

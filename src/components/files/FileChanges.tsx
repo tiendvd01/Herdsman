@@ -8,43 +8,21 @@ import { Empty, EmptyDescription, EmptyHeader } from '@/components/ui/empty';
 import { Spinner } from '@/components/ui/spinner';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { filePanelHeader } from './fileRows';
-import type { DiffLine } from '@/components/conversation/lineDiff';
 import { api, errMsg } from '@/lib/api';
+import { qk } from '@/lib/queries';
 import type { DiffTab } from '@/stores/useFileStore';
-
-function parsePatch(patch: string): DiffLine[] {
-  if (!patch) return [];
-  const rows = patch.split('\n');
-  if (rows[rows.length - 1] === '') rows.pop();
-  let hunk: number | undefined = patch.startsWith('diff --git ') ? undefined : 0;
-  return rows.flatMap((row, index): DiffLine[] => {
-    if (row.startsWith('diff --git ')) {
-      hunk = undefined;
-      return [];
-    }
-    if (row.startsWith('@@')) {
-      hunk = index + 1;
-      return [{ kind: 'ctx', text: row }];
-    }
-    if (hunk === undefined) {
-      return /^(index |--- |\+\+\+ )/.test(row) ? [] : [{ kind: 'ctx', text: row }];
-    }
-    if (row.startsWith('+')) return [{ kind: 'add', text: row.slice(1), hunk }];
-    if (row.startsWith('-')) return [{ kind: 'del', text: row.slice(1), hunk }];
-    if (row.startsWith(' ')) return [{ kind: 'ctx', text: row.slice(1), hunk }];
-    return [{ kind: 'ctx', text: row }];
-  });
-}
+import { gitIndexAreaLabel, parsePatch } from './gitPatch';
 
 export function FileChanges({ tab }: { tab: DiffTab }) {
   const pathLabel = usePathLabel();
   const { data, isPending, isError, error } = useQuery({
     queryKey: tab.commit ? ['commit-diff', tab.workspaceId, tab.commit.id, tab.path]
-      : tab.base ? ['branch-diff', tab.workspaceId, tab.base.ref, tab.path] : ['diff', tab.workspaceId, tab.path],
+      : tab.base ? ['branch-diff', tab.workspaceId, tab.base.ref, tab.path]
+      : [...qk.gitIndexDiffs(tab.workspaceId), tab.area, tab.path],
     queryFn: () => tab.commit
       ? api.commitFileDiff(tab.workspaceId, tab.commit.id, tab.path, tab.commit.original)
       : tab.base ? api.branchFileDiff(tab.workspaceId, tab.base.ref, tab.path, tab.base.original)
-      : api.fileDiff(tab.workspaceId, tab.path),
+      : api.gitIndexDiff(tab.workspaceId, tab.path, tab.area),
   });
   const lines = useMemo(() => parsePatch(data ?? ''), [data]);
   const directory = tab.path.slice(0, tab.path.lastIndexOf('/') + 1);
@@ -56,6 +34,7 @@ export function FileChanges({ tab }: { tab: DiffTab }) {
         {directory ? <TruncatedText className="min-w-0 truncate text-xs text-muted-foreground">{pathLabel(directory)}</TruncatedText> : null}
         {tab.commit && <code className="shrink-0 text-xs text-muted-foreground" title={tab.commit.id}>{tab.commit.shortId}</code>}
         {tab.base && <code className="shrink-0 text-xs text-muted-foreground" title={`Compared with ${tab.base.ref}`}>vs {tab.base.label}</code>}
+        {tab.area && <span className="shrink-0 text-xs text-muted-foreground">{gitIndexAreaLabel[tab.area]}</span>}
         <span className="flex-1" />
         {lines.length > 0 && !isError ? <DiffStat {...diffStats(lines)} /> : null}
       </header>

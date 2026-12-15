@@ -16,6 +16,7 @@ import { useUiStore } from '@/stores/useUiStore';
 import { ModuleHeader } from './ModuleHeader';
 
 const processKey = ['managed-processes'] as const;
+const processFilters = ['Running', 'Ended', 'All'] as const;
 
 const groups = [
   { title: 'Agent sessions', Icon: Bot, tone: 'info', matches: (p: ManagedProcess) => !p.leftover && p.kind === 'session' },
@@ -151,6 +152,7 @@ export function ProcessManager() {
   });
   const names = useUiStore((s) => s.workspaceTerminalNames);
   const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<(typeof processFilters)[number]>('Running');
   const [target, setTarget] = useState<ManagedProcess>();
   const stopButton = useRef<HTMLButtonElement | null>(null);
   const searchInput = useRef<HTMLInputElement>(null);
@@ -176,36 +178,48 @@ export function ProcessManager() {
 
   const query = search.trim().toLowerCase();
   const allRows = processes.data?.processes ?? [];
-  const rows = allRows.filter((p) => !query || [
-    nameFor(p), p.project, p.workspace?.name, p.workspace?.branch,
+  const running = allRows.filter((p) => p.state === 'live');
+  const filteredRows = allRows.filter((p) => filter === 'All' || (p.state === 'live') === (filter === 'Running'));
+  const rows = filteredRows.filter((p) => !query || [
+    nameFor(p), p.project, p.workspace?.name, p.workspace?.branch, p.state, p.reason,
     kindLabels[p.kind], p.address, p.cwd, p.pid?.toString(), p.command, p.launch_command,
-  ].some((value) => value?.toLowerCase().includes(query))
-    || p.usage.some((process) => process.name.toLowerCase().includes(query)
-      || process.command?.toLowerCase().includes(query) || String(process.pid).includes(query)));
+  ].some((value) => value?.toLowerCase().includes(query)) || p.usage.some((process) =>
+    process.name.toLowerCase().includes(query) || process.command?.toLowerCase().includes(query)
+    || String(process.pid).includes(query)));
 
   return (
     <section aria-labelledby="process-manager-title" className="flex min-h-0 flex-1 flex-col">
       <ModuleHeader id="process-manager-title" title="Process Manager" />
-      <div className="flex shrink-0 items-center gap-2 border-b border-border px-4 py-3">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-3">
         <Input ref={searchInput} aria-label="Search processes" placeholder="Search processes…" value={search}
-          className="max-w-sm" onChange={(event) => setSearch(event.target.value)} />
+          className="min-w-36 max-w-sm flex-1" onChange={(event) => setSearch(event.target.value)} />
+        <div role="group" aria-label="Process status" className="flex gap-0.5 rounded-md border border-border bg-muted p-0.5">
+          {processFilters.map((value) => (
+            <Button key={value} size="xs" variant={filter === value ? 'outline' : 'muted'}
+              aria-pressed={filter === value} onClick={() => setFilter(value)}>{value}</Button>
+          ))}
+        </div>
         <Button variant="outline" size="icon-sm" aria-label="Refresh processes" title="Refresh processes"
           disabled={processes.isFetching} onClick={() => void processes.refetch()}>
           <RefreshCw aria-hidden="true" />
         </Button>
-        {processes.data && <span className="ml-auto text-xs text-muted-foreground">{allRows.length} running</span>}
+        {processes.data && <span className="ml-auto text-xs text-muted-foreground">{running.length} running · {allRows.length - running.length} ended</span>}
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
         {processes.isPending && <Spinner label="Loading processes" className="text-muted-foreground" />}
         {processes.isError && <p role="alert" className="mb-3 text-sm text-destructive">{errMsg(processes.error)}</p>}
         {processes.data && (
-          <UsageSummary rows={allRows} logicalCpus={processes.data.logical_cpus} totalMemory={processes.data.total_memory_bytes} />
+          <UsageSummary rows={running} logicalCpus={processes.data.logical_cpus} totalMemory={processes.data.total_memory_bytes} />
         )}
         {processes.isSuccess && rows.length === 0 && (
           <Empty>
             <EmptyHeader>
               <EmptyMedia><Activity aria-hidden="true" /></EmptyMedia>
-              <EmptyDescription>{query ? 'No matching processes.' : 'No Herdsman processes are running.'}</EmptyDescription>
+              <EmptyDescription>{query ? 'No matching processes.' : {
+                Running: 'No Herdsman processes are running.',
+                Ended: 'No ended Herdsman processes.',
+                All: 'No Herdsman processes found.',
+              }[filter]}</EmptyDescription>
             </EmptyHeader>
           </Empty>
         )}
@@ -221,11 +235,16 @@ export function ProcessManager() {
                 </h2>
                 <ul className="divide-y divide-border rounded-lg border border-border bg-surface">
                   {entries.map((p) => (
-                    <li key={p.address} className="flex flex-wrap items-center gap-3 px-3 py-2 even:bg-muted/30">
+                    <li key={`${p.address}:${p.created_ms}`} className="flex flex-wrap items-center gap-3 px-3 py-2 even:bg-muted/30">
                       <div className="flex min-w-40 flex-1 flex-col gap-1">
                         <div className="flex min-w-0 flex-wrap items-center gap-2">
                           <span className="break-all text-sm font-medium">{nameFor(p)}</span>
                           <Badge variant={tone}>{kindLabels[p.kind]}</Badge>
+                          {p.state === 'live'
+                            ? filter === 'All' && <Badge variant="success">Running</Badge>
+                            : <Badge variant={p.state === 'finished' && !p.exit_code ? 'outline' : 'warn'} className="capitalize">
+                              {p.state}{p.exit_code != null && ` · exit ${p.exit_code}`}
+                            </Badge>}
                         </div>
                         <p className="truncate text-xs text-muted-foreground" title={p.cwd}>
                           {[p.project, p.workspace?.name || p.workspace?.branch, p.cwd].filter(Boolean).join(' · ')}
@@ -233,6 +252,11 @@ export function ProcessManager() {
                         <p className="truncate font-mono text-xs text-muted-foreground">
                           {[p.address, p.pid != null && `PID ${p.pid}`, p.command].filter(Boolean).join(' · ')}
                         </p>
+                        {p.state !== 'live' && (p.created_ms != null || p.reason) && (
+                          <p className="break-words text-xs text-muted-foreground">
+                            {[p.created_ms != null && `Started ${new Date(p.created_ms).toLocaleString()}`, p.reason].filter(Boolean).join(' · ')}
+                          </p>
+                        )}
                       </div>
                       {p.session && p.workspace && !p.leftover && (
                         <Button size="sm" variant="ghost" onClick={() => {
@@ -241,13 +265,17 @@ export function ProcessManager() {
                           void openStoredSession(client, { session: p.session, workspace: p.workspace });
                         }}>Open session</Button>
                       )}
-                      <Button size="sm" variant="outline" aria-label={`Stop ${nameFor(p)}`}
-                        disabled={stop.isPending || processes.isError}
-                        onClick={(event) => {
-                          stopButton.current = event.currentTarget;
-                          setTarget(p);
-                        }}>Stop</Button>
-                      <RuntimeUsage usage={p.usage} pid={p.pid} launchCommand={p.launch_command} />
+                      {p.state === 'live' && (
+                        <Button size="sm" variant="outline" aria-label={`Stop ${nameFor(p)}`}
+                          disabled={stop.isPending || processes.isError}
+                          onClick={(event) => {
+                            stopButton.current = event.currentTarget;
+                            setTarget(p);
+                          }}>Stop</Button>
+                      )}
+                      {p.state === 'live'
+                        ? <RuntimeUsage usage={p.usage} pid={p.pid} launchCommand={p.launch_command} />
+                        : p.launch_command && <ProcessCommand command={p.launch_command} />}
                     </li>
                   ))}
                 </ul>

@@ -149,6 +149,11 @@ export function MessageList({ sessionId, workspaceId, workDir, working, agentNam
   // Keep the restored row steady as lazy content settles, until the reader navigates.
   const readingAnchor = useRef(initialOffset === undefined ? undefined : savedScroll);
   const releaseReadingAnchor = () => { readingAnchor.current = undefined; };
+  const preserveScrollOnFileOpen = useCallback(() => {
+    readingAnchor.current = undefined;
+    const viewport = parentRef.current;
+    if (viewport) restoreScroll(viewport);
+  }, [restoreScroll]);
   const selectImage = useCallback((image: ImageSelection) => {
     readingAnchor.current = undefined;
     previewScrollTop.current = parentRef.current?.scrollTop ?? 0;
@@ -508,7 +513,7 @@ export function MessageList({ sessionId, workspaceId, workDir, working, agentNam
                   ) : entry ? (
                     <Row transcript={transcript} sessionId={sessionId} index={entry.index} blockStart={entry.blockStart} blockEnd={entry.blockEnd}
                       turnStart={entry.turnStart} workDir={workDir} startsReply={startsReply} onSelect={selectImage} openFile={openFile} onEditMessage={onEditMessage}
-                      rowKey={entry.key} agentName={agentName} onQuote={transcript ? undefined : onQuote}
+                      rowKey={entry.key} agentName={agentName} onQuote={transcript ? undefined : onQuote} onFileDiffOpen={preserveScrollOnFileOpen}
                       onFork={transcript ? undefined : onFork} open={disclosures.get(entry.key)} setOpen={setOpen} />
                   ) : sending && row.index === count ? (
                     <Message>
@@ -578,7 +583,7 @@ function TurnSummary({ end, collapsible, open, onToggle }: {
   );
 }
 
-const Row = memo(function Row({ transcript, sessionId, index, blockStart, blockEnd, turnStart, workDir, startsReply, onSelect, openFile, rowKey, open, setOpen, onEditMessage, onFork, onQuote, agentName }: ItemPosition & {
+const Row = memo(function Row({ transcript, sessionId, index, blockStart, blockEnd, turnStart, workDir, startsReply, onSelect, openFile, rowKey, open, setOpen, onEditMessage, onFork, onQuote, agentName, onFileDiffOpen }: ItemPosition & {
   turnStart?: number;
   workDir?: string;
   transcript?: ConversationTranscript;
@@ -589,6 +594,7 @@ const Row = memo(function Row({ transcript, sessionId, index, blockStart, blockE
   onQuote?: (quote: ConversationQuote) => void;
   onFork?: (throughSeq: number) => Promise<void>;
   onEditMessage?: (text: string, seq: number) => void;
+  onFileDiffOpen: () => void;
   open?: boolean;
   setOpen: (key: string, open: boolean) => void;
   onSelect: (image: ImageSelection) => void;
@@ -611,7 +617,7 @@ const Row = memo(function Row({ transcript, sessionId, index, blockStart, blockE
         <MessageContent>
           {turnStart !== undefined && (
             <TurnChanges sessionId={sessionId} transcript={transcript} workDir={workDir} start={turnStart} end={index}
-              disclosure={{ open, onOpenChange: (next) => setOpen(rowKey, next) }} />
+              disclosure={{ open, onOpenChange: (next) => setOpen(rowKey, next) }} onFileOpen={onFileDiffOpen} />
           )}
           <div className="contents" data-quote-row={excerpt ? rowKey : undefined} data-quote-author={excerpt ? author : undefined}>
             <ItemView item={item} sessionId={sessionId} blockStart={blockStart} blockEnd={blockEnd} onSelect={onSelect} openFile={openFile}
