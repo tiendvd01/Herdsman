@@ -23,7 +23,6 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { Spinner } from '@/components/ui/spinner';
 import { StatusDot } from '@/components/ui/status-dot';
 import { EngineIcon } from '@/components/ui/engine-icon';
-import { WorktreePostscriptStatus } from '@/components/workspace/WorktreePostscriptStatus';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { OverlayScrollbarX } from '@/components/ui/overlay-scrollbar';
 import { SessionLog } from '@/components/conversation/SessionLog';
@@ -408,7 +407,7 @@ function WorkspacePane({ project, ws, visible }: { project: Project; ws?: Worksp
     try {
       await api.sessionSetPinned(s.id, false);
       unpinned = true;
-      await api.sessionClose(s.id);
+      await api.sessionCloseTab(s.id);
       qc.setQueryData<Session[]>(key, (items) =>
         items?.map((item) => item.id === s.id ? { ...item, pinned_tab: false } : item),
       );
@@ -630,7 +629,6 @@ function WorkspacePane({ project, ws, visible }: { project: Project; ws?: Worksp
         <RightPanelToggle buttonRef={rightPanelRef} />
       </WorkspaceToolbar>
 
-      {ws?.dir_kind === 'worktree' && <WorktreePostscriptStatus workspaceId={ws.id} />}
       <div className="relative flex min-h-0 flex-1 flex-col">
         {ws && tabs.map((session) => (
           <SessionTabPanel key={session.id} session={session} ws={historyTabs?.[session.id]?.workspace ?? ws}

@@ -474,6 +474,10 @@ export const api = {
     await invoke<void>('session_close', { id });
     sessionScroll.delete(id);
   },
+  sessionCloseTab: async (id: string) => {
+    await invoke<void>('session_close_tab', { id });
+    sessionScroll.delete(id);
+  },
   sessionKill: (id: string) => invoke<void>('session_kill', { id }),
   sessionSetPinned: (id: string, pinned: boolean) => invoke<void>('session_set_pinned', { id, pinned }),
   search: (query: string, workspaceId?: string, projectId?: string) => invoke<SearchHit[]>('search', { query, workspaceId, projectId }),

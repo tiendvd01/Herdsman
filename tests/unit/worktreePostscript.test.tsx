@@ -4,14 +4,12 @@ import { EditorView } from '@codemirror/view';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WorktreePostscriptDialog } from '@/components/project/WorktreePostscriptDialog';
-import { WorktreePostscriptStatus } from '@/components/workspace/WorktreePostscriptStatus';
 import { api } from '@/lib/api';
 
 vi.mock('@/lib/api', () => ({
   api: {
     projectPostscriptGet: vi.fn(),
     projectPostscriptSet: vi.fn(),
-    workspacePostscriptGet: vi.fn(),
   },
   errMsg: String,
 }));
@@ -96,18 +94,4 @@ it('discards a canceled edit and loads each project independently', async () => 
   rerender(dialog('first'));
   const reopened = EditorView.findFromDOM(await screen.findByRole('textbox', { name: 'Shell command' }))!;
   expect(reopened.state.sliceDoc()).toBe('echo saved');
-});
-
-it('refreshes a running workspace result and exposes failure details', async () => {
-  vi.mocked(api.workspacePostscriptGet)
-    .mockResolvedValueOnce({ status: 'running', stdout: '', stderr: '', error: null })
-    .mockResolvedValue({ status: 'failed', stdout: 'Setup started', stderr: 'Missing file', error: 'Exit code 7' });
-  renderWithQuery(<WorktreePostscriptStatus workspaceId="workspace" />);
-  expect(await screen.findByText('Running')).toBeTruthy();
-  expect(await screen.findByText('Failed', {}, { timeout: 3000 })).toBeTruthy();
-  fireEvent.click(screen.getByText('Failed'));
-  expect(screen.getByText('Exit code 7')).toBeTruthy();
-  expect(screen.getByText('Setup started')).toBeTruthy();
-  expect(screen.getByText('Missing file')).toBeTruthy();
-  expect(api.workspacePostscriptGet).toHaveBeenCalledWith('workspace');
 });

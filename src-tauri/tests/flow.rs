@@ -365,16 +365,44 @@ async fn model_change_survives_app_restart() {
     let _ = hcc.rm(&term.address).await;
 }
 
-/// Đóng tab phải tắt hẳn terminal hc (không để sidecar idle sống mãi) và dọn session chưa chat.
 #[tokio::test]
-async fn close_session_kills_idle_terminal() {
+async fn close_session_tab_stops_idle_terminal_and_its_children() {
     let tmp = tempfile::Builder::new().prefix("hsc-").tempdir_in("/tmp").unwrap();
     let data_dir = tmp.path().to_path_buf();
-    let Some(env) = make_state(&data_dir, store::open(&data_dir.join("herdsman.db")).unwrap()) else {
+    let (Some(hc_bin), Some(node)) = (hc::find_hc(), node()) else {
         eprintln!("bỏ qua: không có hc hoặc node");
         return;
     };
-    let st = env.st.clone();
+    let sidecar = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../sidecar/src/index.mjs")
+        .canonicalize()
+        .unwrap();
+    let wrapped_sidecar = data_dir.join("sidecar-with-child.mjs");
+    let pid_file = data_dir.join("child.pid");
+    std::fs::write(
+        &wrapped_sidecar,
+        format!(
+            r#"
+import {{ spawn }} from 'node:child_process';
+import {{ writeFileSync }} from 'node:fs';
+const child = spawn('/bin/sleep', ['30'], {{ detached: true, stdio: 'ignore' }});
+child.unref();
+writeFileSync({}, String(child.pid));
+await import({});
+"#,
+            serde_json::to_string(&pid_file).unwrap(),
+            serde_json::to_string(&sidecar).unwrap(),
+        ),
+    )
+    .unwrap();
+    let st = AppState::new(
+        Box::new(|_, _| {}),
+        store::open_memory().unwrap(),
+        data_dir.clone(),
+        Some(hc::Hc { bin: hc_bin }),
+        Some(node),
+        wrapped_sidecar,
+    );
     let work = tempfile::tempdir().unwrap();
     let (s, ws) = {
         let db = st.db.lock();
@@ -384,20 +412,23 @@ async fn close_session_kills_idle_terminal() {
         (s, ws)
     };
     let term = agent::spawn_new_sidecar(&st, &s, &ws).await.expect("chạy sidecar qua hc");
+    wait_for(&data_dir, &s.id, |event| event["type"] == "session_started", 10).await;
+    let pid = std::fs::read_to_string(pid_file).unwrap().parse::<u32>().unwrap();
+    let pid = sysinfo::Pid::from_u32(pid);
     let hcc = st.hc().unwrap().clone();
     assert_eq!(hcc.get(&term.address).await.unwrap().state, "live");
 
-    herdsman_lib::commands::close_session(&st, &s.id).await.unwrap();
+    let closed = commands::close_session_tab(&st, &s.id).await;
 
-    let mut gone = false;
-    for _ in 0..30 {
-        if hcc.list(&[("herdsman.session", &s.id)], true).await.unwrap().iter().all(|t| t.state != "live") {
-            gone = true;
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
+    let mut system = sysinfo::System::new();
+    system.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
+    if let Some(process) = system.process(pid).filter(|process| {
+        !matches!(process.status(), sysinfo::ProcessStatus::Zombie | sysinfo::ProcessStatus::Dead)
+    }) {
+        process.kill();
+        panic!("closing the agent tab left a running child process");
     }
-    assert!(gone, "terminal hc phải bị tắt sau khi đóng session");
+    closed.unwrap();
     assert!(hcc.list(&[("herdsman.session", &s.id)], true).await.unwrap().is_empty(), "session chưa chat bị rm hẳn");
     assert!(store::session_get(&st.db.lock(), &s.id).is_err(), "session chưa chat bị xoá khỏi DB");
 }

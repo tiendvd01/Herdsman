@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { PropsWithChildren } from 'react';
+import { Toaster } from '@/components/ui/toast';
 import { useBackendEvents } from '@/lib/events';
 import { useSessionStore } from '@/stores/useSessionStore';
 import { useUiStore } from '@/stores/useUiStore';
@@ -55,6 +56,22 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+});
+
+it('shows a worktree postscript failure as an in-app notification', () => {
+  mountEvents();
+  render(<Toaster />);
+  act(() => {
+    listeners.get('worktree-postscript:failed')!({ payload: {
+      workspace_name: 'Feature worktree', error: 'Postscript exited with exit status: 7.', detail: 'Missing file',
+    } });
+  });
+  expect(screen.getByRole('alert').textContent).toContain(
+    'Worktree Postscript failed in Feature worktree. Postscript exited with exit status: 7. Missing file',
+  );
+  expect(nativeNotify).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
 });
 
 it('notifies once per successful turn with sound across focus and sessions', async () => {

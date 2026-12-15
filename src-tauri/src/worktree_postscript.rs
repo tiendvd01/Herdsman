@@ -3,6 +3,7 @@ use crate::error::{AppError, AppResult};
 use crate::{git, state::AppState, store};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
+use serde_json::json;
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::Arc;
@@ -162,14 +163,39 @@ pub fn start(st: Arc<AppState>, workspace: &store::Workspace) -> AppResult<()> {
     };
     let id = workspace.id.clone();
     let directory = workspace.work_dir.clone();
+    let workspace_name = workspace
+        .name
+        .as_deref()
+        .or(workspace.branch.as_deref())
+        .unwrap_or(&id)
+        .to_owned();
     tauri::async_runtime::spawn(async move {
         let run = execute(Path::new(&directory), &command).await;
-        if let Err(error) = st.db.lock().execute(
+        let updated = st.db.lock().execute(
             "UPDATE workspace_postscripts SET status = ?2, stdout = ?3, stderr = ?4, error = ?5
              WHERE workspace_id = ?1 AND status = 'running'",
             params![id, run.status, run.stdout, run.stderr, run.error],
-        ) {
-            eprintln!("Could not save worktree postscript result: {error}");
+        );
+        match updated {
+            Ok(1) if run.status == "failed" => {
+                let detail = run
+                    .stderr
+                    .lines()
+                    .rev()
+                    .map(str::trim)
+                    .find(|line| !line.is_empty())
+                    .map(|line| line.chars().take(200).collect::<String>());
+                st.emit(
+                    "worktree-postscript:failed",
+                    json!({
+                        "workspace_name": workspace_name,
+                        "error": run.error,
+                        "detail": detail,
+                    }),
+                );
+            }
+            Err(error) => eprintln!("Could not save worktree postscript result: {error}"),
+            _ => {}
         }
     });
     Ok(())
@@ -374,6 +400,58 @@ mod tests {
         );
         set_command(&db, &project.id, " \n ").unwrap();
         assert!(get_command(&db, &project.id).unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn emits_failure_after_saving_the_postscript_result() {
+        let root = tempfile::tempdir().unwrap();
+        let db = store::open(&root.path().join("test.db")).unwrap();
+        let directory = root.path().to_str().unwrap();
+        let project = store::project_add(&db, "project", directory).unwrap();
+        let workspace = store::workspace_insert(
+            &db,
+            "worktree",
+            &project.id,
+            Some("Feature worktree"),
+            "worktree",
+            directory,
+            Some("feature"),
+            None,
+        )
+        .unwrap();
+        set_command(
+            &db,
+            &project.id,
+            "echo setup; echo 'Missing file' >&2; exit 7",
+        )
+        .unwrap();
+        let (send, mut events) = tokio::sync::mpsc::unbounded_channel();
+        let st = Arc::new(AppState::new(
+            Box::new(move |event, payload| send.send((event.to_owned(), payload)).unwrap()),
+            db,
+            root.path().into(),
+            None,
+            None,
+            root.path().join("sidecar"),
+        ));
+
+        start(st.clone(), &workspace).unwrap();
+        let (event, payload) = tokio::time::timeout(std::time::Duration::from_secs(5), events.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(event, "worktree-postscript:failed");
+        let run = get_run(&st.db.lock(), &workspace.id).unwrap().unwrap();
+        assert_eq!(run.status, "failed");
+        assert_eq!(run.stdout, "setup\n");
+        assert_eq!(
+            payload,
+            json!({
+                "workspace_name": "Feature worktree",
+                "error": run.error,
+                "detail": "Missing file",
+            })
+        );
     }
 
     #[tokio::test]

@@ -102,6 +102,7 @@ export function WorkspaceTerminalPanel({ workspaceId, visible, terminals, active
   const add = useRef<HTMLButtonElement>(null);
   const open = useUiStore((s) => s.workspaceTerminalOpen);
   const setOpen = useUiStore((s) => s.setWorkspaceTerminalOpen);
+  const loadingTerminals = list.isPending && !list.isFetched;
   useLayoutEffect(() => {
     const parent = panel.current?.parentElement;
     if (!parent) return;
@@ -181,7 +182,7 @@ export function WorkspaceTerminalPanel({ workspaceId, visible, terminals, active
             </TabsList>
           )}
           <Button ref={add} variant="ghost" size="icon-sm" aria-label={open || active ? 'New terminal' : 'Create terminal'}
-            title="Create terminal" className="shrink-0" disabled={creating || (!active && list.isPending)}
+            title="Create terminal" className="shrink-0" disabled={creating || (!active && loadingTerminals)}
             onClick={createTerminal}>
             <Plus aria-hidden="true" />
           </Button>
@@ -191,7 +192,7 @@ export function WorkspaceTerminalPanel({ workspaceId, visible, terminals, active
             <p role="status" className="px-3 py-2 text-xs text-destructive">{errMsg(create.error ?? list.error)}</p>
           )}
           {!active && open && (
-            creating || list.isFetching || list.isPending
+            creating || loadingTerminals
               ? <Spinner label="Opening terminal" className="m-3 text-muted-foreground" />
               : <div className="flex flex-1 items-center justify-center">
                   <Button variant="outline" size="sm" onClick={createTerminal}>Create terminal</Button>

@@ -5,6 +5,7 @@ import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { isPermissionGranted, requestPermission, sendNotification } from '@tauri-apps/plugin-notification';
 import contract from '../../sidecar/src/runtime-contract.json';
 import { runtimeContract } from '../../sidecar/src/runtime-contract.mjs';
+import { toast } from '@/components/ui/toast';
 import { useSessionStore } from '@/stores/useSessionStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { openStoredSession } from './actions';
@@ -138,6 +139,10 @@ export function useBackendEvents() {
         qc.invalidateQueries({ queryKey: qk.allWorkspaces });
         qc.invalidateQueries({ queryKey: qk.allSessions });
         qc.invalidateQueries({ queryKey: qk.historySessions });
+      }),
+      listen<{ workspace_name: string; error: string | null; detail: string | null }>('worktree-postscript:failed', ({ payload }) => {
+        const { workspace_name, error, detail } = payload;
+        toast([`Worktree Postscript failed in ${workspace_name}.`, error, detail].filter(Boolean).join(' '), 'error');
       }),
       listen('orchestration:changed', () => qc.invalidateQueries({ queryKey: qk.orchestration })),
       listen('hc:connection', () => {

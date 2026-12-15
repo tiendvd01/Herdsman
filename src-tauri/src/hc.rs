@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
+use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, Signal, System};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 
@@ -64,6 +66,89 @@ impl Terminal {
 
     pub fn label(&self, k: &str) -> Option<&str> {
         self.labels.get(k).map(|s| s.as_str())
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct TerminalChildren(HashMap<Pid, u64>);
+
+impl TerminalChildren {
+    pub(crate) fn capture(terminal: &Terminal) -> Self {
+        let (Some(pid), Some(created_ms)) = (terminal.pid, terminal.created_ms) else {
+            return Self::default();
+        };
+        if terminal.state != "live" || pid == 0 || terminal.address.contains('/') {
+            return Self::default();
+        }
+        let root = Pid::from_u32(pid);
+        let refresh = ProcessRefreshKind::nothing().without_tasks();
+        let mut system = System::new();
+        system.refresh_processes_specifics(ProcessesToUpdate::All, true, refresh);
+        if !system
+            .process(root)
+            .is_some_and(|process| process.start_time().abs_diff(created_ms / 1000) <= 1)
+        {
+            return Self::default();
+        }
+
+        let mut children = HashMap::<Pid, Vec<(Pid, u64)>>::new();
+        for (&pid, process) in system.processes() {
+            if let Some(parent) = process.parent().and_then(|pid| system.process(pid)) {
+                if pid != root && process.start_time() >= parent.start_time() {
+                    children
+                        .entry(parent.pid())
+                        .or_default()
+                        .push((pid, process.start_time()));
+                }
+            }
+        }
+        let mut descendants = HashMap::new();
+        let mut pending = vec![root];
+        while let Some(pid) = pending.pop() {
+            for (child, started) in children.remove(&pid).into_iter().flatten() {
+                descendants.insert(child, started);
+                pending.push(child);
+            }
+        }
+        Self(descendants)
+    }
+
+    pub(crate) async fn stop_remaining(mut self) -> AppResult<()> {
+        let mut system = System::new();
+        let refresh = ProcessRefreshKind::nothing().without_tasks();
+        let pids: Vec<_> = self.0.keys().copied().collect();
+        // Once the terminal exits, surviving descendants can be reparented to init.
+        for signal in [Signal::Term, Signal::Kill] {
+            for attempt in 0..=10 {
+                if self.0.is_empty() {
+                    return Ok(());
+                }
+                system.refresh_processes_specifics(ProcessesToUpdate::Some(&pids), true, refresh);
+                self.0.retain(|pid, started| {
+                    system.process(*pid).is_some_and(|process| {
+                        if process.start_time() != *started
+                            || matches!(process.status(), ProcessStatus::Zombie | ProcessStatus::Dead)
+                        {
+                            return false;
+                        }
+                        if attempt == 0 {
+                            process.kill_with(signal);
+                        }
+                        true
+                    })
+                });
+                if !self.0.is_empty() && attempt < 10 {
+                    tokio::time::sleep(Duration::from_millis(25)).await;
+                }
+            }
+        }
+        if self.0.is_empty() {
+            return Ok(());
+        }
+        Err(AppError::new(
+            "terminal_children_running",
+            "Could not stop every process started by the terminal.",
+        ))
     }
 }
 

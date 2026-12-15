@@ -59,6 +59,7 @@ function mountWorkspace(empty = false) {
       <TooltipProvider><WorkspaceView /><RightPanel /><CommandDialog /><Toaster /></TooltipProvider>
     </QueryClientProvider>,
   );
+  return client;
 }
 
 function renderWorkspace() {
@@ -412,6 +413,31 @@ describe('workspace launcher', () => {
     fireEvent.click(create);
     expect(await panel.findByRole('tab', { name: 'Terminal 1' })).toBeTruthy();
     expect(api.workspaceTerminalCreate).toHaveBeenCalledExactlyOnceWith('w1');
+  });
+
+  it.each(['succeeded', 'failed'])('keeps the create button visible during a session after the first terminal list request %s', async (initialRequest) => {
+    useUiStore.setState({ workspaceTerminalOpen: true, statuses: { s1: { state: 'working' } } });
+    const list = vi.mocked(api.workspaceTerminalList);
+    if (initialRequest === 'failed') list.mockRejectedValueOnce(new Error('hc is unavailable'));
+    const client = mountWorkspace();
+    const panel = within(screen.getByRole('region', { name: 'Workspace terminal panel' }));
+    const button = await panel.findByRole('button', { name: 'Create terminal' });
+
+    let completeRefresh!: () => void;
+    list.mockReturnValueOnce(new Promise((resolve) => { completeRefresh = () => resolve([]); }));
+    const queryKey = qk.workspaceTerminals('w1');
+    await act(async () => {
+      void client.invalidateQueries({ queryKey });
+      // Flush the query observer's scheduled notification while the request is still pending.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    try {
+      expect(client.isFetching({ queryKey })).toBe(1);
+      expect(panel.getByRole('button', { name: 'Create terminal' })).toBe(button);
+    } finally {
+      await act(async () => { completeRefresh(); });
+    }
   });
 
   it('opens a terminal for the selected workspace and keeps its list separate', async () => {

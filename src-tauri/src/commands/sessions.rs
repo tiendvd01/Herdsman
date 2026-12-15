@@ -1,6 +1,7 @@
 use super::St;
 use crate::agent;
 use crate::error::{AppError, AppResult};
+use crate::hc::TerminalChildren;
 use crate::state::AppState;
 use crate::store::{self, Session};
 use serde::Deserialize;
@@ -606,13 +607,25 @@ fn live_session_terminal(terms: &[crate::hc::Terminal]) -> AppResult<Option<&cra
     Ok(owner)
 }
 
-/// Đóng tab: tắt terminal hc của session (tránh rò terminal); session chưa chat → xoá hẳn khỏi lịch sử.
 #[tauri::command]
 pub async fn session_close(st: St<'_>, id: String) -> AppResult<()> {
     close_session(&st, &id).await
 }
 
+#[tauri::command]
+pub async fn session_close_tab(st: St<'_>, id: String) -> AppResult<()> {
+    close_session_tab(&st, &id).await
+}
+
 pub async fn close_session(st: &AppState, id: &str) -> AppResult<()> {
+    close_session_inner(st, id, false).await
+}
+
+pub async fn close_session_tab(st: &AppState, id: &str) -> AppResult<()> {
+    close_session_inner(st, id, true).await
+}
+
+async fn close_session_inner(st: &AppState, id: &str, stop_children: bool) -> AppResult<()> {
     let _lifecycle = crate::workspace_terminal::LIFECYCLE.lock().await;
     let id = id.to_string();
     let s = store::session_get(&st.db.lock(), &id)?;
@@ -623,7 +636,7 @@ pub async fn close_session(st: &AppState, id: &str) -> AppResult<()> {
     }
     let _session_lock = agent::lock_session_lifecycle(st, &s)?;
     let discard = s.title.is_none();
-    let terminal = stop_session_runtime(st, &s, None).await?;
+    let terminal = stop_runtime(st, &s, None, stop_children).await?;
     agent::close_view(st, &id);
     if discard {
         if let (Some(address), Some(hc)) = (terminal.as_ref().or(s.hc_terminal.as_ref()), &st.hc) {
@@ -650,6 +663,15 @@ pub(crate) async fn stop_session_runtime(
     session: &Session,
     expected: Option<(&str, Option<u64>)>,
 ) -> AppResult<Option<String>> {
+    stop_runtime(st, session, expected, false).await
+}
+
+async fn stop_runtime(
+    st: &AppState,
+    session: &Session,
+    expected: Option<(&str, Option<u64>)>,
+    stop_children: bool,
+) -> AppResult<Option<String>> {
     if st.hc.is_none() && session.hc_terminal.is_none() {
         return Ok(None);
     }
@@ -660,6 +682,7 @@ pub(crate) async fn stop_session_runtime(
     if expected.is_some_and(|identity| identity != (address.as_str(), owner.created_ms)) {
         return Err(AppError::new("process_changed", "This session has restarted. Refresh and try again."));
     }
+    let children = stop_children.then(|| TerminalChildren::capture(owner));
     let shutdown = agent::command(st, &session.id, json!({"cmd": "shutdown", "drain": true})).await;
     let graceful = shutdown.is_ok() || shutdown.as_ref().is_err_and(|error| error.code == "shutdown_unconfirmed");
     for forced in [false, true] {
@@ -675,6 +698,9 @@ pub(crate) async fn stop_session_runtime(
         let Some(current) = live_session_terminal(&current_terms)? else {
             store::session_set_status(&st.db.lock(), &session.id, "done")?;
             st.emit("status:changed", json!({"session_id": session.id, "workspace_id": session.workspace_id, "state": "done"}));
+            if let Some(children) = children {
+                children.stop_remaining().await?;
+            }
             if let Err(error) = shutdown {
                 return Err(AppError::new("shutdown_unconfirmed", format!(
                     "The agent terminal exited, but task cleanup could not be confirmed. {}", error.message

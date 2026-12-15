@@ -18,7 +18,7 @@ vi.mock('@/lib/api', () => ({
     sessionHistory: vi.fn(),
     workspaceTerminalList: vi.fn(async () => []),
     sessionSetPinned: vi.fn(async () => {}),
-    sessionClose: vi.fn(async () => {}),
+    sessionCloseTab: vi.fn(async () => {}),
   },
   errMsg: String,
 }));
@@ -63,7 +63,7 @@ describe('closing the last workspace session', () => {
     act(() => runTabShortcut('close-tab'));
     expect(screen.getByText(/stops the agent/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(api.sessionClose).not.toHaveBeenCalled();
+    expect(api.sessionCloseTab).not.toHaveBeenCalled();
     expect(screen.getByRole('tab', { name: /Final task/ })).toBeTruthy();
     expect(useUiStore.getState().workspaceId).toBe('w1');
   });
@@ -73,7 +73,7 @@ describe('closing the last workspace session', () => {
     expect(screen.queryByRole('button', { name: 'Create new workspace' })).toBeNull();
     requestClose();
     await waitFor(() => expect(screen.queryByRole('tab')).toBeNull());
-    expect(api.sessionClose).toHaveBeenCalledWith('s1');
+    expect(api.sessionCloseTab).toHaveBeenCalledWith('s1');
     expect(useUiStore.getState().workspaceId).toBe('w1');
     expect(useUiStore.getState().projectId).toBe('p1');
     expect(useUiStore.getState().sessionByWorkspace.w1).toBeUndefined();
@@ -88,7 +88,7 @@ describe('closing the last workspace session', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Stop and close' }));
     await waitFor(() => expect(screen.queryByRole('tab')).toBeNull());
     expect(useUiStore.getState().workspaceId).toBe('w1');
-    expect(api.sessionClose).toHaveBeenCalledWith('s1');
+    expect(api.sessionCloseTab).toHaveBeenCalledWith('s1');
     expect(useUiStore.getState().sessionByWorkspace.w1).toBeUndefined();
   });
 
@@ -116,16 +116,16 @@ describe('closing the last workspace session', () => {
     expect(screen.queryByRole('tab', { name: /External task/ })).toBeNull();
     expect(screen.getByRole('tab', { name: /Final task/, selected: true })).toBeTruthy();
     expect(useUiStore.getState().sessionByWorkspace.w2).toBe('s2');
-    expect(api.sessionClose).not.toHaveBeenCalled();
+    expect(api.sessionCloseTab).not.toHaveBeenCalled();
     expect(api.sessionSetPinned).not.toHaveBeenCalled();
   });
 
   it('keeps the workspace open when a file tab opens while the session is closing', async () => {
     let finishClose!: () => void;
-    vi.mocked(api.sessionClose).mockReturnValueOnce(new Promise<void>((resolve) => { finishClose = resolve; }));
+    vi.mocked(api.sessionCloseTab).mockReturnValueOnce(new Promise<void>((resolve) => { finishClose = resolve; }));
     renderWorkspace();
     requestClose();
-    await waitFor(() => expect(api.sessionClose).toHaveBeenCalledWith('s1'));
+    await waitFor(() => expect(api.sessionCloseTab).toHaveBeenCalledWith('s1'));
     act(() => useFileStore.setState({ tabs: [{ id: 'file', projectId: 'p1', tabWorkspaceId: 'w1', path: 'README.md', name: 'README.md' }] }));
     finishClose();
     await waitFor(() => expect(screen.queryByText('Final task')).toBeNull());
@@ -135,17 +135,17 @@ describe('closing the last workspace session', () => {
 
   it('preserves the newly selected workspace while the close completes', async () => {
     let finishClose!: () => void;
-    vi.mocked(api.sessionClose).mockReturnValueOnce(new Promise<void>((resolve) => { finishClose = resolve; }));
+    vi.mocked(api.sessionCloseTab).mockReturnValueOnce(new Promise<void>((resolve) => { finishClose = resolve; }));
     renderWorkspace();
     requestClose();
-    await waitFor(() => expect(api.sessionClose).toHaveBeenCalledWith('s1'));
+    await waitFor(() => expect(api.sessionCloseTab).toHaveBeenCalledWith('s1'));
     act(() => useUiStore.getState().selectWorkspace('p1', 'w2'));
     await act(async () => finishClose());
     expect(useUiStore.getState().workspaceId).toBe('w2');
   });
 
   it('keeps the final session and workspace open when closing fails', async () => {
-    vi.mocked(api.sessionClose).mockRejectedValueOnce(new Error('Close failed'));
+    vi.mocked(api.sessionCloseTab).mockRejectedValueOnce(new Error('Close failed'));
     const { sessions } = renderWorkspace();
     vi.mocked(api.sessionHistory).mockResolvedValue(sessions);
     requestClose();
@@ -171,11 +171,11 @@ describe('session tab indicators', () => {
   ] as const)('keeps the closing $status tab neutral when Done arrives and $selected is selected', async ({ status, selected }) => {
     useUiStore.getState().selectSession('w1', selected);
     let finishClose!: () => void;
-    vi.mocked(api.sessionClose).mockReturnValueOnce(new Promise<void>((resolve) => { finishClose = resolve; }));
+    vi.mocked(api.sessionCloseTab).mockReturnValueOnce(new Promise<void>((resolve) => { finishClose = resolve; }));
     renderWorkspace(status, true);
     requestClose();
     fireEvent.click(screen.getByRole('button', { name: 'Stop and close' }));
-    await waitFor(() => expect(api.sessionClose).toHaveBeenCalledWith('s1'));
+    await waitFor(() => expect(api.sessionCloseTab).toHaveBeenCalledWith('s1'));
 
     act(() => useUiStore.getState().setStatus('s1', { state: 'done' }));
     const closingTab = within(screen.getByText('Final task').closest('button')!);
@@ -256,14 +256,14 @@ describe('session tab indicators', () => {
   });
 
   it('continues showing the live indicator after cancellation and a failed close', async () => {
-    vi.mocked(api.sessionClose).mockRejectedValueOnce(new Error('Close failed'));
+    vi.mocked(api.sessionCloseTab).mockRejectedValueOnce(new Error('Close failed'));
     const { sessions } = renderWorkspace('blocked', true);
     vi.mocked(api.sessionHistory).mockResolvedValue(sessions);
     requestClose();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     const tab = within(screen.getByRole('tab', { name: /Final task/ }));
     expect(tab.getByRole('img', { name: 'Awaiting approval' })).toBeTruthy();
-    expect(api.sessionClose).not.toHaveBeenCalled();
+    expect(api.sessionCloseTab).not.toHaveBeenCalled();
 
     requestClose();
     fireEvent.click(screen.getByRole('button', { name: 'Stop and close' }));
@@ -278,10 +278,10 @@ describe('session tab indicators', () => {
   it('preserves Done when the turn already completed before closing', async () => {
     useUiStore.getState().selectSession('w1', 's1');
     let finishClose!: () => void;
-    vi.mocked(api.sessionClose).mockReturnValueOnce(new Promise<void>((resolve) => { finishClose = resolve; }));
+    vi.mocked(api.sessionCloseTab).mockReturnValueOnce(new Promise<void>((resolve) => { finishClose = resolve; }));
     renderWorkspace('done');
     requestClose();
-    await waitFor(() => expect(api.sessionClose).toHaveBeenCalledWith('s1'));
+    await waitFor(() => expect(api.sessionCloseTab).toHaveBeenCalledWith('s1'));
     expect(within(screen.getByText('Final task').closest('button')!).getByLabelText('Done')).toBeTruthy();
     finishClose();
     await waitFor(() => expect(screen.queryByText('Final task')).toBeNull());

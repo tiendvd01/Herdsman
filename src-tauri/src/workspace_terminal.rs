@@ -1,5 +1,5 @@
 use crate::error::{AppError, AppResult};
-use crate::hc::{Hc, Terminal};
+use crate::hc::{Hc, Terminal, TerminalChildren};
 use crate::state::AppState;
 use crate::store::{self, Workspace};
 use parking_lot::Mutex;
@@ -112,6 +112,11 @@ async fn create(hc: &Hc, ws: &Workspace, in_tab: bool) -> AppResult<Terminal> {
 }
 
 pub(crate) async fn stop(hc: &Hc, terminal: Terminal) -> AppResult<()> {
+    stop_program(hc, &terminal).await?;
+    hc.rm(&terminal.address).await
+}
+
+async fn stop_program(hc: &Hc, terminal: &Terminal) -> AppResult<()> {
     if terminal.state == "live" {
         if let Err(error) = hc.kill(&terminal.address).await {
             if hc.get(&terminal.address).await?.state == "live" {
@@ -119,6 +124,13 @@ pub(crate) async fn stop(hc: &Hc, terminal: Terminal) -> AppResult<()> {
             }
         }
     }
+    Ok(())
+}
+
+async fn close_shell_tab(hc: &Hc, terminal: Terminal) -> AppResult<()> {
+    let children = TerminalChildren::capture(&terminal);
+    stop_program(hc, &terminal).await?;
+    children.stop_remaining().await?;
     hc.rm(&terminal.address).await
 }
 
@@ -364,6 +376,11 @@ pub(crate) async fn workspace_terminal_stop(
     let terminal = owned_terminal(hc, &ws, &address).await?;
     if terminal.label(NVIM_NATIVE_TUI) == Some("1") {
         return close_neovim_tab(hc, &ws, &address).await;
+    }
+    if terminal.label(TERMINAL_VIEW) == Some("tab") {
+        let _lifecycle = LIFECYCLE.lock().await;
+        let terminal = owned_terminal(hc, &ws, &address).await?;
+        return close_shell_tab(hc, terminal).await;
     }
     stop(hc, terminal).await
 }
@@ -1189,8 +1206,38 @@ mod tests {
         assert_eq!(live[0].label(TERMINAL_VIEW), Some("tab"));
         assert_eq!(list(hc, &ws, true).await.unwrap().len(), 2);
         hc.rm(&first.address).await.unwrap();
-        assert_eq!(hc.get(&second.address).await.unwrap().state, "live");
-        stop(hc, second).await.unwrap();
+        let child_pid = worktree.join("child.pid");
+        let script = r#"trap 'exit 0' HUP; (trap '' HUP; exec sleep 30) & echo $! > "$1"; wait"#;
+        let command = format!(
+            "exec /bin/zsh -fc {} zsh {}",
+            shell_words::quote(script),
+            shell_quote(&child_pid),
+        );
+        hc.send(&second.address, &command).await.unwrap();
+        let pid = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if let Ok(text) = std::fs::read_to_string(&child_pid) {
+                    if let Ok(pid) = text.trim().parse::<u32>() {
+                        break sysinfo::Pid::from_u32(pid);
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        })
+        .await
+        .expect("terminal child should start");
+        let terminal = owned_terminal(hc, &ws, &second.address).await.unwrap();
+        close_shell_tab(hc, terminal).await.unwrap();
+        let mut system = sysinfo::System::new();
+        system.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
+        if let Some(process) = system.process(pid).filter(|process| {
+            !matches!(process.status(), sysinfo::ProcessStatus::Zombie | sysinfo::ProcessStatus::Dead)
+        }) {
+            process.kill();
+            panic!("closing the shell tab left a running child process");
+        }
+        assert!(list(hc, &ws, true).await.unwrap().is_empty());
+        assert_eq!(hc.get(&project_terminal.address).await.unwrap().state, "live");
         stop(hc, project_terminal).await.unwrap();
 
         verify_neovim_reuses_terminal(hc, &project_ws, &ws).await;

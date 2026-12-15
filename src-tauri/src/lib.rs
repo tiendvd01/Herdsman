@@ -601,6 +601,7 @@ pub fn run() {
             commands::sessions::session_resume,
             commands::sessions::session_kill,
             commands::sessions::session_close,
+            commands::sessions::session_close_tab,
             commands::sessions::session_set_pinned,
             commands::sessions::session_get,
             diagnostics::session_export_diagnostics,
