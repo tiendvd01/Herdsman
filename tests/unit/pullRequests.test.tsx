@@ -748,10 +748,10 @@ it('reuses review details when reopening a PR and polls while it is open', async
   expect(await screen.findByText('Details revision 2', {}, { timeout: 6500 })).toBeTruthy();
 }, 9000);
 
-it('filters HC processes by status and confirms stopping a running terminal', async () => {
+it('shows open HC terminals separately from the processes inside agent sessions', async () => {
   useUiStore.getState().setScreen('projects');
-  const terminal = {
-    address: 'hc:terminal', kind: 'floating-terminal', state: 'live', exit_code: null, reason: null, leftover: false, name: 'Dev shell',
+  const agent = {
+    address: 'hc:agent', leftover: false, name: 'Build agent',
     project: null, workspace: null, session: null, cwd: '/dev/app', created_ms: 42, pid: 1234, command: 'node', launch_command: null,
     usage: [
       { pid: 1234, name: 'shell', command: '/bin/zsh -l', cpu_percent: 1, memory_bytes: 128 * 1024 ** 2 },
@@ -759,59 +759,63 @@ it('filters HC processes by status and confirms stopping a running terminal', as
     ],
   };
   const leftover = {
-    ...terminal, address: 'hc:leftover', kind: 'terminal', leftover: true, name: 'Old shell', pid: 5678,
+    ...agent, address: 'hc:leftover', leftover: true, name: 'Old agent', pid: 5678,
     usage: [{ pid: 5678, name: 'shell', command: '/bin/zsh', cpu_percent: 2.5, memory_bytes: 512 * 1024 ** 2 }],
   };
-  const ended = {
-    ...terminal, address: 'hc:ended', state: 'finished', exit_code: 7, reason: 'Command exited',
-    name: 'Finished shell', pid: null, launch_command: 'node ./build.js', usage: [],
-  };
-  let entries = [terminal, leftover, ended];
+  const shell = { address: 'hc:shell', kind: 'floating-terminal', name: 'Dev shell', cwd: '/dev/app', parent: null, created_ms: 43 };
+  let terminals = [shell, { ...shell, address: agent.address, kind: 'session', name: agent.name }];
+  let entries = [agent, leftover];
   native.invoke.mockImplementation(async (command) => {
     if (command === 'pull_requests_refresh') return { projects: {}, notifications: [] };
+    if (command === 'issue_mentions') return [];
+    if (command === 'hc_terminal_list') return terminals;
     if (command === 'managed_process_list') return {
       processes: entries, logical_cpus: 8, total_memory_bytes: 8 * 1024 ** 3,
     };
-    if (command === 'managed_process_stop') entries = [leftover, ended];
+    if (command === 'managed_process_stop') entries = [leftover];
   });
 
   render(<QueryClientProvider client={new QueryClient()}><TooltipProvider><AppShell /></TooltipProvider></QueryClientProvider>);
-  fireEvent.click(within(screen.getByRole('navigation', { name: 'Views' })).getByRole('button', { name: 'Process Manager' }));
+  const views = within(screen.getByRole('navigation', { name: 'Views' }));
+  fireEvent.click(views.getByRole('button', { name: 'HC Terminals' }));
+  expect(screen.getByRole('heading', { name: 'HC Terminals' })).toBeTruthy();
+  expect(await screen.findByText('2 open HC terminals')).toBeTruthy();
+  const inventory = within(screen.getByRole('list', { name: 'Open HC terminals' }));
+  expect(inventory.getByText('Dev shell')).toBeTruthy();
+  expect(inventory.getByText('Build agent')).toBeTruthy();
+  expect(screen.queryByRole('region', { name: 'Total resource usage' })).toBeNull();
+  expect(native.invoke).not.toHaveBeenCalledWith('managed_process_list');
+
+  terminals = terminals.filter(({ address }) => address !== shell.address);
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh HC terminals' }));
+  expect(await screen.findByText('1 open HC terminal')).toBeTruthy();
+  expect(inventory.queryByText('Dev shell')).toBeNull();
+
+  fireEvent.click(views.getByRole('button', { name: 'Process Manager' }));
   expect(screen.getByRole('heading', { name: 'Process Manager' })).toBeTruthy();
-  await screen.findByText('Old shell');
+  await screen.findByText('Old agent');
+  expect(screen.queryByRole('heading', { name: 'HC Terminals' })).toBeNull();
   const totals = within(screen.getByRole('region', { name: 'Total resource usage' }));
   expect(totals.getByText('7.5%')).toBeTruthy();
   expect(totals.getByText('1.00 GiB / 8.00 GiB')).toBeTruthy();
-  expect(screen.queryByText('Finished shell')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Ended' }));
-  expect(screen.getByText('Finished shell')).toBeTruthy();
-  expect(screen.getByText('finished · exit 7')).toBeTruthy();
-  expect(screen.getByText('node ./build.js')).toBeTruthy();
-  expect(screen.queryByText('Dev shell')).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Stop Finished shell' })).toBeNull();
-  expect(totals.getByText('7.5%')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'All' }));
-  expect(screen.getByText('Dev shell')).toBeTruthy();
-  expect(screen.getByText('Finished shell')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Running' }));
   fireEvent.change(screen.getByRole('textbox', { name: 'Search processes' }), { target: { value: '--port 3000' } });
-  expect(screen.queryByText('Old shell')).toBeNull();
+  expect(screen.queryByText('Old agent')).toBeNull();
   expect(totals.getByText('7.5%')).toBeTruthy();
   expect(screen.getByText('5.0%')).toBeTruthy();
   expect(screen.getByText('512.0 MiB')).toBeTruthy();
-  fireEvent.click(screen.getByText('2 processes'));
+  expect(screen.getByText('2 processes').closest('details')?.open).toBe(true);
   expect(screen.getByText('node · PID 4321')).toBeTruthy();
   expect(screen.getByText('CPU 4.0%')).toBeTruthy();
   expect(screen.getByText('/bin/zsh -l')).toBeTruthy();
   expect(screen.getByText("node '/path with spaces/server.js' --port 3000")).toBeTruthy();
 
-  fireEvent.click(screen.getByRole('button', { name: 'Stop Dev shell' }));
-  const dialog = screen.getByRole('alertdialog', { name: 'Stop process?' });
+  fireEvent.click(screen.getByRole('button', { name: 'Stop Build agent' }));
+  const dialog = screen.getByRole('alertdialog', { name: 'Stop agent session?' });
   expect(native.invoke.mock.calls.some(([command]) => command === 'managed_process_stop')).toBe(false);
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Stop process' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Stop session' }));
   await screen.findByText('No matching processes.');
   expect(totals.getByText('2.5%')).toBeTruthy();
-  expect(native.invoke).toHaveBeenCalledWith('managed_process_stop', { address: 'hc:terminal', createdMs: 42 });
+  expect(native.invoke).toHaveBeenCalledWith('managed_process_stop', { address: 'hc:agent', createdMs: 42 });
 });
 
 it.each([

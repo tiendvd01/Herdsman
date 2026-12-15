@@ -256,10 +256,6 @@ interface ProcessSnapshot {
 
 export interface ManagedProcess {
   address: string;
-  kind: 'session' | 'terminal' | 'floating-terminal';
-  state: string;
-  exit_code: number | null;
-  reason: string | null;
   leftover: boolean;
   name: string;
   project: string | null;
@@ -273,7 +269,17 @@ export interface ManagedProcess {
   usage: ProcessUsage[];
 }
 
+export interface OpenHcTerminal {
+  address: string;
+  kind: 'session' | 'terminal' | 'floating-terminal' | 'codegraph' | 'child';
+  name: string | null;
+  cwd: string;
+  parent: string | null;
+  created_ms: number | null;
+}
+
 export const api = {
+  hcTerminalList: () => invoke<OpenHcTerminal[]>('hc_terminal_list'),
   managedProcessList: () => invoke<ProcessSnapshot>('managed_process_list'),
   managedProcessStop: (address: string, createdMs: number | null) =>
     invoke<void>('managed_process_stop', { address, createdMs }),

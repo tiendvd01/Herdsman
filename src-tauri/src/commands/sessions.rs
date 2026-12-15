@@ -419,6 +419,7 @@ pub async fn session_list_models(st: St<'_>, id: String) -> AppResult<Value> {
             "models": v.get("models").cloned().unwrap_or_else(|| json!([])),
             "current": v.get("current").cloned().unwrap_or(Value::Null),
             "default_model": v.get("default_model").cloned().unwrap_or(Value::Null),
+            "default_reasoning_effort": v.get("default_reasoning_effort").cloned().unwrap_or(Value::Null),
             "context_window": v.get("context_window").cloned().unwrap_or(Value::Null),
         })),
         Err(e) if e.code == "unknown_command" => Err(AppError::new("unsupported", "Restart this session to switch models")),

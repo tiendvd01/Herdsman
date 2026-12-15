@@ -21,6 +21,10 @@ export function ReasoningSwitcher({ session, disabled }: { session: Session; dis
   const current = session.reasoning_effort ?? null;
   const capabilityModel = model ?? (session.engine === 'claude' ? list.data?.default_model : null);
   const options = list.isError ? undefined : findModel(capabilityModel, list.data?.models)?.reasoning_efforts;
+  const listedModel = list.data?.current ?? list.data?.default_model;
+  const defaultEffort = !list.isError && (!model || model === listedModel) ? list.data?.default_reasoning_effort : null;
+  const effectiveEffort = current ?? defaultEffort;
+  const label = effectiveEffort ? effortLabel(effectiveEffort) : 'Auto';
   const resetAttempt = useRef<string | null>(null);
 
   const { mutate, isPending } = useMutation({
@@ -62,12 +66,12 @@ export function ReasoningSwitcher({ session, disabled }: { session: Session; dis
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="xs" disabled={disabled || isPending}
           className="shrink-0 gap-1 font-normal [&_svg]:size-[15px] @max-[34rem]/composer:w-7 @max-[34rem]/composer:px-0"
-          aria-label={`Reasoning: ${effortLabel(current)}`} title={`Reasoning: ${effortLabel(current)}`}>
+          aria-label={`Reasoning: ${label}`} title={`Reasoning: ${label}`}>
           {isPending
             ? <Loader2 className="animate-spin" aria-hidden />
             : <BrainCircuit aria-hidden />}
           <span className="@max-[34rem]/composer:hidden">
-            {effortLabel(current)}
+            {label}
           </span>
           <ChevronDown className="@max-[34rem]/composer:hidden" aria-hidden />
         </Button>

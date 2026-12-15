@@ -1081,9 +1081,16 @@ async function onCommand(cmd) {
       } else {
         contextWindow = await engine.getContextWindow?.();
       }
+      const current = currentModel;
+      const defaultModel = def?.resolved_model ?? engine.defaultModel ?? null;
+      const defaultReasoningEffort = cmd.reasoning_effort == null
+        ? await engine.getDefaultReasoningEffort?.(models.find(({ value }) => value === (current ?? defaultModel)))
+        : undefined;
       return {
-        type: 'models', models, current: currentModel, default_model: def?.resolved_model ?? engine.defaultModel ?? null,
+        type: 'models', models, current, default_model: defaultModel,
         ...(contextWindow > 0 ? { context_window: contextWindow } : {}),
+        ...(typeof defaultReasoningEffort === 'string' && defaultReasoningEffort
+          ? { default_reasoning_effort: defaultReasoningEffort } : {}),
       };
     }
     case 'check_reasoning': {

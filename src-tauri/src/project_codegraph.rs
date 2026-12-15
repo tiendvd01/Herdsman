@@ -15,7 +15,7 @@ use std::{
 };
 use tokio::{fs, io::AsyncWriteExt, process::Command, sync::Mutex, time::timeout};
 
-const RUN_LABEL: (&str, &str) = ("herdsman.task", "codegraph");
+pub(crate) const RUN_LABEL: (&str, &str) = ("herdsman.task", "codegraph");
 const CHECKOUT_LABEL: &str = "herdsman.checkout";
 const EXCLUDE: &str = "/.codegraph/";
 

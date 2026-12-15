@@ -787,6 +787,19 @@ export function createClaudeEngine(ctx, runQuery = query) {
       }
       return readContextUsage(q, { publish: hasContext && previousEffort !== appliedEffort });
     },
+    async getDefaultReasoningEffort() {
+      if (!q?.getSettings || appliedEffort !== null) return;
+      const stream = q;
+      const selectedModel = model;
+      try {
+        const settings = await stream.getSettings();
+        if (stream === q && selectedModel === model && appliedEffort === null) {
+          return settings?.applied?.effort;
+        }
+      } catch {
+        return undefined;
+      }
+    },
     /** Danh sách model của Claude Code. Chưa có query thì khởi động query rỗng (chưa gửi tin nào, không tốn token). */
     async listModels() {
       if (models) return models;

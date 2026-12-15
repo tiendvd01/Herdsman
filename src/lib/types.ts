@@ -176,6 +176,7 @@ export interface ModelList {
   current: string | null;
   /** The model the engine uses when the session has none set (resolved from its "default" alias). */
   default_model?: string | null;
+  default_reasoning_effort?: string | null;
   context_window?: number | null;
 }
 

@@ -517,6 +517,7 @@ pub fn run() {
             workspace_terminal::workspace_terminal_open_neovim,
             process_manager::managed_process_list,
             process_manager::managed_process_stop,
+            process_manager::hc_terminal_list,
             workspace_terminal::workspace_terminal_list,
             workspace_terminal::workspace_terminal_stop,
             workspace_terminal::workspace_terminal_attach,

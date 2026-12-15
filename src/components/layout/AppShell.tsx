@@ -1,3 +1,4 @@
+import { HcTerminals } from './HcTerminals';
 import { ProcessManager } from './ProcessManager';
 import { ModuleHeader } from './ModuleHeader';
 import { isTauri, invoke } from '@tauri-apps/api/core';
@@ -164,6 +165,7 @@ export function AppShell() {
           {screen === 'issue-mentions' && <IssueMentionsView />}
           {screen === 'slack-threads' && <SlackThreadsView />}
           {screen === 'notes' && <NotesView />}
+          {screen === 'hc-terminals' && <HcTerminals />}
           {screen === 'processes' && <ProcessManager />}
           {screen === 'settings' && <SettingsView section={settingsSection} />}
           {skillsVisible && (

@@ -205,17 +205,21 @@ test('Claude validates model effort levels and applies or clears the override be
     return [result()];
   }, {
     async supportedModels() {
-      return [{ value: 'default', resolvedModel: 'claude-default', supportedEffortLevels: ['high'] }];
+      return [{ value: 'default', resolvedModel: 'claude-default', supportedEffortLevels: ['medium', 'high'] }];
     },
     async applyFlagSettings({ effortLevel }) {
       changes.push(effortLevel);
       effort = effortLevel;
+    },
+    async getSettings() {
+      return { applied: { effort: effort ?? 'medium' } };
     },
   });
   await s.engine.checkReasoning('high', null);
   await assert.rejects(s.engine.checkReasoning('low', 'claude-default'), { code: 'invalid_reasoning_effort' });
   for (const [i, selected] of ['high', 'high', null].entries()) {
     await s.engine.setReasoningEffort(selected);
+    assert.equal(await s.engine.getDefaultReasoningEffort(), selected === null ? 'medium' : undefined);
     s.engine.prompt(`prompt ${i}`);
     await s.waitForTurns(i + 1);
   }

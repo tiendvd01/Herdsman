@@ -9,7 +9,7 @@ import { clampContentStep, clampZoom, CONTENT_STEP, nextZoom, normalizeCodeFontS
 export type Theme = 'system' | 'light' | 'dark';
 /** theme ids picked for Light and for Dark (built-in `light`/`paper`/`dark` or a custom theme file name). */
 export const isThemeId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 64;
-export type Screen = 'projects' | 'pull-requests' | 'issue-mentions' | 'slack-threads' | 'notes' | 'skills' | 'mcp' | 'processes' | 'settings';
+export type Screen = 'projects' | 'pull-requests' | 'issue-mentions' | 'slack-threads' | 'notes' | 'skills' | 'mcp' | 'hc-terminals' | 'processes' | 'settings';
 export type RightTab = 'agents' | 'files' | 'project-files' | 'history';
 
 interface LiveStatus {

@@ -170,6 +170,7 @@ async function readModels(connection, includeHidden = false) {
         display_name: row.displayName,
         description: row.description,
         ...(contextWindow > 0 ? { context_window: contextWindow } : {}),
+        ...(row.defaultReasoningEffort ? { default_reasoning_effort: row.defaultReasoningEffort } : {}),
         ...(Array.isArray(row.supportedReasoningEfforts) ? {
           reasoning_efforts: row.supportedReasoningEfforts.map(({ reasoningEffort, description }) => ({ value: reasoningEffort, description })),
         } : {}),
@@ -1058,6 +1059,14 @@ export function createCodexEngine(ctx) {
     async setModel(next) { model = next; },
     listModels,
     get defaultModel() { return defaultModel; },
+    async getDefaultReasoningEffort(option) {
+      try {
+        const { config } = await rpc.request('config/read', { cwd: ctx.cwd }, 3000);
+        return config?.model_reasoning_effort ?? option?.default_reasoning_effort;
+      } catch {
+        return undefined;
+      }
+    },
     checkReasoning,
     shutdown() { stopped = true; rpc.close(); },
     async drainAndShutdown() {

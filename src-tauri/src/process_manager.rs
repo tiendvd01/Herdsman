@@ -11,10 +11,6 @@ use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, MINIMUM_CPU_UP
 #[derive(Serialize)]
 pub(crate) struct ManagedProcess {
     address: String,
-    kind: String,
-    state: String,
-    exit_code: Option<i32>,
-    reason: Option<String>,
     leftover: bool,
     name: String,
     project: Option<String>,
@@ -44,6 +40,16 @@ pub(crate) struct ProcessSnapshot {
     total_memory_bytes: u64,
 }
 
+#[derive(Serialize)]
+pub(crate) struct OpenHcTerminal {
+    address: String,
+    kind: String,
+    name: Option<String>,
+    cwd: String,
+    parent: Option<String>,
+    created_ms: Option<u64>,
+}
+
 fn sample_usage(mut processes: Vec<ManagedProcess>) -> ProcessSnapshot {
     let mut system = System::new();
     system.refresh_memory();
@@ -55,7 +61,7 @@ fn sample_usage(mut processes: Vec<ManagedProcess>) -> ProcessSnapshot {
         .without_tasks();
     let first_sample = if processes
         .iter()
-        .any(|row| row.state == "live" && row.pid.is_some() && !row.address.contains('/'))
+        .any(|row| row.pid.is_some() && !row.address.contains('/'))
     {
         system.refresh_processes_specifics(ProcessesToUpdate::All, true, refresh);
         let identities: HashMap<_, _> = system
@@ -75,7 +81,7 @@ fn sample_usage(mut processes: Vec<ManagedProcess>) -> ProcessSnapshot {
     for (index, row) in processes.iter().enumerate() {
         let Some(pid) = row
             .pid
-            .filter(|&pid| row.state == "live" && pid > 0 && !row.address.contains('/'))
+            .filter(|&pid| pid > 0 && !row.address.contains('/'))
             .map(Pid::from_u32)
         else {
             continue;
@@ -167,21 +173,89 @@ fn managed_kind(term: &Terminal) -> Option<&str> {
     }
 }
 
-fn labeled_session(db: &Connection, term: &Terminal) -> Option<Session> {
+fn owning_session(db: &Connection, term: &Terminal) -> Option<Session> {
     let session = store::session_get(db, term.label("herdsman.session")?).ok()?;
     (term.label("herdsman.workspace") == Some(session.workspace_id.as_str())
-        && term.label("herdsman.engine") == Some(session.engine.as_str()))
+        && term.label("herdsman.engine") == Some(session.engine.as_str())
+        && session.hc_terminal.as_deref() == Some(term.address.as_str()))
     .then_some(session)
 }
 
-fn owning_session(db: &Connection, term: &Terminal) -> Option<Session> {
-    labeled_session(db, term)
-        .filter(|session| session.hc_terminal.as_deref() == Some(term.address.as_str()))
+fn hc_root_kind(term: &Terminal) -> Option<&str> {
+    let (key, value) = crate::project_codegraph::RUN_LABEL;
+    managed_kind(term).or_else(|| (term.label(key) == Some(value)).then_some(value))
+}
+
+#[tauri::command]
+pub(crate) async fn hc_terminal_list(st: St<'_>) -> AppResult<Vec<OpenHcTerminal>> {
+    // Finished parents can still own live children in hc.
+    let terms = st.hc()?.list(&[], true).await?;
+    let rows = open_hc_terminals(&st.db.lock(), &terms);
+    Ok(rows)
+}
+
+fn open_hc_terminals(db: &Connection, terms: &[Terminal]) -> Vec<OpenHcTerminal> {
+    let mut children = HashMap::<&str, Vec<&str>>::new();
+    let mut pending = Vec::new();
+    for term in terms {
+        if let Some(parent) = term.parent.as_deref() {
+            children.entry(parent).or_default().push(&term.address);
+        }
+        if hc_root_kind(term).is_some() {
+            pending.push(term.address.as_str());
+        }
+    }
+    let mut owned = HashSet::new();
+    while let Some(address) = pending.pop() {
+        if owned.insert(address) {
+            if let Some(children) = children.get(address) {
+                pending.extend(children);
+            }
+        }
+    }
+
+    let mut open: Vec<_> = terms
+        .iter()
+        .filter(|term| term.state == "live" && owned.contains(term.address.as_str()))
+        .map(|term| {
+            let kind = hc_root_kind(term).unwrap_or("child");
+            let session_title = (kind == "session")
+                .then(|| owning_session(db, term).and_then(|session| session.title))
+                .flatten();
+            let name = session_title.or_else(|| {
+                [term.name.as_deref(), term.title.as_deref()]
+                    .into_iter()
+                    .flatten()
+                    .find(|name| !name.trim().is_empty())
+                    .map(str::to_owned)
+            });
+            OpenHcTerminal {
+                address: term.address.clone(),
+                kind: kind.into(),
+                name,
+                cwd: term.cwd.clone(),
+                parent: term.parent.clone(),
+                created_ms: term.created_ms,
+            }
+        })
+        .collect();
+    open.sort_by(|a, b| {
+        b.created_ms
+            .cmp(&a.created_ms)
+            .then(a.address.cmp(&b.address))
+    });
+    open
 }
 
 #[tauri::command]
 pub(crate) async fn managed_process_list(st: St<'_>) -> AppResult<ProcessSnapshot> {
-    let terms = st.hc()?.list(&[("herdsman.app", "1")], true).await?;
+    let terms = st
+        .hc()?
+        .list(
+            &[("herdsman.app", "1"), ("herdsman.kind", "session")],
+            false,
+        )
+        .await?;
     let rows = managed_rows(&st.db.lock(), terms)?;
     tokio::task::spawn_blocking(move || sample_usage(rows))
         .await
@@ -196,47 +270,28 @@ fn managed_rows(db: &Connection, terms: Vec<Terminal>) -> AppResult<Vec<ManagedP
     let mut rows: Vec<_> = terms
         .into_iter()
         .filter_map(|term| {
-            let kind = managed_kind(&term)?.to_owned();
+            if term.state != "live" || managed_kind(&term) != Some("session") {
+                return None;
+            }
             let workspace = term
                 .label("herdsman.workspace")
                 .and_then(|id| store::workspace_get(db, id).ok());
             let project = workspace
                 .as_ref()
                 .and_then(|ws| projects.get(&ws.project_id).cloned());
-            let session = (kind == "session")
-                .then(|| {
-                    if term.state == "live" {
-                        owning_session(db, &term)
-                    } else {
-                        labeled_session(db, &term)
-                    }
-                })
-                .flatten();
-            let leftover = kind != "floating-terminal"
-                && (workspace
-                    .as_ref()
-                    .is_none_or(|ws| ws.deleted_at.is_some() || ws.archived_at.is_some())
-                    || project.is_none()
-                    || (kind == "session" && session.is_none()));
-            let title = term
-                .title
-                .as_deref()
-                .filter(|title| !title.trim().is_empty());
-            let name = match kind.as_str() {
-                "session" => session
-                    .as_ref()
-                    .and_then(|s| s.title.clone())
-                    .or_else(|| term.label("herdsman.engine").map(str::to_owned))
-                    .unwrap_or_else(|| "Agent session".into()),
-                "terminal" => title.unwrap_or("Workspace terminal").to_owned(),
-                _ => title.unwrap_or("Floating terminal").to_owned(),
-            };
+            let session = owning_session(db, &term);
+            let leftover = workspace
+                .as_ref()
+                .is_none_or(|ws| ws.deleted_at.is_some() || ws.archived_at.is_some())
+                || project.is_none()
+                || session.is_none();
+            let name = session
+                .as_ref()
+                .and_then(|s| s.title.clone())
+                .or_else(|| term.label("herdsman.engine").map(str::to_owned))
+                .unwrap_or_else(|| "Agent session".into());
             Some(ManagedProcess {
                 address: term.address,
-                kind,
-                state: term.state,
-                exit_code: term.exit_code,
-                reason: term.reason,
                 leftover,
                 name,
                 project,
@@ -276,25 +331,23 @@ pub(crate) async fn managed_process_stop(
     let _lifecycle = workspace_terminal::LIFECYCLE.lock().await;
     let hc = st.hc()?;
     let term = hc.get(&address).await?;
-    let Some(kind) = managed_kind(&term).filter(|_| {
-        term.state == "live" && term.address == address && term.created_ms == created_ms
-    }) else {
+    if managed_kind(&term) != Some("session")
+        || term.state != "live"
+        || term.address != address
+        || term.created_ms != created_ms
+    {
         return Err(AppError::new(
             "process_changed",
             "This process is no longer running. Refresh and try again.",
         ));
-    };
-    if kind == "session" {
-        let session = owning_session(&st.db.lock(), &term);
-        if let Some(session) = session {
-            let _session_lock = agent::lock_session_lifecycle(&st, &session)?;
-            stop_session_runtime(&st, &session, Some((&address, created_ms))).await?;
-            return Ok(());
-        }
-        hc.kill(&address).await
-    } else {
-        workspace_terminal::stop(hc, term).await
     }
+    let session = owning_session(&st.db.lock(), &term);
+    if let Some(session) = session {
+        let _session_lock = agent::lock_session_lifecycle(&st, &session)?;
+        stop_session_runtime(&st, &session, Some((&address, created_ms))).await?;
+        return Ok(());
+    }
+    hc.kill(&address).await
 }
 
 #[cfg(test)]
@@ -310,12 +363,8 @@ mod tests {
             .spawn()
             .unwrap();
         let parent = std::process::id();
-        let managed = |address: &str, pid, state: &str| ManagedProcess {
+        let managed = |address: &str, pid| ManagedProcess {
             address: address.into(),
-            kind: "terminal".into(),
-            state: state.into(),
-            exit_code: None,
-            reason: None,
             leftover: false,
             name: String::new(),
             project: None,
@@ -329,30 +378,28 @@ mod tests {
             usage: Vec::new(),
         };
         let snapshot = sample_usage(vec![
-            managed("t0", parent, "finished"),
-            managed("t1", parent, "live"),
-            managed("t2", child.id(), "live"),
-            managed("remote/t1", parent, "live"),
+            managed("t1", parent),
+            managed("t2", child.id()),
+            managed("remote/t1", parent),
         ]);
         let _ = child.kill();
         let _ = child.wait();
 
         assert!(snapshot.logical_cpus > 0);
         assert!(snapshot.total_memory_bytes > 0);
-        assert!(snapshot.processes[0].usage.is_empty());
-        let root = &snapshot.processes[1].usage;
+        let root = &snapshot.processes[0].usage;
         assert!(root.iter().any(|usage| usage.pid == parent
             && usage.memory_bytes > 0
             && usage
                 .cpu_percent
                 .is_some_and(|cpu| (0.0..=100.0).contains(&cpu))));
         assert!(!root.iter().any(|usage| usage.pid == child.id()));
-        let child_usage = &snapshot.processes[2].usage[0];
+        let child_usage = &snapshot.processes[1].usage[0];
         assert_eq!(child_usage.pid, child.id());
         let argv = shell_words::split(child_usage.command.as_deref().unwrap()).unwrap();
         assert!(argv[0].ends_with("sleep"));
         assert_eq!(argv[1..], ["15"]);
-        assert!(snapshot.processes[3].usage.is_empty());
+        assert!(snapshot.processes[2].usage.is_empty());
     }
 
     #[test]
@@ -380,7 +427,7 @@ mod tests {
     }
 
     #[test]
-    fn previous_agent_runtime_keeps_its_session_in_history() {
+    fn hc_inventory_includes_open_app_terminals_and_process_manager_lists_live_agent_roots() {
         let db = store::open_memory().unwrap();
         let project = store::project_add(&db, "Project", "/project").unwrap();
         let workspace = store::workspace_insert(
@@ -396,11 +443,10 @@ mod tests {
         .unwrap();
         let session =
             store::session_insert(&db, &workspace.id, "codex", "ask", Some("Build")).unwrap();
-        store::session_set_terminal(&db, &session.id, Some("t2")).unwrap();
-        let mut previous: Terminal = serde_json::from_value(json!({
+        store::session_set_terminal(&db, &session.id, Some("t1")).unwrap();
+        let root: Terminal = serde_json::from_value(json!({
             "address": "t1",
-            "state": "finished",
-            "exit_code": 7,
+            "state": "live",
             "labels": {
                 "herdsman.app": "1",
                 "herdsman.kind": "session",
@@ -410,15 +456,42 @@ mod tests {
             }
         }))
         .unwrap();
-        let rows = managed_rows(&db, vec![previous.clone()]).unwrap();
+        let mut previous = root.clone();
+        previous.address = "t0".into();
+        previous.state = "finished".into();
+        let mut terms: Vec<Terminal> = serde_json::from_value(json!([
+            {"address": "t2", "state": "live", "labels": {"herdsman.app": "1", "herdsman.kind": "terminal"}},
+            {"address": "t3", "state": "live", "labels": {"herdsman.app": "1", "herdsman.kind": "floating-terminal"}},
+            {"address": "t4", "state": "live", "labels": {"herdsman.task": "codegraph"}},
+            {"address": "t5", "state": "finished", "parent": "t0"},
+            {"address": "t6", "state": "live", "parent": "t5"},
+            {"address": "t7", "state": "live"},
+            {"address": "t8", "state": "live", "parent": "t7"},
+        ]))
+        .unwrap();
+        terms.extend([root, previous]);
+
+        let open = open_hc_terminals(&db, &terms);
+        assert_eq!(
+            open.iter()
+                .map(|term| (term.address.as_str(), term.kind.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                ("t1", "session"),
+                ("t2", "terminal"),
+                ("t3", "floating-terminal"),
+                ("t4", "codegraph"),
+                ("t6", "child")
+            ]
+        );
+        assert_eq!(open[0].name.as_deref(), Some("Build"));
+        assert_eq!(open[4].parent.as_deref(), Some("t5"));
+
+        let rows = managed_rows(&db, terms).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].address, "t1");
         assert_eq!(rows[0].name, "Build");
-        assert_eq!(rows[0].exit_code, Some(7));
         assert!(!rows[0].leftover);
         assert_eq!(rows[0].session.as_ref().unwrap().id, session.id);
-
-        previous.state = "live".into();
-        let rows = managed_rows(&db, vec![previous]).unwrap();
-        assert!(rows[0].leftover);
-        assert!(rows[0].session.is_none());
     }
 }

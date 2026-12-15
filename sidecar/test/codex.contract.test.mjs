@@ -192,9 +192,12 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
       } else result({ turnId: 'child-turn' });
       break;
     case 'model/list': {
-      const model = (name, efforts) => ({ model: name, displayName: name, isDefault: name === 'test-model', contextWindow: name === 'test-model' ? 1000 : undefined, supportedReasoningEfforts: efforts.map((effort) => ({
-        reasoningEffort: effort, description: effort + ' reasoning',
-      })) });
+      const model = (name, efforts) => ({
+        model: name, displayName: name, isDefault: name === 'test-model',
+        contextWindow: name === 'test-model' ? 1000 : undefined,
+        defaultReasoningEffort: efforts[0],
+        supportedReasoningEfforts: efforts.map((effort) => ({ reasoningEffort: effort, description: effort + ' reasoning' })),
+      });
       result(msg.params.cursor ? { data: [model('limited-model', [])] }
         : { data: [model('test-model', ['medium', 'high'])], nextCursor: 'next-model' });
       break;
@@ -204,7 +207,10 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
       ...extraRoots.flatMap((root) => skillAt(root, 'user')),
       ...skillsIn(path.join(msg.params.cwds[0], '.agents/skills'), 'repo'),
     ] }] }); break;
-    case 'config/read': result({ config: { mcp_servers: { 'fixture-tool': { enabled: true } } } }); break;
+    case 'config/read': result({ config: {
+      mcp_servers: { 'fixture-tool': { enabled: true } },
+      model_reasoning_effort: process.env.CODEX_HOME && fs.existsSync(path.join(process.env.CODEX_HOME, 'reasoning-config')) ? 'high' : undefined,
+    } }); break;
     case 'thread/start':
       if (msg.params.ephemeral) {
         if (msg.params.approvalPolicy !== 'never' || msg.params.permissions !== ':read-only' ||
@@ -1019,6 +1025,9 @@ test('Codex applies the selected effort, resets to workspace defaults, and rejec
   }
   const models = await command('list_models');
   assert.equal(models.default_model, 'test-model');
+  assert.equal(models.default_reasoning_effort, 'medium');
+  fs.writeFileSync(path.join(dataDir, 'reasoning-config'), '');
+  assert.equal((await command('list_models')).default_reasoning_effort, 'high');
   assert.deepEqual(models.models.map((row) => row.context_window), [1000, 2000]);
   assert.deepEqual(models.models.map((row) => row.reasoning_efforts.map((option) => option.value)), [['medium', 'high'], []]);
   assert.equal((await command('check_reasoning', { effort: 'high', model: 'test-model' })).type, 'ack');

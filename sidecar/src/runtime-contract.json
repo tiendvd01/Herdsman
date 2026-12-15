@@ -59,7 +59,7 @@
     "live": { "last_seq": "integer" },
     "ack": {},
     "error": { "code": "string", "message?": "string", "expected?": "integer", "replay?": "boolean", "last_seq?": "integer" },
-    "models": { "models": [{ "value": "string", "display_name": "string", "description": "string" }], "current": "string|null", "default_model?": "string|null", "context_window?": "integer" },
+    "models": { "models": [{ "value": "string", "display_name": "string", "description": "string", "default_reasoning_effort?": "string" }], "current": "string|null", "default_model?": "string|null", "default_reasoning_effort?": "string", "context_window?": "integer" },
     "commands": { "commands": [{ "name": "string", "description?": "string", "argument_hint?": "string", "builtin?": "boolean" }] },
     "forked": { "engine_session_id": "string", "model": "string|null", "permission_mode": "$mode" },
     "side_answer": { "answer": "string" },

@@ -65,8 +65,12 @@ const openMenu = (level: string) =>
   fireEvent.keyDown(screen.getByRole('button', { name: `Reasoning: ${level}` }), { key: 'Enter' });
 
 it('offers Default and the effective model’s levels through a keyboard-accessible menu', async () => {
+  vi.mocked(api.sessionListModels).mockResolvedValue({
+    models, current: 'test-model', default_reasoning_effort: 'medium',
+  });
   const update = renderComposer({ model: null });
-  openMenu('Default');
+  await screen.findByRole('button', { name: 'Reasoning: Medium' });
+  openMenu('Medium');
   const high = await screen.findByRole('menuitemradio', { name: /High/ });
   expect(screen.getByRole('menuitemradio', { name: 'Default' }).getAttribute('aria-checked')).toBe('true');
   fireEvent.click(high);
@@ -77,14 +81,24 @@ it('offers Default and the effective model’s levels through a keyboard-accessi
 
 it('offers Claude effort for the default model before the first message', async () => {
   vi.mocked(api.sessionListModels).mockResolvedValue({
-    models, current: null, default_model: 'test-model',
+    models, current: null, default_model: 'test-model', default_reasoning_effort: 'medium',
   });
   renderComposer({ engine: 'claude', model: null });
-  await screen.findByRole('button', { name: 'Reasoning: Default' });
-  openMenu('Default');
+  await screen.findByRole('button', { name: 'Reasoning: Medium' });
+  openMenu('Medium');
   fireEvent.click(await screen.findByRole('menuitemradio', { name: /High/ }));
   await waitFor(() => expect(api.sessionSetReasoningEffort).toHaveBeenCalledWith(session.id, 'high', null, null));
   await waitFor(() => expect(api.sessionListModels).toHaveBeenCalledTimes(2));
+});
+
+it('shows Auto until the default effort for the newly selected model is available', async () => {
+  vi.mocked(api.sessionListModels).mockResolvedValue({
+    models, current: 'test-model', default_reasoning_effort: 'medium',
+  });
+  const update = renderComposer();
+  await screen.findByRole('button', { name: 'Reasoning: Medium' });
+  update({ model: 'limited-model' });
+  expect(screen.getByRole('button', { name: 'Reasoning: Auto' })).toBeTruthy();
 });
 
 it('preserves an effort during a catalog failure and clears it after confirmed incompatibility', async () => {

@@ -2,7 +2,7 @@ import { motion } from 'motion/react';
 import { interfaceTransition, useReduceInterfaceMotion } from '@/lib/interfaceMotion';
 import { SidebarLayout } from './SidebarLayout';
 import { useEffect, useRef, useState } from 'react';
-import { Activity, AtSign, Folders, GitPullRequest, Layers, MessagesSquare, NotebookPen, PanelLeftClose, PanelLeftOpen, Plug, Settings } from 'lucide-react';
+import { Activity, AtSign, Folders, GitPullRequest, Layers, MessagesSquare, NotebookPen, PanelLeftClose, PanelLeftOpen, Plug, Settings, Terminal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Tooltip } from '@/components/ui/tooltip';
 import { effectiveShortcut, shortcutLabel, useShortcutBindings } from '@/lib/keyboardShortcuts';
@@ -32,6 +32,7 @@ export function NavigationRail({ unread, mentionsUnread = 0 }: { unread: number;
     { id: 'notes', name: 'Notes', Icon: NotebookPen },
     { id: 'skills', name: 'Skills', Icon: Layers },
     { id: 'mcp', name: 'MCP', Icon: Plug },
+    { id: 'hc-terminals', name: 'HC Terminals', Icon: Terminal },
     { id: 'processes', name: 'Process Manager', Icon: Activity },
     { id: 'settings', name: 'Settings', Icon: Settings },
   ] satisfies { id: Screen; name: string; Icon: typeof Folders }[];

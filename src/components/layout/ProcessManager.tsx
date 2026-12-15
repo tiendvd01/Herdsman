@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Activity, Bot, Cpu, MemoryStick, RefreshCw, Terminal, TriangleAlert } from 'lucide-react';
+import { Activity, Bot, Cpu, MemoryStick, RefreshCw, TriangleAlert } from 'lucide-react';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -16,23 +16,14 @@ import { useUiStore } from '@/stores/useUiStore';
 import { ModuleHeader } from './ModuleHeader';
 
 const processKey = ['managed-processes'] as const;
-const processFilters = ['Running', 'Ended', 'All'] as const;
-
 const groups = [
-  { title: 'Agent sessions', Icon: Bot, tone: 'info', matches: (p: ManagedProcess) => !p.leftover && p.kind === 'session' },
-  { title: 'Terminals', Icon: Terminal, tone: 'success', matches: (p: ManagedProcess) => !p.leftover && p.kind !== 'session' },
-  { title: 'Leftovers', Icon: TriangleAlert, tone: 'warn', matches: (p: ManagedProcess) => p.leftover },
+  { title: 'Agent sessions', Icon: Bot, tone: 'info', matches: (p: ManagedProcess) => !p.leftover },
+  { title: 'Leftover agent processes', Icon: TriangleAlert, tone: 'warn', matches: (p: ManagedProcess) => p.leftover },
 ] as const;
 
 const metrics = {
   CPU: { Icon: Cpu, text: 'text-git-rename-fg', fill: 'bg-st-working', surface: 'border-st-working/30 bg-st-working/10' },
   Memory: { Icon: MemoryStick, text: 'text-diff-add-fg', fill: 'bg-st-done', surface: 'border-st-done/30 bg-diff-add' },
-};
-
-const kindLabels = {
-  session: 'Agent session',
-  terminal: 'Workspace terminal',
-  'floating-terminal': 'Floating terminal',
 };
 
 function sumUsage(usage: ProcessUsage[]) {
@@ -77,7 +68,7 @@ function UsageSummary({ rows, logicalCpus, totalMemory }: {
       </div>
       {(measured < rows.length || total.cpuSamples < usage.length) && (
         <p className="text-xs text-warn-fg">
-          Partial measurements · {measured} of {rows.length} runtimes sampled
+          Partial measurements · {measured} of {rows.length} sessions sampled
           {total.cpuSamples < usage.length && ` · CPU available for ${total.cpuSamples} of ${usage.length} processes`}
         </p>
       )}
@@ -118,7 +109,7 @@ function RuntimeUsage({ usage, pid, launchCommand }: {
       {!root?.command && launchCommand && <span className="text-xs text-muted-foreground">Launch command</span>}
       <ProcessCommand command={root?.command ?? launchCommand} />
       {children.length > 0 && (
-        <details className="text-xs text-muted-foreground">
+        <details open className="text-xs text-muted-foreground">
           <summary className="cursor-pointer">{usage.length} processes</summary>
           <ul className="mt-2 flex flex-col gap-2 border-l border-border pl-3">
             {usage.map((process) => (
@@ -150,13 +141,10 @@ export function ProcessManager() {
     refetchInterval: 3000,
     retry: false,
   });
-  const names = useUiStore((s) => s.workspaceTerminalNames);
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState<(typeof processFilters)[number]>('Running');
   const [target, setTarget] = useState<ManagedProcess>();
   const stopButton = useRef<HTMLButtonElement | null>(null);
   const searchInput = useRef<HTMLInputElement>(null);
-  const nameFor = (p: ManagedProcess) => names[p.address] || p.name;
   const stop = useMutation({
     mutationFn: (p: ManagedProcess) => api.managedProcessStop(p.address, p.created_ms),
     onSuccess: async (_, p) => {
@@ -166,10 +154,6 @@ export function ProcessManager() {
         processes: snapshot.processes.filter((row) => row.address !== p.address || row.created_ms !== p.created_ms),
       }));
       setTarget(undefined);
-      if (p.kind === 'terminal') {
-        useUiStore.getState().setWorkspaceTerminalName(p.address);
-        if (p.workspace) void client.invalidateQueries({ queryKey: qk.workspaceTerminals(p.workspace.id) });
-      }
       if (p.session) void client.invalidateQueries({ queryKey: qk.sessions(p.session.workspace_id) });
     },
     onError: (error) => toast(errMsg(error), 'error'),
@@ -178,11 +162,9 @@ export function ProcessManager() {
 
   const query = search.trim().toLowerCase();
   const allRows = processes.data?.processes ?? [];
-  const running = allRows.filter((p) => p.state === 'live');
-  const filteredRows = allRows.filter((p) => filter === 'All' || (p.state === 'live') === (filter === 'Running'));
-  const rows = filteredRows.filter((p) => !query || [
-    nameFor(p), p.project, p.workspace?.name, p.workspace?.branch, p.state, p.reason,
-    kindLabels[p.kind], p.address, p.cwd, p.pid?.toString(), p.command, p.launch_command,
+  const rows = allRows.filter((p) => !query || [
+    p.name, p.project, p.workspace?.name, p.workspace?.branch,
+    p.address, p.cwd, p.pid?.toString(), p.command, p.launch_command,
   ].some((value) => value?.toLowerCase().includes(query)) || p.usage.some((process) =>
     process.name.toLowerCase().includes(query) || process.command?.toLowerCase().includes(query)
     || String(process.pid).includes(query)));
@@ -193,33 +175,22 @@ export function ProcessManager() {
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-3">
         <Input ref={searchInput} aria-label="Search processes" placeholder="Search processes…" value={search}
           className="min-w-36 max-w-sm flex-1" onChange={(event) => setSearch(event.target.value)} />
-        <div role="group" aria-label="Process status" className="flex gap-0.5 rounded-md border border-border bg-muted p-0.5">
-          {processFilters.map((value) => (
-            <Button key={value} size="xs" variant={filter === value ? 'outline' : 'muted'}
-              aria-pressed={filter === value} onClick={() => setFilter(value)}>{value}</Button>
-          ))}
-        </div>
         <Button variant="outline" size="icon-sm" aria-label="Refresh processes" title="Refresh processes"
           disabled={processes.isFetching} onClick={() => void processes.refetch()}>
           <RefreshCw aria-hidden="true" />
         </Button>
-        {processes.data && <span className="ml-auto text-xs text-muted-foreground">{running.length} running · {allRows.length - running.length} ended</span>}
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
         {processes.isPending && <Spinner label="Loading processes" className="text-muted-foreground" />}
         {processes.isError && <p role="alert" className="mb-3 text-sm text-destructive">{errMsg(processes.error)}</p>}
         {processes.data && (
-          <UsageSummary rows={running} logicalCpus={processes.data.logical_cpus} totalMemory={processes.data.total_memory_bytes} />
+          <UsageSummary rows={allRows} logicalCpus={processes.data.logical_cpus} totalMemory={processes.data.total_memory_bytes} />
         )}
         {processes.isSuccess && rows.length === 0 && (
           <Empty>
             <EmptyHeader>
               <EmptyMedia><Activity aria-hidden="true" /></EmptyMedia>
-              <EmptyDescription>{query ? 'No matching processes.' : {
-                Running: 'No Herdsman processes are running.',
-                Ended: 'No ended Herdsman processes.',
-                All: 'No Herdsman processes found.',
-              }[filter]}</EmptyDescription>
+              <EmptyDescription>{query ? 'No matching processes.' : 'No agent sessions are running.'}</EmptyDescription>
             </EmptyHeader>
           </Empty>
         )}
@@ -237,26 +208,13 @@ export function ProcessManager() {
                   {entries.map((p) => (
                     <li key={`${p.address}:${p.created_ms}`} className="flex flex-wrap items-center gap-3 px-3 py-2 even:bg-muted/30">
                       <div className="flex min-w-40 flex-1 flex-col gap-1">
-                        <div className="flex min-w-0 flex-wrap items-center gap-2">
-                          <span className="break-all text-sm font-medium">{nameFor(p)}</span>
-                          <Badge variant={tone}>{kindLabels[p.kind]}</Badge>
-                          {p.state === 'live'
-                            ? filter === 'All' && <Badge variant="success">Running</Badge>
-                            : <Badge variant={p.state === 'finished' && !p.exit_code ? 'outline' : 'warn'} className="capitalize">
-                              {p.state}{p.exit_code != null && ` · exit ${p.exit_code}`}
-                            </Badge>}
-                        </div>
+                        <span className="break-all text-sm font-medium">{p.name}</span>
                         <p className="truncate text-xs text-muted-foreground" title={p.cwd}>
                           {[p.project, p.workspace?.name || p.workspace?.branch, p.cwd].filter(Boolean).join(' · ')}
                         </p>
                         <p className="truncate font-mono text-xs text-muted-foreground">
-                          {[p.address, p.pid != null && `PID ${p.pid}`, p.command].filter(Boolean).join(' · ')}
+                          {[p.pid != null && `PID ${p.pid}`, p.command].filter(Boolean).join(' · ')}
                         </p>
-                        {p.state !== 'live' && (p.created_ms != null || p.reason) && (
-                          <p className="break-words text-xs text-muted-foreground">
-                            {[p.created_ms != null && `Started ${new Date(p.created_ms).toLocaleString()}`, p.reason].filter(Boolean).join(' · ')}
-                          </p>
-                        )}
                       </div>
                       {p.session && p.workspace && !p.leftover && (
                         <Button size="sm" variant="ghost" onClick={() => {
@@ -265,17 +223,13 @@ export function ProcessManager() {
                           void openStoredSession(client, { session: p.session, workspace: p.workspace });
                         }}>Open session</Button>
                       )}
-                      {p.state === 'live' && (
-                        <Button size="sm" variant="outline" aria-label={`Stop ${nameFor(p)}`}
-                          disabled={stop.isPending || processes.isError}
-                          onClick={(event) => {
-                            stopButton.current = event.currentTarget;
-                            setTarget(p);
-                          }}>Stop</Button>
-                      )}
-                      {p.state === 'live'
-                        ? <RuntimeUsage usage={p.usage} pid={p.pid} launchCommand={p.launch_command} />
-                        : p.launch_command && <ProcessCommand command={p.launch_command} />}
+                      <Button size="sm" variant="outline" aria-label={`Stop ${p.name}`}
+                        disabled={stop.isPending || processes.isError}
+                        onClick={(event) => {
+                          stopButton.current = event.currentTarget;
+                          setTarget(p);
+                        }}>Stop session</Button>
+                      <RuntimeUsage usage={p.usage} pid={p.pid} launchCommand={p.launch_command} />
                     </li>
                   ))}
                 </ul>
@@ -285,8 +239,8 @@ export function ProcessManager() {
         </div>
       </div>
       <ConfirmDialog open={!!target} onOpenChange={(open) => { if (!open && !stop.isPending) setTarget(undefined); }}
-        title="Stop process?" description={target && `Stop ${nameFor(target)} and any work running inside it?`}
-        destructive confirmLabel="Stop process" busy={stop.isPending}
+        title="Stop agent session?" description={target && `Stop ${target.name} and any work running in this session?`}
+        destructive confirmLabel="Stop session" busy={stop.isPending}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           const button = stopButton.current;
