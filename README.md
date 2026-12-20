@@ -4,6 +4,8 @@
 
 Herdsman is a desktop workspace for developers who use Claude or Codex across Git projects. Keep a coding session, its working tree, and a terminal together so you can follow an agent’s progress and review its changes before moving on to the next task.
 
+![Herdsman showing a Codex conversation, test results, changed files, and the Git graph in the sample Atlas workspace](docs/images/herdsman-workspace.png)
+
 ## Install on macOS
 
 1. Install Node.js 24 and the herdr-core CLI (`hc`), which runs Herdsman's agent terminals. [Node.js downloads](https://nodejs.org/en/download) · [herdr-core installation](https://herdr.dev/core/)
