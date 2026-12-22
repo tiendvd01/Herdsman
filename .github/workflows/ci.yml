@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '12.18.0'
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: pnpm install --frozen-lockfile
+      # Typechecks, and leaves the dist/ folder the Rust build embeds.
+      - run: pnpm build
+      - run: pnpm test
+      - name: Check agent contracts
+        env:
+          HERDSMAN_SKIP_SMOKE: '1'
+        working-directory: sidecar
+        run: node --test --test-concurrency=1 test/*.test.mjs
+      - run: cargo test --manifest-path src-tauri/Cargo.toml
