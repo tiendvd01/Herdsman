@@ -35,8 +35,8 @@ export function useWorkspaceTerminals(workspaceId: string | undefined, visible: 
     queryFn: () => api.workspaceTerminalList(workspaceId!),
     enabled: visible && !!workspaceId,
     retry: false,
-    refetchInterval: ({ state }) => state.error || state.data?.length ? 1000 : false,
-    refetchIntervalInBackground: true,
+    // terminals:changed and hc:connection refresh the list; each request starts an hc process.
+    refetchInterval: ({ state }) => state.error ? 1000 : false,
   });
   const terminals = list.isError ? [] : (list.data ?? []).filter((terminal) =>
     (isNeovimTerminal(terminal) || terminal.labels?.['herdsman.terminal_view'] === 'tab') === inTab);

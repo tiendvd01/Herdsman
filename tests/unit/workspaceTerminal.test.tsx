@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { emit } from '@tauri-apps/api/event';
+import { mockIPC } from '@tauri-apps/api/mocks';
 import { CommandDialog } from '@/components/command/CommandDialog';
 import { IS_MAC } from '@/lib/platform';
 import { RightPanel } from '@/components/panels/RightPanel';
@@ -8,6 +10,7 @@ import { WorkspaceView } from '@/components/layout/WorkspaceView';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Toaster } from '@/components/ui/toast';
 import { api } from '@/lib/api';
+import { useBackendEvents } from '@/lib/events';
 import { qk } from '@/lib/queries';
 import { useFileStore } from '@/stores/useFileStore';
 import { useUiStore } from '@/stores/useUiStore';
@@ -324,17 +327,25 @@ describe('workspace launcher', () => {
     expect(connection.closest('[role="tabpanel"][hidden]')).toBeNull();
   });
 
-  it.each(['shell exit', 'hc failure'])('removes a workspace terminal tab after %s', async (reason) => {
+  it.each([
+    ['shell exit', 'terminals:changed', { workspace_id: 'w1' }],
+    ['hc failure', 'hc:connection', { connected: false }],
+  ])('removes a workspace terminal tab after %s', async (reason, event, payload) => {
+    mockIPC(() => null, { shouldMockEvents: true });
     useUiStore.setState({ workspaceTerminalOpen: true });
     const list = vi.mocked(api.workspaceTerminalList);
     list.mockResolvedValue([{ address: 't1', state: 'live' }]);
-    renderWorkspace();
+    const client = mountWorkspace();
+    renderHook(useBackendEvents, {
+      wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+    });
     expect(await screen.findByText('Connected to t1')).toBeTruthy();
 
     if (reason === 'shell exit') list.mockResolvedValue([]);
     else list.mockRejectedValue(new Error('hc is unavailable'));
+    await act(() => emit(event, payload));
 
-    await waitFor(() => expect(screen.queryByRole('tab', { name: 'Terminal 1' })).toBeNull(), { timeout: 3000 });
+    await waitFor(() => expect(screen.queryByRole('tab', { name: 'Terminal 1' })).toBeNull());
     expect(api.workspaceTerminalStop).not.toHaveBeenCalled();
   });
 
