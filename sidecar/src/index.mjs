@@ -1267,7 +1267,9 @@ for (const sig of ['SIGTERM', 'SIGHUP', 'SIGINT']) process.on(sig, () => {
   }
   void shutdown(0).catch(() => {});
 });
-process.on('uncaughtException', () => {
+process.on('uncaughtException', (error) => {
+  // The diagnostic keeps no text, so the session terminal (`hc read`) is where the stack can be found.
+  console.error(error);
   diagnostic('runtime_unexpected_error', log.seq);
   const details = { code: 'sidecar', message: 'The agent encountered an unexpected error.', recoverable: false };
   try { emit('error', details); } catch { emit('error', details, { live: true }); }
