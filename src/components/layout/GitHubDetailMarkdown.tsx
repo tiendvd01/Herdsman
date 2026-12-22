@@ -1,0 +1,34 @@
+import type { ComponentProps, ReactNode } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+
+function safeUrl(value?: string) {
+  if (!value) return;
+  try {
+    const url = new URL(value);
+    if ((url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password) return url.href;
+  } catch {
+    // Invalid or relative URL.
+  }
+}
+
+export function GitHubDetailLink({ url, children }: { url?: string; children: ReactNode }) {
+  const href = safeUrl(url);
+  return href ? <a href={href} target="_blank" rel="noopener noreferrer" className="wrap-anywhere text-git-rename-fg underline">{children}</a> : null;
+}
+
+const markdownComponents: ComponentProps<typeof ReactMarkdown>['components'] = {
+  a: ({ href, children }) => <>{safeUrl(href) ? <GitHubDetailLink url={href}>{children}</GitHubDetailLink> : children}</>,
+  img: ({ alt }) => <>{alt}</>,
+  table: ({ children }) => <div className="overflow-x-auto"><table>{children}</table></div>,
+};
+
+export function GitHubDetailMarkdown({ body }: { body: string }) {
+  return (
+    <div className="prose-hs min-w-0 wrap-anywhere [&_pre]:overflow-x-auto">
+      <ReactMarkdown skipHtml remarkPlugins={[remarkGfm]} urlTransform={(url) => safeUrl(url) ?? ''} components={markdownComponents}>
+        {body}
+      </ReactMarkdown>
+    </div>
+  );
+}

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Composer } from '@/components/composer/Composer';
@@ -102,6 +102,79 @@ it('copies the issue link and keeps the mention unread', async () => {
   expect(screen.getByRole('button', { name: 'Mark org/app #42 as read' })).toBeTruthy();
   expect(invoke).not.toHaveBeenCalledWith('issue_mention_context', expect.anything());
   expect(invoke).not.toHaveBeenCalledWith('issue_mention_mark_read', expect.anything());
+});
+
+it('previews an issue and its mention in Herdsman, then returns focus to the filtered list', async () => {
+  useUiStore.getState().setGitHubAccount('alice');
+  invoke.mockImplementation(async (command) => {
+    if (command === 'issue_mentions') return [{
+      threadId: '1', repository: 'org/app', number: 42, title: 'Broken save button', reason: 'mention',
+      unread: true, updatedAt: '2026-12-01T02:15:00Z',
+    }];
+    if (command === 'issue_mention_context') return {
+      viewer: 'alice', title: 'Broken save button', body: '## Steps to reproduce\n\n1. Select **Save**.',
+      comments: [{ databaseId: 778, author: { login: 'carol' }, body: 'Confirmed the behavior.' }],
+      mentionedComment: { databaseId: 777, author: { login: 'bob' }, body: '@alice can you take a look?' },
+    };
+  });
+
+  render(<QueryClientProvider client={new QueryClient()}><IssueMentionsView /></QueryClientProvider>);
+  const trigger = await screen.findByRole('button', { name: /^Broken save button.*View issue details/ });
+  const search = screen.getByRole<HTMLInputElement>('searchbox');
+  fireEvent.change(search, { target: { value: 'save' } });
+  fireEvent.click(trigger);
+
+  const dialog = screen.getByRole('dialog', { name: 'Issue details' });
+  const detail = within(dialog);
+  expect(detail.getByRole('tab', { name: 'Summary', selected: true })).toBeTruthy();
+  expect(await detail.findByRole('heading', { name: 'Steps to reproduce' })).toBeTruthy();
+  expect(document.activeElement).toBe(detail.getByRole('heading', { name: 'Broken save button' }));
+  expect(invoke).toHaveBeenCalledWith('issue_mention_context', { githubAccount: 'alice', repository: 'org/app', number: 42 });
+
+  fireEvent.mouseDown(detail.getByRole('tab', { name: 'Timeline' }), { button: 0, ctrlKey: false });
+  const timeline = within(detail.getByRole('tabpanel', { name: 'Timeline' }));
+  expect(timeline.getByText('@alice can you take a look?')).toBeTruthy();
+  expect(timeline.getByText('Mentions you')).toBeTruthy();
+  expect(timeline.getByText('Confirmed the behavior.')).toBeTruthy();
+  expect(invoke.mock.calls.some(([command]) => command === 'issue_mention_open' || command === 'issue_mention_mark_read')).toBe(false);
+
+  fireEvent.keyDown(dialog, { key: 'Escape' });
+  expect(screen.queryByRole('dialog', { name: 'Issue details' })).toBeNull();
+  expect(search.value).toBe('save');
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
+
+  fireEvent.click(trigger);
+  const reopened = within(screen.getByRole('dialog', { name: 'Issue details' }));
+  fireEvent.click(reopened.getByRole('button', { name: 'Open on GitHub' }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith('issue_mention_open', { repository: 'org/app', number: 42, commentId: 777 }));
+  expect(await reopened.findByRole('button', { name: 'Mark org/app #42 as unread' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /^Broken save button.*View issue details/ })).toBeNull();
+  fireEvent.click(reopened.getByRole('button', { name: 'Back to list' }));
+  await waitFor(() => expect(document.activeElement).toBe(search));
+});
+
+it('keeps the issue preview available when details fail and reloads it on retry', async () => {
+  let fail = true;
+  invoke.mockImplementation(async (command) => {
+    if (command === 'issue_mentions') return [{
+      threadId: '1', repository: 'org/app', number: 28, title: 'Assigned issue', reason: 'assign',
+      unread: true, updatedAt: '2026-12-01T02:15:00Z',
+    }];
+    if (command === 'issue_mention_context') {
+      if (fail) throw { message: 'Could not load the discussion.' };
+      return { viewer: 'alice', title: 'Assigned issue', body: 'Updated description', comments: [], mentionedComment: null };
+    }
+  });
+
+  render(<QueryClientProvider client={new QueryClient()}><IssueMentionsView /></QueryClientProvider>);
+  fireEvent.click(await screen.findByRole('button', { name: /^Assigned issue.*View issue details/ }));
+  const detail = within(screen.getByRole('dialog', { name: 'Issue details' }));
+  expect((await detail.findByRole('alert')).textContent).toContain('Could not load the discussion.');
+  expect(detail.getByRole('button', { name: 'Open on GitHub' })).toBeTruthy();
+  fail = false;
+  fireEvent.click(detail.getByRole('button', { name: 'Refresh details' }));
+  expect(await detail.findByText('Updated description')).toBeTruthy();
+  expect(detail.queryByRole('alert')).toBeNull();
 });
 
 it.each([
