@@ -124,13 +124,6 @@ export interface McpServerInput {
   headers: { key: string; value?: string }[];
 }
 
-export interface SlackTokenStatus {
-  source: { kind: 'settings' | 'mcp'; server: string | null } | null;
-  team: string | null;
-  user: string | null;
-  error: string | null;
-}
-
 export interface Note {
   id: string;
   /** Local day, YYYY-MM-DD; one note per day, and its title. */
@@ -138,22 +131,6 @@ export interface Note {
   body: string;
   createdAt: number;
   updatedAt: number;
-}
-
-export interface SlackThread {
-  id: string;
-  channel: string;
-  ts: string;
-  url: string;
-  title: string;
-  createdAt: number;
-}
-
-export interface SlackMessage {
-  ts: string;
-  user: string | null;
-  author: string;
-  text: string;
 }
 
 export interface IssueMentionContext {
@@ -345,19 +322,11 @@ export const api = {
     invoke<void>('issue_mention_mark_read', { githubAccount, threadId }),
   issueMentionOpen: (repository: string, number: number, commentId?: number | null) =>
     invoke<void>('issue_mention_open', { repository, number, commentId: commentId ?? null }),
-  slackTokenStatus: () => invoke<SlackTokenStatus>('slack_token_status'),
-  slackTokenSave: (token: string) => invoke<SlackTokenStatus>('slack_token_save', { token }),
-  slackTokenRemove: () => invoke<void>('slack_token_remove'),
   notesList: () => invoke<Note[]>('notes_list'),
   noteRemove: (id: string) => invoke<void>('note_remove', { id }),
   /** Claude writes what `instruction` asks for as bullets and adds them to the end of that day's note. */
   noteAppend: (noteDate: string, instruction: string, model: string) =>
     invoke<Note>('note_append', { noteDate, instruction, model }),
-  slackThreads: () => invoke<SlackThread[]>('slack_threads'),
-  slackThreadAdd: (link: string) => invoke<SlackThread>('slack_thread_add', { link }),
-  slackThreadRemove: (id: string) => invoke<void>('slack_thread_remove', { id }),
-  slackThreadMessages: (id: string) => invoke<SlackMessage[]>('slack_thread_messages', { id }),
-  slackTranslate: (texts: string[], language: string) => invoke<string[]>('slack_translate', { texts, language }),
   githubAccounts: () => invoke<string[]>('github_accounts'),
   fontFamilies: () => invoke<string[]>('font_families'),
   terminalFontData: (family: string) => invoke<ArrayBuffer>('terminal_font_data', { family }),

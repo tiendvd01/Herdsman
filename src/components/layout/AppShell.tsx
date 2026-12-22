@@ -32,7 +32,6 @@ import { SettingsSidebar, SettingsView, type SettingsSection } from '@/component
 import { ProjectMcpSection } from '@/components/settings/ProjectMcpSection';
 import { ProjectSkillsSection } from '@/components/settings/ProjectSkillsSection';
 import { useUiStore } from '@/stores/useUiStore';
-import { SlackThreadsView } from './SlackThreads';
 import { NotesView } from '@/components/notes/NotesView';
 
 export function AppShell() {
@@ -163,7 +162,6 @@ export function AppShell() {
           </div>
           {screen === 'pull-requests' && <PullRequestsView tracker={pullRequests} />}
           {screen === 'issue-mentions' && <IssueMentionsView />}
-          {screen === 'slack-threads' && <SlackThreadsView />}
           {screen === 'notes' && <NotesView />}
           {screen === 'hc-terminals' && <HcTerminals />}
           {screen === 'processes' && <ProcessManager />}

@@ -5,7 +5,6 @@ mod project_files;
 mod project_codegraph;
 mod project_skills;
 mod mcp;
-mod slack;
 mod notes;
 mod workspace_mcp;
 mod orchestration;
@@ -535,14 +534,6 @@ pub fn run() {
             project_skills::project_skill_catalog,
             project_skills::project_skill_change,
             mcp::mcp_catalog,
-            slack::slack_token_status,
-            slack::slack_token_save,
-            slack::slack_token_remove,
-            slack::slack_threads,
-            slack::slack_thread_add,
-            slack::slack_thread_remove,
-            slack::slack_thread_messages,
-            slack::slack_translate,
             notes::notes_list,
             notes::note_remove,
             notes::note_append,

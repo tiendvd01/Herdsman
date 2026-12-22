@@ -1,13 +1,12 @@
 import { ProjectsSettingsSection } from './ProjectsSettingsSection';
 import { GitHubSettingsSection } from './GitHubSettingsSection';
-import { SlackSettingsSection } from './SlackSettingsSection';
 import { KeyboardShortcutsSection } from './KeyboardShortcutsSection';
 import { IntegrationsSettingsSection } from './IntegrationsSettingsSection';
 import { effectiveShortcut, shortcutLabel, useShortcutBindings } from '@/lib/keyboardShortcuts';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Bell, Check, ChevronDown, Folder, GitPullRequest, Keyboard, Minus, Monitor, Moon, Paintbrush, Plug, Plus, MessagesSquare, NotebookPen, Search, Sun } from 'lucide-react';
+import { Bell, Check, ChevronDown, Folder, GitPullRequest, Keyboard, Minus, Monitor, Moon, Paintbrush, Plug, Plus, NotebookPen, Search, Sun } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { api } from '@/lib/api';
 import { toast } from '@/components/ui/toast';
@@ -35,7 +34,6 @@ const SECTIONS = [
   { id: 'projects', label: 'Projects', Icon: Folder, Content: ProjectsSettingsSection },
   { id: 'integrations', label: 'Integrations', Icon: Plug, Content: IntegrationsSettingsSection },
   { id: 'github', label: 'GitHub', Icon: GitPullRequest, Content: GitHubSettingsSection },
-  { id: 'slack', label: 'Slack', Icon: MessagesSquare, Content: SlackSettingsSection },
   { id: 'notes', label: 'Notes', Icon: NotebookPen, Content: NotesSettingsSection },
 ] as const;
 export type SettingsSection = (typeof SECTIONS)[number]['id'];
