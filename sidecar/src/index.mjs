@@ -234,18 +234,27 @@ function cancelPermission(id, by) {
   } catch {
     emit('permission_resolved', fields, { live: true });
   }
-  if (by === 'engine') leavePermissionWait();
+  leavePermissionWait(by === 'engine');
 }
 
-function leavePermissionWait() {
+// What the engine reported while a permission was open: `blocked` only covers it until the last one closes.
+let heldTurnState;
+
+// `resume` is false when nothing says the turn goes on (Stop): then only a held state is shown.
+function leavePermissionWait(resume = true) {
   if (pending.size !== 0) return;
+  const [state, kind] = heldTurnState ?? (resume ? ['working'] : []);
+  heldTurnState = undefined;
+  if (!state) return;
   try {
-    setStatus('working');
+    setStatus(state, kind);
   } catch (error) {
     console.error('Could not save the agent status');
-    emit('status', { state: 'working', kind: null }, { live: true });
-    reportStatus('working');
+    emit('status', { state, kind: kind ?? null }, { live: true });
+    reportStatus(state);
   }
+  // The turn ended behind the permission, when the queue could not move yet.
+  if (state === 'idle') queueMicrotask(drainQueue);
 }
 
 // names of servers Claude loads by itself that the project turned off. Not secret, and
@@ -342,6 +351,7 @@ const ctx = {
   },
   onTurnState(state, kind) {
     if (pending.size === 0) setStatus(state, kind);
+    else heldTurnState = [state, kind];
     if (state === 'error') pauseQueue('The agent encountered an error.');
     if (state === 'idle') {
       if (interruptRequested || kind !== 'turn_complete') {
@@ -1257,7 +1267,9 @@ for (const sig of ['SIGTERM', 'SIGHUP', 'SIGINT']) process.on(sig, () => {
   }
   void shutdown(0).catch(() => {});
 });
-process.on('uncaughtException', () => {
+process.on('uncaughtException', (error) => {
+  // The diagnostic keeps no text, so the session terminal (`hc read`) is where the stack can be found.
+  console.error(error);
   diagnostic('runtime_unexpected_error', log.seq);
   const details = { code: 'sidecar', message: 'The agent encountered an unexpected error.', recoverable: false };
   try { emit('error', details); } catch { emit('error', details, { live: true }); }

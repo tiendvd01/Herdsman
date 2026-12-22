@@ -5,7 +5,7 @@ import { motion } from 'motion/react';
 import { RotateCcw } from 'lucide-react';
 import { api, errMsg } from '@/lib/api';
 import { interfaceTransition, useReduceInterfaceMotion } from '@/lib/interfaceMotion';
-import type { Session, Workspace } from '@/lib/types';
+import type { OrchestrationWorker, Session, Workspace } from '@/lib/types';
 import { selectSendingPrompt, useSessionStore } from '@/stores/useSessionStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -23,6 +23,12 @@ import { Composer, setComposerQuote } from '@/components/composer/Composer';
 import { QuestionCard, type UserQuestion } from '@/components/permission/QuestionCard';
 import { PermissionCard } from '@/components/permission/PermissionCard';
 
+/** Reads the transcript here, so SessionView does not render again for every agent event. */
+function LiveSessionTasks({ session, workers, live }: { session: Session; workers?: OrchestrationWorker[]; live: boolean }) {
+  const items = useSessionStore((s) => live ? s.sessions[session.id]?.items : undefined);
+  return <SessionTasks session={session} workers={workers} items={items} />;
+}
+
 export function SessionView({ session, ws, visible = true }: { session: Session; ws: Workspace; visible?: boolean }) {
   const reducedMotion = useReduceInterfaceMotion();
   const qc = useQueryClient();
@@ -30,7 +36,7 @@ export function SessionView({ session, ws, visible = true }: { session: Session;
     const sessionView = s.sessions[session.id];
     if (!sessionView) return undefined;
     const { closed, error, items, loaded, mode, pending, promptQueue, streaming, syncError } = sessionView;
-    return { closed, error, items, loaded, mode, pending, hasQueuedPrompts: !!promptQueue?.entries.length,
+    return { closed, error, hasItems: items.length > 0, loaded, mode, pending, hasQueuedPrompts: !!promptQueue?.entries.length,
       hasStream: !!streaming, syncError };
   }));
   const sending = useSessionStore((s) => ws.deleted_at == null && !!selectSendingPrompt(s, session.id));
@@ -113,7 +119,7 @@ export function SessionView({ session, ws, visible = true }: { session: Session;
     }
   }
 
-  const isEmpty = view?.loaded && view.items.length === 0 && !view.hasStream && !workers?.length;
+  const isEmpty = view?.loaded && !view.hasItems && !view.hasStream && !workers?.length;
   const working = !historyOnly && !view?.closed && !view?.error && (status === 'working' || status === 'blocked');
 
   const canCompose = !historyOnly && !opening && !view?.error && (!view?.closed || needsResume);
@@ -186,8 +192,8 @@ export function SessionView({ session, ws, visible = true }: { session: Session;
         ? <QuestionCard key={`${session.id}:${p.id}`} sessionId={session.id} requestId={p.id} questions={p.input.questions as UserQuestion[]} agentName={agentName} />
         : <PermissionCard key={`${session.id}:${p.id}`} sessionId={session.id} req={p} agentName={agentName} />)}
       {visible && !historyOnly && (
-        <SessionTasks key={`tasks:${session.id}`} session={session} workers={workers}
-          items={view?.loaded && !view.closed && !view.error && !view.syncError ? view.items : undefined} />
+        <LiveSessionTasks key={`tasks:${session.id}`} session={session} workers={workers}
+          live={!!view?.loaded && !view.closed && !view.error && !view.syncError} />
       )}
       <Dialog open={!!edited} onOpenChange={(open) => { if (!open && !resending) setEdited(undefined); }}>
         <DialogContent hideClose={resending}>

@@ -24,6 +24,7 @@ export const SPACING_STEPS = [
 /** Values outside the scale that are allowed on purpose. Each must still be used in its file. */
 export const SPACING_EXCEPTIONS: readonly { file: string; token: string; reason: string }[] = [
   { file: 'src/lib/platform.ts', token: 'pl-[84px]', reason: 'room for the macOS traffic lights; size set by the OS' },
+  { file: 'src/components/workspace/WorkspaceTreeItem.tsx', token: 'pl-8.5', reason: 'lines the pull request chips up under the workspace name: size-7 icon column + gap-1.5' },
 ];
 
 const ALLOWED = new Set<string>(['0', ...SPACING_STEPS.map((s) => s.step)]);

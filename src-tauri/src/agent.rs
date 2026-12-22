@@ -784,6 +784,10 @@ fn contiguous_events(events: &mut Vec<Value>, mut cursor: u64) -> (u64, bool, bo
 
 /// Ghi lại những gì cần bền vững từ event: trạng thái, id engine, chỉ mục tìm kiếm, last_seen_seq.
 fn persist_events(st: &AppState, sid: &str, events: &[Value]) {
+    // Text deltas carry no seq and arrive many times a second: nothing below saves them.
+    if events.iter().all(|ev| safe_integer(&ev["seq"]).is_none()) {
+        return;
+    }
     let db = st.db.lock();
     let Ok(session) = store::session_get(&db, sid) else { return };
     let terminal_stopped_by_restart = session.hc_terminal.as_ref().is_some_and(|address| {
@@ -1513,6 +1517,34 @@ mod tests {
             assert_eq!(saved.last_seen_seq, 2);
             assert_eq!(saved.status, "working");
         }
+    }
+
+    #[test]
+    fn live_events_do_not_wait_for_the_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = store::open(&dir.path().join("herdsman.db")).unwrap();
+        let project = store::project_add(&db, "Project", "/project").unwrap();
+        store::workspace_insert(&db, "ws", &project.id, None, "project", "/project", None, None).unwrap();
+        let st = AppState::new(Box::new(|_, _| {}), db, dir.path().into(), None, None, Default::default());
+        let session = store::session_insert(&st.db.lock(), "ws", "claude", "ask", None).unwrap();
+        let delta = json!({"type": "delta", "seq": null, "ts": 1, "message_id": "m", "text": "a"});
+
+        let (sent, received) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            let database = st.db.lock();
+            scope.spawn(|| {
+                persist_events(&st, &session.id, std::slice::from_ref(&delta));
+                sent.send(()).unwrap();
+            });
+            let returned = received.recv_timeout(std::time::Duration::from_secs(2)).is_ok();
+            drop(database);
+            assert!(returned);
+        });
+
+        let working = json!({"type": "status", "state": "working", "seq": 1, "ts": 1});
+        persist_events(&st, &session.id, &[delta, working]);
+        let saved = store::session_get(&st.db.lock(), &session.id).unwrap();
+        assert_eq!((saved.last_seen_seq, saved.status.as_str()), (1, "working"));
     }
 
     #[test]

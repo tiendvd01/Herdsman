@@ -171,3 +171,31 @@ test('approval fails closed when recording the decision fails and reconnect clea
   b.send({ cmd: 'permission_response', id: request.id, decision: 'allow', req: 2 });
   assert.equal((await b.waitFor((e) => e.req === 2)).code, 'unknown_request');
 });
+
+for (const [name, command] of [
+  ['trả lời quyền', (id) => ({ cmd: 'permission_response', id, decision: 'allow' })],
+  ['bấm Stop', () => ({ cmd: 'interrupt' })],
+]) {
+  test(`engine báo lỗi khi đang chờ quyền, ${name} → status là error, không kẹt ở working hay blocked`, async () => {
+    const sc = await startSidecar({ dataDir: tmpDataDir() });
+    try {
+      const c = await Client.connect(sc.sock);
+      await c.hello();
+      await c.subscribe(0);
+      c.send({ cmd: 'prompt', text: 'chạy bash rồi crash' });
+      const req = await c.waitFor((e) => e.type === 'permission_request');
+      await c.waitFor((e) => e.type === 'error' && e.code === 'engine');
+      c.send(command(req.id));
+      const resolved = await c.waitFor((e) => e.type === 'permission_resolved' && e.id === req.id);
+      const status = await c.waitFor((e) => e.type === 'status' && e.seq > resolved.seq);
+      assert.equal(status.state, 'error');
+      c.close();
+
+      const later = await Client.connect(sc.sock);
+      assert.equal((await later.hello()).status, 'error');
+      later.close();
+    } finally {
+      await sc.stop();
+    }
+  });
+}
