@@ -106,6 +106,8 @@ export function useBackendEvents() {
         ui.setStatus(session_id, { state, kind, workspace_id, completionSeq: seq, completionTs: ts });
         qc.invalidateQueries({ queryKey: qk.sessions(workspace_id) });
         qc.invalidateQueries({ queryKey: qk.historySessions });
+        // The session can be a worker whose requests show in its coordinator session.
+        if ((prev === 'blocked') !== (state === 'blocked')) qc.invalidateQueries({ queryKey: qk.orchestration });
         const sessionTitle = () => qc.fetchQuery({
           queryKey: ['session', session_id],
           queryFn: () => api.sessionGet(session_id),

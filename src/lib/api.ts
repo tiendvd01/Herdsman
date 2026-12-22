@@ -437,6 +437,10 @@ export const api = {
     invoke<OrchestrationWorker[]>('orchestration_workers', { sessionId }),
   orchestrationOpenWorker: (sessionId: string, dispatchId: string) =>
     invoke<{ workspace: Workspace; session: Session }>('orchestration_open_worker', { sessionId, dispatchId }),
+  orchestrationStopWorker: (sessionId: string, dispatchId: string) =>
+    invoke<void>('orchestration_stop_worker', { sessionId, dispatchId }),
+  orchestrationCoordinator: (sessionId: string) =>
+    invoke<{ workspace: Workspace; session: Session } | null>('orchestration_coordinator', { sessionId }),
   sessionHistory: (workspaceId: string) => invoke<Session[]>('session_history', { workspaceId }),
   sessionGet: (id: string) => invoke<Session>('session_get', { id }),
   sessionExportDiagnostics: (id: string) => invoke<boolean>('session_export_diagnostics', { id }),

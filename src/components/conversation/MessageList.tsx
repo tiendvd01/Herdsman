@@ -11,6 +11,7 @@ import { saveSessionScroll, sessionScroll } from '@/lib/sessionScroll';
 import { AlertCircle, ArrowUp, Check, ChevronRight, Copy, FileIcon, GitFork, Info, Pencil, Quote, Reply, Terminal, TriangleAlert } from 'lucide-react';
 import { selectSendingPrompt, useSessionStore, type Item, type SessionView } from '@/stores/useSessionStore';
 import { api, errMsg } from '@/lib/api';
+import { formatElapsed, useElapsed } from '@/lib/elapsed';
 import { interfaceTransition, useReduceInterfaceMotion } from '@/lib/interfaceMotion';
 import { toast } from '@/components/ui/toast';
 import { Attachment, AttachmentContent, AttachmentDescription, AttachmentMedia, AttachmentTitle } from '@/components/ui/attachment';
@@ -970,30 +971,10 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
   }
 }
 
-function formatElapsed(seconds: number) {
-  const minutes = Math.floor(seconds / 60);
-  return `${minutes ? `${minutes}m ` : ''}${seconds % 60}s`;
-}
-
 function WorkingDetails({ startedAt, workedMs, outputTokens }: { startedAt: number | null; workedMs: number; outputTokens?: number }) {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (startedAt == null) return;
-    const resumedAt = startedAt;
-    let timeout: number;
-    function tick() {
-      const current = Date.now();
-      setNow(current);
-      const elapsed = workedMs + Math.max(0, current - resumedAt);
-      timeout = window.setTimeout(tick, 1000 - (elapsed % 1000));
-    }
-    tick();
-    return () => window.clearTimeout(timeout);
-  }, [startedAt, workedMs]);
-  const elapsed = workedMs + (startedAt == null ? 0 : Math.max(0, now - startedAt));
-  const seconds = Math.floor(elapsed / 1000);
+  const elapsed = useElapsed(startedAt, workedMs);
   const tokens = outputTokens == null ? '' : ` · ↓ ${outputTokens.toLocaleString()} tokens`;
-  return ` (${formatElapsed(seconds)}${tokens})`;
+  return ` (${formatElapsed(elapsed)}${tokens})`;
 }
 
 function StreamRow({ transcript, sessionId, visible, show, working, agentName, openFile, animateReply }: {

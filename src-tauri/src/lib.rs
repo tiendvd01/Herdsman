@@ -567,6 +567,8 @@ pub fn run() {
             orchestration::orchestration_workers,
             orchestration::orchestration_workspace_links,
             orchestration::orchestration_open_worker,
+            orchestration::orchestration_stop_worker,
+            orchestration::orchestration_coordinator,
             commands::workspaces::workspace_rename,
             commands::workspaces::workspace_move,
             commands::workspaces::workspace_open_in_zed,

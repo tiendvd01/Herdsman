@@ -666,7 +666,7 @@ pub(crate) async fn stop_session_runtime(
     stop_runtime(st, session, expected, false).await
 }
 
-async fn stop_runtime(
+pub(crate) async fn stop_runtime(
     st: &AppState,
     session: &Session,
     expected: Option<(&str, Option<u64>)>,

@@ -11,7 +11,7 @@ import type { OrchestrationWorker } from '@/lib/types';
 import { clockTime } from '@/lib/utils';
 import { useUiStore } from '@/stores/useUiStore';
 
-const statusLabel: Record<OrchestrationWorker['state'], string> = {
+export const workerStatusLabel: Record<OrchestrationWorker['state'], string> = {
   starting: 'Setting up',
   delivering: 'Sending task',
   running: 'Running',
@@ -20,9 +20,10 @@ const statusLabel: Record<OrchestrationWorker['state'], string> = {
   disconnected: 'Disconnected',
   succeeded: 'Completed',
   failed: 'Failed',
+  stopped: 'Stopped',
 };
 
-function useOpenWorker(sessionId: string, dispatchId: string) {
+export function useOpenWorker(sessionId: string, dispatchId: string) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: async (showChanges: boolean) => {
@@ -41,7 +42,7 @@ export function WorkerRosterRow({ sessionId, worker }: { sessionId: string; work
       <EngineIcon engine={worker.engine} tooltip={false} />
       <span className="min-w-0 flex-1 truncate text-left" title={worker.title}>{worker.title}</span>
       <Badge variant={worker.state === 'failed' ? 'danger' : worker.state === 'succeeded' ? 'success' : 'outline'}>
-        {statusLabel[worker.state]}
+        {workerStatusLabel[worker.state]}
       </Badge>
       {worker.worker_session_id && <ArrowUpRight data-icon="inline-end" aria-hidden="true" />}
     </>
@@ -69,7 +70,8 @@ export function WorkerActivity({ sessionId, worker, phase, ts }: {
 }) {
   const open = useOpenWorker(sessionId, worker.id);
   const started = phase === 'started';
-  const heading = started ? 'Started worker' : worker.state === 'failed' ? 'Worker failed' : 'Update from worker';
+  const heading = started ? 'Started worker' : worker.state === 'failed' ? 'Worker failed'
+    : worker.state === 'stopped' ? 'Worker stopped' : 'Update from worker';
   return (
     <Message>
       <MessageContent>

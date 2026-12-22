@@ -38,6 +38,7 @@ function mountEvents() {
   renderHook(useBackendEvents, {
     wrapper: ({ children }: PropsWithChildren) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>,
   });
+  return qc;
 }
 
 function status(id: string, state: string, completion?: { seq: number; ts: number; title: string | null }) {
@@ -294,4 +295,19 @@ it('opens the notified session when its notification is clicked', async () => {
     session: { title: 'Build project', workspace_id: 'workspace' },
   }));
   expect(useUiStore.getState().screen).toBe('projects');
+});
+
+it('reads the workers again when a session starts or stops waiting for the user', async () => {
+  const qc = mountEvents();
+  await waitFor(() => expect(listeners.has('status:changed')).toBe(true));
+  const refetch = vi.spyOn(qc, 'invalidateQueries');
+  const reads = () => refetch.mock.calls.filter(([filters]) => filters?.queryKey?.[0] === 'orchestration').length;
+  act(() => status('worker', 'working'));
+  expect(reads()).toBe(0);
+  act(() => status('worker', 'blocked'));
+  expect(reads()).toBe(1);
+  act(() => status('worker', 'blocked'));
+  expect(reads()).toBe(1);
+  act(() => status('worker', 'working'));
+  expect(reads()).toBe(2);
 });

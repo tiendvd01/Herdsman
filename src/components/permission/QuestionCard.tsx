@@ -18,14 +18,16 @@ export interface UserQuestion {
 
 type Draft = { selected: string[]; text: string };
 
-export function QuestionCard({ sessionId, requestId, questions, agentName }: {
+export function QuestionCard({ sessionId, requestId, questions, agentName, focusSessionId = sessionId }: {
   sessionId: string;
   requestId: string;
   questions: UserQuestion[];
   agentName: string;
+  /** Whose message box gets the focus when the card closes. */
+  focusSessionId?: string;
 }) {
   const formId = useId();
-  const cardRef = useComposerFocusOnClose<HTMLDivElement>(sessionId);
+  const cardRef = useComposerFocusOnClose<HTMLDivElement>(focusSessionId);
   const [drafts, setDrafts] = useState<Map<string, Draft>>(() => new Map());
   const [collapsed, setCollapsed] = useState(false);
   const [busy, setBusy] = useState(false);

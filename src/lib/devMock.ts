@@ -3,7 +3,7 @@
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
 import { emit } from '@tauri-apps/api/event';
 import type { GitIndexStatus } from './api';
-import type { Project, Workspace } from './types';
+import type { OrchestrationWorker, Project, Workspace } from './types';
 
 const now = Date.now();
 // names of servers Claude loads by itself that the mock project turned off.
@@ -30,6 +30,33 @@ const S = (id: string, ws: string, title: string, status: string, mode = 'ask', 
 const SESSIONS = [S('s1', 'w1', 'Draw the login flow', 'blocked'), S('s2', 'w1', 'Write e2e tests', 'working', 'accept_edits'), S('s3', 'w2', 'Split the store', 'idle', 'bypass'), S('s4', 'w3', 'Rate limit', 'error'),
   { ...S('codex-reasoning', 'w2', 'Review store changes', 'idle'), engine: 'codex', model: 'codex-preview' },
 ];
+
+// s3 coordinates two workers: one runs, one waits for approval.
+const WORKERS: OrchestrationWorker[] = [
+  ['wk1', 'Fix import validation', 'claude', 'claude-haiku-5-5', 'Checking rows with empty values'] as const,
+  ['wk2', 'Add regression tests', 'codex', 'codex-preview', 'Wrote 3 tests, about to run them'] as const,
+].map(([id, title, engine, model, note], index) => {
+  const branch = `herdsman/${id}`;
+  const work_dir = `/Users/dev/.herdsman-worktrees/herdsman/${id}`;
+  const blocked = index === 1;
+  WS.push({ id: `w-${id}`, project_id: 'p1', name: title, dir_kind: 'worktree', work_dir, branch, base_branch: 'main', archived_at: null, worktree_removed: false, created_at: now - 2e5 });
+  SESSIONS.push({ ...S(id, `w-${id}`, title, blocked ? 'blocked' : 'working'), engine, model });
+  return {
+    id: `dispatch-${id}`, worker_session_id: id, workspace_id: `w-${id}`, title, spec: `${title}. Run the related tests and report back.`,
+    engine, model, branch, state: blocked ? 'blocked' : 'running', note, result: null, created_at: now - 26e4, started_at: now - 25e4 + index * 7e4, finished_at: null,
+    pending: blocked ? [{ id: 'perm_9', tool: 'Bash', input: { command: 'pnpm exec vitest run tests/unit/import.test.ts', description: 'Run the new tests' }, cwd: work_dir, ts: now - 1e4 }] : [],
+  };
+});
+const updateWorker = (id: string, change: Partial<OrchestrationWorker>) => {
+  const index = WORKERS.findIndex((worker) => worker.id === id || worker.worker_session_id === id);
+  if (index < 0) return;
+  WORKERS[index] = { ...WORKERS[index], pending: [], ...change };
+  void emit('orchestration:changed', {});
+};
+const stored = (id: string | null) => {
+  const session = SESSIONS.find((entry) => entry.id === id);
+  return session ? { session, workspace: WS.find((entry) => entry.id === session.workspace_id) } : null;
+};
 
 const t = (seq: number, e: Record<string, unknown>) => ({ seq, ts: now, ...e });
 const LOGIN_PROMPT = 'Draw the OAuth login flow, with a comparison table and a chart of failed logins per day, then update the README.';
@@ -269,8 +296,19 @@ export function installDevMock() {
           return null;
         }
         case 'orchestration_workspace_links':
+          return a.projectId === 'p1' ? WORKERS.map(({ workspace_id }) => ({ workspace_id, parent_workspace_id: 'w2' })) : [];
         case 'orchestration_workers':
-          return [];
+          return a.sessionId === 's3' ? [...WORKERS] : [];
+        case 'orchestration_open_worker':
+          return stored(WORKERS.find(({ id }) => id === a.dispatchId)!.worker_session_id);
+        case 'orchestration_stop_worker':
+          updateWorker(a.dispatchId, { state: 'stopped', result: 'Stopped by the user.', finished_at: Date.now() });
+          return null;
+        case 'session_permission':
+          updateWorker(a.id, { state: 'running' });
+          return null;
+        case 'orchestration_coordinator':
+          return WORKERS.some((worker) => worker.worker_session_id === a.sessionId) ? stored('s3') : null;
         case 'agent_tree':
           return { terminal: 't1', title: 'herdsman-agent', state: 'live', status: 'blocked', kind: 'permission', progress: null, children: [
             { terminal: 't7', title: 'reviewer', state: 'live', status: 'working', kind: null, progress: 60, children: [] },

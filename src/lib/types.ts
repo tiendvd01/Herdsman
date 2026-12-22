@@ -1,4 +1,5 @@
 // Kiểu dữ liệu khớp backend Rust (src-tauri/src/store.rs, commands.rs) và AgentEvent.
+import type { PermissionReq } from '@/stores/useSessionStore';
 
 export type SessionStatus = 'idle' | 'working' | 'blocked' | 'done' | 'error';
 export type PermissionMode = 'ask' | 'accept_edits' | 'auto' | 'bypass' | 'custom';
@@ -12,7 +13,10 @@ export interface OrchestrationWorker {
   spec: string;
   engine: 'claude' | 'codex';
   branch: string;
-  state: 'starting' | 'delivering' | 'running' | 'blocked' | 'awaiting_report' | 'disconnected' | 'succeeded' | 'failed';
+  state: 'starting' | 'delivering' | 'running' | 'blocked' | 'awaiting_report' | 'disconnected' | 'succeeded' | 'failed' | 'stopped';
+  model: string | null;
+  /** What a blocked worker waits on. */
+  pending: PermissionReq[];
   note: string | null;
   result: string | null;
   created_at: number;

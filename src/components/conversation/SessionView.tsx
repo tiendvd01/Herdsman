@@ -6,7 +6,7 @@ import { RotateCcw } from 'lucide-react';
 import { api, errMsg } from '@/lib/api';
 import { interfaceTransition, useReduceInterfaceMotion } from '@/lib/interfaceMotion';
 import type { OrchestrationWorker, Session, Workspace } from '@/lib/types';
-import { selectSendingPrompt, useSessionStore } from '@/stores/useSessionStore';
+import { selectSendingPrompt, useSessionStore, type PermissionReq } from '@/stores/useSessionStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { qk } from '@/lib/queries';
@@ -18,6 +18,7 @@ import { ENGINE_LABEL } from '@/components/ui/engine-icon';
 import { COLUMN, MessageList, type ConversationQuote } from './MessageList';
 import { EmptySession } from './EmptySession';
 import { SessionTasks } from './SessionTasks';
+import { CoordinatorBar, WorkerStrip } from './WorkerStrip';
 import { BranchPicker, BranchLabel } from '@/components/composer/BranchPicker';
 import { Composer, setComposerQuote } from '@/components/composer/Composer';
 import { QuestionCard, type UserQuestion } from '@/components/permission/QuestionCard';
@@ -27,6 +28,12 @@ import { PermissionCard } from '@/components/permission/PermissionCard';
 function LiveSessionTasks({ session, workers, live }: { session: Session; workers?: OrchestrationWorker[]; live: boolean }) {
   const items = useSessionStore((s) => live ? s.sessions[session.id]?.items : undefined);
   return <SessionTasks session={session} workers={workers} items={items} />;
+}
+
+function RequestCard({ req, ...props }: { sessionId: string; req: PermissionReq; agentName: string; focusSessionId?: string }) {
+  return req.tool === 'UserQuestion'
+    ? <QuestionCard requestId={req.id} questions={req.input.questions as UserQuestion[]} {...props} />
+    : <PermissionCard req={req} {...props} />;
 }
 
 export function SessionView({ session, ws, visible = true }: { session: Session; ws: Workspace; visible?: boolean }) {
@@ -156,6 +163,7 @@ export function SessionView({ session, ws, visible = true }: { session: Session;
       animate={{ opacity: visible || reducedMotion ? 1 : 0.75 }}
       transition={interfaceTransition(reducedMotion || !visible)}
     >
+      <CoordinatorBar sessionId={session.id} visible={visible} />
       {!view?.loaded && !view?.error && !sending ? (
         <div className="flex flex-1 items-center justify-center text-xs text-muted-foreground">{historyOnly ? 'Loading conversation…' : 'Connecting to agent…'}</div>
       ) : isEmpty && !working && !sending ? (
@@ -188,9 +196,17 @@ export function SessionView({ session, ws, visible = true }: { session: Session;
           </div>
         </div>
       ) : null}
-      {!view?.closed && !view?.error && view?.pending.map((p) => p.tool === 'UserQuestion'
-        ? <QuestionCard key={`${session.id}:${p.id}`} sessionId={session.id} requestId={p.id} questions={p.input.questions as UserQuestion[]} agentName={agentName} />
-        : <PermissionCard key={`${session.id}:${p.id}`} sessionId={session.id} req={p} agentName={agentName} />)}
+      {!view?.closed && !view?.error && view?.pending.map((p) =>
+        <RequestCard key={`${session.id}:${p.id}`} sessionId={session.id} req={p} agentName={agentName} />)}
+      {!historyOnly && !!workers?.length && (
+        // One scroll area, so a low window can still reach both the requests and the controls.
+        <div className="min-h-0 shrink overflow-y-auto">
+          {workers.flatMap(({ title, worker_session_id: workerSession, pending }) => workerSession ? pending.map((p) =>
+            <RequestCard key={`${workerSession}:${p.id}`} sessionId={workerSession} req={p} agentName={`Worker “${title}”`}
+              focusSessionId={session.id} />) : [])}
+          <WorkerStrip sessionId={session.id} workers={workers} />
+        </div>
+      )}
       {visible && !historyOnly && (
         <LiveSessionTasks key={`tasks:${session.id}`} session={session} workers={workers}
           live={!!view?.loaded && !view.closed && !view.error && !view.syncError} />

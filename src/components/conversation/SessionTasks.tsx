@@ -139,17 +139,13 @@ export function SessionTasks({ session, items, workers = [] }: {
   });
   const task = selected && (tasks.find(({ key }) => key === selected.key)
     ?? { ...selected, status: 'unknown' as const });
-  const needsAttention = workers.filter(({ state }) => state === 'blocked' || state === 'disconnected').length;
-  const runningWorkers = workers.filter(({ finished_at }) => finished_at === null).length - needsAttention;
-  const completedWorkers = workers.filter(({ state }) => state === 'succeeded').length;
-  const failedWorkers = workers.filter(({ state }) => state === 'failed').length;
-  counts.unshift(...[
-    runningWorkers ? `${countLabel(runningWorkers, 'worker')} active` : '',
-    needsAttention ? `${needsAttention} need${needsAttention === 1 ? 's' : ''} attention` : '',
-    completedWorkers ? `${completedWorkers} completed` : '',
-    failedWorkers ? `${failedWorkers} failed` : '',
-  ].filter(Boolean));
-  const showRoster = workers.length > 0 || active.length > 0 || (expanded && roster.length > 0);
+  // WorkerStrip shows the active ones.
+  const finishedWorkers = workers.filter(({ finished_at }) => finished_at !== null);
+  counts.unshift(...([['succeeded', 'completed'], ['failed', 'failed'], ['stopped', 'stopped']] as const).flatMap(([outcome, label]) => {
+    const count = finishedWorkers.filter(({ state }) => state === outcome).length;
+    return count ? [`${countLabel(count, 'worker')} ${label}`] : [];
+  }));
+  const showRoster = finishedWorkers.length > 0 || active.length > 0 || (expanded && roster.length > 0);
 
   function toggleRoster() {
     if (expanded) setObserved(undefined);
@@ -171,8 +167,7 @@ export function SessionTasks({ session, items, workers = [] }: {
           <Button ref={summary} type="button" variant="secondary" size="xs" className="rounded-full"
             aria-expanded={expanded} aria-controls={expanded ? rosterId : undefined} onClick={toggleRoster}>
             <span aria-hidden="true">
-              {workers.some((worker) => worker.state === 'running' || worker.state === 'starting' || worker.state === 'delivering')
-                || active.some((entry) => entry.status === 'running') ? <Spinner /> : active.some(isSubagent) ? <Bot /> : <Terminal />}
+              {active.some((entry) => entry.status === 'running') ? <Spinner /> : active.some(isSubagent) ? <Bot /> : <Terminal />}
             </span>
             {counts.length ? counts.join(' · ') : 'Recent tasks'}
             {expanded ? <ChevronDown /> : <ChevronUp />}
@@ -180,11 +175,11 @@ export function SessionTasks({ session, items, workers = [] }: {
           {expanded && (
             <div id={rosterId} role="region" aria-label="Session tasks"
               className="absolute inset-x-6 bottom-full z-20 mx-auto mb-1.5 max-h-[min(14rem,32dvh)] max-w-xl overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-lg">
-              {workers.length > 0 && (
+              {finishedWorkers.length > 0 && (
                 <div>
                   <div className="px-2 py-1 text-xs font-medium text-muted-foreground">Workers</div>
                   <ul aria-label="Workers">
-                    {workers.map((worker) => <WorkerRosterRow key={worker.id} sessionId={session.id} worker={worker} />)}
+                    {finishedWorkers.map((worker) => <WorkerRosterRow key={worker.id} sessionId={session.id} worker={worker} />)}
                   </ul>
                 </div>
               )}
