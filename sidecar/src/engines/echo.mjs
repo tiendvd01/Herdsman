@@ -2,6 +2,7 @@
 // - Trả lời lại prompt dưới dạng markdown, stream từng chữ.
 // - Prompt chứa "edit" → xin quyền Edit; "bash" → xin quyền Bash.
 // - Prompt chứa "slow" → stream chậm (để thử interrupt / tắt app giữa chừng).
+// - Prompt chứa "crash" → báo lỗi engine ngay khi đang chờ quyền (giả lập stream chết giữa chừng).
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export function createEchoEngine(ctx) {
@@ -33,7 +34,13 @@ export function createEchoEngine(ctx) {
         const useId = `tu_${turn}_${tool}`;
         ctx.emit('tool_use', { tool_use_id: useId, tool, input });
         const auto = (mode === 'bypass') || ((mode === 'accept_edits' || mode === 'auto') && tool === 'Edit');
-        const res = auto ? { decision: 'allow' } : await ctx.requestPermission(tool, input, { tool_use_id: useId });
+        const request = auto ? { decision: 'allow' } : ctx.requestPermission(tool, input, { tool_use_id: useId });
+        if (!auto && /crash/i.test(text)) {
+          ctx.emit('error', { code: 'engine', message: 'Simulated engine failure', recoverable: true });
+          ctx.onTurnState('error');
+          return;
+        }
+        const res = await request;
         ctx.emit('tool_result', {
           tool_use_id: useId,
           is_error: res.decision !== 'allow',
