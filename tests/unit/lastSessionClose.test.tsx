@@ -16,6 +16,7 @@ vi.mock('@/lib/api', () => ({
     projectList: vi.fn(),
     workspaceList: vi.fn(),
     sessionHistory: vi.fn(),
+    sessionCreate: vi.fn(),
     workspaceTerminalList: vi.fn(async () => []),
     sessionSetPinned: vi.fn(async () => {}),
     sessionCloseTab: vi.fn(async () => {}),
@@ -25,12 +26,12 @@ vi.mock('@/lib/api', () => ({
 vi.mock('@/components/ui/toast', () => ({ toast: vi.fn() }));
 vi.mock('@/components/conversation/SessionView', () => ({ SessionView: () => null }));
 
-function renderWorkspace(status: SessionStatus = 'idle', withNeighbor = false, completionSeqs?: [number, number]) {
+function renderWorkspace(status: SessionStatus = 'idle', withNeighbor = false, completionSeqs?: [number, number], pinned = true) {
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
   client.setQueryData(qk.projects, [{ id: 'p1', name: 'Project' }]);
   client.setQueryData(qk.workspaces('p1', true), [{ id: 'w1', project_id: 'p1', name: 'Workspace' }]);
   const session = {
-    id: 's1', title: 'Final task', status, pinned_tab: true, engine: 'claude', created_at: 1,
+    id: 's1', title: 'Final task', status, pinned_tab: pinned, engine: 'claude', created_at: 1,
     completion_seq: completionSeqs?.[0],
   } as Session;
   const neighbor: Session = { ...session, id: 's2', title: 'Other task', status: 'idle', created_at: 2, completion_seq: completionSeqs?.[1] };
@@ -152,6 +153,57 @@ describe('closing the last workspace session', () => {
     await waitFor(() => expect(toast).toHaveBeenCalledWith('Error: Close failed', 'error'));
     expect(useUiStore.getState().workspaceId).toBe('w1');
     expect(screen.getByRole('tab', { name: /Final task/ })).toBeTruthy();
+  });
+});
+
+describe('a stopped session that can be resumed', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useFileStore.setState({ tabs: [], diffs: [], active: {} });
+    // After an app restart the selected session is restored, but temporary tabs are not.
+    useUiStore.setState({
+      screen: 'projects', projectId: 'p1', workspaceId: 'w1', sessionByWorkspace: { w1: 's1' }, tempTabs: {}, historyTabs: {}, statuses: {},
+    });
+  });
+
+  async function startNewSession(sessions: Session[]) {
+    const created = { ...sessions[0], id: 's3', title: 'Fresh task', status: 'idle', pinned_tab: true, created_at: 3 } as Session;
+    vi.mocked(api.sessionCreate).mockResolvedValue(created);
+    vi.mocked(api.sessionHistory).mockResolvedValue([...sessions, created]);
+    fireEvent.click(screen.getByRole('button', { name: 'New session in workspace' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Claude Code/ }));
+    await waitFor(() => expect(screen.getByRole('tab', { name: /Fresh task/, selected: true })).toBeTruthy());
+  }
+
+  it('keeps its tab when a new session starts, until the user closes it', async () => {
+    const { sessions } = renderWorkspace('done');
+    await startNewSession(sessions);
+    expect(screen.getByRole('tab', { name: /Final task/ })).toBeTruthy();
+
+    requestClose();
+    await waitFor(() => expect(screen.queryByText('Final task')).toBeNull());
+    expect(screen.getByRole('tab', { name: /Fresh task/, selected: true })).toBeTruthy();
+  });
+
+  it('keeps its tab when the agent stops while the tab is selected', async () => {
+    const { sessions } = renderWorkspace('idle');
+    act(() => useUiStore.getState().setStatus('s1', { state: 'done' }));
+    await startNewSession(sessions);
+    expect(screen.getByRole('tab', { name: /Final task/ })).toBeTruthy();
+  });
+
+  it('keeps the tab of a failed session reopened from history', async () => {
+    const { sessions } = renderWorkspace('error', false, undefined, false);
+    await startNewSession(sessions);
+    expect(screen.getByRole('tab', { name: /Final task/ })).toBeTruthy();
+  });
+
+  it('does not reopen a tab whose agent stops because the user closed it', async () => {
+    vi.mocked(api.sessionCloseTab).mockImplementationOnce(async () => useUiStore.getState().setStatus('s1', { state: 'done' }));
+    renderWorkspace('idle', true);
+    requestClose();
+    await waitFor(() => expect(screen.queryByText('Final task')).toBeNull());
+    expect(useUiStore.getState().tempTabs.w1 ?? []).not.toContain('s1');
   });
 });
 
