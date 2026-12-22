@@ -20,27 +20,36 @@ vi.mock('@/components/composer/Composer', async (original) => ({
 afterEach(() => {
   cleanup();
   clearMocks();
+  vi.restoreAllMocks();
   useSessionStore.getState().release('session-1');
 });
 
-it('keeps the composer still while a running command prints output', async () => {
-  const session: Session = {
-    id: 'session-1', workspace_id: 'workspace-a', engine: 'claude', status: 'working', permission_mode: 'ask',
-    hc_terminal: null, title: null, model: null, engine_session_id: null, last_seen_seq: 0,
-    pinned_tab: true, created_at: 0, updated_at: 0, ended_at: null,
-  };
-  const ws: Workspace = {
-    id: session.workspace_id, project_id: 'project-a', dir_kind: 'worktree', work_dir: '/workspace',
-    name: null, branch: null, base_branch: null, archived_at: null, worktree_removed: false, created_at: 0,
-  };
+const session: Session = {
+  id: 'session-1', workspace_id: 'workspace-a', engine: 'claude', status: 'working', permission_mode: 'ask',
+  hc_terminal: null, title: null, model: null, engine_session_id: null, last_seen_seq: 0,
+  pinned_tab: true, created_at: 0, updated_at: 0, ended_at: null,
+};
+const ws: Workspace = {
+  id: session.workspace_id, project_id: 'project-a', dir_kind: 'worktree', work_dir: '/workspace',
+  name: null, branch: null, base_branch: null, archived_at: null, worktree_removed: false, created_at: 0,
+};
+
+function renderSession() {
   mockIPC((command) => command === 'orchestration_workers' ? [] : null);
-  render(
-    <QueryClientProvider client={new QueryClient()}>
+  const client = new QueryClient();
+  const page = (visible: boolean) => (
+    <QueryClientProvider client={client}>
       <TooltipProvider>
-        <SessionView session={session} ws={ws} />
+        <SessionView session={session} ws={ws} visible={visible} />
       </TooltipProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const { rerender } = render(page(true));
+  return (visible: boolean) => rerender(page(visible));
+}
+
+it('keeps the composer still while a running command prints output', async () => {
+  renderSession();
   const store = useSessionStore.getState();
   act(() => store.applyEvents(session.id, [
     { type: 'user_message', seq: 1, ts: 1, text: 'Run the tests', source: 'app' },
@@ -55,4 +64,24 @@ it('keeps the composer still while a running command prints output', async () =>
   }
   expect(useSessionStore.getState().sessions[session.id].lastSeq).toBe(7);
   expect(composer.renders).toBe(before);
+});
+
+it('holds a streaming reply while its tab is hidden and shows all of it on return', async () => {
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(120);
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800);
+  const show = renderSession();
+  const store = useSessionStore.getState();
+  const stream = (text: string) => act(() => store.applyEvents(session.id, [{ type: 'delta', seq: null, ts: 2, message_id: 'reply', text }]));
+  act(() => store.applyEvents(session.id, [{ type: 'user_message', seq: 1, ts: 1, text: 'Explain', source: 'app' }]));
+  stream('First part.');
+  await screen.findByText('First part.');
+
+  show(false);
+  stream(' Second part.');
+  expect(screen.getByText('First part.')).toBeTruthy();
+
+  show(true);
+  expect(screen.getByText('First part. Second part.')).toBeTruthy();
+  stream(' Third part.');
+  expect(screen.getByText('First part. Second part. Third part.')).toBeTruthy();
 });

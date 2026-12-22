@@ -63,8 +63,9 @@ type SelectionAction = { quote: ConversationQuote; left: number; top: number };
 
 const estimatedRowHeight = 120;
 
-export function MessageList({ sessionId, workspaceId, workDir, working, agentName, transcript, workers, sendCount, onEditMessage, onFork, onQuote, jumpToQuoteRef }: {
+export function MessageList({ sessionId, visible = true, workspaceId, workDir, working, agentName, transcript, workers, sendCount, onEditMessage, onFork, onQuote, jumpToQuoteRef }: {
   sessionId: string;
+  visible?: boolean;
   workspaceId?: string;
   workDir?: string;
   working: boolean;
@@ -526,7 +527,7 @@ export function MessageList({ sessionId, workspaceId, workDir, working, agentNam
                   ) : (
                     <Message>
                       <MessageContent>
-                        <StreamRow transcript={transcript} sessionId={sessionId} show={hasStream || working} working={working} agentName={agentName} openFile={openFile}
+                        <StreamRow transcript={transcript} sessionId={sessionId} visible={visible} show={hasStream || working} working={working} agentName={agentName} openFile={openFile}
                           animateReply={stick.current && !reducedMotion && lastConversation.sessionId === sessionId && !lastConversation.hasStreamText} />
                       </MessageContent>
                     </Message>
@@ -995,8 +996,9 @@ function WorkingDetails({ startedAt, workedMs, outputTokens }: { startedAt: numb
   return ` (${formatElapsed(seconds)}${tokens})`;
 }
 
-function StreamRow({ transcript, sessionId, show, working, agentName, openFile, animateReply }: {
+function StreamRow({ transcript, sessionId, visible, show, working, agentName, openFile, animateReply }: {
   sessionId: string;
+  visible: boolean;
   transcript?: ConversationTranscript;
   show: boolean;
   working: boolean;
@@ -1004,7 +1006,13 @@ function StreamRow({ transcript, sessionId, show, working, agentName, openFile, 
   openFile: OpenFile;
   animateReply: boolean;
 }) {
-  const text = useSessionStore((s) => (transcript ? transcript.streaming : s.sessions[sessionId]?.streaming)?.text);
+  // Hidden tabs stay mounted: hold the text already shown instead of parsing Markdown nobody sees.
+  const shown = useRef<string>();
+  const text = useSessionStore((s) => {
+    const live = (transcript ? transcript.streaming : s.sessions[sessionId]?.streaming)?.text;
+    return visible || !live ? live : shown.current || live;
+  });
+  useLayoutEffect(() => { shown.current = text; });
   const startedAt = useSessionStore((s) => transcript ? undefined : s.sessions[sessionId]?.turnStartedAt);
   const workedMs = useSessionStore((s) => transcript ? undefined : s.sessions[sessionId]?.turnWorkedMs);
   const blocked = useSessionStore((s) => !transcript && s.sessions[sessionId]?.status === 'blocked');

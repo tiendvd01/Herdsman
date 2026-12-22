@@ -161,7 +161,7 @@ export function SessionView({ session, ws, visible = true }: { session: Session;
       ) : isEmpty && !working && !sending ? (
         <EmptySession />
       ) : (
-        <MessageList key={session.id} sessionId={session.id} workspaceId={ws.id} workDir={ws.work_dir} working={working} agentName={agentName}
+        <MessageList key={session.id} sessionId={session.id} visible={visible} workspaceId={ws.id} workDir={ws.work_dir} working={working} agentName={agentName}
           sendCount={sendCount} workers={workers} onQuote={canCompose ? quoteMessage : undefined} jumpToQuoteRef={jumpToQuoteRef}
           onEditMessage={canEdit ? editMessage : undefined} onFork={canFork ? forkConversation : undefined} />
       )}
