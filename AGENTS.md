@@ -21,6 +21,8 @@ Use two-space indentation in TypeScript and JavaScript and follow the surroundin
 
 Run `pnpm test` for Vitest and React Testing Library tests in `tests/unit/`. Use `*.test.ts` or `*.test.tsx` filenames. Run `pnpm --dir sidecar test` for Node.js tests in `sidecar/test/`, including `*.contract.test.mjs` files. Run `cargo test --manifest-path src-tauri/Cargo.toml` for Rust tests. Cover the behavior your change affects, including regressions at the frontend, backend, or sidecar boundary as applicable.
 
+Run only the tests related to your change, not a full suite each time: full runs are slow and take a lot of the machine. Name the files or filter by test name, for example `pnpm exec vitest run tests/unit/<file>`, `node --test sidecar/test/<file>` or `cargo test --manifest-path src-tauri/Cargo.toml <test name>`. Run a full suite only when asked.
+
 ## Commits and Pull Requests
 
 Use short imperative commit subjects, such as “Add session history side panel.” In pull requests, explain the user-facing change and list the checks you ran. Link related issues when available and include screenshots for visible UI changes.
