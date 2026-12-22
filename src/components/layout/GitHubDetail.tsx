@@ -19,8 +19,8 @@ export function GitHubDetail({ repository, number, title, headingRef, status, me
   return (
     <article aria-labelledby={titleId} className="flex min-h-0 min-w-0 flex-1 flex-col">
       <header className="shrink-0 border-b border-border bg-surface px-4 pt-2 pb-4 sm:px-6">
-        <div className="mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-2.5">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+        <div className="mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <span className="min-w-0 font-mono text-xs wrap-anywhere text-muted-foreground">{repository} <span className="text-foreground">#{number}</span></span>
             {status}
           </div>
@@ -41,7 +41,7 @@ export function GitHubDetail({ repository, number, title, headingRef, status, me
         </div>
         {tabs.map(({ id, content }) => (
           <TabsContent key={id} value={id}
-            className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-4 py-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-6 sm:py-5">
+            className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-4 py-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-6">
             <div className="mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-4">
               {feedback}
               {content}

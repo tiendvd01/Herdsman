@@ -211,7 +211,7 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
         tabs={[
           { id: 'summary', label: 'Summary', content: <>
             {progress.length > 0 && (
-              <dl aria-label="Pull request progress" className="flex min-w-0 flex-wrap gap-x-5 gap-y-2 rounded-lg border border-border bg-surface px-3 py-2.5">
+              <dl aria-label="Pull request progress" className="flex min-w-0 flex-wrap gap-x-4 gap-y-2 rounded-lg border border-border bg-surface px-3 py-2">
                 {progress.map(({ label, ...status }) => (
                   <div key={label} className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
                     <dt className="text-muted-foreground">{label}</dt>
