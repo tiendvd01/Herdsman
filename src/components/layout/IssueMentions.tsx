@@ -170,7 +170,7 @@ export function IssueMentionsView() {
     <section aria-labelledby="issue-mentions-title" className="grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)]">
       <ModuleHeader id="issue-mentions-title" title="Issue Mentions" />
       {desktop && (
-        <div className="flex shrink-0 flex-wrap items-center gap-2 px-6 pt-4">
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-6 pt-4 pb-2">
           <Input ref={searchInput} aria-label="Search issue mentions" type="search" placeholder="Search issue mentions…" className="max-w-xs" value={search} onChange={(event) => setSearch(event.target.value)} />
           <NativeSelect aria-label="Read status" className="w-auto" value={unreadOnly ? 'unread' : 'all'} onChange={(event) => setUnreadOnly(event.target.value === 'unread')}>
             <option value="unread">Unread</option>
