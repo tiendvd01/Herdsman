@@ -566,7 +566,7 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
                                 <AlertDescription>{messageFor(current.error, current.stale)}</AlertDescription>
                               </Alert>
                             )}
-                            {!current && <p role="status" className="px-5 py-3 text-sm text-muted-foreground">Loading pull requests…</p>}
+                            {!current && <p role="status" className="px-3 py-3 text-sm text-muted-foreground">Loading pull requests…</p>}
                             {available && view !== 'requested' && (
                               <div role="group" aria-label={`PR status for ${repository}`} className="flex flex-wrap gap-1 border-b border-border bg-surface px-3 py-1.5">
                                 {pullStates.map((option) => (
@@ -578,7 +578,7 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
                               </div>
                             )}
                             {available && (pulls.length === 0 ? (
-                              <p className="px-5 py-3 text-sm text-muted-foreground">
+                              <p className="px-3 py-3 text-sm text-muted-foreground">
                                 {state === 'Open' ? emptyPulls[view] : `No recently ${state.toLowerCase()} pull requests.`}
                               </p>
                             ) : (
