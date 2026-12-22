@@ -171,7 +171,7 @@ consistent 1.45 to 1.5.
 - Empty/placeholder boxes use a dashed hairline border with centered Slate Secondary text.
 
 ### Navigation
-- Left navigation rail (about 170px): vertical list of icon + label items (Projects, Pull Requests, Issue Mentions, Slack Threads, Notes, Skills, MCP, Process Manager, Settings). The active item gets a Muted Slate Wash rounded fill.
+- Left navigation rail (about 170px): vertical list of icon + label items (Projects, Pull Requests, Issue Mentions, Notes, Skills, MCP, Process Manager, Settings). The active item gets a Muted Slate Wash rounded fill.
 - Project tree column: search field at the top with a ⌘K hint chip, "Projects" header with a + action, collapsible project rows with nested workspace rows (branch icon or checkbox).
 - Workspace header: 44px top bar with sidebar toggles; session tabs are small rounded pills with a close button.
 - Right inspector panel: icon tab strip (tree, agents, branch, history) plus an expand button.

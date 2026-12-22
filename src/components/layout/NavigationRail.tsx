@@ -2,7 +2,7 @@ import { motion } from 'motion/react';
 import { interfaceTransition, useReduceInterfaceMotion } from '@/lib/interfaceMotion';
 import { SidebarLayout } from './SidebarLayout';
 import { useEffect, useRef, useState } from 'react';
-import { Activity, AtSign, Folders, GitPullRequest, Layers, MessagesSquare, NotebookPen, PanelLeftClose, PanelLeftOpen, Plug, Settings, Terminal } from 'lucide-react';
+import { Activity, AtSign, Folders, GitPullRequest, Layers, NotebookPen, PanelLeftClose, PanelLeftOpen, Plug, Settings, Terminal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Tooltip } from '@/components/ui/tooltip';
 import { effectiveShortcut, shortcutLabel, useShortcutBindings } from '@/lib/keyboardShortcuts';
@@ -28,7 +28,6 @@ export function NavigationRail({ unread, mentionsUnread = 0 }: { unread: number;
     { id: 'projects', name: 'Projects', Icon: Folders },
     { id: 'pull-requests', name: 'Pull Requests', Icon: GitPullRequest },
     { id: 'issue-mentions', name: 'Issue Mentions', Icon: AtSign },
-    { id: 'slack-threads', name: 'Slack Threads', Icon: MessagesSquare },
     { id: 'notes', name: 'Notes', Icon: NotebookPen },
     { id: 'skills', name: 'Skills', Icon: Layers },
     { id: 'mcp', name: 'MCP', Icon: Plug },
