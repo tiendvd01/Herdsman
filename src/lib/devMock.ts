@@ -268,6 +268,9 @@ export function installDevMock() {
           setTimeout(() => emit('session:events', { session_id: a.id, events: [ev] }), 50);
           return null;
         }
+        case 'orchestration_workspace_links':
+        case 'orchestration_workers':
+          return [];
         case 'agent_tree':
           return { terminal: 't1', title: 'herdsman-agent', state: 'live', status: 'blocked', kind: 'permission', progress: null, children: [
             { terminal: 't7', title: 'reviewer', state: 'live', status: 'working', kind: null, progress: 60, children: [] },
