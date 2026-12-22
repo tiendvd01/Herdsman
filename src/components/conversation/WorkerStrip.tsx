@@ -84,7 +84,7 @@ function ActiveWorker({ sessionId, worker }: { sessionId: string; worker: Orches
 
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
-      <div className="relative min-w-40 flex-1 pl-3.5">
+      <div className="relative min-w-40 flex-1 pl-3">
         <span aria-hidden="true" className="absolute left-0 top-[7px] flex"><StatusDot status={dot[state] ?? 'working'} /></span>
         <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
           <span className="max-w-full truncate font-medium" title={title}>{title}</span>
