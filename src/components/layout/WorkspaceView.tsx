@@ -376,6 +376,12 @@ function WorkspacePane({ project, ws, visible }: { project: Project; ws?: Worksp
     }
   }, [active, current, selectedDocument, selectedTerminal, workspaceId]);
 
+  // A stopped session is listed only while selected, so keep its tab for when another one is selected.
+  const stoppedId = active && active.id === current && !closePending && (statusOf(active) === 'done' || !active.pinned_tab)
+    ? active.id : undefined;
+  useEffect(() => {
+    if (workspaceId && stoppedId) useUiStore.getState().addTempTab(workspaceId, stoppedId);
+  }, [stoppedId, workspaceId]);
 
   const [closing, setClosing] = useState<Session | null>(null);
 
