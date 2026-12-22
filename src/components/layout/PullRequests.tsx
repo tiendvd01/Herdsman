@@ -1,12 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Content as DialogPanel, Title as DialogTitle } from '@radix-ui/react-dialog';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ChevronRight, CircleCheck, CircleX, GitPullRequest, GitPullRequestArrow, Inbox, Info, LayoutGrid, Mail, MailOpen, RefreshCw, ScanEye, Trash2, TriangleAlert } from 'lucide-react';
+import { ChevronRight, CircleCheck, CircleX, GitPullRequest, GitPullRequestArrow, Inbox, Info, LayoutGrid, Mail, MailOpen, RefreshCw, ScanEye, Trash2, TriangleAlert } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogClose } from '@/components/ui/dialog';
 import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -18,9 +16,9 @@ import { readProjectOrder } from '@/lib/useNavigationOrder';
 import { cn } from '@/lib/utils';
 import { useUiStore } from '@/stores/useUiStore';
 import { CopyGitHubLinkButton } from './CopyGitHubLinkButton';
+import { GitHubDetailDrawer } from './GitHubDetailDrawer';
 import { PullRequestStatusChip, pullRequestDetailKey } from './PullRequestActivity';
 import { PullRequestAuthor, PullRequestDetails, PullRequestUpdated, pullRequestProgress, type PullRequest } from './PullRequestDetails';
-import { ResizeHandle } from './ResizeHandle';
 
 interface Notification {
   repository: string;
@@ -384,9 +382,6 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
   const [selection, setSelection] = useState<Set<string>>(new Set());
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const [projectStates, setProjectStates] = useState<Record<string, PullState>>({});
-  const [closingDetail, setClosingDetail] = useState<Tracker['detail']>();
-  const [detailWidth, setDetailWidth] = useState<number>();
-  const [detailAreaWidth, setDetailAreaWidth] = useState(0);
   const toggleProject = (id: string) => setCollapsed((old) => {
     const next = new Set(old);
     if (!next.delete(id)) next.add(id);
@@ -405,18 +400,12 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
     if (await tracker.updateNotifications(selectedNotifications, action)) setSelection(new Set());
   }
   const scroll = useRef<HTMLDivElement>(null);
-  const detailArea = useRef<HTMLDivElement>(null);
-  const detailScroll = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const listTitle = useRef<HTMLHeadingElement>(null);
   const destination = useRef<HTMLButtonElement>(null);
   const detailTrigger = useRef<HTMLButtonElement | null>(null);
-  const detailKey = detail && rowId(detail.projectId, detail.repository, detail.number);
-  const displayedDetail = detail ?? closingDetail;
-  const hasDisplayedDetail = Boolean(displayedDetail);
-  const minDetailWidth = Math.min(480, detailAreaWidth);
-  const defaultDetailWidth = detailAreaWidth < 768 ? detailAreaWidth : Math.min(768, Math.round(detailAreaWidth * 0.78));
-  const visibleDetailWidth = Math.min(detailAreaWidth, Math.max(minDetailWidth, detailWidth ?? defaultDetailWidth));
+  const detailRowId = detail && rowId(detail.projectId, detail.repository, detail.number);
+  const detailKey = detail && `${detailRowId}:${detail.account}`;
   const desktop = isTauri();
   const canShowSnapshot = desktop && (!tracker.error || tracker.stale);
   const waiting = desktop && (tracker.projectQuery.isPending || (!tracker.error && projectLists.some(({ current }) => !current)));
@@ -433,24 +422,6 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
   useLayoutEffect(() => {
     if (scroll.current) scroll.current.scrollTop = 0;
   }, [view, projectId]);
-
-  useLayoutEffect(() => {
-    const area = detailArea.current;
-    if (!area) return;
-    const measure = () => setDetailAreaWidth(area.clientWidth);
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(area);
-    return () => observer.disconnect();
-  }, [hasDisplayedDetail]);
-
-  useLayoutEffect(() => {
-    if (!detailKey) return;
-    setClosingDetail(undefined);
-    if (detailScroll.current) detailScroll.current.scrollTop = 0;
-    title.current?.focus({ preventScroll: true });
-  }, [detailKey]);
 
   useLayoutEffect(() => {
     if (choice) destination.current?.focus();
@@ -590,8 +561,8 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
                                     return (
                                       <tr key={pr.number} className="hover:bg-muted">
                                         <td className="p-0">
-                                          <button type="button" id={idForRow} aria-haspopup="dialog" data-pr-detail-trigger
-                                            className="flex w-full min-w-0 cursor-pointer items-start gap-2 px-3 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                                          <button type="button" id={idForRow} aria-haspopup="dialog" aria-expanded={detailRowId === idForRow} data-github-detail-trigger
+                                            className="flex w-full min-w-0 cursor-pointer items-start gap-2 px-3 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-expanded:bg-primary/8"
                                             onClick={(event) => {
                                               detailTrigger.current = event.currentTarget;
                                               tracker.openDetail(id, repository, pr.number);
@@ -771,69 +742,25 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
             </div>
         </TabsContent>
 
-        {displayedDetail && (
-          <div ref={detailArea} className="pointer-events-none relative col-start-2 row-start-2 min-h-0 overflow-hidden">
-            <Dialog modal={false} open={!!detail} onOpenChange={(open) => {
-              if (open || !detail) return;
-              setClosingDetail(detail);
-              tracker.closeDetail();
-            }}>
-              <DialogPanel aria-describedby={undefined}
-                ref={(panel) => { if (panel) panel.inert = !detail; }}
-                className="pointer-events-auto absolute inset-y-0 right-0 flex w-full flex-col border-l border-border bg-background shadow-xl outline-none data-[state=closed]:pointer-events-none motion-safe:data-[state=open]:animate-[pr-detail-enter_220ms_ease-out_both] motion-safe:data-[state=closed]:animate-[pr-detail-exit_160ms_ease-in_both]"
-                style={{ width: visibleDetailWidth || undefined }}
-                onFocusOutside={(event) => event.preventDefault()}
-                onPointerDownOutside={(event) => {
-                  if (event.target instanceof Element && event.target.closest('[data-pr-detail-trigger]')) event.preventDefault();
-                }}
-                onOpenAutoFocus={(event) => {
-                  event.preventDefault();
-                  title.current?.focus({ preventScroll: true });
-                }}
-                onCloseAutoFocus={(event) => {
-                  event.preventDefault();
-                  setClosingDetail(undefined);
-                  if (title.current?.isConnected) return;
-                  const trigger = detailTrigger.current;
-                  detailTrigger.current = null;
-                  if (document.activeElement !== document.body) return;
-                  (trigger?.isConnected ? trigger : listTitle.current)?.focus({ preventScroll: true });
-                }}>
-                {detail && minDetailWidth < detailAreaWidth && (
-                  <ResizeHandle side="right" label="Resize pull request details"
-                    value={visibleDetailWidth} min={minDetailWidth} max={detailAreaWidth}
-                    onChange={setDetailWidth} onReset={() => setDetailWidth(undefined)} />
-                )}
-                <div className="shrink-0 border-b border-border bg-surface px-3 py-2">
-                  <DialogTitle className="sr-only">Pull request details</DialogTitle>
-                  <DialogClose asChild>
-                    <Button variant="ghost" size="sm">
-                      <ArrowLeft aria-hidden="true" data-icon="inline-start" />
-                      Back to list
-                    </Button>
-                  </DialogClose>
-                </div>
-                <div ref={detailScroll} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6">
-                  {displayedDetail.error && (
-                    <Alert className="mb-4"><AlertDescription>{messageFor(displayedDetail.error, true)}</AlertDescription></Alert>
-                  )}
-                  <PullRequestDetails
-                    key={rowId(displayedDetail.projectId, displayedDetail.repository, displayedDetail.number) + ':' + displayedDetail.account}
-                    ref={title}
-                    projectId={displayedDetail.projectId}
-                    account={displayedDetail.account}
-                    summaryUpdatedAt={tracker.summaryUpdatedAt}
-                    pull={displayedDetail.pull}
-                    number={displayedDetail.number}
-                    notificationTitle={displayedDetail.notificationTitle}
-                    repository={displayedDetail.repository}
-                    onOpen={() => void openOriginal(displayedDetail.repository, displayedDetail.number)}
-                  />
-                </div>
-              </DialogPanel>
-            </Dialog>
-          </div>
-        )}
+        <GitHubDetailDrawer kind="Pull request" itemKey={detailKey} headingRef={title}
+          triggerRef={detailTrigger} fallbackFocusRef={listTitle}
+          className="relative col-start-2 row-start-2" onClose={tracker.closeDetail}>
+          {detail && (
+            <PullRequestDetails
+              key={detailKey}
+              ref={title}
+              projectId={detail.projectId}
+              account={detail.account}
+              summaryUpdatedAt={tracker.summaryUpdatedAt}
+              pull={detail.pull}
+              number={detail.number}
+              notificationTitle={detail.notificationTitle}
+              repository={detail.repository}
+              snapshotWarning={detail.error ? messageFor(detail.error, true) : undefined}
+              onOpen={() => void openOriginal(detail.repository, detail.number)}
+            />
+          )}
+        </GitHubDetailDrawer>
       </Tabs>
     </section>
   );

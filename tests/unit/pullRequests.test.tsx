@@ -527,7 +527,7 @@ function renderDetailsShell() {
   fireEvent.click(screen.getByRole('button', { name: 'Pull Requests' }));
 }
 
-it('resizes the PR detail drawer from its left edge and resets to the default width', async () => {
+it('resizes and expands the PR detail drawer while keeping the list available', async () => {
   native.invoke.mockImplementation(async (command) => command === 'pull_requests_refresh' ? detailFixture() : undefined);
   renderDetailsShell();
   const pull = await screen.findByRole('button', { name: /^Change in A/ });
@@ -540,17 +540,23 @@ it('resizes the PR detail drawer from its left edge and resets to the default wi
 
   const drawer = screen.getByRole('dialog', { name: 'Pull request details' });
   const handle = within(drawer).getByRole('separator', { name: 'Resize pull request details' });
-  expect(drawer.style.width).toBe('768px');
+  expect(drawer.style.width).toBe('600px');
 
-  fireEvent.pointerDown(handle, { button: 0, clientX: 232, pointerId: 1 });
-  fireEvent.pointerMove(handle, { clientX: 132, pointerId: 1 });
+  fireEvent.pointerDown(handle, { button: 0, clientX: 400, pointerId: 1 });
+  fireEvent.pointerMove(handle, { clientX: 300, pointerId: 1 });
   fireEvent.pointerUp(handle, { pointerId: 1 });
-  expect(drawer.style.width).toBe('868px');
+  expect(drawer.style.width).toBe('700px');
 
   fireEvent.keyDown(handle, { key: 'Home' });
   expect(drawer.style.width).toBe('480px');
   fireEvent.doubleClick(handle);
-  expect(drawer.style.width).toBe('768px');
+  expect(drawer.style.width).toBe('600px');
+
+  fireEvent.click(within(drawer).getByRole('button', { name: 'Expand pull request details' }));
+  expect(drawer.style.width).toBe('1000px');
+  fireEvent.keyDown(drawer, { key: 'Escape' });
+  expect(drawer.style.width).toBe('600px');
+  expect(pull.isConnected).toBe(true);
 });
 
 it('filters each project by PR state and opens a historical PR', async () => {
@@ -644,7 +650,7 @@ it.each(['loading', 'failed'])('returns to the list when PR detail status is %s'
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: /^Change in A/ })));
 });
 
-it('reads Markdown and review threads and shows CI steps for parallel jobs and the current attempt', async () => {
+it('shows Markdown, review activity and CI steps in the PR detail tabs', async () => {
   let attempt = 1;
   native.invoke.mockImplementation(async (command) => {
     if (command === 'pull_requests_refresh') return detailFixture();
@@ -677,36 +683,41 @@ it('reads Markdown and review threads and shows CI steps for parallel jobs and t
   });
   renderDetailsShell();
   fireEvent.click(await screen.findByRole('button', { name: /^Change in A/ }));
-  const description = within(await screen.findByRole('region', { name: 'Description' }));
+  const drawer = within(screen.getByRole('dialog', { name: 'Pull request details' }));
+  expect(drawer.getByRole('tab', { name: 'Summary', selected: true })).toBeTruthy();
+  const description = within(drawer.getByRole('region', { name: 'Description' }));
   expect(await description.findByRole('heading', { name: 'How to test' })).toBeTruthy();
   expect(description.getByText('check-pr').tagName).toBe('CODE');
   expect(description.getByRole('link', { name: 'Docs' }).getAttribute('href')).toBe('https://example.org/docs');
   expect(description.queryByRole('link', { name: 'Unsafe' })).toBeNull();
   expect(description.queryByText('hidden()')).toBeNull();
 
-  const review = within(screen.getByRole('region', { name: 'Review Comments' }));
+  chooseView(/^Timeline$/);
+  expect(drawer.queryByRole('region', { name: 'Description' })).toBeNull();
+  const review = within(drawer.getByRole('region', { name: 'Review Comments' }));
   expect(review.getByText('Review summary text')).toBeTruthy();
   expect(review.getByText('src/main.rs:5').closest('details')?.nextElementSibling?.textContent).toContain('src/old.rs:9');
   expect(review.getByText('Please split this check.').nextElementSibling).toBeNull();
   expect(review.getByText('I will update it.')).toBeTruthy();
   expect(review.getByText('Outdated')).toBeTruthy();
 
-  const progress = within(screen.getByRole('region', { name: 'Progress' }));
-  const workflow = progress.getByText('Test workflow').closest('details')!;
-  const mac = progress.getByText('macOS').closest('details')!;
+  chooseView(/^Checks$/);
+  const checks = within(drawer.getByRole('region', { name: 'CI checks' }));
+  const workflow = checks.getByText('Test workflow').closest('details')!;
+  const mac = checks.getByText('macOS').closest('details')!;
   workflow.open = true;
   mac.open = true;
-  expect(progress.getByText('Unit tests (2/2)')).toBeTruthy();
-  expect(progress.getByText('Integration tests (1/1)')).toBeTruthy();
-  expect(progress.getByText('External lint')).toBeTruthy();
+  expect(checks.getByText('Unit tests (2/2)')).toBeTruthy();
+  expect(checks.getByText('Integration tests (1/1)')).toBeTruthy();
+  expect(checks.getByText('External lint')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Refresh details' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh details' })).toBeTruthy());
   expect(workflow.open && mac.open).toBe(true);
   attempt = 2;
   fireEvent.click(screen.getByRole('button', { name: 'Refresh details' }));
-  expect(await progress.findByText('Attempt 2')).toBeTruthy();
-  expect(progress.queryByText('Unit tests (2/2)', { exact: true })).toBeNull();
-  expect(progress.getByText('Rerun unit tests (2/2)')).toBeTruthy();
+  expect(await checks.findByText('Attempt 2')).toBeTruthy();
+  expect(checks.queryByText('Unit tests (2/2)', { exact: true })).toBeNull();
+  expect(checks.getByText('Rerun unit tests (2/2)')).toBeTruthy();
 });
 
 it('drops late results from another repository and removes details on access loss', async () => {

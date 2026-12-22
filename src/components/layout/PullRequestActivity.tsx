@@ -1,14 +1,12 @@
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { Check, ChevronRight, CircleAlert, CircleHelp, Clock, FileText, MessageSquareText, Minus, X, type LucideIcon } from 'lucide-react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { errCode, errMsg, type ApiError } from '@/lib/api';
 import { useUiStore } from '@/stores/useUiStore';
 import type { ComponentProps, ReactNode } from 'react';
+import { GitHubDetailLink, GitHubDetailMarkdown } from './GitHubDetailMarkdown';
 
 type Part<T> = { data?: T; error?: ApiError };
 type CheckRun = { id: string; name?: string; context?: string; status?: string; state?: string; conclusion?: string | null; detailsUrl?: string; targetUrl?: string };
@@ -98,37 +96,6 @@ export function usePullRequestActivity(repository: string, number: number, accou
 
 export type ActivityQuery = ReturnType<typeof usePullRequestActivity>['activity'];
 
-function safeUrl(value?: string) {
-  if (!value) return;
-  try {
-    const url = new URL(value);
-    if ((url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password) return url.href;
-  } catch {
-    // Invalid or relative URL.
-  }
-}
-
-function External({ url, children }: { url?: string; children: ReactNode }) {
-  const href = safeUrl(url);
-  return href ? <a href={href} target="_blank" rel="noopener noreferrer" className="wrap-anywhere text-git-rename-fg underline">{children}</a> : null;
-}
-
-const markdownComponents: ComponentProps<typeof ReactMarkdown>['components'] = {
-  a: ({ href, children }) => <>{safeUrl(href) ? <External url={href}>{children}</External> : children}</>,
-  img: ({ alt }) => <>{alt}</>,
-  table: ({ children }) => <div className="overflow-x-auto"><table>{children}</table></div>,
-};
-
-function PrMarkdown({ body }: { body: string }) {
-  return (
-    <div className="prose-hs min-w-0 wrap-anywhere [&_pre]:overflow-x-auto">
-      <ReactMarkdown skipHtml remarkPlugins={[remarkGfm]} urlTransform={(url) => safeUrl(url) ?? ''} components={markdownComponents}>
-        {body}
-      </ReactMarkdown>
-    </div>
-  );
-}
-
 export function PullRequestStatusChip({ value, variant, icon: Icon }: { value: string; variant: ComponentProps<typeof Badge>['variant']; icon: LucideIcon }) {
   return (
     <Badge variant={variant} className="h-auto min-h-5 min-w-0 max-w-full shrink rounded-full font-sans font-medium whitespace-normal">
@@ -192,21 +159,10 @@ function SectionMessage({ query, loading = query.isPending, children }: { query:
 }
 
 export function PullRequestActivityFeedback({ query }: { query: ActivityQuery }) {
-  return (
-    <>
-      {query.isError && (
-        <Alert>
-          <AlertDescription>{query.data?.data ? 'Showing last known details. ' : ''}{errMsg(query.error)}</AlertDescription>
-        </Alert>
-      )}
-      {query.isError || query.data?.error || query.data?.data ? (
-        <div>
-          <Button variant="outline" size="xs" onClick={() => void query.refetch()} disabled={query.isFetching}>
-            {query.isFetching ? 'Refreshing details…' : 'Refresh details'}
-          </Button>
-        </div>
-      ) : null}
-    </>
+  return query.isError && (
+    <Alert>
+      <AlertDescription>{query.data?.data ? 'Showing last known details. ' : ''}{errMsg(query.error)}</AlertDescription>
+    </Alert>
   );
 }
 
@@ -262,7 +218,7 @@ export function PullRequestCi({ query, previousCommit }: { query: ActivityQuery;
             <PullRequestStatusChip {...chipFor(run.status, run.conclusion)} />
           </>
         }>
-          <External url={run.html_url}>Open workflow run</External>
+          <GitHubDetailLink url={run.html_url}>Open workflow run</GitHubDetailLink>
           {run.jobs.error && <PartMessage error={run.jobs.error} />}
           {run.jobs.error && run.jobs.data && <p className="text-xs text-muted-foreground">Showing last known jobs.</p>}
           {!run.jobs.error && !run.jobs.data?.length && <p className="text-xs text-muted-foreground">Jobs have not been reported for this attempt.</p>}
@@ -275,7 +231,7 @@ export function PullRequestCi({ query, previousCommit }: { query: ActivityQuery;
             <div key={check.id} className="flex flex-wrap items-center gap-2 text-xs">
               <span className="min-w-0 wrap-anywhere">{check.name || check.context || 'Unnamed check'}</span>
               <PullRequestStatusChip {...chipFor(check.status || check.state, check.conclusion)} />
-              <External url={check.detailsUrl || check.targetUrl}>Open check</External>
+              <GitHubDetailLink url={check.detailsUrl || check.targetUrl}>Open check</GitHubDetailLink>
             </div>
           ))}
         </Disclosure>
@@ -298,7 +254,7 @@ export function PullRequestReview({ query }: { query: ActivityQuery }) {
   const threads = activity?.threads.data ?? [];
   const reviews = activity?.reviews.data ?? [];
   return (
-    <section aria-labelledby="pr-review-title" className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-surface p-4">
+    <section aria-labelledby="pr-review-title" className="flex min-w-0 flex-col gap-3">
       <h3 id="pr-review-title" className="flex items-center gap-2 text-sm font-semibold"><MessageSquareText aria-hidden="true" className="size-4 text-warn-fg" />Review Comments</h3>
       <SectionMessage query={query}>
         {activity?.threads.error && <PartMessage error={activity.threads.error} />}
@@ -324,7 +280,7 @@ export function PullRequestReview({ query }: { query: ActivityQuery }) {
               {thread.comments.map((comment) => (
                 <article key={comment.id} className="flex min-w-0 flex-col gap-1 border-l-2 border-st-working/30 pl-3">
                   <Metadata author={comment.author?.login} date={comment.createdAt} />
-                  <PrMarkdown body={comment.body} />
+                  <GitHubDetailMarkdown body={comment.body} />
                 </article>
               ))}
             </Disclosure>
@@ -337,7 +293,7 @@ export function PullRequestReview({ query }: { query: ActivityQuery }) {
               <Metadata author={review.user?.login} date={review.submitted_at} />
               {review.state && <PullRequestStatusChip {...chipFor(review.state)} />}
             </div>
-            <PrMarkdown body={review.body} />
+            <GitHubDetailMarkdown body={review.body} />
           </article>
         ))}
       </SectionMessage>
@@ -347,11 +303,11 @@ export function PullRequestReview({ query }: { query: ActivityQuery }) {
 
 export function PullRequestDescription({ query, body }: { query: ActivityQuery; body?: string }) {
   return (
-    <section aria-labelledby="pr-description-title" className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-surface p-4">
+    <section aria-labelledby="pr-description-title" className="flex min-w-0 flex-col gap-3">
       <h3 id="pr-description-title" className="flex items-center gap-2 text-sm font-semibold"><FileText aria-hidden="true" className="size-4 text-git-rename-fg" />Description</h3>
       <SectionMessage query={query} loading={query.isPending && body === undefined}>
         {body !== undefined && (body.trim()
-          ? <PrMarkdown body={body} />
+          ? <GitHubDetailMarkdown body={body} />
           : <p className="text-sm text-muted-foreground">This pull request has no description.</p>)}
       </SectionMessage>
     </section>

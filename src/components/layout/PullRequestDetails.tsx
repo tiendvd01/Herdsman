@@ -1,7 +1,10 @@
 import { forwardRef, useRef, useState, type ComponentProps } from 'react';
-import { Activity, ArrowDownToLine, ChevronRight, GitBranch, Check, CircleAlert, CircleHelp, Clock, ExternalLink, GitPullRequest, GitPullRequestDraft, GitPullRequestClosed, GitMerge, GitPullRequestArrow, Sparkles, UserRound, X } from 'lucide-react';
+import { Activity, ArrowDownToLine, GitBranch, Check, CircleAlert, CircleHelp, Clock, ExternalLink, GitPullRequest, GitPullRequestDraft, GitPullRequestClosed, GitMerge, GitPullRequestArrow, RefreshCw, Sparkles, UserRound, X } from 'lucide-react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { CheckWithAiDialog, promptExcerpt } from './CheckWithAiDialog';
+import { CopyGitHubLinkButton } from './CopyGitHubLinkButton';
+import { GitHubDetail } from './GitHubDetail';
 import { PullRequestActivityFeedback, PullRequestCi, PullRequestDescription, PullRequestReview, PullRequestStatusChip, usePullRequestActivity, type PullRequestActivity } from './PullRequestActivity';
 
 export interface PullRequest {
@@ -133,8 +136,9 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
   repository: string;
   account: string;
   summaryUpdatedAt: number;
+  snapshotWarning?: string;
   onOpen: () => void;
-}>(function PullRequestDetails({ pull, projectId, number, notificationTitle, repository, account, summaryUpdatedAt, onOpen }, ref) {
+}>(function PullRequestDetails({ pull, projectId, number, notificationTitle, repository, account, summaryUpdatedAt, snapshotWarning, onOpen }, ref) {
   const { activity, body } = usePullRequestActivity(repository, number, account);
   const current = activity.data?.data;
   const [action, setAction] = useState<'Check' | 'Rebase'>();
@@ -154,25 +158,32 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
     ...summary, number, ci, reviewDecision: pull?.reviewDecision ?? null,
     mergeStateStatus: pull?.mergeStateStatus ?? 'UNKNOWN', baseRefName: summary.baseRefName ?? '',
   };
-  const progress = summaryWithProgress && pullRequestProgress(summaryWithProgress);
+  const [state, checks, ...progress] = summaryWithProgress ? pullRequestProgress(summaryWithProgress) : [];
+  const refreshLabel = activity.isFetching ? 'Refreshing details…' : 'Refresh details';
   return (
-    <article aria-labelledby="pull-request-detail-title" className="flex w-full min-w-0 flex-col gap-4">
-      <header className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-surface p-4">
-        <p className="wrap-anywhere text-xs font-medium text-muted-foreground">{repository} · #{number}</p>
-        <h2 id="pull-request-detail-title" ref={ref} tabIndex={-1} className="wrap-anywhere text-base leading-tight font-semibold outline-none">{summary?.title ?? notificationTitle ?? `Pull request #${number}`}</h2>
-        {summary && <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-          {pull?.author && <PullRequestAuthor author={pull.author} />}
-          <span className="inline-flex min-w-0 items-start gap-1.5 wrap-anywhere rounded-md bg-background px-2 py-1 text-foreground"><GitBranch aria-hidden="true" className="size-3.5 shrink-0" />{summary.headRefName || 'Unknown'} → {summary.baseRefName || 'Unknown'}</span>
-          <span className="py-1"><PullRequestUpdated updatedAt={summary.updatedAt} /></span>
-        </p>}
-        <div className="flex flex-wrap justify-end gap-2">
+    <>
+      <GitHubDetail
+        repository={repository}
+        number={number}
+        title={summary?.title ?? notificationTitle ?? `Pull request #${number}`}
+        headingRef={ref}
+        status={state && <PullRequestStatusChip {...state} />}
+        metadata={summary && <>
+          <PullRequestAuthor author={pull?.author} />
+          <PullRequestUpdated updatedAt={summary.updatedAt} />
+          {Boolean(summary.headRefName || summary.baseRefName) && (
+            <span className="inline-flex min-w-0 items-start gap-1.5 rounded-md bg-muted px-2 py-1 font-mono wrap-anywhere text-foreground">
+              <GitBranch aria-hidden="true" className="size-3.5 shrink-0" />{summary.headRefName || 'Unknown'} → {summary.baseRefName || 'Unknown'}
+            </span>
+          )}
+        </>}
+        actions={<>
           {checkable && (
             <Button size="sm" onClick={(event) => {
               actionButton.current = event.currentTarget;
               setAction('Check');
             }}>
-              <Sparkles aria-hidden="true" data-icon="inline-start" />
-              Check with AI
+              <Sparkles aria-hidden="true" data-icon="inline-start" />Check with AI
             </Button>
           )}
           {rebasable && (
@@ -180,43 +191,47 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
               actionButton.current = event.currentTarget;
               setAction('Rebase');
             }}>
-              <GitPullRequestArrow aria-hidden="true" data-icon="inline-start" />
-              Rebase
+              <GitPullRequestArrow aria-hidden="true" data-icon="inline-start" />Rebase
             </Button>
           )}
-          <Button variant="outline" size="sm" onClick={onOpen}>Open on GitHub<ExternalLink data-icon="inline-end" /></Button>
-        </div>
-      </header>
-      {progress && <section aria-label="Progress" className="min-w-0 rounded-lg border border-border bg-surface">
-        <h3 className="flex items-center gap-2 px-4 py-3 text-sm font-semibold"><Activity aria-hidden="true" className="size-4 text-git-rename-fg" />Progress</h3>
-        <ol className="flex min-w-0 flex-col px-4 pb-3">
-          {progress.map(({ label, ...status }) => (
-            <li key={label} className="relative flex min-w-0 flex-col gap-2 border-l border-border py-2 pl-4">
-              <span aria-hidden="true" className="absolute top-4 left-0 size-2 -translate-x-1/2 rounded-full bg-st-working ring-2 ring-surface" />
-              {label === 'CI' ? (
-                <details className="min-w-0 rounded-md border border-border bg-background">
-                  <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 rounded-md px-3 py-2 text-sm hover:bg-st-working/5 [&::-webkit-details-marker]:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                    <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-git-rename-fg [[open]>&]:rotate-90" />
-                    <span className="font-medium">CI</span>
-                    <PullRequestStatusChip {...status} />
-                  </summary>
-                  <div className="flex min-w-0 flex-col gap-2 border-t border-border p-3">
-                    <PullRequestCi query={activity} previousCommit={previousCommit} />
+          <Button variant="outline" size="sm" onClick={onOpen}>Open on GitHub<ExternalLink aria-hidden="true" data-icon="inline-end" /></Button>
+          <CopyGitHubLinkButton url={`https://github.com/${repository}/pull/${number}`} label={`${repository} #${number}`} />
+        </>}
+        tabAccessory={<div className="ml-auto flex min-w-0 items-center gap-1.5">
+          {checks && <PullRequestStatusChip {...checks} value={`CI ${checks.value.toLowerCase()}`} />}
+          <Button variant="ghost" size="icon-sm" aria-label={refreshLabel} title={refreshLabel}
+            onClick={() => void activity.refetch()} disabled={activity.isFetching}>
+            <RefreshCw aria-hidden="true" className={activity.isFetching ? 'motion-safe:animate-spin' : undefined} />
+          </Button>
+        </div>}
+        feedback={<>
+          {snapshotWarning && <Alert><AlertDescription>{snapshotWarning}</AlertDescription></Alert>}
+          <PullRequestActivityFeedback query={activity} />
+        </>}
+        tabs={[
+          { id: 'summary', label: 'Summary', content: <>
+            {progress.length > 0 && (
+              <dl aria-label="Pull request progress" className="flex min-w-0 flex-wrap gap-x-4 gap-y-2 rounded-lg border border-border bg-surface px-3 py-2">
+                {progress.map(({ label, ...status }) => (
+                  <div key={label} className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
+                    <dt className="text-muted-foreground">{label}</dt>
+                    <dd className="min-w-0"><PullRequestStatusChip {...status} /></dd>
                   </div>
-                </details>
-              ) : (
-                <div className="flex flex-wrap items-center gap-2 text-sm">
-                  <span className="font-medium">{label}</span>
-                  <PullRequestStatusChip {...status} />
-                </div>
-              )}
-            </li>
-          ))}
-        </ol>
-      </section>}
-      <PullRequestActivityFeedback query={activity} />
-      <PullRequestReview query={activity} />
-      <PullRequestDescription query={activity} body={body} />
+                ))}
+              </dl>
+            )}
+            <PullRequestDescription query={activity} body={body} />
+            {activity.isPending && body !== undefined && <p role="status" className="text-sm text-muted-foreground">Loading details…</p>}
+          </> },
+          { id: 'timeline', label: 'Timeline', content: <PullRequestReview query={activity} /> },
+          { id: 'checks', label: 'Checks', content: (
+            <section aria-labelledby="pr-checks-title" className="flex min-w-0 flex-col gap-3">
+              <h3 id="pr-checks-title" className="flex items-center gap-2 text-sm font-semibold"><Activity aria-hidden="true" className="size-4 text-git-rename-fg" />CI checks</h3>
+              <PullRequestCi query={activity} previousCommit={previousCommit} />
+            </section>
+          ) },
+        ]}
+      />
       {action && summaryWithProgress && (action === 'Rebase' ? rebasable : checkable) && (
         <CheckWithAiDialog
           repository={repository}
@@ -242,6 +257,6 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
           onReturnFocus={() => actionButton.current?.focus()}
         />
       )}
-    </article>
+    </>
   );
 });
