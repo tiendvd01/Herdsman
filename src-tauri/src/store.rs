@@ -23,6 +23,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0014_workspace_name_from_prompt.sql"),
     include_str!("../migrations/0015_worker_dispatches.sql"),
     include_str!("../migrations/0016_worktree_repository.sql"),
+    include_str!("../migrations/0017_worker_stopped.sql"),
 ];
 
 pub fn now_ms() -> i64 {

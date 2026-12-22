@@ -22,10 +22,16 @@ function askTitle(agent: string, tool: string) {
   return `${agent} wants to use ${tool}`;
 }
 
-export function PermissionCard({ sessionId, req, agentName = 'Agent' }: { sessionId: string; req: PermissionReq; agentName?: string }) {
+export function PermissionCard({ sessionId, req, agentName = 'Agent', focusSessionId = sessionId }: {
+  sessionId: string;
+  req: PermissionReq;
+  agentName?: string;
+  /** Whose message box gets the focus when the card closes. */
+  focusSessionId?: string;
+}) {
   const [busy, setBusy] = useState<'allow' | 'deny' | null>(null);
   const deciding = useRef(false);
-  const cardRef = useComposerFocusOnClose<HTMLDivElement>(sessionId);
+  const cardRef = useComposerFocusOnClose<HTMLDivElement>(focusSessionId);
   const diff = useMemo(() => toolDiff(req.tool, req.input), [req.tool, req.input]);
   const command = typeof req.input.command === 'string' ? req.input.command : null;
   const pathLabel = usePathLabel();
@@ -49,7 +55,7 @@ export function PermissionCard({ sessionId, req, agentName = 'Agent' }: { sessio
       <div data-slot="confirmation" className="flex flex-col gap-3 rounded-xl border border-warn-border bg-warn-bg p-4">
         <ItemContent className="flex-row flex-wrap items-center gap-2">
           <ShieldAlert className="size-4 shrink-0 text-warn-icon" />
-          <ItemTitle className="flex-1 text-sm">{askTitle(agentName, req.tool)}</ItemTitle>
+          <ItemTitle className="flex-1 basis-64 text-sm">{askTitle(agentName, req.tool)}</ItemTitle>
           <TruncatedText className="max-w-full truncate font-mono text-xs text-muted-foreground">{where}</TruncatedText>
         </ItemContent>
         {diff ? (
@@ -66,7 +72,8 @@ export function PermissionCard({ sessionId, req, agentName = 'Agent' }: { sessio
             {JSON.stringify(req.input, null, 2)}
           </pre>
         )}
-        <ItemActions className="flex-wrap">
+        {/* Keeps the answer in reach when a low window makes a worker's card scroll. */}
+        <ItemActions className="sticky bottom-0 -my-2 flex-wrap bg-warn-bg py-2">
           <Button onClick={() => decide('allow')} disabled={!!busy}>
             {busy === 'allow' ? 'Allowing…' : 'Allow'}
           </Button>

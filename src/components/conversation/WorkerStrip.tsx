@@ -1,0 +1,178 @@
+// Active workers of a coordinator session: always in view above its message box, with their controls.
+import { useEffect, useRef, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowLeft, ArrowUpRight, MessageSquare, Square } from 'lucide-react';
+import { ConfirmDialog } from '@/components/ui/alert-dialog';
+import { Button } from '@/components/ui/button';
+import { ENGINE_LABEL } from '@/components/ui/engine-icon';
+import { Input } from '@/components/ui/input';
+import { StatusDot } from '@/components/ui/status-dot';
+import { toast } from '@/components/ui/toast';
+import { Tooltip } from '@/components/ui/tooltip';
+import { openStoredSession } from '@/lib/actions';
+import { api, errMsg } from '@/lib/api';
+import { formatElapsed, useElapsed } from '@/lib/elapsed';
+import { formatModel } from '@/lib/model';
+import { qk } from '@/lib/queries';
+import type { OrchestrationWorker, SessionStatus } from '@/lib/types';
+import { cn } from '@/lib/utils';
+import { COLUMN } from './MessageList';
+import { useOpenWorker, workerStatusLabel } from './WorkerActivity';
+
+const WORKER_LIMIT = 2; // Same limit as `reserve` in orchestration.rs.
+
+const dot: Partial<Record<OrchestrationWorker['state'], SessionStatus>> = {
+  blocked: 'blocked', disconnected: 'error', awaiting_report: 'idle',
+};
+
+const actionLabel = 'hidden @[36rem]:inline';
+
+function Elapsed({ since }: { since: number }) {
+  return <span className="tabular-nums"> · {formatElapsed(useElapsed(since))}</span>;
+}
+
+export function WorkerStrip({ sessionId, workers }: { sessionId: string; workers: OrchestrationWorker[] }) {
+  const active = workers.filter(({ finished_at }) => finished_at === null);
+  if (!active.length) return null;
+  return (
+    <section aria-label="Active workers" className={`${COLUMN} pb-2`}>
+      <div className="rounded-xl border border-border bg-surface">
+        <div className="flex justify-between px-3 pt-2 text-xs text-muted-foreground">
+          <span className="font-medium">Workers</span>
+          <span>{active.length} / {WORKER_LIMIT} active</span>
+        </div>
+        <ul className="@container divide-y divide-border">
+          {active.map((worker) => <ActiveWorker key={worker.id} sessionId={sessionId} worker={worker} />)}
+        </ul>
+      </div>
+    </section>
+  );
+}
+
+function ActiveWorker({ sessionId, worker }: { sessionId: string; worker: OrchestrationWorker }) {
+  const { id, title, state, worker_session_id: workerSession } = worker;
+  const open = useOpenWorker(sessionId, id);
+  const [draft, setDraft] = useState<{ id: string; text: string }>();
+  const [confirming, setConfirming] = useState(false);
+  const messageButton = useRef<HTMLButtonElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const writing = !!draft;
+  useEffect(() => { if (writing) input.current?.focus(); }, [writing]);
+
+  function closeDraft() {
+    // Leave the focus alone when the user already moved on while the message was being sent.
+    if (input.current?.form?.contains(document.activeElement)) messageButton.current?.focus();
+    setDraft(undefined);
+  }
+
+  const send = useMutation({
+    mutationFn: ({ id: messageId, text }: { id: string; text: string }) =>
+      api.sessionPromptQueue(workerSession!, { kind: 'enqueue', message_id: messageId, text: text.trim(), images: [] }),
+    onSuccess: () => {
+      closeDraft();
+      toast(`Message sent to “${title}”.`);
+    },
+  });
+  const stop = useMutation({
+    mutationFn: () => api.orchestrationStopWorker(sessionId, id),
+    // The worker can leave this list before the stop settles, so the reason is not shown in its row.
+    onError: (error) => toast(errMsg(error), 'error'),
+    onSettled: () => setConfirming(false),
+  });
+  const needsUser = state === 'blocked' || state === 'disconnected';
+  const started = state !== 'starting';
+
+  return (
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
+      <div className="relative min-w-40 flex-1 pl-3.5">
+        <span aria-hidden="true" className="absolute left-0 top-[7px] flex"><StatusDot status={dot[state] ?? 'working'} /></span>
+        <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
+          <span className="max-w-full truncate font-medium" title={title}>{title}</span>
+          <span className="text-xs text-muted-foreground">
+            {ENGINE_LABEL[worker.engine]}{worker.model && ` · ${formatModel(worker.model)}`}{' · '}
+            <span className={cn(needsUser && 'font-medium text-warn-fg')}>{workerStatusLabel[state]}</span>
+            {worker.started_at !== null && <Elapsed since={worker.started_at} />}
+          </span>
+        </div>
+        {worker.note && <p className="truncate text-xs text-muted-foreground" title={worker.note}>{worker.note}</p>}
+      </div>
+      <div className="flex shrink-0 gap-1">
+        {started && workerSession && (
+          <Tooltip content="Send a follow-up">
+            <Button ref={messageButton} size="xs" variant="ghost" aria-expanded={writing} aria-label={`Message ${title}`}
+              onClick={() => draft ? closeDraft() : setDraft({ id: crypto.randomUUID(), text: '' })}>
+              <MessageSquare aria-hidden="true" /> <span className={actionLabel}>Message</span>
+            </Button>
+          </Tooltip>
+        )}
+        {workerSession && (
+          <Tooltip content="Open worker">
+            <Button size="xs" variant="ghost" aria-label={`Open ${title}`} disabled={open.isPending} onClick={() => open.mutate(false)}>
+              <ArrowUpRight aria-hidden="true" /> <span className={actionLabel}>Open</span>
+            </Button>
+          </Tooltip>
+        )}
+        {started && (
+          <Tooltip content="Stop worker">
+            <Button size="xs" variant="ghost" className="text-destructive hover:text-destructive" aria-label={`Stop ${title}`}
+              disabled={stop.isPending} onClick={() => setConfirming(true)}>
+              <Square aria-hidden="true" /> <span className={actionLabel}>{stop.isPending ? 'Stopping…' : 'Stop'}</span>
+            </Button>
+          </Tooltip>
+        )}
+      </div>
+      {draft && (
+        <form className="flex basis-full flex-wrap items-center gap-2" onSubmit={(event) => {
+          event.preventDefault();
+          if (draft.text.trim() && !send.isPending) send.mutate(draft);
+        }} onKeyDown={(event) => {
+          if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
+          event.stopPropagation();
+          closeDraft();
+        }}>
+          {/* Sending unchanged text again keeps its ID, so the worker cannot receive it twice. */}
+          <Input ref={input} className="h-8 min-w-40 flex-1" aria-label={`Message to ${title}`} placeholder="Send a follow-up…"
+            value={draft.text} readOnly={send.isPending}
+            onChange={(event) => setDraft({ id: crypto.randomUUID(), text: event.target.value })} />
+          <Button type="submit" size="sm" disabled={!draft.text.trim() || send.isPending}>{send.isPending ? 'Sending…' : 'Send'}</Button>
+          <Button size="sm" variant="ghost" onClick={closeDraft}>Cancel</Button>
+          {send.error && <p role="alert" className="basis-full text-xs text-destructive">{errMsg(send.error)}</p>}
+        </form>
+      )}
+      <ConfirmDialog open={confirming} onOpenChange={(next) => { if (!stop.isPending) setConfirming(next); }}
+        title={`Stop “${title}”?`}
+        description="This ends the worker and the background tasks it started. Its worktree, branch and files are kept."
+        destructive confirmLabel="Stop worker" busy={stop.isPending} onConfirm={() => stop.mutate()} />
+    </li>
+  );
+}
+
+/** The way back from a worker session to the session that started it. */
+export function CoordinatorBar({ sessionId, visible }: { sessionId: string; visible: boolean }) {
+  const client = useQueryClient();
+  const { data } = useQuery({
+    queryKey: qk.orchestrationCoordinator(sessionId),
+    queryFn: () => api.orchestrationCoordinator(sessionId),
+    enabled: visible,
+    retry: false,
+  });
+  const back = useMutation({
+    // Read it again: the copy above can hold an old status of the coordinator session.
+    mutationFn: async () => {
+      const entry = await api.orchestrationCoordinator(sessionId);
+      if (entry) await openStoredSession(client, entry);
+      else await client.invalidateQueries({ queryKey: qk.orchestrationCoordinator(sessionId) });
+    },
+    onError: (error) => toast(errMsg(error), 'error'),
+  });
+  if (!data) return null;
+  const title = data.session.title ?? 'New session';
+  return (
+    <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-1 text-xs text-muted-foreground">
+      <Button size="xs" variant="ghost" className="shrink-0" disabled={back.isPending} onClick={() => back.mutate()}>
+        <ArrowLeft aria-hidden="true" /> Back to coordinator
+      </Button>
+      <span className="truncate" title={title}>Worker of “{title}”</span>
+    </div>
+  );
+}

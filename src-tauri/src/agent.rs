@@ -1109,7 +1109,46 @@ fn completed_turn_before(log: &Path, before_seq: Option<u64>) -> Option<(u64, i6
 }
 
 fn read_turn_completion(log: &Path, before_seq: Option<u64>, skip_incomplete: bool) -> Option<(u64, i64)> {
-    let read_tail = || -> std::io::Result<Option<(u64, i64)>> {
+    read_log_tail(log, |events, _| {
+        for event in events {
+            if before_seq.is_some_and(|before| safe_integer(&event["seq"]).is_some_and(|seq| seq >= before)) {
+                continue;
+            }
+            match event["type"].as_str() {
+                Some("turn_end") if event["interrupted"] != true && event["is_error"] != true => {
+                    return Some(safe_integer(&event["seq"]).zip(event["ts"].as_i64()));
+                }
+                Some("turn_end" | "user_message" | "session_started") if !skip_incomplete => return Some(None),
+                _ => {}
+            }
+        }
+        None
+    }).flatten()
+}
+
+/// The permission requests and questions a blocked session still waits on, oldest first.
+pub(crate) fn pending_requests(log: &Path) -> Vec<Value> {
+    let mut requests = read_log_tail(log, |events, whole| {
+        let (mut open, mut resolved) = (Vec::new(), Vec::new());
+        for event in events {
+            match event["type"].as_str() {
+                Some("permission_resolved") => resolved.push(event["id"].clone()),
+                Some("permission_request") if !resolved.contains(&event["id"]) => open.push(event),
+                // The sidecar leaves `blocked` only when every request is closed.
+                Some("status") if event["state"] != "blocked" => return Some(open),
+                _ => {}
+            }
+        }
+        whole.then_some(open)
+    }).unwrap_or_default();
+    requests.reverse();
+    requests
+}
+
+/// Read a session log from its end, newest event first, in growing tails until `find` returns a value.
+/// `find` starts over on each tail and learns whether that tail is the whole log.
+fn read_log_tail<T>(log: &Path, mut find: impl FnMut(&mut dyn Iterator<Item = Value>, bool) -> Option<T>) -> Option<T> {
+    let mut read_tail = || -> std::io::Result<Option<T>> {
         let mut file = File::open(log)?;
         let end = file.metadata()?.len();
         let mut size = 8192;
@@ -1123,21 +1162,10 @@ fn read_turn_completion(log: &Path, before_seq: Option<u64>, skip_incomplete: bo
             } else {
                 bytes.iter().position(|byte| *byte == b'\n').map_or(&[][..], |i| &bytes[i + 1..])
             };
-            for line in lines.rsplit(|byte| *byte == b'\n') {
-                let Ok(event) = serde_json::from_slice::<Value>(line) else { continue };
-                if before_seq.is_some_and(|before| safe_integer(&event["seq"]).is_some_and(|seq| seq >= before)) {
-                    continue;
-                }
-                match event["type"].as_str() {
-                    Some("turn_end") if event["interrupted"] != true && event["is_error"] != true => {
-                        return Ok(safe_integer(&event["seq"]).zip(event["ts"].as_i64()));
-                    }
-                    Some("turn_end" | "user_message" | "session_started") if !skip_incomplete => return Ok(None),
-                    _ => {}
-                }
-            }
-            if start == 0 {
-                return Ok(None);
+            let mut events = lines.rsplit(|byte| *byte == b'\n').filter_map(|line| serde_json::from_slice(line).ok());
+            let found = find(&mut events, start == 0);
+            if found.is_some() || start == 0 {
+                return Ok(found);
             }
             size = size.saturating_mul(2);
         }
@@ -1573,6 +1601,32 @@ mod tests {
             assert_eq!(completed_turn(&log), expected);
             assert_eq!(last_turn_completed_at(&log), Some(expected.map_or(99, |(_, ts)| ts)));
         }
+    }
+
+    #[test]
+    fn pending_requests_are_the_unresolved_ones_of_the_current_wait() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("events.ndjson");
+        let working = json!({"type": "status", "state": "working"});
+        let blocked = json!({"type": "status", "state": "blocked", "kind": "permission"});
+        let ask = |id: &str| json!({"type": "permission_request", "id": id, "tool": "Bash"});
+        let resolved = |id: &str| json!({"type": "permission_resolved", "id": id});
+        let long = json!({"type": "tool_result", "output": "x".repeat(20_000)});
+        for (events, expected) in [
+            (vec![working.clone(), ask("a"), blocked.clone()], vec!["a"]),
+            (vec![working.clone(), ask("a"), blocked.clone(), ask("b"), blocked.clone()], vec!["a", "b"]),
+            (vec![working.clone(), ask("a"), blocked.clone(), ask("b"), blocked.clone(), resolved("a")], vec!["b"]),
+            (vec![working.clone(), ask("a"), blocked.clone(), resolved("a"), working.clone()], vec![]),
+            (vec![working.clone(), ask("a"), blocked.clone(), long.clone()], vec!["a"]),
+            // A request left open by an earlier wait is not pending any more.
+            (vec![ask("old"), blocked.clone(), working.clone(), ask("a"), blocked.clone()], vec!["a"]),
+            (vec![ask("a"), blocked.clone()], vec!["a"]),
+        ] {
+            std::fs::write(&log, events.iter().map(Value::to_string).collect::<Vec<_>>().join("\n")).unwrap();
+            let ids: Vec<_> = pending_requests(&log).iter().map(|event| event["id"].as_str().unwrap().to_owned()).collect();
+            assert_eq!(ids, expected);
+        }
+        assert!(pending_requests(&dir.path().join("missing")).is_empty());
     }
 
     #[test]

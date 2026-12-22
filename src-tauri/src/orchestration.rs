@@ -1,5 +1,6 @@
 //! Supervised local workers. The coordinator session owns the run and its durable reports.
 use crate::commands::{
+    sessions::stop_runtime,
     workspaces::{create_workspace, DirChoice},
     St,
 };
@@ -33,9 +34,11 @@ pub(crate) struct Worker {
     finished_at: Option<i64>,
 }
 
-const COLUMNS: &str =
-    "id, worker_session_id, workspace_id, title, spec, engine, branch, state, note,
+const COLUMNS: &str = "id, worker_session_id, workspace_id, title, spec, engine, branch,
+    CASE WHEN stopped_at IS NULL THEN state ELSE 'stopped' END, note,
     result, created_at, started_at, finished_at";
+
+const EXITED: &str = "Worker exited before reporting a result.";
 
 fn worker_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Worker> {
     Ok(Worker {
@@ -100,9 +103,54 @@ fn list(st: &AppState, coordinator: &str) -> AppResult<Vec<Worker>> {
     Ok(workers)
 }
 
-#[tauri::command]
-pub(crate) fn orchestration_workers(st: St<'_>, session_id: String) -> AppResult<Vec<Worker>> {
-    list(&st, &session_id)
+/// What the user sees of a worker. The coordinator agent only gets `Worker`, without the requests.
+#[derive(Serialize)]
+pub(crate) struct WorkerView {
+    #[serde(flatten)]
+    worker: Worker,
+    model: Option<String>,
+    pending: Vec<Value>,
+}
+
+fn views(st: &AppState, coordinator: &str) -> AppResult<Vec<WorkerView>> {
+    list(st, coordinator)?
+        .into_iter()
+        .map(|worker| {
+            let session = worker
+                .worker_session_id
+                .as_ref()
+                .map(|id| store::session_get(&st.db.lock(), id))
+                .transpose()?;
+            let Some(session) = session else {
+                return Ok(WorkerView {
+                    worker,
+                    model: None,
+                    pending: Vec::new(),
+                });
+            };
+            let dir = st.session_dir(&session.id);
+            let pending = if worker.state == "blocked" {
+                agent::pending_requests(&dir.join("events.ndjson"))
+            } else {
+                Vec::new()
+            };
+            // The database only learns the model once the session is opened. The agent saves it right away.
+            let saved = std::fs::read(dir.join("meta.json"))
+                .ok()
+                .and_then(|text| serde_json::from_slice::<Value>(&text).ok())
+                .and_then(|meta| meta["model"].as_str().map(str::to_owned));
+            Ok(WorkerView {
+                worker,
+                model: saved.or(session.model),
+                pending,
+            })
+        })
+        .collect()
+}
+
+#[tauri::command(async)]
+pub(crate) fn orchestration_workers(st: St<'_>, session_id: String) -> AppResult<Vec<WorkerView>> {
+    views(&st, &session_id)
 }
 
 #[derive(Serialize)]
@@ -156,6 +204,86 @@ pub(crate) fn orchestration_open_worker(
     )?;
     let workspace = store::workspace_get(&db, &session.workspace_id)?;
     Ok(json!({ "session": session, "workspace": workspace }))
+}
+
+#[tauri::command]
+pub(crate) fn orchestration_coordinator(
+    st: St<'_>,
+    session_id: String,
+) -> AppResult<Option<Value>> {
+    coordinator(&st.db.lock(), &session_id)
+}
+
+fn coordinator(db: &Connection, worker_session: &str) -> AppResult<Option<Value>> {
+    let id: Option<String> = db
+        .query_row(
+            "SELECT coordinator_session_id FROM worker_dispatches WHERE worker_session_id = ?1",
+            [worker_session],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(id) = id else { return Ok(None) };
+    let session = store::session_get(db, &id)?;
+    let workspace = store::workspace_get(db, &session.workspace_id)?;
+    Ok(Some(json!({ "session": session, "workspace": workspace })))
+}
+
+#[tauri::command]
+pub(crate) async fn orchestration_stop_worker(
+    st: St<'_>,
+    session_id: String,
+    dispatch_id: String,
+) -> AppResult<()> {
+    stop(&st, &session_id, &dispatch_id).await
+}
+
+async fn stop(st: &AppState, coordinator: &str, dispatch_id: &str) -> AppResult<()> {
+    let _lifecycle = crate::workspace_terminal::LIFECYCLE.lock().await;
+    let session = {
+        let db = st.db.lock();
+        let (state, worker_id): (String, Option<String>) = db.query_row(
+            "SELECT state, worker_session_id FROM worker_dispatches WHERE coordinator_session_id = ?1 AND id = ?2",
+            params![coordinator, dispatch_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        if !matches!(state.as_str(), "delivering" | "running") {
+            return Err(AppError::new(
+                "worker_not_running",
+                "This worker is not running, so there is nothing to stop.",
+            ));
+        }
+        worker_id
+            .map(|id| store::session_get(&db, &id))
+            .transpose()?
+    };
+    let mut stopped = Ok(None);
+    if let Some(session) = &session {
+        let _session_lock = agent::lock_session_lifecycle(st, session)?;
+        stopped = stop_runtime(st, session, None, true).await;
+        // The agent can be gone although its background tasks could not be confirmed.
+        if stopped.is_err()
+            && !agent::session_terminals(st, session)
+                .await
+                .is_ok_and(|terms| terms.iter().all(|term| term.state != "live"))
+        {
+            return stopped.map(|_| ());
+        }
+    }
+    record_stop(&st.db.lock(), dispatch_id)?;
+    changed(st);
+    stopped.map(|_| ())
+}
+
+/// Close a dispatch whose agent the user ended. What the worker reported itself is kept: every
+/// report sets `started_at`, unlike a delivery that failed because the agent was ending.
+fn record_stop(db: &Connection, id: &str) -> AppResult<()> {
+    db.execute(
+        "UPDATE worker_dispatches SET state = 'failed', result = 'Stopped by the user.', stopped_at = ?2, finished_at = ?2
+         WHERE id = ?1 AND (state IN ('delivering', 'running')
+           OR (state = 'failed' AND (result = ?3 OR started_at IS NULL)))",
+        params![id, store::now_ms(), EXITED],
+    )?;
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -361,9 +489,9 @@ pub(crate) fn recover(st: &Arc<AppState>) -> AppResult<()> {
 
 pub(crate) fn worker_exited(db: &Connection, session_id: &str) -> AppResult<bool> {
     Ok(db.execute(
-        "UPDATE worker_dispatches SET state = 'failed', result = 'Worker exited before reporting a result.', finished_at = ?2
+        "UPDATE worker_dispatches SET state = 'failed', result = ?3, finished_at = ?2
          WHERE worker_session_id = ?1 AND state IN ('starting', 'delivering', 'running')",
-        params![session_id, store::now_ms()],
+        params![session_id, store::now_ms(), EXITED],
     )? > 0)
 }
 
@@ -466,7 +594,7 @@ pub(crate) async fn call(
                     Some(&worker.id) == args.wait_for.as_ref()
                         && !matches!(
                             worker.state.as_str(),
-                            "failed" | "succeeded" | "disconnected"
+                            "failed" | "succeeded" | "stopped" | "disconnected"
                         )
                 }) || tokio::time::Instant::now() >= deadline
                 {
@@ -689,8 +817,22 @@ mod tests {
             assert_eq!(one.base_branch.as_deref(), Some("main"));
             assert_eq!(two.base_branch.as_deref(), Some("main"));
             assert_ne!(one.work_dir, two.work_dir);
-            Ok(())
+            Ok(two.work_dir)
         })();
+        let stopped = match &result {
+            Ok(work_dir) => {
+                let draft = Path::new(work_dir).join("draft.txt");
+                std::fs::write(&draft, "Unfinished").unwrap();
+                let stopped = stop(&st, &coordinator.id, &second.id).await;
+                stopped.map(|_| {
+                    (
+                        read(&second.id).state,
+                        std::fs::read_to_string(draft).unwrap(),
+                    )
+                })
+            }
+            Err(_) => Ok(Default::default()),
+        };
         for worker in [&first, &second] {
             let terminal = worker
                 .worker_session_id
@@ -703,6 +845,10 @@ mod tests {
             }
         }
         result.unwrap();
+        assert_eq!(
+            stopped.unwrap(),
+            ("stopped".to_owned(), "Unfinished".to_owned())
+        );
         drop(st);
         assert_eq!(
             get(&store::open(&db_path).unwrap(), &first.id)
@@ -761,5 +907,146 @@ mod tests {
         let workers = list(&st, &coordinator.id).unwrap();
         assert_eq!(workers[0].state, "failed");
         assert!(workers[0].finished_at.is_some());
+    }
+
+    /// A coordinator with one running worker, in an app without a terminal host.
+    fn running_worker(dir: &Path) -> (AppState, Session, Session, Worker) {
+        let db = store::open_memory().unwrap();
+        let project = store::project_add(&db, "Demo", "/tmp").unwrap();
+        for id in ["parent", "child"] {
+            store::workspace_insert(&db, id, &project.id, None, "project", "/tmp", None, None)
+                .unwrap();
+        }
+        let coordinator = store::session_insert(&db, "parent", "codex", "auto", None).unwrap();
+        let session = store::session_insert(&db, "child", "claude", "ask", None).unwrap();
+        let (worker, _) = reserve(&db, &coordinator.id, &input("first", "claude")).unwrap();
+        db.execute(
+            "UPDATE worker_dispatches SET worker_session_id = ?2, state = 'running', started_at = 1 WHERE id = ?1",
+            params![worker.id, session.id],
+        )
+        .unwrap();
+        let st = AppState::new(Box::new(|_, _| {}), db, dir.into(), None, None, "".into());
+        (st, coordinator, session, worker)
+    }
+
+    #[tokio::test]
+    async fn only_the_user_sees_what_a_blocked_worker_asks() {
+        let dir = tempfile::tempdir().unwrap();
+        let (st, coordinator, session, _) = running_worker(dir.path());
+        store::session_set_terminal(&st.db.lock(), &session.id, Some("t1")).unwrap();
+        let terminal =
+            json!({ "address": "t1", "state": "live", "status": { "state": "blocked" } });
+        st.terminals
+            .lock()
+            .insert("t1".into(), serde_json::from_value(terminal).unwrap());
+        st.hc_connected.store(true, Ordering::SeqCst);
+        std::fs::create_dir_all(st.session_dir(&session.id)).unwrap();
+        let request = json!({ "type": "permission_request", "id": "perm_1", "tool": "Bash", "input": { "command": "pnpm test" } });
+        std::fs::write(
+            st.session_dir(&session.id).join("events.ndjson"),
+            request.to_string(),
+        )
+        .unwrap();
+
+        assert_eq!(views(&st, &coordinator.id).unwrap()[0].model, None);
+        std::fs::write(
+            st.session_dir(&session.id).join("meta.json"),
+            r#"{"model":"claude-haiku-5-5"}"#,
+        )
+        .unwrap();
+        let seen = serde_json::to_value(views(&st, &coordinator.id).unwrap()).unwrap();
+        assert_eq!(seen[0]["state"], "blocked");
+        assert_eq!(seen[0]["model"], "claude-haiku-5-5");
+        assert_eq!(seen[0]["pending"], json!([request]));
+
+        let st = Arc::new(st);
+        let workspace = store::workspace_get(&st.db.lock(), "parent").unwrap();
+        let listed = call(&st, coordinator, workspace, "worker_list", json!({}))
+            .await
+            .unwrap();
+        assert_eq!(listed["workers"][0]["state"], "blocked");
+        assert!(listed["workers"][0].get("pending").is_none());
+        assert!(!listed.to_string().contains("pnpm test"));
+    }
+
+    #[tokio::test]
+    async fn the_user_can_stop_a_worker_of_this_coordinator() {
+        let dir = tempfile::tempdir().unwrap();
+        let (st, coordinator, session, worker) = running_worker(dir.path());
+        reserve(&st.db.lock(), &coordinator.id, &input("second", "codex")).unwrap();
+        assert!(stop(&st, &session.id, &worker.id).await.is_err());
+        assert_eq!(get(&st.db.lock(), &worker.id).unwrap().state, "running");
+
+        stop(&st, &coordinator.id, &worker.id).await.unwrap();
+        let stopped = get(&st.db.lock(), &worker.id).unwrap();
+        assert_eq!(stopped.state, "stopped");
+        assert_eq!(stopped.result.as_deref(), Some("Stopped by the user."));
+        assert!(stopped.finished_at.is_some());
+        assert!(reserve(&st.db.lock(), &coordinator.id, &input("third", "codex")).is_ok());
+        for outcome in ["succeeded", "failed"] {
+            let late = Report {
+                dispatch_id: worker.id.clone(),
+                outcome: outcome.into(),
+                summary: "Stopped by the user.".into(),
+            };
+            assert!(report(&st.db.lock(), &session.id, &late).is_err());
+        }
+        assert_eq!(
+            stop(&st, &coordinator.id, &worker.id)
+                .await
+                .unwrap_err()
+                .code,
+            "worker_not_running"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unconfirmed_stop_is_not_recorded() {
+        let dir = tempfile::tempdir().unwrap();
+        let (st, coordinator, session, worker) = running_worker(dir.path());
+        // The session had a terminal, and without hc nobody can say that it ended.
+        store::session_set_terminal(&st.db.lock(), &session.id, Some("t1")).unwrap();
+        assert!(stop(&st, &coordinator.id, &worker.id).await.is_err());
+        assert_eq!(get(&st.db.lock(), &worker.id).unwrap().state, "running");
+    }
+
+    #[test]
+    fn a_stop_replaces_an_exit_but_not_a_report() {
+        for (outcome, expected) in [
+            (None, "stopped"),
+            (Some("failed"), "failed"),
+            (Some("succeeded"), "succeeded"),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let (st, _, session, worker) = running_worker(dir.path());
+            let db = st.db.lock();
+            match outcome {
+                None => assert!(worker_exited(&db, &session.id).unwrap()),
+                Some(outcome) => {
+                    let done = Report {
+                        dispatch_id: worker.id.clone(),
+                        outcome: outcome.into(),
+                        summary: "Checked.".into(),
+                    };
+                    report(&db, &session.id, &done).unwrap();
+                }
+            }
+            record_stop(&db, &worker.id).unwrap();
+            assert_eq!(get(&db, &worker.id).unwrap().state, expected);
+        }
+    }
+
+    #[test]
+    fn a_worker_session_leads_back_to_its_coordinator() {
+        let dir = tempfile::tempdir().unwrap();
+        let (st, parent, session, _) = running_worker(dir.path());
+        let db = st.db.lock();
+        let found = coordinator(&db, &session.id).unwrap().unwrap();
+        assert_eq!(found["session"]["id"], parent.id);
+        assert_eq!(found["workspace"]["id"], "parent");
+        assert!(coordinator(&db, &parent.id).unwrap().is_none());
+        db.execute("DELETE FROM sessions WHERE id = ?1", [&parent.id])
+            .unwrap();
+        assert!(coordinator(&db, &session.id).unwrap().is_none());
     }
 }

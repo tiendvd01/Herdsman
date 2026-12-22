@@ -5,7 +5,9 @@ vi.mock('@/components/conversation/MessageList', () => ({ COLUMN: '' }));
 vi.mock('@/lib/api', () => ({ api: { sessionPermission: vi.fn() }, errMsg: String }));
 vi.mock('@/components/ui/toast', () => ({ toast: vi.fn() }));
 
+import { PermissionCard } from '@/components/permission/PermissionCard';
 import { QuestionCard } from '@/components/permission/QuestionCard';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import { api } from '@/lib/api';
 
 it('collects one choice, multiple choices and free text before sending, and preserves answers on failure', async () => {
@@ -68,6 +70,27 @@ it('returns focus to the message box after the skipped card closes, so Esc can s
   const skip = screen.getByRole('button', { name: 'Skip' });
   skip.focus();
   fireEvent.click(skip);
+  unmount();
+  expect(document.activeElement).toBe(composer);
+  composer.remove();
+});
+
+it.each([
+  ['question', <QuestionCard sessionId="worker" focusSessionId="coordinator" requestId="q" agentName="Worker" questions={[
+    { id: 'first', question: 'Enter a note', options: [], multiSelect: false, isSecret: false },
+  ]} />, 'Skip'],
+  ['approval', <PermissionCard sessionId="worker" focusSessionId="coordinator" agentName="Worker"
+    req={{ id: 'p', tool: 'Bash', input: { command: 'ls' }, cwd: '/', ts: 1 }} />, 'Deny'],
+])('returns focus to the coordinator after a worker %s closes, and answers the worker', (_, card, button) => {
+  const send = vi.mocked(api.sessionPermission);
+  send.mockReset().mockResolvedValue(undefined);
+  const composer = document.createElement('textarea');
+  composer.id = 'composer-coordinator';
+  document.body.append(composer);
+  const { unmount } = render(<TooltipProvider>{card}</TooltipProvider>);
+  screen.getByRole('button', { name: button }).focus();
+  fireEvent.click(screen.getByRole('button', { name: button }));
+  expect(send.mock.lastCall?.[0]).toBe('worker');
   unmount();
   expect(document.activeElement).toBe(composer);
   composer.remove();
