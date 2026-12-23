@@ -16,6 +16,7 @@ function fixture(t, initialModel, respond, controls = {}, options = {}) {
   const states = [];
   let notify;
   let configured;
+  let settings;
   const engine = createClaudeEngine({
     cwd: '/tmp',
     mode: 'ask',
@@ -31,6 +32,7 @@ function fixture(t, initialModel, respond, controls = {}, options = {}) {
       notify?.();
     },
   }, ({ prompt, options }) => {
+    settings = options;
     configured = options.model;
     let model = configured;
     return {
@@ -60,6 +62,7 @@ function fixture(t, initialModel, respond, controls = {}, options = {}) {
     changes,
     states,
     get configured() { return configured; },
+    get settings() { return settings; },
     waitForTurns(count) {
       return new Promise((resolve) => {
         notify = () => {
@@ -79,6 +82,28 @@ test('Claude uses the inherited model before submitting the first prompt', { tim
   assert.deepEqual(s.changes, []);
   assert.deepEqual(s.states, [{ state: 'idle', kind: 'turn_complete' }]);
   assert.equal(s.events.find((event) => event.type === 'turn_end').model, 'claude-sonnet');
+});
+
+test('Claude gives the conductor prompt to conductors only, and lets every worker tool but the start pass', async (t) => {
+  const workspaceMcp = { command: 'node', args: [] };
+  const tools = ['worker_list', 'worker_progress', 'worker_done'].map((name) => `mcp__herdsman-workspace__${name}`);
+  for (const resumeId of [undefined, 'saved-session']) {
+    const start = (ctx) => {
+      const s = fixture(t, undefined, () => [result()], {}, { resumeId, ...ctx });
+      s.engine.prompt('first');
+      assert.equal(s.settings.resume, resumeId);
+      return s.settings;
+    };
+    const conductor = start({ workspaceMcp, conductorPrompt: 'Conduct workers.' });
+    assert.equal(conductor.systemPrompt, 'Conduct workers.');
+    assert.deepEqual(conductor.allowedTools, tools);
+    const worker = start({ workspaceMcp });
+    assert.ok(!('systemPrompt' in worker));
+    assert.deepEqual(worker.allowedTools, tools);
+    const plain = start({});
+    assert.ok(!('systemPrompt' in plain));
+    assert.ok(!('allowedTools' in plain));
+  }
 });
 
 test('Claude ends a turn the CLI started itself after a task notification', { timeout: 3000 }, async (t) => {

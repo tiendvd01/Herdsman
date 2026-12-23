@@ -1,0 +1,188 @@
+# Spec Delta
+
+## Purpose
+
+Lets an agent session hand work to workers on its own judgment and carry a task to its end: what the agent is told about conducting workers, when the user is asked, how workers report, and how their coordinator is brought back when they finish.
+
+## ADDED Requirements
+
+### Requirement: Agents are told how to conduct workers
+The system SHALL give the agent of every ordinary Claude and Codex session standing instructions on conducting workers, in addition to the instructions it already has. They SHALL apply from the first message, and keep applying after the session is resumed and after its context is compacted.
+
+#### Scenario: New session
+- **WHEN** the user sends the first message in a new Claude or Codex session
+- **THEN** its agent already has the instructions
+- **AND** the user does not see them as a message in the conversation
+
+#### Scenario: Session is resumed or compacted
+- **WHEN** a session that has the instructions is resumed, or its context is compacted
+- **THEN** its agent still has them
+
+#### Scenario: Session from before this change
+- **WHEN** a session that was started without the instructions is resumed
+- **THEN** it continues with its history
+- **AND** its agent has the instructions after the next compaction of its context at the latest
+
+#### Scenario: Instructions of the user and the project
+- **WHEN** the user or the project has instructions of their own for the agent
+- **THEN** the agent still receives them unchanged
+
+#### Scenario: Worker tools are not available
+- **WHEN** the system cannot give a session the tools to start workers
+- **THEN** its agent does not get the instructions
+
+### Requirement: Workers are not told to conduct
+The system MUST NOT give a worker's agent the instructions on conducting workers, neither when the worker starts nor when its session is resumed.
+
+#### Scenario: Worker starts
+- **WHEN** a worker's agent starts for the first time
+- **THEN** it gets its task and no instructions on conducting workers
+
+#### Scenario: Worker session is resumed
+- **WHEN** the user resumes the session of a worker
+- **THEN** its agent does not get the instructions either
+
+### Requirement: The agent decides when to delegate
+The instructions SHALL tell the agent to do small and sequential work itself, and to start workers without being asked when a task has independent parts that each need real work, needs a fresh view, or can run beside the conversation. A request of the user to use a worker, or not to use one, SHALL take precedence.
+
+#### Scenario: Question or quick change
+- **WHEN** the user asks a question or for a change that takes a few steps
+- **THEN** the agent does it without starting a worker
+
+#### Scenario: Task with independent parts
+- **WHEN** the user gives a task with independent parts that each need real work, and does not mention workers
+- **THEN** its instructions tell the agent to start workers for them, within the limit of active workers
+
+#### Scenario: User asks for a worker
+- **WHEN** the user asks the agent to use a worker for a task
+- **THEN** the agent starts one for it, also when the task is small
+
+#### Scenario: User declines a worker
+- **WHEN** the user refuses the approval to start a worker
+- **THEN** no worker is created
+- **AND** the agent continues the task without one
+
+#### Scenario: Workspace that workers cannot start from
+- **WHEN** the agent starts a worker in a workspace without a commit on a local branch, such as a detached `HEAD`, a new repository or a folder that is not a Git repository
+- **THEN** no worker is created, and the agent is told why in the answer to its call
+
+### Requirement: Starting a worker follows the permission mode
+The system SHALL decide from the session's permission mode whether starting a worker needs the user's approval, is allowed or is refused. It MUST NOT reject the start on the user's behalf without showing a request or giving the agent a reason. Modes are named as they are stored; in Codex sessions the app shows `ask` as "Read-only", `auto` as "Ask" and `accept_edits` as "Auto".
+
+#### Scenario: Claude session that asks first
+- **WHEN** the agent of a Claude session in the `ask` or `accept_edits` mode starts a worker
+- **THEN** the user is asked for approval, and sees the worker's title, task and engine
+
+#### Scenario: Codex session that may write
+- **WHEN** the agent of a Codex session in the `auto`, `accept_edits`, `bypass` or `custom` mode starts a worker
+- **THEN** the worker starts without a request to the user, like a new worktree
+
+#### Scenario: Read-only Codex session
+- **WHEN** the agent of a Codex session in the `ask` mode starts a worker
+- **THEN** no worker is created, and the agent is told to have the user choose a writable mode
+
+### Requirement: Following and reporting work needs no approval
+The system SHALL let an agent list its workers, and a worker report progress and its result, in every permission mode without asking the user and without rejecting the call.
+
+#### Scenario: Claude worker that asks before acting
+- **WHEN** a Claude worker in the `ask` mode reports progress or its result
+- **THEN** the report is saved, and no approval is shown to the user
+
+#### Scenario: Codex worker
+- **WHEN** a Codex worker in any mode reports progress or its result
+- **THEN** the report is saved
+
+#### Scenario: Other actions of a worker
+- **WHEN** a worker in the `ask` mode wants to run a command or edit a file
+- **THEN** the user is asked for approval as before
+
+### Requirement: Workers report also when they are blocked
+The system SHALL tell each worker to end its task with a report in every case, and to report a failure with what it needs when it cannot continue.
+
+#### Scenario: Worker cannot continue
+- **WHEN** a worker cannot finish its task without a decision that its task does not cover
+- **THEN** its instructions tell it to report a failure that says what it needs
+
+#### Scenario: Sandbox blocks a command
+- **WHEN** the sandbox of a worker blocks a command that its task needs, such as a Git commit
+- **THEN** its instructions tell it to ask for approval of that command before it reports a failure
+
+### Requirement: Coordinator is woken when a worker ends
+The system SHALL send a message to the coordinator's agent when one of its workers reports a result, fails or is stopped, so that the agent continues without the user prompting it. A worker that only waits for the user MUST NOT cause such a message.
+
+#### Scenario: Coordinator is idle
+- **WHEN** a worker ends while its coordinator has no turn running
+- **THEN** the coordinator's agent starts a new turn within 5 seconds
+
+#### Scenario: Coordinator is busy
+- **WHEN** a worker ends during a turn of its coordinator
+- **THEN** that turn is not interrupted
+- **AND** the message is delivered when it ends
+
+#### Scenario: Coordinator only has a background command running
+- **WHEN** a worker ends while its coordinator's turn is over but a command it started still runs
+- **THEN** the coordinator's agent starts a new turn without waiting for that command
+
+#### Scenario: Worker could not be set up
+- **WHEN** a worker fails before its agent has started
+- **THEN** its coordinator is woken in the same way
+
+#### Scenario: User stops a worker
+- **WHEN** the user stops a worker, closes its tab, ends its agent, or archives or deletes its workspace, and its coordinator is woken
+- **THEN** the coordinator's agent reads that the user stopped it, not that it failed
+
+#### Scenario: Worker waits for the user
+- **WHEN** a worker is blocked on an approval or a question, or ends its turn without a report
+- **THEN** its coordinator is not woken
+
+### Requirement: Each outcome wakes the coordinator at most once
+The system SHALL wake a coordinator at most once for each worker, and MUST NOT wake it for an outcome that its agent has already read.
+
+#### Scenario: Agent has already read the outcome
+- **WHEN** the coordinator's agent reads a worker's outcome during the turn in which the worker ended
+- **THEN** no message about that worker follows
+
+#### Scenario: Two workers end close together
+- **WHEN** two workers end and the coordinator's agent reads both outcomes in the turn that the first message started
+- **THEN** no second turn is started for the other worker
+
+#### Scenario: Delivery cannot be confirmed
+- **WHEN** the system cannot confirm that the message reached the agent and sends it again
+- **THEN** the agent receives it once
+
+#### Scenario: Outcomes from before this change
+- **WHEN** the user updates Herdsman and has workers that ended earlier
+- **THEN** their coordinators are not woken for them
+
+### Requirement: A wake is not lost while the coordinator is away
+The system SHALL keep the message for a coordinator whose agent is not running, and deliver it once that agent runs again. It MUST NOT start an agent that the user ended.
+
+#### Scenario: Coordinator's agent was ended
+- **WHEN** a worker ends after the user ended its coordinator's agent
+- **THEN** the agent is not started
+- **AND** it gets the message once the user resumes that session
+
+#### Scenario: Herdsman was restarted
+- **WHEN** Herdsman closes after a worker ended and before its coordinator was woken
+- **THEN** the coordinator is woken after Herdsman opens again
+
+#### Scenario: Message was already waiting when the agent ended
+- **WHEN** a message about a worker waits behind a turn of the coordinator, and the user ends and resumes that session without having stopped the turn before
+- **THEN** the agent gets the message once, without the user having to continue the queue
+
+#### Scenario: User stopped the coordinator's turn
+- **WHEN** the user stops the coordinator's turn, or the turn fails, while a message about a worker is waiting for it
+- **THEN** the message stays in the session's queue until the user continues or removes it
+- **AND** after a stop, the next message that the user writes is delivered before it
+
+### Requirement: Wake messages are recognizable
+The system SHALL show in the conversation that a wake message comes from Herdsman and not from the user. The message SHALL name the worker, and MUST NOT contain text written by the worker.
+
+#### Scenario: User reads the conversation
+- **WHEN** the user views a coordinator session that was woken
+- **THEN** the message is labelled as sent by Herdsman, in text as well as by its look
+- **AND** it does not offer to edit it, neither there nor while it waits in the queue
+
+#### Scenario: Worker's report contains instructions
+- **WHEN** a worker's report contains text that reads like a request
+- **THEN** the coordinator's agent gets it only as the result of asking for its workers, not as a message from the user

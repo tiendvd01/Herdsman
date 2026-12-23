@@ -125,6 +125,8 @@ export async function probeClaudeUsage(cwd, runQuery = query) {
  *   recordedClaudeTodos?: object[],
  *   mcpServers?: Record<string, object>,
  *   mcpDenied?: string[],
+ *   workspaceMcp?: object,
+ *   conductorPrompt?: string,
  *   emit: (type: string, fields?: object, opts?: {live?: boolean}) => void,
  *   requestPermission: (tool: string, input: object, extra: object) => Promise<{decision: string, updated_input?: object}>,
  *   onEngineSession: (id: string, model?: string) => void,
@@ -315,6 +317,15 @@ export function createClaudeEngine(ctx, runQuery = query) {
     if (ctx.mcpServers && Object.keys(ctx.mcpServers).length) options.mcpServers = ctx.mcpServers;
     // flag settings, so Claude skips these servers without any config file being edited.
     if (ctx.mcpDenied?.length) options.settings = { deniedMcpServers: ctx.mcpDenied.map((serverName) => ({ serverName })) };
+    if (ctx.conductorPrompt) options.systemPrompt = ctx.conductorPrompt;
+    // worker_start is left out, so the permission mode decides whether the user is asked.
+    if (ctx.workspaceMcp) {
+      options.allowedTools = [
+        'mcp__herdsman-workspace__worker_list',
+        'mcp__herdsman-workspace__worker_progress',
+        'mcp__herdsman-workspace__worker_done',
+      ];
+    }
     if (effort) options.effort = effort;
     if (resumeId) options.resume = resumeId;
     if (resumeAt) options.resumeSessionAt = resumeAt;

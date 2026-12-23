@@ -363,9 +363,11 @@ async fn stop_workspace_sessions(st: &AppState, ws_id: &str) {
         agent::close_view(st, &s.id);
         if let (Some(t), Some(hc)) = (&s.hc_terminal, &st.hc) {
             if s.status != "done" {
+                let dispatch = crate::orchestration::active_dispatch(&st.db.lock(), &s.id).unwrap_or_default();
                 let _ = agent::command(st, &s.id, json!({"cmd": "shutdown"})).await;
                 tokio::time::sleep(std::time::Duration::from_millis(300)).await;
                 let _ = hc.kill(t).await;
+                let _ = crate::orchestration::ended_by_user(st, dispatch);
             }
         }
     }

@@ -18,6 +18,7 @@ import { claudeHasPrompt, createClaudeEngine } from './engines/claude.mjs';
 import { createCodexEngine } from './engines/codex.mjs';
 import { createEchoEngine } from './engines/echo.mjs';
 import { prepareToolResult } from './tool-result.mjs';
+import { CONDUCTOR_PROMPT } from './conductor.mjs';
 
 const { values: args } = parseArgs({
   options: {
@@ -34,6 +35,7 @@ const { values: args } = parseArgs({
     'project-skills-warning': { type: 'string' },
     'mcp-servers-file': { type: 'string' },
     'workspace-mcp': { type: 'boolean' },
+    conductor: { type: 'boolean' },
     'mcp-denied-file': { type: 'string' },
     'metadata-recovered': { type: 'boolean' },
     resume: { type: 'boolean', default: false },
@@ -311,6 +313,7 @@ const ctx = {
   mcpServers,
   mcpDenied,
   workspaceMcp,
+  conductorPrompt: args.conductor ? CONDUCTOR_PROMPT : undefined,
   mode,
   model: currentModel ?? undefined,
   inheritedModel,
@@ -517,7 +520,8 @@ function submitPrompt(text, images = [], source = 'app', reasoning, queued, exis
       },
       reject: (message) => {
         discard();
-        if (queued) settleQueued(queued, 'waiting', message);
+        // A stop by the user is the reason that lasts over a restart, so keep it.
+        if (queued) settleQueued(queued, 'waiting', promptQueue.reason ?? message);
         emit('prompt_submission', { submission_id: id, status: 'rejected', message });
         reasoning?.onRejected?.(message);
       },
@@ -578,7 +582,7 @@ function saveQueue(next, immediateId = immediatePromptId) {
   immediatePromptId = !next.reason && next.entries[0]?.id === immediateId ? immediateId : undefined;
   emit('prompt_queue', {
     reason: next.reason,
-    entries: next.entries.map(({ id, text, attachments, state }) => ({ id, text, attachments, state })),
+    entries: next.entries.map(({ id, text, attachments, state, source }) => ({ id, text, attachments, state, source })),
     ...(immediatePromptId && { immediate_id: immediatePromptId }),
   });
 }
@@ -594,6 +598,11 @@ function settleQueued(entry, state, reason) {
     : promptQueue.entries.filter((item) => item.id !== entry.id);
   saveQueue({ ...promptQueue, entries, reason: entries.length ? reason ?? promptQueue.reason : null });
   if (preparingQueueEntryId === entry.id) preparingQueueEntryId = undefined;
+}
+
+/** Whether the user queued nothing: only messages from Herdsman wait, and none may have been delivered. */
+function onlyWakes(entries) {
+  return entries.every(({ source, state }) => source === 'worker' && state === 'waiting');
 }
 
 function shouldQueuePrompt() {
@@ -624,14 +633,17 @@ function enqueuePrompt({ id, text, images = [], files = [], reasoning_effort: ef
   validateAttachmentSizes([...images, ...files]);
   const { attachments, discard } = storePromptAttachments(images, files);
   const entry = { id, text, attachments, effort, source, state: 'waiting' };
+  // After a stop, the user continues with this message. It goes first, as if no message from Herdsman waited.
+  const continues = source !== 'worker' && !!promptQueue.reason && status === 'idle' && !interruptRequested
+    && onlyWakes(promptQueue.entries);
   const next = {
-    entries: [...promptQueue.entries, entry],
+    entries: continues ? [entry, ...promptQueue.entries] : [...promptQueue.entries, entry],
     seen: [...promptQueue.seen, id],
-    reason: promptQueue.reason ?? (interruptRequested ? 'Stopped by you.'
+    reason: continues ? null : promptQueue.reason ?? (interruptRequested ? 'Stopped by you.'
       : status === 'error' ? 'The agent encountered an error.' : null),
   };
   try {
-    saveQueue(next, !promptQueue.entries.length && canDrainQueue(next) ? id : immediatePromptId);
+    saveQueue(next, next.entries[0] === entry && canDrainQueue(next) ? id : immediatePromptId);
   } catch (error) {
     if (!promptQueue.seen.includes(id)) discard();
     throw error;
@@ -972,6 +984,8 @@ async function onCommand(cmd) {
     case 'retry_queued_prompt':
     case 'resume_prompt_queue': {
       const retry = cmd.cmd === 'retry_queued_prompt';
+      // Resuming an ended session may have started the queue already.
+      if (!retry && !promptQueue.reason) return;
       const entry = promptQueue.entries[0];
       if (!['idle', 'error'].includes(status) || pending.size || dispatchingPrompt || preparingClaude
         || (retry ? entry?.state !== 'uncertain' || entry.id !== cmd.id : entry?.state !== 'waiting')) {
@@ -1220,7 +1234,10 @@ if (hasSavedQueue) {
   const entries = promptQueue.entries.filter(({ id }) => !accepted.has(id)).map((entry) =>
     entry.state === 'dispatching' ? { ...entry, state: 'uncertain' } : entry);
   try {
-    saveQueue({ ...promptQueue, entries, reason: entries.length ? 'Session restarted.' : null });
+    // A message from Herdsman only waits for the user if they stopped the agent.
+    const reason = !onlyWakes(entries) ? 'Session restarted.'
+      : entries.length && promptQueue.reason === 'Stopped by you.' ? promptQueue.reason : null;
+    saveQueue({ ...promptQueue, entries, reason });
     diagnostic('runtime_queue_recovered', entries.length);
   } catch {
     failMetadataStartup(new Error('Could not recover the prompt queue. Check free space and storage access.'));
@@ -1252,6 +1269,7 @@ if (mcpWarning) emit('project_skills_warning', { message: mcpWarning });
 if (mcpDeniedWarning) emit('project_skills_warning', { message: mcpDeniedWarning });
 emit('session_started', { hc_terminal: process.env.HC_TERMINAL_ID, engine: args.engine, model: ctx.model ?? null, cwd: args.cwd, permission_mode: mode, resumed: !!resumeId });
 reportStatus('idle');
+void drainQueue();
 
 listenStdin({
   onSubmit: (text) => !shuttingDown && !metadataFailure && (shouldQueuePrompt()

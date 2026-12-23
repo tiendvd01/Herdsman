@@ -10,7 +10,7 @@ function workerTool(name, description, properties, required, readOnlyHint = fals
   return {
     name, description,
     inputSchema: { type: 'object', properties, required, additionalProperties: false },
-    annotations: { readOnlyHint, openWorldHint: false },
+    annotations: { readOnlyHint, destructiveHint: false, openWorldHint: false },
   };
 }
 
@@ -38,7 +38,7 @@ const tools = [
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
   workerTool('worker_start',
-    'When the user asks to delegate or run a parallel coding task, start one supervised agent in a new worktree from the committed tip of the current branch. Up to two can be active. Provide a self-contained task and a stable request ID. Reuse the same request ID if a response is lost. Returns the dispatch immediately. Use worker_list to await and read reports, then summarize them for the user.',
+    'Start one supervised agent (a worker) in a new worktree from the committed tip of the current branch. Up to two can be active. Provide a self-contained task and a stable request ID. Reuse the same request ID if a response is lost. Returns the dispatch immediately. Herdsman wakes this session when the worker finishes, so end the turn instead of waiting.',
     {
       request_id: { type: 'string', maxLength: 100 },
       title: { type: 'string', maxLength: 100 },
@@ -46,7 +46,7 @@ const tools = [
       engine: { enum: ['claude', 'codex'] },
     }, ['request_id', 'title', 'spec', 'engine']),
   workerTool('worker_list',
-    'List work delegated by this session and the saved outcomes. Set wait_for to a dispatch ID to wait up to 20 seconds for its outcome. If still active, call again or use the time for other work.',
+    'List the workers of this session with their state and, once finished, their report. Herdsman wakes this session when a worker finishes, so do not poll. Set wait_for to a dispatch ID only for a result expected within 20 seconds.',
     { wait_for: { type: 'string' } }, [], true),
   workerTool('worker_progress',
     'Report a progress milestone for the dispatch assigned to this worker session.',

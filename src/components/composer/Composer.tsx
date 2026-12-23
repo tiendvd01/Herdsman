@@ -825,7 +825,7 @@ export function Composer({
       </Dialog>
       {!!queue?.entries.length && (
         <PromptQueue key={sessionId} queue={queue} sessionId={sessionId}
-          blocked={working || stopping || queueUpdating} updating={queueUpdating}
+          blocked={working || stopping || queueUpdating} updating={queueUpdating} ended={!!onNeedResume}
           updateQueue={updateQueue} onSelect={setPreview} />
       )}
       {slash.length ? (

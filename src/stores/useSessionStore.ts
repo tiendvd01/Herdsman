@@ -89,7 +89,7 @@ interface EventBatchMeta {
   clearStreaming?: boolean;
 }
 
-type SendingPrompt = { id: string; text: string; attachments: ChatAttachment[] };
+type SendingPrompt = { id: string; text: string; attachments: ChatAttachment[]; source?: string };
 
 interface State {
   sendingPrompts: Record<string, SendingPrompt>;

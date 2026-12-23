@@ -8,7 +8,7 @@ import { conversationRows, type ActivityRow, type ItemPosition } from './convers
 import { skipToken, useQuery } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { saveSessionScroll, sessionScroll } from '@/lib/sessionScroll';
-import { AlertCircle, ArrowUp, Check, ChevronRight, Copy, FileIcon, GitFork, Info, Pencil, Quote, Reply, Terminal, TriangleAlert } from 'lucide-react';
+import { AlertCircle, ArrowUp, Bot, Check, ChevronRight, Copy, FileIcon, GitFork, Info, Pencil, Quote, Reply, Terminal, TriangleAlert } from 'lucide-react';
 import { selectSendingPrompt, useSessionStore, type Item, type SessionView } from '@/stores/useSessionStore';
 import { api, errMsg } from '@/lib/api';
 import { formatElapsed, useElapsed } from '@/lib/elapsed';
@@ -87,7 +87,8 @@ export function MessageList({ sessionId, visible = true, workspaceId, workDir, w
     const conversation = history.filter((row) => !row.foldKey || disclosures.get(row.foldKey));
     const userMessageIndices: number[] = [];
     conversation.forEach((row, index) => {
-      if (row.kind === 'message' && items?.[row.index]?.kind === 'user') userMessageIndices.push(index);
+      const item = row.kind === 'message' ? items?.[row.index] : undefined;
+      if (item?.kind === 'user' && item.source !== 'worker') userMessageIndices.push(index);
     });
     return { conversation, userMessageIndices };
   }, [disclosures, history, items]);
@@ -520,7 +521,7 @@ export function MessageList({ sessionId, visible = true, workspaceId, workDir, w
                   ) : sending && row.index === count ? (
                     <Message>
                       <MessageContent>
-                        <ItemView item={{ kind: 'user', key: String(row.key), source: 'app', ts: 0,
+                        <ItemView item={{ kind: 'user', key: String(row.key), source: sending.source ?? 'app', ts: 0,
                           text: sending.text, images: sending.attachments }}
                           sessionId={sessionId} onSelect={selectImage} openFile={openFile} sending />
                       </MessageContent>
@@ -609,7 +610,7 @@ const Row = memo(function Row({ transcript, sessionId, index, blockStart, blockE
   const text = item.kind === 'user' ? item.text : item.kind === 'assistant'
     ? item.blocks.slice(blockStart, blockEnd).filter((block) => block.kind === 'text').map((block) => block.text).join('\n\n')
     : '';
-  const author = item.kind === 'user' ? 'You' : agentName;
+  const author = item.kind !== 'user' ? agentName : item.source === 'worker' ? 'Herdsman' : 'You';
   const excerpt = !onQuote ? '' : quoteExcerpt(text) || (item.kind === 'user' && item.images.length
     ? attachmentCountLabel(item.images) : '');
   return (
@@ -626,7 +627,7 @@ const Row = memo(function Row({ transcript, sessionId, index, blockStart, blockE
               disclosure={{ open, onOpenChange: (next) => setOpen(rowKey, next) }} />
           </div>
           {(item.kind === 'user' || item.kind === 'assistant') && (
-            <MessageActions text={text} ts={item.ts} onEdit={item.kind === 'user' && item.source !== 'steer' && text.trim() && seq != null && !transcript && onEditMessage
+            <MessageActions text={text} ts={item.ts} onEdit={item.kind === 'user' && item.source !== 'steer' && item.source !== 'worker' && text.trim() && seq != null && !transcript && onEditMessage
               ? () => onEditMessage(text, seq) : undefined} onFork={fork}
               onReply={onQuote && excerpt ? () => onQuote({ rowKey, author, excerpt, kind: 'reply' }) : undefined} />
           )}
@@ -850,6 +851,10 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
             {item.source === 'hc_send' ? (
               <div className="mb-1 flex items-center gap-1 text-xs text-muted-foreground">
                 <Terminal className="size-3" /> via hc send
+              </div>
+            ) : item.source === 'worker' ? (
+              <div className="mb-1 flex items-center gap-1 text-xs text-muted-foreground">
+                <Bot className="size-3" /> From Herdsman
               </div>
             ) : null}
             {renderText(quote ? item.text.slice(0, quote.index) : item.text)}

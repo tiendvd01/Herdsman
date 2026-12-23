@@ -9,11 +9,13 @@ import type { ImageSelection } from '@/components/conversation/ImagePreview';
 import type { PromptQueueAction } from '@/lib/api';
 import type { PromptQueue as Queue } from '@/lib/types';
 
-export function PromptQueue({ queue, sessionId, blocked, updating, updateQueue, onSelect }: {
+export function PromptQueue({ queue, sessionId, blocked, updating, ended, updateQueue, onSelect }: {
   queue: Queue;
   sessionId: string;
   blocked: boolean;
   updating: boolean;
+  /** The agent was ended, so every action here resumes it first. */
+  ended?: boolean;
   updateQueue: (action: PromptQueueAction) => Promise<boolean>;
   onSelect: (image: ImageSelection) => void;
 }) {
@@ -49,6 +51,8 @@ export function PromptQueue({ queue, sessionId, blocked, updating, updateQueue, 
               const previous = entries[index - 1];
               const next = entries[index + 1];
               const editing = edit?.id === entry.id ? edit : null;
+              // A resumed agent gets it before it can be removed, unless the user had stopped the queue.
+              const sentOnResume = ended && entry.source === 'worker' && queue.reason !== 'Stopped by you.';
               return (
                 <li key={entry.id} className="rounded border border-border px-2 py-1">
                   <div className="flex items-center gap-2">
@@ -65,10 +69,13 @@ export function PromptQueue({ queue, sessionId, blocked, updating, updateQueue, 
                     )}
                     {editable && (
                       <>
-                        <Button size="icon-sm" type="button" variant="ghost" disabled={updating || !!editing}
-                          aria-label={`Edit queued message ${index + 1}`} onClick={() => setEdit({ id: entry.id, original: entry.text, text: entry.text })}>
-                          <Pencil aria-hidden="true" />
-                        </Button>
+                        {/* Herdsman takes its own messages back by ID, which would remove what the user wrote. */}
+                        {entry.source !== 'worker' && (
+                          <Button size="icon-sm" type="button" variant="ghost" disabled={updating || !!editing}
+                            aria-label={`Edit queued message ${index + 1}`} onClick={() => setEdit({ id: entry.id, original: entry.text, text: entry.text })}>
+                            <Pencil aria-hidden="true" />
+                          </Button>
+                        )}
                         <Button size="icon-sm" type="button" variant="ghost" disabled={updating || previous?.state !== 'waiting'}
                           aria-label={`Move queued message ${index + 1} up`}
                           onClick={() => void updateQueue({ kind: 'move', message_id: entry.id, before_id: previous.id })}>
@@ -81,8 +88,9 @@ export function PromptQueue({ queue, sessionId, blocked, updating, updateQueue, 
                         </Button>
                       </>
                     )}
-                    <Button size="sm" variant="ghost" disabled={entry.state === 'dispatching' || updating}
+                    <Button size="sm" variant="ghost" disabled={entry.state === 'dispatching' || updating || sentOnResume}
                       aria-label={`Remove queued message ${index + 1}`}
+                      title={sentOnResume ? 'Herdsman sends this message when the session is resumed.' : undefined}
                       onClick={() => void updateQueue({ kind: 'cancel', message_id: entry.id })}>
                       <X aria-hidden="true" />
                     </Button>
