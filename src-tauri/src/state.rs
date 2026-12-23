@@ -31,6 +31,8 @@ pub struct AppState {
     pub secrets: Arc<dyn crate::secrets::SecretStore>,
     /// Sessions whose sidecar is starting in the background (or failed to start).
     pub starting: Mutex<HashMap<String, tokio::sync::watch::Receiver<StartResult>>>,
+    /// Notified when a coordinator may have to be told that a worker has ended.
+    pub wake: tokio::sync::Notify,
 }
 
 impl AppState {
@@ -56,6 +58,7 @@ impl AppState {
             hc_version: Mutex::new(None),
             secrets: Arc::new(crate::secrets::MemorySecrets::default()),
             starting: Mutex::new(HashMap::new()),
+            wake: tokio::sync::Notify::new(),
         }
     }
 

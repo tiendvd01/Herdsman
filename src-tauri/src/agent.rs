@@ -186,7 +186,12 @@ async fn spawn_with_skills(st: &AppState, s: &Session, ws: &Workspace, mut warni
     }
     if matches!(s.engine.as_str(), "claude" | "codex") {
         match crate::workspace_mcp::prepare_session(st, &s.id) {
-            Ok(()) => argv.push("--workspace-mcp".into()),
+            Ok(()) => {
+                argv.push("--workspace-mcp".into());
+                if !crate::orchestration::is_worker(&st.db.lock(), &s.id, ws.branch.as_deref())? {
+                    argv.push("--conductor".into());
+                }
+            }
             Err(error) => eprintln!("Could not attach the workspace MCP for session {}: {error}", s.id),
         }
     }
@@ -1267,6 +1272,7 @@ pub async fn watch_hc(st: Arc<AppState>) {
                     reconcile(&st, t);
                 }
                 mark_lost(&st, &map);
+                st.wake.notify_one();
                 if first {
                     first = false;
                     eprintln!("[herdsman] restored state from hc in {} ms", started.elapsed().as_millis());
@@ -1291,6 +1297,7 @@ pub async fn watch_hc(st: Arc<AppState>) {
                     st.emit("terminals:changed", json!({"workspace_id": t.label("herdsman.workspace")}));
                 }
                 reconcile(&st, &t);
+                st.wake.notify_one();
             }
         }
         let _ = follower.await;

@@ -211,8 +211,12 @@ mod tests {
         std::fs::create_dir_all(data_dir.join("sock")).unwrap();
         let repo = root.path().join("repo");
         std::fs::create_dir(&repo).unwrap();
+        // CodeGraph would index each worktree in a terminal that nobody removes, unless Git tracks one.
+        std::fs::create_dir(repo.join(".codegraph")).unwrap();
+        std::fs::write(repo.join(".codegraph/tracked"), "").unwrap();
         for args in [
             &["init", "-b", "main"][..],
+            &["add", "-f", ".codegraph"],
             &[
                 "-c",
                 "user.name=Test",
@@ -282,6 +286,9 @@ mod tests {
           try {
             const { tools } = await client.listTools();
             assert.deepEqual(tools.map(({ name }) => name), ['workspace_context', 'create_worktree', 'worker_start', 'worker_list', 'worker_progress', 'worker_done']);
+            for (const { name, annotations } of tools.filter(({ name }) => name.startsWith('worker_'))) {
+              assert.deepEqual(annotations, { readOnlyHint: name === 'worker_list', destructiveHint: false, openWorldHint: false }, name);
+            }
             const context = await client.callTool({ name: 'workspace_context' });
             assert.equal(context.structuredContent.git.default_branch, 'main');
             const workers = await client.callTool({ name: 'worker_list' });

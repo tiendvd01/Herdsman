@@ -683,6 +683,7 @@ pub(crate) async fn stop_runtime(
         return Err(AppError::new("process_changed", "This session has restarted. Refresh and try again."));
     }
     let children = stop_children.then(|| TerminalChildren::capture(owner));
+    let dispatch = crate::orchestration::active_dispatch(&st.db.lock(), &session.id)?;
     let shutdown = agent::command(st, &session.id, json!({"cmd": "shutdown", "drain": true})).await;
     let graceful = shutdown.is_ok() || shutdown.as_ref().is_err_and(|error| error.code == "shutdown_unconfirmed");
     for forced in [false, true] {
@@ -698,6 +699,7 @@ pub(crate) async fn stop_runtime(
         let Some(current) = live_session_terminal(&current_terms)? else {
             store::session_set_status(&st.db.lock(), &session.id, "done")?;
             st.emit("status:changed", json!({"session_id": session.id, "workspace_id": session.workspace_id, "state": "done"}));
+            crate::orchestration::ended_by_user(st, dispatch)?;
             if let Some(children) = children {
                 children.stop_remaining().await?;
             }

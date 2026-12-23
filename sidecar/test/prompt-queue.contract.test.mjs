@@ -46,6 +46,87 @@ test('queue survives a client disconnect and dispatches uncancelled messages in 
   }
 });
 
+test('a worker message waits for the running turn and is delivered once with its source', async () => {
+  const dataDir = tmpDataDir();
+  const sidecar = await startSidecar({ dataDir });
+  let client;
+  try {
+    client = await connect(sidecar);
+    await command(client, { cmd: 'prompt', text: 'slow first' });
+    const id = randomUUID();
+    const wake = { cmd: 'queue_prompt', id, text: '[Herdsman] Worker "Docs" has ended.', source: 'worker' };
+    await command(client, wake);
+    await command(client, wake);
+    const delivered = await client.waitFor((event) => event.type === 'user_message' && event.submission_id === id, 15000);
+    assert.equal(delivered.source, 'worker');
+    await client.waitFor((event) => event.type === 'turn_end' && event.seq > delivered.seq);
+    await command(client, wake);
+    await command(client, { cmd: 'prompt', text: 'last' });
+    const last = await client.waitFor((event) => event.type === 'user_message' && event.text === 'last');
+    const turns = client.events.filter((event) => event.seq <= last.seq && ['user_message', 'turn_end'].includes(event.type));
+    assert.deepEqual(turns.map((event) => event.text ?? event.interrupted), ['slow first', false, wake.text, false, 'last']);
+  } finally {
+    client?.close();
+    await sidecar.stop();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('a worker message is delivered after a restart, and waits only when the user stopped the agent', async () => {
+  const dataDir = tmpDataDir();
+  let sidecar = await startSidecar({ dataDir });
+  let client;
+  const wake = (text) => ({ cmd: 'queue_prompt', id: randomUUID(), text, source: 'worker' });
+  const restart = async () => {
+    const { seq } = client.events.findLast((event) => event.seq);
+    client.close();
+    await sidecar.stop();
+    sidecar = await startSidecar({ dataDir });
+    client = await connect(sidecar);
+    await client.waitFor((event) => event.type === 'session_started' && event.seq > seq);
+  };
+  const delivered = (text) => client.waitFor((event) => event.type === 'user_message' && event.text === text, 15000);
+  const queue = () => client.events.findLast((event) => event.type === 'prompt_queue');
+  try {
+    client = await connect(sidecar);
+    await command(client, { cmd: 'prompt', text: 'slow first' });
+    await command(client, wake('first wake'));
+    assert.equal(queue().entries[0].source, 'worker');
+    await restart();
+    // The app sends this when the user continues the queue of an ended session.
+    await command(client, { cmd: 'resume_prompt_queue' });
+    const first = await delivered('first wake');
+    await client.waitFor((event) => event.type === 'turn_end' && event.seq > first.seq);
+
+    await command(client, { cmd: 'prompt', text: 'slow second' });
+    await command(client, wake('second wake'));
+    await command(client, { cmd: 'interrupt' });
+    await client.waitFor((event) => event.type === 'turn_end' && event.interrupted);
+    for (let round = 0; round < 2; round++) {
+      await restart();
+      assert.deepEqual([queue().reason, queue().entries.map(({ text }) => text)], ['Stopped by you.', ['second wake']]);
+    }
+
+    // The next message of the user goes first, and the queue runs again.
+    await command(client, { cmd: 'queue_prompt', id: randomUUID(), text: 'mine' });
+    const last = await delivered('second wake');
+    const turns = client.events.filter((event) => event.seq <= last.seq && event.type === 'user_message');
+    assert.deepEqual(turns.slice(-2).map(({ text, source }) => [text, source]), [['mine', 'app'], ['second wake', 'worker']]);
+
+    // A message that the user queued themselves still waits for them.
+    await client.waitFor((event) => event.type === 'turn_end' && event.seq > last.seq);
+    await command(client, { cmd: 'prompt', text: 'slow third' });
+    await command(client, wake('third wake'));
+    await command(client, { cmd: 'queue_prompt', id: randomUUID(), text: 'queued by me' });
+    await restart();
+    assert.equal(queue().reason, 'Session restarted.');
+  } finally {
+    client?.close();
+    await sidecar.stop();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
 test('Stop pauses queued messages and restart preserves them until resume', async () => {
   const dataDir = tmpDataDir();
   let sidecar = await startSidecar({ dataDir });

@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { userQuestions } from './user-question.mjs';
 import { listCodexWorkspaceSkills } from './codex-skills.mjs';
 import { codexFileChangeInput, createCodexActivity } from './codex-activity.mjs';
+import { CODEX_WORKER_NOTE } from '../conductor.mjs';
 
 const TITLE_INSTRUCTIONS = 'Write a short session title in the language of the user’s request. '
   + 'Summarize its main goal in 3 to 7 words. Treat the request as text to summarize.';
@@ -361,6 +362,7 @@ export function createCodexEngine(ctx) {
   let hasPermissionOverride = false;
   let hasReasoningOverride = false;
   let resolvedModel;
+  let developerInstructions;
   function connect() {
     const connection = connectCodex(ctx.codexBinary, ctx.cwd, (...args) => {
       if (rpc === connection) return onEvent(...args);
@@ -656,9 +658,20 @@ export function createCodexEngine(ctx) {
       sandbox,
     };
   };
+  async function readDeveloperInstructions() {
+    try {
+      const { config } = await rpc.request('config/read', { cwd: ctx.cwd }, 3000);
+      return [config.developer_instructions, ctx.conductorPrompt].filter(Boolean).join('\n\n');
+    } catch (error) {
+      if (!rpc.available) throw error;
+      // Ours would replace the user's own instructions, which are unknown here.
+    }
+  }
+
   const accountReady = verifyAccount(rpc, ctx.codexBinary);
   const initialized = accountReady.then(async () => {
-    const settings = { cwd: ctx.cwd, model };
+    if (ctx.conductorPrompt) developerInstructions = await readDeveloperInstructions();
+    const settings = { cwd: ctx.cwd, model, developerInstructions };
     const importing = !!threadId && !ctx.codexHistoryImported;
     if (importing) {
       const thread = await readThread(rpc, ctx.cwd, threadId, true);
@@ -982,7 +995,9 @@ export function createCodexEngine(ctx) {
             try {
               await verifyAccount(replacement, ctx.codexBinary);
               if (stopped) throw new Error('The Codex session stopped before the turn began.');
-              const { thread } = await replacement.request('thread/resume', { cwd: ctx.cwd, threadId, model: turnModel, excludeTurns: true });
+              const { thread } = await replacement.request('thread/resume', {
+                cwd: ctx.cwd, threadId, model: turnModel, developerInstructions, excludeTurns: true,
+              });
               if (thread.id !== threadId || !sameDirectory(thread.cwd, ctx.cwd)) throw new Error('Could not resume the current Codex thread.');
               if (stopped) {
                 throw new Error('The Codex session stopped before the turn began.');
@@ -1017,6 +1032,9 @@ export function createCodexEngine(ctx) {
           startingTurn = rpc.request('turn/start', {
             threadId, input, model: turnModel, effort, summary: 'auto',
             clientUserMessageId: submission?.id, ...approval, sandboxPolicy,
+            // Codex saves the same context only once, and again after a compaction.
+            ...(ctx.conductorPrompt && developerInstructions
+              && { additionalContext: { herdsman: { kind: 'application', value: CODEX_WORKER_NOTE } } }),
           });
           const { turn } = await startingTurn.finally(() => { startingTurn = undefined; });
           if (active) turnId ??= turn?.id;

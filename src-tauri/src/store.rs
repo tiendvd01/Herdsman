@@ -24,6 +24,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0015_worker_dispatches.sql"),
     include_str!("../migrations/0016_worktree_repository.sql"),
     include_str!("../migrations/0017_worker_stopped.sql"),
+    include_str!("../migrations/0018_worker_wake.sql"),
 ];
 
 pub fn now_ms() -> i64 {
@@ -764,6 +765,32 @@ mod tests {
         assert_eq!(reasoning_effort_preference(&c, "codex").unwrap().as_deref(), Some("high"));
         session_set_reasoning_effort(&c, &new_conversation.id, None, None, None, true).unwrap();
         assert_eq!(reasoning_effort_preference(&c, "codex").unwrap(), None);
+    }
+
+    #[test]
+    fn updating_marks_only_finished_workers_as_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workers.sqlite");
+        let c = open(&path).unwrap();
+        let (_, _, coordinator) = seed(&c);
+        for state in ["succeeded", "failed", "running"] {
+            c.execute(
+                "INSERT INTO worker_dispatches (id, coordinator_session_id, request_id, title, spec, engine, branch, state, created_at)
+                 VALUES (?1, ?2, ?1, 'Check', 'Check', 'claude', ?1, ?1, 1)",
+                params![state, coordinator.id],
+            ).unwrap();
+        }
+        // Roll back to just before 0018 (wake).
+        c.execute_batch("ALTER TABLE worker_dispatches DROP COLUMN wake; PRAGMA user_version = 17;").unwrap();
+        drop(c);
+
+        let c = open(&path).unwrap();
+        for (state, expected) in [("succeeded", Some("read")), ("failed", Some("read")), ("running", None)] {
+            let wake: Option<String> = c
+                .query_row("SELECT wake FROM worker_dispatches WHERE id = ?1", [state], |row| row.get(0))
+                .unwrap();
+            assert_eq!(wake.as_deref(), expected, "{state}");
+        }
     }
 
     #[test]

@@ -86,7 +86,15 @@ const MODELS = [
 ];
 const sessionModel: Record<string, string> = {};
 // Events appended after the fixed sample (e.g. model_changed), replayed on reopen like a real event log.
-const extraEvents: Record<string, Record<string, unknown>[]> = {};
+const extraEvents: Record<string, Record<string, unknown>[]> = {
+  // An earlier worker of s3 has ended and woke it, between the starts of the two in WORKERS.
+  s3: [
+    t(1, { ts: now - 27e4, type: 'user_message', text: 'Split the store into one file per slice, and fix the import validation on the way.', source: 'app' }),
+    t(2, { ts: now - 24e4, type: 'assistant_message', message_id: 'c1', blocks: [{ kind: 'text', text: 'Both parts are independent, so a worker is on each of them. I will continue when one ends.' }] }),
+    t(3, { ts: now - 2e5, type: 'user_message', text: '[Herdsman] Worker "Split the store slices" has ended. Read its outcome with worker_list, then continue toward the user\'s goal.', source: 'worker' }),
+    t(4, { ts: now - 17e4, type: 'assistant_message', message_id: 'c2', blocks: [{ kind: 'text', text: 'The slices are split on `herdsman/store-slices`, and the store tests pass. A new worker now adds regression tests, while "Fix import validation" is still running.' }] }),
+  ],
+};
 let mockSeq = 1000;
 let mockNotes = [
   { id: 'note1', noteDate: '2026-12-07', body: '## Rust ownership\n\nEach value has **one owner**. When the owner goes out of scope, the value is dropped.', createdAt: 1, updatedAt: 1 },
@@ -257,7 +265,7 @@ export function installDevMock() {
         case 'session_get':
           return SESSIONS.find((s) => s.id === a.id);
         case 'session_open':
-          setTimeout(() => emit('session:events', { session_id: a.id, events: [...(a.id === 's1' ? EVENTS : ['cli-review', 'codex-reasoning'].includes(a.id) ? [] : EVENTS.slice(0, 2)), ...(extraEvents[a.id] ?? [])] }), 50);
+          setTimeout(() => emit('session:events', { session_id: a.id, events: [...(a.id === 's1' ? EVENTS : ['cli-review', 'codex-reasoning', 's3'].includes(a.id) ? [] : EVENTS.slice(0, 2)), ...(extraEvents[a.id] ?? [])] }), 50);
           return null;
         case 'session_list_models':
           if (a.id === 'codex-reasoning') return {

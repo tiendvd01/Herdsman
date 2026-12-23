@@ -9,6 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { Client, startSidecar, tmpDataDir } from './helpers.mjs';
 import { probeCodex, probeCodexUsage } from '../src/engines/codex.mjs';
 import { createCodexActivity } from '../src/engines/codex-activity.mjs';
+import { CODEX_WORKER_NOTE, CONDUCTOR_PROMPT } from '../src/conductor.mjs';
 
 test('Codex hides fast quiet hooks and shows slow hooks, warnings, and failures', ({ mock }) => {
   mock.timers.enable({ apis: ['setTimeout'] });
@@ -88,6 +89,7 @@ const complete = (status, timing) => notify('turn/completed', { turn: { id: Stri
 readline.createInterface({ input: process.stdin }).on('line', (line) => {
   const msg = JSON.parse(line);
   if (fs.existsSync(path.join(cwd, 'record-probe'))) fs.appendFileSync(path.join(cwd, 'record-probe'), msg.method + '\\n');
+  if (fs.existsSync(path.join(cwd, 'record-requests'))) fs.appendFileSync(path.join(cwd, 'record-requests'), line + '\\n');
   const result = (value = {}) => send({ id: msg.id, result: value });
   switch (msg.method) {
     case 'initialize':
@@ -207,10 +209,18 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
       ...extraRoots.flatMap((root) => skillAt(root, 'user')),
       ...skillsIn(path.join(msg.params.cwds[0], '.agents/skills'), 'repo'),
     ] }] }); break;
-    case 'config/read': result({ config: {
-      mcp_servers: { 'fixture-tool': { enabled: true } },
-      model_reasoning_effort: process.env.CODEX_HOME && fs.existsSync(path.join(process.env.CODEX_HOME, 'reasoning-config')) ? 'high' : undefined,
-    } }); break;
+    case 'config/read':
+      if (fs.existsSync(path.join(cwd, 'config-crash'))) process.exit(1);
+      if (fs.existsSync(path.join(cwd, 'config-error'))) {
+        send({ id: msg.id, error: { code: -32603, message: 'Invalid config.toml' } });
+        break;
+      }
+      result({ config: {
+        developer_instructions: fs.existsSync(path.join(cwd, 'own-instructions')) ? fs.readFileSync(path.join(cwd, 'own-instructions'), 'utf8') : null,
+        mcp_servers: { 'fixture-tool': { enabled: true } },
+        model_reasoning_effort: process.env.CODEX_HOME && fs.existsSync(path.join(process.env.CODEX_HOME, 'reasoning-config')) ? 'high' : undefined,
+      } });
+      break;
     case 'thread/start':
       if (msg.params.ephemeral) {
         if (msg.params.approvalPolicy !== 'never' || msg.params.permissions !== ':read-only' ||
@@ -844,6 +854,82 @@ test('Codex saves a generated title without adding its turn to the conversation'
   assert.equal(client.events.filter((event) => event.type === 'assistant_message').length, 1);
   assert.equal(client.events.filter((event) => event.type === 'turn_end').length, 1);
   assert.equal(client.events.some((event) => event.message_id === 'title-reply'), false);
+});
+
+test('Codex sends the conductor prompt behind the instructions of the user on every connection of a thread', async (t) => {
+  const dataDir = fs.realpathSync(tmpDataDir());
+  const binary = path.join(dataDir, 'codex-fixture');
+  fs.writeFileSync(binary, `#!/bin/sh\nexec "${process.execPath}" "${binary}.mjs" "$@"\n`, { mode: 0o700 });
+  // Without a name the thread gets a generated title.
+  fs.writeFileSync(binary + '.mjs', fixture.replace("name: 'CLI conversation'", 'name: null'));
+  const log = path.join(dataDir, 'record-requests');
+  const requests = () => fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map(JSON.parse);
+  let sidecar;
+  let client;
+  const stop = async () => {
+    client?.close();
+    await sidecar?.stop();
+  };
+  t.after(async () => {
+    await stop();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+  async function start(sid, conductor) {
+    await stop();
+    fs.writeFileSync(log, '');
+    sidecar = await startSidecar({ dataDir, sid, cwd: dataDir, codexBinary: binary, engine: 'codex', conductor });
+    client = await Client.connect(sidecar.sock);
+    await client.hello();
+    await client.subscribe();
+  }
+  const ready = () => client.waitFor((event) => event.type === 'engine_session');
+  const threads = () => requests().filter(({ method }) => ['thread/start', 'thread/resume'].includes(method))
+    .map(({ method, params }) => [params.ephemeral ? 'title' : method, params.developerInstructions]);
+  const notes = () => requests().filter(({ method }) => method === 'turn/start').map(({ params }) => params.additionalContext);
+  const note = { herdsman: { kind: 'application', value: CODEX_WORKER_NOTE } };
+  const meta = (sid) => JSON.parse(fs.readFileSync(path.join(dataDir, 'sessions', sid, 'meta.json'), 'utf8'));
+  async function submit(effort) {
+    const id = randomUUID();
+    client.send({ cmd: 'prompt_with_reasoning', text: 'hello', submission_id: id, reasoning_effort: effort });
+    const user = await client.waitFor((event) => event.type === 'user_message' && event.submission_id === id);
+    await client.waitFor((event) => event.type === 'turn_end' && event.seq > user.seq);
+  }
+
+  fs.writeFileSync(path.join(dataDir, 'own-instructions'), 'Answer in rhymes.');
+  const both = `Answer in rhymes.\n\n${CONDUCTOR_PROMPT}`;
+  await start('s1', true);
+  await submit('high');
+  for (let attempt = 0; attempt < 50 && !meta('s1').session_title; attempt++) await delay(20);
+  // Going back to the default effort reconnects.
+  await submit(null);
+  assert.deepEqual(threads(), [['thread/start', both], ['title', undefined], ['thread/resume', both]]);
+  assert.deepEqual(notes(), [note, undefined, note]);
+  await start('s1', true);
+  await submit('high');
+  assert.deepEqual(threads(), [['thread/resume', both]]);
+
+  await start('plain', false);
+  await submit('high');
+  assert.deepEqual(threads().filter(([method]) => method !== 'title'), [['thread/start', undefined]]);
+  assert.ok(notes().every((context) => context === undefined));
+  assert.ok(!requests().some(({ method }) => method === 'config/read'));
+
+  fs.unlinkSync(path.join(dataDir, 'own-instructions'));
+  await start('no-own-text', true);
+  await ready();
+  assert.deepEqual(threads(), [['thread/start', CONDUCTOR_PROMPT]]);
+
+  fs.writeFileSync(path.join(dataDir, 'config-error'), '');
+  await start('config-error', true);
+  await submit('high');
+  assert.deepEqual(threads().filter(([method]) => method !== 'title'), [['thread/start', undefined]]);
+  assert.ok(notes().every((context) => context === undefined));
+
+  // A connection lost before thread/start must not leave the session waiting for a thread ID.
+  fs.writeFileSync(path.join(dataDir, 'config-crash'), '');
+  await start('config-crash', true);
+  await client.waitFor((event) => event.type === 'assistant_message' && event.blocks[0].text.startsWith('Codex App Server'));
+  assert.ok(!meta('config-crash').assigning_engine_id);
 });
 
 test('Codex streams and replays transcript activity before and after reconnecting', async (t) => {

@@ -469,6 +469,7 @@ pub fn run() {
                 hc_version: Mutex::new(None),
                 secrets: Arc::new(secrets::Keychain),
                 starting: Mutex::new(HashMap::new()),
+                wake: tokio::sync::Notify::new(),
             });
             if let Err(error) = tauri::async_runtime::block_on(commands::workspaces::import_startup_worktrees(&st)) {
                 eprintln!("Could not import worktrees: {error}");
@@ -482,6 +483,7 @@ pub fn run() {
             app.manage(st.clone());
             let st_watch = st.clone();
             tauri::async_runtime::spawn(async move { agent::watch_hc(st_watch).await });
+            tauri::async_runtime::spawn(orchestration::watch_outcomes(st.clone()));
             let st_index = st.clone();
             tauri::async_runtime::spawn_blocking(move || agent::backfill_index(&st_index));
             tauri::async_runtime::spawn(agent::watch_session_titles(st));

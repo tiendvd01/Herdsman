@@ -10,6 +10,8 @@
     { "value": { "cmd": "permission_response", "id": "p1", "decision": true }, "valid": false },
     { "value": { "cmd": "prompt", "text": "Review", "images": [{ "media_type": "image/png", "data_b64": "AA==" }] }, "valid": true },
     { "value": { "cmd": "prompt", "text": "Review", "images": [null] }, "valid": false },
+    { "value": { "cmd": "queue_prompt", "id": "q1", "text": "Continue", "source": "worker" }, "valid": true },
+    { "value": { "cmd": "queue_prompt", "id": "q1", "text": "Continue", "source": 1 }, "valid": false },
     { "value": { "cmd": "check_reasoning", "model": null, "effort": "high" }, "valid": true }
   ],
   "replies": [

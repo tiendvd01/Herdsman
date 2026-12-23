@@ -2,13 +2,15 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MessageList } from '@/components/conversation/MessageList';
+import { PromptQueue } from '@/components/composer/PromptQueue';
 import { SessionTasks } from '@/components/conversation/SessionTasks';
 import { WorkerStrip } from '@/components/conversation/WorkerStrip';
 import { Toaster } from '@/components/ui/toast';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { api } from '@/lib/api';
 import { useUiStore } from '@/stores/useUiStore';
-import type { OrchestrationWorker, Session, Workspace } from '@/lib/types';
+import type { OrchestrationWorker, PromptQueue as Queue, Session, Workspace } from '@/lib/types';
+import { useSessionStore } from '@/stores/useSessionStore';
 
 vi.mock('@/lib/api', () => ({
   api: { orchestrationOpenWorker: vi.fn(), orchestrationStopWorker: vi.fn(), sessionPromptQueue: vi.fn() },
@@ -145,4 +147,62 @@ it('keeps a message that could not be sent, and sends it again under the same ID
   expect(sent).toEqual(['worker-a', {
     kind: 'enqueue', message_id: expect.any(String), text: 'Also check the header row', images: [],
   }]);
+});
+
+it('shows a wake message as sent by Herdsman instead of the user', () => {
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(120);
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800);
+  const prompt = 'Fix the import.';
+  const wake = '[Herdsman] Worker "Fix validation" has ended.';
+  useSessionStore.getState().applyEvents('woken', [
+    { type: 'user_message', seq: 1, ts: 1, text: prompt, source: 'app' },
+    { type: 'user_message', seq: 2, ts: 2, text: wake, source: 'worker' },
+  ]);
+  const onEditMessage = vi.fn();
+  const onQuote = vi.fn();
+  render(<MessageList sessionId="woken" agentName="Claude" working={false} onEditMessage={onEditMessage} onQuote={onQuote} />);
+  const conversation = within(screen.getByRole('region', { name: 'Conversation' }));
+  const message = (text: string) => within(conversation.getByText(text).closest<HTMLElement>('[data-slot="message"]')!);
+
+  expect(message(wake).getByText('From Herdsman')).toBeTruthy();
+  expect(message(wake).queryByRole('button', { name: 'Edit message' })).toBeNull();
+  fireEvent.click(message(wake).getByRole('button', { name: 'Reply to message' }));
+  expect(onQuote).toHaveBeenLastCalledWith(expect.objectContaining({ author: 'Herdsman', excerpt: wake }));
+
+  expect(message(prompt).queryByText('From Herdsman')).toBeNull();
+  fireEvent.click(message(prompt).getByRole('button', { name: 'Edit message' }));
+  expect(onEditMessage).toHaveBeenCalledExactlyOnceWith(prompt, 1);
+  fireEvent.click(message(prompt).getByRole('button', { name: 'Reply to message' }));
+  expect(onQuote).toHaveBeenLastCalledWith(expect.objectContaining({ author: 'You', excerpt: prompt }));
+
+  // The pinned preview leads to the user's own words, also when the wake came later.
+  expect(screen.getByRole('button', { name: /^Jump to user message/ }).textContent).toContain(prompt);
+});
+
+it('labels a wake message while it is sent, and keeps its text as it is while it waits', () => {
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(120);
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800);
+  const entry = { id: 'wake', text: '[Herdsman] Worker "Docs" has ended.', attachments: [], state: 'waiting' as const, source: 'worker' };
+  useSessionStore.getState().applyEvents('sending', [
+    { type: 'prompt_queue', seq: 1, ts: 1, reason: null, entries: [entry], immediate_id: entry.id },
+  ]);
+  render(<TooltipProvider><MessageList sessionId="sending" agentName="Claude" working={false} /></TooltipProvider>);
+  expect(screen.getByText('From Herdsman')).toBeTruthy();
+  cleanup();
+
+  const queue: Queue = { reason: 'Stopped by you.', entries: [entry, { ...entry, id: 'mine', text: 'Go on.', source: 'app' }] };
+  const panel = (props: { queue: Queue; ended?: boolean }) =>
+    <PromptQueue sessionId="sending" blocked={false} updating={false} updateQueue={vi.fn()} onSelect={vi.fn()} {...props} />;
+  const { rerender } = render(panel({ queue }));
+  expect(screen.queryByRole('button', { name: 'Edit queued message 1', hidden: true })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Remove queued message 1', hidden: true })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Edit queued message 2', hidden: true })).toBeTruthy();
+
+  // Removing it in an ended session would resume the agent, which gets the message first.
+  const remove = (index: number) => screen.getByRole<HTMLButtonElement>('button', { name: `Remove queued message ${index}`, hidden: true });
+  rerender(panel({ queue, ended: true }));
+  expect(remove(1).disabled).toBe(false);
+  rerender(panel({ queue: { ...queue, reason: null }, ended: true }));
+  expect(remove(1).disabled).toBe(true);
+  expect(remove(2).disabled).toBe(false);
 });
