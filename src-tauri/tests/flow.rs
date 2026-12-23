@@ -613,7 +613,8 @@ async fn a_session_whose_worktree_is_gone_resumes_in_the_project_folder() {
         (project, store::session_insert(&db, &folder, "echo", "ask", Some("Login")).unwrap())
     };
     let old = agent::spawn_new_sidecar(&st, &session).await.unwrap();
-    wait_for(&data_dir, &session.id, |event| event["type"] == "engine_session", 10).await;
+    agent::command(&st, &session.id, json!({"cmd": "prompt", "text": "hi"})).await.unwrap();
+    let end = wait_for(&data_dir, &session.id, |event| event["type"] == "turn_end", 10).await;
     commands::close_session(&st, &session.id, Default::default()).await.unwrap();
     std::fs::remove_dir(&worktree).unwrap();
     store::session_set_listed(&st.db.lock(), &session.id, false).unwrap();
@@ -623,6 +624,7 @@ async fn a_session_whose_worktree_is_gone_resumes_in_the_project_folder() {
     let resumed = commands::resume_session(&st, &session.id).await.unwrap();
     assert_eq!(resumed.folder(), store::Folder::project(&project));
     assert!(resumed.listed && !resumed.folder_missing);
+    assert_eq!(resumed.completed_at, end["ts"].as_i64(), "its place in the list stays");
     assert!(env.events.lock().iter().any(|(name, event)| name == "sessions:changed" && event["project_id"] == project.id.as_str()));
     let terminal = resumed.hc_terminal.unwrap();
     assert_ne!(terminal, old.address);

@@ -140,7 +140,7 @@ Pushing stays limited to linked worktrees, as it is now.
 
 `worktree_list(project_id)` returns the path and the current branch of each linked worktree from one `git worktree list`. It feeds the rows, the title line, "where to run", the choice that Check with AI preselects, and the pull request of a row, whose head branch must be the branch of the worktree. A worktree without a branch shows the name of its folder, and a folder that is gone shows `sessions.branch`.
 
-The UI asks only for the selected project, and again after a finished turn, a branch switch, a new or deleted worktree, and when the window gets the focus.
+The UI asks only for the selected project, and again after a finished turn, a branch switch, a new or deleted worktree, and when the window gets the focus. The sessions are read again at the same time, because a worktree can be deleted outside the app and its sessions then have to say that their folder is gone.
 
 *Alternative:* keeping the branch in the session up to date. Agents and users switch branches outside the app, so the stored value would be wrong until something compares it with Git.
 
@@ -200,7 +200,11 @@ Width and resizing come from `GitHubDetailDrawer` through a small shared hook. T
 
 A conversation belongs to the project whose folder, stored session or linked worktree has the folder in which it was held. A folder below `.herdsman-worktrees/<name of the project folder>/` beside the project counts too, also when it is deleted. `claude_history::browse` reads the folder from the first message of a transcript, because the name of the directory of a transcript does not say where a deleted worktree was. On 1,500 transcripts that takes about 0.3 seconds.
 
+For Codex, History asks for the threads with the sources `cli`, `exec`, `vscode` and `appServer`. Codex stores `vscode` for every thread that was started through its app server, which is how Herdsman starts its threads. Without that source, the Codex conversations of the removed sessions could not be found again. The threads of other apps that use the app server are listed too.
+
 When the folder is gone, `resume_session` moves the session to the project folder and copies the Claude transcript there, as `rehome_session_in` does now. Codex can resume a thread in another folder, which was tried with version 0.178. Only the check in `readThread` of `codex.mjs` prevents it. That check stays, but it is skipped when the thread's own folder no longer exists.
+
+The first message to a Codex conversation from History uses the default effort, while the thread may have another one saved. The sidecar therefore resumes the thread in a fresh Codex server, as it does when the user goes back to the default effort or to the permissions of the folder. Codex 0.178 lets only one server at a time write to a thread, so the sidecar now ends the old server before the new one resumes the thread. A thread without a turn is not saved yet and stays with the server that started it.
 
 *Alternative:* offering such conversations for reading only. The first start deletes all stored sessions, so History would lose the way to continue them.
 

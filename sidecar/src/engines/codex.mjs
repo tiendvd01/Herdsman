@@ -125,11 +125,13 @@ async function readThread(rpc, cwd, threadId, includeTurns) {
   return thread;
 }
 
-async function* cliThreads(rpc) {
+async function* storedThreads(rpc) {
+  // Codex stores the source `vscode` for threads that were started through its app server, as Herdsman starts them.
+  const sourceKinds = ['cli', 'exec', 'vscode', 'appServer'];
   let cursor;
   do {
     const page = await rpc.request('thread/list', {
-      cursor, archived: false, currentAccountOnly: true, sourceKinds: ['cli', 'exec'], limit: 100,
+      cursor, archived: false, currentAccountOnly: true, sourceKinds, limit: 100,
     });
     yield* page.data;
     cursor = page.nextCursor;
@@ -194,7 +196,7 @@ export async function probeCodex(binary, cwd, action, threadId) {
       return { id: thread.id, name: thread.name || thread.preview || thread.id };
     }
     const threads = [];
-    for await (const thread of cliThreads(rpc)) {
+    for await (const thread of storedThreads(rpc)) {
       threads.push({
         id: thread.id, cwd: thread.cwd, name: thread.name || '', preview: thread.preview || '',
         updated_at: (thread.updatedAt ?? 0) * 1000,
@@ -357,6 +359,8 @@ export function createCodexEngine(ctx) {
   let rpc;
   let hasPermissionOverride = false;
   let hasReasoningOverride = false;
+  // Codex saves a thread with its first turn. Until then only the server that started it knows it.
+  let saved = false;
   let resolvedModel;
   let developerInstructions;
   function connect() {
@@ -574,6 +578,7 @@ export function createCodexEngine(ctx) {
     if (method === 'turn/started') {
       if (turnId && turn.id !== turnId) return;
       turnId = turn.id;
+      saved = true;
       turnStartedAt ??= performance.now();
       acceptPrompt?.();
       if (interruptOnStart) {
@@ -698,6 +703,7 @@ export function createCodexEngine(ctx) {
     }
     if (!sameDirectory(result.thread.cwd, ctx.cwd)) throw new Error('This Codex thread belongs to a different folder.');
     threadId = result.thread.id;
+    saved = resumed;
     resolvedModel = result.model;
     // A resume without an explicit model may restore the thread's saved effort.
     hasReasoningOverride = resumed && !settings.model;
@@ -984,13 +990,17 @@ export function createCodexEngine(ctx) {
           if (effort) await checkReasoning(effort, turnModel);
           if (stopped) throw new Error('The Codex session stopped before the turn began.');
           const { sandbox, ...approval } = permissions(mode);
-          if ((!sandbox && hasPermissionOverride) || (submission && !effort && hasReasoningOverride)) {
+          if (saved && ((!sandbox && hasPermissionOverride) || (submission && !effort && hasReasoningOverride))) {
             // A fresh connection with an explicit model restores the defaults of the folder on the same thread.
             const replacement = connect();
             pendingReplacement = replacement;
             try {
               await verifyAccount(replacement, ctx.codexBinary);
               if (stopped) throw new Error('The Codex session stopped before the turn began.');
+              const previous = rpc;
+              rpc = replacement;
+              // Codex lets only one server at a time write to a thread, so the previous one has to exit first.
+              await previous.closeAndWait();
               const { thread } = await replacement.request('thread/resume', {
                 cwd: ctx.cwd, threadId, model: turnModel, developerInstructions, excludeTurns: true,
               });
@@ -998,15 +1008,13 @@ export function createCodexEngine(ctx) {
               if (stopped) {
                 throw new Error('The Codex session stopped before the turn began.');
               }
-              const previous = rpc;
-              rpc = replacement;
-              previous.close();
               hasPermissionOverride = false;
               hasReasoningOverride = false;
               previousTotal = undefined;
               usageBaseline = undefined;
             } catch (error) {
-              replacement.close();
+              // Once it is in use it stays, and the next turn reconnects again.
+              if (rpc !== replacement) replacement.close();
               throw error;
             } finally {
               pendingReplacement = undefined;
@@ -1087,6 +1095,8 @@ export function createCodexEngine(ctx) {
       stopped = true;
       const connection = rpc;
       const replacementExit = pendingReplacement?.closeAndWait();
+      // The previous server has ended with its tasks, and this one has not started any.
+      if (connection === pendingReplacement) return replacementExit;
       const starting = startingTurn;
       const deadline = performance.now() + 3500;
       try {

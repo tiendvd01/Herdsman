@@ -43,6 +43,10 @@ When the folder of a session no longer exists, the user SHALL still be able to r
 - **WHEN** the user opens a session whose worktree was deleted
 - **THEN** the app says that its folder no longer exists and that it continues in the project folder
 
+#### Scenario: Worktree deleted outside the app
+- **WHEN** the worktree of the session on view is deleted outside the app, and the user returns to the window
+- **THEN** the app says the same before the user sends a message
+
 #### Scenario: Continued
 - **WHEN** the user sends a message in that session
 - **THEN** the agent runs in the project folder with the earlier conversation
@@ -53,12 +57,12 @@ When the folder of a session no longer exists, the user SHALL still be able to r
 - **THEN** the conversation can be read, and the app says why it cannot be continued
 
 ### Requirement: Sessions of versions with workspaces are removed
-The first start after the update SHALL remove the sessions and workspaces that an earlier version stored, and end their agents and terminals. It SHALL keep the projects, the settings, the notes, the worktrees with their branches, and the conversations that Claude Code and Codex store themselves.
+The first start after the update SHALL remove the sessions and workspaces that an earlier version stored, and end their agents and terminals. It SHALL keep the projects, the settings, the notes, the worktrees with their branches, and the conversations that Claude Code and Codex store themselves, also those of the removed sessions.
 
 #### Scenario: First start after the update
 - **WHEN** the user starts the new version for the first time
 - **THEN** the projects and settings are as before, and no project has a session in its list
-- **AND** History lists the conversations that Claude Code and Codex have stored, and they can be continued
+- **AND** History lists the conversations that Claude Code and Codex have stored, also those of the removed sessions, and they can be continued
 
 #### Scenario: Old agent still runs
 - **WHEN** the agent of a removed session still runs at that start

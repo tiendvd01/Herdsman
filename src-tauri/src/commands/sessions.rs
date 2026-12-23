@@ -563,7 +563,7 @@ pub async fn session_fork(st: St<'_>, id: String, request_id: String, through_se
             return Err(AppError::new("unsupported", "Fork is only available for Claude."));
         }
         match store::session_get(&db, &fork_id) {
-            Ok(fork) if fork.folder() == source.folder() && fork.engine == "claude" && fork.id != source.id => return Ok(fork),
+            Ok(fork) if fork.folder() == source.folder() && fork.engine == "claude" && fork.id != source.id => return Ok(with_completion(&st, fork)),
             Ok(_) => return Err(AppError::new("bad_request_id", "That fork request ID is already in use.")),
             Err(error) if error.code == "not_found" => {}
             Err(error) => return Err(error),
@@ -583,7 +583,7 @@ pub async fn session_fork(st: St<'_>, id: String, request_id: String, through_se
         super::history::save_claude_fork(
             &state, &source, &fork_id, engine_id, reply["model"].as_str().or(source.model.as_deref()),
             reply["permission_mode"].as_str().unwrap_or(&source.permission_mode),
-        )
+        ).map(|fork| with_completion(&state, fork))
     }).await.map_err(|error| AppError::new("fork_failed", error.to_string()))?
 }
 
@@ -684,7 +684,7 @@ pub async fn resume_session(st: &AppState, id: &str) -> AppResult<Session> {
         store::session_get(&db, id)?
     };
     st.emit("sessions:changed", json!({"project_id": session.project_id}));
-    Ok(session)
+    Ok(with_completion(st, session))
 }
 
 /// The folder of this session is gone, so it continues in the project folder.

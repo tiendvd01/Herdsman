@@ -82,6 +82,16 @@ const skillAt = (root, scope) => {
 };
 const skillsIn = (root, scope) => !fs.existsSync(root) ? [] : fs.readdirSync(root).flatMap((name) =>
   skillAt(path.join(root, name), scope));
+// Like Codex, saves a thread with its first turn and lets only one server at a time write to it.
+const unsaved = path.join(path.dirname(process.argv[1]), 'thread-unsaved');
+const writer = path.join(path.dirname(process.argv[1]), 'thread-writer');
+const hasOtherWriter = () => {
+  try {
+    const pid = Number(fs.readFileSync(writer, 'utf8'));
+    process.kill(pid, 0);
+    return pid !== process.pid;
+  } catch { return false; }
+};
 const textId = (text, turn) => text === 'show permissions' ? 'permissions-' + process.pid + '-' + turn : 'item-' + turn;
 const send = (message) => console.log(JSON.stringify(message));
 const notify = (method, params) => send({ method, params: { threadId: thread.id, ...params } });
@@ -103,8 +113,8 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
       secondary: { usedPercent: 6 + turn, windowDurationMins: 10080 },
     } }); break;
     case 'thread/list': {
-      if (msg.params.currentAccountOnly !== true || msg.params.archived !== false || msg.params.sourceKinds.join(',') !== 'cli,exec') {
-        send({ id: msg.id, error: { code: -32602, message: 'Expected current account CLI scope' } });
+      if (msg.params.currentAccountOnly !== true || msg.params.archived !== false || msg.params.sourceKinds.join(',') !== 'cli,exec,vscode,appServer') {
+        send({ id: msg.id, error: { code: -32602, message: 'Expected every conversation of the current account' } });
       } else {
         result(msg.params.cursor ? { data: [outside], nextCursor: null } : { data: [thread], nextCursor: 'next' });
       }
@@ -228,11 +238,20 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
         result({ thread: { id: 'title-thread', ephemeral: true }, approvalPolicy: 'never', sandbox: { type: 'readOnly' } });
       } else if (fs.existsSync(path.join(cwd, 'slow-shutdown-init'))) {
         setTimeout(() => result({ thread, model: 'test-model' }), 5000);
-      } else result({ thread, model: 'test-model' });
+      } else {
+        fs.writeFileSync(writer, String(process.pid));
+        fs.writeFileSync(unsaved, '');
+        result({ thread, model: 'test-model' });
+      }
       break;
     case 'thread/resume':
-      if (msg.params.threadId === 'unused-thread') send({ id: msg.id, error: { code: -32602, message: 'no rollout found' } });
-      else result({ thread, model: msg.params.model ?? 'test-model', reasoningEffort });
+      if (msg.params.threadId === 'unused-thread' || fs.existsSync(unsaved)) send({ id: msg.id, error: { code: -32602, message: 'no rollout found' } });
+      else if (hasOtherWriter()) send({ id: msg.id, error: { code: -32600, message: 'thread already has an active writer' } });
+      else if (fs.existsSync(path.join(cwd, 'hold-resume'))) fs.writeFileSync(path.join(cwd, 'resume-held'), '');
+      else {
+        fs.writeFileSync(writer, String(process.pid));
+        result({ thread, model: msg.params.model ?? 'test-model', reasoningEffort });
+      }
       break;
     case 'thread/compact/start':
       result();
@@ -262,6 +281,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
         break;
       }
       reasoningEffort = msg.params.effort ?? reasoningEffort;
+      fs.rmSync(unsaved, { force: true });
       turn++;
       const hasSkill = msg.params.input.some((part) => part.type === 'skill');
       const itemId = hasSkill ? 'skill-' + process.pid + '-' + turn : textId(msg.params.input[0].text, turn);
@@ -414,7 +434,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
 });
 `;
 
-test('Codex can list CLI history without opening a thread', async (t) => {
+test('Codex can list its conversations without opening a thread', async (t) => {
   const cwd = fs.realpathSync(tmpDataDir());
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
   const binary = path.join(cwd, 'codex-fixture');
@@ -680,6 +700,33 @@ test('Codex session shutdown drains background terminals before closing the conn
   assert.equal(fs.readFileSync(path.join(dataDir, 'root-turn-interrupted'), 'utf8'), fs.readFileSync(starting, 'utf8'));
   assert.equal(fs.existsSync(path.join(dataDir, 'root-shell-stopped')), true);
   assert.equal(fs.existsSync(path.join(dataDir, 'late-shell-stopped')), true);
+});
+
+test('A Codex session can be closed while it reconnects', async (t) => {
+  const dataDir = fs.realpathSync(tmpDataDir());
+  const binary = path.join(dataDir, 'codex-fixture');
+  fs.writeFileSync(binary, '#!/bin/sh\nexec "' + process.execPath + '" "' + binary + '.mjs" "$@"\n', { mode: 0o700 });
+  fs.writeFileSync(binary + '.mjs', fixture);
+  const sidecar = await startSidecar({ dataDir, cwd: dataDir, codexBinary: binary, engine: 'codex' });
+  const client = await Client.connect(sidecar.sock);
+  t.after(async () => {
+    client.close();
+    await sidecar.stop();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+  const exit = once(sidecar.child, 'exit');
+  await client.hello();
+  await client.subscribe();
+  client.send({ cmd: 'prompt_with_reasoning', text: 'hello', submission_id: randomUUID(), reasoning_effort: 'high' });
+  await client.waitFor((e) => e.type === 'turn_end');
+  fs.writeFileSync(path.join(dataDir, 'hold-resume'), '');
+  client.send({ cmd: 'prompt_with_reasoning', text: 'hello', submission_id: randomUUID(), reasoning_effort: null });
+  const held = path.join(dataDir, 'resume-held');
+  for (let i = 0; !fs.existsSync(held) && i < 100; i++) await delay(20);
+  assert.ok(fs.existsSync(held));
+  client.send({ req: 1, cmd: 'shutdown', drain: true });
+  assert.equal((await client.waitFor((e) => e.req === 1)).type, 'ack');
+  assert.deepEqual(await exit, [0, null]);
 });
 
 test('A late Codex shutdown still closes the sidecar after reporting a timeout', { timeout: 12000 }, async (t) => {
@@ -1167,9 +1214,16 @@ test('Codex applies the selected effort, resets to the defaults of the folder, a
     return JSON.parse(reply.blocks[0].text);
   }
 
+  const first = await sent(null);
   const high = await sent('high');
   const repeat = await sent('high');
+  // Another app has the thread, and lets it go again.
+  const writer = path.join(dataDir, 'thread-writer');
+  fs.writeFileSync(writer, String(process.pid));
+  assert.equal((await submit(null, 'show permissions')).status, 'rejected');
+  fs.unlinkSync(writer);
   const reset = await sent(null);
+  assert.equal(first.serverPid, high.serverPid);
   assert.equal(high.effort, 'high');
   assert.equal(high.summary, 'auto');
   assert.equal(high.clientUserMessageId.length, 36);

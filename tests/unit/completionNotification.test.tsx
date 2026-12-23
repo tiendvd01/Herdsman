@@ -290,7 +290,7 @@ it('opens the notified session when its notification is clicked', async () => {
   await waitFor(() => expect(openSession).toHaveBeenCalledWith(expect.anything(), { title: 'Build project', project_id: 'p' }));
 });
 
-it('reads the sessions again when they change, and the branches after a turn or when the window gets the focus', async () => {
+it('reads the sessions and branches again when they change and when the window gets the focus, and the branches after a turn', async () => {
   const qc = mountEvents();
   await waitFor(() => expect(listeners.has('sessions:changed')).toBe(true));
   const refetch = vi.spyOn(qc, 'invalidateQueries');
@@ -306,7 +306,7 @@ it('reads the sessions again when they change, and the branches after a turn or 
   act(() => status('turn', 'idle'));
   expect(reads()).toEqual(['sessions', 'worktrees']);
   act(() => { window.dispatchEvent(new Event('focus')); });
-  expect(reads()).toEqual(['worktrees']);
+  expect(reads()).toEqual(['sessions', 'worktrees']);
   act(() => { listeners.get('terminals:changed')?.({ payload: { folder: '/repo' } }); });
   expect(refetch).toHaveBeenCalledExactlyOnceWith({ queryKey: ['folder-terminals', '/repo'] });
 });

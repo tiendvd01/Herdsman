@@ -52,9 +52,13 @@ async function notify(title: string, body: string, sound?: string, sessionId?: s
 export function useBackendEvents() {
   const qc = useQueryClient();
   useEffect(() => {
-    // Branches are switched outside the app too.
     const refreshWorktrees = () => void qc.invalidateQueries({ queryKey: qk.allWorktrees });
-    window.addEventListener('focus', refreshWorktrees);
+    const refreshSessions = () => {
+      void qc.invalidateQueries({ queryKey: qk.allSessions });
+      refreshWorktrees();
+    };
+    // Branches are switched and worktrees deleted outside the app too.
+    window.addEventListener('focus', refreshSessions);
     const offs = [
       listen<{
         session_id: string;
@@ -130,10 +134,7 @@ export function useBackendEvents() {
         if (typeof sessionId !== 'string' || !sessionId) return;
         void api.sessionGet(sessionId).then((session) => openSession(qc, session)).catch(console.error);
       }),
-      listen('sessions:changed', () => {
-        qc.invalidateQueries({ queryKey: qk.allSessions });
-        refreshWorktrees();
-      }),
+      listen('sessions:changed', refreshSessions),
       listen<{ branch: string; error: string | null; detail: string | null }>('worktree-postscript:failed', ({ payload }) => {
         const { branch, error, detail } = payload;
         toast([`Worktree Postscript failed in ${branch}.`, error, detail].filter(Boolean).join(' '), 'error');
@@ -150,7 +151,7 @@ export function useBackendEvents() {
       listen('agents:changed', () => qc.invalidateQueries({ queryKey: ['agentTree'] })),
     ];
     return () => {
-      window.removeEventListener('focus', refreshWorktrees);
+      window.removeEventListener('focus', refreshSessions);
       offs.forEach((p) => p.then((off) => off()));
     };
   }, [qc]);
