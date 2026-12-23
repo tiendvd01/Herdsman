@@ -3,7 +3,6 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Provider as TooltipProvider } from '@radix-ui/react-tooltip';
-import type { Session } from '@/lib/types';
 
 vi.mock('@/lib/api', () => ({
   api: {
@@ -16,6 +15,7 @@ vi.mock('@/lib/api', () => ({
 
 import { api } from '@/lib/api';
 import { ModelSwitcher } from '@/components/composer/ModelSwitcher';
+import { testSession } from './testSession';
 
 beforeAll(() => {
   globalThis.ResizeObserver ??= class {
@@ -32,22 +32,7 @@ const MODELS = [
   { value: 'claude-sonnet-5-5', display_name: 'Sonnet 5.5', description: 'Everyday tasks' },
 ];
 
-const session = (model: string | null): Session => ({
-  id: 's1',
-  workspace_id: 'w1',
-  engine: 'claude',
-  hc_terminal: 't1',
-  title: null,
-  status: 'idle',
-  permission_mode: 'ask',
-  model,
-  engine_session_id: null,
-  last_seen_seq: 0,
-  pinned_tab: true,
-  created_at: 0,
-  updated_at: 0,
-  ended_at: null,
-});
+const session = (model: string | null) => testSession({ model });
 
 function renderPicker(model: string | null = 'claude-opus-5-5', disabled = false) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });

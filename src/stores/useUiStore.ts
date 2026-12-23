@@ -1,7 +1,7 @@
 // UI selection (open project/workspace/session, panels, theme); remembers the latest choice.
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { Session, SessionStatus, Workspace } from '@/lib/types';
+import type { Engine, PermissionMode, Session, SessionStatus, Workspace } from '@/lib/types';
 import { clampWidth, COMPOSER, LEFT, RIGHT } from '@/lib/layout';
 import { DEFAULT_FONT } from '@/lib/fonts';
 import { clampContentStep, clampZoom, CONTENT_STEP, nextZoom, normalizeCodeFontSize, ZOOM_DEFAULT } from '@/lib/uiZoom';
@@ -15,6 +15,7 @@ export type RightTab = 'agents' | 'files' | 'project-files' | 'history';
 interface LiveStatus {
   state: SessionStatus;
   kind?: string | null;
+  project_id?: string;
   workspace_id?: string;
   completionSeq?: number;
   completionTs?: number;
@@ -22,8 +23,38 @@ interface LiveStatus {
 
 type HistoryTab = { session: Session; workspace: Workspace };
 
+/** The new session chat of a project: what the user chose, and how the start goes. Empty text means the default. */
+export interface NewSession {
+  place:
+    | { kind: 'project' }
+    | { kind: 'worktree'; path: string }
+    /** `existing`: the user picked a branch that Git had, so it must not become a new one when it is gone. */
+    | { kind: 'branch'; branch: string; base: string; existing: boolean };
+  engine: Engine;
+  model: string;
+  effort: string;
+  mode: PermissionMode | '';
+  starting: boolean;
+  error: string;
+}
+
+export const NEW_SESSION: NewSession = {
+  place: { kind: 'project' }, engine: 'claude', model: '', effort: '', mode: '', starting: false, error: '',
+};
+
 interface UiState {
   projectId: string | null;
+  /** On view in each project: a session, null for the new session chat, no entry for the first of the list. */
+  sessionByProject: Record<string, string | null>;
+  newSessions: Record<string, NewSession | undefined>;
+  selectProject: (projectId: string) => void;
+  /** Selects the project too; null shows its new session chat. */
+  showSession: (projectId: string, sessionId: string | null) => void;
+  /** Changes what is on view in a project without going there; undefined for the first of the list. */
+  setSessionOnView: (projectId: string, sessionId: string | null | undefined) => void;
+  sessionClosed: (session: Session) => void;
+  setNewSession: (projectId: string, values: Partial<NewSession>) => void;
+  clearNewSession: (projectId: string) => void;
   workspaceId: string | null;
   sessionByWorkspace: Record<string, string>;
   workspaceTerminalTab: Record<string, { address: string } | undefined>;
@@ -120,6 +151,25 @@ export const useUiStore = create<UiState>()(
   persist(
     (set, get) => ({
       projectId: null,
+      sessionByProject: {},
+      newSessions: {},
+      selectProject: (projectId) => set({ projectId, screen: 'projects' }),
+      showSession: (projectId, sessionId) => {
+        get().selectProject(projectId);
+        get().setSessionOnView(projectId, sessionId);
+      },
+      setSessionOnView: (projectId, sessionId) => set((s) => {
+        const { [projectId]: _, ...sessionByProject } = s.sessionByProject;
+        return { sessionByProject: sessionId === undefined ? sessionByProject : { ...sessionByProject, [projectId]: sessionId } };
+      }),
+      sessionClosed: ({ id, project_id }) => {
+        const { projectId, sessionByProject, setSessionOnView } = get();
+        if (sessionByProject[project_id] === id) setSessionOnView(project_id, project_id === projectId ? null : undefined);
+      },
+      setNewSession: (projectId, values) => set((s) => ({
+        newSessions: { ...s.newSessions, [projectId]: { ...NEW_SESSION, ...s.newSessions[projectId], ...values } },
+      })),
+      clearNewSession: (projectId) => set((s) => ({ newSessions: { ...s.newSessions, [projectId]: undefined } })),
       workspaceId: null,
       sessionByWorkspace: {},
       recentWorkspaceIds: [],
@@ -269,7 +319,7 @@ export const useUiStore = create<UiState>()(
     }),
     {
       name: 'herdsman-ui',
-      version: 5,
+      version: 6,
       migrate: migrateUi,
       // Saved widths may be stale or corrupt: always clamp them back into range.
       merge: (persisted, current) => {
@@ -280,10 +330,7 @@ export const useUiStore = create<UiState>()(
       },
       partialize: (s) => ({
         projectId: s.projectId,
-        workspaceId: s.workspaceId,
-        sessionByWorkspace: s.sessionByWorkspace,
-        recentWorkspaceIds: s.recentWorkspaceIds,
-        reopenedWorkspaceIds: s.reopenedWorkspaceIds,
+        sessionByProject: s.sessionByProject,
         collapsed: s.collapsed,
         rightTab: s.rightTab,
         gitCompareTreeView: s.gitCompareTreeView,
@@ -338,6 +385,11 @@ export function migrateUi(persisted: unknown, version: number): Partial<UiState>
   if (version < 5) {
     delete p.windowTransparency;
     delete p.backgroundBlur;
+  }
+  if (version < 6) {
+    // Sessions took the place of workspaces, and the sessions of before were deleted.
+    for (const key of ['workspaceId', 'sessionByWorkspace', 'recentWorkspaceIds', 'reopenedWorkspaceIds',
+      'collapsed', 'workspaceTerminalNames', 'viewedCompletions']) delete p[key];
   }
   return p as Partial<UiState>;
 }

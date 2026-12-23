@@ -8,6 +8,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import type { OrchestrationWorker, Session, Workspace } from '@/lib/types';
 import { useSessionStore } from '@/stores/useSessionStore';
 import { useUiStore } from '@/stores/useUiStore';
+import { testSession } from './testSession';
 
 vi.mock('@/components/composer/Composer', async (original) => ({
   ...await original<typeof import('@/components/composer/Composer')>(),
@@ -20,11 +21,7 @@ afterEach(() => {
   useSessionStore.getState().release('parent');
 });
 
-const session: Session = {
-  id: 'parent', workspace_id: 'workspace-a', engine: 'claude', status: 'idle', permission_mode: 'ask',
-  hc_terminal: null, title: 'Fix the import', model: null, engine_session_id: null, last_seen_seq: 0,
-  pinned_tab: true, created_at: 0, updated_at: 0, ended_at: null,
-};
+const session = testSession({ id: 'parent', workspace_id: 'workspace-a', title: 'Fix the import' });
 const ws: Workspace = {
   id: 'workspace-a', project_id: 'project-a', dir_kind: 'worktree', work_dir: '/workspace',
   name: null, branch: null, base_branch: null, archived_at: null, worktree_removed: false, created_at: 0,

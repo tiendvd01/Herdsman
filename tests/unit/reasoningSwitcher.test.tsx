@@ -21,12 +21,9 @@ vi.mock('@/components/composer/UsageIndicators', () => ({ UsageIndicators: () =>
 import { api } from '@/lib/api';
 import { Composer } from '@/components/composer/Composer';
 import { useSessionStore } from '@/stores/useSessionStore';
+import { testSession } from './testSession';
 
-const session: Session = {
-  id: 'reasoning-session', workspace_id: 'w1', engine: 'codex', hc_terminal: 't1', title: null,
-  status: 'idle', permission_mode: 'ask', model: 'test-model', reasoning_effort: null,
-  engine_session_id: null, last_seen_seq: 0, pinned_tab: true, created_at: 0, updated_at: 0, ended_at: null,
-};
+const session = testSession({ id: 'reasoning-session', engine: 'codex', model: 'test-model' });
 const models = [{
   value: 'test-model', display_name: 'Test Model', description: '',
   reasoning_efforts: [{ value: 'high', description: 'More reasoning' }],

@@ -4,9 +4,9 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { CreateWorkspaceDialog } from '@/components/workspace/CreateWorkspaceDialog';
 import { Composer, clearComposerDraft } from '@/components/composer/Composer';
 import { api } from '@/lib/api';
-import type { Session } from '@/lib/types';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { useUiStore } from '@/stores/useUiStore';
+import { testSession } from './testSession';
 
 vi.mock('@/lib/api', () => ({
   api: {
@@ -33,9 +33,7 @@ const branchInfo = {
   checked_out: ['develop', 'main'],
 };
 
-const createdSession: Session = { id: 's1', workspace_id: 'ws1', engine: 'claude', model: null, permission_mode: 'ask',
-  status: 'idle', hc_terminal: null, title: null, engine_session_id: null, last_seen_seq: 0,
-  pinned_tab: false, created_at: 0, updated_at: 0, ended_at: null };
+const createdSession = testSession({ workspace_id: 'ws1' });
 
 function openDialog(projectId = 'p1') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

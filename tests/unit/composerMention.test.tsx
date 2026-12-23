@@ -37,6 +37,7 @@ vi.mock('@/components/composer/ReasoningSwitcher', () => ({ ReasoningSwitcher: (
 
 import { api } from '@/lib/api';
 import { Composer } from '@/components/composer/Composer';
+import { testSession } from './testSession';
 
 beforeAll(() => {
   globalThis.ResizeObserver ??= class {
@@ -46,22 +47,7 @@ beforeAll(() => {
   } as unknown as typeof ResizeObserver;
 });
 
-const session: Session = {
-  id: 's1',
-  workspace_id: 'w1',
-  engine: 'claude',
-  hc_terminal: 't1',
-  title: null,
-  status: 'idle',
-  permission_mode: 'ask',
-  model: null,
-  engine_session_id: null,
-  last_seen_seq: 0,
-  pinned_tab: true,
-  created_at: 0,
-  updated_at: 0,
-  ended_at: null,
-};
+const session = testSession();
 
 function renderComposer(status: Session['status'] = 'idle', current = session) {
   const qc = new QueryClient();

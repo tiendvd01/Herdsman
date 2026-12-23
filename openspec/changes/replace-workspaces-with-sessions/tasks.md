@@ -42,9 +42,9 @@ Every group compiles and passes its tests. The commands change before the screen
 
 ## 6. Frontend state, bindings and events
 
-- [ ] 6.1 Add the new fields and commands to `src/lib/types.ts`, `api.ts` and `queries.ts` beside the old ones, and serve them in `devMock.ts` with two projects, sessions in the project folder and in two worktrees, one session each that waits, works and has an unseen result, and a coordinator with a worker; verify with `pnpm typecheck`
-- [ ] 6.2 Add `sessionByProject` and the choices, the starting mark and the error of each new session chat to `useUiStore.ts`, and take `herdsman-ui` to version 6 (decision 10); verify in a new `tests/unit/uiStore.test.ts` the three states of an entry, closing the session on view and one that was last on view in another project, and that a saved state of version 5 keeps theme, fonts and widths
-- [ ] 6.3 In `events.ts` and `actions.ts`, handle `sessions:changed` and the project in `status:changed`, open a session by selecting its project and reopening it when it is closed, and count running agents from the one list; verify with `completionNotification.test.tsx`
+- [x] 6.1 Add the new fields and commands to `src/lib/types.ts`, `api.ts` and `queries.ts` beside the old ones, and serve them in `devMock.ts` with two projects, sessions in the project folder and in two worktrees, one session each that waits, works and has an unseen result, and a coordinator with a worker; verify with `pnpm typecheck`
+- [x] 6.2 Add `sessionByProject` and the choices, the starting mark and the error of each new session chat to `useUiStore.ts`, and take `herdsman-ui` to version 6 (decision 10); verify in a new `tests/unit/uiStore.test.ts` the three states of an entry, closing the session on view and one that was last on view in another project, and that a saved state of version 5 keeps theme, fonts and widths
+- [x] 6.3 In `events.ts` and `actions.ts`, handle `sessions:changed` and the project in `status:changed`, open a session by selecting its project and reopening it when it is closed, and count running agents from the one list; verify with `completionNotification.test.tsx`
 
 ## 7. Project bar
 

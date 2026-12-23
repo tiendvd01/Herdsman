@@ -2,7 +2,7 @@
 import { isTauri } from '@tauri-apps/api/core';
 import type { QueryClient } from '@tanstack/react-query';
 import { api, errMsg } from './api';
-import { qk, savedProjectsQuery } from './queries';
+import { qk, savedProjectsQuery, sessionListQuery } from './queries';
 import type { ClaudeHit, Engine, Session, Workspace } from './types';
 import { useUiStore, type Theme } from '@/stores/useUiStore';
 import { toast } from '@/components/ui/toast';
@@ -58,10 +58,22 @@ export async function createSession(qc: QueryClient, workspaceId: string, engine
 
 export async function reopenSavedProject(qc: QueryClient, id: string) {
   await api.projectRestore(id);
-  await Promise.all([
-    qc.invalidateQueries({ queryKey: qk.projects }),
-    qc.invalidateQueries({ queryKey: qk.allWorkspaces }),
-  ]);
+  await qc.invalidateQueries({ queryKey: qk.projects });
+}
+
+/** Shows a session in its project, which is reopened when it was closed. */
+export async function openSession(qc: QueryClient, session: Session) {
+  const projects = await qc.fetchQuery(savedProjectsQuery);
+  if (projects.some(({ id, closed }) => id === session.project_id && closed)) await reopenSavedProject(qc, session.project_id);
+  qc.setQueryData(qk.session(session.id), session);
+  useUiStore.getState().showSession(session.project_id, session.id);
+  void qc.invalidateQueries({ queryKey: qk.allSessions });
+}
+
+/** The sessions whose agent is working or waiting for the user. */
+export function activeSessions(sessions: Session[]) {
+  const { statuses } = useUiStore.getState();
+  return sessions.filter(({ id, status }) => ['working', 'blocked'].includes(statuses[id]?.state ?? status));
 }
 
 /** Counts the sessions of these workspaces whose agent is working or waiting for the user. */
@@ -77,10 +89,8 @@ export async function activeAgentCount(qc: QueryClient, workspaceIds: string[]) 
 }
 
 export async function projectAgentCount(qc: QueryClient, projectId: string) {
-  const workspaces = await qc.fetchQuery({
-    queryKey: qk.workspaces(projectId, true), queryFn: () => api.workspaceList(projectId, true),
-  });
-  return activeAgentCount(qc, workspaces.map(({ id }) => id));
+  const sessions = await qc.fetchQuery(sessionListQuery);
+  return activeSessions(sessions.filter(({ project_id }) => project_id === projectId)).length;
 }
 
 export function agentsKeepRunning(count: number) {

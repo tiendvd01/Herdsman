@@ -28,9 +28,9 @@ vi.mock('@tauri-apps/plugin-notification', () => ({
   requestPermission: request,
   sendNotification: send,
 }));
-const { openStored } = vi.hoisted(() => ({ openStored: vi.fn() }));
-vi.mock('@/lib/actions', () => ({ openStoredSession: openStored }));
-vi.mock('@/lib/api', () => ({ api: { workspaceList: async () => [{ id: 'workspace', project_id: 'p' }], sessionGet, sessionAckEvents: ack, notify: nativeNotify } }));
+const { openSession } = vi.hoisted(() => ({ openSession: vi.fn() }));
+vi.mock('@/lib/actions', () => ({ openSession }));
+vi.mock('@/lib/api', () => ({ api: { sessionGet, sessionAckEvents: ack, notify: nativeNotify } }));
 vi.mock('@/lib/platform', () => ({ IS_MAC: true }));
 
 function mountEvents() {
@@ -42,7 +42,7 @@ function mountEvents() {
 }
 
 function status(id: string, state: string, completion?: { seq: number; ts: number; title: string | null }) {
-  listeners.get('status:changed')?.({ payload: { session_id: id, workspace_id: 'workspace', state, completion } });
+  listeners.get('status:changed')?.({ payload: { session_id: id, project_id: 'p', state, completion } });
 }
 
 beforeEach(() => {
@@ -51,7 +51,7 @@ beforeEach(() => {
   granted.mockResolvedValue(true);
   request.mockResolvedValue('denied');
   nativeNotify.mockResolvedValue(false);
-  sessionGet.mockResolvedValue({ title: 'Build project', workspace_id: 'workspace' });
+  sessionGet.mockResolvedValue({ title: 'Build project', project_id: 'p' });
 });
 
 afterEach(() => {
@@ -64,11 +64,11 @@ it('shows a worktree postscript failure as an in-app notification', () => {
   render(<Toaster />);
   act(() => {
     listeners.get('worktree-postscript:failed')!({ payload: {
-      workspace_name: 'Feature worktree', error: 'Postscript exited with exit status: 7.', detail: 'Missing file',
+      branch: 'feature/login', error: 'Postscript exited with exit status: 7.', detail: 'Missing file',
     } });
   });
   expect(screen.getByRole('alert').textContent).toContain(
-    'Worktree Postscript failed in Feature worktree. Postscript exited with exit status: 7. Missing file',
+    'Worktree Postscript failed in feature/login. Postscript exited with exit status: 7. Missing file',
   );
   expect(nativeNotify).not.toHaveBeenCalled();
   expect(send).not.toHaveBeenCalled();
@@ -125,7 +125,7 @@ it('notifies for a finished turn while a shell keeps the session working', async
   const completion = { seq: 5, ts: Date.now(), title: 'Run checks' };
   act(() => {
     listeners.get('status:changed')?.({
-      payload: { session_id: 'shell', workspace_id: 'workspace', state: 'working', kind: 'turn_complete', completion },
+      payload: { session_id: 'shell', project_id: 'p', state: 'working', kind: 'turn_complete', completion },
     });
   });
   await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
@@ -158,7 +158,7 @@ it('reports when hc stopped an unfinished agent and stays quiet for completed se
   act(() => {
     status('restored-completed', 'done');
     listeners.get('status:changed')?.({
-      payload: { session_id: 'restored-interrupted', workspace_id: 'workspace', state: 'error', kind: 'stopped_by_restart' },
+      payload: { session_id: 'restored-interrupted', project_id: 'p', state: 'error', kind: 'stopped_by_restart' },
     });
   });
   await waitFor(() => expect(send).toHaveBeenCalledExactlyOnceWith({
@@ -201,7 +201,7 @@ it('notifies on the completion metadata sent by the session stream', async () =>
   mountEvents();
   act(() => {
     const payload = {
-      session_id: 'stream-completion', workspace_id: 'workspace', state: 'idle',
+      session_id: 'stream-completion', project_id: 'p', state: 'idle',
       kind: 'turn_complete', completion_seq: 7, completion_ts: Date.now(),
     };
     listeners.get('status:changed')?.({ payload });
@@ -214,11 +214,8 @@ it('notifies on the completion metadata sent by the session stream', async () =>
 
 it('alerts for attention in another session even when Herdsman is focused', async () => {
   vi.spyOn(document, 'hasFocus').mockReturnValue(true);
-  const { screen, workspaceId, sessionByWorkspace, sessionLauncherOpen } = useUiStore.getState();
-  useUiStore.setState({
-    screen: 'projects', workspaceId: 'workspace', sessionLauncherOpen: false,
-    sessionByWorkspace: { workspace: 'visible' },
-  });
+  const { screen, projectId, sessionByProject } = useUiStore.getState();
+  useUiStore.getState().showSession('p', 'visible');
   try {
     mountEvents();
     act(() => {
@@ -232,7 +229,7 @@ it('alerts for attention in another session even when Herdsman is focused', asyn
     expect(send).toHaveBeenCalledWith({ title: 'Agent needs your input', body: 'Build project' });
     expect(send).toHaveBeenCalledWith({ title: 'Agent hit an error', body: 'Build project' });
   } finally {
-    useUiStore.setState({ screen, workspaceId, sessionByWorkspace, sessionLauncherOpen });
+    useUiStore.setState({ screen, projectId, sessionByProject });
   }
 });
 
@@ -290,11 +287,28 @@ it('uses the native macOS notification center when the app is bundled', async ()
 it('opens the notified session when its notification is clicked', async () => {
   mountEvents();
   act(() => listeners.get('notification:open')?.({ payload: { session_id: 'clicked' } }));
-  await waitFor(() => expect(openStored).toHaveBeenCalledWith(expect.anything(), {
-    workspace: { id: 'workspace', project_id: 'p' },
-    session: { title: 'Build project', workspace_id: 'workspace' },
-  }));
-  expect(useUiStore.getState().screen).toBe('projects');
+  await waitFor(() => expect(openSession).toHaveBeenCalledWith(expect.anything(), { title: 'Build project', project_id: 'p' }));
+});
+
+it('reads the sessions again when they change, and the branches after a turn or when the window gets the focus', async () => {
+  const qc = mountEvents();
+  await waitFor(() => expect(listeners.has('sessions:changed')).toBe(true));
+  const refetch = vi.spyOn(qc, 'invalidateQueries');
+  const reads = () => {
+    const keys = refetch.mock.calls.map(([filters]) => filters?.queryKey?.[0]);
+    refetch.mockClear();
+    return keys;
+  };
+  act(() => { listeners.get('sessions:changed')?.({ payload: { project_id: 'p' } }); });
+  expect(reads()).toEqual(['sessions', 'worktrees']);
+  act(() => status('turn', 'working'));
+  expect(reads()).toEqual(['sessions']);
+  act(() => status('turn', 'idle'));
+  expect(reads()).toEqual(['sessions', 'worktrees']);
+  act(() => { window.dispatchEvent(new Event('focus')); });
+  expect(reads()).toEqual(['worktrees']);
+  act(() => { listeners.get('terminals:changed')?.({ payload: { folder: '/repo' } }); });
+  expect(refetch).toHaveBeenCalledExactlyOnceWith({ queryKey: ['folder-terminals', '/repo'] });
 });
 
 it('reads the workers again when a session starts or stops waiting for the user', async () => {

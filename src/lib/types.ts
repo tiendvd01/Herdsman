@@ -49,8 +49,36 @@ export interface Workspace {
   created_at: number;
 }
 
+/** Folder in which files, Git and terminals work: that of a session, else that of the project. */
+export interface Folder {
+  projectId: string;
+  sessionId?: string;
+  path: string;
+}
+
+/** Linked worktree of a project, as Git lists it now. */
+export interface Worktree {
+  path: string;
+  /** null for a detached checkout. */
+  branch: string | null;
+}
+
+/** Where a new session runs. */
+export type Place =
+  | { kind: 'project' }
+  | { kind: 'new_branch'; branch: string; base_branch?: string }
+  | { kind: 'new_branch_from_ref'; branch: string; base_ref: { kind: 'remote'; name: string } | { kind: 'commit'; sha: string } }
+  | { kind: 'branch'; branch: string }
+  | { kind: 'worktree'; path: string };
+
 export interface Session {
   id: string;
+  project_id: string;
+  work_dir: string;
+  /** false when the session runs in the project folder. */
+  worktree: boolean;
+  /** Branch at the start; the current one comes from Git. */
+  branch: string | null;
   workspace_id: string;
   engine: Engine;
   hc_terminal: string | null;
@@ -62,6 +90,13 @@ export interface Session {
   engine_session_id: string | null;
   last_seen_seq: number;
   completion_seq?: number;
+  /** In the session list; false once the user closed it. */
+  listed: boolean;
+  /** Session that started this one as a worker. */
+  coordinator_id: string | null;
+  folder_missing: boolean;
+  /** End of the last finished turn. */
+  completed_at: number | null;
   pinned_tab: boolean;
   created_at: number;
   updated_at: number;

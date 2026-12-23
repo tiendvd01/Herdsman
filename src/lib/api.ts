@@ -16,6 +16,7 @@ import type {
   OrchestrationWorker,
   ChangedFile,
   Engine,
+  Folder,
   PermissionMode,
   Project,
   SearchHit,
@@ -24,6 +25,7 @@ import type {
   CodexHistoryEntry,
   Session,
   Workspace,
+  Worktree,
 } from './types';
 
 export type PromptQueueAction =
@@ -204,11 +206,12 @@ export interface ProjectFileDocument {
   writable: boolean;
 }
 
-export interface WorkspaceTerminalRef {
+export interface TerminalRef {
   address: string;
   state: string;
   labels?: Record<string, string>;
 }
+export type WorkspaceTerminalRef = TerminalRef;
 
 export interface BinaryIntegration {
   name: string;
@@ -292,6 +295,22 @@ export const api = {
   workspaceTerminalResize: (id: string, rows: number, cols: number) =>
     invoke<void>('workspace_terminal_resize', { id, rows, cols }),
 
+  folderTerminalList: ({ projectId, sessionId }: Folder) =>
+    invoke<TerminalRef[]>('folder_terminal_list', { projectId, sessionId }),
+  folderTerminalCreate: ({ projectId, sessionId }: Folder) =>
+    invoke<TerminalRef>('folder_terminal_create', { projectId, sessionId }),
+  folderTerminalOpenNeovim: ({ projectId, sessionId }: Folder, path: string) =>
+    invoke<TerminalRef>('folder_terminal_open_neovim', { projectId, sessionId, path }),
+  folderTerminalStop: ({ projectId, sessionId }: Folder, address: string) =>
+    invoke<void>('folder_terminal_stop', { projectId, sessionId, address }),
+  folderTerminalAttach: (id: string, { projectId, sessionId }: Folder, address: string, rows: number, cols: number, onOutput: (bytes: ArrayBuffer) => void) =>
+    invoke<void>('folder_terminal_attach', { id, projectId, sessionId, address, rows, cols, output: new Channel(onOutput) }),
+  folderTerminalDetach: (id: string) => invoke<void>('folder_terminal_detach', { id }),
+  folderTerminalInput: (id: string, data: Uint8Array) =>
+    invoke<void>('folder_terminal_input', { id, data: Array.from(data) }),
+  folderTerminalResize: (id: string, rows: number, cols: number) =>
+    invoke<void>('folder_terminal_resize', { id, rows, cols }),
+
   projectFiles: (projectId: string, path: string, workspaceId?: string) =>
     invoke<ProjectFileEntry[]>('project_files_list', { projectId, workspaceId, path }),
   projectFilesSearch: (projectId: string, query: string, workspaceId?: string, fuzzy?: boolean) =>
@@ -357,6 +376,11 @@ export const api = {
   projectRename: (id: string, name: string) => invoke<Project>('project_rename', { id, name }),
   projectDelete: (id: string, permanent = false) => invoke<void>('project_delete', { id, confirm: true, permanent }),
 
+  worktreeList: (projectId: string) => invoke<Worktree[]>('worktree_list', { projectId }),
+  modelCatalog: (projectId: string, engine: Engine) =>
+    invoke<ModelList & { default_reasoning_efforts?: ModelOption['reasoning_efforts'] }>('model_catalog', { projectId, engine }),
+  openInZed: ({ projectId, sessionId }: Folder) => invoke<void>('open_in_zed', { projectId, sessionId }),
+  openNeovimInRex: ({ projectId, sessionId }: Folder) => invoke<void>('open_neovim_in_rex', { projectId, sessionId }),
   workspaceList: (projectId?: string, includeArchived = false, includeClosed = false) =>
     invoke<Workspace[]>('workspace_list', { projectId, includeArchived, ...(includeClosed && { includeClosed }) }),
   /** Ids of the workspaces in the same Git checkout as this folder, whose files a branch switch there changes. */
@@ -369,6 +393,10 @@ export const api = {
     invoke<ProjectCodegraphStatus>('workspace_codegraph_status', { workspaceId }),
   workspaceCodegraphRun: (workspaceId: string, action: ProjectCodegraphAction) =>
     invoke<void>('workspace_codegraph_run', { workspaceId, action }),
+  sessionCodegraphStatus: (sessionId: string) =>
+    invoke<ProjectCodegraphStatus>('session_codegraph_status', { sessionId }),
+  sessionCodegraphRun: (sessionId: string, action: ProjectCodegraphAction) =>
+    invoke<void>('session_codegraph_run', { sessionId, action }),
   projectPostscriptGet: (projectId: string) => invoke<string | null>('project_postscript_get', { projectId }),
   projectPostscriptSet: (projectId: string, command: string) => invoke<void>('project_postscript_set', { projectId, command }),
   workspacePostscriptGet: (workspaceId: string) => invoke<WorktreePostscriptRun | null>('workspace_postscript_get', { workspaceId }),
@@ -412,6 +440,14 @@ export const api = {
     invoke<void>('orchestration_stop_worker', { sessionId, dispatchId }),
   orchestrationCoordinator: (sessionId: string) =>
     invoke<{ workspace: Workspace; session: Session } | null>('orchestration_coordinator', { sessionId }),
+  /** The listed sessions of all projects. */
+  sessionList: () => invoke<Session[]>('session_list'),
+  sessionRename: (id: string, title: string) => invoke<void>('session_rename', { id, title }),
+  /** Files with uncommitted changes that are lost when the worktree of this session is deleted. */
+  worktreeDirtyFiles: (id: string) => invoke<string[]>('worktree_dirty_files', { id }),
+  /** IDs of the sessions in the same Git checkout, whose files a branch switch there changes. */
+  sessionCheckoutPeers: ({ projectId, sessionId }: Folder) =>
+    invoke<string[]>('session_checkout_peers', { projectId, sessionId }),
   sessionHistory: (workspaceId: string) => invoke<Session[]>('session_history', { workspaceId }),
   sessionGet: (id: string) => invoke<Session>('session_get', { id }),
   sessionExportDiagnostics: (id: string) => invoke<boolean>('session_export_diagnostics', { id }),
@@ -445,9 +481,11 @@ export const api = {
   sessionSetReasoningEffort: (id: string, effort: string | null, model: string | null, previous: string | null, automatic?: boolean) =>
     invoke<void>('session_set_reasoning_effort', { id, effort, model, previous, automatic }),
   sessionResume: (id: string) => invoke<Session>('session_resume', { id }),
-  sessionClose: async (id: string) => {
-    await invoke<void>('session_close', { id });
+  /** Returns the reason when the worktree was to be deleted and stays. */
+  sessionClose: async (id: string, options: { keep_children?: boolean; delete_worktree?: boolean; confirm_dirty?: boolean } = {}) => {
+    const kept = await invoke<string | null>('session_close', { id, options });
     sessionScroll.delete(id);
+    return kept;
   },
   sessionCloseTab: async (id: string) => {
     await invoke<void>('session_close_tab', { id });

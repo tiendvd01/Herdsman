@@ -2,7 +2,7 @@
 import { beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { PermissionMode, Session } from '@/lib/types';
+import type { PermissionMode } from '@/lib/types';
 
 vi.mock('@/lib/api', () => ({
   api: { sessionSetPermissionMode: vi.fn(async () => undefined) },
@@ -11,6 +11,7 @@ vi.mock('@/lib/api', () => ({
 
 import { api } from '@/lib/api';
 import { ModeSwitcher, modeLabel } from '@/components/composer/ModeSwitcher';
+import { testSession } from './testSession';
 
 beforeAll(() => {
   globalThis.ResizeObserver ??= class {
@@ -24,11 +25,7 @@ beforeAll(() => {
 
 beforeEach(() => vi.mocked(api.sessionSetPermissionMode).mockClear());
 
-const session: Session = {
-  id: 's1', workspace_id: 'w1', engine: 'codex', hc_terminal: 't1', title: null, status: 'idle',
-  permission_mode: 'ask', model: null, engine_session_id: null, last_seen_seq: 0, pinned_tab: true,
-  created_at: 0, updated_at: 0, ended_at: null,
-};
+const session = testSession({ engine: 'codex' });
 
 function renderSwitcher(mode: PermissionMode) {
   const qc = new QueryClient();

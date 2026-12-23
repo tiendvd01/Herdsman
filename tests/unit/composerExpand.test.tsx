@@ -29,6 +29,7 @@ import { useSessionStore } from '@/stores/useSessionStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { Composer } from '@/components/composer/Composer';
 import { useModelList } from '@/components/composer/ModelSwitcher';
+import { testSession } from './testSession';
 
 beforeAll(() => {
   globalThis.ResizeObserver ??= class {
@@ -38,22 +39,7 @@ beforeAll(() => {
   } as unknown as typeof ResizeObserver;
 });
 
-const session: Session = {
-  id: 's1',
-  workspace_id: 'w1',
-  engine: 'claude',
-  hc_terminal: 't1',
-  title: null,
-  status: 'idle',
-  permission_mode: 'ask',
-  model: null,
-  engine_session_id: null,
-  last_seen_seq: 0,
-  pinned_tab: true,
-  created_at: 0,
-  updated_at: 0,
-  ended_at: null,
-};
+const session = testSession();
 
 function renderComposer(status: SessionStatus = 'idle', disabled = false, engine: Session['engine'] = 'claude') {
   const qc = new QueryClient();
@@ -76,7 +62,7 @@ beforeEach(() => {
   useSessionStore.getState().release(session.id);
   vi.mocked(api.sessionPromptQueue).mockReset().mockResolvedValue(undefined);
   vi.mocked(api.sessionCreate).mockReset();
-  vi.mocked(api.sessionClose).mockReset().mockResolvedValue(undefined);
+  vi.mocked(api.sessionClose).mockReset().mockResolvedValue(null);
   vi.mocked(api.sessionSetPinned).mockReset().mockResolvedValue(undefined);
   useUiStore.setState({ tempTabs: {} });
   useUiStore.getState().selectSession(session.workspace_id, session.id);

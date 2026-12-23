@@ -3,9 +3,9 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Composer } from '@/components/composer/Composer';
-import type { Session } from '@/lib/types';
 import { IssueMentionsView, useIssueMentions } from '@/components/layout/IssueMentions';
 import { useUiStore } from '@/stores/useUiStore';
+import { testSession } from './testSession';
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => true, invoke }));
@@ -187,11 +187,7 @@ it.each([
   ui.setGitHubAccount('alice');
   ui.selectWorkspace('project', null);
   ui.setScreen('issue-mentions');
-  const session: Session = {
-    id: 'issue-check-session', workspace_id: 'w1', engine: 'codex', hc_terminal: null,
-    title: 'Check org/app #42', status: 'idle', permission_mode: 'ask', model: null,
-    engine_session_id: null, last_seen_seq: 0, pinned_tab: true, created_at: 0, updated_at: 0, ended_at: null,
-  };
+  const session = testSession({ id: 'issue-check-session', engine: 'codex', title: 'Check org/app #42' });
   let fail = true;
   invoke.mockImplementation(async (command) => {
     if (command === 'issue_mentions') return [

@@ -3,7 +3,7 @@
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
 import { emit } from '@tauri-apps/api/event';
 import type { GitIndexStatus } from './api';
-import type { AccountUsageSnapshot, OrchestrationWorker, Project, Workspace } from './types';
+import type { AccountUsageSnapshot, OrchestrationWorker, Place, Project, Session, SessionStatus, Workspace, Worktree } from './types';
 import { useSessionStore } from '@/stores/useSessionStore';
 
 const now = Date.now();
@@ -26,29 +26,43 @@ const WS: Workspace[] = [
   { id: 'w2', project_id: 'p1', name: 'Refactor store', dir_kind: 'project', work_dir: P.path, branch: null, base_branch: null, archived_at: null, worktree_removed: false, created_at: now - 5e6 },
   { id: 'w3', project_id: 'p2', name: 'Add rate limiting', dir_kind: 'project', work_dir: P2.path, branch: null, base_branch: null, archived_at: null, worktree_removed: false, created_at: now - 9e6 },
 ];
-// s1 has no model set, like a fresh session on the engine default.
-const S = (id: string, ws: string, title: string, status: string, mode = 'ask', engineSessionId: string | null = null) => ({
-  id, workspace_id: ws, engine: 'claude', hc_terminal: `t${id}`, title, status, permission_mode: mode, model: id === 's1' ? null : 'claude-opus-5-5',
-  reasoning_effort: null as string | null,
-  engine_session_id: engineSessionId, last_seen_seq: 0, pinned_tab: true, created_at: now - 1e5, updated_at: now - 6e4, ended_at: null,
+const worktree = (name: string): Worktree => ({ path: `/Users/dev/.herdsman-worktrees/herdsman/${name}`, branch: `herdsman/${name}` });
+const FIX_LOGIN = worktree('fix-login');
+// No session works in the last one.
+const WORKTREES: Record<string, Worktree[]> = { p1: [FIX_LOGIN, worktree('dark-mode')] };
+const S = (id: string, project: Pick<Project, 'id' | 'path'>, title: string | null, status: SessionStatus, values: Partial<Session> = {}, tree?: Worktree): Session => ({
+  id, project_id: project.id, work_dir: tree?.path ?? project.path, worktree: !!tree, branch: tree?.branch ?? null,
+  workspace_id: tree ? 'w1' : project.id === 'p1' ? 'w2' : 'w3',
+  engine: 'claude', hc_terminal: `t${id}`, title, status, permission_mode: 'ask', model: 'claude-opus-5-5', reasoning_effort: null,
+  engine_session_id: null, last_seen_seq: 0, listed: true, coordinator_id: null, folder_missing: false, completed_at: null, pinned_tab: true,
+  created_at: now - 36e5, updated_at: now - 6e4, ended_at: null, ...values,
 });
-const SESSIONS = [S('s1', 'w1', 'Draw the login flow', 'blocked'), S('s2', 'w1', 'Write e2e tests', 'working', 'accept_edits'), S('s3', 'w2', 'Split the store', 'idle', 'bypass'), S('s4', 'w3', 'Rate limit', 'error'),
-  { ...S('codex-reasoning', 'w2', 'Review store changes', 'idle'), engine: 'codex', model: 'codex-preview' },
+const SESSIONS = [
+  // No model set, like a fresh session on the engine default.
+  S('s1', P, 'Draw the login flow', 'blocked', { model: null, completed_at: now - 12 * 6e4 }, FIX_LOGIN),
+  S('s2', P, 'Write e2e tests', 'working', { permission_mode: 'accept_edits', created_at: now - 40 * 6e4 }, FIX_LOGIN),
+  S('s3', P, 'Split the store', 'idle', { permission_mode: 'bypass', completed_at: now - 17e4 }),
+  S('codex-reasoning', P, 'Review store changes', 'idle', { engine: 'codex', model: 'codex-preview', completed_at: now - 3 * 36e5 }),
+  S('s4', P2, 'Rate limit', 'error', { completed_at: now - 26 * 36e5 }),
+  // Its result was not looked at yet.
+  S('s5', P2, 'Add request IDs', 'idle', { completion_seq: 2, completed_at: now - 5 * 6e4 }),
 ];
+const sessionsChanged = (projectId: string) => setTimeout(() => emit('sessions:changed', { project_id: projectId }), 0);
 
 // s3 coordinates two workers: one runs, one waits for approval.
 const WORKERS: OrchestrationWorker[] = [
   ['wk1', 'Fix import validation', 'claude', 'claude-haiku-5-5', 'Checking rows with empty values'] as const,
   ['wk2', 'Add regression tests', 'codex', 'codex-preview', 'Wrote 3 tests, about to run them'] as const,
 ].map(([id, title, engine, model, note], index) => {
-  const branch = `herdsman/${id}`;
-  const work_dir = `/Users/dev/.herdsman-worktrees/herdsman/${id}`;
+  const tree = worktree(id);
+  const { path: work_dir, branch } = tree;
   const blocked = index === 1;
+  WORKTREES.p1.push(tree);
   WS.push({ id: `w-${id}`, project_id: 'p1', name: title, dir_kind: 'worktree', work_dir, branch, base_branch: 'main', archived_at: null, worktree_removed: false, created_at: now - 2e5 });
-  SESSIONS.push({ ...S(id, `w-${id}`, title, blocked ? 'blocked' : 'working'), engine, model });
+  SESSIONS.push(S(id, P, title, blocked ? 'blocked' : 'working', { workspace_id: `w-${id}`, engine, model, coordinator_id: 's3', created_at: now - 26e4 }, tree));
   return {
     id: `dispatch-${id}`, worker_session_id: id, workspace_id: `w-${id}`, title, spec: `${title}. Run the related tests and report back.`,
-    engine, model, branch, state: blocked ? 'blocked' : 'running', note, result: null, created_at: now - 26e4, started_at: now - 25e4 + index * 7e4, finished_at: null,
+    engine, model, branch: branch!, state: blocked ? 'blocked' : 'running', note, result: null, created_at: now - 26e4, started_at: now - 25e4 + index * 7e4, finished_at: null,
     pending: blocked ? [{ id: 'perm_9', tool: 'Bash', input: { command: 'pnpm exec vitest run tests/unit/import.test.ts', description: 'Run the new tests' }, cwd: work_dir, ts: now - 1e4 }] : [],
   };
 });
@@ -98,6 +112,10 @@ const extraEvents: Record<string, Record<string, unknown>[]> = {
     t(2, { ts: now - 24e4, type: 'assistant_message', message_id: 'c1', blocks: [{ kind: 'text', text: 'Both parts are independent, so a worker is on each of them. I will continue when one ends.' }] }),
     t(3, { ts: now - 2e5, type: 'user_message', text: '[Herdsman] Worker "Split the store slices" has ended. Read its outcome with worker_list, then continue toward the user\'s goal.', source: 'worker' }),
     t(4, { ts: now - 17e4, type: 'assistant_message', message_id: 'c2', blocks: [{ kind: 'text', text: 'The slices are split on `herdsman/store-slices`, and the store tests pass. A new worker now adds regression tests, while "Fix import validation" is still running.' }] }),
+  ],
+  s5: [
+    t(1, { ts: now - 6 * 6e4, type: 'user_message', text: 'Give every request an ID and add it to the logs.', source: 'app' }),
+    t(2, { ts: now - 5 * 6e4, type: 'assistant_message', message_id: 'r1', blocks: [{ kind: 'text', text: 'Every request now has an ID, and the log lines name it.' }] }),
   ],
 };
 let mockSeq = 1000;
@@ -263,6 +281,74 @@ export function installDevMock() {
           const w = WS.find((x) => x.id === a.id);
           return w?.dir_kind === 'worktree' ? { dirty: true, files: ['README.md'] } : { dirty: false, files: [] };
         }
+        case 'session_list':
+          return SESSIONS.filter((session) => session.listed);
+        case 'worktree_list':
+          return WORKTREES[a.projectId] ?? [];
+        case 'session_create': {
+          const project = projects.find(({ id }) => id === a.projectId)!;
+          const place = (args as { place: Place }).place;
+          const trees = WORKTREES[project.id] ??= [];
+          let tree = place.kind === 'worktree' ? trees.find(({ path }) => path === place.path) : undefined;
+          if (!tree && 'branch' in place) {
+            tree = { ...worktree(place.branch.split('/').pop()!), branch: place.branch };
+            trees.push(tree);
+          }
+          const session = S(crypto.randomUUID(), project, a.title ?? null, 'idle', {
+            engine: a.engine as Session['engine'], model: null, permission_mode: (a.permissionMode ?? 'ask') as Session['permission_mode'], created_at: Date.now(),
+          }, tree);
+          SESSIONS.push(session);
+          sessionsChanged(project.id);
+          return new Promise((resolve) => setTimeout(() => resolve({ ...session }), 800));
+        }
+        case 'session_rename': {
+          const session = SESSIONS.find(({ id }) => id === a.id)!;
+          session.title = a.title;
+          sessionsChanged(session.project_id);
+          return null;
+        }
+        case 'session_close': {
+          const session = SESSIONS.find(({ id }) => id === a.id)!;
+          session.listed = false;
+          if ((args as { options: { delete_worktree?: boolean } }).options.delete_worktree) {
+            WORKTREES[session.project_id] = WORKTREES[session.project_id].filter(({ path }) => path !== session.work_dir);
+            session.folder_missing = true;
+          }
+          sessionsChanged(session.project_id);
+          return null;
+        }
+        case 'worktree_dirty_files':
+          return ['README.md'];
+        case 'session_checkout_peers': {
+          // The mock has no Git, so only sessions in the same folder share its checkout.
+          const folder = SESSIONS.find(({ id }) => id === a.sessionId)?.work_dir ?? projects.find(({ id }) => id === a.projectId)?.path;
+          return SESSIONS.filter((session) => session.listed && session.work_dir === folder).map(({ id }) => id);
+        }
+        case 'model_catalog':
+          return { models: MODELS, current: null, default_model: 'claude-opus-5-5' };
+        case 'folder_terminal_list':
+          return [];
+        case 'folder_terminal_create':
+        case 'folder_terminal_open_neovim':
+          throw new Error('Terminal requires the desktop app.');
+        case 'session_prompt_queue': {
+          const { action } = args as { action: { kind: string; message_id: string; text: string } };
+          const session = SESSIONS.find(({ id }) => id === a.id)!;
+          if (action.kind !== 'enqueue') return null;
+          session.title ??= action.text.trim().slice(0, 80) || 'Attachment';
+          session.listed = true;
+          const say = (state: SessionStatus, event: Record<string, unknown>) => {
+            const ev = { seq: ++mockSeq, ts: Date.now(), ...event };
+            (extraEvents[session.id] ??= []).push(ev);
+            session.status = state;
+            if (state === 'idle') Object.assign(session, { completed_at: ev.ts, completion_seq: ev.seq });
+            void emit('session:events', { session_id: session.id, events: [ev, { seq: ++mockSeq, ts: ev.ts, type: 'status', state, kind: null }] });
+            void emit('status:changed', { session_id: session.id, project_id: session.project_id, state, completion_seq: session.completion_seq });
+          };
+          setTimeout(() => say('working', { type: 'user_message', text: action.text, source: 'app', submission_id: action.message_id }), 50);
+          setTimeout(() => say('idle', { type: 'assistant_message', message_id: `reply-${mockSeq}`, blocks: [{ kind: 'text', text: 'This is a sample answer.' }] }), 2500);
+          return null;
+        }
         case 'session_history':
           return SESSIONS.filter((s) => s.workspace_id === a.workspaceId);
         case 'session_set_pinned': {
@@ -273,7 +359,7 @@ export function installDevMock() {
         case 'session_get':
           return SESSIONS.find((s) => s.id === a.id);
         case 'session_open':
-          setTimeout(() => emit('session:events', { session_id: a.id, events: [...(a.id === 's1' ? EVENTS : ['cli-review', 'codex-reasoning', 's3'].includes(a.id) ? [] : EVENTS.slice(0, 2)), ...(extraEvents[a.id] ?? [])] }), 50);
+          setTimeout(() => emit('session:events', { session_id: a.id, events: [...(a.id === 's1' ? EVENTS : ['s2', 'wk1', 'wk2'].includes(a.id) ? EVENTS.slice(0, 2) : []), ...(extraEvents[a.id] ?? [])] }), 50);
           return null;
         case 'session_list_models':
           if (a.id === 'codex-reasoning') return {
@@ -444,7 +530,7 @@ export function installDevMock() {
             if (a.workspaceId && a.workspaceId !== workspace.id) return [];
             const project = [P, P2].find((item) => item.id === workspace.project_id)!;
             const snippet = query && session.id === 's1' && LOGIN_PROMPT.toLowerCase().includes(query) ? LOGIN_PROMPT : null;
-            if (!session.title.toLowerCase().includes(query) && !snippet) return [];
+            if (!session.title?.toLowerCase().includes(query) && !snippet) return [];
             return [{ session, workspace, project_name: project.name, snippet }];
           });
         }
@@ -474,7 +560,7 @@ export function installDevMock() {
             const excerpt = session.id === 's1' ? LOGIN_PROMPT : '';
             const snippet = excerpt.toLowerCase().includes(query) ? excerpt : '';
             if ((!query && !workspace.deleted_at) || (a.workspaceId && a.workspaceId !== workspace.id) || (a.projectId && a.projectId !== project.id)
-              || (!session.title.toLowerCase().includes(query) && !snippet)) return [];
+              || (!session.title?.toLowerCase().includes(query) && !snippet)) return [];
             return [{
               session_id: session.id, seq: snippet ? 2 : 0, snippet, workspace_id: workspace.id,
               workspace_name: workspace.name, workspace_archived: !!workspace.archived_at, project_id: project.id,
@@ -497,7 +583,7 @@ export function installDevMock() {
           if (a.claudeSessionId !== 'cli-review') return { session: SESSIONS[0], workspace: WS[0] };
           const workspace = WS[2];
           const session = SESSIONS.find((item) => item.id === 'cli-review')
-            ?? S('cli-review', workspace.id, 'Review CLI changes', 'done', 'cli-review');
+            ?? S('cli-review', P2, 'Review CLI changes', 'done', { engine_session_id: 'cli-review', listed: false });
           if (!SESSIONS.includes(session)) {
             SESSIONS.push(session);
             extraEvents[session.id] = [t(3, { type: 'assistant_message', message_id: 'cli', blocks: [{ kind: 'text', text: 'Check the release notes before shipping.' }] })];
@@ -523,6 +609,6 @@ export function installDevMock() {
   useSessionStore.getState().applyLimits('claude', claudeUsage());
   // initial statuses for the sidebar (amber dot)
   setTimeout(() => {
-    for (const s of SESSIONS) emit('status:changed', { session_id: s.id, workspace_id: s.workspace_id, state: s.status });
+    for (const s of SESSIONS) emit('status:changed', { session_id: s.id, project_id: s.project_id, state: s.status, completion_seq: s.completion_seq });
   }, 100);
 }

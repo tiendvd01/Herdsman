@@ -11,7 +11,13 @@ export const qk = {
   allWorkspaces: ['workspaces'] as const,
   sessions: (workspaceId: string) => ['sessions', workspaceId] as const,
   allSessions: ['sessions'] as const,
+  sessionList: ['sessions', 'list'] as const,
+  session: (id: string) => ['sessions', 'one', id] as const,
   historySessions: ['sessions', 'history'] as const,
+  allWorktrees: ['worktrees'] as const,
+  worktrees: (projectId: string) => ['worktrees', projectId] as const,
+  allFolderTerminals: ['folder-terminals'] as const,
+  folderTerminals: (folder: string) => ['folder-terminals', folder] as const,
   allWorkspaceTerminals: ['workspace-terminals'] as const,
   workspaceTerminals: (workspaceId: string) => ['workspace-terminals', workspaceId] as const,
   orchestration: ['orchestration'] as const,
@@ -40,6 +46,12 @@ export const useGitHubProjects = () => useQuery({
   enabled: isTauri(),
   refetchInterval: 60_000,
 });
+/** The listed sessions of all projects. */
+export const sessionListQuery = { queryKey: qk.sessionList, queryFn: api.sessionList };
+export const useSessionList = () => useQuery(sessionListQuery);
+/** The linked worktrees of a project with the branch that Git has checked out there now. */
+export const useWorktrees = (projectId: string | null) =>
+  useQuery({ queryKey: qk.worktrees(projectId ?? ''), queryFn: () => api.worktreeList(projectId!), enabled: !!projectId });
 export const useWorkspaces = (projectId: string | null, archived = false) =>
   useQuery({ queryKey: qk.workspaces(projectId ?? '', archived), queryFn: () => api.workspaceList(projectId!, archived), enabled: !!projectId });
 export const usePaletteWorkspaces = () =>

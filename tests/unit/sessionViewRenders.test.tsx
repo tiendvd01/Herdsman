@@ -5,8 +5,9 @@ import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, expect, it, vi } from 'vitest';
 import { SessionView } from '@/components/conversation/SessionView';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import type { Session, Workspace } from '@/lib/types';
+import type { Workspace } from '@/lib/types';
 import { useSessionStore } from '@/stores/useSessionStore';
+import { testSession } from './testSession';
 
 const composer = vi.hoisted(() => ({ renders: 0 }));
 vi.mock('@/components/composer/Composer', async (original) => ({
@@ -24,11 +25,7 @@ afterEach(() => {
   useSessionStore.getState().release('session-1');
 });
 
-const session: Session = {
-  id: 'session-1', workspace_id: 'workspace-a', engine: 'claude', status: 'working', permission_mode: 'ask',
-  hc_terminal: null, title: null, model: null, engine_session_id: null, last_seen_seq: 0,
-  pinned_tab: true, created_at: 0, updated_at: 0, ended_at: null,
-};
+const session = testSession({ id: 'session-1', status: 'working' });
 const ws: Workspace = {
   id: session.workspace_id, project_id: 'project-a', dir_kind: 'worktree', work_dir: '/workspace',
   name: null, branch: null, base_branch: null, archived_at: null, worktree_removed: false, created_at: 0,

@@ -6,6 +6,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { api } from '@/lib/api';
 import type { ClaudeHit, CodexHistoryEntry, StoredHistoryEntry, Workspace } from '@/lib/types';
 import { useUiStore } from '@/stores/useUiStore';
+import { testSession } from './testSession';
 
 vi.mock('@/lib/api', () => ({
   api: {
@@ -21,11 +22,10 @@ const workspace: Workspace = {
 };
 const saved: StoredHistoryEntry = {
   workspace, project_name: 'Project', snippet: 'A [[query]] from Herdsman', completed_at: 20,
-  session: {
-    id: 's1', workspace_id: 'w1', engine: 'claude', hc_terminal: null, title: 'Saved session',
-    status: 'done', permission_mode: 'ask', model: null, engine_session_id: 'c1',
-    last_seen_seq: 0, pinned_tab: false, created_at: 10, updated_at: 20, ended_at: 20,
-  },
+  session: testSession({
+    title: 'Saved session', status: 'done', engine_session_id: 'c1', listed: false, pinned_tab: false,
+    created_at: 10, updated_at: 20, ended_at: 20,
+  }),
 };
 const duplicate: ClaudeHit = {
   claude_session_id: 'c1', session_id: 's1', cwd: workspace.work_dir, title: 'Original CLI title',

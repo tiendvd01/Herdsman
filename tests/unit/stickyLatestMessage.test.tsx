@@ -8,9 +8,10 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { api } from '@/lib/api';
 import { openFindInView } from '@/lib/findInView';
 import { saveSessionScroll, sessionScroll } from '@/lib/sessionScroll';
-import type { AgentEvent, Session, Workspace } from '@/lib/types';
+import type { AgentEvent, Workspace } from '@/lib/types';
 import { useSessionStore } from '@/stores/useSessionStore';
 import { useUiStore } from '@/stores/useUiStore';
+import { testSession } from './testSession';
 
 const jumpLabel = /^Jump to user message/;
 
@@ -65,11 +66,7 @@ afterEach(() => {
 });
 
 it('replaces the conversation viewport when Resume reloads chat history', async () => {
-  const session: Session = {
-    id: 'claude', workspace_id: 'workspace-a', engine: 'claude', status: 'done', permission_mode: 'ask',
-    hc_terminal: null, title: null, model: null, engine_session_id: null, last_seen_seq: 0,
-    pinned_tab: true, created_at: 0, updated_at: 0, ended_at: null,
-  };
+  const session = testSession({ id: 'claude', status: 'done' });
   const ws: Workspace = {
     id: session.workspace_id, project_id: 'project-a', dir_kind: 'worktree', work_dir: '/workspace',
     name: null, branch: null, base_branch: null, archived_at: null, worktree_removed: false, created_at: 0,
@@ -112,11 +109,7 @@ it('replaces the conversation viewport when Resume reloads chat history', async 
 });
 
 it.each(['claude', 'codex'] as const)('uses the active %s turn for Steer and keeps regular Enter queued', async (engine) => {
-  const session: Session = {
-    id: engine, workspace_id: 'workspace-a', engine, status: 'working', permission_mode: 'ask',
-    hc_terminal: null, title: null, model: null, engine_session_id: null, last_seen_seq: 0,
-    pinned_tab: true, created_at: 0, updated_at: 0, ended_at: null,
-  };
+  const session = testSession({ id: engine, engine, status: 'working' });
   const ws: Workspace = {
     id: session.workspace_id, project_id: 'project-a', dir_kind: 'worktree', work_dir: '/workspace',
     name: null, branch: null, base_branch: null, archived_at: null, worktree_removed: false, created_at: 0,
@@ -201,11 +194,7 @@ it('animates a newly appended message when following the conversation', () => {
 });
 
 it.each(['idle', 'working'] as const)('jumps to the latest when submitting from an older message while %s', async (status) => {
-  const session: Session = {
-    id: 'claude', workspace_id: 'workspace-a', engine: 'claude', status, permission_mode: 'ask',
-    hc_terminal: null, title: null, model: null, engine_session_id: null, last_seen_seq: 0,
-    pinned_tab: true, created_at: 0, updated_at: 0, ended_at: null,
-  };
+  const session = testSession({ id: 'claude', status });
   const ws: Workspace = {
     id: session.workspace_id, project_id: 'project-a', dir_kind: 'worktree', work_dir: '/workspace',
     name: null, branch: null, base_branch: null, archived_at: null, worktree_removed: false, created_at: 0,
@@ -252,11 +241,7 @@ it.each(['idle', 'working'] as const)('jumps to the latest when submitting from 
 });
 
 it('quotes a delivered message or selection in the current draft and jumps back to its source', async () => {
-  const session: Session = {
-    id: 'claude', workspace_id: 'workspace-a', engine: 'claude', status: 'idle', permission_mode: 'ask',
-    hc_terminal: null, title: null, model: null, engine_session_id: null, last_seen_seq: 0,
-    pinned_tab: true, created_at: 0, updated_at: 0, ended_at: null,
-  };
+  const session = testSession({ id: 'claude' });
   const ws: Workspace = {
     id: session.workspace_id, project_id: 'project-a', dir_kind: 'worktree', work_dir: '/workspace',
     name: null, branch: null, base_branch: null, archived_at: null, worktree_removed: false, created_at: 0,

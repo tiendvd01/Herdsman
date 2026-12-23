@@ -3,7 +3,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Provider as TooltipProvider } from '@radix-ui/react-tooltip';
-import type { Session, SessionStatus } from '@/lib/types';
+import type { SessionStatus } from '@/lib/types';
 
 vi.mock('@/lib/api', () => ({
   api: {
@@ -21,6 +21,7 @@ vi.mock('@/components/composer/ReasoningSwitcher', () => ({ ReasoningSwitcher: (
 
 import { Composer } from '@/components/composer/Composer';
 import { useUiStore } from '@/stores/useUiStore';
+import { testSession } from './testSession';
 
 beforeAll(() => {
   globalThis.ResizeObserver ??= class {
@@ -30,22 +31,7 @@ beforeAll(() => {
   } as unknown as typeof ResizeObserver;
 });
 
-const session: Session = {
-  id: 's1',
-  workspace_id: 'w1',
-  engine: 'claude',
-  hc_terminal: 't1',
-  title: null,
-  status: 'idle',
-  permission_mode: 'ask',
-  model: null,
-  engine_session_id: null,
-  last_seen_seq: 0,
-  pinned_tab: true,
-  created_at: 0,
-  updated_at: 0,
-  ended_at: null,
-};
+const session = testSession();
 
 function renderComposer(status: SessionStatus = 'idle', disabled = false) {
   const qc = new QueryClient();
