@@ -81,6 +81,74 @@ it('keeps history ordered by the last completed turn when an older session is cl
   expect(timestamps()).toEqual(expected);
 });
 
+it('shows and sorts by the start time of a session without a finished turn, also after it closes', async () => {
+  const newer: StoredHistoryEntry = {
+    ...saved, completed_at: 30,
+    session: { ...saved.session, id: 's2', engine_session_id: 'newer', title: 'Newer session' },
+  };
+  const unfinished: StoredHistoryEntry = {
+    ...saved, completed_at: null,
+    session: { ...saved.session, id: 's3', engine_session_id: null, title: 'Unfinished session', status: 'working', created_at: 25, updated_at: 26, ended_at: null },
+  };
+  vi.mocked(api.historyStored).mockResolvedValue([saved, unfinished, newer]);
+  vi.mocked(api.historyClaude).mockResolvedValue({ hits: [], partial: false });
+  const panel = renderPanel();
+  const rows = within(await within(panel).findByRole('list', { name: 'Sessions' }));
+  const timestamps = () => rows.getAllByRole('listitem').map((row) => row.querySelector('time')?.dateTime);
+  const expected = [30, 25, 20].map((time) => new Date(time).toISOString());
+  expect(timestamps()).toEqual(expected);
+  expect(rows.getByRole('button', { name: /Unfinished session/ }).querySelector('time')?.dateTime).toBe(expected[1]);
+
+  vi.mocked(api.historyStored).mockResolvedValue([
+    saved, { ...unfinished, session: { ...unfinished.session, status: 'done', updated_at: 50, ended_at: 50 } }, newer,
+  ]);
+  const refresh = within(panel).getByRole('button', { name: 'Refresh session history' });
+  await waitFor(() => expect(refresh).toHaveProperty('disabled', false));
+  fireEvent.click(refresh);
+  await waitFor(() => {
+    expect(api.historyStored).toHaveBeenCalledTimes(2);
+    expect(refresh).toHaveProperty('disabled', false);
+  });
+  expect(timestamps()).toEqual(expected);
+});
+
+it('keeps an unfinished session linked to a CLI transcript at its start, and an imported one at its transcript time', async () => {
+  const linked: StoredHistoryEntry = {
+    ...saved, completed_at: null,
+    session: { ...saved.session, id: 's3', engine_session_id: 'c3', title: 'Linked session', status: 'working', created_at: 25, updated_at: 26, ended_at: null },
+  };
+  const imported: StoredHistoryEntry = {
+    ...saved, completed_at: null,
+    session: { ...saved.session, id: 's4', engine_session_id: 'c4', title: 'Imported session', status: 'idle', created_at: 90, updated_at: 90, ended_at: null },
+  };
+  const hits = (linkedTime: number) => [
+    duplicate,
+    { ...duplicate, claude_session_id: 'c3', session_id: 's3', updated_at: linkedTime },
+    { ...duplicate, claude_session_id: 'c4', session_id: 's4', updated_at: 15 },
+  ];
+  vi.mocked(api.historyStored).mockResolvedValue([saved, linked, imported]);
+  vi.mocked(api.historyClaude).mockResolvedValue({ hits: hits(40), partial: false });
+  const panel = renderPanel();
+  const rows = within(await within(panel).findByRole('list', { name: 'Sessions' }));
+  const timestamps = () => rows.getAllByRole('listitem').map((row) => row.querySelector('time')?.dateTime);
+  const expected = [25, 20, 15].map((time) => new Date(time).toISOString());
+  await waitFor(() => expect(timestamps()).toEqual(expected));
+
+  // Closing interrupts the turn, which writes to the transcript.
+  vi.mocked(api.historyStored).mockResolvedValue([
+    saved, { ...linked, session: { ...linked.session, status: 'done', updated_at: 50, ended_at: 50 } }, imported,
+  ]);
+  vi.mocked(api.historyClaude).mockResolvedValue({ hits: hits(50), partial: false });
+  const refresh = within(panel).getByRole('button', { name: 'Refresh session history' });
+  await waitFor(() => expect(refresh).toHaveProperty('disabled', false));
+  fireEvent.click(refresh);
+  await waitFor(() => {
+    expect(api.historyClaude).toHaveBeenCalledTimes(2);
+    expect(refresh).toHaveProperty('disabled', false);
+  });
+  expect(timestamps()).toEqual(expected);
+});
+
 it('marks busy local Claude sessions and live Herdsman sessions as running', async () => {
   vi.mocked(api.historyStored).mockResolvedValue([saved]);
   vi.mocked(api.historyClaude).mockResolvedValue({ hits: [duplicate, standalone], partial: false });

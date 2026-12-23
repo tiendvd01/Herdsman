@@ -10,6 +10,7 @@ import { toast } from '@/components/ui/toast';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Check, ChevronsUpDown, ChevronRight, Plus, Search } from 'lucide-react';
+import { agentsKeepRunning, projectAgentCount, reopenSavedProject } from '@/lib/actions';
 import { api, errMsg } from '@/lib/api';
 import { qk, usePaletteWorkspaces, useProjects, useWorkspaces } from '@/lib/queries';
 import type { Project, Workspace } from '@/lib/types';
@@ -55,8 +56,12 @@ export function Sidebar({ pullRequestsByProject }: { pullRequestsByProject?: Rec
   const ui = useUiStore.getState;
   const qc = useQueryClient();
   const removeProject = useMutation({
-    mutationFn: (id: string) => api.projectDelete(id, false),
-    onSuccess: async (_, id) => {
+    mutationFn: async ({ id }: Project) => {
+      const agents = await projectAgentCount(qc, id);
+      await api.projectDelete(id, false);
+      return agents;
+    },
+    onSuccess: async (agents, { id, name }) => {
       await qc.cancelQueries({ queryKey: qk.projects, exact: true });
       const order = readProjectOrder((qc.getQueryData<Project[]>(qk.projects) ?? []).map((project) => project.id));
       const index = order.indexOf(id);
@@ -70,9 +75,13 @@ export function Sidebar({ pullRequestsByProject }: { pullRequestsByProject?: Rec
           ui().selectWorkspace('', null);
         }
       }
+      toast(`Closed “${name}”.${agentsKeepRunning(agents)}`, 'info', {
+        label: 'Undo',
+        run: () => void reopenSavedProject(qc, id).catch((error) => toast(errMsg(error), 'error')),
+      });
       await qc.invalidateQueries();
     },
-    onError: (error) => console.error('Could not remove project', error),
+    onError: (error) => toast(errMsg(error), 'error'),
   });
   const moveWorkspace = useMutation({
     mutationFn: ({ workspace, projectId }: { workspace: Workspace; projectId: string }) =>
@@ -151,7 +160,7 @@ export function Sidebar({ pullRequestsByProject }: { pullRequestsByProject?: Rec
             </div>
             <nav className="flex flex-col gap-2" aria-label="Projects">
               {projects.length === 0 ? (
-                <p className="px-2 py-6 text-center text-xs text-muted-foreground">No projects yet. Click + to add or restore a project.</p>
+                <p className="px-2 py-6 text-center text-xs text-muted-foreground">No projects yet. Click + to add or reopen a project.</p>
               ) : (
                 projectOrder.order.map((id) => <ProjectNode key={id} project={projectsById.get(id)!} reorder={projectOrder}
                   projects={projects} pullsByProject={pullRequestsByProject} removeProject={removeProject} moveWorkspace={move} />)
@@ -166,7 +175,7 @@ export function Sidebar({ pullRequestsByProject }: { pullRequestsByProject?: Rec
   );
 }
 
-type ProjectRemoval = { mutate: (id: string) => void; isPending: boolean };
+type ProjectRemoval = { mutate: (project: Project) => void; isPending: boolean };
 
 function selectProject(id: string, workspaces: Workspace[] = []) {
   const ui = useUiStore.getState();
@@ -203,17 +212,17 @@ function RecentProjects({ projects }: { projects: Project[] }) {
   return (
     <Popover open={open} onOpenChange={(next) => { setOpen(next); if (next) setSearch(''); }}>
       <PopoverTrigger asChild>
-        <Button variant="muted" size="icon-sm" aria-label="Recent projects" title="Recent projects">
+        <Button variant="muted" size="icon-sm" aria-label="Add or reopen a project" title="Add or reopen a project">
           <Plus />
         </Button>
       </PopoverTrigger>
-      <PopoverContent aria-label="Recent projects" className="flex max-h-[min(26rem,var(--popup-height))] w-72 flex-col overflow-hidden p-0"
+      <PopoverContent aria-label="Closed projects" className="flex max-h-[min(26rem,var(--popup-height))] w-72 flex-col overflow-hidden p-0"
         onCloseAutoFocus={(event) => { if (useUiStore.getState().addProjectOpen) event.preventDefault(); }}>
         <div className="shrink-0 border-b border-border p-2">
           <Input aria-label="Search projects" placeholder="Search projects…" value={search} onChange={(event) => setSearch(event.target.value)} />
         </div>
         <div className="min-h-0 overflow-y-auto overscroll-contain p-1.5">
-          <h3 className="px-2 py-1 text-xs font-medium text-muted-foreground">Recent Projects</h3>
+          <h3 className="px-2 py-1 text-xs font-medium text-muted-foreground">Closed projects</h3>
           {closed.isPending && <p role="status" className="px-2 py-2 text-xs text-muted-foreground">Loading projects…</p>}
           {closed.isError && <p role="alert" className="px-2 py-2 text-xs text-destructive">Could not load closed projects.</p>}
           {reopen.isError && <p role="alert" className="px-2 py-2 text-xs text-destructive">{errMsg(reopen.error)}</p>}
@@ -415,7 +424,7 @@ function ProjectNode({ project, reorder, switcher, pulls, projects = [], pullsBy
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
-          <DropdownMenuItem disabled={removeProject.isPending} onSelect={() => removeProject.mutate(project.id)}>
+          <DropdownMenuItem disabled={removeProject.isPending} onSelect={() => removeProject.mutate(project)}>
             Close project
           </DropdownMenuItem>
         </DropdownMenuGroup>

@@ -548,6 +548,7 @@ pub fn run() {
             commands::workspaces::project_rename,
             commands::workspaces::project_delete,
             commands::workspaces::workspace_list,
+            commands::workspaces::workspace_checkout_peers,
             commands::workspaces::workspace_create,
             commands::workspaces::workspace_model_catalog,
             project_codegraph::project_codegraph_status,

@@ -41,6 +41,7 @@ export function formatReset(iso: string | null | undefined, now: number): string
 
 export interface LimitView {
   text: string;
+  pct: number | null;
   level: UsageLevel;
   stale: boolean;
   resetText: string | null;
@@ -54,6 +55,7 @@ export function limitView(w: LimitWindow | null | undefined, ts: number, now: nu
   const stale = pct != null && now - ts > STALE_MS;
   return {
     text: pct == null ? '—' : `${stale ? '~' : ''}${pct}%`,
+    pct,
     level: levelOf(pct),
     stale,
     resetText: formatReset(w.resets_at, now),

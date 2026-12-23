@@ -39,6 +39,10 @@ function preferStored(previous: StoredHistoryEntry | undefined, entry: StoredHis
   return previous.session.updated_at >= entry.session.updated_at ? previous : entry;
 }
 
+// A transcript changes on every write, closing included: keep an unfinished session at its start unless the transcript predates it (a CLI import).
+const linkedTime = (stored: StoredHistoryEntry | undefined, transcriptTime: number) =>
+  stored?.completed_at ?? Math.min(transcriptTime, stored?.session.created_at ?? Infinity);
+
 function historyRows(stored: StoredHistoryEntry[], claude: ClaudeHit[], codex: CodexHistoryEntry[], matches: StoredHistoryEntry[], query: string) {
   const byId = new Map(stored.map((entry) => [entry.session.id, entry]));
   const byCodexId = new Map<string, StoredHistoryEntry>();
@@ -52,7 +56,8 @@ function historyRows(stored: StoredHistoryEntry[], claude: ClaudeHit[], codex: C
   for (const entry of matches) {
     const key = storedKey(entry);
     const preferred = preferStored(rows.get(key)?.stored, entry);
-    rows.set(key, { stored: preferred, time: preferred.completed_at ?? 0 });
+    // Not updated_at: every status change, closing included, bumps it.
+    rows.set(key, { stored: preferred, time: preferred.completed_at ?? preferred.session.created_at });
   }
   for (const hit of claude) {
     const key = `claude:${hit.claude_session_id}`;
@@ -60,7 +65,7 @@ function historyRows(stored: StoredHistoryEntry[], claude: ClaudeHit[], codex: C
     if (previous?.claude) continue;
     const entry = (hit.session_id ? byId.get(hit.session_id) : undefined) ?? previous?.stored;
     const stored = entry && { ...entry, snippet: previous?.stored?.snippet ?? entry.snippet };
-    rows.set(key, { stored, claude: hit, time: stored?.completed_at ?? hit.updated_at });
+    rows.set(key, { stored, claude: hit, time: linkedTime(stored, hit.updated_at) });
   }
   const search = query.toLowerCase();
   for (const hit of codex) {
@@ -70,7 +75,7 @@ function historyRows(stored: StoredHistoryEntry[], claude: ClaudeHit[], codex: C
     if (!previous && !hit.name.toLowerCase().includes(search) && !hit.preview.toLowerCase().includes(search)) continue;
     const linked = byCodexId.get(hit.id) ?? previous?.stored;
     const stored = linked && { ...linked, snippet: previous?.stored?.snippet ?? linked.snippet };
-    rows.set(key, { stored, codex: hit, time: stored?.completed_at ?? hit.updated_at });
+    rows.set(key, { stored, codex: hit, time: linkedTime(stored, hit.updated_at) });
   }
   return [...rows.entries()].sort(([idA, a], [idB, b]) => b.time - a.time || idA.localeCompare(idB));
 }

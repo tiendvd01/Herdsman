@@ -8,6 +8,18 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { effectiveShortcut, shortcutLabel, useShortcutBindings } from '@/lib/keyboardShortcuts';
 import { useUiStore, type Screen } from '@/stores/useUiStore';
 
+export const RAIL_SCREENS = [
+  { id: 'projects', name: 'Projects', Icon: Folders },
+  { id: 'pull-requests', name: 'Pull Requests', Icon: GitPullRequest },
+  { id: 'issue-mentions', name: 'Issue Mentions', Icon: AtSign },
+  { id: 'notes', name: 'Notes', Icon: NotebookPen },
+  { id: 'skills', name: 'Skills', Icon: Layers },
+  { id: 'mcp', name: 'MCP', Icon: Plug },
+  { id: 'hc-terminals', name: 'HC Terminals', Icon: Terminal },
+  { id: 'processes', name: 'Process Manager', Icon: Activity },
+  { id: 'settings', name: 'Settings', Icon: Settings },
+] satisfies { id: Screen; name: string; Icon: typeof Folders }[];
+
 export function NavigationRail({ unread, mentionsUnread = 0 }: { unread: number; mentionsUnread?: number }) {
   const screen = useUiStore((s) => s.screen);
   const setScreen = useUiStore((s) => s.setScreen);
@@ -24,17 +36,6 @@ export function NavigationRail({ unread, mentionsUnread = 0 }: { unread: number;
   const unreadCount: Partial<Record<Screen, number>> = { 'pull-requests': unread, 'issue-mentions': mentionsUnread };
   const toggleLabel = expanded ? 'Collapse navigation' : 'Expand navigation';
   const ToggleIcon = expanded ? PanelLeftClose : PanelLeftOpen;
-  const items = [
-    { id: 'projects', name: 'Projects', Icon: Folders },
-    { id: 'pull-requests', name: 'Pull Requests', Icon: GitPullRequest },
-    { id: 'issue-mentions', name: 'Issue Mentions', Icon: AtSign },
-    { id: 'notes', name: 'Notes', Icon: NotebookPen },
-    { id: 'skills', name: 'Skills', Icon: Layers },
-    { id: 'mcp', name: 'MCP', Icon: Plug },
-    { id: 'hc-terminals', name: 'HC Terminals', Icon: Terminal },
-    { id: 'processes', name: 'Process Manager', Icon: Activity },
-    { id: 'settings', name: 'Settings', Icon: Settings },
-  ] satisfies { id: Screen; name: string; Icon: typeof Folders }[];
   return (
     <motion.div
       className="h-full shrink-0"
@@ -44,7 +45,7 @@ export function NavigationRail({ unread, mentionsUnread = 0 }: { unread: number;
       transition={interfaceTransition(reduced, !expanded)}
     >
       <SidebarLayout as="nav" aria-label="Views" className="gap-1">
-        {items.map(({ id, name, Icon }) => {
+        {RAIL_SCREENS.map(({ id, name, Icon }) => {
           const count = unreadCount[id] ?? 0;
           return (
           <Tooltip key={id} content={count > 0 ? `${name}, unread notifications` : name} side="right">

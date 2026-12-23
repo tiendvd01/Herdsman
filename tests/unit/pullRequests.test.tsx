@@ -86,7 +86,11 @@ it('filters and updates only selected PR notifications in the current scope', as
   native.invoke.mockImplementation(async (command, params) => {
     if (command === 'pull_requests_refresh') return structuredClone(snapshot);
     if (command !== 'pull_requests_set_read' && command !== 'pull_requests_dismiss') return;
-    if (fail) throw new Error('Write failed');
+    if (fail) {
+      // Fails after the confirmation has closed, while the Delete button is still disabled.
+      if (command === 'pull_requests_dismiss') await new Promise((resolve) => setTimeout(resolve, 20));
+      throw new Error('Write failed');
+    }
     const selected = ({ repository, event }: typeof snapshot.notifications[number]) =>
       params.eventsByRepository[repository]?.includes(event.key);
     if (command === 'pull_requests_dismiss') {
@@ -139,7 +143,31 @@ it('filters and updates only selected PR notifications in the current scope', as
   expect(selectAll().checked).toBe(false);
   expect(list.queryByRole('button', { name: 'Delete' })).toBeNull();
   fireEvent.click(list.getByRole('checkbox', { name: /^Select Change B/ }));
-  fireEvent.click(list.getByRole('button', { name: 'Delete' }));
+  const deleteSelected = list.getByRole('button', { name: 'Delete' });
+  fireEvent.click(deleteSelected);
+  const dismissed = () => native.invoke.mock.calls.filter(([command]) => command === 'pull_requests_dismiss');
+  let confirmation = within(screen.getByRole('alertdialog', { name: 'Delete notification?' }));
+  expect(confirmation.getByText('Deleted notifications do not come back. New pull request activity still appears in the inbox.')).toBeTruthy();
+  fireEvent.click(confirmation.getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(document.activeElement).toBe(deleteSelected));
+  expect(dismissed()).toHaveLength(0);
+  expect(list.getByRole<HTMLInputElement>('checkbox', { name: /^Select Change B/ }).checked).toBe(true);
+
+  fail = true;
+  fireEvent.click(deleteSelected);
+  fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
+  const deleteError = await screen.findByRole('alert');
+  expect(deleteError.textContent).toContain('Could not delete notifications');
+  await waitFor(() => expect(document.activeElement).toBe(deleteSelected));
+  expect(list.getByRole<HTMLInputElement>('checkbox', { name: /^Select Change B/ }).checked).toBe(true);
+  fireEvent.click(within(deleteError).getByRole('button', { name: 'Dismiss' }));
+  fail = false;
+  native.invoke.mockClear();
+
+  fireEvent.click(deleteSelected);
+  expect(dismissed()).toHaveLength(0);
+  fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
+  expect(screen.queryByRole('alertdialog')).toBeNull();
   expect(native.invoke).toHaveBeenLastCalledWith('pull_requests_dismiss', {
     account: 'developer', eventsByRepository: { 'me/b': ['same'] },
   });
@@ -148,6 +176,17 @@ it('filters and updates only selected PR notifications in the current scope', as
   await screen.findByRole('button', { name: 'Refresh' });
   expect(list.queryByRole('button', { name: /^Change B/ })).toBeNull();
   expect(list.getByRole('button', { name: /^Change A/ })).toBeTruthy();
+
+  fireEvent.click(list.getByRole('checkbox', { name: /^Select Shared change/ }));
+  fireEvent.click(list.getByRole('button', { name: 'Delete: Change A' }));
+  expect(dismissed()).toHaveLength(1);
+  confirmation = within(screen.getByRole('alertdialog', { name: 'Delete notification?' }));
+  fireEvent.click(confirmation.getByRole('button', { name: 'Delete' }));
+  expect(native.invoke).toHaveBeenLastCalledWith('pull_requests_dismiss', {
+    account: 'developer', eventsByRepository: { 'me/a': ['same'] },
+  });
+  await waitFor(() => expect(list.queryByRole('button', { name: /^Change A/ })).toBeNull());
+  expect(list.getByRole<HTMLInputElement>('checkbox', { name: /^Select Shared change/ }).checked).toBe(true);
 });
 
 it('opens a separate PR screen, filters content and routes unread events without changing the workspace', async () => {
@@ -391,6 +430,10 @@ it('lists Inbox events once in time order and opens merged PRs without choosing 
   const inbox = within(screen.getByRole('region', { name: 'Inbox' }));
   const titles = () => inbox.getAllByRole('button', { name: /Open on GitHub/ }).map((button) => button.textContent);
   expect(titles()).toEqual(['No longer tracked', 'Older change', 'Oldest change']);
+  for (const name of ['No longer tracked · #4', 'Older change · #3', 'Oldest change · #2']) {
+    const title = inbox.getByRole('button', { name: `${name} · Open on GitHub (Unread)` });
+    expect(title.querySelector('svg.lucide-external-link')?.getAttribute('aria-hidden')).toBe('true');
+  }
   await filterByProject('Project A');
   expect(titles()).toEqual(['No longer tracked', 'Oldest change']);
   await filterByProject('All projects');

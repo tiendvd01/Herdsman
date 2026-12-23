@@ -44,7 +44,7 @@ export function ProjectsSettingsSection() {
       <h2 className="text-sm font-semibold">Projects</h2>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">Manage project folders and their settings.</p>
-        <Button size="sm" onClick={() => setAdding(true)}><Plus data-icon="inline-start" /> Add or restore project</Button>
+        <Button size="sm" onClick={() => setAdding(true)}><Plus data-icon="inline-start" /> Add or reopen project</Button>
       </div>
       {projects.isPending && <p role="status" className="text-sm text-muted-foreground">Loading projects…</p>}
       {projects.isError && (
@@ -126,7 +126,7 @@ function ProjectSettings({ project }: { project: Project }) {
       {!project.closed && (
         <section className="flex flex-col items-start gap-2 py-4">
           <h3 className="text-sm font-medium">Close project</h3>
-          <p className="text-xs text-muted-foreground">You can reopen it from Recent Projects in the sidebar.</p>
+          <p className="text-xs text-muted-foreground">You can reopen it from Closed projects.</p>
           <Button size="sm" variant="outline" onClick={() => setClosing(true)}>Close project</Button>
           {closing && <DeleteProjectDialog open project={project} onOpenChange={setClosing} />}
         </section>

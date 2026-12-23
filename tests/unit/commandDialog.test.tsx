@@ -1,9 +1,11 @@
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { Toaster } from '@/components/ui/toast';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CommandDialog } from '@/components/command/CommandDialog';
 import { Sidebar } from '@/components/layout/Sidebar';
+import { RAIL_SCREENS } from '@/components/layout/NavigationRail';
 import { openOriginal } from '@/components/layout/PullRequests';
 import { api } from '@/lib/api';
 import { qk } from '@/lib/queries';
@@ -185,9 +187,11 @@ it('opens nested workspace files and external home paths from Quick Open', async
   expect(useUiStore.getState().cmdOpen).toBe(false);
 });
 
-function openRecentProjects() {
-  fireEvent.click(screen.getByRole('button', { name: 'Recent projects' }));
-  return within(screen.getByRole('dialog', { name: 'Recent projects' }));
+function openClosedProjects() {
+  fireEvent.click(screen.getByRole('button', { name: 'Add or reopen a project' }));
+  const picker = screen.getByRole('dialog', { name: 'Closed projects' });
+  expect(within(picker).getByRole('heading', { name: 'Closed projects' })).toBeTruthy();
+  return within(picker);
 }
 
 it('finds saved sessions for a closed project and reopens the project when selected', async () => {
@@ -236,7 +240,7 @@ it('focuses the project immediately above the closed project in sidebar order', 
   }
 });
 
-it('closes a sidebar project and reopens it from Recent Projects', async () => {
+it('closes a sidebar project at once, offers Undo, and reopens it from Closed projects', async () => {
   vi.mocked(api.removedProjects).mockResolvedValue([]);
   vi.mocked(api.projectDelete).mockImplementation(async () => {
     vi.mocked(api.projectList).mockResolvedValue([projects[0]]);
@@ -247,11 +251,19 @@ it('closes a sidebar project and reopens it from Recent Projects', async () => {
     vi.mocked(api.removedProjects).mockResolvedValue([]);
     return projects[1];
   });
+  // One agent waits by its stored status, one works by a live status the list lacks, one works in another project.
+  vi.mocked(api.sessionHistory).mockImplementation(async (id) =>
+    id === 'w3' ? [{ id: 'stored', workspace_id: 'w3', status: 'blocked' } as Session] : []);
+  useUiStore.setState({ statuses: {
+    live: { state: 'working', workspace_id: 'w3' },
+    elsewhere: { state: 'working', workspace_id: 'w1' },
+  } });
   render(<QueryClientProvider client={new QueryClient()}><TooltipProvider>
     <Sidebar />
+    <Toaster />
   </TooltipProvider></QueryClientProvider>);
 
-  let picker = openRecentProjects();
+  let picker = openClosedProjects();
   expect(await picker.findByText('No closed projects')).toBeTruthy();
   fireEvent.keyDown(picker.getByRole('textbox'), { key: 'Escape' });
   const sidebar = within(screen.getByRole('navigation', { name: 'Projects' }));
@@ -265,8 +277,24 @@ it('closes a sidebar project and reopens it from Recent Projects', async () => {
   fireEvent.click(menu.getByRole('menuitem', { name: 'Close project' }));
   await waitFor(() => expect(sidebar.queryByRole('button', { name: 'Remote' })).toBeNull());
   expect(api.projectDelete).toHaveBeenCalledWith('p2', false);
+  expect(screen.queryByRole('alertdialog')).toBeNull();
 
-  picker = openRecentProjects();
+  let notice = (await screen.findByText('Closed “Remote”. 2 agents keep running.')).closest<HTMLElement>('[role="status"]')!;
+  fireEvent.click(within(notice).getByRole('button', { name: 'Undo' }));
+  expect(await sidebar.findByRole('button', { name: 'Remote' })).toBeTruthy();
+  expect(api.projectRestore).toHaveBeenCalledWith('p2');
+  expect(screen.queryByText('Closed “Remote”. 2 agents keep running.')).toBeNull();
+
+  vi.mocked(api.projectRestore).mockClear();
+  vi.mocked(api.sessionHistory).mockResolvedValue([]);
+  act(() => useUiStore.setState({ statuses: {} }));
+  fireEvent.contextMenu(sidebar.getByRole('button', { name: 'Remote' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Close project' }));
+  await waitFor(() => expect(sidebar.queryByRole('button', { name: 'Remote' })).toBeNull());
+  notice = (await screen.findByText('Closed “Remote”.')).closest<HTMLElement>('[role="status"]')!;
+  fireEvent.click(within(notice).getByRole('button', { name: 'Dismiss' }));
+
+  picker = openClosedProjects();
   await picker.findByRole('button', { name: 'Remote' });
   expect(picker.queryByRole('button', { name: 'Local' })).toBeNull();
   expect(picker.queryByRole('button', { name: /^(Close|Remove) / })).toBeNull();
@@ -274,13 +302,31 @@ it('closes a sidebar project and reopens it from Recent Projects', async () => {
   expect(picker.getByText('No matching projects')).toBeTruthy();
   fireEvent.change(picker.getByRole('textbox', { name: 'Search projects' }), { target: { value: '/remote' } });
   fireEvent.click(picker.getByRole('button', { name: 'Remote' }));
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Recent projects' })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Closed projects' })).toBeNull());
   expect(await sidebar.findByRole('button', { name: 'Remote' })).toBeTruthy();
   expect(api.projectRestore).toHaveBeenCalledWith('p2');
   expect(useUiStore.getState().projectId).toBe('p2');
 
-  picker = openRecentProjects();
+  picker = openClosedProjects();
   expect(await picker.findByText('No closed projects')).toBeTruthy();
+});
+
+it('reports a failed close and keeps the project in the sidebar', async () => {
+  vi.mocked(api.projectDelete).mockRejectedValue('The database is locked.');
+  render(<QueryClientProvider client={new QueryClient()}><TooltipProvider>
+    <Sidebar />
+    <Toaster />
+  </TooltipProvider></QueryClientProvider>);
+
+  const sidebar = within(screen.getByRole('navigation', { name: 'Projects' }));
+  fireEvent.contextMenu(await sidebar.findByRole('button', { name: 'Remote' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Close project' }));
+  const alert = (await screen.findByText('The database is locked.')).closest<HTMLElement>('[role="alert"]')!;
+  expect(alert).toBeTruthy();
+  expect(api.projectDelete).toHaveBeenCalledWith('p2', false);
+  expect(sidebar.getByRole('button', { name: 'Remote' })).toBeTruthy();
+  expect(screen.queryByText(/^Closed “Remote”/)).toBeNull();
+  fireEvent.click(within(alert).getByRole('button', { name: 'Dismiss' }));
 });
 
 it('manages saved projects from the sidebar and requires confirmation to delete', async () => {
@@ -295,8 +341,9 @@ it('manages saved projects from the sidebar and requires confirmation to delete'
   render(<QueryClientProvider client={new QueryClient()}><TooltipProvider>
     <Sidebar />
   </TooltipProvider></QueryClientProvider>);
-  fireEvent.click(openRecentProjects().getByRole('button', { name: 'Add project' }));
-  expect((await screen.findByRole<HTMLButtonElement>('button', { name: 'Restore Remote' })).disabled).toBe(false);
+  fireEvent.click(openClosedProjects().getByRole('button', { name: 'Add project' }));
+  expect((await screen.findByRole<HTMLButtonElement>('button', { name: 'Reopen Remote' })).disabled).toBe(false);
+  expect(within(screen.getByRole('dialog', { name: 'Projects' })).getByRole('heading', { name: 'Closed projects' })).toBeTruthy();
 
   fireEvent.click(screen.getByRole('button', { name: 'Delete Remote' }));
   let confirmation = screen.getByRole('alertdialog');
@@ -315,7 +362,7 @@ it('manages saved projects from the sidebar and requires confirmation to delete'
   });
 });
 
-it('restores an inactive project to the sidebar by ID', async () => {
+it('reopens an inactive project in the sidebar by ID', async () => {
   const removed = projects[1];
   vi.mocked(api.projectList).mockResolvedValue([projects[0]]);
   vi.mocked(api.removedProjects).mockResolvedValue([removed]);
@@ -328,8 +375,8 @@ it('restores an inactive project to the sidebar by ID', async () => {
   render(<QueryClientProvider client={new QueryClient()}><TooltipProvider>
     <Sidebar />
   </TooltipProvider></QueryClientProvider>);
-  fireEvent.click(openRecentProjects().getByRole('button', { name: 'Add project' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Restore Remote' }));
+  fireEvent.click(openClosedProjects().getByRole('button', { name: 'Add project' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Reopen Remote' }));
 
   const sidebarProjects = screen.getByRole('navigation', { name: 'Projects', hidden: true });
   expect(await within(sidebarProjects).findByText('Remote')).toBeTruthy();
@@ -463,6 +510,20 @@ describe('CommandDialog', () => {
     expect(useUiStore.getState().screen).toBe('settings');
   });
 
+  it('opens every rail screen with one command each', () => {
+    const input = openPalette();
+    fireEvent.change(input, { target: { value: 'open' } });
+    for (const { name } of RAIL_SCREENS) {
+      expect(screen.getAllByRole('option', { name: new RegExp(`^open ${name}`, 'i') })).toHaveLength(1);
+    }
+    fireEvent.change(input, { target: { value: 'open settings' } });
+    expect(screen.getAllByRole('option', { name: /open settings/i })).toHaveLength(1);
+
+    fireEvent.change(input, { target: { value: 'pull' } });
+    fireEvent.click(screen.getByRole('option', { name: 'Open Pull Requests' }));
+    expect(useUiStore.getState()).toMatchObject({ screen: 'pull-requests', cmdOpen: false });
+  });
+
   it('keeps category results separate and activates the highlighted action', async () => {
     const input = openPalette();
     fireEvent.change(input, { target: { value: 'Local' } });
@@ -496,11 +557,67 @@ describe('CommandDialog', () => {
     fireEvent.change(input, { target: { value: 'old' } });
     await waitFor(() => expect(api.search).toHaveBeenCalledWith('old', 'w1', undefined));
     fireEvent.change(input, { target: { value: 'missing' } });
-    expect(await screen.findByText('No results')).toBeTruthy();
+    const results = screen.getByRole('listbox', { name: 'Results' });
+    expect(await within(results).findByText('No results')).toBeTruthy();
+    expect(results.contains(screen.getByText('No sessions in this workspace.'))).toBe(false);
+    expect(within(screen.getByRole('dialog', { name: 'Command menu' })).getAllByRole('status').map((el) => el.textContent))
+      .toEqual(['No sessions in this workspace.']);
     resolveOld([hits[0]]);
     await waitFor(() => expect(screen.queryByText('Session w1')).toBeNull());
+    expect(screen.getByRole('button', { name: 'Search all sessions' })).toBeTruthy();
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(useUiStore.getState().cmdOpen).toBe(false);
+  });
+
+  it('offers all sessions when only another workspace matches and widens the scope', async () => {
+    vi.mocked(api.search).mockImplementation(async (_, ws, project) =>
+      [hits[2]].filter((h) => (!ws || ws === h.workspace_id) && (!project || project === h.project_id)));
+    const input = openPalette();
+    fireEvent.change(input, { target: { value: 'shared content' } });
+    expect(screen.queryByRole('button', { name: 'Search all sessions' })).toBeNull();
+    expect(await screen.findByText('No sessions in this workspace.')).toBeTruthy();
+    const scope = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Session scope' });
+    fireEvent.change(scope, { target: { value: 'project' } });
+    expect(await screen.findByText('No sessions in this project.')).toBeTruthy();
+    expect(screen.queryByText('No sessions in this workspace.')).toBeNull();
+
+    const widen = screen.getByRole('button', { name: 'Search all sessions' });
+    expect(screen.getByRole('listbox', { name: 'Results' }).contains(widen)).toBe(false);
+    widen.focus();
+    fireEvent.click(widen);
+    expect(scope.value).toBe('all');
+    expect(document.activeElement).toBe(input);
+    expect(await screen.findByText('Session w3')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Search all sessions' })).toBeNull();
+    expect(api.search).toHaveBeenLastCalledWith('shared content', undefined, undefined);
+  });
+
+  it('lists a matching command and still offers all sessions, but not after a failed or unscoped search', async () => {
+    vi.mocked(api.search).mockResolvedValue([]);
+    const input = openPalette();
+    fireEvent.change(input, { target: { value: 'theme' } });
+    expect(await screen.findByText('No sessions in this workspace.')).toBeTruthy();
+    expect(screen.getByRole('option', { name: /Toggle theme/ })).toBeTruthy();
+    expect(screen.queryByText('No results')).toBeNull();
+    expect(api.search).toHaveBeenCalledWith('theme', 'w1', undefined);
+
+    vi.mocked(api.search).mockRejectedValue('offline');
+    fireEvent.change(input, { target: { value: 'toggle' } });
+    expect(await screen.findByText('Some results could not be loaded.')).toBeTruthy();
+    expect(screen.getByRole('option', { name: /Toggle theme/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Search all sessions' })).toBeNull();
+
+    vi.mocked(api.search).mockResolvedValue([]);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Session scope' }), { target: { value: 'all' } });
+    expect(screen.getByText('Searching sessions…')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText('Searching sessions…')).toBeNull());
+    expect(api.search).toHaveBeenLastCalledWith('toggle', undefined, undefined);
+    expect(screen.queryByText('Some results could not be loaded.')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Search all sessions' })).toBeNull();
+
+    fireEvent.change(input, { target: { value: 'missing' } });
+    await waitFor(() => expect(within(screen.getByRole('dialog', { name: 'Command menu' })).getAllByRole('status')
+      .map((el) => el.textContent)).toEqual(['No results']));
   });
 
   it('clears session hits if the current scope disappears and waits for a valid scope', async () => {

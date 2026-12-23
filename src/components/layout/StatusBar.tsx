@@ -17,7 +17,8 @@ export function StatusBar({ workspaceId, projectId, updateVersion, restarting, o
 }) {
   const { data, isError } = useAppInfo();
   const statuses = useUiStore((s) => s.statuses);
-  const running = Object.values(statuses).filter(({ state }) => state === 'working' || state === 'blocked').length;
+  const running = Object.values(statuses).filter(({ state }) => state === 'working').length;
+  const waiting = Object.values(statuses).filter(({ state }) => state === 'blocked').length;
   const connected = data?.hc_connected;
   const label = isError ? 'hc status unavailable'
     : !data ? 'Checking hc…'
@@ -34,9 +35,8 @@ export function StatusBar({ workspaceId, projectId, updateVersion, restarting, o
               isError || (data && !connected) ? 'bg-st-error' : connected ? 'bg-st-done' : 'bg-muted-foreground')} />
             {label}
           </span>
-          {connected && !isError && running > 0 && (
-            <span className="border-l border-border pl-2">{running} {running === 1 ? 'session' : 'sessions'} running</span>
-          )}
+          {connected && !isError && running > 0 && <span className="border-l border-border pl-2">{running} running</span>}
+          {connected && !isError && waiting > 0 && <span className="border-l border-border pl-2">{waiting} waiting</span>}
           {data && !data.node_path && (
             <Tooltip content="Node.js not found — agents cannot run">
               <AlertTriangle className="size-3.5 text-st-blocked" aria-label="Node.js not found" />

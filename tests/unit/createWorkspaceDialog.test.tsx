@@ -1,8 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { CreateWorkspaceDialog } from '@/components/workspace/CreateWorkspaceDialog';
+import { Composer, clearComposerDraft } from '@/components/composer/Composer';
 import { api } from '@/lib/api';
+import type { Session } from '@/lib/types';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { useUiStore } from '@/stores/useUiStore';
 
@@ -12,11 +14,15 @@ vi.mock('@/lib/api', () => ({
     gitRemoteBranches: vi.fn(),
     workspaceCreate: vi.fn(),
     workspaceModelCatalog: vi.fn(),
+    settingsGet: vi.fn(),
     sessionSetModel: vi.fn(),
     sessionSetReasoningEffort: vi.fn(),
     sessionPromptQueue: vi.fn(),
+    sessionListModels: vi.fn(),
+    sessionListCommands: vi.fn(),
   },
   errMsg: (error: Error) => error.message,
+  errCode: () => undefined,
 }));
 
 const branchInfo = {
@@ -27,13 +33,17 @@ const branchInfo = {
   checked_out: ['develop', 'main'],
 };
 
-function openDialog() {
+const createdSession: Session = { id: 's1', workspace_id: 'ws1', engine: 'claude', model: null, permission_mode: 'ask',
+  status: 'idle', hc_terminal: null, title: null, engine_session_id: null, last_seen_seq: 0,
+  pinned_tab: false, created_at: 0, updated_at: 0, ended_at: null };
+
+function openDialog(projectId = 'p1') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onOpenChange = vi.fn();
   render(
     <QueryClientProvider client={client}>
       <TooltipProvider>
-        <CreateWorkspaceDialog project={{ id: 'p1', name: 'Project', path: '/repo', sort: 0, created_at: 0, missing: false }} open onOpenChange={onOpenChange} />
+        <CreateWorkspaceDialog project={{ id: projectId, name: 'Project', path: '/repo', sort: 0, created_at: 0, missing: false }} open onOpenChange={onOpenChange} />
       </TooltipProvider>
     </QueryClientProvider>,
   );
@@ -43,6 +53,21 @@ function openDialog() {
 const createButton = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Create workspace' });
 const prompt = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'First prompt' });
 const enterPrompt = () => fireEvent.change(prompt(), { target: { value: 'Continue login\nAdd a regression test' } });
+const permissionMode = () => screen.getByRole('combobox', { name: 'Permission mode' });
+
+async function choose(name: string, option: string) {
+  const trigger = screen.getByRole<HTMLButtonElement>('combobox', { name });
+  await waitFor(() => expect(trigger.disabled).toBe(false));
+  fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+  fireEvent.click(await screen.findByRole('option', { name: option }));
+}
+
+async function attachNotes() {
+  const attachment = new File(['notes'], 'notes.txt', { type: 'text/plain' });
+  Object.defineProperty(attachment, 'arrayBuffer', { value: async () => new Uint8Array([110, 111, 116, 101, 115]).buffer });
+  fireEvent.drop(prompt(), { dataTransfer: { files: [attachment], types: ['Files'] } });
+  await screen.findByRole('button', { name: 'Remove notes.txt' });
+}
 
 async function enterBranch() {
   fireEvent.click(screen.getByRole('button', { name: 'Project folder' }));
@@ -62,6 +87,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  for (const key of ['new-workspace:p1', 'new-workspace:p2', createdSession.id]) clearComposerDraft(key);
   vi.mocked(api.gitBranches).mockResolvedValue(branchInfo);
   vi.mocked(api.gitRemoteBranches).mockResolvedValue(['origin/release']);
   vi.mocked(api.workspaceModelCatalog).mockResolvedValue({
@@ -69,13 +95,18 @@ beforeEach(() => {
       { value: 'advanced', display_name: 'Advanced', description: '', reasoning_efforts: [{ value: 'high' }] },
     ],
   });
+  vi.mocked(api.settingsGet).mockResolvedValue(null);
+  vi.mocked(api.sessionListModels).mockResolvedValue({ models: [], current: null });
+  vi.mocked(api.sessionListCommands).mockResolvedValue({ commands: [] });
   vi.mocked(api.workspaceCreate).mockResolvedValue({
     workspace: { id: 'ws1', project_id: 'p1', name: 'Continue login', dir_kind: 'project',
       work_dir: '/repo', branch: null, base_branch: null, archived_at: null, worktree_removed: false, created_at: 0 },
-    session: { id: 's1', workspace_id: 'ws1', engine: 'claude', model: null, permission_mode: 'ask',
-      status: 'idle', hc_terminal: null, title: null, engine_session_id: null, last_seen_seq: 0,
-      pinned_tab: false, created_at: 0, updated_at: 0, ended_at: null },
+    session: createdSession,
   });
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
 });
 
 it('creates in the project folder and sends the first prompt after configuring the session', async () => {
@@ -84,21 +115,12 @@ it('creates in the project folder and sends the first prompt after configuring t
   const footer = createButton().closest('[data-slot="input-group-addon"]');
   expect(footer?.classList.contains('flex')).toBe(true);
   expect(footer?.contains(screen.getByRole('button', { name: 'Attach files' }))).toBe(true);
-  const choose = async (name: string, option: string) => {
-    const trigger = screen.getByRole<HTMLButtonElement>('combobox', { name });
-    await waitFor(() => expect(trigger.disabled).toBe(false));
-    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
-    fireEvent.click(await screen.findByRole('option', { name: option }));
-  };
   await choose('Agent', 'Codex');
   await choose('Model', 'Advanced');
   await choose('Reasoning effort', 'High');
   await choose('Permission mode', 'Auto');
   enterPrompt();
-  const attachment = new File(['notes'], 'notes.txt', { type: 'text/plain' });
-  Object.defineProperty(attachment, 'arrayBuffer', { value: async () => new Uint8Array([110, 111, 116, 101, 115]).buffer });
-  fireEvent.drop(prompt(), { dataTransfer: { files: [attachment], types: ['Files'] } });
-  await screen.findByRole('button', { name: 'Remove notes.txt' });
+  await attachNotes();
   fireEvent.keyDown(prompt(), { key: 'Enter', shiftKey: true });
   expect(api.workspaceCreate).not.toHaveBeenCalled();
   fireEvent.keyDown(prompt(), { key: 'Enter' });
@@ -201,4 +223,107 @@ it('retries a failed first prompt in the same workspace with the same message ID
   expect(api.workspaceCreate).toHaveBeenCalledTimes(1);
   expect(api.sessionPromptQueue).toHaveBeenCalledTimes(2);
   expect(vi.mocked(api.sessionPromptQueue).mock.calls[0]).toEqual(vi.mocked(api.sessionPromptQueue).mock.calls[1]);
+});
+
+it('keeps the draft prompt and attachments of each project when the dialog closes', async () => {
+  const onOpenChange = openDialog();
+  enterPrompt();
+  await attachNotes();
+  fireEvent.keyDown(prompt(), { key: 'Escape' });
+  expect(onOpenChange).toHaveBeenCalledWith(false);
+  cleanup();
+
+  openDialog('p2');
+  expect(prompt().value).toBe('');
+  fireEvent.change(prompt(), { target: { value: 'Other project' } });
+  cleanup();
+
+  openDialog();
+  expect(prompt().value).toBe('Continue login\nAdd a regression test');
+  expect(screen.getByRole('button', { name: 'Remove notes.txt' })).toBeTruthy();
+  cleanup();
+  openDialog('p2');
+  expect(prompt().value).toBe('Other project');
+});
+
+it('starts the next dialog of the project empty once the first prompt is queued', async () => {
+  const onOpenChange = openDialog();
+  enterPrompt();
+  fireEvent.click(createButton());
+  await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  cleanup();
+  openDialog();
+  expect(prompt().value).toBe('');
+});
+
+it('moves the draft to the created session when its first prompt was not queued', async () => {
+  vi.mocked(api.sessionPromptQueue).mockRejectedValueOnce(new Error('Send failed'));
+  const onOpenChange = openDialog();
+  enterPrompt();
+  await attachNotes();
+  fireEvent.click(createButton());
+  await screen.findByText('Workspace created. Could not start the first prompt: Send failed');
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  expect(onOpenChange).toHaveBeenCalledWith(false);
+  cleanup();
+
+  openDialog();
+  expect(prompt().value).toBe('');
+  cleanup();
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <TooltipProvider><Composer session={createdSession} status="idle" mode="ask" /></TooltipProvider>
+    </QueryClientProvider>,
+  );
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message the agent' }).value).toBe('Continue login\nAdd a regression test');
+  expect(screen.getByRole('button', { name: 'Remove notes.txt' })).toBeTruthy();
+});
+
+it.each([
+  ['Claude', 'bypass', 'Default (Bypass)'],
+  ['Claude', null, 'Default (Auto)'],
+  ['Codex', null, 'Default (Ask)'],
+  ['Codex', 'ask', 'Default (Read-only)'],
+])('names the default permission mode of %s with %s saved', async (engine, saved, label) => {
+  vi.mocked(api.settingsGet).mockImplementation(async (key) => key === `${engine.toLowerCase()}_permission_mode_preference` ? saved : null);
+  openDialog();
+  if (engine === 'Codex') await choose('Agent', 'Codex');
+  await waitFor(() => expect(permissionMode().textContent).toBe(label));
+});
+
+it('shows plain default permissions while the saved mode loads and after it fails', async () => {
+  let fail!: (error: Error) => void;
+  vi.mocked(api.settingsGet).mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+  openDialog();
+  await waitFor(() => expect(api.settingsGet).toHaveBeenCalledWith('claude_permission_mode_preference'));
+  expect(permissionMode().textContent).toBe('Default permissions');
+  await act(async () => {
+    fail(new Error('Settings unavailable'));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  expect(permissionMode().textContent).toBe('Default permissions');
+});
+
+it.each([
+  ['Claude', ['Default (Auto)', 'Ask', 'Edit', 'Auto']],
+  ['Codex', ['Default (Ask)', 'Read-only', 'Ask', 'Auto', 'Custom']],
+])('lists the permission modes of %s in the session menu order, without Bypass', async (engine, options) => {
+  openDialog();
+  if (engine === 'Codex') await choose('Agent', 'Codex');
+  await waitFor(() => expect(permissionMode().textContent).toBe(options[0]));
+  fireEvent.keyDown(permissionMode(), { key: 'ArrowDown' });
+  expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(options);
+});
+
+it('offers the Echo test engine in development builds', async () => {
+  openDialog();
+  fireEvent.keyDown(screen.getByRole('combobox', { name: 'Agent' }), { key: 'ArrowDown' });
+  expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(['Claude', 'Codex', 'Echo']);
+});
+
+it('offers only Claude and Codex in release builds', async () => {
+  vi.stubEnv('DEV', false);
+  openDialog();
+  fireEvent.keyDown(screen.getByRole('combobox', { name: 'Agent' }), { key: 'ArrowDown' });
+  expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(['Claude', 'Codex']);
 });

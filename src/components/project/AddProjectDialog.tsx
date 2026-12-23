@@ -77,17 +77,17 @@ export function AddProjectDialog({ open, onOpenChange }: { open: boolean; onOpen
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="w-[min(440px,calc(100%-32px))]">
-        <DialogHeader title="Projects" description="Restore a removed project or add a folder from this machine." />
+        <DialogHeader title="Projects" description="Reopen a closed project or add a folder from this machine." />
         <section aria-labelledby="saved-projects" className="flex flex-col gap-2">
-          <h3 id="saved-projects" className="text-sm font-medium">Removed projects</h3>
+          <h3 id="saved-projects" className="text-sm font-medium">Closed projects</h3>
           {saved.isPending && <p role="status" className="text-sm text-muted-foreground">Loading projects…</p>}
           {saved.isError && (
             <div className="flex items-center gap-2">
-              <p role="alert" className="text-sm">Could not load removed projects.</p>
+              <p role="alert" className="text-sm">Could not load closed projects.</p>
               <Button size="sm" variant="outline" onClick={() => saved.refetch()}>Retry</Button>
             </div>
           )}
-          {saved.isSuccess && saved.data.length === 0 && <p className="text-sm text-muted-foreground">No removed projects.</p>}
+          {saved.isSuccess && saved.data.length === 0 && <p className="text-sm text-muted-foreground">No closed projects.</p>}
           {saved.data && saved.data.length > 0 && (
             <ul className="flex max-h-48 flex-col gap-2 overflow-y-auto">
               {saved.data.map((project) => (
@@ -97,9 +97,9 @@ export function AddProjectDialog({ open, onOpenChange }: { open: boolean; onOpen
                     <p className="truncate text-xs text-muted-foreground" title={project.path}>{project.path}</p>
                     {project.missing && <p className="text-xs text-muted-foreground">Folder missing</p>}
                   </div>
-                  <Button size="sm" variant="outline" aria-label={`Restore ${project.name}`}
+                  <Button size="sm" variant="outline" aria-label={`Reopen ${project.name}`}
                     disabled={busy} onClick={() => void add(() => api.projectRestore(project.id))}>
-                    Restore
+                    Reopen
                   </Button>
                   <Button size="sm" variant="outline" aria-label={`Delete ${project.name}`}
                     disabled={busy} onClick={() => setDeleting(project)}>

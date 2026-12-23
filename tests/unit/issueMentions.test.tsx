@@ -252,3 +252,36 @@ it.each([
   fireEvent.change(draft, { target: { value: 'Edited before sending' } });
   expect(draft.value).toBe('Edited before sending');
 });
+
+const tools = { id: 'tools', name: 'Tools', repository: 'org/tools' };
+const app = { id: 'app', name: 'App', repository: 'org/app' };
+const fork = { id: 'fork', name: 'App fork', repository: 'org/app' };
+
+it.each([
+  { scenario: 'a matching project while another is current', current: 'tools', projects: [tools, app], preselected: 'app' },
+  { scenario: 'two matches with one current', current: 'fork', projects: [app, fork, tools], preselected: 'fork' },
+  { scenario: 'two matches with none current', current: 'tools', projects: [app, fork, tools], preselected: '' },
+  { scenario: 'no match', current: 'tools', projects: [tools], preselected: '' },
+])('preselects the Check with AI project by the issue repository: $scenario', async ({ current, projects, preselected }) => {
+  useUiStore.getState().selectWorkspace(current, null);
+  invoke.mockImplementation(async (command) => {
+    if (command === 'issue_mentions') return [
+      { threadId: '1', repository: 'Org/App', number: 42, title: 'Fix the issue', reason: 'mention', unread: true },
+    ];
+    if (command === 'github_projects') return projects;
+    if (command === 'workspace_list') return [];
+  });
+  const client = new QueryClient();
+  render(<QueryClientProvider client={client}><IssueMentionsView /></QueryClientProvider>);
+  fireEvent.click(await screen.findByRole('button', { name: 'Check with AI for Org/App #42' }));
+  const project = screen.getByLabelText<HTMLSelectElement>('Project');
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  expect([...project.options].map((option) => option.text)).toEqual(['Choose a project', ...projects.map(({ name }) => name)]);
+  expect(project.value).toBe(preselected);
+  const open = screen.getByRole<HTMLButtonElement>('button', { name: 'Open session' });
+  expect(open.disabled).toBe(!preselected);
+
+  fireEvent.change(project, { target: { value: 'tools' } });
+  expect(project.value).toBe('tools');
+  expect(open.disabled).toBe(false);
+});

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { FileDiff, MessageSquarePlus } from 'lucide-react';
+import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import { appendComposerDraft } from '@/components/composer/Composer';
 import { Diff } from '@/components/conversation/Diff';
@@ -37,6 +38,24 @@ function noteLocation({ path, area, side, line }: NoteTarget) {
   return `${path}:${line} (${gitIndexAreaLabel[area]}, ${side} line)`;
 }
 
+// Notes of each workspace stay in memory until sent, since the side panel unmounts the review on a tab switch.
+const emptyNotes = new Map<string, ReviewNote>();
+const useReviewNotes = create<Map<string, Map<string, ReviewNote>>>(() => new Map());
+
+function updateNotes(workspaceId: string, update: (notes: Map<string, ReviewNote>) => Map<string, ReviewNote>) {
+  useReviewNotes.setState((all) => {
+    const next = new Map(all);
+    const notes = update(all.get(workspaceId) ?? emptyNotes);
+    if (notes.size) next.set(workspaceId, notes);
+    else next.delete(workspaceId);
+    return next;
+  }, true);
+}
+
+export function resetReviewNotes() {
+  useReviewNotes.setState(new Map(), true);
+}
+
 function canOpenAgentDraft(view: Pick<SessionView, 'closed' | 'error'> | undefined, status: SessionStatus | undefined) {
   return !view?.error && (!view?.closed || status === 'done' || status === 'error');
 }
@@ -47,7 +66,7 @@ export function GitReview({ workspaceId, status, canDraft }: {
   canDraft: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const [notes, setNotes] = useState(new Map<string, ReviewNote>());
+  const notes = useReviewNotes((all) => all.get(workspaceId) ?? emptyNotes);
   const sessionId = useUiStore((state) => state.sessionByWorkspace[workspaceId]);
   const isHistory = useUiStore((state) => !!(sessionId && state.historyTabs[workspaceId]?.[sessionId]));
   const liveStatus = useUiStore((state) => sessionId ? state.statuses[sessionId]?.state : undefined);
@@ -61,11 +80,11 @@ export function GitReview({ workspaceId, status, canDraft }: {
   const files = (['conflicts', 'staged', 'unstaged'] as const).flatMap((area) => status[area].map((file) => ({ ...file, area })));
 
   function saveNote(note: ReviewNote) {
-    setNotes((previous) => new Map(previous).set(noteKey(note), note));
+    updateNotes(workspaceId, (previous) => new Map(previous).set(noteKey(note), note));
   }
 
   function removeNote(target: NoteTarget) {
-    setNotes((previous) => {
+    updateNotes(workspaceId, (previous) => {
       const next = new Map(previous);
       next.delete(noteKey(target));
       return next;
@@ -84,7 +103,7 @@ export function GitReview({ workspaceId, status, canDraft }: {
     void useFileStore.getState().activate(workspaceId);
     ui.selectSession(workspaceId, session.id);
     setOpen(false);
-    setNotes(new Map());
+    updateNotes(workspaceId, () => emptyNotes);
   }
 
   return (

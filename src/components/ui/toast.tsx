@@ -1,5 +1,5 @@
 // Small toasts in the bottom-right corner (action errors, confirmations).
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { create } from 'zustand';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -23,13 +23,22 @@ export function toast(text: string, tone: 'info' | 'error' = 'info', action?: To
 
 function ToastItem({ t }: { t: Toast }) {
   const drop = useToasts((s) => s.drop);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const paused = hovered || focused;
   useEffect(() => {
-    const h = setTimeout(() => drop(t.id), t.tone === 'error' ? 7000 : 3500);
+    if (paused) return;
+    // Action toasts stay longer so there is time to read them and reach the button.
+    const h = setTimeout(() => drop(t.id), t.action ? 10_000 : t.tone === 'error' ? 7000 : 3500);
     return () => clearTimeout(h);
-  }, [t, drop]);
+  }, [t, drop, paused]);
   return (
     <div
       role={t.tone === 'error' ? 'alert' : 'status'}
+      onPointerEnter={() => setHovered(true)}
+      onPointerLeave={() => setHovered(false)}
+      onFocus={() => setFocused(true)}
+      onBlur={(e) => setFocused(e.currentTarget.contains(e.relatedTarget))}
       className={cn(
         'flex max-w-[380px] items-start gap-2 rounded-lg border bg-popover text-popover-foreground px-4 py-3 text-xs',
         t.tone === 'error' ? 'border-destructive/40 text-destructive' : 'border-border',

@@ -165,7 +165,7 @@ export function SessionView({ session, ws, visible = true }: { session: Session;
     >
       <CoordinatorBar sessionId={session.id} visible={visible} />
       {!view?.loaded && !view?.error && !sending ? (
-        <div className="flex flex-1 items-center justify-center text-xs text-muted-foreground">{historyOnly ? 'Loading conversation…' : 'Connecting to agent…'}</div>
+        <div className="flex min-h-0 flex-1 items-center justify-center text-xs text-muted-foreground">{historyOnly ? 'Loading conversation…' : 'Connecting to agent…'}</div>
       ) : isEmpty && !working && !sending ? (
         <EmptySession />
       ) : (
@@ -196,8 +196,12 @@ export function SessionView({ session, ws, visible = true }: { session: Session;
           </div>
         </div>
       ) : null}
-      {!view?.closed && !view?.error && view?.pending.map((p) =>
-        <RequestCard key={`${session.id}:${p.id}`} sessionId={session.id} req={p} agentName={agentName} />)}
+      {!view?.closed && !view?.error && !!view?.pending.length && (
+        <div data-slot="session-requests" className="min-h-0 shrink overflow-y-auto">
+          {view.pending.map((p) =>
+            <RequestCard key={`${session.id}:${p.id}`} sessionId={session.id} req={p} agentName={agentName} />)}
+        </div>
+      )}
       {!historyOnly && !!workers?.length && (
         // One scroll area, so a low window can still reach both the requests and the controls.
         <div className="min-h-0 shrink overflow-y-auto">
@@ -248,7 +252,7 @@ export function SessionView({ session, ws, visible = true }: { session: Session;
         agentName={agentName}
         firstPrompt={!!isEmpty}
         branch={branch && (ws.dir_kind === 'project'
-          ? <BranchPicker projectId={ws.project_id} workspaceId={branchScope[0]} label={branch} current={checkout?.kind === 'branch' ? checkout.name : undefined} />
+          ? <BranchPicker projectId={ws.project_id} workspaceId={branchScope[0]} workDir={ws.work_dir} label={branch} current={checkout?.kind === 'branch' ? checkout.name : undefined} />
           : <BranchLabel label={branch} />)}
       />}
     </motion.div>

@@ -1,6 +1,6 @@
 // Typing @ in the composer suggests workspace files and inserts @path.
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Provider as TooltipProvider } from '@radix-ui/react-tooltip';
 import type { Session } from '@/lib/types';
@@ -93,6 +93,24 @@ describe('@ file mentions', () => {
     fireEvent.change(box, { target: { value: '@', selectionStart: 1 } });
     fireEvent.click(await screen.findByRole('option', { name: /lib/ }));
     await waitFor(() => expect(box.value).toBe('@src/lib/'));
+  });
+
+  it('keeps the end of a long draft in view when the menu opens, but not a caret earlier in the text', async () => {
+    renderComposer();
+    const box = screen.getByRole('textbox') as HTMLTextAreaElement;
+    act(() => box.focus());
+    Object.defineProperty(box, 'scrollHeight', { configurable: true, value: 500 });
+    const lines = 'line\n'.repeat(12);
+    fireEvent.change(box, { target: { value: `${lines}see @ma`, selectionStart: lines.length + 7 } });
+    await screen.findByRole('listbox', { name: 'File mentions' });
+    expect(box.scrollTop).toBe(500);
+
+    fireEvent.keyDown(box, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('listbox', { name: 'File mentions' })).toBeNull());
+    box.scrollTop = 0;
+    fireEvent.change(box, { target: { value: `see @ma\n${lines}`, selectionStart: 7, selectionEnd: 7 } });
+    await screen.findByRole('listbox', { name: 'File mentions' });
+    expect(box.scrollTop).toBe(0);
   });
 
   it('ignores @ inside a word and closes on Escape', async () => {

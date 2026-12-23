@@ -359,6 +359,8 @@ export const api = {
 
   workspaceList: (projectId?: string, includeArchived = false, includeClosed = false) =>
     invoke<Workspace[]>('workspace_list', { projectId, includeArchived, ...(includeClosed && { includeClosed }) }),
+  /** Ids of the workspaces in the same Git checkout as this folder, whose files a branch switch there changes. */
+  workspaceCheckoutPeers: (workDir: string) => invoke<string[]>('workspace_checkout_peers', { workDir }),
   projectCodegraphStatus: (projectId: string) =>
     invoke<ProjectCodegraphStatus>('project_codegraph_status', { projectId }),
   projectCodegraphRun: (projectId: string, action: ProjectCodegraphAction) =>

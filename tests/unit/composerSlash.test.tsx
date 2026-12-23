@@ -1,6 +1,6 @@
 // Herdsman project skills appear in the slash menu under their short name.
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Provider as TooltipProvider } from '@radix-ui/react-tooltip';
 import type { Session } from '@/lib/types';
@@ -99,6 +99,41 @@ describe('slash menu with project skills', () => {
     expect(option.textContent).toContain('Herdsman');
     expect(option.textContent).toContain('Run devflow');
     expect(option.textContent).not.toContain('(herdsman-project)');
+  });
+});
+
+describe('commands picked from the button', () => {
+  function openMenu(id: string, draft = '') {
+    renderComposer('idle', { ...session, id });
+    const box = screen.getByRole('textbox') as HTMLTextAreaElement;
+    if (draft) fireEvent.change(box, { target: { value: draft } });
+    fireEvent.click(screen.getByRole('button', { name: 'Slash commands' }));
+    return box;
+  }
+
+  it.each([
+    ['button-draft', 'fix the login bug', '/review fix the login bug'],
+    ['button-empty', '', '/review '],
+  ])('puts the command before the draft and the caret after the command (%s)', async (id, draft, expected) => {
+    const box = openMenu(id, draft);
+    fireEvent.click(await screen.findByRole('option', { name: /\/review/ }));
+    expect(box.value).toBe(expected);
+    await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+    expect(document.activeElement).toBe(box);
+    expect([box.selectionStart, box.selectionEnd]).toEqual([8, 8]);
+  });
+
+  it('completes a typed /rev to /review without keeping the typed text', async () => {
+    const box = openMenu('button-typed');
+    fireEvent.change(box, { target: { value: '/rev' } });
+    fireEvent.click(await screen.findByRole('option', { name: /\/review/ }));
+    expect(box.value).toBe('/review ');
+  });
+
+  it.each(['/clear', '/fork'])('replaces the draft with %s', async (cmd) => {
+    const box = openMenu(`button${cmd.replace('/', '-')}`, 'fix the login bug');
+    fireEvent.click(await screen.findByRole('option', { name: new RegExp(cmd) }));
+    expect(box.value).toBe(`${cmd} `);
   });
 });
 

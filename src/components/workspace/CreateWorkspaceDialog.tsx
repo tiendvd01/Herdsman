@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, Folder, GitBranch, X } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Composer } from '@/components/composer/Composer';
+import { Composer, clearComposerDraft, moveComposerDraft } from '@/components/composer/Composer';
+import { modeLabel, modesFor } from '@/components/composer/ModeSwitcher';
 import { Dialog, DialogClose, DialogContent, DialogHeader } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input, Label } from '@/components/ui/input';
@@ -34,6 +35,7 @@ export function CreateWorkspaceDialog({ project, open, onOpenChange }: {
   const [created, setCreated] = useState<Created>();
   const [err, setErr] = useState<string | null>(null);
   const applied = useRef({ model: false, effort: false });
+  const draftKey = `new-workspace:${project.id}`;
   const branchKey = ['branches', project.id];
   const { data: info, isError: branchListFailed, refetch: refetchBranches } = useQuery({
     queryKey: branchKey,
@@ -47,6 +49,15 @@ export function CreateWorkspaceDialog({ project, open, onOpenChange }: {
     staleTime: 60_000,
     retry: false,
   });
+  const modeSetting = `${engine}_permission_mode_preference`;
+  const savedMode = useQuery({
+    queryKey: ['settings', modeSetting],
+    queryFn: () => api.settingsGet(modeSetting),
+    enabled: open && engine !== 'echo',
+    staleTime: 0,
+  });
+  // New sessions take the saved mode, else DEFAULT_MODE in src-tauri/src/store.rs.
+  const defaultMode = savedMode.isSuccess ? `Default (${modeLabel(engine, savedMode.data ?? 'auto')})` : 'Default permissions';
   const models = catalog.data?.models;
   const preferredModel = catalog.data?.current;
   const defaultModel = preferredModel ?? catalog.data?.default_model;
@@ -143,6 +154,7 @@ export function CreateWorkspaceDialog({ project, open, onOpenChange }: {
         applied.current.effort = true;
       }
       await api.sessionPromptQueue(session.id, prompt);
+      clearComposerDraft(draftKey);
       showWorkspace(result);
     } catch (error) {
       setErr(errMsg(error));
@@ -158,8 +170,11 @@ export function CreateWorkspaceDialog({ project, open, onOpenChange }: {
   return (
     <Dialog open={open} onOpenChange={(next) => {
       if (busy) return;
-      if (!next && created) showWorkspace(created);
-      else onOpenChange(next);
+      if (!next && created) {
+        // The first prompt was not queued: keep it as the draft of the new session.
+        moveComposerDraft(draftKey, created.session.id);
+        showWorkspace(created);
+      } else onOpenChange(next);
     }}>
       <DialogContent hideClose className="w-[min(760px,calc(100%-32px))]" bodyClassName="gap-0 overflow-x-hidden p-0">
         <div className="sr-only"><DialogHeader title="New workspace" description="Write the first prompt and choose how to run it." /></div>
@@ -285,6 +300,7 @@ export function CreateWorkspaceDialog({ project, open, onOpenChange }: {
           <Composer
             launch={{
               canCreate: !!created || canCreate,
+              draftKey,
               onCreate: submit,
               controls: <>
                 <ToolbarSelect aria-label="Agent" value={engine} disabled={locked} onChange={(value) => {
@@ -295,7 +311,7 @@ export function CreateWorkspaceDialog({ project, open, onOpenChange }: {
                 }}>
                   <SelectItem value="claude">Claude</SelectItem>
                   <SelectItem value="codex">Codex</SelectItem>
-                  <SelectItem value="echo">Echo</SelectItem>
+                  {import.meta.env.DEV && <SelectItem value="echo">Echo</SelectItem>}
                 </ToolbarSelect>
                 {engine !== 'echo' && <>
                   <ToolbarSelect aria-label="Model" value={model} disabled={locked || !models?.length}
@@ -310,11 +326,9 @@ export function CreateWorkspaceDialog({ project, open, onOpenChange }: {
                   </ToolbarSelect>
                   <ToolbarSelect aria-label="Permission mode" value={mode} disabled={locked}
                     onChange={(value) => setMode(value as PermissionMode | '')}>
-                    <SelectItem value="default">Default permissions</SelectItem>
-                    <SelectItem value="ask">{engine === 'codex' ? 'Read-only' : 'Ask'}</SelectItem>
-                    <SelectItem value="accept_edits">{engine === 'codex' ? 'Auto' : 'Edit'}</SelectItem>
-                    <SelectItem value="auto">{engine === 'codex' ? 'Ask' : 'Auto'}</SelectItem>
-                    {engine === 'codex' && <SelectItem value="custom">Custom</SelectItem>}
+                    <SelectItem value="default">{defaultMode}</SelectItem>
+                    {/* Bypass is only turned on from the session menu, behind its confirmation. */}
+                    {Object.keys(modesFor(engine)).filter((m) => m !== 'bypass').map((m) => <SelectItem key={m} value={m}>{modeLabel(engine, m)}</SelectItem>)}
                   </ToolbarSelect>
                 </>}
               </>,

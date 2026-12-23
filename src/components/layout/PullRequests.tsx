@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, CircleCheck, CircleX, GitPullRequest, GitPullRequestArrow, Inbox, Info, LayoutGrid, Mail, MailOpen, RefreshCw, ScanEye, Trash2, TriangleAlert } from 'lucide-react';
+import { ChevronRight, CircleCheck, CircleX, ExternalLink, GitPullRequest, GitPullRequestArrow, Inbox, Info, LayoutGrid, Mail, MailOpen, RefreshCw, ScanEye, Trash2, TriangleAlert } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty';
@@ -399,6 +400,26 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
   async function updateSelection(action: NotificationAction) {
     if (await tracker.updateNotifications(selectedNotifications, action)) setSelection(new Set());
   }
+  const [deleting, setDeleting] = useState<{ items: Notification[]; fromSelection: boolean }>();
+  const deleteTrigger = useRef<HTMLButtonElement | null>(null);
+  function confirmDelete(trigger: HTMLButtonElement, items: Notification[], fromSelection: boolean) {
+    deleteTrigger.current = trigger;
+    setDeleting({ items, fromSelection });
+  }
+  // The opener is disabled while the delete runs, so focus goes back to it once it is enabled again.
+  const [refocusDelete, setRefocusDelete] = useState(false);
+  useEffect(() => {
+    if (!refocusDelete || tracker.updatingNotifications) return;
+    setRefocusDelete(false);
+    deleteTrigger.current?.focus();
+  }, [refocusDelete, tracker.updatingNotifications]);
+  async function deleteNotifications() {
+    if (!deleting) return;
+    setDeleting(undefined);
+    const deleted = await tracker.updateNotifications(deleting.items, 'delete');
+    if (deleted && deleting.fromSelection) setSelection(new Set());
+    if (!deleted) setRefocusDelete(true);
+  }
   const scroll = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const listTitle = useRef<HTMLHeadingElement>(null);
@@ -656,7 +677,7 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
                           <Button variant="ghost" size="xs" disabled={tracker.updatingNotifications || selectedNotifications.every(({ event }) => !event.read)}
                             onClick={() => void updateSelection('unread')}>Mark as unread</Button>
                           <Button variant="ghost" size="xs" className="text-destructive" disabled={tracker.updatingNotifications}
-                            onClick={() => void updateSelection('delete')}>Delete</Button>
+                            onClick={({ currentTarget }) => confirmDelete(currentTarget, selectedNotifications, true)}>Delete</Button>
                         </div>
                       )}
                     </div>
@@ -693,10 +714,11 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
                               <div className="flex min-w-0 flex-1 flex-col items-start gap-1 @[42rem]:flex-row @[42rem]:items-center @[42rem]:gap-3">
                                 <button type="button"
                                   aria-label={`${event.title} · #${event.number} · Open on GitHub${event.read ? '' : ' (Unread)'}`}
-                                  className={`min-h-6 min-w-0 max-w-full cursor-pointer truncate rounded-sm text-left text-sm hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring @max-[22rem]:line-clamp-2 @max-[22rem]:wrap-anywhere @max-[22rem]:whitespace-normal @[42rem]:flex-1 ${event.read ? 'font-normal' : 'font-semibold'}`}
+                                  className={`inline-flex min-h-6 min-w-0 max-w-full cursor-pointer items-center gap-1 rounded-sm text-left text-sm hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring @[42rem]:flex-1 ${event.read ? 'font-normal' : 'font-semibold'}`}
                                   title={event.title}
                                   onClick={() => void tracker.openNotificationOnGitHub(item)}>
-                                  {event.title}
+                                  <span className="min-w-0 truncate @max-[22rem]:line-clamp-2 @max-[22rem]:wrap-anywhere @max-[22rem]:whitespace-normal">{event.title}</span>
+                                  <ExternalLink aria-hidden="true" className="size-3.5 shrink-0" />
                                 </button>
                                 <div className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 @[42rem]:max-w-[45%] @[42rem]:flex-nowrap">
                                   <span className="min-w-0 truncate font-mono text-xs text-muted-foreground" title={`${repository}#${event.number}`}>
@@ -726,7 +748,7 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
                                   </Button>
                                   <Button variant="ghost" size="icon-sm" className="text-destructive" disabled={tracker.updatingNotifications}
                                     aria-label={`Delete: ${event.title}`} title="Delete"
-                                    onClick={() => void tracker.updateNotifications([item], 'delete')}>
+                                    onClick={({ currentTarget }) => confirmDelete(currentTarget, [item], false)}>
                                     <Trash2 />
                                   </Button>
                                 </div>
@@ -762,6 +784,19 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
           )}
         </GitHubDetailDrawer>
       </Tabs>
+      <ConfirmDialog
+        open={!!deleting}
+        onOpenChange={(open) => { if (!open) setDeleting(undefined); }}
+        title={deleting?.items.length === 1 ? 'Delete notification?' : `Delete ${deleting?.items.length} notifications?`}
+        description="Deleted notifications do not come back. New pull request activity still appears in the inbox."
+        confirmLabel="Delete"
+        destructive
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          deleteTrigger.current?.focus();
+        }}
+        onConfirm={() => void deleteNotifications()}
+      />
     </section>
   );
 }
