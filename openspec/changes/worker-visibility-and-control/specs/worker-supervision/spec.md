@@ -127,7 +127,7 @@ The system SHALL show in a worker session which session it works for, with an ac
 
 #### Scenario: Return to the coordinator
 - **WHEN** the user opens a worker from the coordinator session and then chooses to go back
-- **THEN** the coordinator session is shown, also when it belongs to another workspace
+- **THEN** the coordinator session is shown, also when it works in another folder
 
 #### Scenario: Worker opened from elsewhere
 - **WHEN** the user opens a worker session from the sidebar, the history or a notification

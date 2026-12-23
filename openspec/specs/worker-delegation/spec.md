@@ -42,7 +42,7 @@ The system MUST NOT give a worker's agent the instructions on conducting workers
 - **WHEN** the user resumes the session of a worker
 - **THEN** its agent does not get the instructions either
 
-### Requirement: The agent decides when to delegate
+### Requirement: The agent decides when to start workers
 The instructions SHALL tell the agent to do small and sequential work itself, and to start workers without being asked when a task has independent parts that each need real work, needs a fresh view, or can run beside the conversation. A request of the user to use a worker, or not to use one, SHALL take precedence.
 
 #### Scenario: Question or quick change
@@ -62,8 +62,8 @@ The instructions SHALL tell the agent to do small and sequential work itself, an
 - **THEN** no worker is created
 - **AND** the agent continues the task without one
 
-#### Scenario: Workspace that workers cannot start from
-- **WHEN** the agent starts a worker in a workspace without a commit on a local branch, such as a detached `HEAD`, a new repository or a folder that is not a Git repository
+#### Scenario: Folder that workers cannot start from
+- **WHEN** the agent starts a worker from a session whose folder has no commit on a local branch, such as a detached `HEAD`, a new repository or a folder that is not a Git repository
 - **THEN** no worker is created, and the agent is told why in the answer to its call
 
 ### Requirement: Starting a worker follows the permission mode
@@ -128,7 +128,7 @@ The system SHALL send a message to the coordinator's agent when one of its worke
 - **THEN** its coordinator is woken in the same way
 
 #### Scenario: User stops a worker
-- **WHEN** the user stops a worker, closes its tab, ends its agent, or archives or deletes its workspace, and its coordinator is woken
+- **WHEN** the user stops a worker, ends its agent, or closes its session, with or without its worktree, and its coordinator is woken
 - **THEN** the coordinator's agent reads that the user stopped it, not that it failed
 
 #### Scenario: Worker waits for the user
