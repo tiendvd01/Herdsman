@@ -4,7 +4,7 @@
 
 Herdsman is a desktop app for developers who use Claude or Codex across Git projects. It keeps a coding session, its working tree, and a terminal together so you can follow an agent’s progress and review its changes before moving on to the next task.
 
-![Herdsman showing a Codex conversation, test results, changed files, and the Git graph in the sample Atlas workspace](docs/images/herdsman-workspace.png)
+![Herdsman with the sample project Atlas: its sessions, a Codex conversation with test results, the changed files, and the Git graph](docs/images/herdsman-session.png)
 
 ## Install on macOS
 
