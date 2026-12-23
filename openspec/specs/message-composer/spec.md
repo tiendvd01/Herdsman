@@ -1,0 +1,57 @@
+# message-composer Specification
+
+## Purpose
+
+Defines how the user sends, queues and stops work from the message box, picks commands without losing a draft, and sees the permission mode of the session.
+
+## Requirements
+
+### Requirement: Queueing is a visible action while the agent works
+While the agent works, the message box SHALL offer a "Queue message" button whenever it holds text, with Stop as a separate button beside it. With no text, the main button SHALL be Stop. Enter SHALL keep queueing the message and Cmd/Ctrl+Enter SHALL keep steering the running turn.
+
+#### Scenario: Text typed while working
+- **WHEN** the agent works and the user has typed a message
+- **THEN** a "Queue message" button takes the place of Send and a separate Stop button is shown next to it
+- **AND** choosing "Queue message" queues the message and the agent keeps working
+
+#### Scenario: Empty box while working
+- **WHEN** the agent works and the message box is empty
+- **THEN** the main button is Stop
+
+### Requirement: Stop names its keyboard shortcut
+The Stop button SHALL tell the user that Esc in the message box also stops the agent.
+
+#### Scenario: Hover Stop
+- **WHEN** the user hovers or focuses Stop
+- **THEN** its tooltip names Esc
+
+### Requirement: Picking a command keeps the draft
+Picking a command that takes a prompt from the commands button SHALL put the command at the start of the message and keep the text already typed. Completing a command that the user is typing SHALL replace only the typed command.
+
+#### Scenario: Draft exists
+- **WHEN** the message box holds "fix the login bug" and the user picks "/review" from the commands button
+- **THEN** the message box holds "/review fix the login bug"
+
+#### Scenario: Typing a command
+- **WHEN** the user types "/rev" and picks "/review" from the suggestions
+- **THEN** the message box holds "/review" followed by a space
+
+### Requirement: The mode menu lists the session's current mode
+The permission mode menu SHALL list the mode the session is in, for every engine, so that the user can return to it.
+
+#### Scenario: Codex session in read-only mode
+- **WHEN** a Codex session runs in read-only mode
+- **THEN** the mode button reads "Read-only" and the menu marks "Read-only" as the current mode
+- **AND** the user can switch to another mode and back to "Read-only"
+
+### Requirement: The toolbar stays in a short window
+In a window of the minimum size, an open command or file menu and a long draft SHALL NOT push the toolbar of the message box out of the window. The menu and the draft area SHALL shrink and scroll instead, after the request cards and the task list have given up their room, and the end of a draft being typed SHALL stay in view.
+
+#### Scenario: File menu over a long draft
+- **WHEN** the window is 960×600 and the user types "@" and a letter at the end of a six-line draft
+- **THEN** the send button and the mode menu stay in the window
+- **AND** the line being typed stays in view
+
+#### Scenario: Large window
+- **WHEN** the window is 1440×900
+- **THEN** the menu and the draft keep their full height
