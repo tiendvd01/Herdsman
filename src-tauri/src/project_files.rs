@@ -285,7 +285,7 @@ fn read_document(path: &Path) -> AppResult<Document> {
     })
 }
 
-pub(crate) fn resolve_workspace(root: &Path, path: &Path) -> AppResult<(PathBuf, String)> {
+pub(crate) fn resolve_inside(root: &Path, path: &Path) -> AppResult<(PathBuf, String)> {
     resolve_reference(root, path, false)
 }
 
@@ -301,8 +301,8 @@ fn resolve_reference(
         Err(_) if allow_external => None,
         Err(_) => {
             return Err(AppError::new(
-                "outside_workspace",
-                "The file is outside this workspace.",
+                "outside_folder",
+                "The file is outside this folder.",
             ))
         }
     };
@@ -516,17 +516,17 @@ mod tests {
     }
 
     #[test]
-    fn reads_workspace_files_with_the_correct_tab_paths() {
+    fn reads_files_of_the_folder_with_the_correct_paths() {
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("workspace");
+        let root = dir.path().join("folder");
         fs::create_dir(&root).unwrap();
-        fs::write(root.join("draft note.md"), "workspace content").unwrap();
+        fs::write(root.join("draft note.md"), "folder content").unwrap();
         fs::write(dir.path().join("draft note.md"), "other content").unwrap();
 
         let (path, document) =
             read_reference(&root, Path::new("./draft note.md"), false, false).unwrap();
         assert_eq!(path, "draft note.md");
-        assert_eq!(document.text, "workspace content");
+        assert_eq!(document.text, "folder content");
         let (path, document) =
             read_reference(&root, &root.join("draft note.md"), false, true).unwrap();
         assert_eq!(path, "draft note.md");
@@ -545,9 +545,9 @@ mod tests {
     }
 
     #[test]
-    fn rejects_workspace_reads_of_outside_or_unsupported_files() {
+    fn rejects_reads_of_outside_or_unsupported_files() {
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("workspace");
+        let root = dir.path().join("folder");
         fs::create_dir(&root).unwrap();
         fs::write(dir.path().join("outside.txt"), "outside").unwrap();
         fs::write(root.join("binary.dat"), b"a\0b").unwrap();
@@ -574,7 +574,7 @@ mod tests {
     #[test]
     fn opens_external_references_only_when_enabled() {
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("workspace");
+        let root = dir.path().join("folder");
         let outside = dir.path().join("issue 292");
         fs::create_dir(&root).unwrap();
         fs::create_dir(&outside).unwrap();

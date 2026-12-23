@@ -1,7 +1,8 @@
+use crate::commands::files::file_root;
 use crate::error::{AppError, AppResult};
-use crate::hc::{Hc, Terminal, TerminalChildren};
+use crate::hc::{Hc, Terminal};
 use crate::state::AppState;
-use crate::store::{self, Workspace};
+use crate::store::{self, Folder};
 use parking_lot::Mutex;
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
 use std::collections::HashMap;
@@ -49,24 +50,13 @@ impl Viewers {
     }
 }
 
-fn workspace(st: &AppState, id: &str) -> AppResult<Workspace> {
-    let ws = store::workspace_get(&st.db.lock(), id)?;
-    if ws.archived_at.is_some() {
-        return Err(AppError::new(
-            "workspace_archived",
-            "This workspace is archived",
-        ));
-    }
-    Ok(ws)
-}
-
-async fn list(hc: &Hc, ws: &Workspace, all: bool) -> AppResult<Vec<Terminal>> {
+async fn list(hc: &Hc, dir: &str, all: bool) -> AppResult<Vec<Terminal>> {
     let mut terminals = hc
         .list(
             &[
                 ("herdsman.app", "1"),
                 ("herdsman.kind", "terminal"),
-                ("herdsman.workspace", &ws.id),
+                ("herdsman.folder", dir),
             ],
             all,
         )
@@ -75,48 +65,37 @@ async fn list(hc: &Hc, ws: &Workspace, all: bool) -> AppResult<Vec<Terminal>> {
     Ok(terminals)
 }
 
-fn belongs_to(terminal: &Terminal, ws: &Workspace) -> bool {
+fn belongs_to(terminal: &Terminal, dir: &str) -> bool {
     terminal.label("herdsman.app") == Some("1")
         && terminal.label("herdsman.kind") == Some("terminal")
-        && terminal.label("herdsman.workspace") == Some(ws.id.as_str())
+        && terminal.label("herdsman.folder") == Some(dir)
 }
 
-async fn owned_terminal(hc: &Hc, ws: &Workspace, address: &str) -> AppResult<Terminal> {
+async fn owned_terminal(hc: &Hc, dir: &str, address: &str) -> AppResult<Terminal> {
     let terminal = hc.get(address).await?;
-    if !belongs_to(&terminal, ws) {
+    if !belongs_to(&terminal, dir) {
         return Err(AppError::new(
             "terminal_not_found",
-            "Workspace terminal not found",
+            "Terminal not found in this folder",
         ));
     }
     Ok(terminal)
 }
 
-const TERMINAL_VIEW: &str = "herdsman.terminal_view";
-
-async fn create(hc: &Hc, ws: &Workspace, in_tab: bool) -> AppResult<Terminal> {
-    let mut labels = vec![
+fn labels(folder: &Folder) -> Vec<(&'static str, String)> {
+    vec![
         ("herdsman.app", "1".into()),
         ("herdsman.kind", "terminal".into()),
-        ("herdsman.project", ws.project_id.clone()),
-        ("herdsman.workspace", ws.id.clone()),
-    ];
-    if in_tab {
-        labels.push((TERMINAL_VIEW, "tab".into()));
-    }
-    let mut terminal = hc.run(&[], &ws.work_dir, &labels).await?;
-    if in_tab {
-        terminal.labels.insert(TERMINAL_VIEW.into(), "tab".into());
-    }
-    Ok(terminal)
+        ("herdsman.project", folder.project_id.clone()),
+        ("herdsman.folder", folder.work_dir.clone()),
+    ]
+}
+
+async fn create(hc: &Hc, folder: &Folder) -> AppResult<Terminal> {
+    hc.run(&[], &folder.work_dir, &labels(folder)).await
 }
 
 pub(crate) async fn stop(hc: &Hc, terminal: Terminal) -> AppResult<()> {
-    stop_program(hc, &terminal).await?;
-    hc.rm(&terminal.address).await
-}
-
-async fn stop_program(hc: &Hc, terminal: &Terminal) -> AppResult<()> {
     if terminal.state == "live" {
         if let Err(error) = hc.kill(&terminal.address).await {
             if hc.get(&terminal.address).await?.state == "live" {
@@ -124,19 +103,12 @@ async fn stop_program(hc: &Hc, terminal: &Terminal) -> AppResult<()> {
             }
         }
     }
-    Ok(())
-}
-
-async fn close_shell_tab(hc: &Hc, terminal: Terminal) -> AppResult<()> {
-    let children = TerminalChildren::capture(&terminal);
-    stop_program(hc, &terminal).await?;
-    children.stop_remaining().await?;
     hc.rm(&terminal.address).await
 }
 
-pub(crate) async fn stop_for_workspace(st: &AppState, ws: &Workspace) -> AppResult<()> {
+pub(crate) async fn stop_all(st: &AppState, dir: &str) -> AppResult<()> {
     if let Some(hc) = &st.hc {
-        for terminal in list(hc, ws, true).await? {
+        for terminal in list(hc, dir, true).await? {
             stop(hc, terminal).await?;
         }
     }
@@ -144,29 +116,20 @@ pub(crate) async fn stop_for_workspace(st: &AppState, ws: &Workspace) -> AppResu
 }
 
 #[tauri::command]
-pub(crate) async fn workspace_terminal_create(
+pub(crate) async fn folder_terminal_create(
     st: St<'_>,
-    workspace_id: String,
+    project_id: String,
+    session_id: Option<String>,
 ) -> AppResult<Terminal> {
     let _lifecycle = LIFECYCLE.lock().await;
-    let ws = workspace(&st, &workspace_id)?;
-    create(st.hc()?, &ws, false).await
-}
-
-#[tauri::command]
-pub(crate) async fn workspace_terminal_create_tab(
-    st: St<'_>,
-    workspace_id: String,
-) -> AppResult<Terminal> {
-    let _lifecycle = LIFECYCLE.lock().await;
-    let ws = workspace(&st, &workspace_id)?;
-    create(st.hc()?, &ws, true).await
+    let folder = file_root(&st.db.lock(), &project_id, session_id.as_deref())?;
+    create(st.hc()?, &folder).await
 }
 
 const NVIM_SOCKET: &str = "herdsman.nvim_socket";
 const NVIM_NATIVE_TUI: &str = "herdsman.nvim_native_tui";
 
-fn find_neovim_for_tab(terminals: Vec<Terminal>) -> Option<(Terminal, String)> {
+fn find_neovim(terminals: Vec<Terminal>) -> Option<(Terminal, String)> {
     terminals.into_iter().find_map(|terminal| {
         if terminal.label(NVIM_NATIVE_TUI) != Some("1") {
             return None;
@@ -222,7 +185,7 @@ pub(crate) fn neovim_on_path() -> Option<std::path::PathBuf> {
         })
 }
 
-async fn start_neovim(hc: &Hc, ws: &Workspace, bin: &Path, path: &str) -> AppResult<Terminal> {
+async fn start_neovim(hc: &Hc, folder: &Folder, bin: &Path, path: &str) -> AppResult<Terminal> {
     // Unix sockets have a short path limit and Neovim's RPC must stay private to this user.
     let socket_dir = tempfile::Builder::new()
         .prefix("herdsman-nvim-")
@@ -249,20 +212,12 @@ async fn start_neovim(hc: &Hc, ws: &Workspace, bin: &Path, path: &str) -> AppRes
         path.into(),
     ]);
     // hc owns the editor across app restarts. A remote UI attachment only owns its viewer.
-    let mut terminal = hc
-        .run(
-            &argv,
-            &ws.work_dir,
-            &[
-                ("herdsman.app", "1".into()),
-                ("herdsman.kind", "terminal".into()),
-                ("herdsman.project", ws.project_id.clone()),
-                ("herdsman.workspace", ws.id.clone()),
-                (NVIM_SOCKET, socket.to_string()),
-                (NVIM_NATIVE_TUI, "1".into()),
-            ],
-        )
-        .await?;
+    let mut labels = labels(folder);
+    labels.extend([
+        (NVIM_SOCKET, socket.to_string()),
+        (NVIM_NATIVE_TUI, "1".into()),
+    ]);
+    let mut terminal = hc.run(&argv, &folder.work_dir, &labels).await?;
     if let Err(error) = wait_for_neovim(&socket).await {
         if let Err(cleanup) = stop(hc, terminal.clone()).await {
             let _ = socket_dir.keep();
@@ -285,15 +240,16 @@ async fn start_neovim(hc: &Hc, ws: &Workspace, bin: &Path, path: &str) -> AppRes
 }
 
 #[tauri::command]
-pub(crate) async fn workspace_terminal_open_neovim(
+pub(crate) async fn folder_terminal_open_neovim(
     st: St<'_>,
-    workspace_id: String,
+    project_id: String,
+    session_id: Option<String>,
     path: String,
 ) -> AppResult<Terminal> {
     let lifecycle = LIFECYCLE.lock().await;
-    let ws = workspace(&st, &workspace_id)?;
+    let folder = file_root(&st.db.lock(), &project_id, session_id.as_deref())?;
     let (path, _) =
-        crate::project_files::resolve_workspace(Path::new(&ws.work_dir), Path::new(&path))?;
+        crate::project_files::resolve_inside(Path::new(&folder.work_dir), Path::new(&path))?;
     if !path.is_file() {
         return Err(AppError::new("unsupported_file", "Choose a regular file."));
     }
@@ -307,9 +263,9 @@ pub(crate) async fn workspace_terminal_open_neovim(
             "Install Neovim and make nvim available on your shell PATH.",
         )
     })?;
-    let terminal = find_neovim_for_tab(list(hc, &ws, false).await?);
+    let terminal = find_neovim(list(hc, &folder.work_dir, false).await?);
     let Some((terminal, socket)) = terminal else {
-        return start_neovim(hc, &ws, &bin, path).await;
+        return start_neovim(hc, &folder, &bin, path).await;
     };
     drop(lifecycle);
     open_neovim_buffer(&bin, &socket, path).await?;
@@ -317,17 +273,18 @@ pub(crate) async fn workspace_terminal_open_neovim(
 }
 
 #[tauri::command]
-pub(crate) async fn workspace_terminal_list(
+pub(crate) async fn folder_terminal_list(
     st: St<'_>,
-    workspace_id: String,
+    project_id: String,
+    session_id: Option<String>,
 ) -> AppResult<Vec<Terminal>> {
-    let ws = workspace(&st, &workspace_id)?;
-    list(st.hc()?, &ws, false).await
+    let folder = file_root(&st.db.lock(), &project_id, session_id.as_deref())?;
+    list(st.hc()?, &folder.work_dir, false).await
 }
 
-async fn close_neovim_tab(hc: &Hc, ws: &Workspace, address: &str) -> AppResult<()> {
+async fn close_neovim(hc: &Hc, dir: &str, address: &str) -> AppResult<()> {
     let _lifecycle = LIFECYCLE.lock().await;
-    let terminal = owned_terminal(hc, ws, address).await?;
+    let terminal = owned_terminal(hc, dir, address).await?;
     if terminal.state != "live" {
         return hc.rm(address).await;
     }
@@ -366,21 +323,17 @@ async fn close_neovim_tab(hc: &Hc, ws: &Workspace, address: &str) -> AppResult<(
 }
 
 #[tauri::command]
-pub(crate) async fn workspace_terminal_stop(
+pub(crate) async fn folder_terminal_stop(
     st: St<'_>,
-    workspace_id: String,
+    project_id: String,
+    session_id: Option<String>,
     address: String,
 ) -> AppResult<()> {
-    let ws = workspace(&st, &workspace_id)?;
+    let folder = file_root(&st.db.lock(), &project_id, session_id.as_deref())?;
     let hc = st.hc()?;
-    let terminal = owned_terminal(hc, &ws, &address).await?;
+    let terminal = owned_terminal(hc, &folder.work_dir, &address).await?;
     if terminal.label(NVIM_NATIVE_TUI) == Some("1") {
-        return close_neovim_tab(hc, &ws, &address).await;
-    }
-    if terminal.label(TERMINAL_VIEW) == Some("tab") {
-        let _lifecycle = LIFECYCLE.lock().await;
-        let terminal = owned_terminal(hc, &ws, &address).await?;
-        return close_shell_tab(hc, terminal).await;
+        return close_neovim(hc, &folder.work_dir, &address).await;
     }
     stop(hc, terminal).await
 }
@@ -425,7 +378,7 @@ fn hc_attach_command(hc: &Hc, address: &str) -> CommandBuilder {
 
 async fn neovim_attach_command(bin: &Path, socket: &str) -> AppResult<CommandBuilder> {
     wait_for_neovim(socket).await?;
-    // Let Neovim draw directly into the tab's PTY at its current dimensions.
+    // Let Neovim draw directly into the PTY of its view at the current dimensions.
     let mut cmd = CommandBuilder::new(bin);
     cmd.args(["--server", socket, "--remote-ui"]);
     cmd.env("COLORTERM", "truecolor");
@@ -494,11 +447,12 @@ async fn start_view(
 }
 
 #[tauri::command]
-pub(crate) async fn workspace_terminal_attach(
+pub(crate) async fn folder_terminal_attach(
     st: St<'_>,
     viewers: State<'_, Viewers>,
     window: WebviewWindow,
-    workspace_id: String,
+    project_id: String,
+    session_id: Option<String>,
     address: String,
     id: String,
     rows: u16,
@@ -508,9 +462,9 @@ pub(crate) async fn workspace_terminal_attach(
     if window.label() != "main" {
         return Err(AppError::new("terminal_view", "Expected the main window."));
     }
-    let ws = workspace(&st, &workspace_id)?;
+    let folder = file_root(&st.db.lock(), &project_id, session_id.as_deref())?;
     let hc = st.hc()?;
-    let terminal = owned_terminal(hc, &ws, &address).await?;
+    let terminal = owned_terminal(hc, &folder.work_dir, &address).await?;
     start_view(
         hc,
         &viewers,
@@ -549,17 +503,14 @@ pub(crate) async fn floating_terminal_list(st: St<'_>) -> AppResult<Vec<Terminal
 
 fn terminal_directory(
     st: &AppState,
-    workspace_id: Option<&str>,
     project_id: Option<&str>,
+    session_id: Option<&str>,
     home: impl FnOnce() -> AppResult<String>,
 ) -> AppResult<String> {
-    if let Some(id) = workspace_id {
-        return Ok(workspace(st, id)?.work_dir);
+    match project_id {
+        Some(id) => Ok(file_root(&st.db.lock(), id, session_id)?.work_dir),
+        None => home(),
     }
-    if let Some(id) = project_id {
-        return Ok(store::project_get(&st.db.lock(), id)?.path);
-    }
-    home()
 }
 
 #[tauri::command]
@@ -567,11 +518,11 @@ pub(crate) async fn open_terminal_window(
     window: WebviewWindow,
     app: AppHandle,
     st: St<'_>,
-    workspace_id: Option<String>,
     project_id: Option<String>,
+    session_id: Option<String>,
 ) -> AppResult<()> {
     let terminal =
-        floating_terminal_create(window, app.clone(), st.clone(), workspace_id, project_id).await?;
+        floating_terminal_create(window, app.clone(), st.clone(), project_id, session_id).await?;
     let hc = st.hc()?.clone();
     let label = format!("terminal-{}", ulid::Ulid::new());
     let encoded_address = serde_json::Value::String(terminal.address.clone());
@@ -629,16 +580,12 @@ pub(crate) async fn open_terminal_window(
 pub(crate) async fn open_in_rex(
     app: AppHandle,
     st: St<'_>,
-    workspace_id: Option<String>,
     project_id: Option<String>,
+    session_id: Option<String>,
 ) -> AppResult<()> {
-    let cwd = terminal_directory(&st, workspace_id.as_deref(), project_id.as_deref(), || {
+    let cwd = terminal_directory(&st, project_id.as_deref(), session_id.as_deref(), || {
         Ok(app.path().home_dir().map_err(pty_error)?.to_string_lossy().into_owned())
     })?;
-    let project_id = match workspace_id.as_deref() {
-        Some(id) => Some(workspace(&st, id)?.project_id),
-        None => project_id,
-    };
     let name = match project_id {
         Some(id) => store::project_get(&st.db.lock(), &id)?.name,
         None => String::new(),
@@ -681,17 +628,17 @@ const REX_SCRIPT: &str = r#"on run argv
 end run"#;
 
 #[tauri::command]
-pub(crate) async fn workspace_open_neovim_in_rex(st: St<'_>, workspace_id: String) -> AppResult<()> {
+pub(crate) async fn open_neovim_in_rex(
+    st: St<'_>,
+    project_id: String,
+    session_id: Option<String>,
+) -> AppResult<()> {
     static REX_NEOVIM_LIFECYCLE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _lifecycle = REX_NEOVIM_LIFECYCLE.lock().await;
-    let ws = workspace(&st, &workspace_id)?;
-    if ws.worktree_removed || !Path::new(&ws.work_dir).is_dir() {
-        return Err(AppError::new(
-            "invalid_path",
-            "The workspace folder is unavailable.",
-        ));
-    }
-    let cwd = Path::new(&ws.work_dir).canonicalize()?;
+    let folder = file_root(&st.db.lock(), &project_id, session_id.as_deref())?;
+    let cwd = Path::new(&folder.work_dir)
+        .canonicalize()
+        .map_err(|_| AppError::new("invalid_path", "The folder is unavailable."))?;
     let app_path = rex_neovim_output(
         tokio::process::Command::new("/usr/bin/osascript")
             .args(["-e", r#"POSIX path of (path to application "Rex")"#]),
@@ -718,7 +665,7 @@ pub(crate) async fn workspace_open_neovim_in_rex(st: St<'_>, workspace_id: Strin
     let mut show = tokio::process::Command::new("/usr/bin/osascript");
     show.args(["-e", REX_NEOVIM_SCRIPT, "--", &session]);
     if session.is_empty() {
-        let name = store::project_get(&st.db.lock(), &ws.project_id)?.name;
+        let name = store::project_get(&st.db.lock(), &project_id)?.name;
         let bin = neovim_on_path().ok_or_else(|| {
             AppError::new(
                 "nvim_unavailable",
@@ -844,8 +791,8 @@ pub(crate) async fn floating_terminal_create(
     window: WebviewWindow,
     app: AppHandle,
     st: St<'_>,
-    workspace_id: Option<String>,
     project_id: Option<String>,
+    session_id: Option<String>,
 ) -> AppResult<Terminal> {
     if window.label() != "main" {
         return Err(AppError::new("terminal_view", "Expected the main window."));
@@ -857,7 +804,7 @@ pub(crate) async fn floating_terminal_create(
             "hc is not connected. Try again when it reconnects.",
         ));
     }
-    let cwd = terminal_directory(&st, workspace_id.as_deref(), project_id.as_deref(), || {
+    let cwd = terminal_directory(&st, project_id.as_deref(), session_id.as_deref(), || {
         Ok(app
             .path()
             .home_dir()
@@ -924,7 +871,7 @@ pub(crate) async fn floating_terminal_attach(
 }
 
 #[tauri::command]
-pub(crate) async fn workspace_terminal_input(
+pub(crate) async fn folder_terminal_input(
     viewers: State<'_, Viewers>,
     window: WebviewWindow,
     id: String,
@@ -944,7 +891,7 @@ pub(crate) async fn workspace_terminal_input(
 }
 
 #[tauri::command]
-pub(crate) fn workspace_terminal_resize(
+pub(crate) fn folder_terminal_resize(
     viewers: State<'_, Viewers>,
     window: WebviewWindow,
     id: String,
@@ -958,7 +905,7 @@ pub(crate) fn workspace_terminal_resize(
 }
 
 #[tauri::command]
-pub(crate) async fn workspace_terminal_detach(
+pub(crate) async fn folder_terminal_detach(
     viewers: State<'_, Viewers>,
     window: WebviewWindow,
     id: String,
@@ -971,6 +918,7 @@ pub(crate) async fn workspace_terminal_detach(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hc::{shell_quote, TestCore};
     use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
     use std::sync::mpsc;
@@ -988,16 +936,6 @@ mod tests {
         assert!(viewers.can_attach_floating("terminal-first", "shell-first"));
         assert!(!viewers.can_attach_floating("terminal-first", "shell-second"));
         assert!(!viewers.can_attach_floating("terminal-second", "shell-first"));
-    }
-
-    struct TestCore(Hc);
-
-    impl Drop for TestCore {
-        fn drop(&mut self) {
-            let _ = std::process::Command::new(&self.0.bin)
-                .args(["server", "stop"])
-                .output();
-        }
     }
 
     fn wait_for_output(reader: Box<dyn Read + Send>) -> mpsc::Receiver<String> {
@@ -1032,68 +970,54 @@ mod tests {
         panic!("Expected terminal output {needle:?}, received {output:?}");
     }
 
-    fn shell_quote(path: &Path) -> String {
-        format!("'{}'", path.to_string_lossy().replace('\'', "'\\''"))
-    }
-
     #[tokio::test]
     async fn shell_contract_create_attach_resize_detach_reattach_and_stop() {
-        let Some(hc) = crate::hc::find_hc() else {
-            eprintln!("skipping workspace terminal contract because hc is unavailable");
-            return;
-        };
         let scratch = tempfile::Builder::new()
             .prefix("hwt-")
             .tempdir_in("/tmp")
             .unwrap();
-        let wrapper = scratch.path().join("hc");
-        std::fs::write(&wrapper, format!(
-            "#!/bin/sh\nexport HC_SESSION={} XDG_CONFIG_HOME={} XDG_STATE_HOME={} XDG_RUNTIME_DIR={}\nunset HC_SOCKET\nexec {} \"$@\"\n",
-            ulid::Ulid::new().to_string().to_lowercase(),
-            shell_quote(scratch.path()),
-            shell_quote(scratch.path()),
-            shell_quote(scratch.path()),
-            shell_quote(&hc),
-        )).unwrap();
-        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let core = TestCore(Hc { bin: wrapper });
+        let Some(core) = TestCore::new(scratch.path()) else {
+            eprintln!("skipping the terminal contract because hc is unavailable");
+            return;
+        };
         let hc = &core.0;
         let db = store::open(&scratch.path().join("test.db")).unwrap();
-        let project = store::project_add(&db, "test", scratch.path().to_str().unwrap()).unwrap();
-        let project_ws = store::workspace_insert(
-            &db,
-            "project-ws",
-            &project.id,
-            None,
-            "project",
-            &project.path,
-            None,
-            None,
-        )
-        .unwrap();
-        let worktree = scratch.path().join("worktree");
+        let root = scratch.path().canonicalize().unwrap();
+        let project = store::project_add(&db, "test", root.to_str().unwrap()).unwrap();
+        let worktree = root.join("worktree");
         std::fs::create_dir(&worktree).unwrap();
-        let ws = store::workspace_insert(
-            &db,
-            "worktree-ws",
-            &project.id,
-            None,
-            "worktree",
-            worktree.to_str().unwrap(),
-            None,
-            None,
-        )
-        .unwrap();
+        let in_worktree = Folder {
+            project_id: project.id.clone(),
+            work_dir: worktree.to_str().unwrap().into(),
+            worktree: true,
+            branch: None,
+        };
+        let [session, other] =
+            [(); 2].map(|_| store::session_insert(&db, &in_worktree, "echo", "ask", None).unwrap());
+        let main = file_root(&db, &project.id, None).unwrap();
+        let folder = file_root(&db, &project.id, Some(&session.id)).unwrap();
+        let dir = folder.work_dir.as_str();
 
-        let project_terminal = create(hc, &project_ws, false).await.unwrap();
-        assert_eq!(project_terminal.cwd, project_ws.work_dir);
-        let first = create(hc, &ws, false).await.unwrap();
-        let second = create(hc, &ws, true).await.unwrap();
-        assert_eq!(first.cwd, ws.work_dir);
-        assert_eq!(list(hc, &ws, false).await.unwrap().len(), 2);
-        assert!(owned_terminal(hc, &project_ws, &first.address)
-            .await
-            .is_err());
+        let project_terminal = create(hc, &main).await.unwrap();
+        assert_eq!(project_terminal.cwd, main.work_dir);
+        let first = create(hc, &folder).await.unwrap();
+        let second = create(hc, &folder).await.unwrap();
+        assert_eq!(first.cwd, folder.work_dir);
+        // The other session of the worktree has the same terminals, the project folder has its own.
+        let shared = file_root(&db, &project.id, Some(&other.id)).unwrap().work_dir;
+        let addresses = |terminals: Vec<Terminal>| terminals.into_iter().map(|t| t.address).collect::<Vec<_>>();
+        assert_eq!(
+            addresses(list(hc, &shared, false).await.unwrap()),
+            [first.address.clone(), second.address.clone()]
+        );
+        assert_eq!(
+            addresses(list(hc, &main.work_dir, false).await.unwrap()),
+            [project_terminal.address.clone()]
+        );
+        assert_eq!(
+            owned_terminal(hc, &main.work_dir, &first.address).await.unwrap_err().code,
+            "terminal_not_found"
+        );
 
         let (viewer, reader) = attach(hc_attach_command(hc, &first.address), size(24, 80)).unwrap();
         let output = wait_for_output(reader);
@@ -1105,8 +1029,7 @@ mod tests {
             .lock()
             .write_all(b"printf 'ready_%s\\n' \"$(pwd -P)\"; sleep 60\r")
             .unwrap();
-        let dir = worktree.canonicalize().unwrap();
-        expect_output(&output, &format!("ready_{}", dir.display()));
+        expect_output(&output, &format!("ready_{dir}"));
         viewer.master.resize(size(32, 96)).unwrap();
         tokio::time::timeout(Duration::from_secs(5), async {
             loop {
@@ -1155,16 +1078,16 @@ mod tests {
         let home = || Ok("/tmp".to_owned());
         assert_eq!(terminal_directory(&app, None, None, home).unwrap(), "/tmp");
         assert_eq!(
-            terminal_directory(&app, None, Some(&project.id), home).unwrap(),
+            terminal_directory(&app, Some(&project.id), None, home).unwrap(),
             project.path
         );
-        let cwd = terminal_directory(&app, Some(&ws.id), Some(&project.id), home).unwrap();
+        let cwd = terminal_directory(&app, Some(&project.id), Some(&session.id), home).unwrap();
         let floating = create_floating(hc, &cwd).await.unwrap();
         let next = create_floating(hc, &project.path).await.unwrap();
         assert_eq!(floating_list(hc).await.unwrap().len(), 2);
-        assert_eq!(floating.cwd, ws.work_dir);
-        assert_eq!(list(hc, &ws, false).await.unwrap().len(), 2);
-        assert!(owned_terminal(hc, &ws, &floating.address).await.is_err());
+        assert_eq!(floating.cwd, dir);
+        assert_eq!(list(hc, dir, false).await.unwrap().len(), 2);
+        assert!(owned_terminal(hc, dir, &floating.address).await.is_err());
         let (viewer, reader) = attach(hc_attach_command(hc, &floating.address), size(24, 80)).unwrap();
         let output = wait_for_output(reader);
         expect_output(&output, "\x1b[");
@@ -1200,50 +1123,19 @@ mod tests {
         stop(hc, next).await.unwrap();
 
         hc.kill(&first.address).await.unwrap();
-        let live = list(hc, &ws, false).await.unwrap();
+        let live = list(hc, dir, false).await.unwrap();
         assert_eq!(live.len(), 1);
         assert_eq!(live[0].address, second.address);
-        assert_eq!(live[0].label(TERMINAL_VIEW), Some("tab"));
-        assert_eq!(list(hc, &ws, true).await.unwrap().len(), 2);
-        hc.rm(&first.address).await.unwrap();
-        let child_pid = worktree.join("child.pid");
-        let script = r#"trap 'exit 0' HUP; (trap '' HUP; exec sleep 30) & echo $! > "$1"; wait"#;
-        let command = format!(
-            "exec /bin/zsh -fc {} zsh {}",
-            shell_words::quote(script),
-            shell_quote(&child_pid),
-        );
-        hc.send(&second.address, &command).await.unwrap();
-        let pid = tokio::time::timeout(Duration::from_secs(5), async {
-            loop {
-                if let Ok(text) = std::fs::read_to_string(&child_pid) {
-                    if let Ok(pid) = text.trim().parse::<u32>() {
-                        break sysinfo::Pid::from_u32(pid);
-                    }
-                }
-                tokio::time::sleep(Duration::from_millis(25)).await;
-            }
-        })
-        .await
-        .expect("terminal child should start");
-        let terminal = owned_terminal(hc, &ws, &second.address).await.unwrap();
-        close_shell_tab(hc, terminal).await.unwrap();
-        let mut system = sysinfo::System::new();
-        system.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
-        if let Some(process) = system.process(pid).filter(|process| {
-            !matches!(process.status(), sysinfo::ProcessStatus::Zombie | sysinfo::ProcessStatus::Dead)
-        }) {
-            process.kill();
-            panic!("closing the shell tab left a running child process");
-        }
-        assert!(list(hc, &ws, true).await.unwrap().is_empty());
+        assert_eq!(list(hc, dir, true).await.unwrap().len(), 2);
+        stop_all(&start_app(), dir).await.unwrap();
+        assert!(list(hc, dir, true).await.unwrap().is_empty());
         assert_eq!(hc.get(&project_terminal.address).await.unwrap().state, "live");
         stop(hc, project_terminal).await.unwrap();
 
-        verify_neovim_reuses_terminal(hc, &project_ws, &ws).await;
+        verify_neovim_reuses_terminal(hc, &main, &folder).await;
     }
 
-    async fn verify_neovim_reuses_terminal(hc: &Hc, project: &Workspace, worktree: &Workspace) {
+    async fn verify_neovim_reuses_terminal(hc: &Hc, project: &Folder, worktree: &Folder) {
         let Some(nvim) = neovim_on_path() else {
             eprintln!("skipping Neovim terminal contract because nvim is unavailable");
             return;
@@ -1267,18 +1159,18 @@ mod tests {
         let terminal = start_neovim(hc, worktree, &launcher, first.to_str().unwrap())
             .await
             .unwrap();
-        let listed = list(hc, worktree, false).await.unwrap();
+        let listed = list(hc, &worktree.work_dir, false).await.unwrap();
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].address, terminal.address);
         assert_eq!(listed[0].label(NVIM_NATIVE_TUI), Some("1"));
         let mut previous = listed[0].clone();
         previous.address = "previous".into();
         previous.labels.remove(NVIM_NATIVE_TUI);
-        assert!(find_neovim_for_tab(vec![previous.clone()]).is_none());
-        let (selected, socket) = find_neovim_for_tab(vec![previous, listed[0].clone()]).unwrap();
+        assert!(find_neovim(vec![previous.clone()]).is_none());
+        let (selected, socket) = find_neovim(vec![previous, listed[0].clone()]).unwrap();
         assert_eq!(selected.address, terminal.address);
         let socket = socket.as_str();
-        assert!(list(hc, project, false).await.unwrap().is_empty());
+        assert!(list(hc, &project.work_dir, false).await.unwrap().is_empty());
         let command = neovim_attach_command(&nvim, socket).await.unwrap();
         let (viewer, reader) = attach(command, size(29, 143)).unwrap();
         let screen = wait_for_output(reader);
@@ -1310,7 +1202,7 @@ mod tests {
 
         drop(viewer);
         drop(screen);
-        let (reattached, _) = find_neovim_for_tab(list(hc, worktree, false).await.unwrap()).unwrap();
+        let (reattached, _) = find_neovim(list(hc, &worktree.work_dir, false).await.unwrap()).unwrap();
         assert_eq!(reattached.pid, Some(editor_pid));
         open_neovim_buffer(&nvim, socket, second.to_str().unwrap())
             .await
@@ -1332,7 +1224,7 @@ mod tests {
         let swap = neovim_expr(&nvim, socket, "swapname('%')").await;
         let swap = Path::new(&swap);
         assert!(swap.is_file());
-        let error = close_neovim_tab(hc, worktree, &terminal.address)
+        let error = close_neovim(hc, &worktree.work_dir, &terminal.address)
             .await
             .unwrap_err();
         assert!(error.message.contains("E37"), "{}", error.message);
@@ -1340,7 +1232,7 @@ mod tests {
         assert_eq!(neovim_expr(&nvim, socket, "getline(1)").await, saved_line);
 
         neovim_expr(&nvim, socket, "execute('write')").await;
-        close_neovim_tab(hc, worktree, &terminal.address)
+        close_neovim(hc, &worktree.work_dir, &terminal.address)
             .await
             .unwrap();
         tokio::time::timeout(Duration::from_secs(5), async {
@@ -1352,7 +1244,7 @@ mod tests {
         .expect("the remote UI should exit when its Neovim server stops");
         assert!(!swap.exists());
         assert!(!Path::new(socket).parent().unwrap().exists());
-        assert!(list(hc, worktree, true).await.unwrap().is_empty());
+        assert!(list(hc, &worktree.work_dir, true).await.unwrap().is_empty());
 
         let reopened = start_neovim(hc, worktree, &launcher, second.to_str().unwrap())
             .await
@@ -1362,10 +1254,10 @@ mod tests {
         let (_viewer, reader) = attach(command, size(36, 151)).unwrap();
         let screen = wait_for_output(reader);
         expect_output(&screen, saved_line);
-        close_neovim_tab(hc, worktree, &reopened.address)
+        close_neovim(hc, &worktree.work_dir, &reopened.address)
             .await
             .unwrap();
-        assert!(list(hc, worktree, true).await.unwrap().is_empty());
+        assert!(list(hc, &worktree.work_dir, true).await.unwrap().is_empty());
 
         // A process that stays alive without opening the RPC socket must be rolled back.
         let stalled = root.join("nvim-stalled");
@@ -1375,7 +1267,7 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(error.code, "nvim_timeout");
-        assert!(list(hc, worktree, true).await.unwrap().is_empty());
+        assert!(list(hc, &worktree.work_dir, true).await.unwrap().is_empty());
     }
 
     async fn neovim_expr(nvim: &Path, socket: &str, expr: &str) -> String {

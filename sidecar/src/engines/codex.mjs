@@ -1,11 +1,11 @@
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { realpathSync, readFileSync } from 'node:fs';
+import { existsSync, realpathSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { userQuestions } from './user-question.mjs';
-import { listCodexWorkspaceSkills } from './codex-skills.mjs';
+import { listCodexProjectSkills } from './codex-skills.mjs';
 import { codexFileChangeInput, createCodexActivity } from './codex-activity.mjs';
 import { CODEX_WORKER_NOTE } from '../conductor.mjs';
 
@@ -24,12 +24,12 @@ const TITLE_DISABLED_FEATURES = [
   'standalone_web_search', 'tool_suggest', 'unified_exec', 'view_image',
 ];
 
-export function connectCodex(binary, cwd, onEvent = () => {}, onExit = () => {}, workspaceMcp) {
+export function connectCodex(binary, cwd, onEvent = () => {}, onExit = () => {}, herdsmanMcp) {
   const args = ['app-server', '--listen', 'stdio://', '--enable', 'default_mode_request_user_input'];
-  if (workspaceMcp) {
-    const key = 'mcp_servers.herdsman-workspace';
-    args.push('-c', `${key}.enabled=true`, '-c', `${key}.command=${JSON.stringify(workspaceMcp.command)}`,
-      '-c', `${key}.args=${JSON.stringify(workspaceMcp.args)}`);
+  if (herdsmanMcp) {
+    const key = 'mcp_servers.herdsman';
+    args.push('-c', `${key}.enabled=true`, '-c', `${key}.command=${JSON.stringify(herdsmanMcp.command)}`,
+      '-c', `${key}.args=${JSON.stringify(herdsmanMcp.args)}`);
   }
   const child = spawn(binary, args, {
     cwd,
@@ -62,7 +62,7 @@ export function connectCodex(binary, cwd, onEvent = () => {}, onExit = () => {},
       const { resolve, reject, method, timer } = requests.get(message.id);
       requests.delete(message.id);
       clearTimeout(timer);
-      if (message.error) reject(Object.assign(new Error(`Codex rejected ${method}. Check sign-in, workspace and thread availability.`), { rejected: true, code: message.error.code }));
+      if (message.error) reject(Object.assign(new Error(`Codex rejected ${method}. Check sign-in, folder and thread availability.`), { rejected: true, code: message.error.code }));
       else resolve(message.result);
     } else if (message.method) {
       const respond = (result) => write({ id: message.id, result });
@@ -119,16 +119,17 @@ function sameDirectory(left, right) {
 
 async function readThread(rpc, cwd, threadId, includeTurns) {
   const { thread } = await rpc.request('thread/read', { threadId, includeTurns });
-  if (!sameDirectory(thread.cwd, cwd)) throw new Error('This Codex thread belongs to a different workspace folder.');
+  // A thread whose own folder is gone can continue in another one. Resuming moves it there.
+  if (existsSync(thread.cwd) && !sameDirectory(thread.cwd, cwd)) throw new Error('This Codex thread belongs to a different folder.');
   if (thread.status?.type === 'active') throw new Error('Finish the current Codex turn before opening this thread.');
   return thread;
 }
 
-async function* cliThreads(rpc, cwd) {
+async function* cliThreads(rpc) {
   let cursor;
   do {
     const page = await rpc.request('thread/list', {
-      cwd, cursor, archived: false, currentAccountOnly: true, sourceKinds: ['cli', 'exec'], limit: 100,
+      cursor, archived: false, currentAccountOnly: true, sourceKinds: ['cli', 'exec'], limit: 100,
     });
     yield* page.data;
     cursor = page.nextCursor;
@@ -193,16 +194,11 @@ export async function probeCodex(binary, cwd, action, threadId) {
       return { id: thread.id, name: thread.name || thread.preview || thread.id };
     }
     const threads = [];
-    const history = action === 'history';
-    for await (const thread of cliThreads(rpc, history ? undefined : cwd)) {
-      if (history) {
-        threads.push({
-          id: thread.id, cwd: thread.cwd, name: thread.name || '', preview: thread.preview || '',
-          updated_at: (thread.updatedAt ?? 0) * 1000,
-        });
-      } else if (sameDirectory(thread.cwd, cwd)) {
-        threads.push({ id: thread.id, name: thread.name || thread.preview || thread.id });
-      }
+    for await (const thread of cliThreads(rpc)) {
+      threads.push({
+        id: thread.id, cwd: thread.cwd, name: thread.name || '', preview: thread.preview || '',
+        updated_at: (thread.updatedAt ?? 0) * 1000,
+      });
     }
     return threads;
   } finally {
@@ -375,7 +371,7 @@ export function createCodexEngine(ctx) {
         fail(new Error('Codex disconnected. Resume the session to reconnect.'));
       }
       active?.();
-    }, ctx.workspaceMcp);
+    }, ctx.herdsmanMcp);
     return connection;
   }
   rpc = connect();
@@ -700,7 +696,7 @@ export function createCodexEngine(ctx) {
       ctx.beforeStartThread?.();
       result = await rpc.request('thread/start', settings);
     }
-    if (!sameDirectory(result.thread.cwd, ctx.cwd)) throw new Error('This Codex thread belongs to a different workspace folder.');
+    if (!sameDirectory(result.thread.cwd, ctx.cwd)) throw new Error('This Codex thread belongs to a different folder.');
     threadId = result.thread.id;
     resolvedModel = result.model;
     // A resume without an explicit model may restore the thread's saved effort.
@@ -725,10 +721,10 @@ export function createCodexEngine(ctx) {
   });
   initialized.catch((error) => { if (!stopped) fail(error); });
 
-  async function workspaceSkills() {
+  async function projectSkills() {
     const connection = rpc;
     await connection.ready;
-    const catalog = await listCodexWorkspaceSkills(connection, ctx.cwd);
+    const catalog = await listCodexProjectSkills(connection, ctx.cwd);
     for (const name of catalog.skills.keys()) knownSkillNames.add(name);
     return catalog;
   }
@@ -738,7 +734,7 @@ export function createCodexEngine(ctx) {
     if (!name) return;
     let catalog;
     try {
-      catalog = await workspaceSkills();
+      catalog = await projectSkills();
     } catch (error) {
       if (knownSkillNames.has(name)) throw new Error(`Could not check skill "${name}". ${error.message}`);
       return;
@@ -747,7 +743,7 @@ export function createCodexEngine(ctx) {
     if (skill) return { type: 'skill', name, path: skill.path };
     const reason = catalog.unavailable.get(name);
     if (reason) throw new Error(`Cannot use skill "${name}": ${reason}.`);
-    if (knownSkillNames.has(name)) throw new Error(`Skill "${name}" is no longer available in this workspace. Its definition may have been moved or become unreadable.`);
+    if (knownSkillNames.has(name)) throw new Error(`Skill "${name}" is no longer available in this folder. Its definition may have been moved or become unreadable.`);
   }
 
   let defaultModel;
@@ -936,7 +932,7 @@ export function createCodexEngine(ctx) {
       }
     },
     async listCommands() {
-      const { skills } = await workspaceSkills();
+      const { skills } = await projectSkills();
       return [
         { name: 'compact', description: 'Compact context', argument_hint: '', builtin: true },
         ...[...skills.values()].map(({ name, description }) => ({ name, description, argument_hint: '', builtin: false })),
@@ -989,7 +985,7 @@ export function createCodexEngine(ctx) {
           if (stopped) throw new Error('The Codex session stopped before the turn began.');
           const { sandbox, ...approval } = permissions(mode);
           if ((!sandbox && hasPermissionOverride) || (submission && !effort && hasReasoningOverride)) {
-            // A fresh connection with an explicit model restores workspace defaults on the same thread.
+            // A fresh connection with an explicit model restores the defaults of the folder on the same thread.
             const replacement = connect();
             pendingReplacement = replacement;
             try {

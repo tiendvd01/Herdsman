@@ -88,7 +88,7 @@ pub async fn binary_integrations(st: St<'_>) -> AppResult<Vec<BinaryIntegration>
             detect("Node.js", st.node.clone()),
             detect("Codex", Runtime::Codex.installed(&st)),
             detect("Claude Code", Runtime::Claude.installed(&st)),
-            detect("Neovim", crate::workspace_terminal::neovim_on_path()),
+            detect("Neovim", crate::folder_terminal::neovim_on_path()),
             detect("Git", on_path("git")),
             detect(
                 "TypeScript language server",

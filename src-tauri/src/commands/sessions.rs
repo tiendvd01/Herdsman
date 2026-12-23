@@ -1,9 +1,10 @@
 use super::St;
 use crate::agent;
 use crate::error::{AppError, AppResult};
+use crate::git;
 use crate::hc::TerminalChildren;
 use crate::state::AppState;
-use crate::store::{self, Session};
+use crate::store::{self, Folder, Project, Session};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::Path;
@@ -19,99 +20,200 @@ pub(super) fn check_engine(engine: &str) -> AppResult<()> {
     Ok(())
 }
 
-#[tauri::command]
-pub fn session_history(st: St<'_>, workspace_id: String) -> AppResult<Vec<Session>> {
-    let sessions = store::session_list(&st.db.lock(), &workspace_id)?;
+#[tauri::command(async)]
+pub fn session_list(st: St<'_>) -> AppResult<Vec<Session>> {
+    let sessions = store::session_list(&st.db.lock())?;
     Ok(sessions.into_iter().map(|session| with_completion(&st, session)).collect())
 }
 
-fn with_completion(st: &AppState, mut session: Session) -> Session {
+/// The sessions whose files a branch switch in this folder changes. They can belong to other projects of the repository.
+#[tauri::command]
+pub async fn session_checkout_peers(st: St<'_>, project_id: String, session_id: Option<String>) -> AppResult<Vec<String>> {
+    let (folder, sessions) = {
+        let db = st.db.lock();
+        (super::files::file_root(&db, &project_id, session_id.as_deref())?, store::session_list(&db)?)
+    };
+    Ok(git::checkout_peers(
+        Path::new(&folder.work_dir),
+        sessions.into_iter().map(|session| (session.id, session.work_dir)).collect(),
+    ).await)
+}
+
+pub(super) fn with_completion(st: &AppState, mut session: Session) -> Session {
+    let log = st.session_dir(&session.id).join("events.ndjson");
+    session.completed_at = agent::last_turn_completed_at(&log);
     if session.status == "idle" {
-        session.completion_seq = agent::completed_turn(&st.session_dir(&session.id).join("events.ndjson"))
-            .map(|(seq, _)| seq);
+        session.completion_seq = agent::completed_turn(&log).map(|(seq, _)| seq);
     }
     session
 }
 
+/// Where a new session works.
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Place {
+    Project,
+    /// A new worktree for a new branch, which starts from the default branch unless another one is named.
+    NewBranch { branch: String, base_branch: Option<String> },
+    NewBranchFromRef { branch: String, base_ref: super::git_remote::WorktreeBaseRef },
+    /// A new worktree for a branch that exists.
+    Branch { branch: String },
+    /// A worktree that exists.
+    Worktree { path: String },
+}
+
+/// The folder for a new session, and whether its worktree was made just now.
+async fn prepare_folder(st: &AppState, project: &Project, place: Place) -> AppResult<(Folder, bool)> {
+    let repo = Path::new(&project.path);
+    if !matches!(place, Place::Project) && !git::is_repo(repo).await {
+        return Err(AppError::new("not_a_repo", "The project is not a Git repository, so it cannot have worktrees."));
+    }
+    let new_path = |branch: &str| {
+        let slug = git::slug(branch);
+        let fallback = st.data_dir.join("worktrees");
+        let path = git::worktree_path(repo, &slug, &fallback);
+        // Different branches can have the same slug, or none.
+        if slug.is_empty() || path.exists() {
+            git::worktree_path(repo, &format!("{slug}-{}", store::new_id()), &fallback)
+        } else {
+            path
+        }
+    };
+    let (path, branch) = match place {
+        Place::Project => return Ok((Folder::project(project), false)),
+        Place::Worktree { path } => {
+            let real = tokio::fs::canonicalize(&path).await.ok();
+            let worktree = git::linked_worktrees(repo).await?.into_iter()
+                .find(|worktree| Some(Path::new(&worktree.path)) == real.as_deref())
+                .ok_or_else(|| AppError::new("worktree_unavailable", "This folder is not a worktree of the project."))?;
+            let folder = Folder { project_id: project.id.clone(), work_dir: worktree.path, worktree: true, branch: worktree.branch };
+            return Ok((folder, false));
+        }
+        Place::NewBranch { branch, base_branch } => {
+            let base = match base_branch {
+                Some(base) => base,
+                None => git::default_branch(repo, &git::branches(repo).await?).await
+                    .ok_or_else(|| AppError::new("base_not_found", "No default branch is available"))?,
+            };
+            let path = new_path(&branch);
+            git::worktree_add(repo, &path, &branch, &base).await?;
+            (path, branch)
+        }
+        Place::NewBranchFromRef { branch, base_ref } => {
+            let commit = base_ref.resolve(repo).await?;
+            let path = new_path(&branch);
+            git::worktree_add_from_commit(repo, &path, &branch, &commit).await?;
+            (path, branch)
+        }
+        Place::Branch { branch } => {
+            let path = new_path(&branch);
+            git::worktree_add_existing(repo, &path, &branch).await?;
+            (path, branch)
+        }
+    };
+    let work_dir = std::fs::canonicalize(&path)?.to_string_lossy().into_owned();
+    Ok((Folder { project_id: project.id.clone(), work_dir, worktree: true, branch: Some(branch) }, true))
+}
+
 #[tauri::command]
 pub async fn session_create(
-    st: St<'_>,
-    workspace_id: String,
-    engine: Option<String>,
-    permission_mode: Option<String>,
-    title: Option<String>,
+    st: St<'_>, project_id: String, place: Place, engine: String, permission_mode: Option<String>, title: Option<String>,
 ) -> AppResult<Session> {
-    let _lifecycle = crate::workspace_terminal::LIFECYCLE.lock().await;
-    let engine = engine.unwrap_or_else(|| "claude".into());
-    check_engine(&engine)?;
-    let mode = permission_mode.as_deref();
-    if let Some(mode) = mode {
+    create_session(st.inner(), &project_id, place, &engine, permission_mode.as_deref(), title.as_deref()).await
+}
+
+/// Starts a session, or leaves nothing behind but the new branch.
+pub async fn create_session(
+    st: &Arc<AppState>, project_id: &str, place: Place, engine: &str, permission_mode: Option<&str>, title: Option<&str>,
+) -> AppResult<Session> {
+    check_engine(engine)?;
+    if let Some(mode) = permission_mode {
         if engine == "codex" && !matches!(mode, "ask" | "auto" | "accept_edits" | "custom")
             || engine != "codex" && mode == "custom"
         {
             return Err(AppError::new("bad_mode", mode));
         }
     }
-    let title = title.as_deref().map(str::trim).filter(|title| !title.is_empty());
-    if title.is_some_and(|title| title.contains(['\r', '\n'])) {
-        return Err(AppError::new("bad_title", "Session title must fit on one line"));
+    let title = title.filter(|title| !title.trim().is_empty()).map(one_line).transpose()?;
+    let project = store::project_get(&st.db.lock(), project_id)?;
+    if project.missing {
+        return Err(AppError::new("project_missing", "The project folder no longer exists"));
     }
-    let (ws, s, preferred_effort) = {
-        let db = st.db.lock();
-        let ws = store::workspace_get(&db, &workspace_id)?;
-        if ws.deleted_at.is_some() {
-            return Err(AppError::new("workspace_deleted", "This workspace was deleted"));
+    let (folder, new_worktree) = prepare_folder(st, &project, place).await?;
+    let _lifecycle = crate::folder_terminal::LIFECYCLE.lock().await;
+    let started = start_session(st, &folder, engine, permission_mode, title).await;
+    if new_worktree && started.is_err() {
+        if let Err(error) = git::worktree_remove(Path::new(&project.path), Path::new(&folder.work_dir), true).await {
+            eprintln!("Could not remove worktree {}: {error}", folder.work_dir);
         }
-        let preferred_effort = store::reasoning_effort_preference(&db, &engine)?;
-        let s = store::new_conversation_insert(&db, &workspace_id, &engine, mode, title)?;
-        (ws, s, preferred_effort)
-    };
-    // Start the sidecar in the background so the tab opens at once. Commands to the
-    // session wait on `starting` until the launch finishes (see agent::connect).
-    let (tx, rx) = tokio::sync::watch::channel(None);
-    st.starting.lock().insert(s.id.clone(), rx);
-    let state: Arc<AppState> = st.inner().clone();
-    let session = s.clone();
-    tokio::spawn(async move {
-        let _lifecycle = _lifecycle;
-        let result = start_new_session(&state, &session, &ws, preferred_effort).await;
-        match &result {
-            Ok(()) => { state.starting.lock().remove(&session.id); }
-            Err(e) => {
-                state.emit("session:events", json!({"session_id": session.id, "events": [], "closed": true, "error": e}));
+    } else if new_worktree {
+        if let Err(error) = crate::worktree_postscript::start(st.clone(), &folder) {
+            eprintln!("Could not start the worktree postscript: {error}");
+        }
+        let st = st.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(error) = crate::project_codegraph::init_new_worktree(&st, &folder.work_dir).await {
+                eprintln!("Could not initialize CodeGraph for worktree {}: {error}", folder.work_dir);
             }
-        }
-        let _ = tx.send(Some(result.map_err(|e| (e.code, e.message))));
-        state.emit("workspace:changed", json!({"project_id": ws.project_id, "workspace_id": ws.id}));
-    });
-    Ok(s)
+        });
+    }
+    let session = started?;
+    st.emit("sessions:changed", json!({"project_id": project_id}));
+    Ok(session)
 }
 
-async fn start_new_session(st: &AppState, s: &Session, ws: &store::Workspace, preferred_effort: Option<String>) -> AppResult<()> {
-    agent::spawn_new_sidecar(st, s, ws).await?;
-    if let Some(effort) = preferred_effort {
-        let command = json!({"cmd": "check_reasoning", "effort": effort});
-        if agent::command_while_starting(st, &s.id, command).await.is_ok() {
-            let db = st.db.lock();
-            let session = store::session_get(&db, &s.id)?;
-            store::session_set_reasoning_effort(&db, &s.id, Some(&effort), session.model.as_deref(), None, false)?;
+async fn start_session(
+    st: &AppState, folder: &Folder, engine: &str, permission_mode: Option<&str>, title: Option<&str>,
+) -> AppResult<Session> {
+    if !Path::new(&folder.work_dir).is_dir() {
+        return Err(AppError::new("work_dir_missing", "The folder for this session no longer exists"));
+    }
+    let (session, effort) = {
+        let db = st.db.lock();
+        let effort = store::reasoning_effort_preference(&db, engine)?;
+        (store::new_conversation_insert(&db, folder, engine, permission_mode, title)?, effort)
+    };
+    let ready = async {
+        agent::spawn_new_sidecar(st, &session).await?;
+        agent::wait_for_sidecar(st, &session.id).await?;
+        if let Some(effort) = effort {
+            // The model of this session may not have the saved level.
+            let check = json!({"cmd": "check_reasoning", "effort": effort});
+            if agent::command(st, &session.id, check).await.is_ok() {
+                let db = st.db.lock();
+                let model = store::session_get(&db, &session.id)?.model;
+                store::session_set_reasoning_effort(&db, &session.id, Some(&effort), model.as_deref(), None, false)?;
+            }
+        }
+        store::session_get(&st.db.lock(), &session.id)
+    }.await;
+    if ready.is_err() {
+        discard_session(st, &session).await;
+    }
+    ready
+}
+
+/// Removes every trace of a session that never held a conversation.
+pub(super) async fn discard_session(st: &AppState, session: &Session) {
+    for terminal in agent::session_terminals(st, session).await.unwrap_or_default() {
+        if let Ok(hc) = st.hc() {
+            let _ = crate::folder_terminal::stop(hc, terminal).await;
         }
     }
-    Ok(())
+    let _ = std::fs::remove_dir_all(st.session_dir(&session.id));
+    if let Err(error) = st.db.lock().execute("DELETE FROM sessions WHERE id = ?1", [&session.id]) {
+        eprintln!("Could not delete session {}: {error}", session.id);
+    }
 }
 
 #[tauri::command]
 pub async fn session_open(st: St<'_>, id: String) -> AppResult<()> {
-    let archived = {
-        let db = st.db.lock();
-        let session = store::session_get(&db, &id)?;
-        store::workspace_get(&db, &session.workspace_id)?.deleted_at.is_some()
-    };
-    if archived {
+    // A closed session has no agent to connect to.
+    if store::session_get(&st.db.lock(), &id)?.listed {
+        agent::open_view(st.inner().clone(), id);
+    } else {
         agent::open_saved_history(st.inner().clone(), id);
-        return Ok(());
     }
-    agent::open_view(st.inner().clone(), id);
     Ok(())
 }
 
@@ -186,18 +288,39 @@ pub async fn session_prompt(
             agent::command(&st, &id, prompt).await?;
         }
     }
-    record_prompt_activity(&st, &id)?;
+    record_prompt_activity(&st, &id, &text)?;
     Ok(tracked)
 }
 
-fn record_prompt_activity(st: &AppState, id: &str) -> AppResult<()> {
+/// A session took this message. The first one names the session until its agent provides a title.
+fn record_prompt_activity(st: &AppState, id: &str, text: &str) -> AppResult<()> {
     let db = st.db.lock();
-    let s = store::session_get(&db, id)?;
+    let session = store::session_get(&db, id)?;
+    if session.title.is_none() {
+        let title = crate::claude_history::prompt_title(text);
+        store::session_set_title(&db, id, if title.is_empty() { "Attachment" } else { &title }, true)?;
+    }
     store::session_touch(&db, id)?;
-    store::session_set_pinned(&db, id, true)?;
-    let ws = store::workspace_get(&db, &s.workspace_id)?;
-    st.emit("workspace:changed", json!({"project_id": ws.project_id, "workspace_id": ws.id}));
+    store::session_set_listed(&db, id, true)?;
+    drop(db);
+    st.emit("sessions:changed", json!({"project_id": session.project_id}));
     Ok(())
+}
+
+#[tauri::command]
+pub fn session_rename(st: St<'_>, id: String, title: String) -> AppResult<()> {
+    let session = store::session_get(&st.db.lock(), &id)?;
+    store::session_set_title(&st.db.lock(), &id, one_line(&title)?, false)?;
+    st.emit("sessions:changed", json!({"project_id": session.project_id}));
+    Ok(())
+}
+
+fn one_line(title: &str) -> AppResult<&str> {
+    let title = title.trim();
+    if title.is_empty() || title.contains(['\r', '\n']) {
+        return Err(AppError::new("bad_title", "Enter a session title on one line"));
+    }
+    Ok(title)
 }
 
 #[derive(Deserialize)]
@@ -227,7 +350,12 @@ pub enum PromptQueueAction {
 
 #[tauri::command]
 pub async fn session_prompt_queue(st: St<'_>, id: String, action: PromptQueueAction) -> AppResult<()> {
-    let record_activity = matches!(&action, PromptQueueAction::Enqueue { .. } | PromptQueueAction::Retry { .. });
+    let message = match &action {
+        PromptQueueAction::Enqueue { text, .. } => Some(text.clone()),
+        // It named the session when it entered the queue.
+        PromptQueueAction::Retry { .. } => Some(String::new()),
+        _ => None,
+    };
     let command = match action {
         PromptQueueAction::Enqueue { message_id, text, images, files } => {
             let session = store::session_get(&st.db.lock(), &id)?;
@@ -266,8 +394,8 @@ pub async fn session_prompt_queue(st: St<'_>, id: String, action: PromptQueueAct
             error
         }
     })?;
-    if record_activity {
-        record_prompt_activity(&st, &id)?;
+    if let Some(text) = message {
+        record_prompt_activity(&st, &id, &text)?;
     }
     Ok(())
 }
@@ -373,37 +501,7 @@ pub async fn session_set_permission_mode(st: St<'_>, id: String, mode: String, c
     if mode == "bypass" && !confirm_bypass.unwrap_or(false) {
         return Err(AppError::new("confirm_required", "Bypass all approvals mode requires confirmation"));
     }
-    let command = json!({"cmd": "set_permission_mode", "mode": mode});
-    if let Err(error) = agent::command(&st, &id, command.clone()).await {
-        let outdated = matches!(mode.as_str(), "accept_edits" | "bypass" | "custom")
-            && (error.message == "Choose Ask or Workspace write for Codex."
-                || mode == "custom" && error.code == "bad_mode" && error.message == "invalid mode");
-        if !outdated {
-            return Err(error);
-        }
-        let session = store::session_get(&st.db.lock(), &id)?;
-        if session.engine != "codex" {
-            return Err(error);
-        }
-        if session.status != "idle" {
-            return Err(AppError::new("agent_busy", "Wait for the Codex turn to finish before updating permissions."));
-        }
-        let terminal = session.hc_terminal.ok_or(error)?;
-        let hc = st.hc()?;
-        agent::command(&st, &id, json!({"cmd": "shutdown"})).await?;
-        for _ in 0..25 {
-            if !hc.get(&terminal).await.is_ok_and(|term| term.state == "live") {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(80)).await;
-        }
-        let resumed = session_resume(st.clone(), id.clone()).await?;
-        if resumed.hc_terminal.as_deref() == Some(terminal.as_str()) {
-            return Err(AppError::new("agent_restart", "Codex is still stopping. Try changing permissions again."));
-        }
-        agent::open_view(st.inner().clone(), id.clone());
-        agent::command(&st, &id, command).await?;
-    }
+    agent::command(&st, &id, json!({"cmd": "set_permission_mode", "mode": mode})).await?;
     store::session_confirm_permission_mode(&st.db.lock(), &id, &mode)
 }
 
@@ -443,7 +541,7 @@ pub async fn session_edit_prompt(st: St<'_>, id: String, before_seq: u64, text: 
         "cmd": "edit_prompt", "id": edit_id, "before_seq": before_seq, "text": text,
         "reasoning_effort": session.reasoning_effort,
     })).await.map_err(upgrade_session_command_error)?;
-    record_prompt_activity(&st, &id)?;
+    record_prompt_activity(&st, &id, &text)?;
     Ok(())
 }
 
@@ -457,7 +555,7 @@ pub async fn session_fork(st: St<'_>, id: String, request_id: String, through_se
     let request_bytes = u128::from_str_radix(&compact_id, 16)
         .map_err(|_| AppError::new("bad_request_id", "Invalid fork request ID."))?;
     let fork_id = ulid::Ulid::from(request_bytes).to_string().to_lowercase();
-    let _lifecycle = crate::workspace_terminal::LIFECYCLE.lock().await;
+    let _lifecycle = crate::folder_terminal::LIFECYCLE.lock().await;
     let source = {
         let db = st.db.lock();
         let source = store::session_get(&db, &id)?;
@@ -465,13 +563,10 @@ pub async fn session_fork(st: St<'_>, id: String, request_id: String, through_se
             return Err(AppError::new("unsupported", "Fork is only available for Claude."));
         }
         match store::session_get(&db, &fork_id) {
-            Ok(fork) if fork.workspace_id == source.workspace_id && fork.engine == "claude" && fork.id != source.id => return Ok(fork),
+            Ok(fork) if fork.folder() == source.folder() && fork.engine == "claude" && fork.id != source.id => return Ok(fork),
             Ok(_) => return Err(AppError::new("bad_request_id", "That fork request ID is already in use.")),
             Err(error) if error.code == "not_found" => {}
             Err(error) => return Err(error),
-        }
-        if store::workspace_get(&db, &source.workspace_id)?.deleted_at.is_some() {
-            return Err(AppError::new("workspace_deleted", "This workspace was deleted."));
         }
         source
     };
@@ -556,22 +651,11 @@ pub async fn session_resume(st: St<'_>, id: String) -> AppResult<Session> {
 }
 
 pub async fn resume_session(st: &AppState, id: &str) -> AppResult<Session> {
-    let _lifecycle = crate::workspace_terminal::LIFECYCLE.lock().await;
-    let (s, ws) = {
-        let db = st.db.lock();
-        let s = store::session_get(&db, id)?;
-        let ws = store::workspace_get(&db, &s.workspace_id)?;
-        (s, ws)
-    };
+    let _lifecycle = crate::folder_terminal::LIFECYCLE.lock().await;
+    let mut s = store::session_get(&st.db.lock(), id)?;
     let _session_lock = agent::lock_session_lifecycle(st, &s)?;
-    if ws.deleted_at.is_some() {
-        return Err(AppError::new("workspace_deleted", "This workspace was deleted"));
-    }
-    if !Path::new(&ws.work_dir).is_dir() {
-        return Err(AppError::new("work_dir_missing", "The workspace working directory no longer exists"));
-    }
     let terms = agent::session_terminals(st, &s).await?;
-    if let Some(term) = live_session_terminal(&terms)? {
+    let state = if let Some(term) = live_session_terminal(&terms)? {
         if term.status.as_ref().and_then(|status| status.kind.as_deref()) == Some("metadata_write") {
             return Err(AppError::new("metadata_write", "Could not save session metadata. Check free space and storage permissions. Stop the agent, then try Resume again."));
         }
@@ -579,23 +663,42 @@ pub async fn resume_session(st: &AppState, id: &str) -> AppResult<Session> {
             store::session_set_terminal(&st.db.lock(), id, Some(&term.address))?;
         }
         agent::wait_for_sidecar(st, id).await?;
-        let current = st.hc()?.get(&term.address).await?;
+        agent::derive_status(&st.hc()?.get(&term.address).await?)
+    } else {
+        if s.folder_missing {
+            let projects = crate::claude_history::claude_dir().map(|dir| dir.join("projects"));
+            s = move_to_project_folder(st, &s, projects.as_deref())?;
+        }
+        if let Some(term) = terms.iter().find(|term| Some(term.address.as_str()) == s.hc_terminal.as_deref()) {
+            let _ = st.hc()?.rm(&term.address).await;
+        }
+        agent::spawn_sidecar(st, &s).await?;
+        agent::wait_for_sidecar(st, id).await?;
+        st.emit("status:changed", json!({"session_id": id, "project_id": s.project_id, "state": "idle"}));
+        "idle"
+    };
+    let session = {
         let db = st.db.lock();
-        store::session_set_status(&db, id, agent::derive_status(&current))?;
-        return store::session_get(&db, id);
+        store::session_set_status(&db, id, state)?;
+        store::session_set_listed(&db, id, true)?;
+        store::session_get(&db, id)?
+    };
+    st.emit("sessions:changed", json!({"project_id": session.project_id}));
+    Ok(session)
+}
+
+/// The folder of this session is gone, so it continues in the project folder.
+fn move_to_project_folder(st: &AppState, session: &Session, claude_projects: Option<&Path>) -> AppResult<Session> {
+    let project = store::project_get(&st.db.lock(), &session.project_id)?;
+    if project.missing {
+        return Err(AppError::new("work_dir_missing", "The folder of this session and the project folder no longer exist."));
     }
-    if let Some(term) = terms.iter().find(|term| Some(term.address.as_str()) == s.hc_terminal.as_deref()) {
-        let _ = st.hc()?.rm(&term.address).await;
+    if let ("claude", Some(id), Some(projects)) = (session.engine.as_str(), session.engine_session_id.as_deref(), claude_projects) {
+        crate::claude_history::copy_to_folder(projects, id, &project.path)?;
     }
-    agent::spawn_sidecar(st, &s, &ws).await?;
-    agent::wait_for_sidecar(st, id).await?;
-    {
-        let db = st.db.lock();
-        store::session_set_status(&db, id, "idle")?;
-        store::session_set_pinned(&db, id, true)?;
-    }
-    st.emit("status:changed", json!({"session_id": id, "workspace_id": ws.id, "state": "idle"}));
-    store::session_get(&st.db.lock(), id)
+    let db = st.db.lock();
+    store::session_set_folder(&db, &session.id, &Folder::project(&project))?;
+    store::session_get(&db, &session.id)
 }
 
 fn live_session_terminal(terms: &[crate::hc::Terminal]) -> AppResult<Option<&crate::hc::Terminal>> {
@@ -607,51 +710,92 @@ fn live_session_terminal(terms: &[crate::hc::Terminal]) -> AppResult<Option<&cra
     Ok(owner)
 }
 
-#[tauri::command]
-pub async fn session_close(st: St<'_>, id: String) -> AppResult<()> {
-    close_session(&st, &id).await
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct CloseOptions {
+    /// Leaves the background commands of the agent running.
+    pub keep_children: bool,
+    pub delete_worktree: bool,
+    /// The user knows that uncommitted changes are lost with the worktree.
+    pub confirm_dirty: bool,
 }
 
 #[tauri::command]
-pub async fn session_close_tab(st: St<'_>, id: String) -> AppResult<()> {
-    close_session_tab(&st, &id).await
+pub async fn session_close(st: St<'_>, id: String, options: CloseOptions) -> AppResult<Option<String>> {
+    close_session(st.inner(), &id, options).await
 }
 
-pub async fn close_session(st: &AppState, id: &str) -> AppResult<()> {
-    close_session_inner(st, id, false).await
+/// Ends the agent of a session and takes the session out of the list.
+/// Returns the reason when the worktree was to be deleted and Git could not do it.
+pub async fn close_session(st: &Arc<AppState>, id: &str, options: CloseOptions) -> AppResult<Option<String>> {
+    let _lifecycle = crate::folder_terminal::LIFECYCLE.lock().await;
+    let session = store::session_get(&st.db.lock(), id)?;
+    let _session_lock = agent::lock_session_lifecycle(st, &session)?;
+    let last_in_worktree = session.worktree && !store::session_list(&st.db.lock())?.iter()
+        .any(|other| other.id != session.id && other.work_dir == session.work_dir);
+    // Everything that can refuse comes before anything is stopped.
+    if options.delete_worktree {
+        if !last_in_worktree {
+            return Err(AppError::new("worktree_in_use", "This folder is the project folder, or another session works in it."));
+        }
+        if crate::worktree_postscript::is_running(&st.db.lock(), &session.work_dir)? {
+            return Err(AppError::new("postscript_running", "Wait until Worktree Postscript has finished before you delete the worktree."));
+        }
+        if !options.confirm_dirty {
+            require_clean(&session).await?;
+        }
+    }
+    stop_runtime(st, &session, None, !options.keep_children).await?;
+    agent::close_view(st, id);
+    if last_in_worktree {
+        crate::folder_terminal::stop_all(st, &session.work_dir).await?;
+    }
+    let kept = if options.delete_worktree {
+        delete_worktree(st, &session, options.confirm_dirty).await.err().map(|error| error.message)
+    } else {
+        None
+    };
+    if session.title.is_none() {
+        discard_session(st, &session).await;
+    } else {
+        store::session_set_listed(&st.db.lock(), id, false)?;
+    }
+    st.emit("sessions:changed", json!({"project_id": session.project_id}));
+    if session.title.is_some() {
+        // The messages of a session that was never on view are not in the search index yet.
+        let st = st.clone();
+        tauri::async_runtime::spawn_blocking(move || agent::backfill_session_index(&st, &session));
+    }
+    Ok(kept)
 }
 
-pub async fn close_session_tab(st: &AppState, id: &str) -> AppResult<()> {
-    close_session_inner(st, id, true).await
-}
-
-async fn close_session_inner(st: &AppState, id: &str, stop_children: bool) -> AppResult<()> {
-    let _lifecycle = crate::workspace_terminal::LIFECYCLE.lock().await;
-    let id = id.to_string();
-    let s = store::session_get(&st.db.lock(), &id)?;
-    let ws = store::workspace_get(&st.db.lock(), &s.workspace_id)?;
-    if ws.deleted_at.is_some() {
-        agent::close_view(st, &id);
+async fn require_clean(session: &Session) -> AppResult<()> {
+    let files = git::dirty_files(Path::new(&session.work_dir)).await?;
+    if files.is_empty() {
         return Ok(());
     }
-    let _session_lock = agent::lock_session_lifecycle(st, &s)?;
-    let discard = s.title.is_none();
-    let terminal = stop_runtime(st, &s, None, stop_children).await?;
-    agent::close_view(st, &id);
-    if discard {
-        if let (Some(address), Some(hc)) = (terminal.as_ref().or(s.hc_terminal.as_ref()), &st.hc) {
-            let _ = hc.rm(address).await;
-        }
-        let _ = std::fs::remove_dir_all(st.session_dir(&id));
-        st.db.lock().execute("DELETE FROM sessions WHERE id = ?1", [&id])?;
-        st.emit("workspace:changed", json!({"project_id": ws.project_id, "workspace_id": ws.id}));
+    Err(AppError::new("dirty_confirm_required", format!("The worktree has uncommitted changes in {} file(s).", files.len())))
+}
+
+async fn delete_worktree(st: &AppState, session: &Session, confirm_dirty: bool) -> AppResult<()> {
+    if !confirm_dirty {
+        // The agent could still change files until it ended.
+        require_clean(session).await?;
     }
-    Ok(())
+    let project = store::project_get(&st.db.lock(), &session.project_id)?;
+    git::worktree_remove(Path::new(&project.path), Path::new(&session.work_dir), true).await
+}
+
+/// The files with uncommitted changes that are lost when the worktree of this session is deleted.
+#[tauri::command]
+pub async fn worktree_dirty_files(st: St<'_>, id: String) -> AppResult<Vec<String>> {
+    let session = store::session_get(&st.db.lock(), &id)?;
+    git::dirty_files(Path::new(&session.work_dir)).await
 }
 
 #[tauri::command]
 pub async fn session_kill(st: St<'_>, id: String) -> AppResult<()> {
-    let _lifecycle = crate::workspace_terminal::LIFECYCLE.lock().await;
+    let _lifecycle = crate::folder_terminal::LIFECYCLE.lock().await;
     let s = store::session_get(&st.db.lock(), &id)?;
     let _session_lock = agent::lock_session_lifecycle(&st, &s)?;
     stop_session_runtime(&st, &s, None).await?;
@@ -698,7 +842,7 @@ pub(crate) async fn stop_runtime(
         let current_terms = agent::session_terminals(st, session).await?;
         let Some(current) = live_session_terminal(&current_terms)? else {
             store::session_set_status(&st.db.lock(), &session.id, "done")?;
-            st.emit("status:changed", json!({"session_id": session.id, "workspace_id": session.workspace_id, "state": "done"}));
+            st.emit("status:changed", json!({"session_id": session.id, "project_id": session.project_id, "state": "done"}));
             crate::orchestration::ended_by_user(st, dispatch)?;
             if let Some(children) = children {
                 children.stop_remaining().await?;
@@ -725,14 +869,180 @@ pub(crate) async fn stop_runtime(
 }
 
 #[tauri::command]
-pub fn session_set_pinned(st: St<'_>, id: String, pinned: bool) -> AppResult<()> {
-    store::session_set_pinned(&st.db.lock(), &id, pinned)
-}
-
-#[tauri::command]
 pub fn session_get(st: St<'_>, id: String) -> AppResult<Session> {
     let session = store::session_get(&st.db.lock(), &id)?;
     Ok(with_completion(&st, session))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::git_remote::WorktreeBaseRef;
+
+    #[test]
+    fn a_message_lists_a_closed_session_again() {
+        let events: Arc<parking_lot::Mutex<Vec<(String, Value)>>> = Arc::default();
+        let sent = events.clone();
+        let emitter = Box::new(move |name: &str, payload| sent.lock().push((name.into(), payload)));
+        let root = tempfile::tempdir().unwrap();
+        let st = AppState::new(emitter, store::open_memory().unwrap(), root.path().join("data"), None, None, Default::default());
+        let project = store::project_add(&st.db.lock(), "demo", root.path().to_str().unwrap()).unwrap();
+        let session = store::session_insert(&st.db.lock(), &Folder::project(&project), "claude", "ask", Some("Login")).unwrap();
+        assert!(session.listed);
+        store::session_set_listed(&st.db.lock(), &session.id, false).unwrap();
+        assert!(store::session_list(&st.db.lock()).unwrap().is_empty());
+
+        record_prompt_activity(&st, &session.id, "Continue").unwrap();
+        assert_eq!(store::session_list(&st.db.lock()).unwrap()[0].id, session.id);
+        assert_eq!(*events.lock(), [("sessions:changed".into(), json!({"project_id": project.id}))]);
+    }
+
+    #[test]
+    fn the_first_message_names_a_session_until_its_agent_or_the_user_does() {
+        let root = tempfile::tempdir().unwrap();
+        let st = AppState::new(Box::new(|_, _| {}), store::open_memory().unwrap(), root.path().join("data"), None, None, Default::default());
+        let project = store::project_add(&st.db.lock(), "demo", root.path().to_str().unwrap()).unwrap();
+        let session = |title| store::session_insert(&st.db.lock(), &Folder::project(&project), "claude", "ask", title).unwrap().id;
+        let title = |id: &str| store::session_get(&st.db.lock(), id).unwrap().title.unwrap();
+        let prompt = |id: &str, text: &str| {
+            record_prompt_activity(&st, id, text).unwrap();
+            title(id)
+        };
+        let agent_title = |id: &str| {
+            store::session_set_agent_title(&st.db.lock(), id, "Login redirect").unwrap();
+            title(id)
+        };
+
+        let short = session(None);
+        assert_eq!(prompt(&short, " Fix the login\n\nafter sign-out "), "Fix the login after sign-out");
+        assert_eq!(prompt(&short, "Now add a test"), "Fix the login after sign-out");
+        assert_eq!(agent_title(&short), "Login redirect");
+        assert_eq!(prompt(&session(None), &"đăng nhập ".repeat(20)).chars().count(), 80);
+        assert_eq!(prompt(&session(None), ""), "Attachment");
+
+        let renamed = session(None);
+        prompt(&renamed, "Fix the login");
+        store::session_set_title(&st.db.lock(), &renamed, "Fix the login", false).unwrap();
+        assert_eq!(agent_title(&renamed), "Fix the login");
+        let named = session(Some("Review"));
+        assert_eq!(prompt(&named, "Look at the diff"), "Review");
+        assert_eq!(agent_title(&named), "Review");
+    }
+
+    #[test]
+    fn a_session_without_its_folder_moves_to_the_project_folder_with_its_transcript() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path().canonicalize().unwrap();
+        let st = AppState::new(Box::new(|_, _| {}), store::open_memory().unwrap(), root.join("data"), None, None, Default::default());
+        let repo = root.join("repo.v1");
+        std::fs::create_dir(&repo).unwrap();
+        let gone = root.join("worktree").to_str().unwrap().to_owned();
+        let transcripts = root.join("projects");
+        let id = "01234567-89ab-cdef-0123-456789abcdef";
+        let old = transcripts.join(crate::claude_history::directory_name(&gone));
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join(format!("{id}.jsonl")), "conversation").unwrap();
+
+        let project = store::project_add(&st.db.lock(), "demo", repo.to_str().unwrap()).unwrap();
+        let folder = Folder { project_id: project.id.clone(), work_dir: gone, worktree: true, branch: Some("feature/login".into()) };
+        let session = {
+            let db = st.db.lock();
+            let session = store::session_insert(&db, &folder, "claude", "ask", Some("Login")).unwrap();
+            store::session_set_field(&db, &session.id, "engine_session_id", Some(id)).unwrap();
+            store::session_get(&db, &session.id).unwrap()
+        };
+        assert!(session.folder_missing);
+
+        let moved = move_to_project_folder(&st, &session, Some(&transcripts)).unwrap();
+        assert_eq!((moved.id.as_str(), moved.folder()), (session.id.as_str(), Folder::project(&project)));
+        assert!(!moved.folder_missing);
+        let copy = transcripts.join(crate::claude_history::directory_name(&project.path)).join(format!("{id}.jsonl"));
+        assert_eq!(std::fs::read_to_string(&copy).unwrap(), "conversation");
+        // The transcript of the project folder can be longer by now.
+        std::fs::write(&copy, "continued").unwrap();
+        move_to_project_folder(&st, &session, Some(&transcripts)).unwrap();
+        assert_eq!(std::fs::read_to_string(&copy).unwrap(), "continued");
+
+        std::fs::remove_dir(&repo).unwrap();
+        assert_eq!(move_to_project_folder(&st, &session, Some(&transcripts)).unwrap_err().code, "work_dir_missing");
+    }
+
+    #[tokio::test]
+    async fn each_place_leads_to_a_folder_of_the_project() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path().canonicalize().unwrap();
+        let repo = root.join("repo");
+        std::fs::create_dir(&repo).unwrap();
+        for args in [&["init", "-b", "main"][..], &["config", "user.name", "Test"], &["config", "user.email", "test@example.com"]] {
+            git::git(&repo, args).await.unwrap();
+        }
+        let commit = |message: &'static str| {
+            let repo = repo.clone();
+            async move {
+                git::git(&repo, &["commit", "--allow-empty", "-m", message]).await.unwrap();
+                git::git(&repo, &["rev-parse", "HEAD"]).await.unwrap().trim().to_owned()
+            }
+        };
+        let main = commit("main").await;
+        git::git(&repo, &["switch", "-c", "topic"]).await.unwrap();
+        let topic = commit("topic").await;
+        let release = commit("release").await;
+        git::git(&repo, &["update-ref", "refs/remotes/origin/release", &release]).await.unwrap();
+        git::git(&repo, &["reset", "--hard", &topic]).await.unwrap();
+        git::git(&repo, &["switch", "main"]).await.unwrap();
+        let detached = root.join("detached");
+        git::git(&repo, &["worktree", "add", "--detach", detached.to_str().unwrap(), &topic]).await.unwrap();
+
+        let st = AppState::new(Box::new(|_, _| {}), store::open_memory().unwrap(), root.join("data"), None, None, Default::default());
+        let project = store::project_add(&st.db.lock(), "repo", repo.to_str().unwrap()).unwrap();
+        let prepare = |place| prepare_folder(&st, &project, place);
+        let head = |folder: &Folder| {
+            let dir = folder.work_dir.clone();
+            async move { git::git(Path::new(&dir), &["rev-parse", "HEAD"]).await.unwrap().trim().to_owned() }
+        };
+
+        assert_eq!(prepare(Place::Project).await.unwrap(), (Folder::project(&project), false));
+        let new = |branch: &str, base: Option<&str>| Place::NewBranch { branch: branch.into(), base_branch: base.map(str::to_owned) };
+        let from = |branch: &str, base_ref| Place::NewBranchFromRef { branch: branch.into(), base_ref };
+        for (place, branch, start) in [
+            (new("feature/login", None), "feature/login", &main),
+            (new("feature/topic", Some("topic")), "feature/topic", &topic),
+            (from("feature/release", WorktreeBaseRef::Remote { name: "origin/release".into() }), "feature/release", &release),
+            (from("feature/commit", WorktreeBaseRef::Commit { sha: topic.clone() }), "feature/commit", &topic),
+            // The slug of the first branch is taken, and this one has none.
+            (new("feature-login", None), "feature-login", &main),
+            (new("λ", None), "λ", &main),
+            (Place::Branch { branch: "topic".into() }, "topic", &topic),
+        ] {
+            let (folder, is_new) = prepare(place).await.unwrap();
+            assert!(is_new && folder.worktree, "{branch}");
+            assert_eq!(folder.branch.as_deref(), Some(branch));
+            assert_eq!(&head(&folder).await, start, "{branch}");
+            assert_eq!(std::fs::canonicalize(&folder.work_dir).unwrap().to_str(), Some(folder.work_dir.as_str()));
+            // The worktree exists now, so another session can use it.
+            assert_eq!(prepare(Place::Worktree { path: folder.work_dir.clone() }).await.unwrap(), (folder, false));
+        }
+        let (folder, _) = prepare(Place::Worktree { path: detached.to_str().unwrap().into() }).await.unwrap();
+        assert_eq!((folder.work_dir.as_str(), folder.branch), (detached.to_str().unwrap(), None));
+
+        let outside = root.join("outside");
+        std::fs::create_dir(&outside).unwrap();
+        for (place, code) in [
+            (new("feature/login", None), "branch_exists"),
+            (new("other", Some("missing")), "base_not_found"),
+            (Place::Branch { branch: "topic".into() }, "branch_checked_out"),
+            (Place::Branch { branch: "missing".into() }, "branch_unavailable"),
+            (Place::Worktree { path: outside.to_str().unwrap().into() }, "worktree_unavailable"),
+            (Place::Worktree { path: root.join("gone").to_str().unwrap().into() }, "worktree_unavailable"),
+            // The project folder has a place of its own.
+            (Place::Worktree { path: project.path.clone() }, "worktree_unavailable"),
+        ] {
+            assert_eq!(prepare(place).await.unwrap_err().code, code);
+        }
+        let plain = store::project_add(&st.db.lock(), "plain", outside.to_str().unwrap()).unwrap();
+        assert_eq!(prepare_folder(&st, &plain, new("feature", None)).await.unwrap_err().code, "not_a_repo");
+        assert!(prepare_folder(&st, &plain, Place::Project).await.is_ok());
+    }
 }
 
 #[cfg(test)]

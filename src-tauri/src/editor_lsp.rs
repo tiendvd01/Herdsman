@@ -124,7 +124,7 @@ impl Server {
         text: String,
     ) -> AppResult<Self> {
         let root_uri =
-            Url::from_directory_path(root).map_err(|_| failure("Invalid workspace path."))?;
+            Url::from_directory_path(root).map_err(|_| failure("Invalid folder path."))?;
         let uri = Url::from_file_path(file).map_err(|_| failure("Invalid editor file path."))?;
         let language = language(file)?;
         let mut child = command
@@ -160,7 +160,7 @@ impl Server {
         let initialized = server.request("initialize", json!({
             "processId": std::process::id(),
             "rootUri": root_uri.as_str(),
-            "workspaceFolders": [{"uri": root_uri.as_str(), "name": root.file_name().and_then(|name| name.to_str()).unwrap_or("Workspace")}],
+            "workspaceFolders": [{"uri": root_uri.as_str(), "name": root.file_name().and_then(|name| name.to_str()).unwrap_or("Folder")}],
             "capabilities": {
                 "general": {"positionEncodings": ["utf-16"]},
                 "textDocument": {"hover": {"contentFormat": ["plaintext", "markdown"]}}

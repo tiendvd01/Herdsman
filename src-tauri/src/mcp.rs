@@ -600,13 +600,13 @@ fn prepare_in(
 
 /// Writes the MCP launch file for a Claude session. Never fails the launch: problems come back as
 /// warnings, which never contain secret values.
-pub fn prepare_launch(st: &AppState, ws: &store::Workspace, sid: &str, fresh: bool) -> Vec<String> {
+pub fn prepare_launch(st: &AppState, session: &store::Session, fresh: bool) -> Vec<String> {
     let result = prepare_in(
         &st.db.lock(),
         &*st.secrets,
-        &ws.project_id,
-        Path::new(&ws.work_dir),
-        &st.session_dir(sid),
+        &session.project_id,
+        Path::new(&session.work_dir),
+        &st.session_dir(&session.id),
         fresh,
         claude_json().as_deref(),
     );

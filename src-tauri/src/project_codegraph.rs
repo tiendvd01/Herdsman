@@ -55,18 +55,15 @@ async fn project_checkout(st: &AppState, project_id: &str) -> AppResult<PathBuf>
     checkout(&project.path).await
 }
 
-async fn worktree_checkout(st: &AppState, workspace_id: &str) -> AppResult<PathBuf> {
-    let workspace = store::workspace_get(&st.db.lock(), workspace_id)?;
-    if workspace.dir_kind != "worktree"
-        || workspace.worktree_removed
-        || workspace.deleted_at.is_some()
-    {
+async fn worktree_checkout(st: &AppState, session_id: &str) -> AppResult<PathBuf> {
+    let session = store::session_get(&st.db.lock(), session_id)?;
+    if !session.worktree {
         return Err(AppError::new(
             "codegraph_worktree",
-            "CodeGraph requires an existing worktree workspace.",
+            "This session does not work in a worktree.",
         ));
     }
-    checkout(&workspace.work_dir).await
+    checkout(&session.work_dir).await
 }
 
 async fn checkout(path: &str) -> AppResult<PathBuf> {
@@ -270,11 +267,11 @@ pub(crate) async fn project_codegraph_status(
 }
 
 #[tauri::command]
-pub(crate) async fn workspace_codegraph_status(
+pub(crate) async fn session_codegraph_status(
     st: St<'_>,
-    workspace_id: String,
+    session_id: String,
 ) -> AppResult<IndexStatus> {
-    status(&st, worktree_checkout(&st, &workspace_id).await?).await
+    status(&st, worktree_checkout(&st, &session_id).await?).await
 }
 
 async fn status(st: &AppState, root: PathBuf) -> AppResult<IndexStatus> {
@@ -335,19 +332,19 @@ pub(crate) async fn project_codegraph_run(
 }
 
 #[tauri::command]
-pub(crate) async fn workspace_codegraph_run(
+pub(crate) async fn session_codegraph_run(
     st: St<'_>,
-    workspace_id: String,
+    session_id: String,
     action: Action,
 ) -> AppResult<()> {
     let _guard = LAUNCH.lock().await;
-    run(&st, worktree_checkout(&st, &workspace_id).await?, action).await
+    run(&st, worktree_checkout(&st, &session_id).await?, action).await
 }
 
-pub(crate) async fn init_new_worktree(st: &AppState, workspace_id: &str) -> AppResult<()> {
-    let _lifecycle = crate::workspace_terminal::LIFECYCLE.lock().await;
+pub(crate) async fn init_new_worktree(st: &AppState, work_dir: &str) -> AppResult<()> {
+    let _lifecycle = crate::folder_terminal::LIFECYCLE.lock().await;
     let _guard = LAUNCH.lock().await;
-    let root = worktree_checkout(st, workspace_id).await?;
+    let root = checkout(work_dir).await?;
     if index_exists(&root).await? || tracked(&root).await? {
         return Ok(());
     }
@@ -459,17 +456,14 @@ mod tests {
 
         let db = store::open(&temp.path().join("test.db")).unwrap();
         let project = store::project_add(&db, "Test", root.to_str().unwrap()).unwrap();
-        store::workspace_insert(
-            &db,
-            "linked",
-            &project.id,
-            None,
-            "worktree",
-            worktree.to_str().unwrap(),
-            None,
-            None,
-        )
-        .unwrap();
+        let linked = store::Folder {
+            project_id: project.id.clone(),
+            work_dir: worktree.to_str().unwrap().into(),
+            worktree: true,
+            branch: None,
+        };
+        let [main, linked] = [store::Folder::project(&project), linked]
+            .map(|folder| store::session_insert(&db, &folder, "echo", "ask", None).unwrap());
         let st = AppState::new(
             Box::new(|_, _| {}),
             db,
@@ -478,7 +472,13 @@ mod tests {
             None,
             temp.path().join("sidecar"),
         );
-        let error = init_new_worktree(&st, "linked").await.unwrap_err();
+        assert_eq!(
+            worktree_checkout(&st, &linked.id).await.unwrap(),
+            fs::canonicalize(&worktree).await.unwrap()
+        );
+        let error = worktree_checkout(&st, &main.id).await.unwrap_err();
+        assert_eq!(error.code, "codegraph_worktree");
+        let error = init_new_worktree(&st, &linked.work_dir).await.unwrap_err();
         assert_eq!(error.code, "hc_missing");
 
         let exclude = root.join(".git/info/exclude");
@@ -525,7 +525,7 @@ mod tests {
             .unwrap();
         assert!(tracked(&root).await.unwrap());
         assert!(!tracked(&worktree).await.unwrap());
-        init_new_worktree(&st, "linked").await.unwrap();
+        init_new_worktree(&st, &linked.work_dir).await.unwrap();
     }
 
     #[tokio::test]

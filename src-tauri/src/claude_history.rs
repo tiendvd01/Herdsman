@@ -5,7 +5,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-pub(crate) const TASK_NOTIFICATION_PREFIX: &str = "<task-notification>";
+const TASK_NOTIFICATION_PREFIX: &str = "<task-notification>";
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ClaudeHit {
@@ -136,12 +136,29 @@ pub fn session_path(projects: &Path, id: &str) -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
+/// The folder under `projects` where Claude Code keeps the transcripts of `cwd`. Different paths can share one.
+pub fn directory_name(cwd: &str) -> String {
+    cwd.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect()
+}
+
+/// Claude Code resumes only transcripts that are stored for the folder in which it runs.
+pub fn copy_to_folder(projects: &Path, id: &str, cwd: &str) -> std::io::Result<()> {
+    let Some(source) = session_path(projects, id) else { return Ok(()) };
+    let dir = projects.join(directory_name(cwd));
+    let target = dir.join(format!("{id}.jsonl"));
+    if !target.exists() {
+        std::fs::create_dir_all(&dir)?;
+        std::fs::copy(source, target)?;
+    }
+    Ok(())
+}
+
 fn valid_session_id(id: &str) -> bool {
     id.len() == 36 && id.bytes().all(|c| c.is_ascii_hexdigit() || c == b'-')
 }
 
-pub fn session_title(path: &Path, use_first_prompt: bool) -> Option<String> {
-    read_title(path, use_first_prompt).0
+pub fn session_title(path: &Path) -> Option<String> {
+    read_title(path, false).0
 }
 
 fn read_title(path: &Path, use_first_prompt: bool) -> (Option<String>, bool) {
@@ -169,7 +186,7 @@ fn read_title(path: &Path, use_first_prompt: bool) -> (Option<String>, bool) {
     (title.preferred().or(first_prompt), failed)
 }
 
-fn prompt_title(text: &str) -> String {
+pub fn prompt_title(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect()
 }
 
@@ -285,16 +302,23 @@ pub(crate) fn search_in(root: &Path, query: &str, limit: usize, include: impl Fn
     collect_hits(root, limit, include, |path, mtime| read_transcript(path, &terms, mtime))
 }
 
-pub fn browse(
-    root: &Path, cwd_for_directory: impl Fn(&str) -> Option<String>, include: impl Fn(&ClaudeHit) -> bool,
-) -> (Vec<ClaudeHit>, bool) {
+/// The folder in which a conversation was held, without reading all of it.
+fn conversation_folder(path: &Path) -> Option<String> {
+    BufReader::new(std::fs::File::open(path).ok()?).lines().map_while(Result::ok)
+        .filter(|line| line.contains("\"cwd\""))
+        .filter_map(|line| serde_json::from_str::<Value>(&line).ok())
+        .find(|entry| matches!(entry["type"].as_str(), Some("user" | "assistant")))
+        .and_then(|entry| entry["cwd"].as_str().map(str::to_owned))
+}
+
+pub fn browse(root: &Path, include: impl Fn(&ClaudeHit) -> bool) -> (Vec<ClaudeHit>, bool) {
     collect_hits(root, usize::MAX, |_| true, |path, mtime| {
         let Some(id) = path.file_stem().and_then(|stem| stem.to_str()).filter(|id| valid_session_id(id)) else {
             return Ok((None, false));
         };
         let mut hit = ClaudeHit {
             claude_session_id: id.to_owned(),
-            cwd: path.parent().and_then(Path::file_name).and_then(|name| name.to_str()).and_then(&cwd_for_directory),
+            cwd: conversation_folder(path),
             title: None,
             snippet: String::new(),
             updated_at: mtime,
@@ -409,7 +433,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let project = root.path().join("-fixture");
         std::fs::create_dir(&project).unwrap();
-        let prompt = r#"{"type":"user","message":{"content":"Fix the login"}}"#;
+        let prompt = r#"{"type":"user","cwd":"/fixture","message":{"content":"Fix the login"}}"#;
         let generated = r#"{"type":"ai-title","aiTitle":"Login investigation"}"#;
         let custom = r#"{"type":"custom-title","customTitle":"OAuth fix"}"#;
         for (prefix, contents) in [
@@ -422,9 +446,10 @@ mod tests {
         let broken = "00000004-89ab-cdef-0123-456789abcdef";
         std::fs::write(project.join(format!("{broken}.jsonl")), [0xff]).unwrap();
 
-        let (mut hits, partial) = browse(root.path(), |directory| {
-            (directory == "-fixture").then(|| "/fixture".to_owned())
-        }, |hit| hit.cwd.as_deref() == Some("/fixture"));
+        assert_eq!(browse(root.path(), |hit| hit.cwd.as_deref() == Some("/other")).0.len(), 0);
+        let (hits, partial) = browse(root.path(), |hit| hit.cwd.as_deref() == Some("/fixture"));
+        assert_eq!((hits.len(), partial), (3, false));
+        let (mut hits, partial) = browse(root.path(), |_| true);
         assert!(partial);
         hits.sort_by(|a, b| a.claude_session_id.cmp(&b.claude_session_id));
         let titles: Vec<_> = hits.iter().map(|hit| hit.title.as_deref()).collect();

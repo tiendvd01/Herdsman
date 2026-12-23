@@ -33,4 +33,4 @@ If `.codegraph/` exists at the repository root, use `codegraph_explore` or `code
 
 ## Cross-Feature Changes
 
-If a change could affect features beyond the requested scope (shared flows, API or schema, existing data, or other paths such as worktree versus project workspaces), stop and ask the user to confirm before editing. Briefly state the impact and the options.
+If a change could affect features beyond the requested scope (shared flows, API or schema, existing data, or other paths such as sessions in a worktree versus the project folder), stop and ask the user to confirm before editing. Briefly state the impact and the options.

@@ -16,7 +16,7 @@ If the user does not want workers or declines one, do the work yourself.
 
 ## How to start one
 
-Use worker_start from the herdsman-workspace MCP server.
+Use worker_start from the herdsman MCP server.
 - At most two workers can be active. Hold the rest back and start them when a slot frees up. Workers cannot start workers.
 - A worker starts from the last commit of your current branch and does not see uncommitted changes. When the task needs them, do it yourself or ask the user to commit first.
 - A worker knows nothing about this conversation. Give it a task that stands alone: the goal, the files and constraints that matter, what is out of scope, how to tell that it is done, which tests to run, and what to report.

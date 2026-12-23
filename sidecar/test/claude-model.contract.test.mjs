@@ -85,8 +85,8 @@ test('Claude uses the inherited model before submitting the first prompt', { tim
 });
 
 test('Claude gives the conductor prompt to conductors only, and lets every worker tool but the start pass', async (t) => {
-  const workspaceMcp = { command: 'node', args: [] };
-  const tools = ['worker_list', 'worker_progress', 'worker_done'].map((name) => `mcp__herdsman-workspace__${name}`);
+  const herdsmanMcp = { command: 'node', args: [] };
+  const tools = ['worker_list', 'worker_progress', 'worker_done'].map((name) => `mcp__herdsman__${name}`);
   for (const resumeId of [undefined, 'saved-session']) {
     const start = (ctx) => {
       const s = fixture(t, undefined, () => [result()], {}, { resumeId, ...ctx });
@@ -94,10 +94,10 @@ test('Claude gives the conductor prompt to conductors only, and lets every worke
       assert.equal(s.settings.resume, resumeId);
       return s.settings;
     };
-    const conductor = start({ workspaceMcp, conductorPrompt: 'Conduct workers.' });
+    const conductor = start({ herdsmanMcp, conductorPrompt: 'Conduct workers.' });
     assert.equal(conductor.systemPrompt, 'Conduct workers.');
     assert.deepEqual(conductor.allowedTools, tools);
-    const worker = start({ workspaceMcp });
+    const worker = start({ herdsmanMcp });
     assert.ok(!('systemPrompt' in worker));
     assert.deepEqual(worker.allowedTools, tools);
     const plain = start({});

@@ -1,30 +1,111 @@
-use super::{workspaces::CreatedWorkspace, St};
+use super::{sessions::{discard_session, with_completion}, St};
 use crate::agent;
+use crate::claude_history::{self, ClaudeHit};
 use crate::error::{AppError, AppResult};
+use crate::git;
 use crate::state::AppState;
-use crate::store::{self, SearchHit, Session, Workspace};
+use crate::store::{self, Folder, Project, SearchHit, Session};
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+/// Finds the session and the project of a conversation, also of one that was held outside Herdsman.
+struct Conversations {
+    projects: Vec<Project>,
+    /// By engine and by the ID that the engine gave the conversation.
+    sessions: HashMap<(String, String), Session>,
+    folders: HashMap<PathBuf, Folder>,
+    /// Where Herdsman makes the worktrees of a project, which finds those that were deleted.
+    worktree_roots: Vec<(PathBuf, String)>,
+}
+
+impl Conversations {
+    /// Knows the linked worktrees of one project, or of all of them.
+    async fn load(st: &AppState, project_id: Option<&str>) -> AppResult<Self> {
+        let (projects, all_sessions) = {
+            let db = st.db.lock();
+            (store::project_list_by_status(&db, None)?, store::session_all(&db)?)
+        };
+        let worktrees: Vec<_> = projects.iter()
+            .filter(|project| project_id.is_none_or(|id| id == project.id))
+            .map(|project| {
+                let path = project.path.clone();
+                let worktrees = tokio::spawn(async move { git::linked_worktrees(Path::new(&path)).await });
+                (project.id.clone(), worktrees)
+            }).collect();
+        let fallback_root = st.data_dir.join("worktrees");
+        let worktree_roots = projects.iter().flat_map(|project| {
+            git::worktree_roots(Path::new(&project.path), &fallback_root).map(|root| (root, project.id.clone()))
+        }).collect();
+
+        let mut folders = HashMap::new();
+        for project in &projects {
+            folders.insert(PathBuf::from(&project.path), Folder::project(project));
+        }
+        let mut sessions = HashMap::new();
+        for session in all_sessions {
+            folders.entry(PathBuf::from(&session.work_dir)).or_insert_with(|| session.folder());
+            if let Some(id) = session.engine_session_id.clone() {
+                sessions.insert((session.engine.clone(), id), session);
+            }
+        }
+        for (project_id, worktrees) in worktrees {
+            // A project whose folder is gone, for example, has none.
+            for worktree in worktrees.await.ok().and_then(Result::ok).unwrap_or_default() {
+                folders.entry(PathBuf::from(&worktree.path)).or_insert_with(|| Folder {
+                    project_id: project_id.clone(), work_dir: worktree.path, worktree: true, branch: worktree.branch,
+                });
+            }
+        }
+        Ok(Self { projects, sessions, folders, worktree_roots })
+    }
+
+    fn session(&self, engine: &str, id: &str) -> Option<&Session> {
+        self.sessions.get(&(engine.to_owned(), id.to_owned()))
+    }
+
+    /// The folder of a project in which a conversation was held. It can be gone by now.
+    fn folder(&self, dir: &str) -> Option<Folder> {
+        let find = |dir: &Path| self.folders.get(dir).cloned().or_else(|| {
+            let (_, project_id) = self.worktree_roots.iter().find(|(root, _)| dir.starts_with(root))?;
+            Some(Folder { project_id: project_id.clone(), work_dir: dir.to_str()?.to_owned(), worktree: true, branch: None })
+        });
+        find(Path::new(dir)).or_else(|| find(&Path::new(dir).canonicalize().ok()?))
+    }
+
+    fn project(&self, id: &str) -> Option<&Project> {
+        self.projects.iter().find(|project| project.id == id)
+    }
+
+    /// The project of a session, or else the one that has the folder.
+    fn project_of(&self, engine: &str, id: &str, dir: Option<&str>) -> Option<&Project> {
+        match self.session(engine, id) {
+            Some(session) => self.project(&session.project_id),
+            None => self.project(&self.folder(dir?)?.project_id),
+        }
+    }
+}
+
+fn add_project(db: &rusqlite::Connection, dir: &str) -> AppResult<Project> {
+    let dir = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.into());
+    let name = dir.file_name().unwrap_or(dir.as_os_str()).to_string_lossy();
+    store::project_add(db, &name, &dir.to_string_lossy())
+}
 
 #[derive(serde::Serialize)]
 pub struct ClaudeHitView {
     #[serde(flatten)]
-    hit: crate::claude_history::ClaudeHit,
+    hit: ClaudeHit,
     session_id: Option<String>,
-    /// Workspace của Herdsman có work_dir trùng cwd của conversation (None → chưa thêm vào app).
-    workspace_id: Option<String>,
-    workspace_name: Option<String>,
+    /// None when the folder of the conversation belongs to no project.
     project_id: Option<String>,
     project_name: Option<String>,
 }
 
-/// Tìm trong transcript Claude Code (~/.claude/projects), không phải session hc của app.
+/// Searches the transcripts of Claude Code (~/.claude/projects) for the palette.
 #[tauri::command]
-pub async fn claude_search(
-    st: St<'_>, query: String, project_id: Option<String>, workspace_id: Option<String>, palette: Option<bool>,
-) -> AppResult<Vec<ClaudeHitView>> {
-    Ok(search_claude(st, query, project_id, workspace_id, palette.unwrap_or(false), false).await?.hits)
+pub async fn claude_search(st: St<'_>, query: String, project_id: Option<String>) -> AppResult<Vec<ClaudeHitView>> {
+    Ok(search_claude(&st, query, project_id, false).await?.hits)
 }
 
 #[derive(serde::Serialize)]
@@ -34,10 +115,8 @@ pub struct ClaudeHistory {
 }
 
 #[tauri::command]
-pub async fn history_claude(
-    st: St<'_>, query: String, workspace_id: Option<String>, project_id: Option<String>,
-) -> AppResult<ClaudeHistory> {
-    search_claude(st, query, project_id, workspace_id, true, true).await
+pub async fn history_claude(st: St<'_>, query: String, project_id: Option<String>) -> AppResult<ClaudeHistory> {
+    search_claude(&st, query, project_id, true).await
 }
 
 #[tauri::command]
@@ -74,279 +153,106 @@ fn claude_running_ids(stdout: &[u8]) -> Vec<String> {
     ids
 }
 
-async fn search_claude(
-    st: St<'_>, query: String, project_id: Option<String>, workspace_id: Option<String>,
-    include_archived: bool, history: bool,
-) -> AppResult<ClaudeHistory> {
-    let (workspaces, projects, sessions) = {
-        let db = st.db.lock();
-        (store::workspace_list_with_closed_projects(&db, None, include_archived, true)?, store::project_list_by_status(&db, None)?, store::session_all(&db)?)
-    };
-    let hits = tokio::task::spawn_blocking(move || {
-        let workspaces_by_id: HashMap<_, _> = workspaces.iter().map(|w| (w.id.as_str(), w)).collect();
-        let mut workspaces_by_dir: HashMap<&str, Vec<&Workspace>> = HashMap::new();
-        for ws in workspaces.iter().filter(|ws| ws.deleted_at.is_none()) {
-            workspaces_by_dir.entry(&ws.work_dir).or_default().push(ws);
-        }
-        let mut sessions_by_engine_id: HashMap<&str, Vec<&Session>> = HashMap::new();
-        for session in sessions.iter().filter(|s| s.engine == "claude") {
-            if let Some(id) = session.engine_session_id.as_deref() {
-                sessions_by_engine_id.entry(id).or_default().push(session);
-            }
-        }
-        let locate = |hit: &crate::claude_history::ClaudeHit| {
-            if let Some(sessions) = sessions_by_engine_id.get(hit.claude_session_id.as_str()) {
-                // A known conversation belongs to its managed locations, even if its old cwd matches another workspace.
-                let candidates = sessions.iter().filter_map(|&session| {
-                    let &ws = workspaces_by_id.get(session.workspace_id.as_str())?;
-                    (project_id.as_ref().is_none_or(|id| id == &ws.project_id)
-                        && workspace_id.as_ref().is_none_or(|id| id == &ws.id))
-                        .then_some((session, ws))
-                });
-                if history {
-                    return candidates.max_by_key(|(session, ws)| (ws.deleted_at.is_none(), session.updated_at, &session.id))
-                        .map_or((None, None, None), |(session, ws)| (Some(session), Some(ws), Some(ws.project_id.as_str())));
-                }
-                let mut candidates = candidates;
-                let Some((session, ws)) = candidates.next() else { return (None, None, None) };
-                if let Some((_, other)) = candidates.next() {
-                    let same_project = other.project_id == ws.project_id
-                        && candidates.all(|(_, candidate)| candidate.project_id == ws.project_id);
-                    return (None, None, same_project.then_some(ws.project_id.as_str()));
-                }
-                return (Some(session), Some(ws), Some(ws.project_id.as_str()));
-            }
-            let matches = hit.cwd.as_deref().and_then(|cwd| workspaces_by_dir.get(cwd));
-            let ws = matches.and_then(|matches| {
-                if history {
-                    return match matches.as_slice() {
-                        [ws] if workspace_id.as_ref().is_none_or(|id| id == &ws.id) => Some(*ws),
-                        _ => None,
-                    };
-                }
-                matches.iter().copied().find(|ws| {
-                    Some(ws.id.as_str()) == workspace_id.as_deref()
-                        && project_id.as_deref().is_none_or(|id| id == ws.project_id)
-                })
-            });
-            let project = ws.map(|w| w.project_id.as_str()).or_else(|| {
-                if let Some(matches) = matches {
-                    let first = matches.first()?;
-                    return matches.iter().all(|w| w.project_id == first.project_id).then_some(first.project_id.as_str());
-                }
-                projects.iter().find(|p| Some(p.path.as_str()) == hit.cwd.as_deref()).map(|p| p.id.as_str())
-            });
-            (None, ws, project)
-        };
-        let include = |hit: &crate::claude_history::ClaudeHit| {
-            let (_, ws, project) = locate(hit);
-            project_id.as_deref().is_none_or(|id| project == Some(id))
-                && workspace_id.as_deref().is_none_or(|id| ws.is_some_and(|w| w.id == id))
-        };
+async fn search_claude(st: &AppState, query: String, project_id: Option<String>, history: bool) -> AppResult<ClaudeHistory> {
+    let conversations = Conversations::load(st, project_id.as_deref()).await?;
+    tokio::task::spawn_blocking(move || {
+        let project_of = |hit: &ClaudeHit| conversations.project_of("claude", &hit.claude_session_id, hit.cwd.as_deref());
+        let include = |hit: &ClaudeHit| project_id.as_deref()
+            .is_none_or(|id| project_of(hit).is_some_and(|project| project.id == id));
         let (hits, partial) = if history && query.trim().is_empty() {
-            let mut cwd_by_directory = HashMap::new();
-            for cwd in workspaces.iter().map(|ws| ws.work_dir.as_str()).chain(projects.iter().map(|p| p.path.as_str())) {
-                // Claude's directory encoding loses separators, so match known paths and discard collisions.
-                let directory: String = cwd.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
-                cwd_by_directory.entry(directory).and_modify(|path| {
-                    if *path != Some(cwd) { *path = None; }
-                }).or_insert(Some(cwd));
-            }
-            crate::claude_history::claude_dir().map_or((vec![], false), |dir| {
-                crate::claude_history::browse(&dir.join("projects"), |name| {
-                    cwd_by_directory.get(name).copied().flatten().map(str::to_owned)
-                }, include)
-            })
+            claude_history::claude_dir().map_or((vec![], false), |dir| claude_history::browse(&dir.join("projects"), include))
         } else {
-            crate::claude_history::search(&query, if history { usize::MAX } else { 50 }, include)
+            claude_history::search(&query, if history { usize::MAX } else { 50 }, include)
         };
         let hits = hits.into_iter().map(|hit| {
-            let (session, ws, project) = locate(&hit);
+            let project = project_of(&hit);
             ClaudeHitView {
-                session_id: session.map(|s| s.id.clone()),
-                workspace_id: ws.map(|w| w.id.clone()),
-                workspace_name: ws.and_then(|w| w.name.clone()),
-                project_id: project.map(str::to_owned),
-                project_name: projects.iter().find(|p| Some(p.id.as_str()) == project).map(|p| p.name.clone()),
+                session_id: conversations.session("claude", &hit.claude_session_id).map(|session| session.id.clone()),
+                project_id: project.map(|project| project.id.clone()),
+                project_name: project.map(|project| project.name.clone()),
                 hit,
             }
         }).collect();
         ClaudeHistory { hits, partial }
-    }).await.map_err(|e| AppError::new("search_failed", e.to_string()))?;
-    Ok(hits)
+    }).await.map_err(|error| AppError::new("search_failed", error.to_string()))
 }
 
 #[derive(serde::Serialize)]
 pub struct StoredHistoryEntry {
     session: Session,
-    workspace: Workspace,
     project_name: String,
     snippet: Option<String>,
-    completed_at: Option<i64>,
 }
 
 #[tauri::command]
-pub async fn history_stored(
-    st: St<'_>, query: String, workspace_id: Option<String>, project_id: Option<String>,
-) -> AppResult<Vec<StoredHistoryEntry>> {
+pub async fn history_stored(st: St<'_>, query: String, project_id: Option<String>) -> AppResult<Vec<StoredHistoryEntry>> {
     let state = st.inner().clone();
     tokio::task::spawn_blocking(move || {
-        let mut entries = stored_history(&state.db.lock(), &query, workspace_id.as_deref(), project_id.as_deref())?;
-        for entry in &mut entries {
-            let log = state.session_dir(&entry.session.id).join("events.ndjson");
-            entry.completed_at = agent::last_turn_completed_at(&log);
-        }
-        Ok(entries)
-    })
-        .await.map_err(|error| AppError::new("search_failed", error.to_string()))?
+        let entries = stored_history(&state.db.lock(), &query, project_id.as_deref())?;
+        Ok(entries.into_iter()
+            .map(|entry| StoredHistoryEntry { session: with_completion(&state, entry.session), ..entry })
+            .collect())
+    }).await.map_err(|error| AppError::new("search_failed", error.to_string()))?
 }
 
-fn stored_history(
-    db: &rusqlite::Connection, query: &str, workspace_id: Option<&str>, project_id: Option<&str>,
-) -> AppResult<Vec<StoredHistoryEntry>> {
-    let projects = store::project_list_by_status(db, None)?.into_iter().map(|project| (project.id, project.name)).collect::<HashMap<_, _>>();
-    let workspaces = store::workspace_list_with_closed_projects(db, project_id, true, true)?.into_iter()
-        .filter(|ws| workspace_id.is_none_or(|id| ws.id == id))
-        .map(|ws| (ws.id.clone(), ws)).collect::<HashMap<_, _>>();
-    let matches = if query.trim().is_empty() {
+fn stored_history(db: &rusqlite::Connection, query: &str, project_id: Option<&str>) -> AppResult<Vec<StoredHistoryEntry>> {
+    let projects: HashMap<_, _> = store::project_list_by_status(db, None)?.into_iter()
+        .map(|project| (project.id, project.name)).collect();
+    let matches: Option<HashMap<_, _>> = if query.trim().is_empty() {
         None
     } else {
-        Some(store::search_sessions(db, query, project_id, workspace_id, i64::MAX)?
-            .into_iter().map(|hit| (hit.session_id, hit.snippet)).collect::<HashMap<_, _>>())
+        Some(store::search(db, query, project_id, i64::MAX)?.into_iter().map(|hit| (hit.session_id, hit.snippet)).collect())
     };
-    let sessions = match workspace_id {
-        Some(id) => store::session_list(db, id)?,
-        None => store::session_all(db)?,
-    };
-    Ok(sessions.into_iter().filter_map(|session| {
-        let workspace = workspaces.get(&session.workspace_id)?;
+    let sessions = store::session_all(db)?.into_iter().filter(|session| project_id.is_none_or(|id| id == session.project_id));
+    Ok(sessions.filter_map(|session| {
         let snippet = match &matches {
             Some(matches) => Some(matches.get(&session.id)?.clone()),
             None => None,
         };
-        Some(StoredHistoryEntry {
-            session,
-            workspace: workspace.clone(),
-            project_name: projects.get(&workspace.project_id)?.clone(),
-            snippet,
-            completed_at: None,
-        })
+        Some(StoredHistoryEntry { project_name: projects.get(&session.project_id)?.clone(), session, snippet })
     }).collect())
 }
 
-/// Open a retained session in a fresh workspace when its original folder still exists.
+/// Stores a conversation of Claude Code as a session, which can be read before its agent runs again.
 #[tauri::command]
-pub async fn session_rehome(st: St<'_>, id: String) -> AppResult<CreatedWorkspace> {
-    let _lifecycle = crate::workspace_terminal::LIFECYCLE.lock().await;
-    let mut db = st.db.lock();
-    let tx = db.transaction()?;
-    let session = store::session_get(&tx, &id)?;
-    let old = store::workspace_get(&tx, &session.workspace_id)?;
-    let workspace = rehome_session(&tx, &session, old)?;
-    let session = store::session_get(&tx, &id)?;
-    tx.commit()?;
-    Ok(CreatedWorkspace { workspace, session })
-}
-
-fn rehome_session(db: &rusqlite::Connection, session: &Session, old: Workspace) -> AppResult<Workspace> {
-    rehome_session_in(db, session, old, crate::claude_history::claude_dir().map(|dir| dir.join("projects")).as_deref())
-}
-
-fn claude_project_dir(projects: &Path, cwd: &str) -> std::path::PathBuf {
-    projects.join(cwd.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect::<String>())
-}
-
-fn rehome_session_in(
-    db: &rusqlite::Connection, session: &Session, old: Workspace, projects: Option<&Path>,
-) -> AppResult<Workspace> {
-    if old.deleted_at.is_none() {
-        return Ok(old);
-    }
-    let work_dir = if Path::new(&old.work_dir).is_dir() {
-        old.work_dir.clone()
-    } else {
-        // The worktree is gone: reopen in the project folder instead.
-        let project = store::project_get(db, &old.project_id)?;
-        let repo = old.worktree_repo.as_deref().unwrap_or(&project.path);
-        if !Path::new(repo).is_dir() {
-            return Ok(old);
-        }
-        // Claude resumes only transcripts under the cwd's project folder, so copy it across.
-        if let (Some(projects), Some(id), "claude") = (projects, session.engine_session_id.as_deref(), session.engine.as_str()) {
-            if let Some(source) = crate::claude_history::session_path(projects, id) {
-                let dir = claude_project_dir(projects, repo);
-                let target = dir.join(format!("{id}.jsonl"));
-                if !target.exists() {
-                    std::fs::create_dir_all(&dir)?;
-                    std::fs::copy(&source, &target)?;
-                }
-            }
-        }
-        repo.to_owned()
-    };
-    let title = session.title.as_deref().unwrap_or("Untitled session");
-    let workspace = store::workspace_insert(
-        db, &store::new_id(), &old.project_id, Some(title), "project", &work_dir, None, None,
-    )?;
-    db.execute(
-        "UPDATE sessions SET workspace_id = ?2, title = COALESCE(title, ?3), status = 'done',
-         hc_terminal = NULL, pinned_tab = 1 WHERE id = ?1",
-        rusqlite::params![session.id, workspace.id, title],
-    )?;
-    db.execute("UPDATE message_fts SET workspace_id = ?2 WHERE session_id = ?1",
-        rusqlite::params![session.id, workspace.id])?;
-    Ok(workspace)
-}
-
-#[tauri::command]
-pub async fn claude_open(st: St<'_>, claude_session_id: String, workspace_id: Option<String>) -> AppResult<CreatedWorkspace> {
-    let _lifecycle = crate::workspace_terminal::LIFECYCLE.lock().await;
+pub async fn claude_open(st: St<'_>, claude_session_id: String) -> AppResult<Session> {
+    let _lifecycle = crate::folder_terminal::LIFECYCLE.lock().await;
+    let conversations = Conversations::load(&st, None).await?;
     let state = st.inner().clone();
     tokio::task::spawn_blocking(move || {
-        let projects = crate::claude_history::claude_dir().map(|dir| dir.join("projects"));
-        import_claude(&state, &claude_session_id, workspace_id.as_deref(), projects.as_deref())
-    }).await.map_err(|e| AppError::new("claude_import_failed", e.to_string()))?
+        let transcripts = claude_history::claude_dir().map(|dir| dir.join("projects"));
+        import_claude(&state, &conversations, &claude_session_id, transcripts.as_deref())
+    }).await.map_err(|error| AppError::new("claude_import_failed", error.to_string()))?
 }
 
 fn import_claude(
-    st: &AppState, id: &str, workspace_id: Option<&str>, projects: Option<&Path>,
-) -> AppResult<CreatedWorkspace> {
-    let existing = {
-        let db = st.db.lock();
-        let linked = store::session_all(&db)?.into_iter()
-            .filter(|s| s.engine == "claude" && s.engine_session_id.as_deref() == Some(id));
-        let mut matches = linked.map(|s| store::workspace_get(&db, &s.workspace_id).map(|w| (s, w)))
-            .collect::<AppResult<Vec<_>>>()?;
-        matches.sort_by_key(|(_, ws)| (Some(ws.id.as_str()) != workspace_id, ws.deleted_at.is_some()));
-        matches.into_iter().next()
-    };
-    if let Some((session, old)) = existing {
-        let mut db = st.db.lock();
-        let tx = db.transaction()?;
-        let workspace = rehome_session(&tx, &session, old)?;
-        let session = store::session_get(&tx, &session.id)?;
-        tx.commit()?;
-        return Ok(CreatedWorkspace { workspace, session });
+    st: &AppState, conversations: &Conversations, id: &str, transcripts: Option<&Path>,
+) -> AppResult<Session> {
+    if let Some(session) = conversations.session("claude", id) {
+        return Ok(session.clone());
     }
-    let path = projects.and_then(|dir| crate::claude_history::session_path(dir, id))
+    let path = transcripts.and_then(|dir| claude_history::session_path(dir, id))
         .ok_or_else(|| AppError::new("claude_transcript_missing", "Claude Code transcript not found"))?;
-    let hit = crate::claude_history::details(&path)
+    let hit = claude_history::details(&path)
         .ok_or_else(|| AppError::new("claude_transcript_empty", "The Claude Code transcript has no conversation"))?;
-    let unknown_folder = st.data_dir.join("missing-claude-working-folder");
-    let cwd = hit.cwd.as_deref().filter(|cwd| Path::new(cwd).is_absolute());
-    let unknown_folder = unknown_folder.to_string_lossy();
-    let work_dir = cwd.unwrap_or(&unknown_folder);
     let title = hit.title.as_deref().unwrap_or("Claude conversation");
+    let unknown_folder = st.data_dir.join("missing-claude-working-folder");
+    let dir = hit.cwd.filter(|cwd| Path::new(cwd).is_absolute());
+    let folder = conversations.folder(dir.as_deref().or(unknown_folder.to_str()).unwrap_or_default());
 
     let mut db = st.db.lock();
     let tx = db.transaction()?;
-    let fallback = if cwd.is_some() { None } else { Some("Claude Code (unknown folder)") };
-    let workspace = workspace_for_dir(&tx, workspace_id, work_dir, title, fallback)?;
-    let session = store::session_insert(&tx, &workspace.id, "claude", store::DEFAULT_MODE, Some(title))?;
+    let folder = match (folder, dir) {
+        (Some(folder), _) => folder,
+        (None, Some(dir)) => Folder::project(&add_project(&tx, &dir)?),
+        (None, None) => Folder::project(&store::project_add(&tx, "Claude Code (unknown folder)", &unknown_folder.to_string_lossy())?),
+    };
+    let session = store::session_insert(&tx, &folder, "claude", store::DEFAULT_MODE, Some(title))?;
     let dir = st.session_dir(&session.id);
     let saved = (|| -> AppResult<Session> {
         store::session_set_field(&tx, &session.id, "engine_session_id", Some(id))?;
         store::session_set_status(&tx, &session.id, "done")?;
+        store::session_set_listed(&tx, &session.id, false)?;
         if hit.updated_at > 0 {
             tx.execute("UPDATE sessions SET updated_at = ?2 WHERE id = ?1", rusqlite::params![session.id, hit.updated_at])?;
         }
@@ -356,75 +262,63 @@ fn import_claude(
         Ok(session)
     })();
     drop(db);
-    match saved {
-        Ok(session) => {
-            agent::backfill_session_index(st, &session);
-            Ok(CreatedWorkspace { workspace, session })
-        }
-        Err(error) => {
-            let _ = std::fs::remove_dir_all(dir);
-            Err(error)
-        }
+    match &saved {
+        Ok(session) => agent::backfill_session_index(st, session),
+        Err(_) => { let _ = std::fs::remove_dir_all(dir); }
     }
+    saved
 }
 
-/// Workspace mới cho một conversation CLI ở `work_dir`, dùng lại project có sẵn nếu khớp.
-fn workspace_for_dir(
-    tx: &rusqlite::Connection, workspace_id: Option<&str>, work_dir: &str, title: &str, project_name: Option<&str>,
-) -> AppResult<Workspace> {
-    let locations = store::workspace_list_with_closed_projects(tx, None, true, true)?;
-    if let Some(ws) = locations.iter()
-        .find(|ws| Some(ws.id.as_str()) == workspace_id && ws.deleted_at.is_none() && ws.work_dir == work_dir) {
-        return Ok(ws.clone());
-    }
-    let matching_project = locations.iter().find(|ws| ws.work_dir == work_dir).map(|ws| &ws.project_id);
-    let project = match store::project_list_by_status(tx, None)?.into_iter()
-        .find(|p| p.path == work_dir || Some(&p.id) == matching_project) {
-        Some(project) => project,
-        None => {
-            let name = project_name
-                .unwrap_or_else(|| Path::new(work_dir).file_name().and_then(|n| n.to_str()).unwrap_or(work_dir));
-            store::project_add(tx, name, work_dir)?
-        }
-    };
-    store::workspace_insert(tx, &store::new_id(), &project.id, Some(title), "project", work_dir, None, None)
-}
-
-/// Mở lại một thread Codex CLI: dùng session đã liên kết, hoặc tạo workspace theo cwd rồi gắn thread vào.
+/// Opens a conversation of the Codex CLI as a session. Its agent has to run to load the conversation.
 #[tauri::command]
-pub async fn codex_history_open(
-    st: St<'_>, thread_id: String, cwd: String, title: String, workspace_id: Option<String>,
-) -> AppResult<CreatedWorkspace> {
-    let workspace = {
-        let _lifecycle = crate::workspace_terminal::LIFECYCLE.lock().await;
+pub async fn codex_history_open(st: St<'_>, thread_id: String, cwd: String, title: String) -> AppResult<Session> {
+    let _lifecycle = crate::folder_terminal::LIFECYCLE.lock().await;
+    let conversations = Conversations::load(&st, None).await?;
+    if let Some(session) = conversations.session("codex", &thread_id) {
+        return Ok(session.clone());
+    }
+    let known = conversations.folder(&cwd).map(|folder| match conversations.project(&folder.project_id) {
+        Some(project) if !Path::new(&folder.work_dir).is_dir() => Folder::project(project),
+        _ => folder,
+    });
+    let work_dir = known.as_ref().map_or(cwd, |folder| folder.work_dir.clone());
+    if !Path::new(&work_dir).is_absolute() || !Path::new(&work_dir).is_dir() {
+        return Err(AppError::new("codex_cwd_missing", "The folder of this Codex conversation no longer exists."));
+    }
+    // Codex refuses here when the thread runs or belongs to another folder.
+    agent::codex_probe(&st, &work_dir, &["read", &thread_id]).await?;
+    let title: String = title.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect();
+    let title = if title.is_empty() { "Codex conversation" } else { &title };
+    let session = {
         let mut db = st.db.lock();
         let tx = db.transaction()?;
-        let linked = store::session_all(&tx)?.into_iter()
-            .find(|s| s.engine == "codex" && s.engine_session_id.as_deref() == Some(thread_id.as_str()));
-        if let Some(session) = linked {
-            let old = store::workspace_get(&tx, &session.workspace_id)?;
-            let workspace = rehome_session(&tx, &session, old)?;
-            let session = store::session_get(&tx, &session.id)?;
-            tx.commit()?;
-            return Ok(CreatedWorkspace { workspace, session });
-        }
-        if !Path::new(&cwd).is_absolute() || !Path::new(&cwd).is_dir() {
-            return Err(AppError::new("codex_cwd_missing", "The Codex conversation's working folder no longer exists"));
-        }
-        let title: String = title.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect();
-        let title = if title.is_empty() { "Codex conversation" } else { title.as_str() };
-        let workspace = workspace_for_dir(&tx, workspace_id.as_deref(), &cwd, title, None)?;
+        let folder = match known {
+            Some(folder) => folder,
+            None => Folder::project(&add_project(&tx, &work_dir)?),
+        };
+        let session = store::session_insert(&tx, &folder, "codex", "ask", Some(title))?;
+        store::session_set_field(&tx, &session.id, "engine_session_id", Some(&thread_id))?;
+        let session = store::session_get(&tx, &session.id)?;
         tx.commit()?;
-        workspace
+        session
     };
-    let session = codex_open(st, workspace.id.clone(), thread_id).await?;
-    Ok(CreatedWorkspace { workspace, session })
+    let started = async {
+        crate::session_metadata::write(&st.session_dir(&session.id), &json!({ "engine_session_id": thread_id }))?;
+        agent::spawn_sidecar(&st, &session).await?;
+        agent::wait_for_sidecar(&st, &session.id).await
+    }.await;
+    if let Err(error) = started {
+        discard_session(&st, &session).await;
+        return Err(error);
+    }
+    st.emit("sessions:changed", json!({"project_id": session.project_id}));
+    store::session_get(&st.db.lock(), &session.id)
 }
 
 fn write_claude_history(path: &Path, dir: &Path, metadata: &Value) -> AppResult<()> {
     std::fs::create_dir_all(dir)?;
     let mut events = std::io::BufWriter::new(std::fs::File::create(dir.join("events.ndjson"))?);
-    crate::claude_history::import_messages(path, &mut events)?;
+    claude_history::import_messages(path, &mut events)?;
     std::io::Write::flush(&mut events)?;
     crate::session_metadata::write(dir, metadata)
 }
@@ -432,8 +326,8 @@ fn write_claude_history(path: &Path, dir: &Path, metadata: &Value) -> AppResult<
 pub(crate) fn save_claude_fork(
     st: &AppState, source: &Session, id: &str, engine_id: &str, model: Option<&str>, mode: &str,
 ) -> AppResult<Session> {
-    let path = crate::claude_history::claude_dir()
-        .and_then(|dir| crate::claude_history::session_path(&dir.join("projects"), engine_id))
+    let path = claude_history::claude_dir()
+        .and_then(|dir| claude_history::session_path(&dir.join("projects"), engine_id))
         .ok_or_else(|| AppError::new("claude_transcript_missing", "The fork transcript could not be read. Try again."))?;
     save_claude_fork_from_path(st, source, id, engine_id, model, mode, &path)
 }
@@ -446,10 +340,9 @@ fn save_claude_fork_from_path(
     let mut db = st.db.lock();
     let tx = db.transaction()?;
     let result = (|| -> AppResult<Session> {
-        store::insert_session_with_id(&tx, id, &source.workspace_id, "claude", mode, Some(&title), model)?;
+        store::insert_session_with_id(&tx, id, &source.folder(), "claude", mode, Some(&title), model)?;
         store::session_set_field(&tx, id, "engine_session_id", Some(engine_id))?;
         store::session_set_status(&tx, id, "done")?;
-        store::session_set_pinned(&tx, id, true)?;
         write_claude_history(path, &dir, &json!({
             "engine_session_id": engine_id, "model": model, "permission_mode": mode,
         }))?;
@@ -466,34 +359,6 @@ fn save_claude_fork_from_path(
     result
 }
 
-#[tauri::command]
-pub async fn history_codex(
-    st: St<'_>, workspace_id: Option<String>, project_id: Option<String>,
-) -> AppResult<Vec<CodexHistoryEntry>> {
-    let probe = agent::codex_probe(&st, &st.data_dir.to_string_lossy(), &["history"]).await?;
-    let mut rows: Vec<CodexHistoryEntry> = serde_json::from_value(probe)?;
-    let (workspaces, project_path, sessions) = {
-        let db = st.db.lock();
-        let (workspaces, project_path) = match (workspace_id.as_deref(), project_id.as_deref()) {
-            (Some(id), project_id) => {
-                let workspace = store::workspace_get(&db, id)?;
-                if project_id.is_some_and(|id| id != workspace.project_id) {
-                    return Ok(vec![]);
-                }
-                (vec![workspace], None)
-            }
-            (None, Some(id)) => (
-                store::workspace_list_with_closed_projects(&db, Some(id), true, true)?,
-                Some(store::project_get(&db, id)?.path),
-            ),
-            (None, None) => return Ok(rows),
-        };
-        (workspaces, project_path, store::session_all(&db)?)
-    };
-    scope_codex_history(&mut rows, &workspaces, project_path.as_deref(), &sessions);
-    Ok(rows)
-}
-
 #[derive(serde::Deserialize, serde::Serialize)]
 pub struct CodexHistoryEntry {
     id: String,
@@ -501,128 +366,31 @@ pub struct CodexHistoryEntry {
     name: String,
     preview: String,
     updated_at: i64,
+    /// None when the folder of the conversation belongs to no project.
+    #[serde(default)]
+    project_name: Option<String>,
 }
 
-fn scope_codex_history(
-    rows: &mut Vec<CodexHistoryEntry>, workspaces: &[Workspace], project_path: Option<&str>, sessions: &[Session],
-) {
-    let workspace_ids: HashSet<_> = workspaces.iter().map(|ws| ws.id.as_str()).collect();
-    let mut linked_here = HashSet::new();
-    let mut linked_elsewhere = HashSet::new();
-    for session in sessions.iter().filter(|s| s.engine == "codex") {
-        if let Some(id) = session.engine_session_id.as_deref() {
-            if workspace_ids.contains(session.workspace_id.as_str()) {
-                linked_here.insert(id);
-            } else {
-                linked_elsewhere.insert(id);
-            }
-        }
-    }
-    let work_dirs: HashSet<_> = workspaces.iter().map(|ws| ws.work_dir.as_str()).chain(project_path).collect();
-    let canonical_dirs: HashSet<_> = work_dirs.iter().filter_map(|dir| Path::new(dir).canonicalize().ok()).collect();
-    rows.retain(|row| {
-        if linked_here.contains(row.id.as_str()) { return true; }
-        if linked_elsewhere.contains(row.id.as_str()) { return false; }
-        work_dirs.contains(row.cwd.as_str()) || (!canonical_dirs.is_empty()
-            && Path::new(&row.cwd).canonicalize().is_ok_and(|cwd| canonical_dirs.contains(&cwd)))
+#[tauri::command]
+pub async fn history_codex(st: St<'_>, project_id: Option<String>) -> AppResult<Vec<CodexHistoryEntry>> {
+    let probe = agent::codex_probe(&st, &st.data_dir.to_string_lossy(), &["history"]).await?;
+    let mut rows: Vec<CodexHistoryEntry> = serde_json::from_value(probe)?;
+    let conversations = Conversations::load(&st, project_id.as_deref()).await?;
+    rows.retain_mut(|row| {
+        let project = conversations.project_of("codex", &row.id, Some(&row.cwd));
+        row.project_name = project.map(|project| project.name.clone());
+        project_id.as_deref().is_none_or(|id| project.is_some_and(|project| project.id == id))
     });
+    Ok(rows)
 }
 
 #[tauri::command]
-pub async fn codex_threads(st: St<'_>, workspace_id: String) -> AppResult<Value> {
-    let ws = store::workspace_get(&st.db.lock(), &workspace_id)?;
-    agent::codex_probe(&st, &ws.work_dir, &["list"]).await
-}
-
-#[tauri::command]
-pub async fn codex_open(st: St<'_>, workspace_id: String, thread_id: String) -> AppResult<Session> {
-    let _lifecycle = crate::workspace_terminal::LIFECYCLE.lock().await;
-    let ws = store::workspace_get(&st.db.lock(), &workspace_id)?;
-    if ws.deleted_at.is_some() {
-        return Err(AppError::new("workspace_deleted", "This workspace was deleted"));
-    }
-    // Reuse the link before consulting Codex so its running session can be reopened.
-    let linked = |db: &rusqlite::Connection| -> AppResult<Option<Session>> {
-        let existing = store::session_all(db)?.into_iter().find(|session| {
-            session.engine == "codex" && session.engine_session_id.as_deref() == Some(thread_id.as_str())
-        });
-        match existing {
-            Some(session) if session.workspace_id != ws.id => {
-                Err(AppError::new("codex_already_linked", "This Codex conversation is linked to another workspace. Open it there."))
-            }
-            session => Ok(session),
-        }
-    };
-    if let Some(session) = linked(&st.db.lock())? {
-        return Ok(session);
-    }
-    let thread = agent::codex_probe(&st, &ws.work_dir, &["read", &thread_id]).await?;
-    let session = {
-        let mut db = st.db.lock();
-        if let Some(session) = linked(&db)? {
-            return Ok(session);
-        }
-        let tx = db.transaction()?;
-        let session = store::session_insert(&tx, &ws.id, "codex", "ask", thread["name"].as_str())?;
-        let dir = st.session_dir(&session.id);
-        let save = (|| -> AppResult<Session> {
-            store::session_set_field(&tx, &session.id, "engine_session_id", Some(&thread_id))?;
-            crate::session_metadata::write(&dir, &json!({ "engine_session_id": thread_id }))?;
-            let session = store::session_get(&tx, &session.id)?;
-            tx.commit()?;
-            Ok(session)
-        })();
-        if save.is_err() {
-            let _ = std::fs::remove_dir_all(dir);
-        }
-        save?
-    };
-    if let Err(error) = agent::spawn_sidecar(&st, &session, &ws).await {
-        store::session_set_status(&st.db.lock(), &session.id, "error")?;
-        return Err(error);
-    }
-    store::session_get(&st.db.lock(), &session.id)
-}
-
-#[tauri::command]
-pub fn search(
-    st: St<'_>, query: String, workspace_id: Option<String>, project_id: Option<String>,
-) -> AppResult<Vec<SearchHit>> {
-    store::search_sessions(&st.db.lock(), &query, project_id.as_deref(), workspace_id.as_deref(), 50)
+pub fn search(st: St<'_>, query: String, project_id: Option<String>) -> AppResult<Vec<SearchHit>> {
+    store::search(&st.db.lock(), &query, project_id.as_deref(), 50)
 }
 
 #[cfg(test)]
 mod retained_session_tests {
-    #[test]
-    fn rehomes_a_session_whose_worktree_is_gone_into_the_project_folder() {
-        use crate::store;
-        let root = tempfile::tempdir().unwrap();
-        let project_path = root.path().join("repo");
-        std::fs::create_dir_all(&project_path).unwrap();
-        let worktree = root.path().join("gone-worktree");
-        let projects = root.path().join("claude/projects");
-        let id = "01234567-89ab-cdef-0123-456789abcdef";
-        let source_dir = super::claude_project_dir(&projects, worktree.to_str().unwrap());
-        std::fs::create_dir_all(&source_dir).unwrap();
-        std::fs::write(source_dir.join(format!("{id}.jsonl")), "{}").unwrap();
-
-        let db = store::open_memory().unwrap();
-        let project = store::project_add(&db, "repo", project_path.to_str().unwrap()).unwrap();
-        let ws = store::workspace_insert(&db, &store::new_id(), &project.id, None, "worktree", worktree.to_str().unwrap(), Some("b"), None).unwrap();
-        let session = store::session_insert(&db, &ws.id, "claude", "ask", Some("Old")).unwrap();
-        store::session_set_field(&db, &session.id, "engine_session_id", Some(id)).unwrap();
-        store::workspace_keep_history(&db, &ws.id, true).unwrap();
-        let session = store::session_get(&db, &session.id).unwrap();
-        let old = store::workspace_get(&db, &ws.id).unwrap();
-
-        let rehomed = super::rehome_session_in(&db, &session, old, Some(&projects)).unwrap();
-        assert!(rehomed.deleted_at.is_none());
-        assert_eq!(rehomed.work_dir, project.path);
-        assert_eq!(store::session_get(&db, &session.id).unwrap().workspace_id, rehomed.id);
-        let copied = super::claude_project_dir(&projects, &project.path).join(format!("{id}.jsonl"));
-        assert_eq!(std::fs::read_to_string(copied).unwrap(), "{}");
-    }
-
     #[test]
     fn finds_working_claude_sessions_by_transcript_id() {
         let sessions = br#"[
@@ -636,6 +404,67 @@ mod retained_session_tests {
     }
 
     use super::*;
+    use std::collections::HashSet;
+
+    #[tokio::test]
+    async fn a_conversation_belongs_to_the_project_of_its_session_or_of_its_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path().canonicalize().unwrap();
+        let (repo, other, linked) = (root.join("repo"), root.join("other"), root.join("linked"));
+        for dir in [&repo, &other] {
+            std::fs::create_dir(dir).unwrap();
+        }
+        for args in [
+            &["init", "-b", "main"][..],
+            &["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "Initial"],
+            &["worktree", "add", "-b", "feature/login", linked.to_str().unwrap()],
+        ] {
+            git::git(&repo, args).await.unwrap();
+        }
+        let alias = root.join("alias");
+        std::os::unix::fs::symlink(&repo, &alias).unwrap();
+        let st = AppState::new(Box::new(|_, _| {}), store::open_memory().unwrap(), root.join("app"), None, None, "sidecar".into());
+        let [project, foreign] = [&repo, &other].map(|dir| add_project(&st.db.lock(), dir.to_str().unwrap()).unwrap());
+        store::project_delete(&st.db.lock(), &project.id).unwrap();
+        // A session of the other project had this conversation, and another one worked in a worktree with a folder of its own.
+        let own_folder = Folder {
+            project_id: foreign.id.clone(), work_dir: root.join("gone").to_str().unwrap().into(), worktree: true, branch: Some("topic".into()),
+        };
+        for (folder, id) in [(Folder::project(&foreign), "known"), (own_folder.clone(), "topic")] {
+            let session = store::session_insert(&st.db.lock(), &folder, "claude", "ask", None).unwrap();
+            store::session_set_field(&st.db.lock(), &session.id, "engine_session_id", Some(id)).unwrap();
+        }
+
+        let conversations = Conversations::load(&st, None).await.unwrap();
+        let owner = |engine: &str, id: &str, dir: &Path| {
+            conversations.project_of(engine, id, dir.to_str()).map(|project| project.name.as_str())
+        };
+        let deleted = root.join(".herdsman-worktrees/repo/feature-old");
+        let deleted_in_app = root.join("app/worktrees/repo/feature-old");
+        for dir in [&repo, &alias, &linked, &deleted, &deleted_in_app] {
+            assert_eq!(owner("claude", "cli", dir), Some("repo"), "{}", dir.display());
+        }
+        assert_eq!(owner("claude", "cli", Path::new(&own_folder.work_dir)), Some("other"));
+        for dir in [root.join("elsewhere"), root.join(".herdsman-worktrees/repository/feature-old"), repo.join("src")] {
+            assert_eq!(owner("claude", "cli", &dir), None, "{}", dir.display());
+        }
+        assert_eq!(conversations.project_of("claude", "cli", None).map(|project| &project.id), None);
+        assert_eq!(owner("claude", "known", &repo), Some("other"));
+        assert_eq!(owner("codex", "known", &repo), Some("repo"));
+
+        let folder = |dir: &Path| conversations.folder(dir.to_str().unwrap()).unwrap();
+        assert_eq!(folder(&alias), Folder::project(&project));
+        assert_eq!(folder(&linked).branch.as_deref(), Some("feature/login"));
+        assert!(folder(&linked).worktree && folder(&deleted).worktree);
+        assert_eq!(folder(Path::new(&own_folder.work_dir)), own_folder);
+
+        let scoped = Conversations::load(&st, Some(&foreign.id)).await.unwrap();
+        assert!(scoped.project_of("claude", "cli", linked.to_str()).is_none(), "Git is only asked about the project on view");
+    }
+
+    fn conversations(st: &AppState) -> Conversations {
+        tokio::runtime::Runtime::new().unwrap().block_on(Conversations::load(st, None)).unwrap()
+    }
 
     #[test]
     fn imports_a_standalone_claude_session_once_with_history() {
@@ -655,30 +484,60 @@ mod retained_session_tests {
         let sessions_dir = state.data_dir.join("sessions");
         std::fs::create_dir_all(&state.data_dir).unwrap();
         std::fs::write(&sessions_dir, "storage unavailable").unwrap();
-        assert!(import_claude(&state, id, None, Some(&projects)).is_err());
+        assert!(import_claude(&state, &conversations(&state), id, Some(&projects)).is_err());
         assert!(store::session_all(&state.db.lock()).unwrap().is_empty());
+        assert!(store::project_list_by_status(&state.db.lock(), None).unwrap().is_empty());
         std::fs::remove_file(&sessions_dir).unwrap();
-        let opened = import_claude(&state, id, None, Some(&projects)).unwrap();
-        assert_eq!(opened.workspace.name.as_deref(), Some("Keep this prompt"));
-        assert_eq!(opened.session.status, "done");
-        assert_eq!(opened.session.updated_at, crate::claude_history::details(&source).unwrap().updated_at);
-        assert_eq!(opened.session.engine_session_id.as_deref(), Some(id));
+        let opened = import_claude(&state, &conversations(&state), id, Some(&projects)).unwrap();
+        // Its folder belonged to no project, so it is one now.
+        let project = store::project_get(&state.db.lock(), &opened.project_id).unwrap();
+        assert_eq!(Path::new(&project.path), root.path().canonicalize().unwrap());
+        assert_eq!(opened.folder(), Folder::project(&project));
+        assert_eq!(opened.title.as_deref(), Some("Keep this prompt"));
+        assert_eq!(opened.status, "done");
+        assert!(!opened.listed);
+        assert_eq!(opened.updated_at, claude_history::details(&source).unwrap().updated_at);
+        assert_eq!(opened.engine_session_id.as_deref(), Some(id));
         let metadata: Value = serde_json::from_slice(
-            &std::fs::read(state.session_dir(&opened.session.id).join("meta.json")).unwrap(),
+            &std::fs::read(state.session_dir(&opened.id).join("meta.json")).unwrap(),
         ).unwrap();
         assert_eq!(metadata, json!({"engine_session_id": id}));
-        let events = std::fs::read_to_string(state.session_dir(&opened.session.id).join("events.ndjson")).unwrap();
+        let events = std::fs::read_to_string(state.session_dir(&opened.id).join("events.ndjson")).unwrap();
         assert!(events.contains("Keep this prompt"));
         drop(state);
-        let reopened = import_claude(&open_app(), id, None, Some(&projects)).unwrap();
+        let state = open_app();
+        let reopened = import_claude(&state, &conversations(&state), id, Some(&projects)).unwrap();
         assert_eq!(std::fs::read_to_string(source).unwrap(), prompt.to_string());
-        assert_eq!(reopened.session.hc_terminal, None);
-        assert_eq!(reopened.session.id, opened.session.id);
-        assert_eq!(reopened.workspace.id, opened.workspace.id);
+        assert_eq!(reopened.hc_terminal, None);
+        assert_eq!(reopened.id, opened.id);
+        assert_eq!(store::session_all(&state.db.lock()).unwrap().len(), 1);
     }
 
     #[test]
-    fn persists_a_fork_in_the_source_workspace_and_rolls_back_on_import_failure() {
+    fn a_claude_conversation_of_a_deleted_worktree_opens_in_its_project() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path().canonicalize().unwrap();
+        let state = AppState::new(
+            Box::new(|_, _| {}), store::open_memory().unwrap(), root.join("app"), None, None, "sidecar".into(),
+        );
+        let repo = root.join("repo");
+        std::fs::create_dir(&repo).unwrap();
+        let project = add_project(&state.db.lock(), repo.to_str().unwrap()).unwrap();
+        let gone = root.join(".herdsman-worktrees/repo/feature-login");
+        let id = "01234567-89ab-cdef-0123-456789abcdef";
+        let transcripts = root.join("projects");
+        std::fs::create_dir_all(transcripts.join("source")).unwrap();
+        let prompt = json!({"type": "user", "cwd": gone, "message": {"content": "Fix the login"}});
+        std::fs::write(transcripts.join(format!("source/{id}.jsonl")), prompt.to_string()).unwrap();
+
+        let session = import_claude(&state, &conversations(&state), id, Some(&transcripts)).unwrap();
+        assert_eq!((&session.project_id, session.work_dir.as_str()), (&project.id, gone.to_str().unwrap()));
+        // The user is told, and resuming the session moves it to the project folder.
+        assert!(session.worktree && session.folder_missing);
+    }
+
+    #[test]
+    fn persists_a_fork_in_the_folder_of_its_source_and_rolls_back_on_import_failure() {
         let root = tempfile::tempdir().unwrap();
         let db_path = root.path().join("db.sqlite");
         let open_app = || AppState::new(
@@ -689,8 +548,7 @@ mod retained_session_tests {
         let source = {
             let db = app.db.lock();
             let project = store::project_add(&db, "Example", cwd).unwrap();
-            let ws = store::workspace_insert(&db, "workspace", &project.id, None, "project", cwd, None, None).unwrap();
-            store::session_insert(&db, &ws.id, "claude", "accept_edits", Some("Source")).unwrap()
+            store::session_insert(&db, &store::Folder::project(&project), "claude", "accept_edits", Some("Source")).unwrap()
         };
         let transcript = root.path().join("fork.jsonl");
         assert!(save_claude_fork_from_path(&app, &source, "fork", "claude-fork", Some("sonnet"), "accept_edits", &transcript).is_err());
@@ -703,7 +561,8 @@ mod retained_session_tests {
 
         let app = open_app();
         let fork = store::session_get(&app.db.lock(), "fork").unwrap();
-        assert_eq!(fork.workspace_id, source.workspace_id);
+        assert_eq!(fork.folder(), source.folder());
+        assert!(fork.listed);
         assert_eq!(fork.engine_session_id.as_deref(), Some("claude-fork"));
         assert_eq!(fork.model.as_deref(), Some("sonnet"));
         assert_eq!(fork.permission_mode, "accept_edits");
@@ -722,84 +581,42 @@ mod retained_session_tests {
         let state = AppState::new(
             Box::new(|_, _| {}), store::open_memory().unwrap(), root.path().join("app"), None, None, "sidecar".into(),
         );
-        let replay = import_claude(&state, id, None, Some(&root.path().join("projects"))).unwrap();
-        assert_eq!(replay.session.status, "done");
-        assert!(replay.session.hc_terminal.is_none());
-        assert!(!Path::new(&replay.workspace.work_dir).exists());
-        let events = std::fs::read_to_string(state.session_dir(&replay.session.id).join("events.ndjson")).unwrap();
+        let replay = import_claude(&state, &conversations(&state), id, Some(&root.path().join("projects"))).unwrap();
+        assert_eq!(replay.status, "done");
+        assert!(replay.hc_terminal.is_none());
+        assert!(replay.folder_missing);
+        let events = std::fs::read_to_string(state.session_dir(&replay.id).join("events.ndjson")).unwrap();
         assert!(events.contains("Saved reply"));
     }
 
     #[test]
-    fn codex_scope_uses_linked_workspaces_before_working_directory() {
-        let dir = tempfile::tempdir().unwrap();
-        let cwd = dir.path().to_str().unwrap();
-        let db = store::open_memory().unwrap();
-        let project = store::project_add(&db, "Project", "/project-root").unwrap();
-        let workspace = store::workspace_insert(&db, "current", &project.id, None, "project", cwd, None, None).unwrap();
-        let worktree = store::workspace_insert(&db, "worktree", &project.id, None, "worktree", "/worktree", None, None).unwrap();
-        let other = store::project_add(&db, "Other", "/other").unwrap();
-        let foreign = store::workspace_insert(&db, "foreign", &other.id, None, "project", "/other", None, None).unwrap();
-        for (ws, thread) in [(&workspace, "here"), (&worktree, "elsewhere"), (&foreign, "foreign")] {
-            let session = store::session_insert(&db, &ws.id, "codex", "ask", Some(thread)).unwrap();
-            store::session_set_field(&db, &session.id, "engine_session_id", Some(thread)).unwrap();
-        }
-        let claude = store::session_insert(&db, &worktree.id, "claude", "ask", None).unwrap();
-        store::session_set_field(&db, &claude.id, "engine_session_id", Some("independent")).unwrap();
-
-        let alias = dir.path().join(".");
-        let rows = || [
-            ("here", "/moved"), ("elsewhere", cwd), ("independent", alias.to_str().unwrap()),
-            ("foreign", cwd), ("outside", "/outside"), ("worktree-cli", "/worktree"), ("root-cli", "/project-root"),
-        ].into_iter().map(|(id, cwd)| CodexHistoryEntry {
-            id: id.into(), cwd: cwd.into(), name: String::new(), preview: String::new(), updated_at: 1,
-        }).collect::<Vec<_>>();
-        let mut workspace_rows = rows();
-        let sessions = store::session_all(&db).unwrap();
-        scope_codex_history(&mut workspace_rows, std::slice::from_ref(&workspace), None, &sessions);
-        assert_eq!(workspace_rows.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(), ["here", "independent"]);
-
-        let mut project_rows = rows();
-        scope_codex_history(&mut project_rows, &[workspace, worktree], Some(&project.path), &sessions);
-        assert_eq!(project_rows.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(),
-            ["here", "elsewhere", "independent", "worktree-cli", "root-cli"]);
-    }
-
-    #[test]
-    fn stored_history_includes_untitled_and_archived_sessions_and_searches_content() {
+    fn stored_history_includes_closed_sessions_and_searches_content() {
         let db = store::open_memory().unwrap();
         let project = store::project_add(&db, "Project", "/fixture").unwrap();
-        let active = store::workspace_insert(&db, "active", &project.id, None, "project", "/fixture", None, None).unwrap();
-        let archived = store::workspace_insert(&db, "archived", &project.id, None, "worktree", "/fixture2", None, None).unwrap();
-        store::workspace_set_archived(&db, &archived.id, true, None).unwrap();
-        let current = store::session_insert(&db, &active.id, "codex", "ask", None).unwrap();
-        let old = store::session_insert(&db, &archived.id, "claude", "ask", Some("Archived conversation")).unwrap();
+        let folder = Folder::project(&project);
+        let current = store::session_insert(&db, &folder, "codex", "ask", None).unwrap();
+        let old = store::session_insert(&db, &folder, "claude", "ask", Some("Closed conversation")).unwrap();
+        store::session_set_listed(&db, &old.id, false).unwrap();
         store::index_messages(&db, &[store::IndexItem {
-            session_id: &old.id, workspace_id: &archived.id, project_id: &project.id,
-            seq: 1, role: "user", text: "A searchable historical message",
+            session_id: &old.id, project_id: &project.id, seq: 1, role: "user", text: "A searchable historical message",
         }], &old.id, 1).unwrap();
+        let other = store::project_add(&db, "Other", "/other").unwrap();
+        let foreign = store::session_insert(&db, &Folder::project(&other), "echo", "ask", Some("Historical conversation")).unwrap();
+        let ids = |sessions: &[&Session]| sessions.iter().map(|session| session.id.clone()).collect::<HashSet<_>>();
+        let found = |query: &str, project_id: Option<&str>| {
+            stored_history(&db, query, project_id).unwrap().into_iter().map(|entry| entry.session.id).collect::<HashSet<_>>()
+        };
 
-        let scoped = stored_history(&db, "", Some(&active.id), None).unwrap();
-        assert_eq!(scoped.len(), 1);
-        assert_eq!(scoped[0].session.id, current.id);
-        assert_eq!(scoped[0].session.title, None);
-        assert_eq!(stored_history(&db, "", None, None).unwrap().len(), 2);
-        assert!(stored_history(&db, "historical", Some(&active.id), None).unwrap().is_empty());
-        assert!(stored_history(&db, "historical", None, None).unwrap()[0].snippet.as_deref().unwrap().contains("[[historical]]"));
-        assert_eq!(stored_history(&db, "archived", None, None).unwrap()[0].session.id, old.id);
+        assert_eq!(found("", None), ids(&[&current, &old, &foreign]));
+        assert_eq!(found("", Some(&project.id)), ids(&[&current, &old]));
+        assert_eq!(found("closed", None), ids(&[&old]));
+        assert_eq!(found("historical", None), ids(&[&old, &foreign]));
+        assert_eq!(found("historical", Some(&other.id)), ids(&[&foreign]));
 
         store::project_delete(&db, &project.id).unwrap();
-        assert!(store::project_list(&db).unwrap().is_empty());
-        assert_eq!(stored_history(&db, "", None, None).unwrap().len(), 2);
-        assert_eq!(stored_history(&db, "historical", None, None).unwrap()[0].session.id, old.id);
-
-        let other = store::project_add(&db, "Other", "/other").unwrap();
-        let foreign = store::workspace_insert(&db, "foreign", &other.id, None, "project", "/other", None, None).unwrap();
-        store::session_insert(&db, &foreign.id, "echo", "ask", Some("Historical conversation")).unwrap();
-        assert_eq!(stored_history(&db, "", None, Some(&project.id)).unwrap().len(), 2);
-        let matches = stored_history(&db, "historical", None, Some(&project.id)).unwrap();
-        assert_eq!(matches.len(), 1);
-        assert_eq!(matches[0].session.id, old.id);
+        let entries = stored_history(&db, "historical", Some(&project.id)).unwrap();
+        assert_eq!((entries.len(), entries[0].project_name.as_str()), (1, "Project"));
+        assert!(entries[0].snippet.as_deref().unwrap().contains("[[historical]]"));
     }
 
     #[test]
@@ -808,15 +625,13 @@ mod retained_session_tests {
         let root = tempfile::tempdir().unwrap();
         let db = store::open_memory().unwrap();
         let project = store::project_add(&db, "Project", "/fixture").unwrap();
-        let workspace = store::workspace_insert(&db, "workspace", &project.id, None, "project", "/fixture", None, None).unwrap();
         let transcript_dir = root.path().join("projects/fixture");
         std::fs::create_dir_all(&transcript_dir).unwrap();
         for i in 0..500 {
             let text = format!("Review marker{i} {}", "and check this context ".repeat(20));
-            let session = store::session_insert(&db, &workspace.id, "codex", "ask", Some("Review")).unwrap();
+            let session = store::session_insert(&db, &Folder::project(&project), "codex", "ask", Some("Review")).unwrap();
             store::index_messages(&db, &[store::IndexItem {
-                session_id: &session.id, workspace_id: &workspace.id, project_id: &project.id,
-                seq: 1, role: "user", text: &text,
+                session_id: &session.id, project_id: &project.id, seq: 1, role: "user", text: &text,
             }], &session.id, 1).unwrap();
             let transcript = (0..12).map(|_| json!({"type":"user", "cwd":"/fixture", "message":{"content":text}}).to_string())
                 .collect::<Vec<_>>().join("\n");
@@ -827,8 +642,8 @@ mod retained_session_tests {
         for i in 0..20 {
             let query = format!("marker{}", 480 + i);
             let start = std::time::Instant::now();
-            let stored = stored_history(&db, &query, None, None).unwrap();
-            let (cli, partial) = crate::claude_history::search_in(&root.path().join("projects"), &query, usize::MAX, |_| true);
+            let stored = stored_history(&db, &query, None).unwrap();
+            let (cli, partial) = claude_history::search_in(&root.path().join("projects"), &query, usize::MAX, |_| true);
             elapsed.push(start.elapsed());
             assert!(!partial);
             assert_eq!(stored.len(), 1);
@@ -837,31 +652,5 @@ mod retained_session_tests {
         elapsed.sort();
         eprintln!("1,000 historical sessions, 20 queries: p95 {:?} before UI debounce and rendering", elapsed[18]);
         assert!(elapsed[18] < std::time::Duration::from_millis(850));
-    }
-
-    #[test]
-    fn rehomes_the_same_session_and_moves_its_search_index() {
-        let dir = tempfile::tempdir().unwrap();
-        let cwd = dir.path().to_str().unwrap();
-        let db = store::open_memory().unwrap();
-        let project = store::project_add(&db, "Project", cwd).unwrap();
-        let old = store::workspace_insert(&db, "old", &project.id, None, "project", cwd, None, None).unwrap();
-        let session = store::session_insert(&db, &old.id, "echo", "ask", Some("A conversation")).unwrap();
-        store::index_messages(&db, &[store::IndexItem {
-            session_id: &session.id, workspace_id: &old.id, project_id: &project.id,
-            seq: 1, role: "user", text: "Keep this message",
-        }], &session.id, 1).unwrap();
-
-        store::workspace_keep_history(&db, &old.id, false).unwrap();
-        let old = store::workspace_get(&db, &old.id).unwrap();
-        let workspace = rehome_session(&db, &session, old).unwrap();
-        assert_ne!(workspace.id, session.workspace_id);
-        assert_eq!(workspace.name.as_deref(), session.title.as_deref());
-        let saved = store::session_get(&db, &session.id).unwrap();
-        assert_eq!(saved.workspace_id, workspace.id);
-        assert_eq!(saved.status, "done");
-        assert_eq!(store::search(&db, "message", Some(&workspace.id), 10).unwrap()[0].session_id, session.id);
-        assert!(store::search_sessions(&db, "", None, None, 10).unwrap().is_empty());
-        assert_eq!(rehome_session(&db, &saved, workspace.clone()).unwrap().id, workspace.id);
     }
 }

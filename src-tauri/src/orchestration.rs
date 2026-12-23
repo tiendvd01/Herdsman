@@ -1,12 +1,11 @@
 //! Supervised local workers. The coordinator session owns the run and its durable reports.
 use crate::commands::{
-    sessions::stop_runtime,
-    workspaces::{create_workspace, DirChoice},
+    sessions::{create_session, stop_runtime, Place},
     St,
 };
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
-use crate::store::{self, Session, Workspace};
+use crate::store::{self, Session};
 use crate::{agent, git, worktree_postscript};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -21,7 +20,6 @@ use std::{
 pub(crate) struct Worker {
     id: String,
     worker_session_id: Option<String>,
-    workspace_id: Option<String>,
     title: String,
     spec: String,
     engine: String,
@@ -34,7 +32,7 @@ pub(crate) struct Worker {
     finished_at: Option<i64>,
 }
 
-const COLUMNS: &str = "id, worker_session_id, workspace_id, title, spec, engine, branch,
+const COLUMNS: &str = "id, worker_session_id, title, spec, engine, branch,
     CASE WHEN stopped_at IS NULL THEN state ELSE 'stopped' END, note,
     result, created_at, started_at, finished_at";
 
@@ -44,17 +42,16 @@ fn worker_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Worker> {
     Ok(Worker {
         id: row.get(0)?,
         worker_session_id: row.get(1)?,
-        workspace_id: row.get(2)?,
-        title: row.get(3)?,
-        spec: row.get(4)?,
-        engine: row.get(5)?,
-        branch: row.get(6)?,
-        state: row.get(7)?,
-        note: row.get(8)?,
-        result: row.get(9)?,
-        created_at: row.get(10)?,
-        started_at: row.get(11)?,
-        finished_at: row.get(12)?,
+        title: row.get(2)?,
+        spec: row.get(3)?,
+        engine: row.get(4)?,
+        branch: row.get(5)?,
+        state: row.get(6)?,
+        note: row.get(7)?,
+        result: row.get(8)?,
+        created_at: row.get(9)?,
+        started_at: row.get(10)?,
+        finished_at: row.get(11)?,
     })
 }
 
@@ -153,68 +150,35 @@ pub(crate) fn orchestration_workers(st: St<'_>, session_id: String) -> AppResult
     views(&st, &session_id)
 }
 
-#[derive(Serialize)]
-pub(crate) struct WorkerWorkspaceLink {
-    workspace_id: String,
-    parent_workspace_id: String,
-}
-
-#[tauri::command]
-pub(crate) fn orchestration_workspace_links(
-    st: St<'_>,
-    project_id: String,
-) -> AppResult<Vec<WorkerWorkspaceLink>> {
-    let db = st.db.lock();
-    let mut query = db.prepare(
-        "SELECT dispatch.workspace_id, coordinator.workspace_id
-         FROM worker_dispatches dispatch
-         JOIN sessions coordinator ON coordinator.id = dispatch.coordinator_session_id
-         JOIN workspaces parent ON parent.id = coordinator.workspace_id
-         JOIN workspaces child ON child.id = dispatch.workspace_id
-         WHERE parent.project_id = ?1 AND child.project_id = ?1 AND child.id <> parent.id",
-    )?;
-    let links = query
-        .query_map([project_id], |row| {
-            Ok(WorkerWorkspaceLink {
-                workspace_id: row.get(0)?,
-                parent_workspace_id: row.get(1)?,
-            })
-        })?
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(links)
-}
-
 #[tauri::command]
 pub(crate) fn orchestration_open_worker(
     st: St<'_>,
     session_id: String,
     dispatch_id: String,
-) -> AppResult<Value> {
+) -> AppResult<Session> {
     let db = st.db.lock();
     let worker_id: Option<String> = db.query_row(
         "SELECT worker_session_id FROM worker_dispatches WHERE coordinator_session_id = ?1 AND id = ?2",
         params![session_id, dispatch_id],
         |row| row.get(0),
     )?;
-    let session = store::session_get(
+    store::session_get(
         &db,
         &worker_id.ok_or_else(|| {
             AppError::new("worker_unavailable", "This worker has no session to open.")
         })?,
-    )?;
-    let workspace = store::workspace_get(&db, &session.workspace_id)?;
-    Ok(json!({ "session": session, "workspace": workspace }))
+    )
 }
 
 #[tauri::command]
 pub(crate) fn orchestration_coordinator(
     st: St<'_>,
     session_id: String,
-) -> AppResult<Option<Value>> {
+) -> AppResult<Option<Session>> {
     coordinator(&st.db.lock(), &session_id)
 }
 
-fn coordinator(db: &Connection, worker_session: &str) -> AppResult<Option<Value>> {
+fn coordinator(db: &Connection, worker_session: &str) -> AppResult<Option<Session>> {
     let id: Option<String> = db
         .query_row(
             "SELECT coordinator_session_id FROM worker_dispatches WHERE worker_session_id = ?1",
@@ -222,14 +186,11 @@ fn coordinator(db: &Connection, worker_session: &str) -> AppResult<Option<Value>
             |row| row.get(0),
         )
         .optional()?;
-    let Some(id) = id else { return Ok(None) };
-    let session = store::session_get(db, &id)?;
-    let workspace = store::workspace_get(db, &session.workspace_id)?;
-    Ok(Some(json!({ "session": session, "workspace": workspace })))
+    id.map(|id| store::session_get(db, &id)).transpose()
 }
 
 /// Whether this session is the agent of a worker. On its first start only the branch says so:
-/// `create_workspace` starts the agent before `launch` can save the link.
+/// `create_session` starts the agent before `launch` can save the link.
 pub(crate) fn is_worker(
     db: &Connection,
     session_id: &str,
@@ -253,7 +214,7 @@ pub(crate) async fn orchestration_stop_worker(
 }
 
 async fn stop(st: &AppState, coordinator: &str, dispatch_id: &str) -> AppResult<()> {
-    let _lifecycle = crate::workspace_terminal::LIFECYCLE.lock().await;
+    let _lifecycle = crate::folder_terminal::LIFECYCLE.lock().await;
     let session = {
         let db = st.db.lock();
         let (state, worker_id): (String, Option<String>) = db.query_row(
@@ -315,7 +276,7 @@ pub(crate) fn active_dispatch(db: &Connection, session_id: &str) -> AppResult<Op
         .optional()?)
 }
 
-/// The user ended this worker without its Stop action, for example by closing its tab.
+/// The user ended this worker without its Stop action, for example by closing its session.
 pub(crate) fn ended_by_user(st: &AppState, dispatch: Option<String>) -> AppResult<()> {
     if let Some(id) = dispatch {
         record_stop(&st.db.lock(), &id)?;
@@ -388,7 +349,7 @@ async fn next_wake(
     unreachable: &[String],
 ) -> AppResult<Option<(String, String, Value)>> {
     // A stop holds this lock until it is recorded. Before that, its worker reads as failed.
-    let _lifecycle = crate::workspace_terminal::LIFECYCLE.lock().await;
+    let _lifecycle = crate::folder_terminal::LIFECYCLE.lock().await;
     let db = st.db.lock();
     let mut query = db.prepare(
         "SELECT dispatch.id, dispatch.title, coordinator.id, coordinator.hc_terminal, coordinator.reasoning_effort
@@ -485,8 +446,8 @@ fn reserve(db: &Connection, coordinator: &str, input: &StartInput) -> AppResult<
     }
 }
 
-async fn base_branch(parent: &Workspace) -> AppResult<String> {
-    let dir = Path::new(&parent.work_dir);
+async fn base_branch(coordinator: &Session) -> AppResult<String> {
+    let dir = Path::new(&coordinator.work_dir);
     // A new repository has a current branch, but no commit on it to start from.
     let branches = git::branches(dir).await.unwrap_or_default();
     git::current_branch(dir)
@@ -495,7 +456,7 @@ async fn base_branch(parent: &Workspace) -> AppResult<String> {
         .ok_or_else(|| {
             AppError::new(
                 "base_not_found",
-                "Workers start from the last commit of the local branch that is checked out here, and this workspace has none. \
+                "Workers start from the last commit of the local branch that is checked out here, and this folder has none. \
                  Do the work yourself, or ask the user to check out a branch or to make a first commit.",
             )
         })
@@ -503,36 +464,32 @@ async fn base_branch(parent: &Workspace) -> AppResult<String> {
 
 async fn launch(
     st: &Arc<AppState>,
-    parent: &Workspace,
-    mode: String,
+    coordinator: &Session,
+    mode: &str,
     worker: &Worker,
 ) -> AppResult<()> {
-    let base_branch = base_branch(parent).await?;
-    let created = create_workspace(
+    let place = Place::NewBranch {
+        branch: worker.branch.clone(),
+        base_branch: Some(base_branch(coordinator).await?),
+    };
+    let project = &coordinator.project_id;
+    let session = create_session(
         st,
-        parent.project_id.clone(),
-        Some(worker.title.clone()),
-        DirChoice::Worktree {
-            branch: Some(worker.branch.clone()),
-            base_branch: Some(base_branch),
-        },
-        Some(worker.engine.clone()),
+        project,
+        place,
+        &worker.engine,
         Some(mode),
-        Some(parent.worktree_repo.as_deref().unwrap_or(&parent.work_dir)),
+        Some(&worker.title),
     )
     .await?;
-    let session = created.session;
-    let workspace = created.workspace;
     st.db.lock().execute(
-        "UPDATE worker_dispatches SET worker_session_id = ?2, workspace_id = ?3 WHERE id = ?1",
-        params![worker.id, session.id, workspace.id],
+        "UPDATE worker_dispatches SET worker_session_id = ?2 WHERE id = ?1",
+        params![worker.id, session.id],
     )?;
-    st.emit(
-        "workspace:changed",
-        json!({ "project_id": workspace.project_id, "workspace_id": workspace.id }),
-    );
+    // Only now does the session belong to its coordinator.
+    st.emit("sessions:changed", json!({ "project_id": project }));
     changed(st);
-    worktree_postscript::wait_ready(st, &workspace).await?;
+    worktree_postscript::wait_ready(st, &session).await?;
     st.db.lock().execute(
         "UPDATE worker_dispatches SET state = 'delivering' WHERE id = ?1 AND state = 'starting'",
         [&worker.id],
@@ -557,8 +514,8 @@ fn prompt_id(id: &str) -> AppResult<String> {
 
 async fn deliver(st: &AppState, worker: &Worker, session_id: &str) -> AppResult<()> {
     let prompt = format!(
-        "You are a Herdsman worker. Work in this workspace and stay within the task below. Use worker_progress to report milestones. \
-         In every case, finish by calling the Herdsman workspace MCP tool worker_done with dispatch_id {:?}, outcome succeeded or failed, \
+        "You are a Herdsman worker. Work in this folder and stay within the task below. Use worker_progress to report milestones. \
+         In every case, finish by calling the Herdsman MCP tool worker_done with dispatch_id {:?}, outcome succeeded or failed, \
          and a summary with your changes, checks and blockers. If your sandbox blocks a command that the task needs, such as git commit, \
          that is not a blocker yet: run the command again with a request for approval, which the user sees and answers. If you cannot continue, because you are blocked or need a decision that \
          the task does not cover, do not ask in this chat: report outcome failed and say what you need. \
@@ -702,7 +659,6 @@ struct ListInput {
 pub(crate) async fn call(
     st: &Arc<AppState>,
     session: Session,
-    workspace: Workspace,
     method: &str,
     args: Value,
 ) -> AppResult<Value> {
@@ -727,18 +683,18 @@ pub(crate) async fn call(
                 ));
             }
             // Refuse now. The coordinator would end its turn and wait for a worker that cannot start.
-            base_branch(&workspace).await?;
+            base_branch(&session).await?;
             let (worker, is_new) = reserve(&st.db.lock(), &session.id, &input)?;
             let receipt = serde_json::to_value(&worker)?;
             if is_new {
                 changed(st);
                 let st = st.clone();
-                let mode = match session.permission_mode.as_str() {
-                    "auto" | "accept_edits" => session.permission_mode,
-                    _ => "ask".into(),
-                };
                 tokio::spawn(async move {
-                    if let Err(error) = launch(&st, &workspace, mode, &worker).await {
+                    let mode = match session.permission_mode.as_str() {
+                        mode @ ("auto" | "accept_edits") => mode,
+                        _ => "ask",
+                    };
+                    if let Err(error) = launch(&st, &session, mode, &worker).await {
                         fail(&st, &worker.id, error);
                     }
                 });
@@ -810,6 +766,7 @@ pub(crate) async fn call(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::Folder;
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     use tokio::net::{unix::OwnedWriteHalf, UnixListener};
 
@@ -826,19 +783,9 @@ mod tests {
     fn reservations_are_idempotent_and_reports_are_bound_to_the_dispatch_session() {
         let db = store::open_memory().unwrap();
         let project = store::project_add(&db, "Demo", "/tmp").unwrap();
-        let workspace = store::workspace_insert(
-            &db,
-            "workspace",
-            &project.id,
-            None,
-            "project",
-            "/tmp",
-            None,
-            None,
-        )
-        .unwrap();
-        let coordinator = store::session_insert(&db, &workspace.id, "codex", "auto", None).unwrap();
-        let worker = store::session_insert(&db, &workspace.id, "claude", "ask", None).unwrap();
+        let folder = Folder::project(&project);
+        let coordinator = store::session_insert(&db, &folder, "codex", "auto", None).unwrap();
+        let worker = store::session_insert(&db, &folder, "claude", "ask", None).unwrap();
         let first = input("first", "claude");
         let (one, is_new) = reserve(&db, &coordinator.id, &first).unwrap();
         assert!(is_new);
@@ -937,24 +884,35 @@ mod tests {
         let data = root.path().join("data");
         std::fs::create_dir_all(data.join("sock")).unwrap();
         let db_path = data.join("herdsman.db");
-        let mut db = store::open(&db_path).unwrap();
+        let db = store::open(&db_path).unwrap();
         let project = store::project_add(&db, "Demo", repo.to_str().unwrap()).unwrap();
-        let parent = store::workspace_insert(
-            &db,
-            "parent",
-            &project.id,
-            None,
-            "project",
-            &project.path,
-            None,
-            None,
-        )
-        .unwrap();
-        let destination = root.path().join("destination");
-        std::fs::create_dir(&destination).unwrap();
-        let destination = store::project_add(&db, "Destination", destination.to_str().unwrap()).unwrap();
-        let parent = store::workspace_move(&mut db, &parent.id, &project.id, &destination.id).unwrap();
-        let coordinator = store::session_insert(&db, &parent.id, "codex", "auto", None).unwrap();
+        // The coordinator works in a worktree, whose branch is ahead of the project folder.
+        let worktree = root.path().join("feature");
+        git::worktree_add(&repo, &worktree, "feature", "main")
+            .await
+            .unwrap();
+        std::fs::write(worktree.join("base.txt"), "Of the coordinator").unwrap();
+        for args in [
+            &["add", "base.txt"][..],
+            &[
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.com",
+                "commit",
+                "-m",
+                "Base",
+            ],
+        ] {
+            git::git(&worktree, args).await.unwrap();
+        }
+        let folder = Folder {
+            project_id: project.id.clone(),
+            work_dir: worktree.to_str().unwrap().into(),
+            worktree: true,
+            branch: Some("feature".into()),
+        };
+        let coordinator = store::session_insert(&db, &folder, "codex", "auto", None).unwrap();
         let (mut first, _) = reserve(&db, &coordinator.id, &input("first", "claude")).unwrap();
         let (mut second, _) = reserve(&db, &coordinator.id, &input("second", "codex")).unwrap();
         // Run the real worktree, sidecar and prompt queue without making model requests.
@@ -973,8 +931,8 @@ mod tests {
         ));
 
         let (first_launch, second_launch) = tokio::join!(
-            launch(&st, &parent, "ask".into(), &first),
-            launch(&st, &parent, "ask".into(), &second),
+            launch(&st, &coordinator, "ask", &first),
+            launch(&st, &coordinator, "ask", &second),
         );
         let read = |id| get(&st.db.lock(), id).unwrap();
         let first = read(&first.id);
@@ -994,12 +952,17 @@ mod tests {
             )?;
             assert!(one.started_at.is_some());
             assert_eq!(second.state, "running");
-            assert_ne!(first.workspace_id, second.workspace_id);
-            let one = store::workspace_get(&db, first.workspace_id.as_deref().unwrap())?;
-            let two = store::workspace_get(&db, second.workspace_id.as_deref().unwrap())?;
-            assert_eq!(one.base_branch.as_deref(), Some("main"));
-            assert_eq!(two.base_branch.as_deref(), Some("main"));
+            let one = store::session_get(&db, first.worker_session_id.as_deref().unwrap())?;
+            let two = store::session_get(&db, second.worker_session_id.as_deref().unwrap())?;
             assert_ne!(one.work_dir, two.work_dir);
+            for (session, worker) in [(&one, &first), (&two, &second)] {
+                assert_eq!(session.project_id, project.id);
+                assert_eq!(session.coordinator_id.as_ref(), Some(&coordinator.id));
+                assert_eq!(session.title.as_ref(), Some(&worker.title));
+                assert_eq!(session.branch.as_ref(), Some(&worker.branch));
+                assert!(session.listed && session.worktree);
+                assert!(Path::new(&session.work_dir).join("base.txt").exists());
+            }
             Ok(two.work_dir)
         })();
         let stopped = match &result {
@@ -1046,19 +1009,9 @@ mod tests {
     fn disconnect_is_observational_but_confirmed_exit_is_durable() {
         let db = store::open_memory().unwrap();
         let project = store::project_add(&db, "Demo", "/tmp").unwrap();
-        let workspace = store::workspace_insert(
-            &db,
-            "workspace",
-            &project.id,
-            None,
-            "project",
-            "/tmp",
-            None,
-            None,
-        )
-        .unwrap();
-        let coordinator = store::session_insert(&db, &workspace.id, "codex", "auto", None).unwrap();
-        let worker = store::session_insert(&db, &workspace.id, "claude", "ask", None).unwrap();
+        let folder = Folder::project(&project);
+        let coordinator = store::session_insert(&db, &folder, "codex", "auto", None).unwrap();
+        let worker = store::session_insert(&db, &folder, "claude", "ask", None).unwrap();
         let (dispatch, _) = reserve(&db, &coordinator.id, &input("first", "claude")).unwrap();
         store::session_set_terminal(&db, &worker.id, Some("worker-terminal")).unwrap();
         db.execute(
@@ -1102,12 +1055,9 @@ mod tests {
     fn running_worker(dir: &Path) -> (AppState, Session, Session, Worker) {
         let db = store::open_memory().unwrap();
         let project = store::project_add(&db, "Demo", "/tmp").unwrap();
-        for id in ["parent", "child"] {
-            store::workspace_insert(&db, id, &project.id, None, "project", "/tmp", None, None)
-                .unwrap();
-        }
-        let coordinator = store::session_insert(&db, "parent", "codex", "auto", None).unwrap();
-        let session = store::session_insert(&db, "child", "claude", "ask", None).unwrap();
+        let folder = Folder::project(&project);
+        let coordinator = store::session_insert(&db, &folder, "codex", "auto", None).unwrap();
+        let session = store::session_insert(&db, &folder, "claude", "ask", None).unwrap();
         let (worker, _) = reserve(&db, &coordinator.id, &input("first", "claude")).unwrap();
         db.execute(
             "UPDATE worker_dispatches SET worker_session_id = ?2, state = 'running', started_at = 1 WHERE id = ?1",
@@ -1149,8 +1099,7 @@ mod tests {
         assert_eq!(seen[0]["pending"], json!([request]));
 
         let st = Arc::new(st);
-        let workspace = store::workspace_get(&st.db.lock(), "parent").unwrap();
-        let listed = call(&st, coordinator, workspace, "worker_list", json!({}))
+        let listed = call(&st, coordinator, "worker_list", json!({}))
             .await
             .unwrap();
         assert_eq!(listed["workers"][0]["state"], "blocked");
@@ -1231,8 +1180,7 @@ mod tests {
         let (st, parent, session, _) = running_worker(dir.path());
         let db = st.db.lock();
         let found = coordinator(&db, &session.id).unwrap().unwrap();
-        assert_eq!(found["session"]["id"], parent.id);
-        assert_eq!(found["workspace"]["id"], "parent");
+        assert_eq!(found.id, parent.id);
         assert!(coordinator(&db, &parent.id).unwrap().is_none());
         db.execute("DELETE FROM sessions WHERE id = ?1", [&parent.id])
             .unwrap();
@@ -1261,24 +1209,25 @@ mod tests {
         script(&root.path().join("runtimes/codex/bin/codex"), "#!/bin/sh\n");
 
         let db = store::open_memory().unwrap();
-        let project = store::project_add(&db, "Demo", "/tmp").unwrap();
-        let workspace = |id: &str, branch: Option<&str>| {
-            store::workspace_insert(&db, id, &project.id, None, "project", "/tmp", branch, None)
-                .unwrap()
+        let project = store::project_add(&db, "Demo", root.path().to_str().unwrap()).unwrap();
+        let session = |branch: &str, engine: &str| {
+            let dir = root.path().join(git::slug(branch));
+            std::fs::create_dir_all(&dir).unwrap();
+            let folder = Folder {
+                project_id: project.id.clone(),
+                work_dir: dir.to_str().unwrap().into(),
+                worktree: true,
+                branch: Some(branch.into()),
+            };
+            store::session_insert(&db, &folder, engine, "auto", None).unwrap()
         };
-        let session = |workspace: &str, engine: &str| {
-            store::session_insert(&db, workspace, engine, "auto", None).unwrap()
-        };
-        let parent = workspace("parent", Some("main"));
-        let coordinator = session("parent", "codex");
-        let echo = session("parent", "echo");
+        let coordinator = session("main", "codex");
+        let echo = session("main", "echo");
         let (linked, _) = reserve(&db, &coordinator.id, &input("linked", "codex")).unwrap();
         let (starting, _) = reserve(&db, &coordinator.id, &input("starting", "codex")).unwrap();
-        let linked_workspace = workspace("linked", Some(&linked.branch));
-        let linked_session = session("linked", "codex");
-        let second_session = session("linked", "codex");
-        let starting_workspace = workspace("starting", Some(&starting.branch));
-        let starting_session = session("starting", "codex");
+        let linked_session = session(&linked.branch, "codex");
+        let second_session = session(&linked.branch, "codex");
+        let starting_session = session(&starting.branch, "codex");
         db.execute(
             "UPDATE worker_dispatches SET worker_session_id = ?2 WHERE id = ?1",
             params![linked.id, linked_session.id],
@@ -1293,39 +1242,27 @@ mod tests {
             "index.mjs".into(),
         );
 
-        for (name, session, workspace, expected) in [
-            ("ordinary", &coordinator, &parent, (true, true)),
-            ("other engine", &echo, &parent, (false, false)),
-            ("worker", &linked_session, &linked_workspace, (true, false)),
-            (
-                "first start",
-                &starting_session,
-                &starting_workspace,
-                (true, false),
-            ),
-            (
-                "next to a worker",
-                &second_session,
-                &linked_workspace,
-                (true, true),
-            ),
+        for (name, session, expected) in [
+            ("ordinary", &coordinator, (true, true)),
+            ("other engine", &echo, (false, false)),
+            ("worker", &linked_session, (true, false)),
+            ("first start", &starting_session, (true, false)),
+            ("next to a worker", &second_session, (true, true)),
         ] {
             let check = |start: &str| {
                 let argv = std::fs::read_to_string(&argv).unwrap();
                 let has = |flag: &str| argv.split_whitespace().any(|arg| arg == flag);
                 assert_eq!(
-                    (has("--workspace-mcp"), has("--conductor")),
+                    (has("--herdsman-mcp"), has("--conductor")),
                     expected,
                     "{name}, {start}"
                 );
             };
-            agent::spawn_new_sidecar(&st, session, workspace)
-                .await
-                .unwrap();
+            agent::spawn_new_sidecar(&st, session).await.unwrap();
             check("new");
             let meta = json!({ "engine_session_id": "saved" });
             crate::session_metadata::write(&st.session_dir(&session.id), &meta).unwrap();
-            agent::spawn_sidecar(&st, session, workspace).await.unwrap();
+            agent::spawn_sidecar(&st, session).await.unwrap();
             check("resumed");
         }
     }
@@ -1445,9 +1382,7 @@ mod tests {
     }
 
     async fn read_outcomes(st: &Arc<AppState>, coordinator: &Session) -> Value {
-        let workspace = store::workspace_get(&st.db.lock(), "parent").unwrap();
-        let args = json!({});
-        call(st, coordinator.clone(), workspace, "worker_list", args)
+        call(st, coordinator.clone(), "worker_list", json!({}))
             .await
             .unwrap()
     }
@@ -1460,7 +1395,7 @@ mod tests {
         deliver(&st, &worker, &session.id).await.unwrap();
         let commands = commands.lock();
         let text = commands[0]["text"].as_str().unwrap();
-        assert!(text.contains(&format!("In every case, finish by calling the Herdsman workspace MCP tool worker_done with dispatch_id {:?}", worker.id)));
+        assert!(text.contains(&format!("In every case, finish by calling the Herdsman MCP tool worker_done with dispatch_id {:?}", worker.id)));
         assert!(
             text.contains("do not ask in this chat: report outcome failed and say what you need.")
         );
@@ -1544,7 +1479,7 @@ echo "$terminal"
                 accept(connection).await;
             });
 
-            crate::commands::sessions::close_session_tab(&st, &session.id)
+            crate::commands::sessions::close_session(&st, &session.id, Default::default())
                 .await
                 .unwrap();
             // The terminal event of the exit comes last.
@@ -1559,22 +1494,15 @@ echo "$terminal"
     #[tokio::test]
     async fn a_worker_without_a_branch_to_start_from_is_refused_at_once() {
         let dir = tempfile::tempdir().unwrap();
-        let (st, coordinator, ..) = running_worker(dir.path());
-        let mut workspace = store::workspace_get(&st.db.lock(), "parent").unwrap();
-        workspace.work_dir = dir.path().to_string_lossy().into();
+        let (st, mut coordinator, ..) = running_worker(dir.path());
+        coordinator.work_dir = dir.path().to_string_lossy().into();
         let args = json!({ "request_id": "second", "title": "Docs", "spec": "Review.", "engine": "claude" });
         let st = Arc::new(st);
         for new_repository in [false, true] {
             if new_repository {
                 git::git(dir.path(), &["init", "-b", "main"]).await.unwrap();
             }
-            let start = call(
-                &st,
-                coordinator.clone(),
-                workspace.clone(),
-                "worker_start",
-                args.clone(),
-            );
+            let start = call(&st, coordinator.clone(), "worker_start", args.clone());
             assert_eq!(
                 start.await.unwrap_err().code,
                 "base_not_found",
@@ -1609,7 +1537,7 @@ echo "$terminal"
         let dir = socket_dir();
         let (st, coordinator, session, worker, agent) = running_coordinator(dir.path());
         let commands = accept_all(agent, &coordinator.id);
-        let stopping = crate::workspace_terminal::LIFECYCLE.lock().await;
+        let stopping = crate::folder_terminal::LIFECYCLE.lock().await;
         assert!(worker_exited(&st.db.lock(), &session.id).unwrap());
         let check = wake_coordinators(&st);
         tokio::pin!(check);
@@ -1655,7 +1583,8 @@ echo "$terminal"
         let commands = accept_all(agent, &coordinator.id);
         let (exited, _) =
             reserve(&st.db.lock(), &coordinator.id, &input("exited", "codex")).unwrap();
-        let second = store::session_insert(&st.db.lock(), "child", "codex", "ask", None).unwrap();
+        let second =
+            store::session_insert(&st.db.lock(), &session.folder(), "codex", "ask", None).unwrap();
         store::session_set_terminal(&st.db.lock(), &second.id, Some("worker")).unwrap();
         st.db
             .lock()
@@ -1732,7 +1661,8 @@ echo "$terminal"
         // Neither does another coordinator.
         let helper = {
             let db = st.db.lock();
-            let helper = store::session_insert(&db, "parent", "claude", "ask", None).unwrap();
+            let helper =
+                store::session_insert(&db, &coordinator.folder(), "claude", "ask", None).unwrap();
             store::session_set_terminal(&db, &helper.id, Some("helper")).unwrap();
             helper
         };
@@ -1802,14 +1732,13 @@ echo "$terminal"
             let running = json!({ "state": "live", "status": { "state": "working" } });
             set_terminal(&st, "worker", running);
             st.hc_connected.store(true, Ordering::SeqCst);
-            let (caller, workspace) = {
+            let caller = {
                 let db = st.db.lock();
                 store::session_set_terminal(&db, &session.id, Some("worker")).unwrap();
-                let caller = store::session_get(&db, &coordinator.id).unwrap();
-                (caller, store::workspace_get(&db, "parent").unwrap())
+                store::session_get(&db, &coordinator.id).unwrap()
             };
             let args = json!({ "wait_for": worker.id });
-            let wait = call(&st, caller, workspace, "worker_list", args);
+            let wait = call(&st, caller, "worker_list", args);
             let end = async {
                 tokio::time::sleep(Duration::from_millis(100)).await;
                 let terminal = json!({ "state": state, "status": { "state": status } });

@@ -1,8 +1,8 @@
-//! SQLite: projects, workspaces, sessions, settings, chỉ mục tìm kiếm (data-model.md).
+//! SQLite: projects, sessions, settings, chỉ mục tìm kiếm (data-model.md).
 use crate::error::{AppError, AppResult};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::Serialize;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 pub const DEFAULT_MODE: &str = "auto";
 
@@ -25,6 +25,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0016_worktree_repository.sql"),
     include_str!("../migrations/0017_worker_stopped.sql"),
     include_str!("../migrations/0018_worker_wake.sql"),
+    include_str!("../migrations/0019_sessions_without_workspaces.sql"),
 ];
 
 pub fn now_ms() -> i64 {
@@ -184,196 +185,49 @@ pub fn project_purge(c: &mut Connection, id: &str) -> AppResult<()> {
     Ok(())
 }
 
-// ───────────────────────────── Workspace ─────────────────────────────
-
-#[derive(Debug, Clone, Serialize)]
-pub struct Workspace {
-    pub id: String,
-    pub project_id: String,
-    pub name: Option<String>,
-    pub dir_kind: String,
-    pub work_dir: String,
-    pub branch: Option<String>,
-    pub base_branch: Option<String>,
-    pub archived_at: Option<i64>,
-    pub deleted_at: Option<i64>,
-    pub worktree_removed: bool,
-    pub created_at: i64,
-    pub worktree_repo: Option<String>,
-}
-
-const WS_COLS: &str = "id, project_id, name, dir_kind, work_dir, branch, base_branch, archived_at, worktree_removed, created_at, deleted_at, worktree_repo";
-
-fn ws_row(r: &Row) -> rusqlite::Result<Workspace> {
-    Ok(Workspace {
-        id: r.get(0)?,
-        project_id: r.get(1)?,
-        name: r.get(2)?,
-        dir_kind: r.get(3)?,
-        work_dir: r.get(4)?,
-        branch: r.get(5)?,
-        base_branch: r.get(6)?,
-        archived_at: r.get(7)?,
-        worktree_removed: r.get::<_, i64>(8)? != 0,
-        created_at: r.get(9)?,
-        deleted_at: r.get(10)?,
-        worktree_repo: r.get(11)?,
-    })
-}
-
-pub fn workspace_list(c: &Connection, project_id: Option<&str>, include_archived: bool) -> AppResult<Vec<Workspace>> {
-    workspace_list_with_closed_projects(c, project_id, include_archived, false)
-}
-
-pub fn workspace_list_with_closed_projects(
-    c: &Connection, project_id: Option<&str>, include_archived: bool, include_closed: bool,
-) -> AppResult<Vec<Workspace>> {
-    let sql = format!(
-        "SELECT {WS_COLS} FROM workspaces WHERE (?3 OR project_id IN (SELECT id FROM projects WHERE removed_at IS NULL)) AND (?1 IS NULL OR project_id = ?1) AND (?2 OR archived_at IS NULL) ORDER BY created_at DESC"
-    );
-    let mut st = c.prepare(&sql)?;
-    let rows = st.query_map(params![project_id, include_archived, include_closed], ws_row)?.collect::<Result<Vec<_>, _>>()?;
-    Ok(rows)
-}
-
-pub fn workspace_get(c: &Connection, id: &str) -> AppResult<Workspace> {
-    Ok(c.query_row(&format!("SELECT {WS_COLS} FROM workspaces WHERE id = ?1"), [id], ws_row)?)
-}
-
-pub fn import_worktrees(
-    c: &mut Connection,
-    project_id: &str,
-    worktrees: Vec<(PathBuf, Option<String>)>,
-) -> AppResult<()> {
-    let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let project = project_get(&tx, project_id)?;
-    let mut known = workspace_list_with_closed_projects(&tx, None, true, true)?;
-    for (path, branch) in worktrees {
-        if known.iter().any(|ws| {
-            !ws.worktree_removed && (ws.dir_kind == "worktree" || ws.project_id == project_id)
-                && (Path::new(&ws.work_dir) == path
-                || std::fs::canonicalize(&ws.work_dir).is_ok_and(|existing| existing == path))
-        }) {
-            continue;
-        }
-        let Some(work_dir) = path.to_str() else { continue };
-        let name = branch.as_deref().or_else(|| path.file_name()?.to_str());
-        // A saved workspace can still reserve the branch after an external move or removal.
-        let available_branch = branch.as_deref().filter(|branch| !known.iter().any(|ws| {
-            ws.worktree_repo.as_deref() == Some(project.path.as_str()) && ws.deleted_at.is_none()
-                && ws.branch.as_deref() == Some(*branch)
-        }));
-        known.push(workspace_insert(&tx, &new_id(), project_id, name, "worktree", work_dir, available_branch, None)?);
-    }
-    tx.commit()?;
-    Ok(())
-}
-
-#[allow(clippy::too_many_arguments)]
-pub fn workspace_insert(
-    c: &Connection,
-    id: &str,
-    project_id: &str,
-    name: Option<&str>,
-    dir_kind: &str,
-    work_dir: &str,
-    branch: Option<&str>,
-    base_branch: Option<&str>,
-) -> AppResult<Workspace> {
-    workspace_insert_in_repo(c, id, project_id, name, dir_kind, work_dir, branch, base_branch, None)
-}
-
-#[allow(clippy::too_many_arguments)]
-pub fn workspace_insert_in_repo(
-    c: &Connection,
-    id: &str,
-    project_id: &str,
-    name: Option<&str>,
-    dir_kind: &str,
-    work_dir: &str,
-    branch: Option<&str>,
-    base_branch: Option<&str>,
-    worktree_repo: Option<&str>,
-) -> AppResult<Workspace> {
-    c.execute(
-        "INSERT INTO workspaces (id, project_id, name, dir_kind, work_dir, branch, base_branch, created_at, worktree_repo)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
-                 CASE WHEN ?4 = 'worktree' THEN COALESCE(?9, (SELECT path FROM projects WHERE id = ?2)) END)",
-        params![id, project_id, name, dir_kind, work_dir, branch, base_branch, now_ms(), worktree_repo],
-    )?;
-    workspace_get(c, id)
-}
-
-/// Lets an agent's session title replace a name taken from the first prompt.
-pub fn workspace_mark_name_from_prompt(c: &Connection, id: &str) -> AppResult<()> {
-    c.execute("UPDATE workspaces SET name_from_prompt = 1 WHERE id = ?1", [id])?;
-    Ok(())
-}
-
-pub fn workspace_rename(c: &Connection, id: &str, name: &str) -> AppResult<Workspace> {
-    c.execute("UPDATE workspaces SET name = ?2, name_from_prompt = 0 WHERE id = ?1", params![id, name])?;
-    workspace_get(c, id)
-}
-
-pub fn workspace_move(c: &mut Connection, id: &str, from_project_id: &str, project_id: &str) -> AppResult<Workspace> {
-    let tx = c.transaction()?;
-    let workspace = workspace_get(&tx, id)?;
-    if workspace.project_id == project_id {
-        return Ok(workspace);
-    }
-    if workspace.project_id != from_project_id {
-        return Err(AppError::new("workspace_moved", "This workspace has already moved. Try again."));
-    }
-    if workspace.deleted_at.is_some() {
-        return Err(AppError::new("workspace_deleted", "This workspace was deleted."));
-    }
-    let project = project_get(&tx, project_id)?;
-    if project.closed || project.missing {
-        return Err(AppError::new("project_missing", "Choose an open project with an available folder."));
-    }
-    tx.execute("UPDATE workspaces SET project_id = ?2 WHERE id = ?1", params![id, project_id])?;
-    tx.execute("UPDATE message_fts SET project_id = ?2 WHERE workspace_id = ?1", params![id, project_id])?;
-    let moved = workspace_get(&tx, id)?;
-    tx.commit()?;
-    Ok(moved)
-}
-
-pub fn workspace_set_archived(c: &Connection, id: &str, archived: bool, worktree_removed: Option<bool>) -> AppResult<Workspace> {
-    let at = if archived { Some(now_ms()) } else { None };
-    if !archived && workspace_get(c, id)?.deleted_at.is_some() {
-        return Err(AppError::new("workspace_deleted", "This workspace was deleted"));
-    }
-    c.execute("UPDATE workspaces SET archived_at = ?2 WHERE id = ?1", params![id, at])?;
-    if let Some(r) = worktree_removed {
-        c.execute("UPDATE workspaces SET worktree_removed = ?2 WHERE id = ?1", params![id, r as i64])?;
-    }
-    workspace_get(c, id)
-}
-
-pub fn workspace_keep_history(c: &Connection, id: &str, removed_worktree: bool) -> AppResult<()> {
-    c.execute(
-        "UPDATE workspaces SET archived_at = COALESCE(archived_at, ?2), deleted_at = COALESCE(deleted_at, ?2),
-         worktree_removed = worktree_removed OR ?3 WHERE id = ?1",
-        params![id, now_ms(), removed_worktree],
-    )?;
-    Ok(())
-}
-
-pub fn discard_failed_workspace(c: &Connection, id: &str) -> AppResult<()> {
-    c.execute("DELETE FROM message_fts WHERE workspace_id = ?1", [id])?;
-    c.execute("DELETE FROM workspaces WHERE id = ?1", [id])?;
-    Ok(())
-}
-
 // ───────────────────────────── Session ─────────────────────────────
+
+/// Where a session works: the folder of a project or one of its linked worktrees.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Folder {
+    pub project_id: String,
+    pub work_dir: String,
+    pub worktree: bool,
+    /// The branch at the start, shown only when the folder is gone.
+    pub branch: Option<String>,
+}
+
+impl Folder {
+    pub fn project(project: &Project) -> Self {
+        Self { project_id: project.id.clone(), work_dir: project.path.clone(), worktree: false, branch: None }
+    }
+}
+
+impl Session {
+    pub fn folder(&self) -> Folder {
+        Folder {
+            project_id: self.project_id.clone(),
+            work_dir: self.work_dir.clone(),
+            worktree: self.worktree,
+            branch: self.branch.clone(),
+        }
+    }
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Session {
     pub id: String,
-    pub workspace_id: String,
+    pub project_id: String,
+    /// Canonical, so that equal text means the same folder.
+    pub work_dir: String,
+    pub worktree: bool,
+    pub branch: Option<String>,
     pub engine: String,
     pub hc_terminal: Option<String>,
     pub title: Option<String>,
+    /// The title is the first message, so the agent can still replace it.
+    #[serde(skip)]
+    pub title_from_prompt: bool,
     pub status: String,
     pub permission_mode: String,
     pub model: Option<String>,
@@ -381,43 +235,64 @@ pub struct Session {
     pub engine_session_id: Option<String>,
     pub last_seen_seq: i64,
     pub indexed_seq: i64,
-    pub pinned_tab: bool,
+    /// False once the user has closed the session.
+    pub listed: bool,
     pub created_at: i64,
     pub updated_at: i64,
     pub ended_at: Option<i64>,
+    /// The session that started this one as a worker.
+    pub coordinator_id: Option<String>,
+    pub folder_missing: bool,
+    /// The end of the last finished turn, from the log of the session.
+    pub completed_at: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub completion_seq: Option<u64>,
 }
 
-const S_COLS: &str = "id, workspace_id, engine, hc_terminal, title, status, permission_mode, model, engine_session_id, last_seen_seq, indexed_seq, pinned_tab, created_at, updated_at, ended_at, reasoning_effort";
+const SELECT_SESSION: &str = "SELECT id, project_id, work_dir, worktree, branch, engine, hc_terminal, title, title_from_prompt, status, permission_mode, model, reasoning_effort, engine_session_id, last_seen_seq, indexed_seq, listed, created_at, updated_at, ended_at, (SELECT coordinator_session_id FROM worker_dispatches WHERE worker_session_id = sessions.id) FROM sessions";
 
 fn s_row(r: &Row) -> rusqlite::Result<Session> {
+    let work_dir: String = r.get(2)?;
     Ok(Session {
         id: r.get(0)?,
-        workspace_id: r.get(1)?,
-        engine: r.get(2)?,
-        hc_terminal: r.get(3)?,
-        title: r.get(4)?,
-        status: r.get(5)?,
-        permission_mode: r.get(6)?,
-        model: r.get(7)?,
-        engine_session_id: r.get(8)?,
-        last_seen_seq: r.get(9)?,
-        indexed_seq: r.get(10)?,
-        pinned_tab: r.get::<_, i64>(11)? != 0,
-        created_at: r.get(12)?,
-        updated_at: r.get(13)?,
-        ended_at: r.get(14)?,
-        reasoning_effort: r.get(15)?,
+        project_id: r.get(1)?,
+        folder_missing: !Path::new(&work_dir).is_dir(),
+        work_dir,
+        worktree: r.get(3)?,
+        branch: r.get(4)?,
+        engine: r.get(5)?,
+        hc_terminal: r.get(6)?,
+        title: r.get(7)?,
+        title_from_prompt: r.get(8)?,
+        status: r.get(9)?,
+        permission_mode: r.get(10)?,
+        model: r.get(11)?,
+        reasoning_effort: r.get(12)?,
+        engine_session_id: r.get(13)?,
+        last_seen_seq: r.get(14)?,
+        indexed_seq: r.get(15)?,
+        listed: r.get(16)?,
+        created_at: r.get(17)?,
+        updated_at: r.get(18)?,
+        ended_at: r.get(19)?,
+        coordinator_id: r.get(20)?,
+        completed_at: None,
         completion_seq: None,
     })
 }
 
-pub fn session_insert(c: &Connection, workspace_id: &str, engine: &str, mode: &str, title: Option<&str>) -> AppResult<Session> {
-    insert_session(c, workspace_id, engine, mode, title, None)
+fn canonical(work_dir: &str) -> String {
+    std::fs::canonicalize(work_dir)
+        .ok()
+        .and_then(|path| path.to_str().map(str::to_owned))
+        .unwrap_or_else(|| work_dir.to_owned())
 }
 
-pub fn new_conversation_insert(c: &Connection, workspace_id: &str, engine: &str, mode: Option<&str>, title: Option<&str>) -> AppResult<Session> {
+pub fn session_insert(c: &Connection, folder: &Folder, engine: &str, mode: &str, title: Option<&str>) -> AppResult<Session> {
+    insert_session_with_id(c, &new_id(), folder, engine, mode, title, None)
+}
+
+pub fn new_conversation_insert(c: &Connection, folder: &Folder, engine: &str, mode: Option<&str>, title: Option<&str>) -> AppResult<Session> {
     let (preferred_mode, model) = match engine {
         "claude" | "codex" => (
             setting_get(c, &format!("{engine}_permission_mode_preference"))?,
@@ -426,46 +301,47 @@ pub fn new_conversation_insert(c: &Connection, workspace_id: &str, engine: &str,
         _ => (None, None),
     };
     let mode = mode.or(preferred_mode.as_deref()).unwrap_or(DEFAULT_MODE);
-    insert_session(c, workspace_id, engine, mode, title, model.as_deref())
+    insert_session_with_id(c, &new_id(), folder, engine, mode, title, model.as_deref())
 }
 
-fn insert_session(c: &Connection, workspace_id: &str, engine: &str, mode: &str, title: Option<&str>, model: Option<&str>) -> AppResult<Session> {
-    insert_session_with_id(c, &new_id(), workspace_id, engine, mode, title, model)
-}
-
-pub(crate) fn insert_session_with_id(c: &Connection, id: &str, workspace_id: &str, engine: &str, mode: &str, title: Option<&str>, model: Option<&str>) -> AppResult<Session> {
-    let now = now_ms();
+pub(crate) fn insert_session_with_id(c: &Connection, id: &str, folder: &Folder, engine: &str, mode: &str, title: Option<&str>, model: Option<&str>) -> AppResult<Session> {
     c.execute(
-        "INSERT INTO sessions (id, workspace_id, engine, permission_mode, title, model, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
-        params![id, workspace_id, engine, mode, title, model, now],
+        "INSERT INTO sessions (id, project_id, work_dir, worktree, branch, engine, permission_mode, title, model, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)",
+        params![id, folder.project_id, canonical(&folder.work_dir), folder.worktree, folder.branch, engine, mode, title, model, now_ms()],
     )?;
     session_get(c, id)
 }
 
 pub fn session_get(c: &Connection, id: &str) -> AppResult<Session> {
-    Ok(c.query_row(&format!("SELECT {S_COLS} FROM sessions WHERE id = ?1"), [id], s_row)?)
+    Ok(c.query_row(&format!("{SELECT_SESSION} WHERE id = ?1"), [id], s_row)?)
 }
 
-pub fn session_list(c: &Connection, workspace_id: &str) -> AppResult<Vec<Session>> {
-    let mut st = c.prepare(&format!("SELECT {S_COLS} FROM sessions WHERE workspace_id = ?1 ORDER BY updated_at DESC"))?;
-    let rows = st.query_map([workspace_id], s_row)?.collect::<Result<Vec<_>, _>>()?;
-    Ok(rows)
-}
-
-pub fn session_all(c: &Connection) -> AppResult<Vec<Session>> {
-    let mut st = c.prepare(&format!("SELECT {S_COLS} FROM sessions"))?;
+/// Every session that the user has not closed, also of closed projects.
+pub fn session_list(c: &Connection) -> AppResult<Vec<Session>> {
+    let mut st = c.prepare(&format!("{SELECT_SESSION} WHERE listed"))?;
     let rows = st.query_map([], s_row)?.collect::<Result<Vec<_>, _>>()?;
     Ok(rows)
 }
 
-pub fn update_conversation_title(c: &mut Connection, id: &str, workspace_id: &str, previous: Option<&str>, title: &str) -> AppResult<bool> {
-    let tx = c.transaction()?;
-    let changed = tx.execute("UPDATE sessions SET title = ?2 WHERE id = ?1 AND title IS ?3", params![id, title, previous])?;
-    if changed > 0 {
-        tx.execute("UPDATE workspaces SET name = ?2, name_from_prompt = 0 WHERE id = ?1 AND (name IS ?3 OR name_from_prompt = 1)", params![workspace_id, title, previous])?;
-    }
-    tx.commit()?;
+pub fn session_all(c: &Connection) -> AppResult<Vec<Session>> {
+    let mut st = c.prepare(SELECT_SESSION)?;
+    let rows = st.query_map([], s_row)?.collect::<Result<Vec<_>, _>>()?;
+    Ok(rows)
+}
+
+/// Takes the title of the agent, unless the session was named in another way than by its first message.
+pub fn session_set_agent_title(c: &Connection, id: &str, title: &str) -> AppResult<bool> {
+    let changed = c.execute(
+        "UPDATE sessions SET title = ?2, title_from_prompt = 0 WHERE id = ?1 AND (title IS NULL OR title_from_prompt)",
+        params![id, title],
+    )?;
     Ok(changed > 0)
+}
+
+pub fn session_set_title(c: &Connection, id: &str, title: &str, from_prompt: bool) -> AppResult<()> {
+    c.execute("UPDATE sessions SET title = ?2, title_from_prompt = ?3 WHERE id = ?1", params![id, title, from_prompt])?;
+    Ok(())
 }
 
 pub fn session_set_terminal(c: &Connection, id: &str, terminal: Option<&str>) -> AppResult<()> {
@@ -486,7 +362,7 @@ pub fn session_set_status(c: &Connection, id: &str, status: &str) -> AppResult<b
 
 pub fn session_set_field(c: &Connection, id: &str, field: &str, value: Option<&str>) -> AppResult<()> {
     let col = match field {
-        "title" | "permission_mode" | "model" | "engine_session_id" => field,
+        "permission_mode" | "model" | "engine_session_id" => field,
         _ => return Err(AppError::new("bad_field", field.to_string())),
     };
     c.execute(&format!("UPDATE sessions SET {col} = ?2 WHERE id = ?1"), params![id, value])?;
@@ -547,8 +423,16 @@ fn confirm_session_preference(c: &Connection, id: &str, field: &str, value: &str
     Ok(())
 }
 
-pub fn session_set_pinned(c: &Connection, id: &str, pinned: bool) -> AppResult<()> {
-    c.execute("UPDATE sessions SET pinned_tab = ?2 WHERE id = ?1", params![id, pinned as i64])?;
+pub fn session_set_listed(c: &Connection, id: &str, listed: bool) -> AppResult<()> {
+    c.execute("UPDATE sessions SET listed = ?2 WHERE id = ?1", params![id, listed])?;
+    Ok(())
+}
+
+pub fn session_set_folder(c: &Connection, id: &str, folder: &Folder) -> AppResult<()> {
+    c.execute(
+        "UPDATE sessions SET project_id = ?2, work_dir = ?3, worktree = ?4, branch = ?5 WHERE id = ?1",
+        params![id, folder.project_id, canonical(&folder.work_dir), folder.worktree, folder.branch],
+    )?;
     Ok(())
 }
 
@@ -566,7 +450,6 @@ pub fn session_touch(c: &Connection, id: &str) -> AppResult<()> {
 
 pub struct IndexItem<'a> {
     pub session_id: &'a str,
-    pub workspace_id: &'a str,
     pub project_id: &'a str,
     pub seq: i64,
     pub role: &'a str,
@@ -591,9 +474,9 @@ pub fn index_messages_after_rewind(
             params![session_id, before, marker])?;
     }
     {
-        let mut st = tx.prepare("INSERT INTO message_fts (session_id, workspace_id, project_id, seq, role, text) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
+        let mut st = tx.prepare("INSERT INTO message_fts (session_id, project_id, seq, role, text) VALUES (?1, ?2, ?3, ?4, ?5)")?;
         for it in items {
-            st.execute(params![it.session_id, it.workspace_id, it.project_id, it.seq, it.role, fold_vi(it.text)])?;
+            st.execute(params![it.session_id, it.project_id, it.seq, it.role, fold_vi(it.text)])?;
         }
     }
     tx.execute("UPDATE sessions SET indexed_seq = MAX(indexed_seq, ?2) WHERE id = ?1", params![session_id, upto_seq])?;
@@ -606,13 +489,9 @@ pub struct SearchHit {
     pub session_id: String,
     pub seq: i64,
     pub snippet: String,
-    pub workspace_id: String,
-    pub workspace_name: Option<String>,
-    pub workspace_archived: bool,
     pub project_id: String,
     pub project_name: String,
     pub session_title: Option<String>,
-    pub engine_session_id: Option<String>,
 }
 
 /// Biến chuỗi người dùng gõ thành truy vấn FTS5 an toàn: mỗi từ thành một cụm trong ngoặc kép.
@@ -631,45 +510,31 @@ pub fn fts_query(input: &str) -> Option<String> {
     }
 }
 
-pub fn search(c: &Connection, query: &str, workspace_id: Option<&str>, limit: i64) -> AppResult<Vec<SearchHit>> {
-    search_sessions(c, query, None, workspace_id, limit)
-}
-
-pub fn search_sessions(
-    c: &Connection, query: &str, project_id: Option<&str>, workspace_id: Option<&str>, limit: i64,
-) -> AppResult<Vec<SearchHit>> {
-    let browsing = query.trim().is_empty();
-    if browsing && workspace_id.is_some() {
-        return Ok(vec![]);
-    }
-    let Some(q) = fts_query(query).or_else(|| browsing.then(|| r#""""#.to_owned())) else { return Ok(vec![]) };
+/// Finds the sessions with every word of the query in their messages or in their title, best match first.
+pub fn search(c: &Connection, query: &str, project_id: Option<&str>, limit: i64) -> AppResult<Vec<SearchHit>> {
+    let Some(q) = fts_query(query) else { return Ok(vec![]) };
     let mut st = c.prepare(
         "WITH matches AS MATERIALIZED (
-             SELECT session_id, seq, snippet(message_fts, 5, '[[', ']]', '…', 12) AS excerpt, rank
-             FROM message_fts
-             WHERE message_fts MATCH ?1 AND (?2 IS NULL OR project_id = ?2) AND (?3 IS NULL OR workspace_id = ?3)
+             SELECT session_id, seq, snippet(message_fts, 4, '[[', ']]', '…', 12) AS excerpt, rank
+             FROM message_fts WHERE message_fts MATCH ?1 AND (?2 IS NULL OR project_id = ?2)
          ), best AS (
              SELECT session_id, seq, excerpt, MIN(rank) AS score FROM matches GROUP BY session_id
          )
-         SELECT s.id, best.seq, best.excerpt,
-                w.id, w.name, w.archived_at IS NOT NULL, p.id, p.name, s.title,
-                CASE WHEN s.engine = 'claude' THEN s.engine_session_id END
+         SELECT s.id, best.seq, best.excerpt, p.id, p.name, s.title
          FROM sessions s
-         JOIN workspaces w ON w.id = s.workspace_id
-         JOIN projects p ON p.id = w.project_id
+         JOIN projects p ON p.id = s.project_id
          LEFT JOIN best ON best.session_id = s.id
-         WHERE (?2 IS NULL OR p.id = ?2) AND (?3 IS NULL OR w.id = ?3)
-           AND (NOT ?4 OR w.deleted_at IS NOT NULL)
+         WHERE ?2 IS NULL OR p.id = ?2
          ORDER BY best.score IS NULL, best.score, s.updated_at DESC, s.id",
     )?;
     let terms: Vec<_> = query.split_whitespace().map(str::to_lowercase).collect();
-    let mut rows = st.query(params![q, project_id, workspace_id, browsing])?;
+    let mut rows = st.query(params![q, project_id])?;
     let mut hits = Vec::new();
     while (hits.len() as i64) < limit {
         let Some(r) = rows.next()? else { break };
-        let title: Option<String> = r.get(8)?;
+        let title: Option<String> = r.get(5)?;
         let snippet: Option<String> = r.get(2)?;
-        if !browsing && snippet.is_none() && !title.as_deref().is_some_and(|title| {
+        if snippet.is_none() && !title.as_deref().is_some_and(|title| {
             let title = title.to_lowercase();
             terms.iter().all(|term| title.contains(term))
         }) {
@@ -680,13 +545,9 @@ pub fn search_sessions(
             seq: r.get::<_, String>(1).map(|s| s.parse().unwrap_or(0))
                 .or_else(|_| r.get::<_, Option<i64>>(1).map(|seq| seq.unwrap_or(0)))?,
             snippet: snippet.unwrap_or_default(),
-            workspace_id: r.get(3)?,
-            workspace_name: r.get(4)?,
-            workspace_archived: r.get(5)?,
-            project_id: r.get(6)?,
-            project_name: r.get(7)?,
+            project_id: r.get(3)?,
+            project_name: r.get(4)?,
             session_title: title,
-            engine_session_id: r.get(9)?,
         });
     }
     Ok(hits)
@@ -710,12 +571,51 @@ pub fn setting_set(c: &Connection, key: &str, value: &str) -> AppResult<()> {
 mod tests {
     use super::*;
 
-    fn seed(c: &Connection) -> (Project, Workspace, Session) {
+    fn seed(c: &Connection) -> (Project, Session) {
         let dir = std::env::temp_dir();
         let p = project_add(c, "demo", dir.to_str().unwrap()).unwrap();
-        let w = workspace_insert(c, &new_id(), &p.id, None, "project", &p.path, None, None).unwrap();
-        let s = session_insert(c, &w.id, "echo", "ask", None).unwrap();
-        (p, w, s)
+        let s = session_insert(c, &Folder::project(&p), "echo", "ask", None).unwrap();
+        (p, s)
+    }
+
+    #[test]
+    fn leaving_workspaces_keeps_everything_but_the_sessions() {
+        let c = Connection::open_in_memory().unwrap();
+        c.pragma_update(None, "foreign_keys", "ON").unwrap();
+        for sql in &MIGRATIONS[..18] {
+            c.execute_batch(sql).unwrap();
+        }
+        c.execute_batch(
+            "PRAGMA user_version = 18;
+             INSERT INTO projects (id, name, path, created_at) VALUES ('project', 'demo', '/demo', 1);
+             INSERT INTO settings (key, value) VALUES ('theme', 'dark');
+             INSERT INTO notes (id, note_date, body, created_at, updated_at) VALUES ('note', '2026-01-02', 'Indexes', 1, 1);
+             INSERT INTO workspaces (id, project_id, dir_kind, work_dir, branch, created_at)
+               VALUES ('workspace', 'project', 'worktree', '/worktree', 'feature/login', 1);
+             INSERT INTO sessions (id, workspace_id, engine, created_at, updated_at)
+               VALUES ('coordinator', 'workspace', 'codex', 1, 1), ('worker', 'workspace', 'claude', 1, 1);
+             INSERT INTO worker_dispatches (id, coordinator_session_id, request_id, worker_session_id, workspace_id, title, spec, engine, branch, state, created_at)
+               VALUES ('dispatch', 'coordinator', 'request', 'worker', 'workspace', 'Check', 'Check', 'claude', 'feature/login', 'running', 1);
+             INSERT INTO workspace_postscripts (workspace_id, status) VALUES ('workspace', 'running');
+             INSERT INTO message_fts (session_id, workspace_id, project_id, seq, role, text)
+               VALUES ('worker', 'workspace', 'project', 1, 'user', 'example');",
+        ).unwrap();
+
+        migrate(&c).unwrap();
+        assert_eq!(project_get(&c, "project").unwrap().path, "/demo");
+        assert_eq!(setting_get(&c, "theme").unwrap().as_deref(), Some("dark"));
+        assert_eq!(c.query_row("SELECT body FROM notes", [], |row| row.get::<_, String>(0)).unwrap(), "Indexes");
+        assert!(session_all(&c).unwrap().is_empty());
+        let mut retired = c.prepare("SELECT id FROM retired ORDER BY id").unwrap();
+        let retired = retired.query_map([], |row| row.get(0)).unwrap().collect::<Result<Vec<String>, _>>().unwrap();
+        assert_eq!(retired, ["coordinator", "worker", "workspace"]);
+        assert!(!c.prepare("PRAGMA foreign_key_check").unwrap().exists([]).unwrap());
+
+        let project = project_get(&c, "project").unwrap();
+        let session = session_insert(&c, &Folder::project(&project), "claude", "auto", None).unwrap();
+        let item = IndexItem { session_id: &session.id, project_id: &project.id, seq: 1, role: "user", text: "Read the example first" };
+        index_messages(&c, &[item], &session.id, 1).unwrap();
+        assert_eq!(search(&c, "example", None, 10).unwrap()[0].snippet, "Read the [[example]] first");
     }
 
     #[test]
@@ -723,26 +623,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("reasoning.sqlite");
         let c = open(&path).unwrap();
-        let (_, workspace, _) = seed(&c);
-        let one = session_insert(&c, &workspace.id, "codex", "custom", None).unwrap();
-        let two = session_insert(&c, &workspace.id, "claude", "ask", None).unwrap();
-        // Roll back to just before 0011 (reasoning effort); later migrations rerun too.
-        c.execute_batch(
-            "ALTER TABLE sessions DROP COLUMN reasoning_effort;
-             DROP TABLE slack_threads;
-             DROP TABLE notes;
-             ALTER TABLE workspaces DROP COLUMN name_from_prompt;
-             DROP TABLE worker_dispatches;
-             DROP INDEX workspaces_branch;
-             ALTER TABLE workspaces DROP COLUMN worktree_repo;
-             CREATE UNIQUE INDEX workspaces_branch ON workspaces(project_id, branch)
-               WHERE dir_kind = 'worktree' AND deleted_at IS NULL;
-             PRAGMA user_version = 10;",
-        ).unwrap();
-        drop(c);
-
-        let c = open(&path).unwrap();
-        assert_eq!(session_get(&c, &one.id).unwrap().reasoning_effort, None);
+        let (project, _) = seed(&c);
+        let one = session_insert(&c, &Folder::project(&project), "codex", "custom", None).unwrap();
+        let two = session_insert(&c, &Folder::project(&project), "claude", "ask", None).unwrap();
+        assert_eq!(one.reasoning_effort, None);
         session_set_reasoning_effort(&c, &one.id, Some("high"), None, None, true).unwrap();
         session_set_reasoning_effort(&c, &two.id, Some("low"), None, None, true).unwrap();
         assert!(session_set_reasoning_effort(&c, &one.id, None, None, None, true).is_err());
@@ -754,8 +638,7 @@ mod tests {
         assert_eq!(session_get(&c, &one.id).unwrap().reasoning_effort.as_deref(), Some("high"));
         assert_eq!(session_get(&c, &two.id).unwrap().reasoning_effort.as_deref(), Some("low"));
         let project = project_add(&c, "second", dir.path().to_str().unwrap()).unwrap();
-        let second_workspace = workspace_insert(&c, &new_id(), &project.id, None, "project", &project.path, None, None).unwrap();
-        let new_conversation = new_conversation_insert(&c, &second_workspace.id, "codex", None, None).unwrap();
+        let new_conversation = new_conversation_insert(&c, &Folder::project(&project), "codex", None, None).unwrap();
         let preference = reasoning_effort_preference(&c, &new_conversation.engine).unwrap();
         assert_eq!(preference.as_deref(), Some("high"));
         assert_eq!(reasoning_effort_preference(&c, "claude").unwrap().as_deref(), Some("low"));
@@ -768,32 +651,6 @@ mod tests {
     }
 
     #[test]
-    fn updating_marks_only_finished_workers_as_read() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("workers.sqlite");
-        let c = open(&path).unwrap();
-        let (_, _, coordinator) = seed(&c);
-        for state in ["succeeded", "failed", "running"] {
-            c.execute(
-                "INSERT INTO worker_dispatches (id, coordinator_session_id, request_id, title, spec, engine, branch, state, created_at)
-                 VALUES (?1, ?2, ?1, 'Check', 'Check', 'claude', ?1, ?1, 1)",
-                params![state, coordinator.id],
-            ).unwrap();
-        }
-        // Roll back to just before 0018 (wake).
-        c.execute_batch("ALTER TABLE worker_dispatches DROP COLUMN wake; PRAGMA user_version = 17;").unwrap();
-        drop(c);
-
-        let c = open(&path).unwrap();
-        for (state, expected) in [("succeeded", Some("read")), ("failed", Some("read")), ("running", None)] {
-            let wake: Option<String> = c
-                .query_row("SELECT wake FROM worker_dispatches WHERE id = ?1", [state], |row| row.get(0))
-                .unwrap();
-            assert_eq!(wake.as_deref(), expected, "{state}");
-        }
-    }
-
-    #[test]
     fn project_path_unique() {
         let c = open_memory().unwrap();
         seed(&c);
@@ -802,40 +659,36 @@ mod tests {
     }
 
     #[test]
-    fn removing_and_readding_project_preserves_workspaces_and_sessions() {
+    fn removing_and_readding_project_preserves_its_sessions() {
         let c = open_memory().unwrap();
-        let (project, workspace, session) = seed(&c);
+        let (project, session) = seed(&c);
         session_set_status(&c, &session.id, "working").unwrap();
 
         project_delete(&c, &project.id).unwrap();
         assert!(project_list(&c).unwrap().is_empty());
         let saved = project_list_by_status(&c, Some(true)).unwrap();
         assert_eq!(saved[0].id, project.id);
-        assert!(workspace_list(&c, Some(&project.id), true).unwrap().is_empty());
 
         let restored = project_restore(&c, &project.id).unwrap();
         assert_eq!(restored.id, project.id);
         assert!(project_list_by_status(&c, Some(true)).unwrap().is_empty());
         assert_eq!(project_list(&c).unwrap()[0].id, project.id);
-        assert_eq!(workspace_list(&c, Some(&restored.id), true).unwrap()[0].id, workspace.id);
+        assert_eq!(session_list(&c).unwrap()[0].id, session.id);
         assert_eq!(session_get(&c, &session.id).unwrap().status, "working");
     }
 
     #[test]
     fn purging_project_cascades_and_clears_its_search_index() {
         let mut c = open_memory().unwrap();
-        let (project, workspace, session) = seed(&c);
-        c.execute(
-            "INSERT INTO message_fts (project_id, workspace_id, session_id, text) VALUES (?1, ?2, ?3, 'example')",
-            params![project.id, workspace.id, session.id],
-        ).unwrap();
+        let (project, session) = seed(&c);
+        let item = IndexItem { session_id: &session.id, project_id: &project.id, seq: 1, role: "user", text: "example" };
+        index_messages(&c, &[item], &session.id, 1).unwrap();
 
         assert!(project_purge(&mut c, &project.id).is_err());
         project_delete(&c, &project.id).unwrap();
         project_purge(&mut c, &project.id).unwrap();
 
         assert!(project_list_by_status(&c, Some(true)).unwrap().is_empty());
-        assert!(workspace_get(&c, &workspace.id).is_err());
         assert!(session_get(&c, &session.id).is_err());
         let indexed: i64 = c.query_row("SELECT COUNT(*) FROM message_fts", [], |row| row.get(0)).unwrap();
         assert_eq!(indexed, 0);
@@ -844,7 +697,7 @@ mod tests {
     #[test]
     fn session_defaults_and_status() {
         let c = open_memory().unwrap();
-        let (_, _, s) = seed(&c);
+        let (_, s) = seed(&c);
         assert_eq!(s.permission_mode, "ask");
         assert_eq!(s.status, "idle");
         assert!(session_set_status(&c, &s.id, "working").unwrap());
@@ -858,15 +711,16 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("preferences.sqlite");
         let c = open(&path).unwrap();
-        let (_, w, echo) = seed(&c);
-        let claude = new_conversation_insert(&c, &w.id, "claude", None, None).unwrap();
-        let codex = new_conversation_insert(&c, &w.id, "codex", None, None).unwrap();
+        let (project, echo) = seed(&c);
+        let folder = Folder::project(&project);
+        let claude = new_conversation_insert(&c, &folder, "claude", None, None).unwrap();
+        let codex = new_conversation_insert(&c, &folder, "codex", None, None).unwrap();
         assert_eq!(claude.permission_mode, "auto");
         assert!(claude.model.is_none());
 
         session_confirm_model(&c, &claude.id, "sonnet").unwrap();
         session_confirm_permission_mode(&c, &claude.id, "bypass").unwrap();
-        let first = new_conversation_insert(&c, &w.id, "claude", None, Some("First")).unwrap();
+        let first = new_conversation_insert(&c, &folder, "claude", None, Some("First")).unwrap();
         assert_eq!(first.model.as_deref(), Some("sonnet"));
         assert_eq!(first.permission_mode, "bypass");
         session_confirm_model(&c, &claude.id, "opus").unwrap();
@@ -882,21 +736,21 @@ mod tests {
         let project_dir = dir.path().join("second-project");
         std::fs::create_dir(&project_dir).unwrap();
         let p = project_add(&c, "second", project_dir.to_str().unwrap()).unwrap();
-        let second_workspace = workspace_insert(&c, &new_id(), &p.id, None, "project", &p.path, None, None).unwrap();
-        let later = new_conversation_insert(&c, &second_workspace.id, "claude", None, None).unwrap();
+        let second = Folder::project(&p);
+        let later = new_conversation_insert(&c, &second, "claude", None, None).unwrap();
         assert_eq!(later.model.as_deref(), Some("opus"));
         assert_eq!(later.permission_mode, "bypass");
         assert_eq!(session_get(&c, &first.id).unwrap().model.as_deref(), Some("claude-sonnet"));
 
-        let later_codex = new_conversation_insert(&c, &second_workspace.id, "codex", None, None).unwrap();
+        let later_codex = new_conversation_insert(&c, &second, "codex", None, None).unwrap();
         assert_eq!(later_codex.model.as_deref(), Some("gpt-codex"));
         assert_eq!(later_codex.permission_mode, "custom");
-        let explicit = new_conversation_insert(&c, &w.id, "codex", Some("ask"), None).unwrap();
+        let explicit = new_conversation_insert(&c, &folder, "codex", Some("ask"), None).unwrap();
         assert_eq!(explicit.permission_mode, "ask");
-        let other = new_conversation_insert(&c, &w.id, "echo", None, None).unwrap();
+        let other = new_conversation_insert(&c, &folder, "echo", None, None).unwrap();
         assert_eq!(other.permission_mode, "auto");
         assert!(other.model.is_none());
-        let imported = session_insert(&c, &w.id, "claude", "ask", None).unwrap();
+        let imported = session_insert(&c, &folder, "claude", "ask", None).unwrap();
         assert_eq!(imported.permission_mode, "ask");
         assert!(imported.model.is_none());
     }
@@ -906,10 +760,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("sessions.sqlite");
         let c = open(&path).unwrap();
-        let (_, w, original) = seed(&c);
+        let (project, original) = seed(&c);
+        let folder = Folder::project(&project);
         let title = "Sửa bộ lọc";
-        let named = session_insert(&c, &w.id, "echo", "ask", Some(title)).unwrap();
-        let duplicate = session_insert(&c, &w.id, "echo", "ask", Some(title)).unwrap();
+        let named = session_insert(&c, &folder, "echo", "ask", Some(title)).unwrap();
+        let duplicate = session_insert(&c, &folder, "echo", "ask", Some(title)).unwrap();
         drop(c);
 
         let reopened = open(&path).unwrap();
@@ -918,12 +773,45 @@ mod tests {
         assert!(session_get(&reopened, &original.id).unwrap().title.is_none());
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn sessions_of_one_folder_share_its_path_after_reopening() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sessions.sqlite");
+        let c = open(&path).unwrap();
+        let project = project_add(&c, "demo", dir.path().to_str().unwrap()).unwrap();
+        let worktree = dir.path().join("worktree");
+        let link = dir.path().join("link");
+        std::fs::create_dir(&worktree).unwrap();
+        std::os::unix::fs::symlink(&worktree, &link).unwrap();
+        let [first, second] = [&worktree, &link].map(|dir| {
+            let folder = Folder {
+                project_id: project.id.clone(), work_dir: dir.to_str().unwrap().into(), worktree: true,
+                branch: Some("feature/login".into()),
+            };
+            session_insert(&c, &folder, "echo", "ask", None).unwrap()
+        });
+        let main = session_insert(&c, &Folder::project(&project), "echo", "ask", None).unwrap();
+        assert_eq!(first.work_dir, worktree.canonicalize().unwrap().to_str().unwrap());
+        assert_eq!(first.work_dir, second.work_dir);
+        assert_ne!(first.work_dir, main.work_dir);
+        assert!(first.worktree && first.listed && !main.worktree);
+        assert_eq!((first.project_id.as_str(), first.branch.as_deref()), (project.id.as_str(), Some("feature/login")));
+        drop(c);
+
+        let c = open(&path).unwrap();
+        for session in [first, second, main] {
+            let saved = session_get(&c, &session.id).unwrap();
+            assert_eq!(serde_json::to_value(saved).unwrap(), serde_json::to_value(session).unwrap());
+        }
+    }
+
     #[test]
     fn rewind_removes_superseded_messages_from_search() {
         let c = open_memory().unwrap();
-        let (p, w, s) = seed(&c);
+        let (p, s) = seed(&c);
         let item = |seq, text| IndexItem {
-            session_id: &s.id, workspace_id: &w.id, project_id: &p.id, seq, role: "user", text,
+            session_id: &s.id, project_id: &p.id, seq, role: "user", text,
         };
         index_messages(&c, &[item(1, "retained"), item(3, "obsolete")], &s.id, 3).unwrap();
         index_messages_after_rewind(&c, &[item(6, "replacement")], &s.id, 6, &[(3, 5)]).unwrap();
@@ -933,71 +821,42 @@ mod tests {
     }
 
     #[test]
-    fn search_scopes_and_archive() {
+    fn search_finds_closed_sessions_and_words_without_their_marks() {
         let c = open_memory().unwrap();
-        let (p, w, s) = seed(&c);
-        index_messages(
-            &c,
-            &[IndexItem { session_id: &s.id, workspace_id: &w.id, project_id: &p.id, seq: 3, role: "user", text: "Vẽ sơ đồ đăng nhập OAuth" }],
-            &s.id,
-            3,
-        )
-        .unwrap();
-        assert_eq!(search(&c, "đăng nhập", Some(&w.id), 10).unwrap().len(), 1);
-        assert_eq!(search(&c, "dang nhap", None, 10).unwrap().len(), 1, "bỏ dấu vẫn tìm được");
-        assert_eq!(search(&c, "đăng nhập", Some("other"), 10).unwrap().len(), 0);
-        workspace_set_archived(&c, &w.id, true, None).unwrap();
-        let hits = search(&c, "OAuth", None, 10).unwrap();
-        assert_eq!(hits.len(), 1, "workspace đã archive vẫn tìm thấy");
-        assert!(hits[0].workspace_archived);
-        workspace_keep_history(&c, &w.id, false).unwrap();
-        assert!(workspace_list(&c, Some(&p.id), false).unwrap().is_empty());
-        assert_eq!(search(&c, "OAuth", None, 10).unwrap()[0].session_id, s.id);
-        assert!(workspace_set_archived(&c, &w.id, false, None).is_err());
-        assert_eq!(search_sessions(&c, "", Some(&p.id), None, 10).unwrap()[0].session_id, s.id);
-        assert!(search_sessions(&c, "", None, Some(&w.id), 10).unwrap().is_empty());
-        assert_eq!(session_all(&c).unwrap().len(), 1);
-    }
-
-    #[test]
-    fn keeping_deleted_history_releases_the_worktree_branch() {
-        let c = open_memory().unwrap();
-        let (p, _, _) = seed(&c);
-        let insert = |id: &str| workspace_insert(&c, id, &p.id, None, "worktree", &p.path, Some("feature"), None);
-        insert("old").unwrap();
-        assert!(insert("new").is_err());
-        workspace_keep_history(&c, "old", true).unwrap();
-        insert("new").unwrap();
-        assert!(workspace_get(&c, "old").unwrap().worktree_removed);
+        let (p, s) = seed(&c);
+        let item = IndexItem { session_id: &s.id, project_id: &p.id, seq: 3, role: "user", text: "Vẽ sơ đồ đăng nhập OAuth" };
+        index_messages(&c, &[item], &s.id, 3).unwrap();
+        session_set_listed(&c, &s.id, false).unwrap();
+        assert_eq!(search(&c, "đăng nhập", Some(&p.id), 10).unwrap()[0].seq, 3);
+        assert_eq!(search(&c, "dang nhap", None, 10).unwrap()[0].session_id, s.id);
+        assert!(search(&c, "đăng nhập", Some("other"), 10).unwrap().is_empty());
+        assert!(search(&c, " ", None, 10).unwrap().is_empty());
     }
 
     #[test]
     fn session_search_scopes_before_limiting_and_deduplicates_matches() {
         let c = open_memory().unwrap();
-        let (p, w, s) = seed(&c);
-        let w2 = workspace_insert(&c, "second", &p.id, None, "project", &p.path, None, None).unwrap();
-        let s2 = session_insert(&c, &w2.id, "echo", "ask", Some("OAUTH title only")).unwrap();
+        let (p, s) = seed(&c);
+        let title_only = session_insert(&c, &Folder::project(&p), "echo", "ask", Some("OAUTH title only")).unwrap();
         let path = tempfile::tempdir().unwrap();
         let other = project_add(&c, "other", path.path().to_str().unwrap()).unwrap();
-        let w3 = workspace_insert(&c, "third", &other.id, None, "project", &other.path, None, None).unwrap();
-        let s3 = session_insert(&c, &w3.id, "echo", "ask", None).unwrap();
-        for (session, ws) in [(&s, &w), (&s3, &w3)] {
+        let foreign = session_insert(&c, &Folder::project(&other), "echo", "ask", None).unwrap();
+        for session in [&s, &foreign] {
             let matches = [1, 2].map(|seq| IndexItem {
-                session_id: &session.id, workspace_id: &ws.id, project_id: &ws.project_id,
-                seq, role: "user", text: "OAuth in a message",
+                session_id: &session.id, project_id: &session.project_id, seq, role: "user", text: "OAuth in a message",
             });
             index_messages(&c, &matches, &session.id, 2).unwrap();
         }
 
-        let all = search_sessions(&c, "oauth", None, None, 10).unwrap();
+        let all = search(&c, "oauth", None, 10).unwrap();
         assert_eq!(all.len(), 3);
-        assert!(all.iter().any(|hit| hit.session_id == s2.id && hit.snippet.is_empty()));
-        let project = search_sessions(&c, "oauth", Some(&p.id), None, 10).unwrap();
+        assert!(all.iter().any(|hit| hit.session_id == title_only.id && hit.snippet.is_empty()));
+        let project = search(&c, "oauth", Some(&p.id), 10).unwrap();
         assert_eq!(project.len(), 2);
         assert!(project.iter().all(|hit| hit.project_id == p.id));
-        let workspace = search_sessions(&c, "oauth", None, Some(&w2.id), 1).unwrap();
-        assert_eq!(workspace.len(), 1);
-        assert_eq!(workspace[0].session_id, s2.id);
+        let limited = search(&c, "oauth", Some(&other.id), 1).unwrap();
+        assert_eq!(limited.len(), 1);
+        assert_eq!(limited[0].session_id, foreign.id);
     }
 
     #[test]
@@ -1009,29 +868,21 @@ mod tests {
         for index in 0..3 {
             let path = root.path().join(index.to_string());
             std::fs::create_dir(&path).unwrap();
-            let project = project_add(&c, "Fixture", path.to_str().unwrap()).unwrap();
-            let workspace = workspace_insert(&c, &new_id(), &project.id, None, "project", &project.path, None, None).unwrap();
-            projects.push((project, workspace));
+            projects.push(project_add(&c, "Fixture", path.to_str().unwrap()).unwrap());
         }
         for index in 0..1_000 {
-            let (project, workspace) = &projects[index % projects.len()];
+            let project = &projects[index % projects.len()];
             let title = format!("Title case{index:04}");
             let text = format!("Indexed message case{index:04}");
-            let session = session_insert(&c, &workspace.id, "echo", "ask", Some(&title)).unwrap();
+            let session = session_insert(&c, &Folder::project(project), "echo", "ask", Some(&title)).unwrap();
             index_messages(&c, &[IndexItem {
-                session_id: &session.id, workspace_id: &workspace.id, project_id: &project.id,
-                seq: 1, role: "user", text: &text,
+                session_id: &session.id, project_id: &project.id, seq: 1, role: "user", text: &text,
             }], &session.id, 1).unwrap();
         }
 
         let mut durations = Vec::new();
         for index in 0..20 {
-            let (project, workspace) = &projects[index % projects.len()];
-            let (project_id, workspace_id) = match index % 3 {
-                1 => (Some(project.id.as_str()), None),
-                2 => (None, Some(workspace.id.as_str())),
-                _ => (None, None),
-            };
+            let project_id = (index % 2 == 1).then(|| projects[index % projects.len()].id.as_str());
             let (term, expected_hits) = match index % 4 {
                 0 => (format!("Title case{index:04}"), 1),
                 1 => (format!("message case{index:04}"), 1),
@@ -1039,7 +890,7 @@ mod tests {
                 _ => ("indexed".to_string(), 50),
             };
             let start = std::time::Instant::now();
-            let results = search_sessions(&c, &term, project_id, workspace_id, 50).unwrap();
+            let results = search(&c, &term, project_id, 50).unwrap();
             durations.push(start.elapsed());
             assert_eq!(results.len(), expected_hits);
         }
@@ -1052,20 +903,5 @@ mod tests {
     fn fts_query_escapes() {
         assert_eq!(fts_query("  a \"b\" ").unwrap(), "\"a\" \"b\"");
         assert!(fts_query("   ").is_none());
-    }
-
-    #[test]
-    fn prompt_named_workspace_takes_generated_session_title() {
-        let mut c = open_memory().unwrap();
-        let project = project_add(&c, "P", "/p").unwrap();
-        workspace_insert(&c, "ws", &project.id, Some("Fix the login bug please"), "project", "/p", None, None).unwrap();
-        workspace_mark_name_from_prompt(&c, "ws").unwrap();
-        workspace_insert(&c, "named", &project.id, Some("Mine"), "project", "/p", None, None).unwrap();
-        let a = session_insert(&c, "ws", "claude", "ask", None).unwrap();
-        let b = session_insert(&c, "named", "claude", "ask", None).unwrap();
-        update_conversation_title(&mut c, &a.id, "ws", None, "Login bug fix").unwrap();
-        update_conversation_title(&mut c, &b.id, "named", None, "Other").unwrap();
-        assert_eq!(workspace_get(&c, "ws").unwrap().name.as_deref(), Some("Login bug fix"));
-        assert_eq!(workspace_get(&c, "named").unwrap().name.as_deref(), Some("Mine"));
     }
 }

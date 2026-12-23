@@ -125,7 +125,7 @@ export async function probeClaudeUsage(cwd, runQuery = query) {
  *   recordedClaudeTodos?: object[],
  *   mcpServers?: Record<string, object>,
  *   mcpDenied?: string[],
- *   workspaceMcp?: object,
+ *   herdsmanMcp?: object,
  *   conductorPrompt?: string,
  *   emit: (type: string, fields?: object, opts?: {live?: boolean}) => void,
  *   requestPermission: (tool: string, input: object, extra: object) => Promise<{decision: string, updated_input?: object}>,
@@ -319,11 +319,11 @@ export function createClaudeEngine(ctx, runQuery = query) {
     if (ctx.mcpDenied?.length) options.settings = { deniedMcpServers: ctx.mcpDenied.map((serverName) => ({ serverName })) };
     if (ctx.conductorPrompt) options.systemPrompt = ctx.conductorPrompt;
     // worker_start is left out, so the permission mode decides whether the user is asked.
-    if (ctx.workspaceMcp) {
+    if (ctx.herdsmanMcp) {
       options.allowedTools = [
-        'mcp__herdsman-workspace__worker_list',
-        'mcp__herdsman-workspace__worker_progress',
-        'mcp__herdsman-workspace__worker_done',
+        'mcp__herdsman__worker_list',
+        'mcp__herdsman__worker_progress',
+        'mcp__herdsman__worker_done',
       ];
     }
     if (effort) options.effort = effort;

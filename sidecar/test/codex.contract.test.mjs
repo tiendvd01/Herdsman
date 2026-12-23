@@ -105,10 +105,8 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     case 'thread/list': {
       if (msg.params.currentAccountOnly !== true || msg.params.archived !== false || msg.params.sourceKinds.join(',') !== 'cli,exec') {
         send({ id: msg.id, error: { code: -32602, message: 'Expected current account CLI scope' } });
-      } else if (!msg.params.cwd) {
-        result(msg.params.cursor ? { data: [outside], nextCursor: null } : { data: [thread], nextCursor: 'next' });
       } else {
-        result({ data: [thread, outside], nextCursor: null });
+        result(msg.params.cursor ? { data: [outside], nextCursor: null } : { data: [thread], nextCursor: 'next' });
       }
       break;
     }
@@ -441,7 +439,36 @@ test('Codex can list CLI history without opening a thread', async (t) => {
   ]);
 });
 
-test('Codex lists and invokes readable project skills by workspace and path', async (t) => {
+test('Codex loads a thread of another folder only when that folder is gone', async (t) => {
+  const dataDir = fs.realpathSync(tmpDataDir());
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const elsewhere = path.join(dataDir, 'worktree');
+  fs.mkdirSync(elsewhere);
+  const binary = path.join(dataDir, 'codex-fixture');
+  fs.writeFileSync(binary, `#!/bin/sh\nexec "${process.execPath}" "${binary}.mjs" "$@"\n`, { mode: 0o700 });
+  fs.writeFileSync(binary + '.mjs', fixture
+    .replace("id: 'thread-from-cli', cwd,", `id: 'thread-from-cli', cwd: ${JSON.stringify(elsewhere)},`)
+    // Like Codex, which moves a thread to the folder in which it is resumed.
+    .replace("case 'thread/resume':", "case 'thread/resume': thread.cwd = msg.params.cwd;"));
+  const read = () => probeCodex(binary, dataDir, 'read', 'thread-from-cli');
+  await assert.rejects(read(), /belongs to a different folder/);
+  fs.rmdirSync(elsewhere);
+  assert.deepEqual(await read(), { id: 'thread-from-cli', name: 'CLI conversation' });
+
+  const dir = path.join(dataDir, 'sessions', 's1');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ engine_session_id: 'thread-from-cli' }));
+  const sidecar = await startSidecar({ dataDir, cwd: dataDir, codexBinary: binary, engine: 'codex' });
+  t.after(() => sidecar.stop());
+  const client = await Client.connect(sidecar.sock);
+  t.after(() => client.close());
+  await client.hello();
+  await client.subscribe();
+  await client.waitFor((event) => event.type === 'engine_session' && event.engine_session_id === 'thread-from-cli');
+  assert.ok(client.events.some((event) => event.type === 'user_message' && event.text === 'Old prompt'));
+});
+
+test('Codex lists and invokes readable project skills by folder and path', async (t) => {
   const dataDir = fs.realpathSync(tmpDataDir());
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
   const binary = path.join(dataDir, 'codex-fixture');
@@ -452,8 +479,8 @@ test('Codex lists and invokes readable project skills by workspace and path', as
   const empty = path.join(dataDir, 'empty');
   fs.mkdirSync(empty);
 
-  function skill(workspace, root, name, description) {
-    const dir = path.join(workspace, root, 'skills', name);
+  function skill(folder, root, name, description) {
+    const dir = path.join(folder, root, 'skills', name);
     fs.mkdirSync(dir, { recursive: true });
     const file = path.join(dir, 'SKILL.md');
     fs.writeFileSync(file, `---\nname: ${name}\ndescription: ${description}\n---\nTest instruction.\n`);
@@ -549,7 +576,7 @@ test('Codex lists and invokes readable project skills by workspace and path', as
   await withSession(worktree, 'tree', async (client) => {
     await invoke(client, '$shared in worktree', alternate, 'shared');
     assert.deepEqual(await commands(client), { compact: 'Compact context', shared: 'Worktree definition' });
-    assert.match(await prompt(client, '$linked from the other workspace'), /linked.*outside the workspace/);
+    assert.match(await prompt(client, '$linked from the other folder'), /linked.*outside the folder/);
   });
   skill(worktree, '.claude', 'shared', 'Updated worktree definition');
   await withSession(worktree, 'tree', async (client) => {
@@ -558,7 +585,7 @@ test('Codex lists and invokes readable project skills by workspace and path', as
   });
   await withSession(empty, 'empty', async (client) => {
     assert.deepEqual(await commands(client), { compact: 'Compact context' });
-    assert.equal(await prompt(client, 'ordinary prompt in empty workspace'), 'Final reply');
+    assert.equal(await prompt(client, 'ordinary prompt in empty folder'), 'Final reply');
   });
 });
 
@@ -681,8 +708,6 @@ test('Codex history, live turns, approval reconnect and interrupt use the existi
   fs.writeFileSync(binary, `#!/bin/sh\nexec "${process.execPath}" "${binary}.mjs" "$@"\n`, { mode: 0o700 });
   fs.writeFileSync(binary + '.mjs', fixture);
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
-  assert.deepEqual(await probeCodex(binary, os.tmpdir(), 'list'), [{ id: 'thread-from-cli', name: 'CLI conversation' }]);
-
   const usage = await probeCodexUsage(binary, os.tmpdir());
   assert.deepEqual(usage.limits, {
     five_hour: { pct: 41, resets_at: new Date(1900000000 * 1000).toISOString() },
@@ -1084,7 +1109,7 @@ test('an idle Codex prompt survives a process crash between turn/start and its r
   assert.notEqual(next.submission_id, id);
 });
 
-test('Codex applies the selected effort, resets to workspace defaults, and rejects before logging a draft', async (t) => {
+test('Codex applies the selected effort, resets to the defaults of the folder, and rejects before logging a draft', async (t) => {
   const dataDir = fs.realpathSync(tmpDataDir());
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
   const binary = path.join(dataDir, 'codex-fixture');

@@ -1,18 +1,22 @@
-//! Private bridge from the bundled workspace MCP to Herdsman's workspace commands.
-use crate::commands::workspaces::{create_workspace, project_branches, DirChoice};
+//! Private bridge from the bundled MCP server to Herdsman's commands.
+use crate::commands::{
+    projects::project_branches,
+    sessions::{create_session, Place},
+};
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 use crate::store;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::os::unix::fs::FileTypeExt;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 
-const SOCKET: &str = "workspace-mcp.sock";
-const KEY_FILE: &str = "workspace-mcp-key";
+const SOCKET: &str = "herdsman-mcp.sock";
+const KEY_FILE: &str = "herdsman-mcp-key";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -28,7 +32,7 @@ struct Request {
 struct CreateInput {
     branch: String,
     base_branch: Option<String>,
-    name: Option<String>,
+    title: Option<String>,
     #[serde(default)]
     existing: bool,
 }
@@ -75,7 +79,7 @@ async fn serve(st: &Arc<AppState>, mut socket: UnixStream) -> AppResult<()> {
     let mut reader = BufReader::new(&mut socket).take(8193);
     let count = tokio::time::timeout(Duration::from_secs(5), reader.read_until(b'\n', &mut frame))
         .await
-        .map_err(|_| AppError::new("timeout", "Workspace MCP request timed out"))??;
+        .map_err(|_| AppError::new("timeout", "Herdsman MCP request timed out"))??;
     if count == 0 || count > 8192 || frame.last() != Some(&b'\n') {
         return Ok(());
     }
@@ -96,7 +100,7 @@ async fn dispatch(st: &Arc<AppState>, request: Request) -> AppResult<Value> {
     let unauthorized = || {
         AppError::new(
             "unauthorized",
-            "Workspace MCP credentials are invalid. Resume this session in Herdsman.",
+            "Herdsman MCP credentials are invalid. Resume this session in Herdsman.",
         )
     };
     if request.session.len() != 26
@@ -111,27 +115,30 @@ async fn dispatch(st: &Arc<AppState>, request: Request) -> AppResult<Value> {
     {
         return Err(unauthorized());
     }
-    let (session, workspace, project) = {
+    let (session, project) = {
         let db = st.db.lock();
         let session = store::session_get(&db, &request.session).map_err(|_| unauthorized())?;
-        let workspace = store::workspace_get(&db, &session.workspace_id)?;
-        let project = store::project_get(&db, &workspace.project_id)?;
-        (session, workspace, project)
+        let project = store::project_get(&db, &session.project_id)?;
+        (session, project)
     };
-    if workspace.archived_at.is_some() || workspace.deleted_at.is_some() || project.missing {
+    if !session.listed || project.missing {
         return Err(AppError::new(
-            "workspace_unavailable",
-            "The current workspace is no longer active.",
+            "session_unavailable",
+            "This session was closed in Herdsman, or its project folder no longer exists.",
         ));
     }
 
     match request.method.as_str() {
         "worker_start" | "worker_list" | "worker_progress" | "worker_done" => {
-            crate::orchestration::call(st, session, workspace, &request.method, request.arguments).await
+            crate::orchestration::call(st, session, &request.method, request.arguments).await
         }
-        "workspace_context" => Ok(json!({
+        "project_context" => Ok(json!({
             "project": { "id": project.id, "name": project.name, "path": project.path },
-            "workspace": { "id": workspace.id, "path": workspace.work_dir, "branch": workspace.branch },
+            "session": {
+                "id": session.id,
+                "path": session.work_dir,
+                "branch": crate::git::current_branch(Path::new(&session.work_dir)).await,
+            },
             "git": project_branches(&project).await?,
         })),
         "create_worktree" => {
@@ -153,39 +160,26 @@ async fn dispatch(st: &Arc<AppState>, request: Request) -> AppResult<Value> {
                     "Specify a branch, and use base_branch only for a new branch.",
                 ));
             }
-            let dir = if input.existing {
-                DirChoice::ExistingWorktree { branch }
+            let place = if input.existing {
+                Place::Branch { branch }
             } else {
-                DirChoice::Worktree {
-                    branch: Some(branch),
+                Place::NewBranch {
+                    branch,
                     base_branch: base,
                 }
             };
-            let created = create_workspace(
-                st,
-                project.id.clone(),
-                input.name,
-                dir,
-                Some(session.engine),
-                None,
-                None,
-            )
-            .await?;
-            st.emit(
-                "workspace:changed",
-                json!({ "project_id": project.id, "workspace_id": created.workspace.id }),
-            );
+            let title = input.title.as_deref();
+            let created =
+                create_session(st, &project.id, place, &session.engine, None, title).await?;
             Ok(json!({
-                "workspace_id": created.workspace.id,
-                "session_id": created.session.id,
-                "branch": created.workspace.branch,
-                "base_branch": created.workspace.base_branch,
-                "path": created.workspace.work_dir,
+                "session_id": created.id,
+                "branch": created.branch,
+                "path": created.work_dir,
             }))
         }
         _ => Err(AppError::new(
             "unknown_tool",
-            "Unknown Herdsman workspace tool.",
+            "Unknown Herdsman tool.",
         )),
     }
 }
@@ -196,7 +190,7 @@ mod tests {
     use tokio::process::Command;
 
     #[tokio::test]
-    async fn stdio_mcp_creates_a_workspace_in_the_calling_project() {
+    async fn stdio_mcp_creates_a_worktree_session_in_the_calling_project() {
         let Some(node) = crate::hc::which_in_login_shell("node") else {
             return;
         };
@@ -237,21 +231,11 @@ mod tests {
                 .status
                 .success());
         }
-        let sidecar = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../sidecar");
+        let sidecar = Path::new(env!("CARGO_MANIFEST_DIR")).join("../sidecar");
         let db = store::open(&data_dir.join("herdsman.db")).unwrap();
         let project = store::project_add(&db, "Demo", repo.to_str().unwrap()).unwrap();
-        let workspace = store::workspace_insert(
-            &db,
-            &store::new_id(),
-            &project.id,
-            None,
-            "project",
-            repo.to_str().unwrap(),
-            None,
-            None,
-        )
-        .unwrap();
-        let session = store::session_insert(&db, &workspace.id, "echo", "auto", None).unwrap();
+        let folder = store::Folder::project(&project);
+        let session = store::session_insert(&db, &folder, "echo", "auto", None).unwrap();
         let st = Arc::new(AppState::new(
             Box::new(|_, _| {}),
             db,
@@ -266,7 +250,7 @@ mod tests {
             Request {
                 session: session.id.clone(),
                 key: "bad key".into(),
-                method: "workspace_context".into(),
+                method: "project_context".into(),
                 arguments: json!({}),
             },
         )
@@ -279,18 +263,19 @@ mod tests {
           import assert from 'node:assert/strict';
           import { Client } from '@modelcontextprotocol/sdk/client/index.js';
           import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-          const client = new Client({ name: 'workspace-test', version: '1.0.0' });
+          const client = new Client({ name: 'herdsman-test', version: '1.0.0' });
           await client.connect(new StdioClientTransport({
-            command: process.execPath, args: ['src/workspace-mcp.mjs', ...process.argv.slice(1)],
+            command: process.execPath, args: ['src/herdsman-mcp.mjs', ...process.argv.slice(1)],
           }));
           try {
             const { tools } = await client.listTools();
-            assert.deepEqual(tools.map(({ name }) => name), ['workspace_context', 'create_worktree', 'worker_start', 'worker_list', 'worker_progress', 'worker_done']);
+            assert.deepEqual(tools.map(({ name }) => name), ['project_context', 'create_worktree', 'worker_start', 'worker_list', 'worker_progress', 'worker_done']);
             for (const { name, annotations } of tools.filter(({ name }) => name.startsWith('worker_'))) {
               assert.deepEqual(annotations, { readOnlyHint: name === 'worker_list', destructiveHint: false, openWorldHint: false }, name);
             }
-            const context = await client.callTool({ name: 'workspace_context' });
+            const context = await client.callTool({ name: 'project_context' });
             assert.equal(context.structuredContent.git.default_branch, 'main');
+            assert.equal(context.structuredContent.session.branch, 'main');
             const workers = await client.callTool({ name: 'worker_list' });
             assert.deepEqual(workers.structuredContent, { workers: [] });
             const invalidWorker = await client.callTool({
@@ -302,7 +287,7 @@ mod tests {
             });
             assert.equal(wrongProject.isError, true);
             const worktree = await client.callTool({
-              name: 'create_worktree', arguments: { branch: 'feature/mcp', name: 'From MCP' },
+              name: 'create_worktree', arguments: { branch: 'feature/mcp', title: 'From MCP' },
             });
             assert.equal(worktree.isError, undefined, JSON.stringify(worktree));
             console.log(JSON.stringify(worktree.structuredContent));
@@ -317,22 +302,19 @@ mod tests {
         );
         let result: Value = serde_json::from_slice(&output.stdout).unwrap();
         let created =
-            store::workspace_get(&st.db.lock(), result["workspace_id"].as_str().unwrap()).unwrap();
-        let created_session =
             store::session_get(&st.db.lock(), result["session_id"].as_str().unwrap()).unwrap();
-        if let Some(terminal) = created_session.hc_terminal {
+        if let Some(terminal) = &created.hc_terminal {
             let hc = st.hc().unwrap();
-            let _ = hc.kill(&terminal).await;
-            let _ = hc.rm(&terminal).await;
+            let _ = hc.kill(terminal).await;
+            let _ = hc.rm(terminal).await;
         }
         assert_eq!(created.project_id, project.id);
-        assert_eq!(created.name.as_deref(), Some("From MCP"));
+        assert_eq!(created.title.as_deref(), Some("From MCP"));
         assert_eq!(created.branch.as_deref(), Some("feature/mcp"));
-        assert_eq!(created.base_branch.as_deref(), Some("main"));
         assert_eq!(created.work_dir, result["path"].as_str().unwrap());
-        assert_eq!(created_session.workspace_id, created.id);
+        assert!(created.worktree && created.listed);
         assert_eq!(
-            crate::git::current_branch(std::path::Path::new(&created.work_dir))
+            crate::git::current_branch(Path::new(&created.work_dir))
                 .await
                 .as_deref(),
             Some("feature/mcp")

@@ -351,3 +351,38 @@ impl Hc {
         Ok(())
     }
 }
+
+#[cfg(test)]
+pub(crate) fn shell_quote(path: &Path) -> String {
+    format!("'{}'", path.to_string_lossy().replace('\'', "'\\''"))
+}
+
+/// An hc server for one test, which keeps its files in `scratch` and stops with the test.
+#[cfg(test)]
+pub(crate) struct TestCore(pub(crate) Hc);
+
+#[cfg(test)]
+impl TestCore {
+    /// None when hc is not installed.
+    pub(crate) fn new(scratch: &Path) -> Option<Self> {
+        use std::os::unix::fs::PermissionsExt;
+
+        let hc = find_hc()?;
+        let wrapper = scratch.join("hc");
+        std::fs::write(&wrapper, format!(
+            "#!/bin/sh\nexport HC_SESSION={} XDG_CONFIG_HOME={dir} XDG_STATE_HOME={dir} XDG_RUNTIME_DIR={dir}\nunset HC_SOCKET\nexec {} \"$@\"\n",
+            ulid::Ulid::new().to_string().to_lowercase(),
+            shell_quote(&hc),
+            dir = shell_quote(scratch),
+        )).unwrap();
+        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o700)).unwrap();
+        Some(Self(Hc { bin: wrapper }))
+    }
+}
+
+#[cfg(test)]
+impl Drop for TestCore {
+    fn drop(&mut self) {
+        let _ = std::process::Command::new(&self.0.bin).args(["server", "stop"]).output();
+    }
+}

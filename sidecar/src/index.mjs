@@ -34,7 +34,7 @@ const { values: args } = parseArgs({
     'project-skills-plugin': { type: 'string' },
     'project-skills-warning': { type: 'string' },
     'mcp-servers-file': { type: 'string' },
-    'workspace-mcp': { type: 'boolean' },
+    'herdsman-mcp': { type: 'boolean' },
     conductor: { type: 'boolean' },
     'mcp-denied-file': { type: 'string' },
     'metadata-recovered': { type: 'boolean' },
@@ -85,12 +85,12 @@ if (args['mcp-servers-file']) {
   }
 }
 
-const workspaceMcp = args['workspace-mcp'] ? {
+const herdsmanMcp = args['herdsman-mcp'] ? {
   command: process.execPath,
-  args: [fileURLToPath(new URL('./workspace-mcp.mjs', import.meta.url)), dataDir, sid],
+  args: [fileURLToPath(new URL('./herdsman-mcp.mjs', import.meta.url)), dataDir, sid],
 } : undefined;
-if (workspaceMcp && args.engine === 'claude') {
-  mcpServers = { ...mcpServers, 'herdsman-workspace': workspaceMcp };
+if (herdsmanMcp && args.engine === 'claude') {
+  mcpServers = { ...mcpServers, herdsman: herdsmanMcp };
 }
 
 function failMetadataStartup(error) {
@@ -312,7 +312,7 @@ const ctx = {
   projectSkillsPlugin: args['project-skills-plugin'],
   mcpServers,
   mcpDenied,
-  workspaceMcp,
+  herdsmanMcp,
   conductorPrompt: args.conductor ? CONDUCTOR_PROMPT : undefined,
   mode,
   model: currentModel ?? undefined,

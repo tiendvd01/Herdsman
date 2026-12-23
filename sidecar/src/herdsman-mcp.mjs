@@ -16,20 +16,20 @@ function workerTool(name, description, properties, required, readOnlyHint = fals
 
 const tools = [
   {
-    name: 'workspace_context',
-    description: 'Get the active Herdsman project and workspace, plus the Git default branch, local branches, and branches already checked out. Use this before choosing a branch for a new worktree.',
+    name: 'project_context',
+    description: 'Get the Herdsman project of this session, the folder and branch in which the session works, and the Git default branch, local branches, and branches already checked out. Use this before choosing a branch for a new worktree.',
     inputSchema: { type: 'object', additionalProperties: false },
     annotations: { readOnlyHint: true },
   },
   {
     name: 'create_worktree',
-    description: 'Create a sibling Herdsman workspace backed by a Git worktree in the current project. By default, the workspace display name is the Git branch name. Set name only if the user explicitly requests a custom workspace display name. Returns the absolute path, branch, workspace ID, and new session ID. Your current session stays in its original workspace. Use the returned path explicitly when working in the new checkout.',
+    description: 'Create a Git worktree in the current project and start a new Herdsman session in it. Returns the ID of the new session with its branch and absolute path. Your current session stays in its own folder. Use the returned path explicitly when working in the new worktree.',
     inputSchema: {
       type: 'object',
       properties: {
-        branch: { type: 'string', description: 'The Git branch to create or check out, for example fix/import-amount-columns. Also used as the workspace display name when name is omitted.' },
+        branch: { type: 'string', description: 'The Git branch to create or check out, for example fix/import-amount-columns.' },
         base_branch: { type: 'string', description: 'Local base branch for a new branch. Omit to use the project default.' },
-        name: { type: 'string', description: 'Custom workspace label shown in the sidebar. Omit to use the branch name. Supply only when the user explicitly asks for a different workspace label. An issue title or task summary alone does not request a custom label.' },
+        title: { type: 'string', description: 'Title of the new session. Omit it unless the user asks for one: the session is named after its first message.' },
         existing: { type: 'boolean', description: 'Set true to check out an existing local branch. The branch must not already be checked out. Omit base_branch.' },
       },
       required: ['branch'],
@@ -61,17 +61,17 @@ const tools = [
 ];
 
 async function callHerdsman(method, args) {
-  const key = await readFile(join(dataDir, 'sessions', session, 'workspace-mcp-key'), 'utf8');
+  const key = await readFile(join(dataDir, 'sessions', session, 'herdsman-mcp-key'), 'utf8');
   return new Promise((resolve, reject) => {
     let reply = '';
-    const socket = createConnection(join(dataDir, 'sock', 'workspace-mcp.sock'));
+    const socket = createConnection(join(dataDir, 'sock', 'herdsman-mcp.sock'));
     socket.setEncoding('utf8');
-    socket.setTimeout(120_000, () => socket.destroy(new Error('Herdsman did not respond. Check its workspace list before retrying.')));
+    socket.setTimeout(120_000, () => socket.destroy(new Error('Herdsman did not respond. Check its session list before retrying.')));
     socket.once('connect', () => socket.end(JSON.stringify({ session, key, method, arguments: args }) + '\n'));
     socket.on('data', (chunk) => { reply += chunk; });
     socket.once('error', (error) => {
       reject(error.code === 'ENOENT' || error.code === 'ECONNREFUSED'
-        ? new Error('Open the Herdsman desktop app to use its workspace tools.') : error);
+        ? new Error('Open the Herdsman desktop app to use its tools.') : error);
     });
     socket.once('end', () => {
       try {
@@ -85,11 +85,11 @@ async function callHerdsman(method, args) {
   });
 }
 
-const server = new Server({ name: 'herdsman-workspace', version: '0.1.0' }, { capabilities: { tools: {} } });
+const server = new Server({ name: 'herdsman', version: '0.1.0' }, { capabilities: { tools: {} } });
 server.setRequestHandler(ListToolsRequestSchema, () => ({ tools }));
 server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
   try {
-    if (!tools.some(({ name }) => name === params.name)) throw new Error('Unknown Herdsman workspace tool.');
+    if (!tools.some(({ name }) => name === params.name)) throw new Error('Unknown Herdsman tool.');
     const result = await callHerdsman(params.name, params.arguments ?? {});
     return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
   } catch (error) {

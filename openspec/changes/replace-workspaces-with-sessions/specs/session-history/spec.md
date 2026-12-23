@@ -1,0 +1,73 @@
+# Spec Delta
+
+## ADDED Requirements
+
+### Requirement: History covers the selected project or all projects
+History SHALL list the conversations of the selected project, or of all projects when the user chooses so. A conversation SHALL belong to the project in whose folder or worktree it was held, also when it was held outside Herdsman, and also when that worktree was made by Herdsman and is deleted by now.
+
+#### Scenario: Conversation in a worktree
+- **WHEN** the user talked to Claude Code in a terminal, in a worktree of the project
+- **THEN** the History of that project lists the conversation
+
+#### Scenario: Deleted worktree
+- **WHEN** the worktree in which a session worked was deleted in Herdsman
+- **THEN** the History of its project still lists the session
+
+#### Scenario: All projects
+- **WHEN** the user chooses "All projects"
+- **THEN** History lists the conversations of every project, and each entry names its project
+
+### Requirement: A session from History is shown in its project
+Opening a session from History or the command palette SHALL select its project, reopen that project when it was closed, and show the session. A session that the user had closed SHALL be in the list again as soon as its agent runs, and not before.
+
+#### Scenario: Only read
+- **WHEN** the user opens a closed session from History and only reads it
+- **THEN** the session is on view and not in the list of its project
+
+#### Scenario: Continued
+- **WHEN** the user sends a message in that session
+- **THEN** its agent runs again with the earlier conversation, and the session is in the list
+
+#### Scenario: Session of a closed project
+- **WHEN** the user opens a session whose project was closed
+- **THEN** that project has a tab again and is the selected project
+
+#### Scenario: Folder without a project
+- **WHEN** the user opens a conversation that was held in a folder that belongs to no project
+- **THEN** that folder is added as a project and selected
+
+### Requirement: A session whose folder is gone continues in the project folder
+When the folder of a session no longer exists, the user SHALL still be able to read the session and to continue it in the project folder. The app SHALL say so before the user continues it.
+
+#### Scenario: Deleted worktree
+- **WHEN** the user opens a session whose worktree was deleted
+- **THEN** the app says that its folder no longer exists and that it continues in the project folder
+
+#### Scenario: Continued
+- **WHEN** the user sends a message in that session
+- **THEN** the agent runs in the project folder with the earlier conversation
+- **AND** the title line and the row say "Project folder"
+
+#### Scenario: Project folder is gone too
+- **WHEN** neither the folder of the session nor the project folder exists
+- **THEN** the conversation can be read, and the app says why it cannot be continued
+
+### Requirement: Sessions of versions with workspaces are removed
+The first start after the update SHALL remove the sessions and workspaces that an earlier version stored, and end their agents and terminals. It SHALL keep the projects, the settings, the notes, the worktrees with their branches, and the conversations that Claude Code and Codex store themselves.
+
+#### Scenario: First start after the update
+- **WHEN** the user starts the new version for the first time
+- **THEN** the projects and settings are as before, and no project has a session in its list
+- **AND** History lists the conversations that Claude Code and Codex have stored, and they can be continued
+
+#### Scenario: Old agent still runs
+- **WHEN** the agent of a removed session still runs at that start
+- **THEN** the app ends it
+
+#### Scenario: Terminal service not available
+- **WHEN** the app cannot reach the terminal service at that start
+- **THEN** the app starts without the old sessions and ends their agents at a later start
+
+#### Scenario: Another data folder
+- **WHEN** the new version starts with a data folder of its own while the installed app uses another one
+- **THEN** the sessions, agents and terminals of the installed app are not touched

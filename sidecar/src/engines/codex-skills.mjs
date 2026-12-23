@@ -9,10 +9,10 @@ function within(root, path) {
   return rest !== '..' && !rest.startsWith(`..${sep}`) && !isAbsolute(rest);
 }
 
-async function localPath(workspace, path, directory = false) {
+async function localPath(folder, path, directory = false) {
   try {
     const target = await realpath(path);
-    if (!within(workspace, target)) return;
+    if (!within(folder, target)) return;
     const info = await stat(target);
     if (directory ? !info.isDirectory() : !info.isFile()) return;
     await access(target, constants.R_OK | (directory ? constants.X_OK : 0));
@@ -22,24 +22,24 @@ async function localPath(workspace, path, directory = false) {
   }
 }
 
-async function skillDirectories(workspace, root) {
+async function skillDirectories(folder, root) {
   const entries = root ? await readdir(root).catch(() => []) : [];
   const candidates = await Promise.all(entries.map(async (name) => {
-    const directory = await localPath(workspace, join(root, name), true);
-    const path = directory && await localPath(workspace, join(directory, 'SKILL.md'));
+    const directory = await localPath(folder, join(root, name), true);
+    const path = directory && await localPath(folder, join(directory, 'SKILL.md'));
     return path && [path, directory];
   }));
   return new Map(candidates.filter(Boolean));
 }
 
-export async function listCodexWorkspaceSkills(rpc, cwd) {
-  const workspace = await realpath(cwd);
+export async function listCodexProjectSkills(rpc, cwd) {
+  const folder = await realpath(cwd);
   const [agents, claude] = await Promise.all([
-    localPath(workspace, join(workspace, '.agents/skills'), true),
-    localPath(workspace, join(workspace, '.claude/skills'), true),
+    localPath(folder, join(folder, '.agents/skills'), true),
+    localPath(folder, join(folder, '.claude/skills'), true),
   ]);
   const [agentsTargets, claudeTargets] = await Promise.all([
-    skillDirectories(workspace, agents), skillDirectories(workspace, claude),
+    skillDirectories(folder, agents), skillDirectories(folder, claude),
   ]);
   const roots = [...new Set(claudeTargets.values())].sort();
   const registered = extraRoots.get(rpc) ?? [];
@@ -48,20 +48,20 @@ export async function listCodexWorkspaceSkills(rpc, cwd) {
     await rpc.request('skills/extraRoots/set', { extraRoots: roots });
     extraRoots.set(rpc, roots);
   }
-  const { data } = await rpc.request('skills/list', { cwds: [workspace], forceReload: true });
+  const { data } = await rpc.request('skills/list', { cwds: [folder], forceReload: true });
 
   const skills = new Map();
   const unavailable = new Map();
   for (const row of data) {
-    if (row.cwd !== workspace) continue;
+    if (row.cwd !== folder) continue;
     for (const skill of row.skills) {
       if (skill.pluginId || typeof skill.path !== 'string' || !isAbsolute(skill.path)) continue;
-      const path = await localPath(workspace, skill.path);
+      const path = await localPath(folder, skill.path);
       // Codex reports canonical paths, including targets of links under .agents/skills.
       const fromAgents = !!path && ((agents && within(agents, path)) || agentsTargets.has(path));
       const fromClaude = claudeTargets.has(path);
       if (!fromAgents && !fromClaude) {
-        if (skill.scope === 'repo') unavailable.set(skill.name, 'it is outside the workspace or unreadable');
+        if (skill.scope === 'repo') unavailable.set(skill.name, 'it is outside the folder or unreadable');
         continue;
       }
       if (!skill.enabled) {
