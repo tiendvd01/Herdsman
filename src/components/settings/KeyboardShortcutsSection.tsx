@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Button, Kbd } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { errMsg } from '@/lib/api';
@@ -12,15 +13,18 @@ export function KeyboardShortcutsSection() {
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<ShortcutId>();
   const [candidate, setCandidate] = useState('');
-  const [error, setError] = useState('');
+  // Without an id the error belongs to "Reset all".
+  const [error, setError] = useState<{ id?: ShortcutId; message: string }>();
   const [pending, setPending] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
   const editor = useRef<HTMLInputElement>(null);
   const editButtonId = useRef<string | undefined>(undefined);
+  const resetAllButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!editing) return;
     editor.current?.focus();
-    void syncShortcutMenu(undefined, true).catch((cause) => setError(errMsg(cause)));
+    void syncShortcutMenu(undefined, true).catch((cause) => setError({ id: editing, message: errMsg(cause) }));
     return () => { void syncShortcutMenu().catch(() => {}); };
   }, [editing]);
 
@@ -30,14 +34,14 @@ export function KeyboardShortcutsSection() {
   }
 
   async function save(id?: ShortcutId, binding?: string) {
-    setError('');
+    setError(undefined);
     setPending(true);
     try {
       await saveShortcut(id, binding);
       if (editing) stopEditing();
     } catch (cause) {
       if (editing && editor.current) void syncShortcutMenu(undefined, true).catch(() => {});
-      setError(errMsg(cause));
+      setError({ id, message: errMsg(cause) });
     } finally {
       setPending(false);
     }
@@ -54,14 +58,23 @@ export function KeyboardShortcutsSection() {
       <div className="flex items-center gap-2">
         <Input type="search" aria-label="Search shortcuts" placeholder="Search shortcuts" value={query}
           disabled={!!editing || pending} onChange={(event) => setQuery(event.target.value)} />
-        <Button variant="outline" size="sm" disabled={!!editing || pending} onClick={() => void save()}>
+        <Button ref={resetAllButton} variant="outline" size="sm" disabled={!!editing || pending} onClick={() => setConfirmReset(true)}>
           Reset all
         </Button>
       </div>
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {error && !error.id && <p role="alert" className="text-sm text-destructive">{error.message}</p>}
+      <ConfirmDialog open={confirmReset} onOpenChange={(open) => { if (!pending) setConfirmReset(open); }}
+        title="Reset all shortcuts?" description="Every shortcut goes back to its default." confirmLabel="Reset all"
+        busy={pending} onConfirm={() => void save().finally(() => setConfirmReset(false))}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          resetAllButton.current?.focus();
+        }} />
       <ul>
         {matches.map(({ id, label, defaultKey }) => {
           const binding = effectiveShortcut(id, bindings);
+          const rowError = error?.id === id ? error.message : undefined;
+          const errorId = `shortcut-error-${id}`;
           return (
             <li key={id} className="flex flex-wrap items-center justify-between gap-2 border-b border-border py-2">
               <div>
@@ -71,6 +84,7 @@ export function KeyboardShortcutsSection() {
               {editing === id ? (
                 <div data-record-shortcut="" className="flex items-center gap-2">
                   <Input ref={editor} aria-label={`Record shortcut for ${label}`} placeholder="Press shortcut"
+                    aria-describedby={rowError ? errorId : undefined}
                     value={candidate ? shortcutLabel(candidate) : ''} readOnly
                     onKeyDown={(event) => {
                       if (event.key === 'Tab') return;
@@ -78,17 +92,17 @@ export function KeyboardShortcutsSection() {
                       event.stopPropagation();
                       if (pending || event.repeat || event.nativeEvent.isComposing) return;
                       if (event.key === 'Escape') {
-                        setError('');
+                        setError(undefined);
                         stopEditing();
                         return;
                       }
                       const recorded = eventBinding(event.nativeEvent);
                       if (['Alt', 'Control', 'Meta', 'Shift'].includes(event.key)) return;
                       setCandidate(recorded ?? '');
-                      setError(recorded ? '' : 'Press a supported key with Command, Ctrl, or Alt.');
+                      setError(recorded ? undefined : { id, message: 'Press a supported key with Command, Ctrl, or Alt.' });
                     }} />
                   <Button size="sm" disabled={!candidate || pending} onClick={() => void save(id, candidate)}>Save</Button>
-                  <Button variant="ghost" size="sm" disabled={pending} onClick={() => { setError(''); stopEditing(); }}>Cancel</Button>
+                  <Button variant="ghost" size="sm" disabled={pending} onClick={() => { setError(undefined); stopEditing(); }}>Cancel</Button>
                 </div>
               ) : (
                 <div className="flex items-center gap-2">
@@ -98,12 +112,13 @@ export function KeyboardShortcutsSection() {
                       editButtonId.current = event.currentTarget.id;
                       setEditing(id);
                       setCandidate('');
-                      setError('');
+                      setError(undefined);
                     }}>Change</Button>
                   <Button variant="ghost" size="sm" aria-label={`Reset ${label} shortcut`}
                     disabled={binding === defaultKey || !!editing || pending} onClick={() => void save(id)}>Reset</Button>
                 </div>
               )}
+              {rowError && <p id={errorId} role="alert" className="basis-full text-sm text-destructive">{rowError}</p>}
             </li>
           );
         })}

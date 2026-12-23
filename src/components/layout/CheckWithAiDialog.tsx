@@ -42,8 +42,9 @@ export function CheckWithAiDialog({
   });
   const projectOptions = projects.data ?? [];
   const [chosenProject, setChosenProject] = useState<string>();
-  const project = projectOptions.find(({ id }) => id === (chosenProject ?? projectId ?? currentProject))
-    ?? (chosenProject === undefined && projectOptions.length === 1 ? projectOptions[0] : undefined);
+  const matches = projectOptions.filter((option) => option.repository.toLowerCase() === repository.toLowerCase());
+  const match = matches.find(({ id }) => id === currentProject) ?? (matches.length === 1 ? matches[0] : undefined);
+  const project = projectOptions.find(({ id }) => id === (chosenProject ?? projectId ?? match?.id));
   const available = project ? workspaces.data?.filter((workspace) =>
     workspace.project_id === project.id
     && !workspace.worktree_removed && workspace.archived_at == null && workspace.deleted_at == null,

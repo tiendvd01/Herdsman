@@ -45,3 +45,18 @@ it.each([
   expect(api.projectAdd).toHaveBeenCalledWith(path);
   expect(api.projectRename).not.toHaveBeenCalled();
 });
+
+it('lists closed projects to reopen', async () => {
+  vi.mocked(api.removedProjects).mockResolvedValueOnce([
+    { id: 'old', name: 'Old', path: '/old', sort: 0, created_at: 0, missing: false, closed: true },
+  ]);
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <AddProjectDialog open onOpenChange={vi.fn()} />
+    </QueryClientProvider>,
+  );
+
+  expect(screen.getByText('Reopen a closed project or add a folder from this machine.')).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Closed projects' })).toBeTruthy();
+  expect(await screen.findByRole('button', { name: 'Reopen Old' })).toBeTruthy();
+});

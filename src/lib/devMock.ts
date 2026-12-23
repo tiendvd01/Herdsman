@@ -3,9 +3,14 @@
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
 import { emit } from '@tauri-apps/api/event';
 import type { GitIndexStatus } from './api';
-import type { OrchestrationWorker, Project, Workspace } from './types';
+import type { AccountUsageSnapshot, OrchestrationWorker, Project, Workspace } from './types';
+import { useSessionStore } from '@/stores/useSessionStore';
 
 const now = Date.now();
+const claudeUsage = (): AccountUsageSnapshot => ({ ts: Date.now(), limits: {
+  five_hour: { pct: 83, resets_at: new Date(now + 2 * 3600e3 + 600e3).toISOString() },
+  seven_day: { pct: 12, resets_at: new Date(now + 3 * 86400e3).toISOString() },
+} });
 // names of servers Claude loads by itself that the mock project turned off.
 const mockMcpDisabled = new Set(['docs-index']);
 const P = { id: 'p1', name: 'herdsman', path: '/Users/dev/herdsman', sort: 1, created_at: now, missing: false };
@@ -67,7 +72,7 @@ const EVENTS = [
   t(4, { type: 'tool_use', tool_use_id: 'u1', tool: 'Bash', input: { command: 'pnpm test auth', description: 'Run auth tests' } }),
   t(5, { type: 'tool_result', tool_use_id: 'u1', is_error: false, content: '✓ auth/login.test.ts (6 tests)\n✓ auth/token.test.ts (4 tests)\n\nTest Files  2 passed' }),
   t(6, { type: 'tool_use', tool_use_id: 'u2', tool: 'Edit', input: { file_path: 'README.md', old_string: '## Sign-in\nTokens are stored in localStorage.', new_string: '## Sign-in\nTokens are stored in an httpOnly cookie.\nAutomatic refresh and PKCE.' } }),
-  t(7, { type: 'permission_request', id: 'perm_7', tool: 'Edit', input: { file_path: 'README.md', old_string: '## Sign-in\nTokens are stored in localStorage.', new_string: '## Sign-in\nTokens are stored in an httpOnly cookie.\nAutomatic refresh and PKCE.' }, cwd: WS[0].work_dir }),
+  t(7, { type: 'permission_request', id: 'perm_7', tool_use_id: 'u2', tool: 'Edit', input: { file_path: 'README.md', old_string: '## Sign-in\nTokens are stored in localStorage.', new_string: '## Sign-in\nTokens are stored in an httpOnly cookie.\nAutomatic refresh and PKCE.' }, cwd: WS[0].work_dir }),
   t(8, { type: 'status', state: 'blocked', kind: 'permission' }),
   t(9, { type: 'usage_snapshot', context_pct: 42.3, limits: null }),
 ];
@@ -112,7 +117,7 @@ export function installDevMock() {
       const a = (args ?? {}) as Record<string, string>;
       switch (cmd) {
         case 'account_usage':
-          return a.provider === 'claude' ? { ts: Date.now(), limits: { five_hour: { pct: 83, resets_at: new Date(now + 2 * 3600e3 + 600e3).toISOString() }, seven_day: { pct: 12, resets_at: new Date(now + 3 * 86400e3).toISOString() } } } : null;
+          return a.provider === 'claude' ? claudeUsage() : null;
         case 'font_families':
           return ['Andale Mono', 'Arial', 'Avenir Next', 'Courier New', 'DejaVu Sans Mono', 'Georgia', 'Helvetica Neue', 'Inter', 'JetBrains Mono', 'Menlo', 'Monaco', 'SF Mono', 'SF Pro', 'Times New Roman', 'Verdana'];
         case 'theme_files':
@@ -225,6 +230,9 @@ export function installDevMock() {
           return null;
         case 'workspace_list':
           return WS.filter((w) => projects.some((project) => project.id === w.project_id && (a.includeClosed || !project.removed)) && (!a.projectId || w.project_id === a.projectId) && (a.includeArchived || !w.archived_at)).map((w) => ({ ...w }));
+        case 'workspace_checkout_peers':
+          // The mock has no Git, so only workspaces in the same folder share its checkout.
+          return WS.filter((w) => w.work_dir === a.workDir).map(({ id }) => id);
         case 'workspace_move': {
           const w = WS.find((x) => x.id === a.id && !x.deleted_at);
           const target = projects.find((p) => p.id === a.projectId && !p.removed && !p.missing);
@@ -511,6 +519,8 @@ export function installDevMock() {
     },
     { shouldMockEvents: true },
   );
+  // The status bar asks for account usage only in the desktop app, so hand it Claude's usage here.
+  useSessionStore.getState().applyLimits('claude', claudeUsage());
   // initial statuses for the sidebar (amber dot)
   setTimeout(() => {
     for (const s of SESSIONS) emit('status:changed', { session_id: s.id, workspace_id: s.workspace_id, state: s.status });

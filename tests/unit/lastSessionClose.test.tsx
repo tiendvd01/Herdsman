@@ -47,7 +47,7 @@ function renderWorkspace(status: SessionStatus = 'idle', withNeighbor = false, c
 }
 
 function requestClose() {
-  fireEvent.click(screen.getByRole('button', { name: 'Hide tab Final task' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Close tab Final task' }));
 }
 
 describe('closing the last workspace session', () => {

@@ -22,6 +22,25 @@ pub async fn is_repo(dir: &Path) -> bool {
     git(dir, &["rev-parse", "--git-dir"]).await.is_ok()
 }
 
+/// Ids of the `(id, work_dir)` workspaces in the same checkout as `dir`, whose files a branch switch there changes.
+pub async fn checkout_peers(dir: &Path, workspaces: Vec<(String, String)>) -> Vec<String> {
+    let root = index::checkout_root(dir).await.ok().flatten();
+    let mut shared = HashMap::new();
+    for (_, work_dir) in &workspaces {
+        if shared.contains_key(work_dir) {
+            continue;
+        }
+        let folder = Path::new(work_dir);
+        let inside = match &root {
+            Some(root) => tokio::fs::canonicalize(folder).await.is_ok_and(|real| real.starts_with(root)),
+            None => false,
+        };
+        // A nested repository or a linked worktree inside the checkout has a top level of its own.
+        shared.insert(work_dir, folder == dir || inside && index::checkout_root(folder).await.ok().flatten() == root);
+    }
+    workspaces.iter().filter(|(_, work_dir)| shared[work_dir]).map(|(id, _)| id.clone()).collect()
+}
+
 pub async fn linked_worktrees(dir: &Path) -> AppResult<Vec<(PathBuf, Option<String>)>> {
     let output = git(dir, &["worktree", "list", "--porcelain", "-z"]).await?;
     let project = tokio::fs::canonicalize(dir).await?;
@@ -482,6 +501,32 @@ mod tests {
         assert_eq!(checkout(dir).await, Some(Checkout::Detached));
         let outside = tempfile::tempdir().unwrap();
         assert_eq!(checkout(outside.path()).await, None);
+    }
+
+    #[tokio::test]
+    async fn checkout_peers_share_one_checkout_but_not_nested_repos_or_linked_worktrees() {
+        // macOS temp paths start with /var, a link to /private/var, which is the form Git reports top levels in.
+        let repo = init_repo().await;
+        let root = repo.path();
+        for folder in ["app", "lib", "nested"] {
+            std::fs::create_dir(root.join(folder)).unwrap();
+        }
+        git(&root.join("nested"), &["init", "-b", "main"]).await.unwrap();
+        worktree_add(root, &root.join("linked"), "linked", "main").await.unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::create_dir(outside.path().join("sub")).unwrap();
+        let workspaces: Vec<(String, String)> = [
+            ("root", root.to_path_buf()), ("app", root.join("app")), ("lib", root.join("lib")),
+            ("nested", root.join("nested")), ("linked", root.join("linked")), ("gone", root.join("gone")),
+            ("outside", outside.path().to_path_buf()), ("sub", outside.path().join("sub")), ("lib-again", root.join("lib")),
+        ].into_iter().map(|(id, path)| (id.to_owned(), path.to_string_lossy().into_owned())).collect();
+
+        assert_eq!(checkout_peers(root, workspaces.clone()).await, ["root", "app", "lib", "lib-again"]);
+        assert_eq!(checkout_peers(&root.join("app"), workspaces.clone()).await, ["root", "app", "lib", "lib-again"]);
+        assert_eq!(checkout_peers(&root.join("linked"), workspaces.clone()).await, ["linked"]);
+        // Outside a repository, or in a folder that is gone, only the same folder counts.
+        assert_eq!(checkout_peers(outside.path(), workspaces.clone()).await, ["outside"]);
+        assert_eq!(checkout_peers(&root.join("gone"), workspaces).await, ["gone"]);
     }
 
     #[tokio::test]

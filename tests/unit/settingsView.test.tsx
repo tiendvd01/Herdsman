@@ -13,6 +13,8 @@ vi.mock('@/lib/api', () => ({
     projectPostscriptGet: vi.fn(),
     projectPostscriptSet: vi.fn(),
     removedProjects: vi.fn(async () => []),
+    workspaceList: vi.fn(async () => []),
+    sessionHistory: vi.fn(async () => []),
     githubAccounts: vi.fn(async () => ['personal-account', 'work-account']),
     projectSkillCatalog: vi.fn(),
     projectSkillChange: vi.fn(async () => {}),
@@ -24,6 +26,7 @@ vi.mock('@/lib/api', () => ({
 }));
 
 import { api } from '@/lib/api';
+import type { Session, Workspace } from '@/lib/types';
 import { SettingsSidebar, SettingsView, type SettingsSection } from '@/components/settings/SettingsView';
 import { ProjectSkillsSection } from '@/components/settings/ProjectSkillsSection';
 import { applyFonts, useThemeEffect } from '@/lib/theme';
@@ -107,7 +110,7 @@ describe('SettingsView', () => {
     expect(screen.getByText('No matching skills.')).toBeTruthy();
   });
 
-  it('lists projects in Settings and opens the add or restore dialog', async () => {
+  it('lists projects in Settings and opens the add or reopen dialog', async () => {
     render(<SettingsScreen />);
     const projects = screen.getByRole('button', { name: 'Projects' });
     fireEvent.click(projects);
@@ -116,9 +119,36 @@ describe('SettingsView', () => {
     expect(within(list).getByText('/projects/alpha')).toBeTruthy();
     expect(within(list).getByText('Folder missing')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Add or restore project' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add or reopen project' }));
     const dialog = screen.getByRole('dialog', { name: 'Projects' });
-    expect(await within(dialog).findByText('No removed projects.')).toBeTruthy();
+    expect(within(dialog).getByRole('heading', { name: 'Closed projects' })).toBeTruthy();
+    expect(await within(dialog).findByText('No closed projects.')).toBeTruthy();
+  });
+
+  it('says that a waiting agent keeps running when closing a project', async () => {
+    vi.mocked(api.workspaceList).mockResolvedValueOnce([{ id: 'w-alpha', project_id: 'alpha' } as Workspace]);
+    vi.mocked(api.sessionHistory).mockResolvedValueOnce([{ id: 's-alpha', workspace_id: 'w-alpha', status: 'blocked' } as Session]);
+    render(<SettingsView section="projects" />);
+    const list = await screen.findByRole('list', { name: 'Registered projects' });
+    fireEvent.click(within(list).getByRole('button', { name: /Alpha/ }));
+    expect(screen.getByText('You can reopen it from Closed projects.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Close project' }));
+
+    const dialog = await screen.findByRole('alertdialog', { name: 'Close project “Alpha”?' });
+    expect(within(dialog).getByText('The project will stay in Herdsman. You can reopen it from Closed projects. 1 agent keeps running.')).toBeTruthy();
+    expect(api.workspaceList).toHaveBeenCalledWith('alpha', true);
+    expect(api.sessionHistory).toHaveBeenCalledWith('w-alpha');
+  });
+
+  it('says when it could not check for running agents before closing a project', async () => {
+    vi.mocked(api.workspaceList).mockRejectedValueOnce(new Error('offline'));
+    render(<SettingsView section="projects" />);
+    const list = await screen.findByRole('list', { name: 'Registered projects' });
+    fireEvent.click(within(list).getByRole('button', { name: /Alpha/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close project' }));
+
+    const dialog = await screen.findByRole('alertdialog', { name: 'Close project “Alpha”?' });
+    expect(within(dialog).getByText('The project will stay in Herdsman. You can reopen it from Closed projects. Could not check for running agents.')).toBeTruthy();
   });
 
   it('shows project settings inline, saves edits, and returns through the breadcrumb', async () => {

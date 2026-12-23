@@ -6,6 +6,7 @@ import { Toaster } from '@/components/ui/toast';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { api } from '@/lib/api';
 import { qk } from '@/lib/queries';
+import { useUiStore } from '@/stores/useUiStore';
 import { version } from '../../src-tauri/tauri.conf.json';
 
 vi.mock('@tauri-apps/api/core', () => ({
@@ -44,5 +45,25 @@ it('opens the workspace in Rex and reports launch errors', async () => {
   fireEvent.click(button);
   expect(await screen.findByText('Could not open the folder in Rex.')).toBeTruthy();
   open.mockRestore();
+  appInfo.mockRestore();
+});
+
+it.each([
+  ['one working and one waiting', { a: 'working', b: 'blocked', c: 'idle' }, ['1 running', '1 waiting']],
+  ['only waiting', { b: 'blocked' }, ['1 waiting']],
+] as const)('counts running and waiting sessions apart: %s', (_, states, expected) => {
+  const appInfo = vi.spyOn(api, 'appInfo').mockImplementation(() => new Promise(() => {}));
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  client.setQueryData(qk.appInfo, { hc_connected: true, hc_path: '/bin/hc', node_path: '/bin/node' });
+  useUiStore.setState({ statuses: Object.fromEntries(Object.entries(states).map(([id, state]) => [id, { state }])) });
+  render(
+    <QueryClientProvider client={client}>
+      <TooltipProvider>
+        <StatusBar workspaceId={null} projectId={null} />
+      </TooltipProvider>
+    </QueryClientProvider>,
+  );
+
+  expect(screen.getAllByText(/^\d+ (running|waiting)$/).map((node) => node.textContent)).toEqual(expected);
   appInfo.mockRestore();
 });

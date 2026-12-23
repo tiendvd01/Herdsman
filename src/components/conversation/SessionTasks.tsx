@@ -157,14 +157,17 @@ export function SessionTasks({ session, items, workers = [] }: {
   return (
     <Dialog modal={false} open={open} onOpenChange={setOpen}>
       {showRoster && (
-        <div className={`${COLUMN} relative flex shrink-0 justify-center pb-2`} onKeyDown={(event) => {
+        // Reversed, so the roster shows above the summary and still follows it in focus order.
+        // Near-zero shrink weight: the requests above give up their room first, then this shrinks to the
+        // summary (h-7 + pb-2), so the composer stays in view.
+        <div className={`${COLUMN} flex min-h-9 shrink-[0.01] flex-col-reverse items-center pb-2`} onKeyDown={(event) => {
           if (event.key === 'Escape' && expanded && !open) {
             event.stopPropagation();
             summary.current?.focus();
             toggleRoster();
           }
         }}>
-          <Button ref={summary} type="button" variant="secondary" size="xs" className="rounded-full"
+          <Button ref={summary} type="button" variant="secondary" size="xs" className="shrink-0 rounded-full"
             aria-expanded={expanded} aria-controls={expanded ? rosterId : undefined} onClick={toggleRoster}>
             <span aria-hidden="true">
               {active.some((entry) => entry.status === 'running') ? <Spinner /> : active.some(isSubagent) ? <Bot /> : <Terminal />}
@@ -174,7 +177,7 @@ export function SessionTasks({ session, items, workers = [] }: {
           </Button>
           {expanded && (
             <div id={rosterId} role="region" aria-label="Session tasks"
-              className="absolute inset-x-6 bottom-full z-20 mx-auto mb-1.5 max-h-[min(14rem,32dvh)] max-w-xl overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-lg">
+              className="mb-1.5 max-h-[min(14rem,32dvh)] w-full max-w-xl overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-1.5 text-popover-foreground">
               {finishedWorkers.length > 0 && (
                 <div>
                   <div className="px-2 py-1 text-xs font-medium text-muted-foreground">Workers</div>

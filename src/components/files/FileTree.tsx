@@ -3,7 +3,7 @@ import { materialFileIcon } from './materialFileIcons';
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from '@/components/ui/empty';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
 import { AlertCircle, ChevronRight, Folder, Search, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -66,6 +66,17 @@ export function FileTree({ project, workspaceId, workspaceRoot, tabWorkspaceId =
     refetchInterval: 5000,
   });
   const statuses = useMemo(() => new Map(changes?.map(({ path, status }) => [path, status])), [changes]);
+  const qc = useQueryClient();
+  const seenChanges = useRef<string>();
+  useEffect(() => {
+    if (!changes) return;
+    // Refetch listings only when the set of changed paths or statuses differs, so a long edit does not refetch every poll.
+    const key = changes.map(({ status, path }) => JSON.stringify([status, path])).sort().join();
+    if (seenChanges.current !== undefined && key !== seenChanges.current) {
+      void qc.invalidateQueries({ queryKey: ['projectFiles', project.id, workspaceId] });
+    }
+    seenChanges.current = key;
+  }, [changes, qc, project.id, workspaceId]);
   const expandedPaths = new Set(expanded);
   const paths = ['', ...expanded];
   const queries = useQueries({

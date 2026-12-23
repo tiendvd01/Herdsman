@@ -64,6 +64,30 @@ export async function reopenSavedProject(qc: QueryClient, id: string) {
   ]);
 }
 
+/** Counts the sessions of these workspaces whose agent is working or waiting for the user. */
+export async function activeAgentCount(qc: QueryClient, workspaceIds: string[]) {
+  const lists = await Promise.all(workspaceIds.map((id) =>
+    qc.fetchQuery({ queryKey: qk.sessions(id), queryFn: () => api.sessionHistory(id) })));
+  const states = new Map(lists.flat().map((session) => [session.id, session.status]));
+  // Live statuses win, and one can arrive before the session list has its session.
+  for (const [id, live] of Object.entries(useUiStore.getState().statuses)) {
+    if (states.has(id) || (live.workspace_id && workspaceIds.includes(live.workspace_id))) states.set(id, live.state);
+  }
+  return [...states.values()].filter((state) => state === 'working' || state === 'blocked').length;
+}
+
+export async function projectAgentCount(qc: QueryClient, projectId: string) {
+  const workspaces = await qc.fetchQuery({
+    queryKey: qk.workspaces(projectId, true), queryFn: () => api.workspaceList(projectId, true),
+  });
+  return activeAgentCount(qc, workspaces.map(({ id }) => id));
+}
+
+export function agentsKeepRunning(count: number) {
+  if (!count) return '';
+  return count === 1 ? ' 1 agent keeps running.' : ` ${count} agents keep running.`;
+}
+
 type StoredSession = { workspace: Workspace; session: Session };
 
 export async function openHistorySession(qc: QueryClient, entry: StoredSession) {

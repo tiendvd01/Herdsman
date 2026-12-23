@@ -56,10 +56,11 @@ export function QuestionCard({ sessionId, requestId, questions, agentName, focus
     setDrafts((previous) => new Map(previous).set(id, draft));
   }
 
-  const answers = Object.fromEntries(questions.map(({ id }) => {
+  const answers = Object.fromEntries(questions.map(({ id, multiSelect }) => {
     const draft = drafts.get(id);
     const text = draft?.text.trim();
-    return [id, text ? [text] : draft?.selected ?? []];
+    const selected = draft?.selected ?? [];
+    return [id, text ? (multiSelect ? [...selected, text] : [text]) : selected];
   }));
   const complete = questions.length > 0 && Object.values(answers).every((values) => values.length > 0);
 
@@ -120,7 +121,7 @@ export function QuestionCard({ sessionId, requestId, questions, agentName, focus
                       const next = multiSelect
                         ? event.target.checked ? [...selected, label] : selected.filter((value) => value !== label)
                         : [label];
-                      setDraft(id, { selected: next, text: '' });
+                      setDraft(id, { selected: next, text: multiSelect ? text : '' });
                     }}
                   />
                   <span className="min-w-0 break-words text-sm">
@@ -135,7 +136,7 @@ export function QuestionCard({ sessionId, requestId, questions, agentName, focus
                   type={isSecret ? 'password' : 'text'}
                   autoComplete="off"
                   value={text}
-                  onChange={(event) => setDraft(id, { selected: [], text: event.target.value })}
+                  onChange={(event) => setDraft(id, { selected: multiSelect ? selected : [], text: event.target.value })}
                 />
               </label>
             </fieldset>
@@ -149,7 +150,9 @@ export function QuestionCard({ sessionId, requestId, questions, agentName, focus
             ) : current ? (
               <Button type="submit" disabled={!answers[current.id]?.length || busy}>Next</Button>
             ) : null}
-            <Button type="button" variant="ghost" disabled={busy} onClick={() => respond('deny')}>Skip</Button>
+            <Button type="button" variant="ghost" disabled={busy} onClick={() => respond('deny')}>
+              {questions.length > 1 ? 'Skip all' : 'Skip'}
+            </Button>
           </div>
         </div>
       </form>

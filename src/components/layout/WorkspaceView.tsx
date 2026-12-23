@@ -492,7 +492,7 @@ function WorkspacePane({ project, ws, visible }: { project: Project; ws?: Worksp
             onClick={(event) => requestClose(s, event.currentTarget)}
             tabIndex={selected ? 0 : -1}
             disabled={closePending}
-            aria-label={`Hide tab ${s.title ?? 'session'}`}
+            aria-label={`Close tab ${s.title ?? 'session'}`}
           />
         </WorkspaceTab>
       );

@@ -47,7 +47,31 @@ it('collects one choice, multiple choices and free text before sending, and pres
   });
 });
 
-it('skips the request without sending a partial answer', () => {
+it('adds a custom answer to the ticked options of a multiple-choice question, and replaces the pick of a single-choice one', () => {
+  const send = vi.mocked(api.sessionPermission);
+  send.mockReset().mockResolvedValue(undefined);
+  render(<QuestionCard sessionId="session" requestId="mixed" agentName="Agent" questions={[
+    { id: 'files', question: 'Choose files', options: [{ label: 'Docs', description: '' }, { label: 'Tests', description: '' }], multiSelect: true, isSecret: false },
+    { id: 'scope', question: 'Choose scope', options: [{ label: 'Small', description: '' }], multiSelect: false, isSecret: false },
+  ]} />);
+
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Docs' }));
+  fireEvent.change(screen.getByLabelText('Custom answer'), { target: { value: 'Fixtures' } });
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Tests' }));
+  expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Docs' }).checked).toBe(true);
+  expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Tests' }).checked).toBe(true);
+  expect(screen.getByLabelText<HTMLInputElement>('Custom answer').value).toBe('Fixtures');
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Small' }));
+  fireEvent.change(screen.getByLabelText('Custom answer'), { target: { value: 'Medium' } });
+  expect(screen.getByRole<HTMLInputElement>('radio', { name: 'Small' }).checked).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Send answers' }));
+  expect(send).toHaveBeenCalledExactlyOnceWith('session', 'mixed', 'allow', {
+    answers: { files: ['Docs', 'Tests', 'Fixtures'], scope: ['Medium'] },
+  });
+});
+
+it('skips every question without sending a partial answer', () => {
   const send = vi.mocked(api.sessionPermission);
   send.mockReset().mockResolvedValue(undefined);
   render(<QuestionCard sessionId="session" requestId="skip-request" agentName="Agent" questions={[
@@ -55,8 +79,17 @@ it('skips the request without sending a partial answer', () => {
     { id: 'second', question: 'Enter another note', options: [], multiSelect: false, isSecret: false },
   ]} />);
   fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'partial draft' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+  expect(screen.queryByRole('button', { name: 'Skip' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Skip all' }));
   expect(send).toHaveBeenCalledExactlyOnceWith('session', 'skip-request', 'deny', undefined);
+});
+
+it('says Skip, not Skip all, for a single question', () => {
+  render(<QuestionCard sessionId="session" requestId="single" agentName="Agent" questions={[
+    { id: 'only', question: 'Enter a note', options: [], multiSelect: false, isSecret: false },
+  ]} />);
+  expect(screen.getByRole('button', { name: 'Skip' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Skip all' })).toBeNull();
 });
 
 it('returns focus to the message box after the skipped card closes, so Esc can still stop the turn', () => {

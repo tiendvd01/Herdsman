@@ -64,6 +64,9 @@ export function RightPanel({ pullRequestsByProject }: { pullRequestsByProject?: 
   const terminals = useWorkspaceTerminals(terminalWorkspaceId, visible);
   const workspaceRoot = workspace?.work_dir && workspace.work_dir !== project?.path ? workspace.work_dir : undefined;
   const filesWorkspaceId = workspace?.dir_kind === 'worktree' || workspaceRoot ? workspace?.id : undefined;
+  const listedFolder = workspace && filesWorkspaceId
+    ? (!workspace.worktree_removed && workspace.branch) || workspaceRoot?.split(/[\\/]/).filter(Boolean).pop()
+    : undefined;
   const sessionId = useUiStore((s) => (s.workspaceId ? s.sessionByWorkspace[s.workspaceId] : undefined));
   const filesPanel = (
     <section aria-label="Files" className="flex min-h-0 flex-1 flex-col">
@@ -71,8 +74,12 @@ export function RightPanel({ pullRequestsByProject }: { pullRequestsByProject?: 
         <>
           <div className={rightPanelHeader}>
             <FolderTree className="size-4 shrink-0 text-muted-foreground" />
-            <h2 className="min-w-0 text-xs font-medium">
-              <TruncatedText className="block truncate">{project.name}</TruncatedText>
+            <h2 className="flex min-w-0 text-xs font-medium" title={workspaceRoot ?? project.path}>
+              <TruncatedText className="min-w-0 truncate">{project.name}</TruncatedText>
+              {listedFolder && <>
+                <span className="shrink-0 whitespace-pre text-muted-foreground"> · </span>
+                <TruncatedText className="min-w-0 truncate">{listedFolder}</TruncatedText>
+              </>}
             </h2>
           </div>
           <div className="flex min-h-0 flex-1 flex-col px-2 py-2">

@@ -1,6 +1,6 @@
 import { TruncatedText } from '@/components/ui/truncated-text';
 // Message box: send, paste/attach images, slash commands, interrupt a turn; permission mode.
-import { useEffect, useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Content as DialogContent } from '@radix-ui/react-dialog';
 import { ArrowUp, FileIcon, FolderIcon, Gauge, GitFork, ImageIcon, Maximize2, Minimize2, Paperclip, Square, X } from 'lucide-react';
 import { create } from 'zustand';
@@ -159,7 +159,7 @@ function DraftAttachmentItem({ image, onSelect, onRemove }: {
   );
 }
 
-// Unsent drafts survive switching conversations (in memory, per session).
+// Unsent drafts survive switching conversations and closing the New workspace dialog (in memory).
 interface Draft {
   text: string;
   images: DraftAttachment[];
@@ -194,12 +194,27 @@ export function setComposerQuote(sessionId: string, quote: ConversationQuote) {
   updateDraft(sessionId, (current) => ({ ...current, quote }));
 }
 
+export function clearComposerDraft(key: string) {
+  updateDraft(key, () => emptyDraft);
+}
+
+/** Moves the whole draft (text, attachments, quote) to another key, replacing its draft. */
+export function moveComposerDraft(from: string, to: string) {
+  const draft = useDrafts.getState().get(from);
+  if (!draft) return;
+  clearComposerDraft(from);
+  updateDraft(to, () => draft);
+}
+
 function promptText(text: string, quote?: ConversationQuote) {
   if (!quote) return text;
   const lead = quote.kind === 'reply' ? 'Replying to' : 'Quoting';
   const excerpt = quote.excerpt.split(/\r?\n/).map((line) => `> ${line}`).join('\n');
   return `${text}\n\n> ${lead} ${quote.author}:\n${excerpt}`;
 }
+
+// In a short window an open menu gives its room to the box first, down to its header (1.675rem), p-1 and two h-8 rows.
+const menuFloor = (rows: number) => ({ minHeight: `calc(${2.125 + 1.8 * Math.min(rows, 2)}rem + 2px)` });
 
 /** `@query` right before the caret: the file mention being typed. */
 const MENTION = /(?:^|\s)@([^\s@]*)$/;
@@ -233,6 +248,8 @@ function UsageLimitBanner({ text, blocked, resetsAt }: { text: string; blocked: 
 type WorkspaceLaunch = {
   controls: ReactNode;
   canCreate: boolean;
+  /** Key of the draft in the draft store, so the prompt outlives the dialog. */
+  draftKey: string;
   onCreate: (prompt: Extract<PromptQueueAction, { kind: 'enqueue' }>) => Promise<void>;
 };
 
@@ -282,8 +299,7 @@ export function Composer({
   /** Enables `@` file mentions from this project (and the session's workspace). */
   projectId?: string;
 }) {
-  const draftId = useId();
-  const sessionId = session?.id ?? draftId;
+  const sessionId = session?.id ?? launch!.draftKey;
   const engine = session?.engine;
   const modelList = useModelList(sessionId, !!session).data;
   const reportedModel = useSessionStore((s) => s.sessions[sessionId]?.model);
@@ -294,18 +310,12 @@ export function Composer({
     ? modelList?.context_window : undefined;
   const contextWindow = currentWindow ?? modelOption?.context_window;
   const qc = useQueryClient();
-  const sessionDraft = useDrafts((drafts) => drafts.get(sessionId) ?? emptyDraft);
-  const [launchDraft, setLaunchDraft] = useState(emptyDraft);
-  const draft = launch ? launchDraft : sessionDraft;
+  const draft = useDrafts((drafts) => drafts.get(sessionId) ?? emptyDraft);
   const { text, images, quote } = draft;
-  function editDraft(update: (current: Draft) => Draft) {
-    if (launch) setLaunchDraft(update);
-    else updateDraft(sessionId, update);
-  }
-  const setText = (text: string) => editDraft((current) => ({ ...current, text }));
-  const removeQuote = () => editDraft((current) => ({ ...current, quote: undefined }));
+  const setText = (text: string) => updateDraft(sessionId, (current) => ({ ...current, text }));
+  const removeQuote = () => updateDraft(sessionId, (current) => ({ ...current, quote: undefined }));
   const setImages = (update: (images: DraftAttachment[]) => DraftAttachment[]) =>
-    editDraft((current) => ({ ...current, images: update(current.images) }));
+    updateDraft(sessionId, (current) => ({ ...current, images: update(current.images) }));
   const [preview, setPreview] = useState<ImageSelection | null>(null);
   const [sending, setSending] = useState(false);
   const [readingAttachments, setReadingAttachments] = useState(0);
@@ -368,6 +378,9 @@ export function Composer({
   });
   const engineCommands = commands.data?.commands;
   const sessionCommand = launch ? null : SESSION_COMMAND.exec(text.trim());
+  // Matches send(): /btw, /fork, /clear and a bare /compact run at once instead of joining the queue.
+  const queuesOnSubmit = queueOnSend && !sessionCommand && !clearCommand && !(text.trim() === '/compact' && images.length === 0);
+  const submitLabel = launch ? 'Create workspace' : queuesOnSubmit ? 'Queue message' : 'Send';
   const sideQuestionKey = ['side-question', sessionId] as const;
   const { data: sideQuestion } = useQuery<SideQuestion>({
     queryKey: sideQuestionKey,
@@ -452,6 +465,13 @@ export function Composer({
   useEffect(() => {
     mentionListRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' });
   }, [mentionIdx, mentions.length]);
+  // In a short window an open menu takes room from the box, which would hide the end of a long draft being typed.
+  // shortcut: keeps only a caret at the end in view, measure the caret line if mentions typed mid-draft get hidden.
+  useLayoutEffect(() => {
+    const box = ta.current;
+    const open = slash.length > 0 || mentions.length > 0;
+    if (open && box && document.activeElement === box && box.selectionEnd === box.value.length) box.scrollTop = box.scrollHeight;
+  }, [slash.length, mentions.length]);
 
   function pickMention(path: string, directory: boolean) {
     if (caret === null || mentionQuery === null) return;
@@ -753,21 +773,30 @@ export function Composer({
   }
 
   function pickSlash(cmd: string) {
-    setText(cmd + ' ');
+    const insert = cmd + ' ';
+    // Text after /clear names the new session and /fork takes none, so those still replace the draft.
+    const keepDraft = slashOpen && !typedSlash && !typedSkill && cmd !== CLEAR.cmd && cmd !== '/fork';
+    setText(keepDraft ? insert + text : insert);
     setSlashOpen(false);
     ta.current?.focus();
+    if (!keepDraft) return;
+    setCaret(insert.length);
+    requestAnimationFrame(() => ta.current?.setSelectionRange(insert.length, insert.length));
   }
 
-  const placeholder = launch ? 'What do you want to work on?' : working
-    ? `${agentName} is working — your message will be queued…`
-    : firstPrompt
-      ? 'First prompt for this workspace…'
-      : `Message ${agentName}… type / for commands${projectId ? ', @ for files' : ''}`;
+  const placeholder = launch ? 'What do you want to work on?' : status === 'blocked'
+    ? `${agentName} is waiting for your answer — your message will be queued…`
+    : working
+      ? `${agentName} is working — your message will be queued…`
+      : firstPrompt
+        ? 'First prompt for this workspace…'
+        : `Message ${agentName}… type / for commands${projectId ? ', @ for files' : ''}`;
 
-  const showStop = working && !sessionCommand;
+  const showStop = working && !text.trim();
 
   return (
-    <div className={cn('flex min-h-0 flex-col gap-1.5', !launch && COLUMN, !launch && (branch ? 'pb-2' : 'pb-6'), expanded ? 'shrink' : 'shrink-0')}>
+    // Collapsed, it shrinks after the requests and the task roster above, so a short window still shows the toolbar.
+    <div className={cn('flex min-h-0 flex-col gap-1.5', !launch && COLUMN, !launch && (branch ? 'pb-2' : 'pb-6'), expanded ? 'shrink' : launch ? 'shrink-0' : 'shrink-[0.0001]')}>
       <Dialog open={sideQuestionOpen} onOpenChange={(open) => {
         if (!open) qc.setQueryData<SideQuestion>(sideQuestionKey, (current) => current && { ...current, hidden: true });
       }}>
@@ -829,7 +858,7 @@ export function Composer({
           updateQueue={updateQueue} onSelect={setPreview} />
       )}
       {slash.length ? (
-        <div className="flex max-h-72 flex-col rounded-lg border border-border bg-surface p-1">
+        <div className="flex max-h-72 shrink-[100] flex-col rounded-lg border border-border bg-surface p-1" style={menuFloor(slash.length)}>
           <span className="shrink-0 px-2 py-1.5 text-xs font-medium text-muted-foreground">Commands</span>
           <div ref={slashListRef} role="listbox" aria-label="Slash commands" className="flex min-h-0 flex-col overflow-y-auto">
             {slash.map((s, i) => (
@@ -855,7 +884,7 @@ export function Composer({
         </div>
       ) : null}
       {mentions.length ? (
-        <div className="flex max-h-72 flex-col rounded-lg border border-border bg-surface p-1">
+        <div className="flex max-h-72 shrink-[100] flex-col rounded-lg border border-border bg-surface p-1" style={menuFloor(mentions.length)}>
           <span className="shrink-0 px-2 py-1.5 text-xs font-medium text-muted-foreground">Files</span>
           <div ref={mentionListRef} role="listbox" aria-label="File mentions" className="flex min-h-0 flex-col overflow-y-auto">
             {mentions.map((f, i) => (
@@ -1088,24 +1117,27 @@ export function Composer({
               Steer
             </Button>
           )}
-          {working && sessionCommand && (
-            <Button size="icon-sm" className="shrink-0" variant="destructive" type="button"
-              onClick={interrupt} disabled={disabled || stopping} aria-label="Stop" title="Stop">
-              <Square aria-hidden="true" fill="currentColor" />
+          {working && (
+            <Tooltip content="Stop (Esc)">
+              <Button size="icon-sm" className="shrink-0" variant="destructive" type="button"
+                onClick={() => { void interrupt(); ta.current?.focus(); }} disabled={disabled || stopping}
+                aria-label="Stop" aria-keyshortcuts="Escape">
+                <Square aria-hidden="true" fill="currentColor" />
+              </Button>
+            </Tooltip>
+          )}
+          {!showStop && (
+            <Button
+              size={launch ? 'sm' : 'icon-sm'}
+              className="shrink-0"
+              type="submit"
+              disabled={disabled || launch?.canCreate === false || !text.trim() || sending || changingReasoning || readingAttachments > 0}
+              aria-label={submitLabel}
+              title={submitLabel}
+            >
+              {launch ? (sending ? 'Creating…' : 'Create workspace') : <ArrowUp aria-hidden="true" />}
             </Button>
           )}
-          <Button
-            size={launch ? 'sm' : 'icon-sm'}
-            className="shrink-0"
-            variant={showStop ? 'destructive' : 'default'}
-            type={showStop ? 'button' : 'submit'}
-            onClick={showStop ? interrupt : undefined}
-            disabled={disabled || launch?.canCreate === false || (showStop ? stopping : !text.trim() || sending || changingReasoning || readingAttachments > 0)}
-            aria-label={launch ? 'Create workspace' : showStop ? 'Stop' : queueOnSend && !sessionCommand ? 'Queue message' : 'Send'}
-            title={launch ? 'Create workspace' : showStop ? 'Stop' : queueOnSend && !sessionCommand ? 'Queue message' : 'Send'}
-          >
-            {launch ? (sending ? 'Creating…' : 'Create workspace') : showStop ? <Square aria-hidden="true" fill="currentColor" /> : <ArrowUp aria-hidden="true" />}
-          </Button>
         </PromptInputFooter>
       </PromptInput>
       {branch && (

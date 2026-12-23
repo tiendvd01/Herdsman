@@ -19,7 +19,7 @@ export const activityStatusLabel: Record<ActivityStatus, string> = {
   unknown: 'Status unknown',
 };
 
-export function stepStatus(item: Item, active: boolean, ended: boolean): ActivityStatus {
+export function stepStatus(item: Item, active: boolean, ended: boolean, waiting?: ReadonlySet<string>): ActivityStatus {
   const unresolved = ended || !active ? 'unknown' : 'running';
   switch (item.kind) {
     case 'tool':
@@ -38,6 +38,7 @@ export function stepStatus(item: Item, active: boolean, ended: boolean): Activit
       }
       if (item.shell?.permission === 'waiting') return ended ? 'unknown' : 'pending';
       if (item.shell?.status === 'unknown') return 'unknown';
+      if (!ended && waiting?.has(item.tool_use_id)) return 'blocked';
       return unresolved;
     case 'activity_status':
       return ended && (item.status === 'running' || item.status === 'pending') ? 'unknown' : item.status;

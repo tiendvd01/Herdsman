@@ -53,17 +53,18 @@ export function AccountUsage() {
   const providers = engines.map((engine, index) => {
     const unavailable = desktop && (usage[index].isError || usage[index].data === null);
     const snapshot = unavailable ? undefined : limits[engine];
+    const session = limitView(snapshot?.five_hour, snapshot?.five_hour?.ts ?? now, now);
     const week = limitView(snapshot?.seven_day, snapshot?.seven_day?.ts ?? now, now);
     const windows = [
-      { label: 'Session (5h)', view: limitView(snapshot?.five_hour, snapshot?.five_hour?.ts ?? now, now) },
+      { label: 'Session (5h)', view: session },
       { label: 'Week', view: week },
     ];
-    return { engine, windows, week };
+    const summary = (session?.pct ?? -1) > (week?.pct ?? -1) ? `${session?.text} 5h` : `${week?.text ?? '—'} 7d`;
+    return { engine, windows, summary };
   });
 
-  return providers.map(({ engine, windows, week }) => {
+  return providers.map(({ engine, windows, summary }) => {
     const name = ENGINE_LABEL[engine];
-    const summary = `${week?.text ?? '—'} 7d`;
     return (
       <Tooltip key={engine} side="top" align="end"
         onOpenChange={(open) => {

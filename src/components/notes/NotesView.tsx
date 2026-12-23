@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { NotebookPen, Plus, Trash2 } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty';
 import { Input } from '@/components/ui/input';
@@ -71,6 +72,8 @@ export function NotesView() {
 function NoteDetail({ note, onRemoved }: { note: Note; onRemoved: () => void }) {
   const qc = useQueryClient();
   const openDialog = useUiStore((s) => s.setNoteDialog);
+  const [confirming, setConfirming] = useState(false);
+  const deleteButton = useRef<HTMLButtonElement>(null);
   async function remove() {
     try {
       await api.noteRemove(note.id);
@@ -90,7 +93,7 @@ function NoteDetail({ note, onRemoved }: { note: Note; onRemoved: () => void }) 
           <Button variant="outline" size="sm" onClick={() => openDialog({ date: note.noteDate })}>
             <NotebookPen aria-hidden="true" data-icon="inline-start" />Add with AI
           </Button>
-          <Button variant="outline" size="sm" aria-label={`Delete the note for ${dayLabel(note.noteDate)}`} onClick={() => void remove()}>
+          <Button ref={deleteButton} variant="outline" size="sm" aria-label={`Delete the note for ${dayLabel(note.noteDate)}`} onClick={() => setConfirming(true)}>
             <Trash2 aria-hidden="true" />
           </Button>
         </div>
@@ -98,6 +101,22 @@ function NoteDetail({ note, onRemoved }: { note: Note; onRemoved: () => void }) 
       <div className="min-h-0 flex-1 overflow-y-auto text-sm">
         {note.body.trim() ? <Markdown text={note.body} /> : <p className="text-muted-foreground">This note is empty.</p>}
       </div>
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        title="Delete this note?"
+        description={`Deleting the note for ${dayLabel(note.noteDate)} cannot be undone.`}
+        confirmLabel="Delete note"
+        destructive
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          deleteButton.current?.focus();
+        }}
+        onConfirm={() => {
+          setConfirming(false);
+          void remove();
+        }}
+      />
     </article>
   );
 }

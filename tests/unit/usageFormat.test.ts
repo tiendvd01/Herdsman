@@ -31,8 +31,9 @@ describe('usageFormat', () => {
     const now = Date.parse('2026-11-22T00:00:00Z');
     const future = '2026-11-22T03:00:00Z';
     expect(limitView(null, now, now)).toBeNull();
-    expect(limitView({ pct: 30, resets_at: future }, now, now)).toMatchObject({ text: '30%', level: 'normal', stale: false });
-    expect(limitView({ pct: 30, resets_at: '2026-11-21T00:00:00Z' }, now, now)?.text).toBe('—');
-    expect(limitView({ pct: 82, resets_at: future }, now - STALE_MS - 1, now)).toMatchObject({ text: '~82%', level: 'warn', stale: true });
+    expect(limitView({ pct: 30, resets_at: future }, now, now)).toMatchObject({ text: '30%', pct: 30, level: 'normal', stale: false });
+    expect(limitView({ pct: 30, resets_at: '2026-11-21T00:00:00Z' }, now, now)).toMatchObject({ text: '—', pct: null });
+    expect(limitView({ pct: null, resets_at: future }, now, now)).toMatchObject({ text: '—', pct: null });
+    expect(limitView({ pct: 82.4, resets_at: future }, now - STALE_MS - 1, now)).toMatchObject({ text: '~82%', pct: 82, level: 'warn', stale: true });
   });
 });

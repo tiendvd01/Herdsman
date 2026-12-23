@@ -22,6 +22,8 @@ import { cn } from '@/lib/utils';
 import { useUiStore } from '@/stores/useUiStore';
 import { isDialogOpen, toggleSidebar } from '@/lib/sidebarShortcuts';
 import { QuickOpenFiles, quickOpenNavigation } from '@/components/files/QuickOpenFiles';
+import { RAIL_SCREENS } from '@/components/layout/NavigationRail';
+import { Button } from '@/components/ui/button';
 import { StatusDot } from '@/components/ui/status-dot';
 
 const CATEGORIES = ['All', 'Workspaces', 'Projects', 'Actions', 'Settings'] as const;
@@ -184,6 +186,7 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
   const [activeKey, setActiveKey] = useState<string>();
   const resultsId = useId();
   const listRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const projectId = useUiStore((s) => s.projectId);
   const workspaceId = useUiStore((s) => s.workspaceId);
   const recentWorkspaceIds = useUiStore((s) => s.recentWorkspaceIds);
@@ -374,6 +377,9 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
     { label: rightOpen ? 'Hide side panel' : 'Show side panel', kbd: hotkey('side-panel'), Icon: PanelRight, run: () => toggleSidebar('right') },
     { label: 'New note', kbd: hotkey('new-note'), Icon: NotebookPen, keywords: 'notes concept learn ai write', run: () => ui.setNoteDialog({}) },
     { label: 'Open notes', Icon: NotebookPen, keywords: 'notes concepts learned', run: () => ui.setScreen('notes') },
+    // Notes and Settings already have their own Open commands.
+    ...RAIL_SCREENS.filter(({ id }) => id !== 'notes' && id !== 'settings')
+      .map(({ id, name, Icon }) => ({ label: `Open ${name}`, Icon, run: () => ui.setScreen(id) })),
     { label: 'Toggle theme', kbd: hotkey('theme'), Icon: Moon, run: cycleTheme },
     // zoom and content text size
     { label: `Zoom in (${formatZoom(zoom)})`, kbd: hotkey('in'), Icon: ZoomIn, run: ui.zoomIn, keywords: 'zoom bigger larger' },
@@ -415,6 +421,8 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
     && (!searchEnabled || managed.isPending || legacy.isPending);
   const searchError = ((searchEnabled || browseDetached) && managed.isError)
     || ((searchEnabled || browseSessions) && legacy.isError);
+  const offerAllSessions = searchEnabled && selectedScope !== 'all' && !searching && !searchError
+    && managedHits.length === 0 && !legacy.data?.length;
   const browsePending = (shows('Projects') && projectsQuery.isPending)
     || (shows('Workspaces') && workspacesQuery.isPending);
   const browseError = (shows('Projects') && projectsQuery.isError)
@@ -440,6 +448,7 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
         <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md border border-input bg-code px-2 has-[:focus-visible]:inset-ring-2 has-[:focus-visible]:inset-ring-ring">
           <Search aria-hidden="true" className="size-4 shrink-0" />
           <input
+            ref={inputRef}
             type="search"
             role="combobox"
             aria-autocomplete="list"
@@ -491,8 +500,9 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
         </label>
       )}
       <div ref={listRef} id={resultsId} role="listbox" aria-label="Results" className="flex min-h-0 max-h-[420px] flex-col overflow-y-auto p-1">
+        {/* The footer offer announces an empty scoped search; a second live region here would be read twice. */}
         {entries.length === 0 && !searching && !searchError && !browseError && !browsePending && (category !== 'All' || !invalidScope)
-          ? <p role="status" className="px-2 py-6 text-center text-xs text-muted-foreground">No results</p> : null}
+          ? <p role={offerAllSessions ? undefined : 'status'} className="px-2 py-6 text-center text-xs text-muted-foreground">No results</p> : null}
         {entries.map((e, i) => {
           const header = e.group !== lastGroup;
           const divider = header && lastGroup !== '';
@@ -521,6 +531,14 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
       {category === 'All' && invalidScope && <p role="status" className="border-t border-border px-3 py-2 text-xs">Choose an available session scope.</p>}
       {searching && <p role="status" className="border-t border-border px-3 py-2 text-xs text-muted-foreground">Searching sessions…</p>}
       {(searchError || browseError) && <p role="alert" className="border-t border-border px-3 py-2 text-xs">Some results could not be loaded.</p>}
+      {offerAllSessions && (
+        <div className="flex shrink-0 items-center gap-2 border-t border-border px-3 py-1.5 text-xs">
+          <p role="status" className="min-w-0 flex-1">{`No sessions in this ${selectedScope}.`}</p>
+          <Button variant="outline" size="xs" onClick={() => { setScope('all'); inputRef.current?.focus(); }}>
+            Search all sessions
+          </Button>
+        </div>
+      )}
     </>
   );
 }

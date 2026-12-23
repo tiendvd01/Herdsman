@@ -5,6 +5,8 @@ import { FileTree } from '@/components/files/FileTree';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { api, type ProjectFileEntry } from '@/lib/api';
 import { HomeDirectory } from '@/lib/homePath';
+import { qk } from '@/lib/queries';
+import type { ChangedFile } from '@/lib/types';
 import { useFileStore } from '@/stores/useFileStore';
 
 vi.mock('@/lib/api', () => ({
@@ -51,6 +53,7 @@ function renderFiles(home?: string) {
   );
   const view = render(panel());
   return {
+    client,
     reopen: () => {
       view.rerender(null);
       view.rerender(panel());
@@ -237,4 +240,36 @@ it('switches worktree trees and searches without leaking late results and saves 
   expect((await screen.findByRole('alert')).textContent).toContain('Worktree folder is unavailable.');
   switchWorkspace();
   await screen.findByRole('treeitem', { name: 'project.txt' });
+});
+
+it('lists the tree again only when Git reports another set of changes', async () => {
+  const changes = (...pairs: [string, string][]): ChangedFile[] => pairs.map(([status, path]) => ({ status, path }));
+  vi.mocked(api.projectFilesChanged).mockResolvedValue(changes(['M', 'src/main.ts']));
+  const { client } = renderFiles();
+  // Query results reach the component after a zero timeout, so wait one before counting listings.
+  const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  const poll = async (next: ChangedFile[]) => {
+    vi.mocked(api.projectFilesChanged).mockResolvedValue(next);
+    await act(() => client.refetchQueries({ queryKey: qk.projectFilesChanged(project.id) }));
+    await settle();
+  };
+  await screen.findByRole('treeitem', { name: 'src' });
+  await waitFor(() => expect(client.getQueryState(qk.projectFilesChanged(project.id))?.status).toBe('success'));
+  await settle();
+  expect(api.projectFiles).toHaveBeenCalledTimes(1);
+
+  vi.mocked(api.projectFiles).mockImplementation(async (_, path) => path === ''
+    ? [{ path: 'src', name: 'src', directory: true }, file('new.ts')]
+    : [file('src/main.ts')]);
+  await poll(changes(['M', 'src/main.ts'], ['??', 'new.ts']));
+  expect(await screen.findByRole('treeitem', { name: /^new\.ts, Git status:/ })).toBeTruthy();
+  expect(api.projectFiles).toHaveBeenCalledTimes(2);
+  expect(api.projectFiles).toHaveBeenLastCalledWith(project.id, '');
+
+  await poll(changes(['M', 'src/main.ts'], ['??', 'new.ts']));
+  await poll(changes(['??', 'new.ts'], ['M', 'src/main.ts']));
+  expect(api.projectFiles).toHaveBeenCalledTimes(2);
+
+  await poll(changes(['D', 'src/main.ts'], ['??', 'new.ts']));
+  expect(api.projectFiles).toHaveBeenCalledTimes(3);
 });

@@ -112,6 +112,13 @@ pub fn workspace_list(st: St<'_>, project_id: Option<String>, include_archived: 
     )
 }
 
+#[tauri::command]
+pub async fn workspace_checkout_peers(st: St<'_>, work_dir: String) -> AppResult<Vec<String>> {
+    // A workspace moved to another project, or in a closed one, keeps its folder.
+    let workspaces = store::workspace_list_with_closed_projects(&st.db.lock(), None, true, true)?;
+    Ok(git::checkout_peers(Path::new(&work_dir), workspaces.into_iter().map(|ws| (ws.id, ws.work_dir)).collect()).await)
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum DirChoice {

@@ -723,7 +723,16 @@ function ActivityGroup({ transcript, row, sessionId, startsReply, working, discl
 }) {
   const items = useSessionStore(useShallow((s) => row.steps.map(({ index }) => (transcript ? transcript.items : s.sessions[sessionId]?.items)?.[index])));
   const blocked = useSessionStore((s) => !transcript && s.sessions[sessionId]?.status === 'blocked');
-  const statuses = items.map((item) => item ? stepStatus(item, working && !blocked, row.closed) : 'unknown');
+  // A subagent's request names its own tool, so the steps that started the subagent wait too.
+  const waiting = useSessionStore(useShallow((s) => {
+    const session = working ? s.sessions[sessionId] : undefined;
+    const ids = new Set<string>();
+    for (const { tool_use_id } of session?.pending ?? []) {
+      for (let id = tool_use_id; id && !ids.has(id); id = session?.childTools?.[id]) ids.add(id);
+    }
+    return ids;
+  }));
+  const statuses = items.map((item) => item ? stepStatus(item, working && !blocked, row.closed, waiting) : 'unknown');
   const disclosure = (key: string): Disclosure => ({ open: disclosures.get(key), onOpenChange: (open) => setOpen(key, open) });
 
   return (
@@ -949,7 +958,7 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
       return (
         <div className="pt-2">
           <SessionToolCard item={item} sessionId={sessionId} openFile={openFile} disclosure={disclosure}
-            status={status === 'unknown' || status === 'running' ? activityStatusLabel[status] : undefined} />
+            status={status === 'unknown' || status === 'running' || status === 'blocked' ? activityStatusLabel[status] : undefined} />
         </div>
       );
     case 'permission_boundary':

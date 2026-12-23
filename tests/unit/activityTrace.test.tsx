@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { createRef } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MessageList } from '@/components/conversation/MessageList';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import { conversationRows } from '@/components/conversation/conversationRows';
 import { openFindInView } from '@/lib/findInView';
 import type { AgentEvent } from '@/lib/types';
@@ -139,6 +140,41 @@ it('keeps known interruption distinct from missing results and updates late resu
   expect(steps.getAllByRole('listitem')).toHaveLength(2);
   expect(steps.queryByText('Status unknown')).toBeNull();
   expect(steps.getByText('Succeeded')).toBeTruthy();
+});
+
+const edit = { file_path: 'README.md', old_string: 'before', new_string: 'after' };
+const askToEdit = (seq: number, toolUseId: string): AgentEvent[] => [
+  { type: 'permission_request', seq, ts: seq, id: `perm_${seq}`, tool: 'Edit', input: edit, cwd: '/', tool_use_id: toolUseId },
+  { type: 'status', seq: seq + 1, ts: seq + 1, state: 'blocked', kind: 'permission' },
+];
+const activitySteps = () => within(screen.getByRole('list', { name: 'Activity steps' }));
+
+it('labels an edit that waits for approval, then shows its result', () => {
+  store.applyEvents(sessionId, [
+    { type: 'tool_use', seq: 1, ts: 1, tool_use_id: 'edit', tool: 'Edit', input: edit },
+    ...askToEdit(2, 'edit'),
+  ]);
+  render(<MessageList sessionId={sessionId} working agentName="Claude" />, { wrapper: TooltipProvider });
+  expect(activitySteps().getByText('Waiting for input')).toBeTruthy();
+  expect(activitySteps().queryByText('Status unknown')).toBeNull();
+
+  act(() => store.applyEvents(sessionId, [
+    { type: 'permission_resolved', seq: 4, ts: 4, id: 'perm_2', decision: 'allow', by: 'user' },
+    { type: 'status', seq: 5, ts: 5, state: 'working', kind: null },
+    { type: 'tool_result', seq: 6, ts: 6, tool_use_id: 'edit', content: 'Updated README.md', is_error: false },
+  ]));
+  expect(activitySteps().queryByText('Waiting for input')).toBeNull();
+  expect(activitySteps().getByText('Succeeded')).toBeTruthy();
+});
+
+it('labels the step that started a subagent while the subagent waits for approval', () => {
+  store.applyEvents(sessionId, [
+    { type: 'tool_use', seq: 1, ts: 1, tool_use_id: 'agent', tool: 'Agent', input: { description: 'Update the docs', subagent_type: 'writer' } },
+    { type: 'tool_use', seq: 2, ts: 2, tool_use_id: 'child-edit', parent_tool_use_id: 'agent', tool: 'Edit', input: edit },
+    ...askToEdit(3, 'child-edit'),
+  ]);
+  render(<MessageList sessionId={sessionId} working agentName="Claude" />, { wrapper: TooltipProvider });
+  expect(activitySteps().getByRole('button', { name: /Agent · writer.*Waiting for input/ })).toBeTruthy();
 });
 
 it('replays a subagent once, independent of the parent turn, while a Bash sleep remains a tool', () => {

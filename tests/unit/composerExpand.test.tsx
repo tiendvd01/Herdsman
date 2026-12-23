@@ -169,20 +169,93 @@ it('shows a single usage limit banner above the composer and keeps duplicate war
   expect(screen.queryByText(updated)).toBeNull();
 });
 
-it.each(['working', 'blocked'] as const)('replaces Send with Stop when %s and keeps the draft', async (status) => {
+it.each(['working', 'blocked'] as const)('replaces Send with Queue message and a separate Stop when %s', async (status) => {
   const view = renderComposer();
   fireEvent.change(box(), { target: { value: 'Next message' } });
   expect(screen.getByRole('button', { name: 'Send' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
   view.setStatus(status);
-  const stop = screen.getByRole('button', { name: 'Stop' });
   expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
-  expect(screen.queryByText('Interrupt turn')).toBeNull();
+  const stop = screen.getByRole('button', { name: 'Stop' });
+  const queue = screen.getByRole('button', { name: 'Queue message' });
+  expect(stop.compareDocumentPosition(queue) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  await act(async () => { fireEvent.click(queue); });
+  expect(api.sessionPromptQueue).toHaveBeenCalledExactlyOnceWith('s1', {
+    kind: 'enqueue', message_id: expect.any(String), text: 'Next message', images: [],
+  });
+  expect(api.sessionInterrupt).not.toHaveBeenCalled();
+  expect(box().value).toBe('');
+  expect(screen.queryByRole('button', { name: 'Queue message' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
+});
+
+it.each(['/clear Next task', '/compact'])('labels %s Send while working, since it does not join the queue', (value) => {
+  renderComposer('working');
+  fireEvent.change(box(), { target: { value } });
+  expect(screen.getByRole('button', { name: 'Send' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Queue message' })).toBeNull();
+  // Drafts outlive the component; leave none for the next test.
+  fireEvent.change(box(), { target: { value: '' } });
+});
+
+it.each([
+  ['working', 'Agent is working — your message will be queued…'],
+  ['blocked', 'Agent is waiting for your answer — your message will be queued…'],
+] as const)('makes Stop the main button of an empty box and says why the message waits when %s', (status, placeholder) => {
+  renderComposer(status);
+  expect(box().placeholder).toBe(placeholder);
+  expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /^(Send|Queue message)$/ })).toBeNull();
+});
+
+it('stops from the separate Stop button, keeps the draft and returns focus to the message box', async () => {
+  const view = renderComposer('working');
+  fireEvent.change(box(), { target: { value: 'Keep this' } });
+  const stop = screen.getByRole('button', { name: 'Stop' });
+  act(() => stop.focus());
   await act(async () => { fireEvent.click(stop); });
   expect(api.sessionInterrupt).toHaveBeenCalledExactlyOnceWith('s1');
-  expect(api.sessionPrompt).not.toHaveBeenCalled();
+  expect(api.sessionPromptQueue).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(box());
   view.setStatus('idle');
+  expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Send' })).toBeTruthy();
-  expect(box().value).toBe('Next message');
+  expect(box().value).toBe('Keep this');
+  expect(document.activeElement).toBe(box());
+  fireEvent.change(box(), { target: { value: '' } });
+});
+
+it.each(['', 'Next message'])('names Esc in the tooltip of Stop with %j in the box', async (value) => {
+  renderComposer('working');
+  fireEvent.change(box(), { target: { value } });
+  const stop = screen.getByRole('button', { name: 'Stop' });
+  expect(stop.getAttribute('aria-keyshortcuts')).toBe('Escape');
+  expect(stop.hasAttribute('title')).toBe(false);
+  act(() => stop.focus());
+  expect((await screen.findByRole('tooltip')).textContent).toBe('Stop (Esc)');
+  fireEvent.change(box(), { target: { value: '' } });
+});
+
+it('keeps Enter to queue, Cmd+Enter to steer and Esc to stop while working with a draft', async () => {
+  act(() => useSessionStore.getState().applyEvents('s1', [
+    { type: 'user_message', seq: 1, ts: 1, text: 'Running prompt', source: 'app', agent_turn_id: 'turn-a' },
+  ]));
+  renderComposer('working');
+  fireEvent.change(box(), { target: { value: 'Steer this' } });
+  await act(async () => { fireEvent.keyDown(box(), { key: 'Enter', metaKey: true }); });
+  expect(api.sessionPromptQueue).toHaveBeenLastCalledWith('s1', {
+    kind: 'steer', message_id: expect.any(String), expected_turn_id: 'turn-a', text: 'Steer this', images: [],
+  });
+  fireEvent.change(box(), { target: { value: 'Queue this' } });
+  await act(async () => { fireEvent.keyDown(box(), { key: 'Enter' }); });
+  expect(api.sessionPromptQueue).toHaveBeenLastCalledWith('s1', {
+    kind: 'enqueue', message_id: expect.any(String), text: 'Queue this', images: [],
+  });
+  fireEvent.change(box(), { target: { value: 'Keep this' } });
+  await act(async () => { fireEvent.keyDown(box(), { key: 'Escape' }); });
+  expect(api.sessionInterrupt).toHaveBeenCalledExactlyOnceWith('s1');
+  expect(api.sessionPromptQueue).toHaveBeenCalledTimes(2);
+  expect(box().value).toBe('Keep this');
   fireEvent.change(box(), { target: { value: '' } });
 });
 
@@ -477,6 +550,8 @@ describe('/clear', () => {
 
 it('opens a draft image and closes it without changing the draft', async () => {
   const { container } = renderComposer();
+  // The box takes focus in the next frame; wait for it, so that frame cannot pull focus off the preview later.
+  await waitFor(() => expect(document.activeElement).toBe(box()));
   const original = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
   Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: () => 'blob:draft-image' });
   try {

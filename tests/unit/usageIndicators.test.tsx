@@ -91,7 +91,7 @@ describe('UsageIndicators', () => {
     expect(screen.getByRole('status', { name: /^Context used 42%/ }).getAttribute('data-level')).toBe('normal');
     expect(screen.queryByText('83%')).toBeNull();
     const claude = screen.getByRole('button', { name: 'Claude usage 96% 7d' });
-    const codex = screen.getByRole('button', { name: 'Codex usage — 7d' });
+    const codex = screen.getByRole('button', { name: 'Codex usage 41% 5h' });
     expect(claude.textContent).toContain('96% 7d');
     fireEvent.focus(claude);
     expect((await screen.findAllByText('Claude')).length).toBeGreaterThan(0);
@@ -131,6 +131,27 @@ describe('UsageIndicators', () => {
       seven_day: { pct: 27, resets_at: null },
     } }));
     expect(screen.getByRole('button', { name: 'Codex usage 27% 7d' })).toBeTruthy();
+  });
+
+  it('summarizes the window closest to its limit and prefers 7d on a tie', () => {
+    const ts = Date.now();
+    const state = useSessionStore.getState();
+    state.applyLimits('claude', { ts, limits: {
+      five_hour: { pct: 83, resets_at: future(2) }, seven_day: { pct: 12, resets_at: future(72) },
+    } });
+    state.applyLimits('codex', { ts, limits: {
+      five_hour: { pct: 20, resets_at: future(2) }, seven_day: { pct: 64, resets_at: future(72) },
+    } });
+    showAccount();
+    expect(screen.getByRole('button', { name: 'Claude usage 83% 5h' }).textContent).toContain('83% 5h');
+    expect(screen.getByRole('button', { name: 'Codex usage 64% 7d' })).toBeTruthy();
+    act(() => state.applyLimits('claude', { ts, limits: {
+      five_hour: { pct: 40, resets_at: null }, seven_day: { pct: 40, resets_at: null },
+    } }));
+    expect(screen.getByRole('button', { name: 'Claude usage 40% 7d' })).toBeTruthy();
+    act(() => useSessionStore.setState({ limits: { codex: { five_hour: { pct: 0, resets_at: null, ts } } } }));
+    expect(screen.getByRole('button', { name: 'Codex usage 0% 5h' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Claude usage — 7d' })).toBeTruthy();
   });
 
   it('offers Compact at the context warning threshold', () => {
@@ -215,7 +236,7 @@ describe('UsageIndicators', () => {
       });
       client.setQueryData(['account-usage', 'claude'], null, { updatedAt: Date.now() - 6000 });
       fireEvent.focus(screen.getByRole('button', { name: 'Claude usage — 7d' }));
-      expect(await screen.findByRole('button', { name: 'Claude usage 22% 7d' })).toBeTruthy();
+      expect(await screen.findByRole('button', { name: 'Claude usage 38% 5h' })).toBeTruthy();
       expect(screen.getByRole('tooltip').textContent).toContain('38%');
       expect(screen.getByRole('status', { name: /^Context used 40%/ })).toBeTruthy();
       client.setQueryData(['account-usage', 'codex'], null, { updatedAt: Date.now() - 6000 });
