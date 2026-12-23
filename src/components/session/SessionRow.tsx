@@ -12,7 +12,7 @@ import { requestClose } from '@/lib/actions';
 import { sessionTime, sessionTitle } from '@/lib/sessions';
 import type { Session } from '@/lib/types';
 import { cn, timeAgo, timeShort } from '@/lib/utils';
-import { sessionTabStatus, useUiStore } from '@/stores/useUiStore';
+import { shownStatus, useUiStore } from '@/stores/useUiStore';
 import { SessionMenu } from './SessionMenu';
 
 const PULL_STATE = {
@@ -37,7 +37,7 @@ export function SessionRow({ session, place, pull, onView, toggle }: {
   const closing = useUiStore((s) => !!s.closing[session.id]);
   const title = sessionTitle(session);
   const time = sessionTime(session);
-  const state = sessionTabStatus(session, live, viewed);
+  const state = shownStatus(session, live, viewed);
   const PlaceIcon = session.worktree ? GitBranch : Folder;
   const pullState = pull && PULL_STATE[pull.state === 'OPEN' && pull.isDraft ? 'DRAFT' : pull.state];
   const select = () => useUiStore.getState().showSession(session.project_id, session.id);

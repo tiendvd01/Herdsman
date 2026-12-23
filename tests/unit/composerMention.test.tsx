@@ -1,4 +1,4 @@
-// Typing @ in the composer suggests workspace files and inserts @path.
+// Typing @ in the composer suggests files of the session's folder and inserts @path.
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -54,7 +54,7 @@ function renderComposer(status: Session['status'] = 'idle', current = session) {
   return render(
     <QueryClientProvider client={qc}>
       <TooltipProvider>
-        <Composer session={current} status={status} mode="ask" disabled={false} projectId="p1" />
+        <Composer session={current} status={status} mode="ask" disabled={false} />
       </TooltipProvider>
     </QueryClientProvider>,
   );
@@ -66,7 +66,7 @@ describe('@ file mentions', () => {
     const box = screen.getByRole('textbox') as HTMLTextAreaElement;
     fireEvent.change(box, { target: { value: 'look at @mai', selectionStart: 12 } });
     const listbox = await screen.findByRole('listbox', { name: 'File mentions' });
-    expect(api.projectFilesSearch).toHaveBeenCalledWith('p1', 'mai', 'w1', true);
+    expect(api.projectFilesSearch).toHaveBeenCalledWith({ projectId: 'p1', sessionId: 's1', path: '/project' }, 'mai', true);
     expect(within(listbox).queryByText('secret.env')).toBeNull();
     fireEvent.keyDown(box, { key: 'Enter' });
     await waitFor(() => expect(box.value).toBe('look at @src/main.ts '));

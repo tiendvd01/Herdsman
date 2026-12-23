@@ -8,8 +8,9 @@ import { WorkerStrip } from '@/components/conversation/WorkerStrip';
 import { Toaster } from '@/components/ui/toast';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { api } from '@/lib/api';
+import { qk } from '@/lib/queries';
 import { useUiStore } from '@/stores/useUiStore';
-import type { OrchestrationWorker, PromptQueue as Queue, Session, Workspace } from '@/lib/types';
+import type { OrchestrationWorker, PromptQueue as Queue, Session } from '@/lib/types';
 import { useSessionStore } from '@/stores/useSessionStore';
 
 vi.mock('@/lib/api', () => ({
@@ -18,13 +19,13 @@ vi.mock('@/lib/api', () => ({
 }));
 
 const first: OrchestrationWorker = {
-  id: 'dispatch-a', worker_session_id: 'worker-a', workspace_id: 'workspace-a',
+  id: 'dispatch-a', worker_session_id: 'worker-a',
   title: 'Fix validation', spec: 'Validate imported titles.', engine: 'claude', model: 'claude-haiku-5-5',
   branch: 'worker/fix-validation', state: 'running', pending: [], note: 'Checking empty values.',
   result: null, created_at: 10, started_at: 20, finished_at: null,
 };
 const second: OrchestrationWorker = {
-  ...first, id: 'dispatch-b', worker_session_id: 'worker-b', workspace_id: 'workspace-b',
+  ...first, id: 'dispatch-b', worker_session_id: 'worker-b',
   title: 'Add regression checks', engine: 'codex', model: null, branch: 'worker/regression-checks',
   started_at: 30, note: null,
 };
@@ -44,6 +45,7 @@ const session = { id: 'parent', engine: 'claude' } as Session;
 
 function renderWorkers(initial: OrchestrationWorker[], chat = false) {
   const client = new QueryClient();
+  client.setQueryData(qk.projects, [{ id: 'project-b' }]);
   const view = (workers: OrchestrationWorker[]) => (
     <QueryClientProvider client={client}><TooltipProvider>
       <div data-slot="chat">
@@ -81,12 +83,9 @@ it('shows active workers without a click, and moves a finished one to the task s
   expect(roster.getByText('Completed')).toBeTruthy();
   expect(roster.queryByText('Add regression checks')).toBeNull();
 
-  vi.mocked(api.orchestrationOpenWorker).mockResolvedValue({
-    session: { id: 'worker-b', workspace_id: 'workspace-b' } as Session,
-    workspace: { id: 'workspace-b', project_id: 'project-b' } as Workspace,
-  });
+  vi.mocked(api.orchestrationOpenWorker).mockResolvedValue({ id: 'worker-b', project_id: 'project-b' } as Session);
   fireEvent.click(strip.getByRole('button', { name: 'Open Add regression checks' }));
-  await waitFor(() => expect(useUiStore.getState().sessionByWorkspace['workspace-b']).toBe('worker-b'));
+  await waitFor(() => expect(useUiStore.getState().sessionByProject['project-b']).toBe('worker-b'));
   expect(api.orchestrationOpenWorker).toHaveBeenCalledWith('parent', 'dispatch-b');
 
   update([completed, { ...second, state: 'stopped', finished_at: 50, result: 'Stopped by the user.' }]);

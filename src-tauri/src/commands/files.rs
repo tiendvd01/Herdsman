@@ -167,7 +167,6 @@ pub async fn session_file_read(
         let (path, document) = crate::project_files::read_reference(
             Path::new(&session.work_dir),
             Path::new(&path),
-            session.worktree,
             allow_external.unwrap_or_default(),
         )?;
         Ok(SessionFile {

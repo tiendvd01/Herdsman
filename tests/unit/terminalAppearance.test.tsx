@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { ITerminalOptions } from '@xterm/xterm';
-import WorkspaceTerminal from '@/components/terminal/WorkspaceTerminal';
+import TerminalView from '@/components/terminal/TerminalView';
 import TerminalWindow from '@/components/terminal/TerminalWindow';
 import { openFindInView } from '@/lib/findInView';
 import { useUiStore } from '@/stores/useUiStore';
@@ -70,21 +70,23 @@ vi.mock('@/lib/fonts', async (importOriginal) => ({
 
 vi.mock('@/lib/api', () => ({
   api: {
-    workspaceTerminalAttach: checks.attach,
+    folderTerminalAttach: checks.attach,
     floatingTerminalAttach: checks.attach,
     themeFiles: vi.fn(async () => []),
     terminalFontData: checks.fontData,
-    workspaceTerminalDetach: checks.detach,
-    workspaceTerminalResize: vi.fn(async () => {}),
-    workspaceTerminalInput: checks.input,
+    folderTerminalDetach: checks.detach,
+    folderTerminalResize: vi.fn(async () => {}),
+    folderTerminalInput: checks.input,
   },
   errMsg: String,
 }));
 
+const folder = { projectId: 'p1', sessionId: 's1', path: '/project' };
+
 it('updates and refits the existing terminal when Code font or size changes without reattaching', async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   useUiStore.setState({ codeFont: 'menlo', codeFontSize: null, contentStep: 2 });
-  const view = render(<WorkspaceTerminal workspaceId="ws" address="t1" live />);
+  const view = render(<TerminalView folder={folder} address="t1" live />);
   try {
     const viewport = screen.getByLabelText('Terminal');
     expect(viewport.parentElement?.classList.contains('p-2')).toBe(true);
@@ -114,14 +116,21 @@ it('updates and refits the existing terminal when Code font or size changes with
   }
 });
 
-it('focuses the terminal input when a hidden terminal is reopened', () => {
+it('focuses a terminal that is shown or asked for again, and keeps its connection for another session of the folder', () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   checks.focus.mockClear();
-  const view = render(<WorkspaceTerminal workspaceId="ws" address="t1" live visible={false} />);
+  const view = render(<TerminalView folder={folder} address="t1" live visible={false} />);
   try {
     expect(checks.focus).not.toHaveBeenCalled();
-    view.rerender(<WorkspaceTerminal workspaceId="ws" address="t1" live />);
+    view.rerender(<TerminalView folder={folder} address="t1" live />);
     expect(checks.focus).toHaveBeenCalledTimes(1);
+
+    const attached = checks.attach.mock.calls.length;
+    view.rerender(<TerminalView folder={{ ...folder, sessionId: 's2' }} address="t1" live />);
+    expect(checks.attach).toHaveBeenCalledTimes(attached);
+    expect(checks.focus).toHaveBeenCalledTimes(1);
+    view.rerender(<TerminalView folder={folder} address="t1" live focusRequest={{}} />);
+    expect(checks.focus).toHaveBeenCalledTimes(2);
   } finally {
     view.unmount();
     vi.unstubAllGlobals();
@@ -138,7 +147,7 @@ it('registers a local font hidden by WebKit and applies it to the rendered termi
   const fonts = { add: vi.fn(), delete: vi.fn() };
   Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
   useUiStore.setState({ codeFont: 'family:0xProto Nerd Font Mono' });
-  const view = render(<WorkspaceTerminal workspaceId="ws" address="t2" live />);
+  const view = render(<TerminalView folder={folder} address="t2" live />);
   try {
     await waitFor(() => expect(fonts.add).toHaveBeenCalledTimes(1));
     expect(checks.fontData).toHaveBeenCalledWith('0xProto Nerd Font Mono');
@@ -155,7 +164,7 @@ it('updates the open terminal when the active theme changes without reconnecting
   const { theme, lightTheme, darkTheme } = useUiStore.getState();
   useUiStore.setState({ theme: 'light', lightTheme: 'minimal', darkTheme: 'dark' });
   const instanceIndex = checks.instances.length;
-  const view = render(<WorkspaceTerminal workspaceId="ws" address="t3" live />);
+  const view = render(<TerminalView folder={folder} address="t3" live />);
   try {
     const options = checks.instances[instanceIndex];
     const attachCount = checks.attach.mock.calls.length;
@@ -228,7 +237,7 @@ it('forwards Ctrl+C to the shell and closes the standalone window when the sessi
 
 it('navigates the terminal buffer and clears the selection on Escape', () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
-  const view = render(<WorkspaceTerminal workspaceId="ws" address="t4" live />);
+  const view = render(<TerminalView folder={folder} address="t4" live />);
   try {
     act(() => { openFindInView(screen.getByLabelText('Terminal')); });
     const input = screen.getByRole('searchbox', { name: 'Find in terminal' });
@@ -248,7 +257,7 @@ it('navigates the terminal buffer and clears the selection on Escape', () => {
 
 it('forwards the whole OpenKey replacement to Neovim while leaving ordinary keys to xterm', async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
-  const view = render(<WorkspaceTerminal workspaceId="ws" address="nvim" live neovim />);
+  const view = render(<TerminalView folder={folder} address="nvim" live neovim />);
   try {
     const handler = checks.keyHandler.mock.lastCall?.[0];
     expect(handler).toBeDefined();

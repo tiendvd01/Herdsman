@@ -34,9 +34,9 @@ export function ReasoningSwitcher({ session, disabled }: { session: Session; dis
         ? api.sessionSetReasoningEffort(session.id, effort, model, current, true)
         : api.sessionSetReasoningEffort(session.id, effort, model, current),
     onSuccess: (_, { effort, automatic }) => {
-      qc.setQueryData<Session[]>(qk.sessions(session.workspace_id), (sessions) =>
+      qc.setQueryData<Session[]>(qk.sessionList, (sessions) =>
         sessions?.map((entry) => entry.id === session.id ? { ...entry, reasoning_effort: effort } : entry));
-      void qc.invalidateQueries({ queryKey: qk.sessions(session.workspace_id) });
+      void qc.invalidateQueries({ queryKey: qk.allSessions });
       if (session.engine === 'claude') void qc.invalidateQueries({ queryKey: modelsKey(session.id) });
       if (automatic) toast('Reasoning level reset to Default because the current model does not support the previous level.');
     },

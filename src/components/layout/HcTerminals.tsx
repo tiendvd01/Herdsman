@@ -10,7 +10,7 @@ import { ModuleHeader } from './ModuleHeader';
 
 const kindLabels: Record<OpenHcTerminal['kind'], string> = {
   session: 'Agent session',
-  terminal: 'Workspace terminal',
+  terminal: 'Terminal',
   'floating-terminal': 'Floating terminal',
   codegraph: 'CodeGraph',
   child: 'Child terminal',
@@ -23,7 +23,7 @@ export function HcTerminals() {
     refetchInterval: 3000,
     retry: false,
   });
-  const names = useUiStore((s) => s.workspaceTerminalNames);
+  const names = useUiStore((s) => s.terminalNames);
   const rows = terminals.isSuccess ? terminals.data : [];
 
   return (

@@ -28,6 +28,5 @@
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
-  --radius-workspace-tab: calc(var(--radius) * 0.8);
   --spacing-shell-bar: calc(var(--spacing) * 11);
 }

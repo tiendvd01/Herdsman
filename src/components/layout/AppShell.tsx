@@ -6,14 +6,13 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { check } from '@tauri-apps/plugin-updater';
 import { useQuery } from '@tanstack/react-query';
-import { useFileClose } from '@/components/files/FileCloseDialog';
+import { UnsavedEditsDialog } from '@/components/files/UnsavedEditsDialog';
 import { isDirty, useFileStore } from '@/stores/useFileStore';
 import { toast } from '@/components/ui/toast';
 import { errMsg } from '@/lib/api';
 import { useSavedProjects } from '@/lib/queries';
 import { sessionFolder, useSessionOnView } from '@/lib/sessions';
 import { Sidebar } from './Sidebar';
-import { WorkspaceView } from './WorkspaceView';
 import { useEffect, useRef, useState } from 'react';
 import { RightPanel } from '@/components/panels/RightPanel';
 import { IS_MAC } from '@/lib/platform';
@@ -29,6 +28,7 @@ import { NavigationRail } from './NavigationRail';
 import { SettingsSidebar, SettingsView, type SettingsSection } from '@/components/settings/SettingsView';
 import { ProjectBar } from '@/components/project/ProjectBar';
 import { CloseSessionDialog } from '@/components/session/CloseSessionDialog';
+import { SessionPane } from '@/components/session/SessionPane';
 import { ProjectMcpSection } from '@/components/settings/ProjectMcpSection';
 import { ProjectSkillsSection } from '@/components/settings/ProjectSkillsSection';
 import { useUiStore } from '@/stores/useUiStore';
@@ -36,7 +36,6 @@ import { NotesView } from '@/components/notes/NotesView';
 
 export function AppShell() {
   useZoomEffect();
-  const fileClose = useFileClose();
   const installingUpdate = useRef(false);
   const [restarting, setRestarting] = useState(false);
   const update = useQuery({
@@ -89,14 +88,13 @@ export function AppShell() {
 
   function reviewFiles(finish: () => void) {
     if (installingUpdate.current) return;
-    const { tabs } = useFileStore.getState();
-    if (tabs.some((file) => file.saving)) {
-      toast('Wait for the file to finish saving before quitting.', 'error');
-      return;
-    }
-    const dirty = tabs.find(isDirty);
-    if (dirty) fileClose.close(dirty, () => reviewFiles(finish));
-    else finish();
+    const { items, leave } = useFileStore.getState();
+    const unsaved = Object.keys(items).find((view) => {
+      const item = items[view];
+      return isDirty(item) || (item?.kind === 'file' && item.saving);
+    });
+    if (unsaved === undefined) finish();
+    else leave(unsaved, () => reviewFiles(finish));
   }
 
   async function restartToUpdate() {
@@ -136,7 +134,6 @@ export function AppShell() {
     >
       <ProjectBar />
       <div className="flex min-h-0 flex-1">
-        {fileClose.dialog}
         <NavigationRail unread={pullRequests.unread} mentionsUnread={mentionsUnread} />
         <div hidden={!projectsVisible} className={!projectsVisible ? undefined : 'contents'}><Sidebar pullRequestsByProject={pullRequests.worktreePullsByProject} /></div>
         {projectSettingsVisible && (
@@ -154,7 +151,7 @@ export function AppShell() {
           {/* Keep the chat laid out (not display:none) so its virtualized list keeps measurements and scroll when switching screens. */}
           <div aria-hidden={!projectsVisible || undefined} {...(!projectsVisible && { inert: '' })}
             className={cn('absolute inset-0 flex min-h-0 flex-col', !projectsVisible && 'invisible')}>
-            <WorkspaceView visible={projectsVisible} />
+            <SessionPane visible={projectsVisible} />
           </div>
           {screen === 'pull-requests' && <PullRequestsView tracker={pullRequests} />}
           {screen === 'issue-mentions' && <IssueMentionsView />}
@@ -193,6 +190,7 @@ export function AppShell() {
         </div>
         <ZoomIndicator />
       </div>
+      <UnsavedEditsDialog />
       <CloseSessionDialog />
       <StatusBar folder={terminalFolder}
         updateVersion={update.data?.version} restarting={restarting}

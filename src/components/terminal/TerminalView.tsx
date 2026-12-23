@@ -6,6 +6,7 @@ import { FindBar } from '@/components/ui/find-bar';
 import { useFindInView } from '@/lib/findInView';
 import '@xterm/xterm/css/xterm.css';
 import { api, errMsg } from '@/lib/api';
+import type { Folder } from '@/lib/types';
 import { fontOption, fontStack, isFontAvailable } from '@/lib/fonts';
 import { useThemeColors } from '@/lib/theme';
 import { CODE_FONT_SIZE } from '@/lib/uiZoom';
@@ -17,13 +18,15 @@ import { forwardNeovimText } from './neovimInput';
 
 let nextFontAlias = 0;
 
-export default function WorkspaceTerminal({ workspaceId, address, live, visible = true, onCloseWindow, focusRequest, neovim }: {
-  workspaceId?: string;
+export default function TerminalView({ folder, address, live, visible = true, onCloseWindow, focusRequest, neovim }: {
+  /** undefined for a floating terminal, which belongs to no folder. */
+  folder?: Folder;
   address: string;
   live: boolean;
   visible?: boolean;
   onCloseWindow?: () => Promise<void>;
-  focusRequest?: { address: string };
+  /** The terminal takes the focus again whenever this changes. */
+  focusRequest?: object | null;
   neovim?: boolean;
 }) {
   const container = useRef<HTMLDivElement>(null);
@@ -101,13 +104,13 @@ export default function WorkspaceTerminal({ workspaceId, address, live, visible 
     const sendInput = (data: Uint8Array) => {
       if (!connected) return;
       inputQueue = inputQueue.then(async () => {
-        if (!disposed) await api.workspaceTerminalInput(id, data);
+        if (!disposed) await api.folderTerminalInput(id, data);
       }).catch(report);
     };
     const input = terminal.onData((data) => sendInput(encoder.encode(data)));
     const binary = terminal.onBinary((data) => sendInput(Uint8Array.from(data, (byte) => byte.charCodeAt(0))));
     const resize = terminal.onResize(({ rows, cols }) => {
-      if (connected) void api.workspaceTerminalResize(id, rows, cols).catch(report);
+      if (connected) void api.folderTerminalResize(id, rows, cols).catch(report);
     });
     const observer = new ResizeObserver(([entry]) => {
       if (entry.contentRect.width && entry.contentRect.height) fit.fit();
@@ -124,13 +127,13 @@ export default function WorkspaceTerminal({ workspaceId, address, live, visible 
         else setError('Terminal disconnected.');
       }
     };
-    const attachment = (workspaceId === undefined
-      ? api.floatingTerminalAttach(id, address, terminal.rows, terminal.cols, onOutput)
-      : api.workspaceTerminalAttach(id, workspaceId, address, terminal.rows, terminal.cols, onOutput)
+    const attachment = (folder
+      ? api.folderTerminalAttach(id, folder, address, terminal.rows, terminal.cols, onOutput)
+      : api.floatingTerminalAttach(id, address, terminal.rows, terminal.cols, onOutput)
     ).then(() => {
       if (disposed) return;
       connected = !terminal.options.disableStdin;
-      if (connected) return api.workspaceTerminalResize(id, terminal.rows, terminal.cols);
+      if (connected) return api.folderTerminalResize(id, terminal.rows, terminal.cols);
     }).catch(report);
 
     return () => {
@@ -141,9 +144,10 @@ export default function WorkspaceTerminal({ workspaceId, address, live, visible 
       binary.dispose();
       resize.dispose();
       terminal.dispose();
-      void attachment.then(() => api.workspaceTerminalDetach(id)).catch(() => {});
+      void attachment.then(() => api.folderTerminalDetach(id)).catch(() => {});
     };
-  }, [workspaceId, address, attempt, onCloseWindow, neovim]);
+    // The path, because another session of the same folder shows the same terminal.
+  }, [folder?.path, address, attempt, onCloseWindow, neovim]);
 
   useEffect(() => {
     if (!visible) return;
@@ -153,7 +157,7 @@ export default function WorkspaceTerminal({ workspaceId, address, live, visible 
     } else {
       renderer.current?.terminal.focus();
     }
-  }, [visible, workspaceId, address, attempt, focusRequest]);
+  }, [visible, folder?.path, address, attempt, focusRequest]);
 
   useEffect(() => {
     const view = renderer.current;
@@ -187,7 +191,7 @@ export default function WorkspaceTerminal({ workspaceId, address, live, visible 
       brightWhite: brightWhite ?? colors.foreground,
     };
     view.terminal.options.theme = terminalTheme;
-  }, [theme, workspaceId, address, attempt]);
+  }, [theme, folder?.path, address, attempt]);
 
   useEffect(() => {
     if (!localFamily || typeof FontFace === 'undefined' || isFontAvailable(localFamily)) return;

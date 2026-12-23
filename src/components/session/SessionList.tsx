@@ -4,6 +4,7 @@ import { ChevronRight, Plus } from 'lucide-react';
 import type { WorktreePull } from '@/components/layout/PullRequests';
 import { Button } from '@/components/ui/button';
 import { StatusDot } from '@/components/ui/status-dot';
+import { showNewSession } from '@/lib/actions';
 import { errMsg } from '@/lib/api';
 import { useSessionList, useWorktrees } from '@/lib/queries';
 import { sessionGroups, sessionPlace, sessionTitle, useSessionOnView } from '@/lib/sessions';
@@ -20,7 +21,7 @@ export function SessionList({ project, pulls }: { project: Project; pulls?: Proj
   const onView = useSessionOnView(project.id);
   const collapsed = useUiStore((s) => s.collapsed);
   const statuses = useUiStore((s) => s.statuses);
-  const { showSession, setCollapsed } = useUiStore.getState();
+  const { setCollapsed } = useUiStore.getState();
   const [, refreshTimes] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => refreshTimes((tick) => tick + 1), 60_000);
@@ -47,7 +48,7 @@ export function SessionList({ project, pulls }: { project: Project; pulls?: Proj
   return (
     <>
       <Button data-new-session variant="outline" size="sm" className={cn('shrink-0 justify-start', onView === null && 'bg-sidebar-accent text-sidebar-accent-foreground')}
-        aria-current={onView === null ? 'page' : undefined} onClick={() => showSession(project.id, null)}>
+        aria-current={onView === null ? 'page' : undefined} onClick={() => showNewSession(project.id)}>
         <Plus aria-hidden="true" /> New session
       </Button>
       <nav aria-label="Sessions" className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2">

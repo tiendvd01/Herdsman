@@ -2,18 +2,23 @@
 import { useQuery } from '@tanstack/react-query';
 import { useUiStore } from '@/stores/useUiStore';
 import { api } from './api';
-import { qk, useSessionList } from './queries';
-import type { Folder, Session, Worktree } from './types';
+import { qk, useProjects, useSessionList } from './queries';
+import type { Folder, Session, SessionStatus, Worktree } from './types';
 
 /** A session has no title before its first message. */
 export const sessionTitle = ({ title }: Session) => title ?? 'New session';
+
+export const folderName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 
 /** Where a session works, as rows and the title line say it: the branch that Git has checked out there now. */
 export function sessionPlace({ work_dir, worktree, branch }: Session, worktrees: Worktree[] = []) {
   if (!worktree) return 'Project folder';
   const tree = worktrees.find(({ path }) => path === work_dir);
-  return (tree ? tree.branch : branch) ?? work_dir.slice(work_dir.lastIndexOf('/') + 1);
+  return (tree ? tree.branch : branch) ?? folderName(work_dir);
 }
+
+/** Names the new session chat of a project where a session has its ID: for drafts, review notes and the drawer. */
+export const newSessionKey = (projectId: string) => `new-session:${projectId}`;
 
 export const sessionFolder = ({ id, project_id, work_dir }: Session): Folder => ({ projectId: project_id, sessionId: id, path: work_dir });
 
@@ -47,4 +52,23 @@ export function useSessionOnView(projectId: string | null): Session | null | und
   if (entry && (session || !opened.isError)) return session;
   if (!projectId || !sessions) return undefined;
   return sessionGroups(sessions.filter(({ project_id }) => project_id === projectId))[0]?.session ?? null;
+}
+
+/** The project on view, what is on view in it, and the folder that the files, Git and the terminals show for it. */
+export function useView() {
+  const { data: projects } = useProjects();
+  const projectId = useUiStore((s) => s.projectId);
+  const project = projects?.find(({ id }) => id === projectId);
+  const session = useSessionOnView(project?.id ?? null);
+  const folder: Folder | null = session ? sessionFolder(session)
+    : project && session === null ? { projectId: project.id, path: project.path } : null;
+  /** Names what is on view, for its message box, review notes and drawer; '' without a project, undefined while unknown. */
+  const view = session?.id ?? (project && session === null ? newSessionKey(project.id) : projects && !project ? '' : undefined);
+  return { project, session, folder, view };
+}
+
+export function useLiveStatus(session: Session): SessionStatus {
+  const live = useUiStore((s) => s.statuses[session.id]?.state);
+  // A closed session has no agent, and what its agent last said is old.
+  return (session.listed && live) || session.status;
 }

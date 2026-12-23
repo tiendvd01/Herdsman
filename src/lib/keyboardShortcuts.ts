@@ -11,29 +11,31 @@ export const shortcuts = [
   { id: 'palette', label: 'Command Palette', defaultKey: key('KeyK') },
   { id: 'settings', label: 'Open Settings', defaultKey: key('Comma') },
   { id: 'add-project', label: 'Add Project', defaultKey: key('KeyO') },
-  { id: 'new-workspace', label: 'New Workspace', defaultKey: key('KeyN') },
-  { id: 'new-session', label: 'New Session', defaultKey: key('KeyT') },
+  { id: 'new-session', label: 'New Session', defaultKey: key('KeyN') },
   { id: 'new-note', label: 'New Note', defaultKey: key('Shift+KeyN') },
   { id: 'open-in-zed', label: 'Open in Zed', defaultKey: key('KeyG') },
   { id: 'open-in-neovim', label: 'Open in Neovim', defaultKey: key('Shift+KeyE') },
   { id: 'theme', label: 'Toggle Theme', defaultKey: key('Shift+KeyL') },
   { id: 'sidebar', label: 'Toggle Sidebar', defaultKey: key('KeyB') },
   { id: 'side-panel', label: 'Toggle Side Panel', defaultKey: key('KeyR') },
-  { id: 'workspace-terminal', label: 'Toggle Workspace Terminal', defaultKey: 'Meta+KeyJ' },
+  // A saved shortcut is stored under its ID, so this one keeps the ID of an older version.
+  { id: 'workspace-terminal', label: 'Toggle Terminal Panel', defaultKey: 'Meta+KeyJ' },
   { id: 'in', label: 'Zoom In', defaultKey: key('Equal') },
   { id: 'out', label: 'Zoom Out', defaultKey: key('Minus') },
   { id: 'reset', label: 'Reset Zoom', defaultKey: key('Digit0') },
   { id: 'text-in', label: 'Increase Text Size', defaultKey: `Alt+${key('Equal')}` },
   { id: 'text-out', label: 'Decrease Text Size', defaultKey: `Alt+${key('Minus')}` },
   { id: 'text-reset', label: 'Reset Text Size', defaultKey: `Alt+${key('Digit0')}` },
-  ...tabPositions.map((position) => ({ id: `tab-${position}` as const, label: `Switch to Tab ${position}`, defaultKey: key(`Digit${position}`) })),
-  { id: 'close-tab', label: 'Close Tab', defaultKey: key('KeyW') },
+  ...tabPositions.map((position) => ({ id: `tab-${position}` as const, label: `Switch to Project ${position}`, defaultKey: key(`Digit${position}`) })),
+  { id: 'close-tab', label: 'Close Terminal, File or Session', defaultKey: key('KeyW') },
 ] as const;
 
 export type ShortcutId = (typeof shortcuts)[number]['id'];
 type Bindings = Partial<Record<ShortcutId, string>>;
 const storageKey = 'herdsman.keyboardShortcuts';
-const crossPlatformCommands = new Set<ShortcutId>(['quick-open', 'palette', 'settings', 'add-project', 'new-workspace', 'new-session', 'new-note', 'theme']);
+const crossPlatformCommands = new Set<ShortcutId>(['quick-open', 'palette', 'settings', 'add-project', 'new-session', 'new-note', 'theme']);
+/** Defaults that came later: a shortcut that the user saved before keeps these keys. */
+const newDefaults = new Set<ShortcutId>(['open-in-neovim', 'new-session']);
 const modifiers = ['Alt', 'Control', 'Meta', 'Shift'];
 const punctuation: Record<string, string> = {
   Backquote: '`', Backslash: '\\', BracketLeft: '[', BracketRight: ']', Comma: ',', Equal: '=',
@@ -52,8 +54,10 @@ export function shortcutLabel(binding: string, aria = false) {
 
 export function effectiveShortcut(id: ShortcutId, bindings: Bindings = current) {
   const defaultKey = shortcuts.find((entry) => entry.id === id)!.defaultKey;
-  // A saved shortcut can already use the new Neovim default.
-  if (id === 'open-in-neovim' && !bindings[id] && Object.values(bindings).includes(defaultKey)) return '';
+  if (newDefaults.has(id) && !bindings[id]) {
+    const saved = Object.values(bindings);
+    if ([defaultKey, ...shortcutAliases(id, defaultKey, defaultKey)].some((binding) => saved.includes(binding))) return '';
+  }
   return bindings[id] ?? defaultKey;
 }
 
@@ -82,7 +86,7 @@ function validate(bindings: Bindings) {
   const seen = new Map<string, string>();
   for (const { id, label, defaultKey } of shortcuts) {
     const binding = effectiveShortcut(id, bindings);
-    if (id === 'open-in-neovim' && !binding) continue;
+    if (!binding && newDefaults.has(id)) continue;
     if (!validBinding(binding)) throw new Error('Press a supported key with Command, Ctrl, or Alt.');
     if (reserved(binding)) throw new Error('This shortcut is reserved.');
     for (const combination of [binding, ...shortcutAliases(id, binding, defaultKey)]) {
@@ -188,22 +192,15 @@ export function matchShortcut(event: KeyboardEvent) {
   return shortcuts.find(({ id, defaultKey }) => defaultKey === alias && effectiveShortcut(id) === defaultKey)?.id;
 }
 
-export function runTabShortcut(id: ShortcutId) {
-  const row = document.querySelector('[data-workspace-tabs]');
-  if (row?.closest('[hidden]')) return;
-  if (id === 'close-tab') {
-    const terminalPanel = document.activeElement?.closest('[data-workspace-terminal-panel]');
-    if (terminalPanel && !terminalPanel.closest('[hidden]')) {
-      terminalPanel.querySelector('[role="tab"][aria-selected="true"]')?.parentElement
-        ?.querySelector<HTMLButtonElement>('[data-close-tab]')?.click();
-      return;
-    }
-    row?.querySelector('[role="tab"][aria-selected="true"]')?.parentElement
-      ?.querySelector<HTMLButtonElement>('[data-close-tab]')?.click();
-  } else if (id.startsWith('tab-')) {
-    const tab = row?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[Number(id.slice(4)) - 1];
-    tab?.focus();
-    tab?.click();
-    tab?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-  }
+export function selectProjectTab(position: number) {
+  document.querySelectorAll<HTMLElement>('[data-project-tabs] [role="tab"]')[position - 1]?.click();
+}
+
+/** Closes the terminal that has the focus, or else what the drawer shows. False when there is neither. */
+export function closeTerminalOrDrawer() {
+  const terminals = document.activeElement?.closest('[data-terminal-panel]');
+  const button = terminals ? terminals.querySelector<HTMLElement>('[aria-selected="true"] ~ [data-close-tab]')
+    : document.querySelector<HTMLElement>('[data-close-drawer]');
+  button?.click();
+  return !!(terminals ?? button);
 }

@@ -5,7 +5,6 @@ import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, expect, it, vi } from 'vitest';
 import { SessionView } from '@/components/conversation/SessionView';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import type { Workspace } from '@/lib/types';
 import { useSessionStore } from '@/stores/useSessionStore';
 import { testSession } from './testSession';
 
@@ -26,10 +25,6 @@ afterEach(() => {
 });
 
 const session = testSession({ id: 'session-1', status: 'working' });
-const ws: Workspace = {
-  id: session.workspace_id, project_id: 'project-a', dir_kind: 'worktree', work_dir: '/workspace',
-  name: null, branch: null, base_branch: null, archived_at: null, worktree_removed: false, created_at: 0,
-};
 
 function renderSession() {
   mockIPC((command) => command === 'orchestration_workers' ? [] : null);
@@ -37,7 +32,7 @@ function renderSession() {
   const page = (visible: boolean) => (
     <QueryClientProvider client={client}>
       <TooltipProvider>
-        <SessionView session={session} ws={ws} visible={visible} />
+        <SessionView session={session} visible={visible} />
       </TooltipProvider>
     </QueryClientProvider>
   );
@@ -63,7 +58,7 @@ it('keeps the composer still while a running command prints output', async () =>
   expect(composer.renders).toBe(before);
 });
 
-it('holds a streaming reply while its tab is hidden and shows all of it on return', async () => {
+it('holds a streaming reply while its session is hidden and shows all of it on return', async () => {
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(120);
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800);
   const show = renderSession();

@@ -1,19 +1,20 @@
-// Keep streaming after the tab is first shown, until its panel is removed.
+// Keeps streaming while it is mounted, also when another session is on view.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { motion } from 'motion/react';
 import { RotateCcw } from 'lucide-react';
+import { listSession } from '@/lib/actions';
 import { api, errMsg } from '@/lib/api';
 import { interfaceTransition, useReduceInterfaceMotion } from '@/lib/interfaceMotion';
-import type { OrchestrationWorker, Session, Workspace } from '@/lib/types';
+import { sessionFolder, sessionPlace, useLiveStatus } from '@/lib/sessions';
+import type { OrchestrationWorker, Session } from '@/lib/types';
 import { selectSendingPrompt, useSessionStore, type PermissionReq } from '@/stores/useSessionStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { qk } from '@/lib/queries';
+import { qk, useProjects, useWorktrees } from '@/lib/queries';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader } from '@/components/ui/dialog';
 import { toast } from '@/components/ui/toast';
-import { useLiveStatus } from '@/components/layout/WorkspaceView';
 import { ENGINE_LABEL } from '@/components/ui/engine-icon';
 import { COLUMN, MessageList, type ConversationQuote } from './MessageList';
 import { EmptySession } from './EmptySession';
@@ -36,7 +37,7 @@ function RequestCard({ req, ...props }: { sessionId: string; req: PermissionReq;
     : <PermissionCard req={req} {...props} />;
 }
 
-export function SessionView({ session, ws, visible = true }: { session: Session; ws: Workspace; visible?: boolean }) {
+export function SessionView({ session, visible = true }: { session: Session; visible?: boolean }) {
   const reducedMotion = useReduceInterfaceMotion();
   const qc = useQueryClient();
   const view = useSessionStore(useShallow((s) => {
@@ -46,7 +47,7 @@ export function SessionView({ session, ws, visible = true }: { session: Session;
     return { closed, error, hasItems: items.length > 0, loaded, mode, pending, hasQueuedPrompts: !!promptQueue?.entries.length,
       hasStream: !!streaming, syncError };
   }));
-  const sending = useSessionStore((s) => ws.deleted_at == null && !!selectSendingPrompt(s, session.id));
+  const sending = useSessionStore((s) => !!selectSendingPrompt(s, session.id));
   const status = useLiveStatus(session);
   const stoppedByRestart = useUiStore((s) => s.statuses[session.id]?.kind === 'stopped_by_restart');
   const [opening, setOpening] = useState(true);
@@ -56,7 +57,10 @@ export function SessionView({ session, ws, visible = true }: { session: Session;
   const [edited, setEdited] = useState<{ seq: number; text: string; id: string }>();
   const [resending, setResending] = useState(false);
   const agentName = ENGINE_LABEL[session.engine] ?? 'Agent';
-  const historyOnly = ws.deleted_at != null;
+  const folderGone = session.folder_missing;
+  const projectGone = useProjects().data?.find(({ id }) => id === session.project_id)?.missing;
+  const cannotContinue = folderGone && !!projectGone;
+  const { data: worktrees } = useWorktrees(session.worktree ? session.project_id : null);
 
   const { data: workers } = useQuery({
     queryKey: qk.orchestrationWorkers(session.id),
@@ -66,12 +70,10 @@ export function SessionView({ session, ws, visible = true }: { session: Session;
     retry: false,
   });
 
-  const projectPath = qc.getQueryData<{ id: string; path: string }[]>(qk.projects)?.find((p) => p.id === ws.project_id)?.path;
-  const branchScope = ws.work_dir && projectPath && ws.work_dir !== projectPath ? [ws.id] as const : [] as const;
-  const watchCheckout = visible && !historyOnly && ws.dir_kind === 'project';
+  const watchCheckout = visible && !session.worktree && !folderGone;
   const { data: checkout, refetch: refetchCheckout } = useQuery({
-    queryKey: qk.projectCheckout(ws.project_id, ...branchScope),
-    queryFn: () => api.projectCheckout(ws.project_id, ...branchScope),
+    queryKey: qk.projectCheckout(session.work_dir),
+    queryFn: () => api.projectCheckout(sessionFolder(session)),
     enabled: watchCheckout,
     refetchInterval: 5000,
   });
@@ -83,9 +85,8 @@ export function SessionView({ session, ws, visible = true }: { session: Session;
     return () => window.removeEventListener('focus', refresh);
   }, [watchCheckout, refetchCheckout]);
 
-  const branch = ws.dir_kind === 'project'
-    ? checkout?.kind === 'branch' ? checkout.name : checkout ? 'Detached HEAD' : null
-    : ws.worktree_removed ? null : ws.branch;
+  const branch = session.worktree ? sessionPlace(session, worktrees)
+    : checkout?.kind === 'branch' ? checkout.name : checkout ? 'Detached HEAD' : null;
 
   useEffect(() => {
     let active = true;
@@ -103,16 +104,29 @@ export function SessionView({ session, ws, visible = true }: { session: Session;
       api.sessionCloseView(session.id).catch(() => {});
       useSessionStore.getState().release(session.id); // free memory; reopening replays from the event log
     };
-  }, [session.id, historyOnly, nonce]);
+  }, [session.id, session.listed, nonce]);
 
-  const needsResume = !opening && !!view?.closed && (status === 'error' || status === 'done');
-  const stoppedTitle = stoppedByRestart ? 'The agent stopped when hc restarted'
-    : status === 'error' ? 'The agent stopped unexpectedly' : 'The agent is stopped';
+  const busy = status === 'working' || status === 'blocked';
+  const stopped = !opening && !!view?.closed && (status === 'error' || status === 'done');
+  // An agent that still runs in a folder that is gone starts again in the project folder with the next message.
+  const moves = !opening && !view?.closed && folderGone && !busy;
+  const needsResume = (stopped || moves) && !cannotContinue;
+  const notice = view?.error ? {
+    title: session.listed ? 'Could not connect to the agent' : 'Could not load the whole conversation', text: view.error,
+  } : folderGone ? {
+    title: 'The folder of this session no longer exists',
+    text: cannotContinue ? 'The session cannot continue without the project folder.' : 'The session continues in the project folder.',
+  } : stopped ? {
+    title: stoppedByRestart ? 'The agent stopped when hc restarted'
+      : status === 'error' ? 'The agent stopped unexpectedly' : 'The agent is stopped',
+    text: 'Resume to continue the conversation.',
+  } : undefined;
 
   async function resumeAgent() {
-    await api.sessionResume(session.id);
-    qc.invalidateQueries({ queryKey: qk.sessions(ws.id) });
-    setNonce((n) => n + 1);
+    if (moves) await api.sessionKill(session.id);
+    await listSession(qc, await api.sessionResume(session.id));
+    // A session that was not listed opens again when it is.
+    if (session.listed) setNonce((n) => n + 1);
   }
 
   async function resume() {
@@ -127,9 +141,9 @@ export function SessionView({ session, ws, visible = true }: { session: Session;
   }
 
   const isEmpty = view?.loaded && !view.hasItems && !view.hasStream && !workers?.length;
-  const working = !historyOnly && !view?.closed && !view?.error && (status === 'working' || status === 'blocked');
+  const working = busy && !view?.closed && !view?.error;
 
-  const canCompose = !historyOnly && !opening && !view?.error && (!view?.closed || needsResume);
+  const canCompose = !opening && !view?.error && (needsResume || (!view?.closed && !cannotContinue));
   const forkRef = useRef<((throughSeq: number) => Promise<void>) | null>(null);
   const forkConversation = useCallback(async (throughSeq: number) => { await forkRef.current?.(throughSeq); }, []);
   const jumpToQuoteRef = useRef<((rowKey: string) => boolean) | null>(null);
@@ -165,11 +179,11 @@ export function SessionView({ session, ws, visible = true }: { session: Session;
     >
       <CoordinatorBar sessionId={session.id} visible={visible} />
       {!view?.loaded && !view?.error && !sending ? (
-        <div className="flex min-h-0 flex-1 items-center justify-center text-xs text-muted-foreground">{historyOnly ? 'Loading conversation…' : 'Connecting to agent…'}</div>
+        <div className="flex min-h-0 flex-1 items-center justify-center text-xs text-muted-foreground">{session.listed ? 'Connecting to agent…' : 'Loading conversation…'}</div>
       ) : isEmpty && !working && !sending ? (
         <EmptySession />
       ) : (
-        <MessageList key={session.id} sessionId={session.id} visible={visible} workspaceId={ws.id} workDir={ws.work_dir} working={working} agentName={agentName}
+        <MessageList key={session.id} sessionId={session.id} visible={visible} projectId={session.project_id} workDir={session.work_dir} working={working} agentName={agentName}
           sendCount={sendCount} workers={workers} onQuote={canCompose ? quoteMessage : undefined} jumpToQuoteRef={jumpToQuoteRef}
           onEditMessage={canEdit ? editMessage : undefined} onFork={canFork ? forkConversation : undefined} />
       )}
@@ -178,21 +192,18 @@ export function SessionView({ session, ws, visible = true }: { session: Session;
           Conversation synchronization is incomplete. {view.syncError}
         </div>
       ) : null}
-      {historyOnly && view?.error ? (
-        <div role="status" className={`${COLUMN} pb-2 text-sm text-muted-foreground`}>
-          Conversation synchronization is incomplete. {view.error}
-        </div>
-      ) : null}
-      {!historyOnly && (view?.error || needsResume) ? (
+      {notice ? (
         <div className={`${COLUMN} pb-2`}>
           <div role="status" className="flex items-start gap-3 rounded-lg border border-border bg-background py-3 pl-4 pr-2">
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="text-sm font-medium">{view?.error ? 'Could not connect to the agent' : stoppedTitle}</span>
-              <span className="text-xs text-muted-foreground">{view?.error ?? 'Resume to continue the conversation.'}</span>
+              <span className="text-sm font-medium">{notice.title}</span>
+              <span className="text-xs text-muted-foreground">{notice.text}</span>
             </div>
-            <Button size="sm" variant="outline" onClick={resume} disabled={resuming}>
-              <RotateCcw /> {resuming ? 'Resuming…' : 'Resume'}
-            </Button>
+            {(view?.error || needsResume) && (
+              <Button size="sm" variant="outline" onClick={resume} disabled={resuming}>
+                <RotateCcw /> {resuming ? 'Resuming…' : 'Resume'}
+              </Button>
+            )}
           </div>
         </div>
       ) : null}
@@ -202,7 +213,7 @@ export function SessionView({ session, ws, visible = true }: { session: Session;
             <RequestCard key={`${session.id}:${p.id}`} sessionId={session.id} req={p} agentName={agentName} />)}
         </div>
       )}
-      {!historyOnly && !!workers?.length && (
+      {!!workers?.length && (
         // One scroll area, so a low window can still reach both the requests and the controls.
         <div className="min-h-0 shrink overflow-y-auto">
           {workers.flatMap(({ title, worker_session_id: workerSession, pending }) => workerSession ? pending.map((p) =>
@@ -211,7 +222,7 @@ export function SessionView({ session, ws, visible = true }: { session: Session;
           <WorkerStrip sessionId={session.id} workers={workers} />
         </div>
       )}
-      {visible && !historyOnly && (
+      {visible && (
         <LiveSessionTasks key={`tasks:${session.id}`} session={session} workers={workers}
           live={!!view?.loaded && !view.closed && !view.error && !view.syncError} />
       )}
@@ -238,23 +249,22 @@ export function SessionView({ session, ws, visible = true }: { session: Session;
           </form>
         </DialogContent>
       </Dialog>
-      {!historyOnly && <Composer
+      <Composer
         session={session}
         visible={visible}
         forkRef={forkRef}
         onJumpToQuote={jumpToQuote}
-        projectId={ws.project_id}
         status={status}
         mode={view?.mode ?? session.permission_mode}
         disabled={!canCompose}
+        unavailable={cannotContinue ? 'The project folder no longer exists.' : undefined}
         onNeedResume={needsResume ? resume : undefined}
         onSend={() => setSendCount((count) => count + 1)}
         agentName={agentName}
-        firstPrompt={!!isEmpty}
-        branch={branch && (ws.dir_kind === 'project'
-          ? <BranchPicker projectId={ws.project_id} workspaceId={branchScope[0]} workDir={ws.work_dir} label={branch} current={checkout?.kind === 'branch' ? checkout.name : undefined} />
-          : <BranchLabel label={branch} />)}
-      />}
+        branch={branch && !folderGone && (session.worktree
+          ? <BranchLabel label={branch} />
+          : <BranchPicker folder={sessionFolder(session)} label={branch} current={checkout?.kind === 'branch' ? checkout.name : undefined} />)}
+      />
     </motion.div>
   );
 }

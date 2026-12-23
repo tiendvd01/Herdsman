@@ -1,7 +1,7 @@
 // Asks before a session is closed whose agent runs, or that is the last one in its worktree.
 import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { isNeovimTerminal } from '@/components/terminal/WorkspaceTerminalPanel';
+import { isNeovimTerminal } from '@/components/terminal/TerminalPanel';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { toast } from '@/components/ui/toast';
 import { closeSession, focusNewSession } from '@/lib/actions';
@@ -21,25 +21,21 @@ function Question({ session }: { session: Session }) {
   const qc = useQueryClient();
   const invoker = useRef(document.activeElement);
   const state = useUiStore((s) => s.statuses[id]?.state) ?? session.status;
-  const names = useUiStore((s) => s.workspaceTerminalNames);
+  const names = useUiStore((s) => s.terminalNames);
   const { data: sessions = [] } = useSessionList();
   const { data: worktrees } = useWorktrees(project_id);
   const [checked, setChecked] = useState(false);
   const last = isLastInWorktree(session, sessions);
   const deleteWorktree = last && checked;
-  const folder = sessionFolder(session);
-  const terminals = useQuery({ queryKey: qk.folderTerminals(work_dir), queryFn: () => api.folderTerminalList(folder), enabled: last });
+  const terminals = useQuery({
+    queryKey: qk.folderTerminals(work_dir), queryFn: () => api.folderTerminalList(sessionFolder(session)), enabled: last,
+  });
   const dirty = useQuery({ queryKey: ['worktree-dirty', id], queryFn: () => api.worktreeDirtyFiles(id), enabled: deleteWorktree, gcTime: 0, retry: false });
   const active = state === 'working' || state === 'blocked';
 
   const dismiss = () => useUiStore.setState((s) => s.closeRequest?.id === id ? { closeRequest: null } : s);
   const close = useMutation({
-    mutationFn: async () => {
-      // The backend ends every terminal of the folder. Only this way can Neovim refuse because of unsaved changes.
-      const neovim = last ? (await api.folderTerminalList(folder)).filter(isNeovimTerminal) : [];
-      for (const { address } of neovim) await api.folderTerminalStop(folder, address);
-      await closeSession(qc, session, deleteWorktree ? { delete_worktree: true, confirm_dirty: !!dirty.data?.length } : undefined);
-    },
+    mutationFn: () => closeSession(qc, session, deleteWorktree ? { delete_worktree: true, confirm_dirty: !!dirty.data?.length } : undefined),
     onSuccess: dismiss,
     onError: (error) => {
       toast(errMsg(error), 'error');

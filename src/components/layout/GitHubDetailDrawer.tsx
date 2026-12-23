@@ -1,10 +1,10 @@
-import { useLayoutEffect, useRef, useState, type MutableRefObject, type ReactNode, type RefObject } from 'react';
+import { useLayoutEffect, useState, type MutableRefObject, type ReactNode, type RefObject } from 'react';
 import { Content as DialogPanel, Title as DialogTitle } from '@radix-ui/react-dialog';
-import { ArrowLeft, Maximize2, Minimize2 } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
-import { ResizeHandle } from './ResizeHandle';
+import { useDrawerWidth } from './useDrawerWidth';
 
 interface GitHubDetailDrawerProps {
   kind: 'Pull request' | 'Issue';
@@ -18,28 +18,10 @@ interface GitHubDetailDrawerProps {
 }
 
 export function GitHubDetailDrawer({ kind, itemKey, headingRef, triggerRef, fallbackFocusRef, className, onClose, children }: GitHubDetailDrawerProps) {
-  const area = useRef<HTMLDivElement>(null);
-  const [areaWidth, setAreaWidth] = useState(0);
-  const [width, setWidth] = useState<number>();
-  const [expanded, setExpanded] = useState(false);
   const [closingContent, setClosingContent] = useState<ReactNode>(null);
   const displayed = itemKey ? children : closingContent;
   const visible = displayed != null;
-  const minWidth = Math.min(480, areaWidth);
-  const defaultWidth = areaWidth < 768 ? areaWidth : Math.min(720, Math.round(areaWidth * 0.6));
-  const drawerWidth = expanded ? areaWidth : Math.min(areaWidth, Math.max(minWidth, width ?? defaultWidth));
-  const label = `${kind.toLowerCase()} details`;
-
-  useLayoutEffect(() => {
-    const element = area.current;
-    if (!element) return;
-    const measure = () => setAreaWidth(element.clientWidth);
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [visible]);
+  const { area, width, expanded, setExpanded, resizeHandle, expandButton } = useDrawerWidth(`${kind.toLowerCase()} details`, visible);
 
   useLayoutEffect(() => {
     if (!itemKey) return;
@@ -61,7 +43,7 @@ export function GitHubDetailDrawer({ kind, itemKey, headingRef, triggerRef, fall
           aria-describedby={undefined}
           aria-hidden={!itemKey || undefined}
           className="pointer-events-auto absolute inset-y-0 right-0 flex w-full min-w-0 flex-col border-l border-border bg-background shadow-xl outline-none data-[state=closed]:pointer-events-none motion-safe:data-[state=open]:animate-[github-detail-enter_220ms_ease-out_both] motion-safe:data-[state=closed]:animate-[github-detail-exit_160ms_ease-in_both]"
-          style={{ width: drawerWidth || undefined }}
+          style={{ width }}
           onFocusOutside={(event) => event.preventDefault()}
           onPointerDownOutside={(event) => {
             if (event.target instanceof Element && event.target.closest('[data-github-detail-trigger]')) event.preventDefault();
@@ -85,10 +67,7 @@ export function GitHubDetailDrawer({ kind, itemKey, headingRef, triggerRef, fall
             if (document.activeElement !== document.body) return;
             (trigger?.isConnected ? trigger : fallbackFocusRef.current)?.focus({ preventScroll: true });
           }}>
-          {itemKey && !expanded && minWidth < areaWidth && (
-            <ResizeHandle side="right" label={`Resize ${label}`} value={drawerWidth} min={minWidth} max={areaWidth}
-              onChange={setWidth} onReset={() => setWidth(undefined)} />
-          )}
+          {itemKey && resizeHandle}
           <div className="flex shrink-0 items-center justify-between gap-2 bg-surface px-4 pt-2">
             <DialogTitle className="sr-only">{kind} details</DialogTitle>
             <DialogClose asChild>
@@ -96,12 +75,7 @@ export function GitHubDetailDrawer({ kind, itemKey, headingRef, triggerRef, fall
                 <ArrowLeft aria-hidden="true" data-icon="inline-start" />Back to list
               </Button>
             </DialogClose>
-            {(expanded || drawerWidth < areaWidth) && (
-              <Button variant="ghost" size="icon-sm" aria-label={`${expanded ? 'Restore' : 'Expand'} ${label}`}
-                title={expanded ? 'Restore panel size' : 'Expand panel'} onClick={() => setExpanded((value) => !value)}>
-                {expanded ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
-              </Button>
-            )}
+            {expandButton}
           </div>
           {displayed}
         </DialogPanel>

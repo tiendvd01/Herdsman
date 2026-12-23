@@ -1,0 +1,520 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CommandDialog } from '@/components/command/CommandDialog';
+import { Composer, clearComposerDraft } from '@/components/composer/Composer';
+import { NewSessionChat } from '@/components/session/NewSessionChat';
+import { TooltipProvider } from '@/components/ui/tooltip';
+import { Toaster } from '@/components/ui/toast';
+import { showNewSession } from '@/lib/actions';
+import { api } from '@/lib/api';
+import { IS_MAC } from '@/lib/platform';
+import { qk } from '@/lib/queries';
+import type { Session } from '@/lib/types';
+import { useUiStore } from '@/stores/useUiStore';
+import { testSession } from './testSession';
+
+vi.mock('@/lib/api', () => ({
+  api: {
+    gitBranches: vi.fn(),
+    gitRemoteBranches: vi.fn(),
+    worktreeList: vi.fn(),
+    modelCatalog: vi.fn(),
+    settingsGet: vi.fn(),
+    sessionCreate: vi.fn(),
+    sessionList: vi.fn(),
+    sessionSetModel: vi.fn(),
+    sessionSetReasoningEffort: vi.fn(),
+    sessionPromptQueue: vi.fn(),
+    sessionListModels: vi.fn(),
+    sessionListCommands: vi.fn(),
+  },
+  errMsg: (error: Error) => error.message,
+  errCode: () => undefined,
+}));
+
+const branchInfo = {
+  is_repo: true,
+  current: 'develop',
+  default_branch: 'main',
+  branches: ['develop', 'feature/import', 'feature/login', 'main'],
+  checked_out: ['develop', 'feature/login'],
+};
+const worktrees = [{ path: '/worktrees/login', branch: 'feature/login' }, { path: '/worktrees/bisect', branch: null }];
+const created = testSession({ id: 's1', project_id: 'p1', title: null });
+const other = testSession({ id: 'other', project_id: 'p1' });
+let client: QueryClient;
+
+function openChat(projectId = 'p1', missing = false) {
+  showNewSession(projectId);
+  return render(
+    <QueryClientProvider client={client}>
+      <TooltipProvider>
+        <NewSessionChat project={{ id: projectId, name: 'Project', path: '/repo', sort: 0, created_at: 0, missing }} />
+        <Toaster />
+      </TooltipProvider>
+    </QueryClientProvider>,
+  );
+}
+
+const sendButton = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Send' });
+const message = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'First message' });
+const writeMessage = () => fireEvent.change(message(), { target: { value: 'Continue login\nAdd a regression test' } });
+const placeButton = () => screen.getByRole<HTMLButtonElement>('button', { name: /^Where to run:/ });
+const options = () => within(screen.getByRole('listbox')).getAllByRole('option').map((option) => option.textContent);
+const onView = () => useUiStore.getState().sessionByProject.p1;
+const place = () => vi.mocked(api.sessionCreate).mock.lastCall?.[0].place;
+
+async function choose(name: string, option: string) {
+  const trigger = screen.getByRole<HTMLButtonElement>('combobox', { name });
+  await waitFor(() => expect(trigger.disabled).toBe(false));
+  fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+  fireEvent.click(await screen.findByRole('option', { name: option }));
+}
+
+async function attachNotes() {
+  const attachment = new File(['notes'], 'notes.txt', { type: 'text/plain' });
+  Object.defineProperty(attachment, 'arrayBuffer', { value: async () => new Uint8Array([110, 111, 116, 101, 115]).buffer });
+  fireEvent.drop(message(), { dataTransfer: { files: [attachment], types: ['Files'] } });
+  await screen.findByRole('button', { name: 'Remove notes.txt' });
+}
+
+async function openPlaces() {
+  // The message box takes the focus in the next frame, which would close the popover.
+  await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+  fireEvent.click(placeButton());
+  const input = await screen.findByRole('combobox', { name: 'Folder or branch' });
+  await screen.findByRole('option', { name: /feature\/import/ });
+  return input;
+}
+
+async function enterBranch(branch: string) {
+  fireEvent.change(await openPlaces(), { target: { value: branch } });
+}
+
+async function send() {
+  await waitFor(() => expect(sendButton().disabled).toBe(false));
+  fireEvent.click(sendButton());
+}
+
+beforeAll(() => {
+  HTMLElement.prototype.scrollIntoView ??= () => {};
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+});
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(qk.sessionList, [other]);
+  for (const key of ['new-session:p1', 'new-session:p2', created.id]) clearComposerDraft(key);
+  useUiStore.setState({ projectId: null, sessionByProject: {}, newSessions: {} });
+  vi.mocked(api.gitBranches).mockResolvedValue(branchInfo);
+  vi.mocked(api.gitRemoteBranches).mockResolvedValue(['origin/release']);
+  vi.mocked(api.worktreeList).mockResolvedValue(worktrees);
+  vi.mocked(api.modelCatalog).mockResolvedValue({
+    current: null, default_model: 'baseline', models: [
+      { value: 'advanced', display_name: 'Advanced', description: '', reasoning_efforts: [{ value: 'high' }] },
+    ],
+  });
+  vi.mocked(api.settingsGet).mockResolvedValue(null);
+  vi.mocked(api.sessionListModels).mockResolvedValue({ models: [], current: null });
+  vi.mocked(api.sessionListCommands).mockResolvedValue({ commands: [] });
+  vi.mocked(api.sessionList).mockResolvedValue([other, created]);
+  vi.mocked(api.sessionCreate).mockResolvedValue(created);
+});
+
+afterEach(() => {
+  for (const button of screen.queryAllByRole('button', { name: /dismiss/i })) fireEvent.click(button);
+  vi.unstubAllEnvs();
+});
+
+it('opens an empty chat with the focus in the message box and creates nothing', async () => {
+  openChat();
+  expect(screen.getByRole('heading', { name: 'What do you want to work on?' })).toBeTruthy();
+  await waitFor(() => expect(document.activeElement).toBe(message()));
+  expect(message().value).toBe('');
+  expect(sendButton().disabled).toBe(true);
+  expect(placeButton().textContent).toContain('Project folder');
+  expect(api.sessionCreate).not.toHaveBeenCalled();
+});
+
+it('starts the session with its first message, after the choices are set', async () => {
+  openChat();
+  await choose('Agent', 'Codex');
+  await choose('Model', 'Advanced');
+  await choose('Reasoning effort', 'High');
+  await choose('Permission mode', 'Auto');
+  writeMessage();
+  await attachNotes();
+  fireEvent.keyDown(message(), { key: 'Enter', shiftKey: true });
+  expect(api.sessionCreate).not.toHaveBeenCalled();
+  fireEvent.keyDown(message(), { key: 'Enter' });
+  await waitFor(() => expect(onView()).toBe('s1'));
+  expect(api.sessionCreate).toHaveBeenCalledExactlyOnceWith({
+    projectId: 'p1', place: { kind: 'project' }, engine: 'codex', permissionMode: 'accept_edits',
+  });
+  expect(api.sessionSetModel).toHaveBeenCalledWith('s1', 'advanced');
+  expect(api.sessionSetReasoningEffort).toHaveBeenCalledWith('s1', 'high', 'advanced', null);
+  expect(api.sessionPromptQueue).toHaveBeenCalledExactlyOnceWith('s1', expect.objectContaining({
+    kind: 'enqueue', text: 'Continue login\nAdd a regression test',
+    files: [{ name: 'notes.txt', data_b64: 'bm90ZXM=' }],
+  }));
+  const order = [api.sessionSetModel, api.sessionSetReasoningEffort, api.sessionPromptQueue].map((call) => vi.mocked(call).mock.invocationCallOrder[0]);
+  expect(order).toEqual([...order].sort((a, b) => a - b));
+  expect(client.getQueryData<Session[]>(qk.sessionList)?.map(({ id }) => id)).toEqual(['other', 's1']);
+});
+
+describe('an unsent session', () => {
+  it('keeps the message, the attachments and the choices for each project', async () => {
+    openChat();
+    writeMessage();
+    await attachNotes();
+    await choose('Agent', 'Codex');
+    fireEvent.click(await openPlaces().then(() => screen.getByRole('option', { name: /feature\/import/ })));
+    cleanup();
+
+    openChat('p2');
+    expect(message().value).toBe('');
+    expect(placeButton().textContent).toContain('Project folder');
+    expect(screen.getByRole('combobox', { name: 'Agent' }).textContent).toBe('Claude');
+    fireEvent.change(message(), { target: { value: 'Other project' } });
+    cleanup();
+
+    openChat();
+    expect(message().value).toBe('Continue login\nAdd a regression test');
+    expect(screen.getByRole('button', { name: 'Remove notes.txt' })).toBeTruthy();
+    expect(placeButton().textContent).toContain('feature/import');
+    expect(screen.getByRole('combobox', { name: 'Agent' }).textContent).toBe('Codex');
+    cleanup();
+    openChat('p2');
+    expect(message().value).toBe('Other project');
+  });
+
+  it('stays with its message when the close shortcut is pressed', async () => {
+    client.setQueryData(qk.projects, [{ id: 'p1', name: 'Project', path: '/repo' }]);
+    openChat();
+    render(<QueryClientProvider client={client}><CommandDialog /></QueryClientProvider>);
+    writeMessage();
+    expect(fireEvent.keyDown(message(), { code: 'KeyW', metaKey: IS_MAC, ctrlKey: !IS_MAC })).toBe(false);
+    expect(onView()).toBeNull();
+    expect(message().value).toBe('Continue login\nAdd a regression test');
+  });
+
+  it('is gone once the message was sent', async () => {
+    openChat();
+    await choose('Agent', 'Codex');
+    writeMessage();
+    await send();
+    await waitFor(() => expect(onView()).toBe('s1'));
+    cleanup();
+    openChat();
+    expect(message().value).toBe('');
+    expect(screen.getByRole('combobox', { name: 'Agent' }).textContent).toBe('Claude');
+  });
+});
+
+describe('where to run', () => {
+  it('offers the project folder, the worktrees and the other branches', async () => {
+    openChat();
+    const input = await openPlaces();
+    expect(options()).toEqual(['Project folderdevelop', 'feature/loginWorktree', 'bisectWorktree', 'feature/import', 'main']);
+    fireEvent.change(input, { target: { value: 'IMPORT' } });
+    expect(options()).toEqual(['feature/import']);
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    expect(screen.getByRole('option', { name: 'feature/import', selected: true })).toBeTruthy();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(await screen.findByText('The agent works in a new worktree of this branch.')).toBeTruthy();
+    writeMessage();
+    await send();
+    await waitFor(() => expect(place()).toEqual({ kind: 'branch', branch: 'feature/import' }));
+  });
+
+  it('starts a new branch from the default branch and says so', async () => {
+    openChat();
+    writeMessage();
+    await enterBranch('feature/new');
+    expect(await screen.findByText('The agent works in a new worktree. Its branch starts from main.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Use branch' }));
+    expect(screen.getByRole('status').textContent).toBe('The agent works in a new worktree. Its branch starts from main.');
+    await send();
+    await waitFor(() => expect(place()).toEqual({ kind: 'new_branch', branch: 'feature/new' }));
+  });
+
+  it.each([
+    ['origin/release', { kind: 'remote', name: 'origin/release' }],
+    ['f'.repeat(40), { kind: 'commit', sha: 'f'.repeat(40) }],
+  ])('starts a new branch from %s', async (base, base_ref) => {
+    openChat();
+    writeMessage();
+    await enterBranch('feature/new');
+    fireEvent.change(await screen.findByLabelText('Branch from'), { target: { value: base } });
+    expect(await screen.findByText(`The agent works in a new worktree. Its branch starts from ${base}.`)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Use branch' }));
+    await send();
+    await waitFor(() => expect(place()).toEqual({ kind: 'new_branch_from_ref', branch: 'feature/new', base_ref }));
+  });
+
+  it('does not send while the start of the branch is unknown', async () => {
+    openChat();
+    writeMessage();
+    await enterBranch('feature/new');
+    fireEvent.change(await screen.findByLabelText('Branch from'), { target: { value: 'release' } });
+    expect(await screen.findByText('Choose a remote branch or enter the full commit SHA.')).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Use branch' }).disabled).toBe(true);
+    expect(sendButton().disabled).toBe(true);
+    fireEvent.keyDown(message(), { key: 'Enter' });
+    expect(api.sessionCreate).not.toHaveBeenCalled();
+  });
+
+  it('does not send a new branch when the project has no default branch', async () => {
+    vi.mocked(api.gitBranches).mockResolvedValue({ ...branchInfo, default_branch: null });
+    openChat();
+    writeMessage();
+    await enterBranch('feature/new');
+    expect(await screen.findByText('No default branch is available.')).toBeTruthy();
+    expect(sendButton().disabled).toBe(true);
+  });
+
+  it.each([
+    ['typing its branch', () => enterBranch('feature/login'), '/worktrees/login'],
+    ['picking its branch', () => openPlaces().then(() => { fireEvent.click(screen.getByRole('option', { name: /feature\/login/ })); }), '/worktrees/login'],
+    ['picking its folder', () => openPlaces().then(() => { fireEvent.click(screen.getByRole('option', { name: /bisect/ })); }), '/worktrees/bisect'],
+  ])('uses a worktree that exists after %s', async (_, pick, path) => {
+    openChat();
+    writeMessage();
+    await pick();
+    await send();
+    await waitFor(() => expect(place()).toEqual({ kind: 'worktree', path }));
+  });
+
+  it('says that the project folder has the branch, and lets the user take the folder', async () => {
+    openChat();
+    writeMessage();
+    await enterBranch('develop');
+    expect(await screen.findByText('This branch is checked out in the project folder.')).toBeTruthy();
+    expect(sendButton().disabled).toBe(true);
+    fireEvent.click(screen.getByRole('option', { name: /Project folder/ }));
+    await send();
+    await waitFor(() => expect(place()).toEqual({ kind: 'project' }));
+  });
+
+  it('says that a worktree is gone', async () => {
+    openChat();
+    writeMessage();
+    await openPlaces();
+    fireEvent.click(screen.getByRole('option', { name: /bisect/ }));
+    vi.mocked(api.worktreeList).mockResolvedValue([]);
+    act(() => { void client.invalidateQueries({ queryKey: qk.allWorktrees }); });
+    expect(await screen.findByText('This worktree no longer exists.')).toBeTruthy();
+    expect(sendButton().disabled).toBe(true);
+  });
+
+  it('offers only the project folder without Git', async () => {
+    vi.mocked(api.gitBranches).mockResolvedValue({ is_repo: false, current: null, default_branch: null, branches: [], checked_out: [] });
+    vi.mocked(api.worktreeList).mockResolvedValue([]);
+    openChat();
+    writeMessage();
+    await waitFor(() => expect(document.activeElement).toBe(message()));
+    fireEvent.click(placeButton());
+    expect(await screen.findByText('This project is not a Git repository. The agent works in the project folder.')).toBeTruthy();
+    expect(screen.queryByRole('combobox', { name: 'Folder or branch' })).toBeNull();
+    await send();
+    await waitFor(() => expect(place()).toEqual({ kind: 'project' }));
+  });
+
+  it('says that the project folder is missing and does not send', async () => {
+    vi.mocked(api.gitBranches).mockRejectedValue(new Error('No such folder'));
+    openChat('p1', true);
+    writeMessage();
+    expect(screen.getByText('The project folder no longer exists.')).toBeTruthy();
+    expect(placeButton().disabled).toBe(true);
+    expect(sendButton().disabled).toBe(true);
+    fireEvent.keyDown(message(), { key: 'Enter' });
+    expect(api.sessionCreate).not.toHaveBeenCalled();
+  });
+
+  it('loads the branches again after a failure', async () => {
+    vi.mocked(api.gitBranches).mockRejectedValueOnce(new Error('git failed'));
+    openChat();
+    await waitFor(() => expect(document.activeElement).toBe(message()));
+    fireEvent.click(placeButton());
+    expect((await screen.findByRole('alert')).textContent).toBe('Could not load branches.');
+    expect(options()).toContain('Project folder');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await screen.findByRole('option', { name: 'feature/import' });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('the start', () => {
+  it('locks the chat, runs once, and leaves another session on view', async () => {
+    let finish!: (session: Session) => void;
+    vi.mocked(api.sessionCreate).mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    openChat();
+    writeMessage();
+    await send();
+    expect(await screen.findByText('Starting the session…')).toBeTruthy();
+    expect(message().disabled).toBe(true);
+    expect(placeButton().disabled).toBe(true);
+    expect(sendButton().disabled).toBe(true);
+    // Still locked when the user comes back to the chat, and then goes to another session.
+    cleanup();
+    openChat();
+    expect(message().disabled).toBe(true);
+    cleanup();
+    act(() => { useUiStore.getState().showSession('p1', 'other'); });
+    await act(async () => { finish(created); });
+    await waitFor(() => expect(api.sessionPromptQueue).toHaveBeenCalled());
+    expect(api.sessionCreate).toHaveBeenCalledTimes(1);
+    expect(onView()).toBe('other');
+    expect(client.getQueryData<Session[]>(qk.sessionList)?.map(({ id }) => id)).toContain('s1');
+    openChat();
+    await waitFor(() => expect(message().disabled).toBe(false));
+    expect(message().value).toBe('');
+  });
+
+  it('does not change the selected project', async () => {
+    let finish!: (session: Session) => void;
+    vi.mocked(api.sessionCreate).mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    openChat();
+    writeMessage();
+    await send();
+    act(() => { useUiStore.getState().selectProject('p2'); });
+    await act(async () => { finish(created); });
+    await waitFor(() => expect(onView()).toBe('s1'));
+    expect(useUiStore.getState().projectId).toBe('p2');
+  });
+
+  it('keeps the message and the choices when it fails, and then uses the branch that was created', async () => {
+    vi.mocked(api.sessionCreate).mockRejectedValueOnce(new Error('The agent could not start'));
+    openChat();
+    writeMessage();
+    await attachNotes();
+    await choose('Agent', 'Codex');
+    await enterBranch('feature/new');
+    fireEvent.click(await screen.findByRole('button', { name: 'Use branch' }));
+    vi.mocked(api.gitBranches).mockResolvedValue({ ...branchInfo, branches: [...branchInfo.branches, 'feature/new'] });
+    await send();
+    expect((await screen.findByRole('alert')).textContent).toBe('The agent could not start');
+    expect(message().value).toBe('Continue login\nAdd a regression test');
+    expect(screen.getByRole('button', { name: 'Remove notes.txt' })).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: 'Agent' }).textContent).toBe('Codex');
+    expect(onView()).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(message()));
+    fireEvent.keyDown(message(), { key: 'Enter' });
+    await waitFor(() => expect(onView()).toBe('s1'));
+    expect(vi.mocked(api.sessionCreate).mock.calls.map(([{ place }]) => place)).toEqual([
+      { kind: 'new_branch', branch: 'feature/new' }, { kind: 'branch', branch: 'feature/new' },
+    ]);
+  });
+
+  it('does not create a branch again that the user picked and that is gone', async () => {
+    vi.mocked(api.sessionCreate).mockRejectedValueOnce(new Error('Branch was removed'));
+    openChat();
+    writeMessage();
+    await openPlaces();
+    fireEvent.click(screen.getByRole('option', { name: 'feature/import' }));
+    vi.mocked(api.gitBranches).mockResolvedValue({ ...branchInfo, branches: ['develop', 'main'] });
+    await send();
+    expect(await screen.findByText('This branch is no longer available.')).toBeTruthy();
+    expect(sendButton().disabled).toBe(true);
+  });
+
+  it('moves a message that was not taken to the session, which sends it under the same ID', async () => {
+    vi.mocked(api.sessionPromptQueue).mockRejectedValueOnce(new Error('Send failed'));
+    openChat();
+    writeMessage();
+    await attachNotes();
+    await send();
+    expect(await screen.findByText('The session has started, but its first message was not sent. Send failed')).toBeTruthy();
+    expect(onView()).toBe('s1');
+    expect(message().value).toBe('');
+    cleanup();
+
+    render(
+      <QueryClientProvider client={client}>
+        <TooltipProvider><Composer session={created} status="idle" mode="ask" /></TooltipProvider>
+      </QueryClientProvider>,
+    );
+    const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message the agent' });
+    expect(box.value).toBe('Continue login\nAdd a regression test');
+    expect(screen.getByRole('button', { name: 'Remove notes.txt' })).toBeTruthy();
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await waitFor(() => expect(api.sessionPromptQueue).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.sessionPromptQueue).mock.calls[1]).toEqual(vi.mocked(api.sessionPromptQueue).mock.calls[0]);
+    expect(api.sessionCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not send the message when a choice was not taken', async () => {
+    vi.mocked(api.sessionSetModel).mockRejectedValueOnce(new Error('Unknown model'));
+    openChat();
+    await choose('Model', 'Advanced');
+    writeMessage();
+    await send();
+    expect(await screen.findByText('The session has started, but its first message was not sent. Unknown model')).toBeTruthy();
+    expect(api.sessionPromptQueue).not.toHaveBeenCalled();
+    expect(onView()).toBe('s1');
+  });
+});
+
+describe('the controls', () => {
+  const permissionMode = () => screen.getByRole('combobox', { name: 'Permission mode' });
+
+  it.each([
+    ['Claude', 'bypass', 'Default (Bypass)'],
+    ['Claude', null, 'Default (Auto)'],
+    ['Codex', null, 'Default (Ask)'],
+    ['Codex', 'ask', 'Default (Read-only)'],
+  ])('names the default permission mode of %s with %s saved', async (engine, saved, label) => {
+    vi.mocked(api.settingsGet).mockImplementation(async (key) => key === `${engine.toLowerCase()}_permission_mode_preference` ? saved : null);
+    openChat();
+    if (engine === 'Codex') await choose('Agent', 'Codex');
+    await waitFor(() => expect(permissionMode().textContent).toBe(label));
+  });
+
+  it('shows plain default permissions while the saved mode loads and after it fails', async () => {
+    let fail!: (error: Error) => void;
+    vi.mocked(api.settingsGet).mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+    openChat();
+    await waitFor(() => expect(api.settingsGet).toHaveBeenCalledWith('claude_permission_mode_preference'));
+    expect(permissionMode().textContent).toBe('Default permissions');
+    await act(async () => {
+      fail(new Error('Settings unavailable'));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(permissionMode().textContent).toBe('Default permissions');
+  });
+
+  it.each([
+    ['Claude', ['Default (Auto)', 'Ask', 'Edit', 'Auto']],
+    ['Codex', ['Default (Ask)', 'Read-only', 'Ask', 'Auto', 'Custom']],
+  ])('lists the permission modes of %s in the session menu order, without Bypass', async (engine, modes) => {
+    openChat();
+    if (engine === 'Codex') await choose('Agent', 'Codex');
+    await waitFor(() => expect(permissionMode().textContent).toBe(modes[0]));
+    fireEvent.keyDown(permissionMode(), { key: 'ArrowDown' });
+    expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(modes);
+  });
+
+  it('can start with the default model when the models do not load', async () => {
+    vi.mocked(api.modelCatalog).mockRejectedValue(new Error('No agent'));
+    openChat();
+    expect(await screen.findByText('Could not load models. You can use the agent default.')).toBeTruthy();
+    writeMessage();
+    await send();
+    await waitFor(() => expect(onView()).toBe('s1'));
+    expect(api.sessionSetModel).not.toHaveBeenCalled();
+  });
+
+  it.each([[true, ['Claude', 'Codex', 'Echo']], [false, ['Claude', 'Codex']]])('offers the test engine only in development builds (%s)', async (dev, engines) => {
+    vi.stubEnv('DEV', dev);
+    openChat();
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Agent' }), { key: 'ArrowDown' });
+    expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(engines);
+  });
+});

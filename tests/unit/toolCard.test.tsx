@@ -105,7 +105,7 @@ it('shows running Bash output as text and keeps the card open on failure', () =>
 it('previews Codex command output and exposes the final command, exit code and output', () => {
   const item: Extract<Item, { kind: 'tool' }> = {
     kind: 'tool', key: '1', tool_use_id: 'codex-shell', tool: 'Bash',
-    input: { command: 'printf test', cwd: '/workspace' }, steps: 0, ts: 1, previewOutput: true,
+    input: { command: 'printf test', cwd: '/project' }, steps: 0, ts: 1, previewOutput: true,
     shell: { status: 'running', output: 'one\ntwo\nthree\nfour' },
   };
   const { container, rerender } = render(<ToolCard item={item} />, { wrapper: TooltipProvider });

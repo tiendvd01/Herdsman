@@ -1,7 +1,7 @@
-// UI selection (open project/workspace/session, panels, theme); remembers the latest choice.
+// UI selection (project, session, panels, theme); remembers the latest choice.
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { Engine, PermissionMode, Session, SessionStatus, Workspace } from '@/lib/types';
+import type { Engine, PermissionMode, Session, SessionStatus } from '@/lib/types';
 import { clampWidth, COMPOSER, LEFT, RIGHT } from '@/lib/layout';
 import { DEFAULT_FONT } from '@/lib/fonts';
 import { clampContentStep, clampZoom, CONTENT_STEP, nextZoom, normalizeCodeFontSize, ZOOM_DEFAULT } from '@/lib/uiZoom';
@@ -16,12 +16,9 @@ interface LiveStatus {
   state: SessionStatus;
   kind?: string | null;
   project_id?: string;
-  workspace_id?: string;
   completionSeq?: number;
   completionTs?: number;
 }
-
-type HistoryTab = { session: Session; workspace: Workspace };
 
 /** The new session chat of a project: what the user chose, and how the start goes. Empty text means the default. */
 export interface NewSession {
@@ -59,14 +56,6 @@ interface UiState {
   closing: Record<string, boolean>;
   setNewSession: (projectId: string, values: Partial<NewSession>) => void;
   clearNewSession: (projectId: string) => void;
-  workspaceId: string | null;
-  sessionByWorkspace: Record<string, string>;
-  workspaceTerminalTab: Record<string, { address: string } | undefined>;
-  selectWorkspaceTerminalTab: (workspaceId: string, address?: string) => void;
-  recentWorkspaceIds: string[];
-  reopenedWorkspaceIds: string[];
-  tempTabs: Record<string, string[]>; // finished sessions reopened from history (temporary tabs)
-  historyTabs: Record<string, Record<string, HistoryTab>>;
   collapsed: Record<string, boolean>;
   rightTab: RightTab;
   gitTreeView: boolean;
@@ -101,24 +90,13 @@ interface UiState {
   agentOutput: { sessionId: string; toolKey: string } | null;
   showAgentOutput: (sessionId: string, toolKey: string) => void;
   cmdOpen: boolean;
-  sessionLauncherOpen: boolean;
-  setSessionLauncherOpen: (open: boolean) => void;
   addProjectOpen: boolean;
-  newWorkspaceFor: string | null;
   screen: Screen;
-  workspaceTerminalNames: Record<string, string>;
-  setWorkspaceTerminalName: (address: string, name?: string) => void;
-  workspaceTerminalOpen: boolean;
-  setWorkspaceTerminalOpen: (open: boolean) => void;
-  selectWorkspace: (projectId: string, workspaceId: string | null) => void;
-  reopenWorkspace: (projectId: string, workspaceId: string) => void;
-  hideReopenedWorkspace: (workspaceId: string) => void;
-  selectSession: (workspaceId: string, sessionId: string | null) => void;
-  addTempTab: (workspaceId: string, sessionId: string) => void;
-  removeTempTab: (workspaceId: string, sessionId: string) => void;
-  openHistoryTab: (workspaceId: string, tab: HistoryTab) => void;
-  hideHistoryTab: (workspaceId: string, sessionId: string) => void;
-  toggleCollapsed: (projectId: string) => void;
+  terminalNames: Record<string, string>;
+  setTerminalName: (address: string, name?: string) => void;
+  /** The side panel shows its terminals in place of its tabs. */
+  terminalsOpen: boolean;
+  setTerminalsOpen: (open: boolean) => void;
   setCollapsed: (projectId: string, collapsed: boolean) => void;
   setRightTab: (t: RightTab) => void;
   toggleGitTreeView: () => void;
@@ -148,7 +126,6 @@ interface UiState {
   acknowledgeCompletion: (session: Session) => void;
   setCmdOpen: (o: boolean) => void;
   setAddProjectOpen: (o: boolean) => void;
-  setNewWorkspaceFor: (projectId: string | null) => void;
 }
 
 export const useUiStore = create<UiState>()(
@@ -176,12 +153,6 @@ export const useUiStore = create<UiState>()(
         newSessions: { ...s.newSessions, [projectId]: { ...NEW_SESSION, ...s.newSessions[projectId], ...values } },
       })),
       clearNewSession: (projectId) => set((s) => ({ newSessions: { ...s.newSessions, [projectId]: undefined } })),
-      workspaceId: null,
-      sessionByWorkspace: {},
-      recentWorkspaceIds: [],
-      reopenedWorkspaceIds: [],
-      tempTabs: {},
-      historyTabs: {},
       collapsed: {},
       rightTab: 'agents',
       agentOutput: null,
@@ -210,74 +181,17 @@ export const useUiStore = create<UiState>()(
       statuses: {},
       viewedCompletions: {},
       cmdOpen: false,
-      sessionLauncherOpen: false,
-      setSessionLauncherOpen: (open) => set(open ? { sessionLauncherOpen: true, screen: 'projects' } : { sessionLauncherOpen: false }),
       addProjectOpen: false,
-      newWorkspaceFor: null,
       screen: 'projects',
-      workspaceTerminalNames: {},
-      workspaceTerminalTab: {},
-      selectWorkspaceTerminalTab: (workspaceId, address) => set((s) => ({
-        workspaceTerminalTab: { ...s.workspaceTerminalTab, [workspaceId]: address ? { address } : undefined },
-      })),
-      setWorkspaceTerminalName: (address, name) => set((s) => {
-        const workspaceTerminalNames = { ...s.workspaceTerminalNames };
-        if (name) workspaceTerminalNames[address] = name;
-        else delete workspaceTerminalNames[address];
-        return { workspaceTerminalNames };
+      terminalNames: {},
+      setTerminalName: (address, name) => set((s) => {
+        const terminalNames = { ...s.terminalNames };
+        if (name) terminalNames[address] = name;
+        else delete terminalNames[address];
+        return { terminalNames };
       }),
-      workspaceTerminalOpen: false,
-      setWorkspaceTerminalOpen: (open) => set({ workspaceTerminalOpen: open }),
-      selectWorkspace: (projectId, workspaceId) => set((s) => ({
-        projectId,
-        workspaceId,
-        sessionLauncherOpen: false,
-        recentWorkspaceIds: workspaceId
-          ? [workspaceId, ...s.recentWorkspaceIds.filter((id) => id !== workspaceId)].slice(0, 10)
-          : s.recentWorkspaceIds,
-      })),
-      reopenWorkspace: (projectId, workspaceId) => {
-        get().selectWorkspace(projectId, workspaceId);
-        set((s) => ({
-          collapsed: { ...s.collapsed, [projectId]: false },
-          reopenedWorkspaceIds: s.reopenedWorkspaceIds.includes(workspaceId)
-            ? s.reopenedWorkspaceIds
-            : [...s.reopenedWorkspaceIds, workspaceId],
-        }));
-      },
-      hideReopenedWorkspace: (workspaceId) => set((s) => ({
-        reopenedWorkspaceIds: s.reopenedWorkspaceIds.filter((id) => id !== workspaceId),
-      })),
-      selectSession: (workspaceId, sessionId) =>
-        set((s) => {
-          const sessionByWorkspace = { ...s.sessionByWorkspace };
-          if (sessionId === null) delete sessionByWorkspace[workspaceId];
-          else sessionByWorkspace[workspaceId] = sessionId;
-          return sessionId === null ? { sessionByWorkspace } : {
-            workspaceId, sessionByWorkspace,
-            workspaceTerminalTab: { ...s.workspaceTerminalTab, [workspaceId]: undefined },
-          };
-        }),
-      addTempTab: (workspaceId, sessionId) =>
-        set((s) => {
-          const cur = s.tempTabs[workspaceId] ?? [];
-          return cur.includes(sessionId) ? s : { tempTabs: { ...s.tempTabs, [workspaceId]: [...cur, sessionId] } };
-        }),
-      removeTempTab: (workspaceId, sessionId) =>
-        set((s) => ({ tempTabs: { ...s.tempTabs, [workspaceId]: (s.tempTabs[workspaceId] ?? []).filter((x) => x !== sessionId) } })),
-      openHistoryTab: (workspaceId, tab) => set((s) => ({
-        historyTabs: { ...s.historyTabs, [workspaceId]: { ...s.historyTabs[workspaceId], [tab.session.id]: tab } },
-        sessionByWorkspace: { ...s.sessionByWorkspace, [workspaceId]: tab.session.id },
-        workspaceTerminalTab: { ...s.workspaceTerminalTab, [workspaceId]: undefined },
-      })),
-      hideHistoryTab: (workspaceId, sessionId) => set((s) => {
-        const tabs = { ...s.historyTabs[workspaceId] };
-        delete tabs[sessionId];
-        const sessionByWorkspace = { ...s.sessionByWorkspace };
-        if (sessionByWorkspace[workspaceId] === sessionId) delete sessionByWorkspace[workspaceId];
-        return { historyTabs: { ...s.historyTabs, [workspaceId]: tabs }, sessionByWorkspace };
-      }),
-      toggleCollapsed: (projectId) => set((s) => ({ collapsed: { ...s.collapsed, [projectId]: !s.collapsed[projectId] } })),
+      terminalsOpen: false,
+      setTerminalsOpen: (terminalsOpen) => set({ terminalsOpen }),
       setCollapsed: (projectId, collapsed) => set((s) => ({ collapsed: { ...s.collapsed, [projectId]: collapsed } })),
       setRightTab: (rightTab) => set({ rightTab, rightOpen: true }),
       toggleGitTreeView: () => set((s) => ({ gitTreeView: !s.gitTreeView })),
@@ -300,7 +214,7 @@ export const useUiStore = create<UiState>()(
       setNotesModel: (notesModel) => set({ notesModel }),
       noteDialog: null,
       setNoteDialog: (noteDialog) => set({ noteDialog }),
-      setScreen: (screen) => set({ screen, sessionLauncherOpen: false }),
+      setScreen: (screen) => set({ screen }),
       zoomIn: () => set((s) => ({ zoom: nextZoom(s.zoom, 1), zoomFlash: { kind: 'zoom', at: Date.now() } })),
       zoomOut: () => set((s) => ({ zoom: nextZoom(s.zoom, -1), zoomFlash: { kind: 'zoom', at: Date.now() } })),
       zoomReset: () => set({ zoom: ZOOM_DEFAULT, zoomFlash: { kind: 'zoom', at: Date.now() } }),
@@ -321,7 +235,6 @@ export const useUiStore = create<UiState>()(
       }),
       setCmdOpen: (cmdOpen) => set({ cmdOpen }),
       setAddProjectOpen: (addProjectOpen) => set({ addProjectOpen }),
-      setNewWorkspaceFor: (newWorkspaceFor) => set({ newWorkspaceFor }),
     }),
     {
       name: 'herdsman-ui',
@@ -342,7 +255,7 @@ export const useUiStore = create<UiState>()(
         gitCompareTreeView: s.gitCompareTreeView,
         rightOpen: s.rightOpen,
         rightWidth: s.rightWidth,
-        workspaceTerminalNames: s.workspaceTerminalNames,
+        terminalNames: s.terminalNames,
         sidebarOpen: s.sidebarOpen,
         sidebarWidth: s.sidebarWidth,
         composerHeight: s.composerHeight,
@@ -393,9 +306,9 @@ export function migrateUi(persisted: unknown, version: number): Partial<UiState>
     delete p.backgroundBlur;
   }
   if (version < 6) {
-    // Sessions took the place of workspaces, and the sessions of before were deleted.
-    for (const key of ['workspaceId', 'sessionByWorkspace', 'recentWorkspaceIds', 'reopenedWorkspaceIds',
-      'collapsed', 'workspaceTerminalNames', 'viewedCompletions']) delete p[key];
+    // These name sessions that the update deleted.
+    delete p.collapsed;
+    delete p.viewedCompletions;
   }
   return p as Partial<UiState>;
 }
@@ -410,7 +323,8 @@ function completionKey(session: Session, live?: LiveStatus): string | undefined 
   if (seq !== undefined) return `turn:${seq}`;
 }
 
-export function sessionTabStatus(session: Session, live?: LiveStatus, viewed?: string): SessionStatus {
+/** The state that a row or a project shows: what the user has seen is idle. */
+export function shownStatus(session: Session, live?: LiveStatus, viewed?: string): SessionStatus {
   const key = completionKey(session, live);
   const status = live?.state ?? session.status;
   if (key !== undefined) return key === viewed ? 'idle' : status === 'error' ? 'error' : 'done';

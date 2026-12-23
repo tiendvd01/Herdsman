@@ -6,6 +6,7 @@ import { AppShell } from '@/components/layout/AppShell';
 import { Toaster } from '@/components/ui/toast';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { useUiStore } from '@/stores/useUiStore';
+import { testSession } from './testSession';
 
 const native = vi.hoisted(() => ({ invoke: vi.fn(), mac: false }));
 vi.mock('@/lib/platform', async (importOriginal) => ({
@@ -22,7 +23,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 vi.mock('@tauri-apps/api/event', () => ({ listen: async () => () => {} }));
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ onCloseRequested: async () => () => {} }) }));
 vi.mock('@/components/layout/Sidebar', () => ({ Sidebar: () => <nav aria-label="Project sidebar" /> }));
-vi.mock('@/components/layout/WorkspaceView', () => ({ WorkspaceView: () => <section aria-label="Active workspace" /> }));
+vi.mock('@/components/session/SessionPane', () => ({ SessionPane: () => <section aria-label="Session on view" /> }));
 vi.mock('@/components/panels/RightPanel', () => ({ RightPanel: () => <aside aria-label="Right panel" /> }));
 vi.mock('@/components/settings/SettingsView', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/components/settings/SettingsView')>(),
@@ -33,7 +34,6 @@ vi.mock('@/components/layout/ZoomIndicator', () => ({ ZoomIndicator: () => null 
 vi.mock('@/lib/zoomShortcuts', () => ({ useZoomEffect: () => {} }));
 vi.mock('@/lib/queries', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/queries')>(),
-  useWorkspaces: () => ({ data: [] }),
   useAppInfo: () => ({ data: { hc_connected: true, node_path: '/bin/node' } }),
   useSavedProjects: () => ({ data: [
     { id: 'a', name: 'Project A' }, { id: 'b', name: 'Project B', closed: true }, { id: 'c', name: 'Local Folder' },
@@ -67,7 +67,7 @@ async function filterByProject(name: string) {
 
 it('filters and updates only selected PR notifications in the current scope', async () => {
   useUiStore.getState().setScreen('projects');
-  useUiStore.getState().selectWorkspace('a', 'workspace-a');
+  useUiStore.getState().showSession('a', 'session-a');
   const a = { id: 'a', name: 'Project A' };
   const b = { id: 'b', name: 'Project B' };
   const snapshot = {
@@ -189,9 +189,9 @@ it('filters and updates only selected PR notifications in the current scope', as
   expect(list.getByRole<HTMLInputElement>('checkbox', { name: /^Select Shared change/ }).checked).toBe(true);
 });
 
-it('opens a separate PR screen, filters content and routes unread events without changing the workspace', async () => {
+it('opens a separate PR screen, filters content and routes unread events without changing what is on view', async () => {
   useUiStore.getState().setScreen('projects');
-  useUiStore.getState().selectWorkspace('a', 'workspace-a');
+  useUiStore.getState().showSession('a', 'session-a');
   const pr = { number: 4, isDraft: false, reviewDecision: null, ci: 'FAILURE', mergeStateStatus: 'BEHIND', baseRefName: 'main', headRefName: 'feature/work', updatedAt: '2026-11-25T09:30:00Z' };
   native.invoke.mockImplementation(async (command) => command === 'pull_requests_refresh' ? {
     account: 'developer',
@@ -234,7 +234,7 @@ it('opens a separate PR screen, filters content and routes unread events without
   expect(icon.textContent).toBe('');
   expect(icon.querySelector('[data-slot="unread-dot"]')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Expand navigation' }).getAttribute('aria-expanded')).toBe('false');
-  expect(screen.queryByRole('region', { name: 'Active workspace' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Session on view' })).toBeNull();
   expect(screen.queryByRole('complementary', { name: 'Right panel' })).toBeNull();
   const picker = screen.getByRole('combobox', { name: 'Filter by project' });
   expect(picker.textContent).toBe('All projects');
@@ -310,9 +310,9 @@ it('opens a separate PR screen, filters content and routes unread events without
   fireEvent.click(projects);
   expect(projects.getAttribute('aria-current')).toBe('page');
   expect(screen.getByRole('navigation', { name: 'Project sidebar' })).toBeTruthy();
-  expect(screen.getByRole('region', { name: 'Active workspace' })).toBeTruthy();
+  expect(screen.getByRole('region', { name: 'Session on view' })).toBeTruthy();
   expect(screen.getByRole('complementary', { name: 'Right panel' })).toBeTruthy();
-  expect(useUiStore.getState().workspaceId).toBe('workspace-a');
+  expect(useUiStore.getState()).toMatchObject({ projectId: 'a', sessionByProject: { a: 'session-a' } });
   fireEvent.click(icon);
   expect(screen.getByRole('tab', { name: /^Authored by Me/, selected: true })).toBeTruthy();
 
@@ -326,7 +326,7 @@ it('opens a separate PR screen, filters content and routes unread events without
 
 it('keeps module headings in main and shows the Settings heading once', () => {
   useUiStore.getState().setScreen('projects');
-  useUiStore.getState().selectWorkspace('a', 'workspace-a');
+  useUiStore.getState().showSession('a', 'session-a');
   native.invoke.mockResolvedValue({ projects: {}, notifications: [] });
   render(<QueryClientProvider client={new QueryClient()}><TooltipProvider><AppShell /></TooltipProvider></QueryClientProvider>);
 
@@ -341,7 +341,7 @@ it('keeps module headings in main and shows the Settings heading once', () => {
   fireEvent.click(within(settingsNav).getByRole('button', { name: 'Notifications' }));
   expect(main.contains(screen.getByRole('heading', { name: 'Settings: notifications' }))).toBe(true);
   expect(screen.queryByRole('dialog')).toBeNull();
-  expect(screen.queryByRole('region', { name: 'Active workspace' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Session on view' })).toBeNull();
 
   fireEvent.click(screen.getByRole('button', { name: 'Skills' }));
   expect(screen.getByRole('button', { name: 'Skills', current: 'page' })).toBeTruthy();
@@ -351,7 +351,7 @@ it('keeps module headings in main and shows the Settings heading once', () => {
   expect(picker.getByRole('button', { name: 'Local Folder' })).toBeTruthy();
   fireEvent.click(picker.getByRole('button', { name: 'Project B' }));
   expect(screen.getByRole('main').contains(screen.getByText('Project skill configuration: b'))).toBe(true);
-  expect(useUiStore.getState().workspaceId).toBe('workspace-a');
+  expect(useUiStore.getState()).toMatchObject({ projectId: 'a', sessionByProject: { a: 'session-a' } });
   expect(screen.queryByRole('navigation', { name: 'Settings sections' })).toBeNull();
 
   fireEvent.click(screen.getByRole('button', { name: 'Pull Requests' }));
@@ -366,12 +366,12 @@ it('keeps module headings in main and shows the Settings heading once', () => {
   expect(within(pullRequests).getByRole('button', { name: /Refresh/ })).toBeTruthy();
 
   fireEvent.click(screen.getByRole('button', { name: 'Projects' }));
-  expect(screen.getByRole('region', { name: 'Active workspace' })).toBeTruthy();
+  expect(screen.getByRole('region', { name: 'Session on view' })).toBeTruthy();
 });
 
 it('keeps readable details through an offline refresh and removes them when access is lost', async () => {
   useUiStore.getState().setScreen('projects');
-  useUiStore.getState().selectWorkspace('a', 'workspace-a');
+  useUiStore.getState().showSession('a', 'session-a');
   const snapshot = {
     account: 'developer',
     projects: {
@@ -410,7 +410,7 @@ it('keeps readable details through an offline refresh and removes them when acce
 
 it('lists Inbox events once in time order and opens merged PRs without choosing a project', async () => {
   useUiStore.getState().setScreen('projects');
-  useUiStore.getState().selectWorkspace('a', 'workspace-a');
+  useUiStore.getState().showSession('a', 'session-a');
   native.invoke.mockImplementation(async (command) => command === 'pull_requests_refresh' ? {
     account: 'developer',
     projects: { a: { repository: 'me/shared', pulls: [] }, b: { repository: 'me/shared', pulls: [] } },
@@ -447,10 +447,10 @@ it('lists Inbox events once in time order and opens merged PRs without choosing 
   expect(screen.getByRole('tab', { name: /^Inbox/, selected: true })).toBeTruthy();
 });
 
-it.each([false, true])('delivers new PR notifications from the workspace (macOS: %s)', async (mac) => {
+it.each([false, true])('delivers new PR notifications on the Projects screen (macOS: %s)', async (mac) => {
   native.mac = mac;
   useUiStore.getState().setScreen('projects');
-  useUiStore.getState().selectWorkspace('a', 'workspace-a');
+  useUiStore.getState().showSession('a', 'session-a');
   const client = new QueryClient();
   const snapshot = {
     account: 'developer',
@@ -469,7 +469,7 @@ it.each([false, true])('delivers new PR notifications from the workspace (macOS:
   fireEvent.click(navigation.getByRole('button', { name: 'Pull Requests' }));
   await screen.findByRole('tab', { name: /^Inbox.*0/ });
   fireEvent.click(navigation.getByRole('button', { name: 'Projects' }));
-  expect(screen.getByRole('region', { name: 'Active workspace' })).toBeTruthy();
+  expect(screen.getByRole('region', { name: 'Session on view' })).toBeTruthy();
   hasUpdate = true;
   await act(() => client.invalidateQueries({ queryKey: ['pull-requests'] }));
   if (mac) {
@@ -494,7 +494,7 @@ it.each([false, true])('delivers new PR notifications from the workspace (macOS:
 
 it('shows event chips in Inbox and keeps type chips on toasts', async () => {
   useUiStore.getState().setScreen('projects');
-  useUiStore.getState().selectWorkspace('a', 'workspace-a');
+  useUiStore.getState().showSession('a', 'session-a');
   const client = new QueryClient();
   const cases = [
     ['Review requested', 'Warning'],
@@ -565,7 +565,7 @@ function detailFixture() {
 
 function renderDetailsShell() {
   useUiStore.getState().setScreen('projects');
-  useUiStore.getState().selectWorkspace('a', 'workspace-a');
+  useUiStore.getState().showSession('a', 'session-a');
   render(<QueryClientProvider client={new QueryClient()}><TooltipProvider><AppShell /></TooltipProvider></QueryClientProvider>);
   fireEvent.click(screen.getByRole('button', { name: 'Pull Requests' }));
 }
@@ -806,7 +806,7 @@ it('shows open HC terminals separately from the processes inside agent sessions'
   useUiStore.getState().setScreen('projects');
   const agent = {
     address: 'hc:agent', leftover: false, name: 'Build agent',
-    project: null, workspace: null, session: null, cwd: '/dev/app', created_ms: 42, pid: 1234, command: 'node', launch_command: null,
+    project: null, session: null, cwd: '/dev/app', created_ms: 42, pid: 1234, command: 'node', launch_command: null,
     usage: [
       { pid: 1234, name: 'shell', command: '/bin/zsh -l', cpu_percent: 1, memory_bytes: 128 * 1024 ** 2 },
       { pid: 4321, name: 'node', command: "node '/path with spaces/server.js' --port 3000", cpu_percent: 4, memory_bytes: 384 * 1024 ** 2 },
@@ -880,12 +880,13 @@ it.each([
   { mergeStateStatus: 'CLEAN', reviewDecision: 'CHANGES_REQUESTED', button: 'Check with AI', task: 'Review the requested changes' },
   { mergeStateStatus: 'DIRTY', button: 'Check with AI', task: 'merge conflicts with main' },
   { ci: 'FAILURE', button: 'Check with AI', task: 'Investigate the failing CI checks' },
-  { ci: 'ERROR', button: 'Check with AI', task: 'Investigate the failing CI checks' },
+  { ci: 'ERROR', worktreeBranch: 'other', button: 'Check with AI', task: 'Investigate the failing CI checks' },
   { failedCheck: true, button: 'Check with AI', task: 'Lint (TIMED_OUT)' },
   { failedWorkflow: true, button: 'Check with AI', task: 'Build (startup_failure, attempt 2, run 12)' },
   { unresolved: true, button: 'Check with AI', task: 'Handle a failed save.' },
 ])('prefills $button with "$task" when a PR needs action', async ({
   mergeStateStatus = 'CLEAN', reviewDecision = 'REVIEW_REQUIRED', ci = 'PENDING', failedCheck, failedWorkflow, unresolved, button, task,
+  worktreeBranch = 'feature',
 }) => {
   const snapshot = detailFixture();
   const draft = vi.spyOn(composer, 'setComposerDraft').mockImplementation(() => {});
@@ -917,11 +918,8 @@ it.each([
         { id: 'resolved', isResolved: true, comments: [{ id: '2', body: 'Already addressed.' }] },
       ] },
     };
-    if (command === 'workspace_list') return [
-      { id: 'workspace-a', project_id: 'a', name: 'Project checkout' },
-      { id: 'feature-workspace', project_id: 'a', name: 'PR worktree', branch: 'feature' },
-    ];
-    if (command === 'session_create') return { id: 'pr-check', workspace_id: 'feature-workspace', status: 'idle' };
+    if (command === 'worktree_list') return [{ path: '/worktrees/docs', branch: 'docs' }, { path: '/worktrees/pr', branch: worktreeBranch }];
+    if (command === 'session_create') return testSession({ id: 'pr-check', project_id: 'a' });
   });
 
   try {
@@ -936,22 +934,26 @@ it.each([
     expect(Boolean(screen.queryByRole('button', { name: 'Rebase' }))).toBe(mergeStateStatus === 'BEHIND');
     expect(screen.getByRole('button', { name: 'Check with AI' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: button }));
-    await waitFor(() => expect(screen.getByLabelText<HTMLSelectElement>('Workspace').value).toBe('feature-workspace'));
+    const place = screen.getByLabelText<HTMLSelectElement>('Where to run');
+    await waitFor(() => expect([...place.options].map(({ text }) => text)).toEqual(['Project folder', 'docs', worktreeBranch]));
+    const preselected = worktreeBranch === 'feature';
+    expect(place.value).toBe(preselected ? '/worktrees/pr' : '');
     fireEvent.click(screen.getByRole('button', { name: 'Open session' }));
     await waitFor(() => expect(draft).toHaveBeenCalledWith('pr-check', expect.stringContaining(task)));
     const prompt = draft.mock.calls[0]?.[1];
     expect(prompt).toContain('https://github.com/me/a/pull/4');
-    if (button === 'Rebase') {
-      expect(native.invoke.mock.calls).toContainEqual(['session_create', expect.objectContaining({ title: 'Rebase me/a #4' })]);
-    } else {
+    expect(native.invoke).toHaveBeenCalledWith('session_create', {
+      projectId: 'a', place: preselected ? { kind: 'worktree', path: '/worktrees/pr' } : { kind: 'project' }, engine: 'claude',
+      title: `${button === 'Rebase' ? 'Rebase' : 'Check'} me/a #4`,
+    });
+    if (button !== 'Rebase') {
       expect(prompt).toContain('Cover the failure case.');
       if (unresolved) expect(prompt).toContain('src/save.ts:9');
       else expect(prompt).not.toContain('src/save.ts:9');
       expect(prompt).not.toContain('Already addressed.');
     }
-    expect(native.invoke).toHaveBeenCalledWith('workspace_list', { projectId: 'a', includeArchived: false, includeClosed: true });
-    expect(useUiStore.getState().sessionByWorkspace['feature-workspace']).toBe('pr-check');
-    expect(native.invoke.mock.calls.some(([command]) => command === 'session_prompt')).toBe(false);
+    expect(useUiStore.getState()).toMatchObject({ screen: 'projects', projectId: 'a', sessionByProject: { a: 'pr-check' } });
+    expect(native.invoke.mock.calls.some(([command]) => String(command).startsWith('session_prompt'))).toBe(false);
   } finally {
     draft.mockRestore();
   }

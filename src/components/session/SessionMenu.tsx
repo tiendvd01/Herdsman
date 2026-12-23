@@ -1,5 +1,5 @@
 // What the user can do with a session, as the context menu of its row or as a button in the title line.
-import { useState, type ReactElement } from 'react';
+import { useRef, useState, type ReactElement } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { MoreHorizontal } from 'lucide-react';
 import { SidebarContextMenu } from '@/components/layout/SidebarContextMenu';
@@ -13,6 +13,8 @@ import { effectiveShortcut, shortcutLabel, useShortcutBindings } from '@/lib/key
 import { qk } from '@/lib/queries';
 import { sessionFolder, sessionTitle } from '@/lib/sessions';
 import type { Session } from '@/lib/types';
+import { useFileStore } from '@/stores/useFileStore';
+import { useUiStore } from '@/stores/useUiStore';
 
 /** `onView`: the shortcuts for the session on view work for this one. */
 export function SessionMenu({ session, onView, row }: { session: Session; onView: boolean; row?: ReactElement }) {
@@ -20,6 +22,8 @@ export function SessionMenu({ session, onView, row }: { session: Session; onView
   const bindings = useShortcutBindings();
   const [dialog, setDialog] = useState<'rename' | 'codegraph'>();
   const closeDialog = () => setDialog(undefined);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const logChosen = useRef(false);
   const folder = sessionFolder(session);
   const gone = session.folder_missing;
   const label = `Options for session ${sessionTitle(session)}`;
@@ -33,6 +37,13 @@ export function SessionMenu({ session, onView, row }: { session: Session; onView
       </DropdownMenuItem>
     );
   };
+  /** The drawer takes the focus, so it opens after the menu has given the focus back. */
+  function onClosed() {
+    if (!logChosen.current) return;
+    logChosen.current = false;
+    if (!onView) useUiStore.getState().showSession(session.project_id, session.id);
+    useFileStore.getState().openLog(session.id);
+  }
   const items = (
     <>
       <DropdownMenuGroup>
@@ -45,6 +56,7 @@ export function SessionMenu({ session, onView, row }: { session: Session; onView
       </DropdownMenuGroup>
       <DropdownMenuSeparator />
       <DropdownMenuGroup>
+        <DropdownMenuItem onSelect={() => { logChosen.current = true; }}>View log</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => setDialog('rename')}>Rename</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => requestClose(qc, session)}>Close session</DropdownMenuItem>
       </DropdownMenuGroup>
@@ -53,12 +65,16 @@ export function SessionMenu({ session, onView, row }: { session: Session; onView
 
   return (
     <>
-      {row ? <SidebarContextMenu row={row} label={label}>{items}</SidebarContextMenu> : (
+      {row ? <SidebarContextMenu row={row} label={label} onClosed={onClosed}>{items}</SidebarContextMenu> : (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="muted" size="icon-sm" className="shrink-0" aria-label={label} title="Session menu"><MoreHorizontal /></Button>
+            <Button ref={trigger} variant="muted" size="icon-sm" className="shrink-0" aria-label={label} title="Session menu"><MoreHorizontal /></Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">{items}</DropdownMenuContent>
+          <DropdownMenuContent align="end" onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            trigger.current?.focus();
+            onClosed();
+          }}>{items}</DropdownMenuContent>
         </DropdownMenu>
       )}
       <RenameDialog open={dialog === 'rename'} onOpenChange={closeDialog} title="Rename session" initial={session.title ?? ''}

@@ -29,7 +29,7 @@ import { useThemeColors } from '@/lib/theme';
 import type { Project, Session, SessionStatus } from '@/lib/types';
 import { readProjectOrder, useNavigationOrder } from '@/lib/useNavigationOrder';
 import { cn } from '@/lib/utils';
-import { sessionTabStatus, useUiStore } from '@/stores/useUiStore';
+import { shownStatus, useUiStore } from '@/stores/useUiStore';
 
 const selectProject = (id: string) => useUiStore.getState().selectProject(id);
 
@@ -108,7 +108,7 @@ export function ProjectBar() {
       {projects.length > 0 && (
         <div className="group/scroller relative min-w-0">
           {/* The selected tab sticks to the edges, so the scroll padding keeps it off a tab that gets the focus. */}
-          <div ref={scroller} role="tablist" aria-label="Open projects" data-reorder-scroll onKeyDown={moveFocus}
+          <div ref={scroller} role="tablist" aria-label="Open projects" data-project-tabs data-reorder-scroll onKeyDown={moveFocus}
             className="overflow-x-auto scroll-px-29 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {/* As wide as the tabs at their minimum width, so that a tab sticks along the whole way. */}
             <div ref={track} className="flex gap-0.5 py-0.5"
@@ -165,7 +165,7 @@ function ProjectTab({ project, selected, reorder, sessions, closing, onClose }: 
             )}
             <TruncatedText className="min-w-0 truncate">{project.name}</TruncatedText>
             {' '}
-            <Attention states={sessions.map((session) => sessionTabStatus(session, statuses[session.id], viewed[session.id]))} />
+            <Attention states={sessions.map((session) => shownStatus(session, statuses[session.id], viewed[session.id]))} />
           </button>
           <Button variant="muted" size="icon-sm" className="size-5 shrink-0 focus-visible:ring-inset focus-visible:ring-offset-0 [&_svg]:size-3"
             aria-label={`Close project ${project.name}`} tabIndex={selected ? 0 : -1} disabled={closing} onClick={() => onClose(project)}>

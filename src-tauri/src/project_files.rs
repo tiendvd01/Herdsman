@@ -289,6 +289,7 @@ pub(crate) fn resolve_inside(root: &Path, path: &Path) -> AppResult<(PathBuf, St
     resolve_reference(root, path, false)
 }
 
+/// Returns the file and its path in the folder, or its absolute path when it is outside.
 fn resolve_reference(
     root: &Path,
     reference: &Path,
@@ -306,17 +307,17 @@ fn resolve_reference(
             ))
         }
     };
-    let tab_path = relative
+    let shown = relative
         .unwrap_or(&path)
         .to_str()
         .ok_or_else(|| AppError::new("invalid_path", "Choose a UTF-8 file path."))?
         .to_owned();
     let path = if relative.is_some() {
-        resolve(&root, &tab_path)?
+        resolve(&root, &shown)?
     } else {
         path
     };
-    Ok((path, tab_path))
+    Ok((path, shown))
 }
 
 pub fn reference_exists(root: &Path, path: &Path, allow_external: bool) -> bool {
@@ -340,19 +341,11 @@ pub fn reveal_reference(root: &Path, reference: &Path) -> AppResult<()> {
 pub fn read_reference(
     root: &Path,
     path: &Path,
-    is_worktree: bool,
     allow_external: bool,
 ) -> AppResult<(String, Document)> {
-    let (path, tab_path) = resolve_reference(root, path, allow_external)?;
-    if !is_worktree && !Path::new(&tab_path).is_absolute() {
-        let document = read_document(&path)?;
-        return Ok((tab_path, document));
-    }
-    let document = read_absolute(&path)?;
-    let tab_path = path
-        .to_str()
-        .ok_or_else(|| AppError::new("invalid_path", "Choose a UTF-8 file path."))?;
-    Ok((tab_path.to_owned(), document))
+    let (path, shown) = resolve_reference(root, path, allow_external)?;
+    let document = if Path::new(&shown).is_absolute() { read_absolute(&path)? } else { read_document(&path)? };
+    Ok((shown, document))
 }
 
 pub fn read_absolute(path: &Path) -> AppResult<Document> {
@@ -393,7 +386,7 @@ pub fn save(root: &Path, relative: &str, baseline: &str, text: &str) -> AppResul
     if read_text(&open_file(&resolve(root, relative)?)?)? != baseline {
         return Err(AppError::new(
             "file_conflict",
-            "This file changed on disk. Your edits are still in this tab.",
+            "This file changed on disk. Your edits are still here.",
         ));
     }
     staged
@@ -524,24 +517,13 @@ mod tests {
         fs::write(dir.path().join("draft note.md"), "other content").unwrap();
 
         let (path, document) =
-            read_reference(&root, Path::new("./draft note.md"), false, false).unwrap();
+            read_reference(&root, Path::new("./draft note.md"), false).unwrap();
         assert_eq!(path, "draft note.md");
         assert_eq!(document.text, "folder content");
         let (path, document) =
-            read_reference(&root, &root.join("draft note.md"), false, true).unwrap();
+            read_reference(&root, &root.join("draft note.md"), true).unwrap();
         assert_eq!(path, "draft note.md");
         assert!(document.writable);
-        let (path, document) =
-            read_reference(&root, &root.join("draft note.md"), true, false).unwrap();
-        assert_eq!(
-            path,
-            root.canonicalize()
-                .unwrap()
-                .join("draft note.md")
-                .to_str()
-                .unwrap()
-        );
-        assert!(!document.writable);
     }
 
     #[test]
@@ -553,7 +535,7 @@ mod tests {
         fs::write(root.join("binary.dat"), b"a\0b").unwrap();
         for reference in ["../outside.txt", "missing.txt", ".", "binary.dat"] {
             assert!(
-                read_reference(&root, Path::new(reference), false, false).is_err(),
+                read_reference(&root, Path::new(reference), false).is_err(),
                 "{reference}"
             );
             assert_eq!(
@@ -561,12 +543,12 @@ mod tests {
                 reference == "binary.dat"
             );
         }
-        assert!(read_reference(&root, &dir.path().join("outside.txt"), false, false).is_err());
+        assert!(read_reference(&root, &dir.path().join("outside.txt"), false).is_err());
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(dir.path().join("outside.txt"), root.join("alias.txt"))
                 .unwrap();
-            assert!(read_reference(&root, Path::new("alias.txt"), false, false).is_err());
+            assert!(read_reference(&root, Path::new("alias.txt"), false).is_err());
             assert!(!reference_exists(&root, Path::new("alias.txt"), false));
         }
     }
@@ -583,7 +565,7 @@ mod tests {
 
         assert!(!reference_exists(&root, &draft, false));
         assert!(reference_exists(&root, &draft, true));
-        let (path, document) = read_reference(&root, &draft, true, true).unwrap();
+        let (path, document) = read_reference(&root, &draft, true).unwrap();
         assert_eq!(Path::new(&path), draft.canonicalize().unwrap());
         assert_eq!(document.text, "# External draft");
         assert!(!document.writable);
@@ -591,22 +573,22 @@ mod tests {
         let escape = Path::new("../issue 292/solution-v4-draft.md");
         assert!(!reference_exists(&root, escape, false));
         assert!(reference_exists(&root, escape, true));
-        assert_eq!(read_reference(&root, escape, true, true).unwrap().0, path);
+        assert_eq!(read_reference(&root, escape, true).unwrap().0, path);
         #[cfg(unix)]
         {
             let alias = root.join("alias.md");
             std::os::unix::fs::symlink(&draft, &alias).unwrap();
             assert!(reference_exists(&root, Path::new("alias.md"), true));
-            assert_eq!(read_reference(&root, &alias, false, true).unwrap().0, path);
+            assert_eq!(read_reference(&root, &alias, true).unwrap().0, path);
         }
 
         assert!(!reference_exists(&root, &outside, true));
-        assert!(read_reference(&root, &outside, false, true).is_err());
+        assert!(read_reference(&root, &outside, true).is_err());
         fs::write(&draft, b"a\0b").unwrap();
-        assert!(read_reference(&root, &draft, false, true).is_err());
+        assert!(read_reference(&root, &draft, true).is_err());
         fs::remove_file(&draft).unwrap();
         assert!(!reference_exists(&root, &draft, true));
-        assert!(read_reference(&root, &draft, false, true).is_err());
+        assert!(read_reference(&root, &draft, true).is_err());
     }
 
     #[test]
@@ -735,7 +717,7 @@ mod tests {
         assert_eq!(search(root, "example").unwrap()[0].path, relative);
         assert_eq!(read(root, relative).unwrap().text, "example");
         assert_eq!(
-            read_reference(root, &root.join(relative), true, false)
+            read_reference(root, &root.join(relative), false)
                 .unwrap()
                 .1
                 .text,

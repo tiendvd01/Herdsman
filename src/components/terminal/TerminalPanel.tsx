@@ -1,5 +1,5 @@
 import { lazy, Suspense, useId, useLayoutEffect, useRef, useState } from 'react';
-import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useIsMutating, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { ChevronDown, ChevronUp, Pencil, Plus, SquareTerminal, X } from 'lucide-react';
 import { ResizeHandle } from '@/components/layout/ResizeHandle';
 import { RenameDialog } from '@/components/project/RenameDialog';
@@ -8,90 +8,92 @@ import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { toast } from '@/components/ui/toast';
-import { api, errMsg, type WorkspaceTerminalRef } from '@/lib/api';
+import { api, errMsg, type TerminalRef } from '@/lib/api';
 import { qk } from '@/lib/queries';
+import type { Folder } from '@/lib/types';
 import { useUiStore } from '@/stores/useUiStore';
 import { useFileStore } from '@/stores/useFileStore';
 import { cn } from '@/lib/utils';
 
-const WorkspaceTerminal = lazy(() => import('./WorkspaceTerminal'));
+const TerminalView = lazy(() => import('./TerminalView'));
 
-export function isNeovimTerminal(terminal: WorkspaceTerminalRef) {
+export function isNeovimTerminal(terminal: TerminalRef) {
   return !!terminal.labels?.['herdsman.nvim_socket'];
 }
 
-export function activateWorkspaceTerminalTab(workspaceId: string, address: string) {
-  void useFileStore.getState().activate(workspaceId);
-  useUiStore.getState().selectWorkspaceTerminalTab(workspaceId, address);
+async function cacheTerminal(client: QueryClient, { path }: Folder, terminal: TerminalRef) {
+  const queryKey = qk.folderTerminals(path);
+  await client.cancelQueries({ queryKey });
+  client.setQueryData<TerminalRef[]>(queryKey, (items = []) => items.some(({ address }) => address === terminal.address)
+    ? items.map((item) => item.address === terminal.address ? terminal : item)
+    : [...items, terminal]);
+  void client.invalidateQueries({ queryKey });
 }
 
-export function useWorkspaceTerminals(workspaceId: string | undefined, visible: boolean, inTab = false) {
-  const queryKey = qk.workspaceTerminals(workspaceId ?? '');
-  const createKey = [...queryKey, inTab ? 'create-tab' : 'create'];
+/** Opens files in the one Neovim of a folder, which the drawer of the given view then shows. */
+export function useNeovim() {
+  const client = useQueryClient();
+  const open = useMutation({
+    mutationFn: ({ folder, path }: { view: string; folder: Folder; path: string }) => api.folderTerminalOpenNeovim(folder, path),
+    onSuccess: async (terminal, { view, folder }) => {
+      await cacheTerminal(client, folder, terminal);
+      useFileStore.getState().openNeovim(view, folder, terminal.address);
+    },
+    onError: (error) => toast(errMsg(error), 'error'),
+  });
+  return {
+    opening: open.isPending,
+    open: (view: string, folder: Folder, path: string) =>
+      useFileStore.getState().leave(view, () => open.mutate({ view, folder, path })),
+  };
+}
+
+function useFolderTerminals(folder: Folder, visible: boolean) {
+  const queryKey = qk.folderTerminals(folder.path);
+  const createKey = [...queryKey, 'create'];
   const client = useQueryClient();
   const [selected, setSelected] = useState<string>();
   const list = useQuery({
     queryKey,
-    queryFn: () => api.workspaceTerminalList(workspaceId!),
-    enabled: visible && !!workspaceId,
+    queryFn: () => api.folderTerminalList(folder),
+    enabled: visible,
     retry: false,
     // terminals:changed and hc:connection refresh the list; each request starts an hc process.
     refetchInterval: ({ state }) => state.error ? 1000 : false,
   });
-  const terminals = list.isError ? [] : (list.data ?? []).filter((terminal) =>
-    (isNeovimTerminal(terminal) || terminal.labels?.['herdsman.terminal_view'] === 'tab') === inTab);
+  const terminals = list.isError ? [] : (list.data ?? []).filter((terminal) => !isNeovimTerminal(terminal));
   const active = terminals.find(({ address }) => address === selected)?.address ?? terminals[0]?.address;
-  async function cacheTerminal(terminal: WorkspaceTerminalRef, id: string) {
-    const queryKey = qk.workspaceTerminals(id);
-    await client.cancelQueries({ queryKey });
-    client.setQueryData<WorkspaceTerminalRef[]>(queryKey, (items = []) => items.some(({ address }) => address === terminal.address)
-      ? items.map((item) => item.address === terminal.address ? terminal : item)
-      : [...items, terminal]);
-    void client.invalidateQueries({ queryKey });
-  }
   const create = useMutation({
     mutationKey: createKey,
-    mutationFn: (id: string) => inTab ? api.workspaceTerminalCreateTab(id) : api.workspaceTerminalCreate(id),
-    onSuccess: async (terminal, id) => {
-      await cacheTerminal(terminal, id);
-      if (useUiStore.getState().workspaceId !== id) return;
-      if (inTab) activateWorkspaceTerminalTab(id, terminal.address);
-      else setSelected(terminal.address);
+    mutationFn: api.folderTerminalCreate,
+    onSuccess: async (terminal, folder: Folder) => {
+      await cacheTerminal(client, folder, terminal);
+      setSelected(terminal.address);
     },
-    onError: (error) => { if (inTab) toast(errMsg(error), 'error'); },
-  });
-  const openNeovim = useMutation({
-    mutationFn: ({ id, path }: { id: string; path: string }) => api.workspaceTerminalOpenNeovim(id, path),
-    onSuccess: async (terminal, { id }) => {
-      await cacheTerminal(terminal, id);
-      const ui = useUiStore.getState();
-      if (ui.workspaceId !== id || ui.screen !== 'projects') return;
-      activateWorkspaceTerminalTab(id, terminal.address);
-    },
-    onError: (error) => toast(errMsg(error), 'error'),
   });
   const close = useMutation({
     mutationKey: [...queryKey, 'close'],
-    mutationFn: ({ id, address }: { id: string; address: string }) => api.workspaceTerminalStop(id, address),
-    onSuccess: async (_, { id, address }) => {
-      const queryKey = qk.workspaceTerminals(id);
+    mutationFn: ({ folder, address }: { folder: Folder; address: string }) => api.folderTerminalStop(folder, address),
+    onSuccess: async (_, { folder, address }) => {
+      const queryKey = qk.folderTerminals(folder.path);
       await client.cancelQueries({ queryKey });
-      client.setQueryData<WorkspaceTerminalRef[]>(queryKey, (items) => items?.filter((item) => item.address !== address));
+      client.setQueryData<TerminalRef[]>(queryKey, (items) => items?.filter((item) => item.address !== address));
       setSelected((current) => current === address ? undefined : current);
-      useUiStore.getState().setWorkspaceTerminalName(address);
+      useUiStore.getState().setTerminalName(address);
       void client.invalidateQueries({ queryKey });
     },
     onError: (error) => toast(errMsg(error), 'error'),
   });
 
   const creating = useIsMutating({ mutationKey: createKey }) > 0;
-  return { terminals, active, setSelected, list, create, close, creating, openNeovim };
+  return { terminals, active, setSelected, list, create, close, creating };
 }
 
-export function WorkspaceTerminalPanel({ workspaceId, visible, terminals, active, setSelected, list, create, close, creating }:
-  ReturnType<typeof useWorkspaceTerminals> & { workspaceId: string; visible: boolean }) {
+/** The terminals of a folder, which all its sessions share. Neovim is in the drawer instead. */
+export function TerminalPanel({ folder, visible }: { folder: Folder; visible: boolean }) {
+  const { terminals, active, setSelected, list, create, close, creating } = useFolderTerminals(folder, visible);
   const id = useId();
-  const names = useUiStore((s) => s.workspaceTerminalNames);
+  const names = useUiStore((s) => s.terminalNames);
   const [menu, setMenu] = useState<{ address: string; name: string; x: number; y: number }>();
   const [renaming, setRenaming] = useState<{ address: string; name: string }>();
   const menuTab = useRef<HTMLButtonElement | null>(null);
@@ -100,8 +102,8 @@ export function WorkspaceTerminalPanel({ workspaceId, visible, terminals, active
   const [availableHeight, setAvailableHeight] = useState(480);
   const [preferredHeight, setPreferredHeight] = useState<number>();
   const add = useRef<HTMLButtonElement>(null);
-  const open = useUiStore((s) => s.workspaceTerminalOpen);
-  const setOpen = useUiStore((s) => s.setWorkspaceTerminalOpen);
+  const open = useUiStore((s) => s.terminalsOpen);
+  const setOpen = useUiStore((s) => s.setTerminalsOpen);
   const loadingTerminals = list.isPending && !list.isFetched;
   useLayoutEffect(() => {
     const parent = panel.current?.parentElement;
@@ -121,12 +123,12 @@ export function WorkspaceTerminalPanel({ workspaceId, visible, terminals, active
   const height = Math.min(maxHeight, Math.max(minHeight, preferredHeight ?? Math.round(availableHeight / 2)));
   function createTerminal() {
     setOpen(true);
-    create.mutate(workspaceId);
+    create.mutate(folder);
   }
 
   const Chevron = open ? ChevronDown : ChevronUp;
   return (
-    <section ref={panel} data-workspace-terminal-panel aria-label="Workspace terminal panel"
+    <section ref={panel} data-terminal-panel="" aria-label="Terminal panel"
       className="relative flex min-w-0 shrink-0 flex-col border-t border-border"
       style={{ height: open ? height : undefined }}>
       {open && (
@@ -145,7 +147,7 @@ export function WorkspaceTerminalPanel({ workspaceId, visible, terminals, active
             <Chevron aria-hidden="true" />
           </Button>
           {terminals.length > 0 && (
-            <TabsList variant="line" aria-label="Workspace terminals" className="min-w-0 overflow-x-auto">
+            <TabsList variant="line" aria-label="Terminals" className="min-w-0 overflow-x-auto">
               {terminals.map(({ address }, index) => {
                 const name = names[address] ?? `Terminal ${index + 1}`;
                 return (
@@ -169,7 +171,7 @@ export function WorkspaceTerminalPanel({ workspaceId, visible, terminals, active
                     </TabsTrigger>
                     <Button variant="ghost" size="icon-sm" data-close-tab aria-label={`Delete ${name}`}
                       title={`Delete ${name}`} disabled={close.isPending} className="size-6 shrink-0"
-                      onClick={() => close.mutate({ id: workspaceId, address }, {
+                      onClick={() => close.mutate({ folder, address }, {
                         onSuccess: () => {
                           if (terminals.length === 1) requestAnimationFrame(() => add.current?.focus());
                         },
@@ -199,7 +201,7 @@ export function WorkspaceTerminalPanel({ workspaceId, visible, terminals, active
                 </div>
           )}
           {terminals.map((terminal) => (
-            <TerminalPane key={terminal.address} workspaceId={workspaceId} terminal={terminal}
+            <TerminalPane key={terminal.address} folder={folder} terminal={terminal}
               visible={visible && open && active === terminal.address} />
           ))}
         </div>
@@ -230,15 +232,15 @@ export function WorkspaceTerminalPanel({ workspaceId, visible, terminals, active
             setRenaming(undefined);
             requestAnimationFrame(() => menuTab.current?.focus());
           }}
-          onSave={async (name) => useUiStore.getState().setWorkspaceTerminalName(renaming.address, name)} />
+          onSave={async (name) => useUiStore.getState().setTerminalName(renaming.address, name)} />
       )}
     </section>
   );
 }
 
-function TerminalPane({ workspaceId, terminal, visible }: {
-  workspaceId: string;
-  terminal: WorkspaceTerminalRef;
+function TerminalPane({ folder, terminal, visible }: {
+  folder: Folder;
+  terminal: TerminalRef;
   visible: boolean;
 }) {
   const [opened, setOpened] = useState(visible);
@@ -249,8 +251,7 @@ function TerminalPane({ workspaceId, terminal, visible }: {
       className={cn('min-h-0 flex-1 flex-col overflow-hidden', visible && 'flex')}>
       {opened && (
         <Suspense fallback={<Spinner label="Opening terminal" className="m-3 text-muted-foreground" />}>
-          <WorkspaceTerminal workspaceId={workspaceId} address={terminal.address}
-            live={terminal.state === 'live'} visible={visible} />
+          <TerminalView folder={folder} address={terminal.address} live={terminal.state === 'live'} visible={visible} />
         </Suspense>
       )}
     </TabsContent>

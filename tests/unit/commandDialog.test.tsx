@@ -5,11 +5,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CommandDialog } from '@/components/command/CommandDialog';
 import { RAIL_SCREENS } from '@/components/layout/NavigationRail';
 import { api } from '@/lib/api';
+import { qk } from '@/lib/queries';
 import { useFileStore } from '@/stores/useFileStore';
 import { HomeDirectory } from '@/lib/homePath';
 import { IS_MAC } from '@/lib/platform';
-import type { SearchHit, Session, Workspace } from '@/lib/types';
+import type { SearchHit } from '@/lib/types';
 import { useUiStore } from '@/stores/useUiStore';
+import { testSession } from './testSession';
 
 vi.mock('@/lib/api', () => ({
   api: {
@@ -20,15 +22,14 @@ vi.mock('@/lib/api', () => ({
     absoluteFilesSearch: vi.fn(),
     absoluteFileRead: vi.fn(),
     projectRestore: vi.fn(),
-    workspaceList: vi.fn(),
-    workspaceOpenInZed: vi.fn(async () => undefined),
-    workspaceOpenNeovimInRex: vi.fn(async () => undefined),
-    sessionHistory: vi.fn(async () => []),
+    openInZed: vi.fn(),
+    openNeovimInRex: vi.fn(),
+    sessionList: vi.fn(),
     sessionGet: vi.fn(),
+    sessionClose: vi.fn(),
     search: vi.fn(),
-    claudeSearch: vi.fn(async () => []),
+    claudeSearch: vi.fn(),
     claudeOpen: vi.fn(),
-    sessionRehome: vi.fn(),
   },
   errMsg: String,
 }));
@@ -37,51 +38,52 @@ const projects = [
   { id: 'p1', name: 'Local', path: '/local', sort: 0, created_at: 0, missing: false },
   { id: 'p2', name: 'Remote', path: '/remote', sort: 1, created_at: 0, missing: false },
 ];
-const workspaces: Workspace[] = [
-  { id: 'w1', project_id: 'p1', name: 'Current', archived_at: null },
-  { id: 'w2', project_id: 'p1', name: 'Archived', archived_at: 1 },
-  { id: 'w3', project_id: 'p2', name: 'Local', archived_at: null },
-].map((w) => ({ ...w, work_dir: '/' + w.id, dir_kind: 'project', branch: null, base_branch: null, worktree_removed: false, created_at: 0 }));
-const hits: SearchHit[] = workspaces.map((w) => ({
-  session_id: 's-' + w.id,
-  seq: 1,
-  snippet: 'Shared content',
-  workspace_id: w.id,
-  workspace_name: w.name,
-  workspace_archived: w.archived_at !== null,
-  project_id: w.project_id,
-  project_name: projects.find((p) => p.id === w.project_id)!.name,
-  session_title: 'Session ' + w.id,
-  engine_session_id: null,
+const login = testSession({ id: 's1', project_id: 'p1', title: 'Fix login', work_dir: '/local' });
+const deploy = testSession({ id: 's3', project_id: 'p2', title: 'Deploy preview', work_dir: '/worktrees/deploy', worktree: true, branch: 'deploy' });
+/** A closed session is not in the list; only the search finds it. */
+const closedSession = testSession({ id: 's2', project_id: 'p1', title: 'Old rewrite', work_dir: '/local', listed: false, status: 'done' });
+const hits: SearchHit[] = [login, closedSession, deploy].map(({ id, project_id, title }) => ({
+  session_id: id, seq: 1, snippet: 'Shared content', session_title: title,
+  project_id, project_name: projects.find((project) => project.id === project_id)!.name,
 }));
 
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(api.appInfo).mockResolvedValue({ hc_connected: true } as Awaited<ReturnType<typeof api.appInfo>>);
   vi.mocked(api.projectList).mockResolvedValue(projects);
-  vi.mocked(api.workspaceList).mockImplementation(async (projectId, includeArchived) =>
-    workspaces.filter((w) => (!projectId || w.project_id === projectId) && (includeArchived || w.archived_at == null)));
-  vi.mocked(api.sessionHistory).mockResolvedValue([]);
-  vi.mocked(api.search).mockImplementation(async (_, ws, project) =>
-    hits.filter((h) => (!ws || ws === h.workspace_id) && (!project || project === h.project_id)));
+  vi.mocked(api.openInZed).mockResolvedValue(undefined);
+  vi.mocked(api.openNeovimInRex).mockResolvedValue(undefined);
+  vi.mocked(api.sessionList).mockResolvedValue([login, deploy]);
+  vi.mocked(api.sessionGet).mockImplementation(async (id) => [login, closedSession, deploy].find((session) => session.id === id)!);
+  vi.mocked(api.sessionClose).mockResolvedValue(null);
+  vi.mocked(api.search).mockImplementation(async (_, project) => hits.filter((hit) => !project || project === hit.project_id));
   vi.mocked(api.claudeSearch).mockResolvedValue([]);
   useUiStore.setState({
     cmdOpen: false, addProjectOpen: false, screen: 'projects', sidebarOpen: true, rightOpen: true,
-    projectId: 'p1', workspaceId: 'w1', recentWorkspaceIds: [], reopenedWorkspaceIds: [],
-    collapsed: { p1: true }, sessionByWorkspace: {}, tempTabs: {}, statuses: {},
+    projectId: 'p1', sessionByProject: { p1: 's1', p2: 's3' }, collapsed: {}, statuses: {}, closing: {}, closeRequest: null,
   });
+  useFileStore.setState({ items: {}, opened: null, question: null });
 });
 
-function openPalette() {
-  render(<QueryClientProvider client={new QueryClient()}><TooltipProvider>
-    <CommandDialog />
-  </TooltipProvider></QueryClientProvider>);
+/** What is on view is known at once, as in the running app. */
+function newClient(open = projects) {
+  const client = new QueryClient();
+  client.setQueryData(qk.projects, open);
+  client.setQueryData(qk.sessionList, [login, deploy]);
+  return client;
+}
+const renderDialog = (client = newClient()) => render(<QueryClientProvider client={client}><TooltipProvider>
+  <CommandDialog />
+</TooltipProvider></QueryClientProvider>);
+
+function openPalette(client?: QueryClient) {
+  renderDialog(client);
   fireEvent.keyDown(window, { key: 'k', metaKey: true });
   return screen.getByRole('combobox', { name: 'Search sessions, projects or commands' });
 }
+const showSession = (projectId: string, id: string | null) => act(() => { useUiStore.getState().showSession(projectId, id); });
 
-it('opens nested workspace files and external home paths from Quick Open', async () => {
-  useFileStore.setState({ tabs: [], active: {} });
+it('opens nested files of the session on view and external home paths from Quick Open', async () => {
   vi.mocked(api.projectFilesSearch).mockResolvedValue([
     { name: 'AppShell.tsx', path: 'src/layout/AppShell.tsx', directory: false },
     { name: 'AppShell.test.tsx', path: 'tests/AppShell.test.tsx', directory: false },
@@ -91,7 +93,7 @@ it('opens nested workspace files and external home paths from Quick Open', async
     { name: 'notes.txt', path: '/home/user/Documents/notes.txt', directory: false },
   ]);
   vi.mocked(api.absoluteFileRead).mockResolvedValue({ text: '', writable: false });
-  render(<QueryClientProvider client={new QueryClient()}>
+  render(<QueryClientProvider client={newClient()}>
     <TooltipProvider>
       <HomeDirectory.Provider value="/home/user"><CommandDialog /></HomeDirectory.Provider>
     </TooltipProvider>
@@ -101,20 +103,21 @@ it('opens nested workspace files and external home paths from Quick Open', async
     fireEvent.keyDown(window, { key: 'p', metaKey: true });
     return screen.getByRole('combobox', { name: 'Quick Open File' });
   };
+  const folder = { projectId: 'p1', sessionId: 's1', path: '/local' };
   const input = open();
   await screen.findByRole('option', { name: /AppShell.test.tsx/ });
-  expect(api.projectFilesSearch).toHaveBeenCalledWith('p1', '', 'w1', true);
+  expect(api.projectFilesSearch).toHaveBeenCalledWith(folder, '', true);
   fireEvent.change(input, { target: { value: 'aps:12:3' } });
   await screen.findByRole('option', { name: /AppShell.test.tsx/ });
-  expect(api.projectFilesSearch).toHaveBeenCalledWith('p1', 'aps', 'w1', true);
+  expect(api.projectFilesSearch).toHaveBeenCalledWith(folder, 'aps', true);
   fireEvent.keyDown(input, { key: 'n', ctrlKey: true });
   expect(screen.getByRole('option', { selected: true }).textContent).toContain('AppShell.test.tsx');
   fireEvent.keyDown(input, { key: 'g', ctrlKey: true });
   expect(screen.getByRole('option', { selected: true }).textContent).toContain('AppShell.tsx');
   fireEvent.keyDown(input, { key: 'g', ctrlKey: true });
   fireEvent.keyDown(input, { key: 'Enter' });
-  expect(api.projectFileRead).toHaveBeenCalledWith('p1', 'tests/AppShell.test.tsx', 'w1');
-  expect(useFileStore.getState().tabs[0].position).toEqual({ line: 12, column: 3 });
+  expect(api.projectFileRead).toHaveBeenCalledWith(folder, 'tests/AppShell.test.tsx');
+  expect(useFileStore.getState().items.s1).toMatchObject({ position: { line: 12, column: 3 } });
 
   const external = open();
   fireEvent.change(external, { target: { value: '~/Documents/nt' } });
@@ -133,70 +136,36 @@ it('finds saved sessions for a closed project and reopens the project when selec
     closed = false;
     return projects[1];
   });
-  vi.mocked(api.sessionGet).mockResolvedValue({ status: 'idle' } as Session);
-  useUiStore.getState().selectWorkspace('', null);
-  const input = openPalette();
+  useUiStore.setState({ projectId: null, sessionByProject: {} });
+  const input = openPalette(newClient([projects[0]]));
   fireEvent.change(input, { target: { value: 'Shared content' } });
 
-  fireEvent.click(await screen.findByText('Session w3'));
-  await waitFor(() => expect(useUiStore.getState()).toMatchObject({ projectId: 'p2', workspaceId: 'w3' }));
-  expect(api.projectRestore).toHaveBeenCalledWith('p2');
+  fireEvent.click(await screen.findByText('Deploy preview'));
+  await waitFor(() => expect(useUiStore.getState()).toMatchObject({ projectId: 'p2', sessionByProject: { p2: 's3' } }));
+  expect(api.projectRestore).toHaveBeenCalledExactlyOnceWith('p2');
 });
 
 describe('CommandDialog', () => {
-  it('routes Find to the selected tab or the focused floating terminal', () => {
-    render(<QueryClientProvider client={new QueryClient()}>
-      <div data-workspace-tabs=""><button role="tab" aria-selected="true" aria-controls="find-test-panel">Chat</button></div>
-      <div id="find-test-panel">
-        <div hidden><div data-find-in-view="" data-testid="hidden-find" /></div>
-        <div data-find-in-view="" data-testid="chat-find" />
-      </div>
-      <section id="floating-terminal-panel">
-        <button>Terminal 1</button>
-        <div data-find-in-view="" data-testid="terminal-find" />
-      </section>
-      <CommandDialog />
-    </QueryClientProvider>);
-    const chat = vi.fn();
-    const hidden = vi.fn();
-    const terminal = vi.fn();
-    screen.getByTestId('chat-find').addEventListener('find-in-view', chat);
-    screen.getByTestId('hidden-find').addEventListener('find-in-view', hidden);
-    screen.getByTestId('terminal-find').addEventListener('find-in-view', terminal);
-
-    const shortcut = { code: 'KeyF', metaKey: IS_MAC, ctrlKey: !IS_MAC };
-    fireEvent.keyDown(screen.getByRole('tab', { name: 'Chat' }), shortcut);
-    fireEvent.keyDown(screen.getByRole('button', { name: 'Terminal 1' }), shortcut);
-    expect(chat).toHaveBeenCalledTimes(1);
-    expect(terminal).toHaveBeenCalledTimes(1);
-    expect(hidden).not.toHaveBeenCalled();
-  });
-
-  it('opens the selected workspace in Zed and follows selection changes', () => {
-    render(<QueryClientProvider client={new QueryClient()}><CommandDialog /></QueryClientProvider>);
-    const pressShortcut = () => fireEvent.keyDown(window, { code: 'KeyG', metaKey: IS_MAC, ctrlKey: !IS_MAC });
-
-    pressShortcut();
-    act(() => useUiStore.getState().selectWorkspace('p2', 'w3'));
-    pressShortcut();
-    act(() => useUiStore.getState().selectWorkspace('p2', null));
-    pressShortcut();
-
-    expect(vi.mocked(api.workspaceOpenInZed).mock.calls).toEqual([['w1'], ['w3']]);
-  });
-
-  it('opens Neovim in Rex for the active workspace and ignores held keys', () => {
-    render(<QueryClientProvider client={new QueryClient()}><CommandDialog /></QueryClientProvider>);
-    const shortcut = { code: 'KeyE', shiftKey: true, metaKey: IS_MAC, ctrlKey: !IS_MAC };
-
+  it.each([
+    ['Zed', { code: 'KeyG' }, api.openInZed],
+    ['Neovim', { code: 'KeyE', shiftKey: true }, api.openNeovimInRex],
+  ] as const)('opens the folder on view in %s and ignores held keys', (_, keys, open) => {
+    renderDialog();
+    const shortcut = { ...keys, metaKey: IS_MAC, ctrlKey: !IS_MAC };
     fireEvent.keyDown(window, shortcut);
     fireEvent.keyDown(window, { ...shortcut, repeat: true });
-    act(() => useUiStore.getState().selectWorkspace('p2', 'w3'));
+    showSession('p2', 's3');
     fireEvent.keyDown(window, shortcut);
-    act(() => useUiStore.getState().selectWorkspace('p2', null));
+    showSession('p2', null);
+    fireEvent.keyDown(window, shortcut);
+    act(() => useUiStore.setState({ projectId: null }));
     fireEvent.keyDown(window, shortcut);
 
-    expect(vi.mocked(api.workspaceOpenNeovimInRex).mock.calls).toEqual([['w1'], ['w3']]);
+    expect(vi.mocked(open).mock.calls).toEqual([
+      [{ projectId: 'p1', sessionId: 's1', path: '/local' }],
+      [{ projectId: 'p2', sessionId: 's3', path: '/worktrees/deploy' }],
+      [{ projectId: 'p2', path: '/remote' }],
+    ]);
   });
 
   it('focuses search on open and restores the invoking control on Escape', async () => {
@@ -215,42 +184,72 @@ describe('CommandDialog', () => {
     await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 
-  it('retains the query through scope changes and opens an archived session', async () => {
+  it('searches in the selected project, keeps the query when the scope changes, and opens a closed session', async () => {
     const input = openPalette();
-    expect(await screen.findByText('Recent workspaces')).toBeTruthy();
     const scope = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Session scope' });
-    expect(scope.value).toBe('workspace');
+    // The scope is limited once the saved projects are loaded.
+    await waitFor(() => expect(scope.value).toBe('project'));
+    expect(await screen.findByText('Fix login')).toBeTruthy();
+    expect(screen.queryByText('Deploy preview')).toBeNull();
     fireEvent.change(input, { target: { value: 'shared' } });
-    expect(await screen.findByText('Session w1')).toBeTruthy();
-    expect(screen.queryByText('Session w2')).toBeNull();
+    expect(await screen.findByText('Old rewrite')).toBeTruthy();
+    expect(screen.queryByText('Deploy preview')).toBeNull();
     fireEvent.change(scope, { target: { value: 'all' } });
-    expect(await screen.findByText('Session w3')).toBeTruthy();
+    expect(await screen.findByText('Deploy preview')).toBeTruthy();
     fireEvent.change(scope, { target: { value: 'project' } });
-    expect(await screen.findByText('Session w2')).toBeTruthy();
-    expect(screen.queryByText('Session w3')).toBeNull();
+    await waitFor(() => expect(screen.queryByText('Deploy preview')).toBeNull());
     expect((input as HTMLInputElement).value).toBe('shared');
-    vi.mocked(api.sessionGet).mockResolvedValue({ status: 'done' } as Session);
-    fireEvent.click(screen.getByText('Session w2'));
-    await waitFor(() => expect(useUiStore.getState().tempTabs.w2).toEqual(['s-w2']));
-    expect(useUiStore.getState().workspaceId).toBe('w2');
-    expect(useUiStore.getState().reopenedWorkspaceIds).toContain('w2');
-    expect(useUiStore.getState().collapsed.p1).toBe(false);
+
+    fireEvent.click(await screen.findByText('Old rewrite'));
+    await waitFor(() => expect(useUiStore.getState().sessionByProject.p1).toBe('s2'));
+    expect(api.projectRestore).not.toHaveBeenCalled();
   });
 
-  it('opens a standalone CLI session from All sessions without a search term', async () => {
-    const workspace = { ...workspaces[0], id: 'cli-ws', name: 'CLI conversation' };
-    const session = { id: 'cli-session', workspace_id: workspace.id, status: 'done' } as Session;
-    vi.mocked(api.claudeSearch).mockImplementation(async (_, scope) => scope?.workspaceId ? [] : [{
+  it('finds a listed session by its title or branch and shows it at once', async () => {
+    vi.mocked(api.search).mockResolvedValue([]);
+    const input = openPalette();
+    fireEvent.click(screen.getByRole('button', { name: 'Sessions' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Session scope' }), { target: { value: 'all' } });
+    fireEvent.change(input, { target: { value: 'deploy' } });
+    const row = (await screen.findByText('Deploy preview')).closest('button')!;
+    await waitFor(() => expect(row.textContent).toContain('Remote › deploy'));
+    fireEvent.click(row);
+    expect(useUiStore.getState()).toMatchObject({ projectId: 'p2', sessionByProject: { p2: 's3' }, cmdOpen: false });
+    expect(api.sessionGet).not.toHaveBeenCalled();
+  });
+
+  it('opens a conversation of Claude Code from All sessions without a search term', async () => {
+    const session = testSession({ id: 'cli-session', project_id: 'p-cli', work_dir: '/cli', listed: false });
+    vi.mocked(api.claudeSearch).mockImplementation(async (_, projectId) => projectId ? [] : [{
       claude_session_id: 'cli-id', cwd: '/cli', title: 'CLI conversation', snippet: '', updated_at: 0,
-      session_id: null, workspace_id: null, workspace_name: null, project_id: null, project_name: null,
+      session_id: null, project_id: null, project_name: null,
     }]);
-    vi.mocked(api.claudeOpen).mockResolvedValue({ workspace, session });
+    vi.mocked(api.claudeOpen).mockResolvedValue(session);
     openPalette();
-    const scope = screen.getByRole('combobox', { name: 'Session scope' });
-    fireEvent.change(scope, { target: { value: 'all' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Session scope' }), { target: { value: 'all' } });
     fireEvent.click(await screen.findByText('CLI conversation'));
-    await waitFor(() => expect(useUiStore.getState().sessionByWorkspace[workspace.id]).toBe(session.id));
-    expect(api.claudeOpen).toHaveBeenCalledWith('cli-id', undefined);
+    await waitFor(() => expect(useUiStore.getState()).toMatchObject({ projectId: 'p-cli', sessionByProject: { 'p-cli': session.id } }));
+    expect(api.claudeOpen).toHaveBeenCalledWith('cli-id');
+  });
+
+  it('starts and closes a session, and shows the number keys of the projects', async () => {
+    const run = async (name: RegExp) => {
+      if (!useUiStore.getState().cmdOpen) fireEvent.keyDown(window, { key: 'k', metaKey: true });
+      fireEvent.click(await screen.findByRole('option', { name }));
+    };
+    openPalette();
+    fireEvent.click(screen.getByRole('button', { name: 'Projects' }));
+    const digit = (position: number) => IS_MAC ? `⌘${position}` : `Ctrl+${position}`;
+    expect((await screen.findByRole('option', { name: /Local/ })).textContent).toContain(digit(1));
+    expect(screen.getByRole('option', { name: /Remote/ }).textContent).toContain(digit(2));
+    fireEvent.click(screen.getByRole('button', { name: 'Actions' }));
+    await run(/^Close session/);
+    await waitFor(() => expect(api.sessionClose).toHaveBeenCalledWith('s1', undefined));
+    await run(/^New session in Local/);
+    expect(useUiStore.getState().sessionByProject.p1).toBeNull();
+    fireEvent.keyDown(window, { key: 'k', metaKey: true });
+    await screen.findByRole('option', { name: /^New session in Local/ });
+    expect(screen.queryByRole('option', { name: /^Close session/ })).toBeNull();
   });
 
   it('opens the Settings screen from both the command palette and the shortcut', () => {
@@ -281,12 +280,13 @@ describe('CommandDialog', () => {
 
   it('keeps category results separate and activates the highlighted action', async () => {
     const input = openPalette();
+    fireEvent.change(input, { target: { value: 'login' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sessions' }));
+    expect(await screen.findByText('Fix login')).toBeTruthy();
     fireEvent.change(input, { target: { value: 'Local' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Workspaces' }));
-    expect((await screen.findByText('Remote')).closest('button')?.textContent).toContain('Local');
-    expect(screen.queryByText('/local')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Projects' }));
-    expect(screen.getByText('/local').closest('button')?.textContent).toContain('Local');
+    expect((await screen.findByText('/local')).closest('button')?.textContent).toContain('Local');
+    expect(screen.queryByText('Fix login')).toBeNull();
     expect(screen.queryByText('Remote')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     fireEvent.change(input, { target: { value: 'theme' } });
@@ -310,31 +310,28 @@ describe('CommandDialog', () => {
     vi.mocked(api.search).mockResolvedValueOnce([]);
     const input = openPalette();
     fireEvent.change(input, { target: { value: 'old' } });
-    await waitFor(() => expect(api.search).toHaveBeenCalledWith('old', 'w1', undefined));
+    await waitFor(() => expect(api.search).toHaveBeenCalledWith('old', 'p1'));
     fireEvent.change(input, { target: { value: 'missing' } });
     const results = screen.getByRole('listbox', { name: 'Results' });
     expect(await within(results).findByText('No results')).toBeTruthy();
-    expect(results.contains(screen.getByText('No sessions in this workspace.'))).toBe(false);
+    expect(results.contains(screen.getByText('No sessions in this project.'))).toBe(false);
     expect(within(screen.getByRole('dialog', { name: 'Command menu' })).getAllByRole('status').map((el) => el.textContent))
-      .toEqual(['No sessions in this workspace.']);
-    resolveOld([hits[0]]);
-    await waitFor(() => expect(screen.queryByText('Session w1')).toBeNull());
+      .toEqual(['No sessions in this project.']);
+    await act(async () => { resolveOld([hits[1]]); });
+    expect(screen.queryByText('Old rewrite')).toBeNull();
     expect(screen.getByRole('button', { name: 'Search all sessions' })).toBeTruthy();
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(useUiStore.getState().cmdOpen).toBe(false);
   });
 
-  it('offers all sessions when only another workspace matches and widens the scope', async () => {
-    vi.mocked(api.search).mockImplementation(async (_, ws, project) =>
-      [hits[2]].filter((h) => (!ws || ws === h.workspace_id) && (!project || project === h.project_id)));
+  it('offers all sessions when only another project matches and widens the scope', async () => {
+    vi.mocked(api.search).mockImplementation(async (_, project) => project === 'p1' ? [] : [hits[2]]);
     const input = openPalette();
     fireEvent.change(input, { target: { value: 'shared content' } });
     expect(screen.queryByRole('button', { name: 'Search all sessions' })).toBeNull();
-    expect(await screen.findByText('No sessions in this workspace.')).toBeTruthy();
-    const scope = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Session scope' });
-    fireEvent.change(scope, { target: { value: 'project' } });
     expect(await screen.findByText('No sessions in this project.')).toBeTruthy();
-    expect(screen.queryByText('No sessions in this workspace.')).toBeNull();
+    const scope = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Session scope' });
+    expect(scope.value).toBe('project');
 
     const widen = screen.getByRole('button', { name: 'Search all sessions' });
     expect(screen.getByRole('listbox', { name: 'Results' }).contains(widen)).toBe(false);
@@ -342,19 +339,19 @@ describe('CommandDialog', () => {
     fireEvent.click(widen);
     expect(scope.value).toBe('all');
     expect(document.activeElement).toBe(input);
-    expect(await screen.findByText('Session w3')).toBeTruthy();
+    expect(await screen.findByText('Deploy preview')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Search all sessions' })).toBeNull();
-    expect(api.search).toHaveBeenLastCalledWith('shared content', undefined, undefined);
+    expect(api.search).toHaveBeenLastCalledWith('shared content', undefined);
   });
 
   it('lists a matching command and still offers all sessions, but not after a failed or unscoped search', async () => {
     vi.mocked(api.search).mockResolvedValue([]);
     const input = openPalette();
     fireEvent.change(input, { target: { value: 'theme' } });
-    expect(await screen.findByText('No sessions in this workspace.')).toBeTruthy();
+    expect(await screen.findByText('No sessions in this project.')).toBeTruthy();
     expect(screen.getByRole('option', { name: /Toggle theme/ })).toBeTruthy();
     expect(screen.queryByText('No results')).toBeNull();
-    expect(api.search).toHaveBeenCalledWith('theme', 'w1', undefined);
+    expect(api.search).toHaveBeenCalledWith('theme', 'p1');
 
     vi.mocked(api.search).mockRejectedValue('offline');
     fireEvent.change(input, { target: { value: 'toggle' } });
@@ -366,7 +363,7 @@ describe('CommandDialog', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Session scope' }), { target: { value: 'all' } });
     expect(screen.getByText('Searching sessions…')).toBeTruthy();
     await waitFor(() => expect(screen.queryByText('Searching sessions…')).toBeNull());
-    expect(api.search).toHaveBeenLastCalledWith('toggle', undefined, undefined);
+    expect(api.search).toHaveBeenLastCalledWith('toggle', undefined);
     expect(screen.queryByText('Some results could not be loaded.')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Search all sessions' })).toBeNull();
 
@@ -375,16 +372,15 @@ describe('CommandDialog', () => {
       .map((el) => el.textContent)).toEqual(['No results']));
   });
 
-  it('clears session hits if the current scope disappears and waits for a valid scope', async () => {
+  it('searches all sessions when no project is selected', async () => {
+    useUiStore.setState({ projectId: null });
     const input = openPalette();
+    const scope = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Session scope' });
+    expect(scope.value).toBe('all');
+    expect(within(scope).getByRole<HTMLOptionElement>('option', { name: /Current project/ }).disabled).toBe(true);
     fireEvent.change(input, { target: { value: 'shared' } });
-    expect(await screen.findByText('Session w1')).toBeTruthy();
-    act(() => useUiStore.getState().selectWorkspace('p1', null));
-    expect(screen.getByText('Choose an available session scope.')).toBeTruthy();
-    expect(screen.queryByText('Session w1')).toBeNull();
-    expect(api.search).toHaveBeenCalledTimes(1);
-    fireEvent.change(screen.getByRole('combobox', { name: 'Session scope' }), { target: { value: 'project' } });
-    expect(await screen.findByText('Session w2')).toBeTruthy();
-    expect(api.search).toHaveBeenLastCalledWith('shared', undefined, 'p1');
+    expect(await screen.findByText('Old rewrite')).toBeTruthy();
+    expect(screen.getByText('Deploy preview')).toBeTruthy();
+    expect(api.search).toHaveBeenLastCalledWith('shared', undefined);
   });
 });

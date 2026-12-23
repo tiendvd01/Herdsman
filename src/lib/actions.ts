@@ -1,58 +1,75 @@
 // Actions shared by the sidebar, title line and command menu.
 import { isTauri } from '@tauri-apps/api/core';
 import type { QueryClient } from '@tanstack/react-query';
-import { api, errMsg } from './api';
-import { qk, savedProjectsQuery, sessionListQuery } from './queries';
-import { isLastInWorktree } from './sessions';
-import type { ClaudeHit, Engine, Folder, Session, Workspace } from './types';
-import { useUiStore, type Theme } from '@/stores/useUiStore';
+import { api, errMsg, type PromptQueueAction } from './api';
+import { qk, sessionListQuery } from './queries';
+import { isLastInWorktree, newSessionKey, sessionFolder } from './sessions';
+import type { ClaudeHit, FolderRef, Place, Project, Session } from './types';
+import { useFileStore } from '@/stores/useFileStore';
+import { NEW_SESSION, useUiStore, type Theme } from '@/stores/useUiStore';
+import { clearComposerDraft, moveComposerDraft } from '@/components/composer/Composer';
+import { isNeovimTerminal } from '@/components/terminal/TerminalPanel';
 import { toast } from '@/components/ui/toast';
 
 const showError = (error: unknown) => toast(errMsg(error), 'error');
 
-export function openInRex(folder: Parameters<typeof api.openInRex>[0]) {
+export function openInRex(folder: FolderRef | null) {
   if (isTauri()) void api.openInRex(folder).catch(showError);
   else toast('Rex is available in the desktop app.', 'error');
 }
 
-export const openInZed = (folder: Folder) => void api.openInZed(folder).catch(showError);
-export const openInNeovim = (folder: Folder) => void api.openNeovimInRex(folder).catch(showError);
+export const openInZed = (folder: FolderRef) => void api.openInZed(folder).catch(showError);
+export const openInNeovim = (folder: FolderRef) => void api.openNeovimInRex(folder).catch(showError);
 
-export async function openWorkspaceInZed(workspaceId: string) {
-  try {
-    await api.workspaceOpenInZed(workspaceId);
-  } catch (error) {
-    toast(errMsg(error), 'error');
-  }
+/** Puts a session that was just created in the list, so that it can be shown without waiting for the next fetch. */
+export async function listSession(qc: QueryClient, session: Session) {
+  await qc.cancelQueries({ queryKey: qk.sessionList, exact: true });
+  qc.setQueryData<Session[]>(qk.sessionList, (sessions) => sessions && [...sessions.filter(({ id }) => id !== session.id), session]);
+  void qc.invalidateQueries({ queryKey: qk.allSessions });
+  void qc.invalidateQueries({ queryKey: qk.allWorktrees });
 }
 
-export async function openWorkspaceInNeovim(workspaceId: string) {
-  try {
-    await api.workspaceOpenNeovimInRex(workspaceId);
-  } catch (error) {
-    toast(errMsg(error), 'error');
-  }
-}
-
-export async function createWorkspaceSession(qc: QueryClient, workspaceId: string, engine: Engine, title?: string) {
-  const session = await api.sessionCreate(workspaceId, engine, undefined, title);
-  // WorkspacePane needs the new ID in the cache before it can select it.
-  qc.setQueryData<Session[]>(qk.sessions(workspaceId), (old) => [
-    ...(old ?? []).filter((s) => s.id !== session.id),
-    session,
-  ]);
-  void qc.invalidateQueries({ queryKey: qk.sessions(workspaceId) });
+export async function createSession(qc: QueryClient, values: Parameters<typeof api.sessionCreate>[0]) {
+  const session = await api.sessionCreate(values);
+  await listSession(qc, session);
   return session;
 }
 
-export async function createSession(qc: QueryClient, workspaceId: string, engine: Engine = 'claude') {
+/** Shows the new session chat of a project with the focus in its message box. */
+export function showNewSession(projectId: string) {
+  useUiStore.getState().showSession(projectId, null);
+  requestAnimationFrame(() => document.getElementById(`composer-${newSessionKey(projectId)}`)?.focus());
+}
+
+/** Starts the session of a new session chat. This goes on when the user leaves the chat, and then the view does not change. */
+export async function startSession(qc: QueryClient, projectId: string, place: Place, prompt: Extract<PromptQueueAction, { kind: 'enqueue' }>) {
+  const ui = useUiStore.getState();
+  const { engine, model, effort, mode, starting } = ui.newSessions[projectId] ?? NEW_SESSION;
+  if (starting) return;
+  ui.setNewSession(projectId, { starting: true, error: '' });
+  let session: Session;
   try {
-    const s = await createWorkspaceSession(qc, workspaceId, engine);
-    useUiStore.getState().selectSession(workspaceId, s.id);
-    return s;
-  } catch (e) {
-    toast(errMsg(e), 'error');
+    session = await createSession(qc, { projectId, place, engine, permissionMode: mode || undefined });
+  } catch (error) {
+    // The branch can exist by now, and then the next try has to use it instead of creating it.
+    await Promise.all([qk.branches(projectId), qk.remoteBranches(projectId), qk.worktrees(projectId)]
+      .map((queryKey) => qc.invalidateQueries({ queryKey, refetchType: 'all' })));
+    ui.setNewSession(projectId, { starting: false, error: errMsg(error) });
+    return;
   }
+  const { id } = session;
+  try {
+    if (model) await api.sessionSetModel(id, model);
+    if (effort) await api.sessionSetReasoningEffort(id, effort, model || session.model, session.reasoning_effort ?? null);
+    await api.sessionPromptQueue(id, prompt);
+    clearComposerDraft(newSessionKey(projectId));
+  } catch (error) {
+    moveComposerDraft(newSessionKey(projectId), id, prompt.message_id);
+    toast(`The session has started, but its first message was not sent. ${errMsg(error)}`, 'error');
+  }
+  ui.clearNewSession(projectId);
+  if (useUiStore.getState().sessionByProject[projectId] === null) ui.setSessionOnView(projectId, id);
+  void qc.invalidateQueries({ queryKey: qk.allSessions });
 }
 
 export async function reopenSavedProject(qc: QueryClient, id: string) {
@@ -60,23 +77,30 @@ export async function reopenSavedProject(qc: QueryClient, id: string) {
   await qc.invalidateQueries({ queryKey: qk.projects });
 }
 
-/** Shows a session in its project, which is reopened when it was closed. */
+/** Shows a session in its project, which gets a tab when it has none. */
 export async function openSession(qc: QueryClient, session: Session) {
-  const projects = await qc.fetchQuery(savedProjectsQuery);
-  if (projects.some(({ id, closed }) => id === session.project_id && closed)) await reopenSavedProject(qc, session.project_id);
+  const projects = qc.getQueryData<Project[]>(qk.projects) ?? [];
+  // It was closed, or it is new because a conversation was held in a folder without a project.
+  if (!projects.some(({ id }) => id === session.project_id)) await reopenSavedProject(qc, session.project_id);
   qc.setQueryData(qk.session(session.id), session);
   useUiStore.getState().showSession(session.project_id, session.id);
   void qc.invalidateQueries({ queryKey: qk.allSessions });
 }
 
-/** Closes a session, and asks first when its agent runs or its worktree has no other session. */
+/** Closes a session. Asks first about unsaved edits, and when its agent runs or its worktree has no other session. */
 export function requestClose(qc: QueryClient, session: Session) {
-  const ui = useUiStore.getState();
-  if (ui.closing[session.id]) return;
-  if (!session.listed) return ui.sessionClosed(session);
-  const sessions = qc.getQueryData<Session[]>(qk.sessionList) ?? [];
-  if (isLastInWorktree(session, sessions) || activeSessions([session]).length) useUiStore.setState({ closeRequest: session });
-  else void closeSession(qc, session).catch(showError);
+  if (useUiStore.getState().closing[session.id]) return;
+  useFileStore.getState().leave(session.id, () => {
+    if (!session.listed) return leaveSession(session);
+    const sessions = qc.getQueryData<Session[]>(qk.sessionList) ?? [];
+    if (isLastInWorktree(session, sessions) || activeSessions([session]).length) useUiStore.setState({ closeRequest: session });
+    else void closeSession(qc, session).catch(showError);
+  });
+}
+
+function leaveSession(session: Session) {
+  useUiStore.getState().sessionClosed(session);
+  useFileStore.getState().release(session.id);
 }
 
 export async function closeSession(qc: QueryClient, session: Session, options?: Parameters<typeof api.sessionClose>[1]) {
@@ -84,9 +108,16 @@ export async function closeSession(qc: QueryClient, session: Session, options?: 
   const setClosing = (closing: boolean) => useUiStore.setState((s) => ({ closing: { ...s.closing, [id]: closing } }));
   setClosing(true);
   try {
+    // The backend ends the terminals of a worktree without asking. Only this way can Neovim refuse because of unsaved buffers.
+    const folder = sessionFolder(session);
+    const shown = useFileStore.getState().items[id];
+    const neovims = isLastInWorktree(session, qc.getQueryData<Session[]>(qk.sessionList) ?? [])
+      ? (await api.folderTerminalList(folder)).filter(isNeovimTerminal).map(({ address }) => address)
+      : shown?.kind === 'neovim' ? [shown.address] : [];
+    for (const address of neovims) await api.folderTerminalStop(folder, address);
     const worktreeKept = await api.sessionClose(id, options);
     await qc.cancelQueries({ queryKey: qk.sessionList, exact: true });
-    useUiStore.getState().sessionClosed(session);
+    leaveSession(session);
     qc.setQueryData<Session[]>(qk.sessionList, (sessions) => sessions?.filter((other) => other.id !== id));
     if (worktreeKept) toast(`The session is closed, but its worktree could not be deleted. ${worktreeKept}`, 'error');
     requestAnimationFrame(focusNewSession);
@@ -108,18 +139,6 @@ export function activeSessions(sessions: Session[]) {
   return sessions.filter(({ id, status }) => ['working', 'blocked'].includes(statuses[id]?.state ?? status));
 }
 
-/** Counts the sessions of these workspaces whose agent is working or waiting for the user. */
-export async function activeAgentCount(qc: QueryClient, workspaceIds: string[]) {
-  const lists = await Promise.all(workspaceIds.map((id) =>
-    qc.fetchQuery({ queryKey: qk.sessions(id), queryFn: () => api.sessionHistory(id) })));
-  const states = new Map(lists.flat().map((session) => [session.id, session.status]));
-  // Live statuses win, and one can arrive before the session list has its session.
-  for (const [id, live] of Object.entries(useUiStore.getState().statuses)) {
-    if (states.has(id) || (live.workspace_id && workspaceIds.includes(live.workspace_id))) states.set(id, live.state);
-  }
-  return [...states.values()].filter((state) => state === 'working' || state === 'blocked').length;
-}
-
 export async function projectAgentCount(qc: QueryClient, projectId: string) {
   const sessions = await qc.fetchQuery(sessionListQuery);
   return activeSessions(sessions.filter(({ project_id }) => project_id === projectId)).length;
@@ -130,44 +149,11 @@ export function agentsKeepRunning(count: number) {
   return count === 1 ? ' 1 agent keeps running.' : ` ${count} agents keep running.`;
 }
 
-type StoredSession = { workspace: Workspace; session: Session };
-
-export async function openHistorySession(qc: QueryClient, entry: StoredSession) {
-  const projectId = entry.workspace.project_id;
-  const projects = await qc.fetchQuery(savedProjectsQuery);
-  if (projects.some((project) => project.id === projectId && project.closed)) {
-    await reopenSavedProject(qc, projectId);
-  }
-  await openStoredSession(qc, entry);
-}
-
-export async function openStoredSession(qc: QueryClient, { workspace, session }: StoredSession) {
-  const { id, project_id: projectId } = workspace;
-  const ui = useUiStore.getState();
-  qc.setQueryData<Workspace[]>(qk.workspaces(projectId, true), (old) =>
-    [workspace, ...(old ?? []).filter((w) => w.id !== id)]);
-  qc.setQueryData<Session[]>(qk.sessions(id), (old) =>
-    [session, ...(old ?? []).filter((s) => s.id !== session.id)]);
-  if (session.status === 'done') {
-    ui.setStatus(session.id, { state: 'done' });
-    ui.addTempTab(id, session.id);
-  }
-  if (workspace.deleted_at != null) ui.selectWorkspace(projectId, id);
-  else ui.reopenWorkspace(projectId, id);
-  ui.selectSession(id, session.id);
-  await Promise.all([
-    qc.invalidateQueries({ queryKey: qk.projects }),
-    qc.invalidateQueries({ queryKey: qk.allWorkspaces }),
-    qc.invalidateQueries({ queryKey: qk.allSessions }),
-    qc.invalidateQueries({ queryKey: ['palette-search'] }),
-  ]);
-}
-
 export async function openClaudeConversation(qc: QueryClient, hit: ClaudeHit) {
   try {
-    await openHistorySession(qc, await api.claudeOpen(hit.claude_session_id, hit.workspace_id ?? undefined));
-  } catch (e) {
-    toast(errMsg(e), 'error');
+    await openSession(qc, await api.claudeOpen(hit.claude_session_id));
+  } catch (error) {
+    showError(error);
   }
 }
 

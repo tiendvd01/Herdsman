@@ -8,11 +8,11 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from '@/components/u
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { toast } from '@/components/ui/toast';
-import { openStoredSession } from '@/lib/actions';
+import { openSession } from '@/lib/actions';
 import { api, errMsg, type ManagedProcess, type ProcessUsage } from '@/lib/api';
 import { qk } from '@/lib/queries';
+import { sessionPlace } from '@/lib/sessions';
 import { cn } from '@/lib/utils';
-import { useUiStore } from '@/stores/useUiStore';
 import { ModuleHeader } from './ModuleHeader';
 
 const processKey = ['managed-processes'] as const;
@@ -154,7 +154,7 @@ export function ProcessManager() {
         processes: snapshot.processes.filter((row) => row.address !== p.address || row.created_ms !== p.created_ms),
       }));
       setTarget(undefined);
-      if (p.session) void client.invalidateQueries({ queryKey: qk.sessions(p.session.workspace_id) });
+      if (p.session) void client.invalidateQueries({ queryKey: qk.allSessions });
     },
     onError: (error) => toast(errMsg(error), 'error'),
     onSettled: () => client.invalidateQueries({ queryKey: processKey }),
@@ -163,7 +163,7 @@ export function ProcessManager() {
   const query = search.trim().toLowerCase();
   const allRows = processes.data?.processes ?? [];
   const rows = allRows.filter((p) => !query || [
-    p.name, p.project, p.workspace?.name, p.workspace?.branch,
+    p.name, p.project, p.session && sessionPlace(p.session),
     p.address, p.cwd, p.pid?.toString(), p.command, p.launch_command,
   ].some((value) => value?.toLowerCase().includes(query)) || p.usage.some((process) =>
     process.name.toLowerCase().includes(query) || process.command?.toLowerCase().includes(query)
@@ -210,17 +210,15 @@ export function ProcessManager() {
                       <div className="flex min-w-40 flex-1 flex-col gap-1">
                         <span className="break-all text-sm font-medium">{p.name}</span>
                         <p className="truncate text-xs text-muted-foreground" title={p.cwd}>
-                          {[p.project, p.workspace?.name || p.workspace?.branch, p.cwd].filter(Boolean).join(' · ')}
+                          {[p.project, p.session && sessionPlace(p.session), p.cwd].filter(Boolean).join(' · ')}
                         </p>
                         <p className="truncate font-mono text-xs text-muted-foreground">
                           {[p.pid != null && `PID ${p.pid}`, p.command].filter(Boolean).join(' · ')}
                         </p>
                       </div>
-                      {p.session && p.workspace && !p.leftover && (
+                      {p.session && !p.leftover && (
                         <Button size="sm" variant="ghost" onClick={() => {
-                          if (!p.session || !p.workspace) return;
-                          useUiStore.getState().setScreen('projects');
-                          void openStoredSession(client, { session: p.session, workspace: p.workspace });
+                          void openSession(client, p.session!).catch((error) => toast(errMsg(error), 'error'));
                         }}>Open session</Button>
                       )}
                       <Button size="sm" variant="outline" aria-label={`Stop ${p.name}`}

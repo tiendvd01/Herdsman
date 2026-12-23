@@ -71,8 +71,8 @@ fn install_shortcut_menu(app: &tauri::App) -> tauri::Result<()> {
         MenuItem::with_id(handle, ZOOM_MENU_IDS[1], "Zoom Out", true, Some("CmdOrCtrl+-"))?,
         MenuItem::with_id(handle, ZOOM_MENU_IDS[2], "Actual Size", true, Some("CmdOrCtrl+0"))?,
     ];
-    // The webview handles Close Tab so holding the key cannot repeatedly close tabs.
-    let close_tab = MenuItem::with_id(handle, CLOSE_TAB_MENU_ID, "Close Tab", true, None::<&str>)?;
+    // The webview handles the key, so that holding it cannot close one thing after the other.
+    let close_tab = MenuItem::with_id(handle, CLOSE_TAB_MENU_ID, "Close", true, None::<&str>)?;
     // The default native Close Window accelerator consumes Cmd+W before the webview sees it.
     for item in menu.items()? {
         let Some(submenu) = item.as_submenu() else { continue };
@@ -333,7 +333,7 @@ fn set_shortcut_accelerators(
         for item in submenu.items().map_err(|error| error.to_string())? {
             let Some(item) = item.as_menuitem() else { continue };
             if item.id().as_ref() == CLOSE_TAB_MENU_ID {
-                item.set_text(format!("Close Tab ({close_tab_label})")).map_err(|error| error.to_string())?;
+                item.set_text(format!("Close ({close_tab_label})")).map_err(|error| error.to_string())?;
                 updated += 1;
             } else if let Some(index) = ZOOM_MENU_IDS.iter().position(|id| *id == item.id().as_ref()) {
                 item.set_accelerator(accelerators[index].as_deref()).map_err(|error| error.to_string())?;

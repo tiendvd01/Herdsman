@@ -1,22 +1,24 @@
 import { usePathLabel } from '@/lib/homePath';
 import { TruncatedText } from '@/components/ui/truncated-text';
-// ⌘K: scoped conversation search and application navigation.
+// ⌘K: search in the sessions of a project or of all projects, and application navigation.
 import { useEffect, useId, useRef, useState } from 'react';
 import * as D from '@radix-ui/react-dialog';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ALargeSmall, Folder, Folders, FolderPlus, Moon, NotebookPen, Paintbrush, PanelLeft, PanelRight, Plus, Search, Settings, SquarePlus, ZoomIn, ZoomOut } from 'lucide-react';
+import { ALargeSmall, Folders, FolderPlus, Moon, NotebookPen, Paintbrush, PanelLeft, PanelRight, Plus, Search, Settings, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { contentPx, formatZoom } from '@/lib/uiZoom';
 import { isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { effectiveShortcut, matchShortcut, runTabShortcut, shortcutLabel, syncShortcutMenu, tabPositions, useShortcutBindings } from '@/lib/keyboardShortcuts';
+import { closeTerminalOrDrawer, effectiveShortcut, matchShortcut, selectProjectTab, shortcutLabel, syncShortcutMenu, tabPositions, useShortcutBindings } from '@/lib/keyboardShortcuts';
 import type { ShortcutId } from '@/lib/keyboardShortcuts';
 import { openFindInView } from '@/lib/findInView';
 import { IS_MAC } from '@/lib/platform';
 import { runZoomAction } from '@/lib/zoomShortcuts';
 import { api, errMsg } from '@/lib/api';
-import { cycleTheme, openClaudeConversation, openHistorySession, openWorkspaceInNeovim, openWorkspaceInZed, reopenSavedProject } from '@/lib/actions';
-import { qk, usePaletteWorkspaces, useSavedProjects, useSessions } from '@/lib/queries';
-import type { Workspace } from '@/lib/types';
+import { cycleTheme, openClaudeConversation, openInNeovim, openInZed, openSession, reopenSavedProject, requestClose, showNewSession } from '@/lib/actions';
+import { useSavedProjects, useSessionList } from '@/lib/queries';
+import { sessionPlace, sessionTime, sessionTitle, useView } from '@/lib/sessions';
+import type { Project } from '@/lib/types';
+import { readProjectOrder } from '@/lib/useNavigationOrder';
 import { toast } from '@/components/ui/toast';
 import { cn } from '@/lib/utils';
 import { useUiStore } from '@/stores/useUiStore';
@@ -26,9 +28,8 @@ import { RAIL_SCREENS } from '@/components/layout/NavigationRail';
 import { Button } from '@/components/ui/button';
 import { StatusDot } from '@/components/ui/status-dot';
 
-const CATEGORIES = ['All', 'Workspaces', 'Projects', 'Actions', 'Settings'] as const;
+const CATEGORIES = ['All', 'Sessions', 'Projects', 'Actions', 'Settings'] as const;
 type Category = (typeof CATEGORIES)[number];
-type Scope = 'all' | 'project' | 'workspace';
 type Entry = { key: string; group: string; run: () => void; node: React.ReactNode };
 
 function ResultText({ title, detail }: { title: string; detail?: string }) {
@@ -40,8 +41,15 @@ function ResultText({ title, detail }: { title: string; detail?: string }) {
   );
 }
 
+function Hotkey({ children }: { children?: string }) {
+  return children ? <kbd className="font-mono text-xs text-muted-foreground">{children}</kbd> : null;
+}
+
 export function CommandDialog() {
   const qc = useQueryClient();
+  const view = useView();
+  const latest = useRef(view);
+  latest.current = view;
   const open = useUiStore((s) => s.cmdOpen);
   const setOpen = useUiStore((s) => s.setCmdOpen);
   const [fileMode, setFileMode] = useState(false);
@@ -63,6 +71,11 @@ export function CommandDialog() {
   const previousFocus = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
+    /** Closes the terminal that has the focus, or else what the drawer shows, or else the session on view. */
+    function closeOnView() {
+      const { session } = latest.current;
+      if (useUiStore.getState().screen === 'projects' && !closeTerminalOrDrawer() && session) requestClose(qc, session);
+    }
     const onKey = (e: KeyboardEvent) => {
       if (e.isComposing || e.defaultPrevented || document.querySelector('[data-record-shortcut]')) return;
       if (e.target instanceof Element && e.target.closest('[data-neovim-terminal]') && !(IS_MAC && e.metaKey)) return;
@@ -77,11 +90,9 @@ export function CommandDialog() {
       if (ui.cmdOpen && modeRef.current && quickOpenNavigation(e)) return;
       const id = matchShortcut(e);
       if (!id) return;
-      if ((id === 'open-in-zed' || id === 'open-in-neovim') && (ui.screen !== 'projects' || !ui.workspaceId)) return;
-      if (id === 'workspace-terminal') {
-        const workspace = qc.getQueryData<Workspace[]>(qk.workspaces(ui.projectId ?? '', true))?.find((entry) => entry.id === ui.workspaceId);
-        if (ui.screen !== 'projects' || !workspace || workspace.archived_at != null) return;
-      }
+      const { session, folder } = latest.current;
+      const hasFolder = ui.screen === 'projects' && !!folder && !session?.folder_missing;
+      if ((id === 'open-in-zed' || id === 'open-in-neovim' || id === 'workspace-terminal') && !hasFolder) return;
       const zoom = id === 'in' || id === 'out' || id === 'reset' || id.startsWith('text-');
       const dialog = isDialogOpen();
       const insidePalette = ui.cmdOpen && (id === 'palette' || id === 'quick-open' || id === 'settings');
@@ -100,28 +111,24 @@ export function CommandDialog() {
           break;
         case 'settings': ui.setCmdOpen(false); ui.setScreen('settings'); break;
         case 'add-project': ui.setScreen('projects'); ui.setAddProjectOpen(true); break;
-        case 'new-workspace': if (ui.projectId) { ui.setScreen('projects'); ui.setNewWorkspaceFor(ui.projectId); } break;
-        case 'new-session': {
-          const workspace = qc.getQueryData<Workspace[]>(qk.workspaces(ui.projectId ?? '', true))?.find((entry) => entry.id === ui.workspaceId);
-          if (workspace && workspace.archived_at == null) ui.setSessionLauncherOpen(true);
-          break;
-        }
+        case 'new-session': if (ui.projectId) showNewSession(ui.projectId); break;
         case 'new-note': ui.setNoteDialog({}); break;
-        case 'open-in-zed': if (ui.workspaceId) void openWorkspaceInZed(ui.workspaceId); break;
-        case 'open-in-neovim': if (ui.workspaceId) void openWorkspaceInNeovim(ui.workspaceId); break;
+        case 'open-in-zed': if (folder) openInZed(folder); break;
+        case 'open-in-neovim': if (folder) openInNeovim(folder); break;
         case 'theme': cycleTheme(); break;
         case 'sidebar': toggleSidebar('left'); break;
         case 'side-panel': toggleSidebar('right'); break;
         case 'workspace-terminal': {
-          const open = !ui.rightOpen || !ui.workspaceTerminalOpen;
-          ui.setWorkspaceTerminalOpen(open);
+          const open = !ui.rightOpen || !ui.terminalsOpen;
+          ui.setTerminalsOpen(open);
           if (open && !ui.rightOpen) ui.setRightOpen(true);
           break;
         }
         case 'in': case 'out': case 'reset': case 'text-in': case 'text-out': case 'text-reset':
           runZoomAction(id);
           break;
-        default: runTabShortcut(id);
+        case 'close-tab': closeOnView(); break;
+        default: selectProjectTab(Number(id.slice('tab-'.length)));
       }
     };
     window.addEventListener('keydown', onKey, true);
@@ -129,7 +136,7 @@ export function CommandDialog() {
     if (isTauri()) {
       stop = listen<string>('ui-shortcut', ({ payload }) => {
         if (document.querySelector('[data-record-shortcut]')) return;
-        if (payload === 'close-tab' && !isDialogOpen()) runTabShortcut(payload);
+        if (payload === 'close-tab' && !isDialogOpen()) closeOnView();
         if (payload === 'in' || payload === 'out' || payload === 'reset') runZoomAction(payload);
       });
       void stop.catch((error) => toast(errMsg(error), 'error'));
@@ -177,47 +184,38 @@ export function CommandDialog() {
 function CommandBody({ close, openFiles }: { close: () => void; openFiles: () => void }) {
   const pathLabel = usePathLabel();
   const bindings = useShortcutBindings();
-  const hotkey = (id: ShortcutId) => shortcutLabel(effectiveShortcut(id, bindings));
+  const hotkey = (id: ShortcutId) => {
+    const binding = effectiveShortcut(id, bindings);
+    return binding && shortcutLabel(binding);
+  };
   const qc = useQueryClient();
   const [q, setQ] = useState('');
   const [debounced, setDebounced] = useState('');
   const [category, setCategory] = useState<Category>('All');
-  const [scope, setScope] = useState<Scope | null>(null);
+  const [everywhere, setEverywhere] = useState(false);
   const [activeKey, setActiveKey] = useState<string>();
   const resultsId = useId();
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const projectId = useUiStore((s) => s.projectId);
-  const workspaceId = useUiStore((s) => s.workspaceId);
-  const recentWorkspaceIds = useUiStore((s) => s.recentWorkspaceIds);
   const statuses = useUiStore((s) => s.statuses);
   const rightOpen = useUiStore((s) => s.rightOpen);
   const sidebarOpen = useUiStore((s) => s.sidebarOpen);
   const zoom = useUiStore((s) => s.zoom);
   const contentStep = useUiStore((s) => s.contentStep);
+  const { session: onView } = useView();
   const projectsQuery = useSavedProjects();
-  const workspacesQuery = usePaletteWorkspaces();
+  const sessionsQuery = useSessionList();
   const projects = projectsQuery.data ?? [];
-  const workspaces = workspacesQuery.data ?? [];
-  const { data: sessions = [] } = useSessions(workspaceId);
   const project = projects.find((p) => p.id === projectId);
-  const ws = workspaces.find((w) => w.id === workspaceId && w.project_id === projectId);
-  const selectedScope = scope ?? (ws ? 'workspace' : project ? 'project' : 'all');
-  const invalidScope = (selectedScope === 'workspace' && !ws) || (selectedScope === 'project' && !project);
-  const contextPending = scope === null && (
-    (!!projectId && projectsQuery.isPending) || (!!workspaceId && workspacesQuery.isPending)
-  );
+  const scoped = everywhere ? undefined : project;
   const query = q.trim();
   const needle = query.toLowerCase();
-  const browseSessions = category === 'All' && !query && !invalidScope && !contextPending;
-  const searchEnabled = category === 'All' && !!query && !invalidScope && !contextPending && debounced === query;
-  const browseDetached = browseSessions && selectedScope !== 'workspace';
-  const scopedProjectId = selectedScope === 'project' ? project?.id : undefined;
-  const scopedWorkspaceId = selectedScope === 'workspace' ? ws?.id : undefined;
-
-  useEffect(() => {
-    if (!contextPending && scope === null) setScope(selectedScope);
-  }, [contextPending, scope, selectedScope]);
+  const showsSessions = category === 'All' || category === 'Sessions';
+  // The search waits until it is known what it is limited to.
+  const scopeKnown = !projectId || !projectsQuery.isPending;
+  const searchEnabled = showsSessions && scopeKnown && !!query && debounced === query;
+  const browsing = showsSessions && scopeKnown && !query;
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebounced(query), 150);
@@ -225,16 +223,16 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
   }, [query]);
 
   const managed = useQuery({
-    queryKey: ['palette-search', 'managed', query, scopedProjectId, scopedWorkspaceId],
-    queryFn: () => api.search(query, scopedWorkspaceId, scopedProjectId),
-    enabled: searchEnabled || browseDetached,
+    queryKey: ['palette-search', 'managed', query, scoped?.id],
+    queryFn: () => api.search(query, scoped?.id),
+    enabled: searchEnabled,
     retry: false,
     gcTime: 0,
   });
   const legacy = useQuery({
-    queryKey: ['palette-search', 'claude', query, scopedProjectId, scopedWorkspaceId],
-    queryFn: () => api.claudeSearch(query, { workspaceId: scopedWorkspaceId, projectId: scopedProjectId }),
-    enabled: searchEnabled || browseSessions,
+    queryKey: ['palette-search', 'claude', query, scoped?.id],
+    queryFn: () => api.claudeSearch(query, scoped?.id),
+    enabled: searchEnabled || browsing,
     retry: false,
     gcTime: 0,
   });
@@ -244,133 +242,83 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
   const shows = (kind: Category) => category === 'All' || category === kind;
   const matches = (...fields: (string | null | undefined)[]) =>
     fields.some((field) => field?.toLowerCase().includes(needle));
-  const location = (projectName: string, workspaceName: string | null) =>
-    [projectName, workspaceName ?? 'New workspace'].join(' › ');
 
-  function openSession(projectId: string, workspaceId: string, sessionId: string, done: boolean) {
-    ui.reopenWorkspace(projectId, workspaceId);
-    if (done) ui.addTempTab(workspaceId, sessionId);
-    ui.selectSession(workspaceId, sessionId);
-  }
-
-  async function openFoundSession(projectId: string, workspaceId: string, sessionId: string) {
+  async function openFoundSession(id: string) {
     try {
-      if (workspaces.some((w) => w.id === workspaceId && w.deleted_at != null)) {
-        await openHistorySession(qc, await api.sessionRehome(sessionId));
-        ui.setScreen('projects');
-        return;
-      }
-      if (projects.some((project) => project.id === projectId && project.closed)) {
-        await reopenSavedProject(qc, projectId);
-      }
-      const session = await api.sessionGet(sessionId);
-      openSession(projectId, workspaceId, sessionId, (statuses[sessionId]?.state ?? session.status) === 'done');
-      ui.setScreen('projects');
+      await openSession(qc, await api.sessionGet(id));
     } catch (error) {
       toast(errMsg(error), 'error');
     }
   }
 
-  async function openProjectDestination(id: string, destination: string | null) {
+  async function openProject({ id, closed }: Project) {
     try {
-      if (projects.some((project) => project.id === id && project.closed)) {
-        await reopenSavedProject(qc, id);
-      }
-      ui.setCollapsed(id, false);
-      if (id !== projectId || destination !== workspaceId) ui.selectWorkspace(id, destination);
-      ui.setScreen('projects');
+      if (closed) await reopenSavedProject(qc, id);
+      ui.selectProject(id);
     } catch (error) {
       toast(errMsg(error), 'error');
     }
   }
 
-  function workspaceEntry(workspace: Workspace, group: string): Entry {
-    const name = projects.find((p) => p.id === workspace.project_id)?.name;
-    return {
-      key: 'w-' + workspace.id,
-      group,
-      run: () => void openProjectDestination(workspace.project_id, workspace.id),
-      node: <><Folder className="size-4 shrink-0 text-muted-foreground" />
-        <ResultText title={workspace.name ?? 'New workspace'} detail={name} /></>,
-    };
-  }
-
-  const availableWorkspaces = workspaces.filter((w) => w.archived_at === null);
-  if (shows('Workspaces')) {
-    const recentIds = new Set([...(workspaceId ? [workspaceId] : []), ...recentWorkspaceIds]);
-    if (category === 'All' && !needle) {
-      for (const id of recentIds) {
-        const workspace = availableWorkspaces.find((w) => w.id === id);
-        if (workspace) entries.push(workspaceEntry(workspace, 'Recent workspaces'));
-      }
+  const found = new Set<string>();
+  if (showsSessions) {
+    const listed = (sessionsQuery.data ?? []).filter(({ project_id }) => !scoped || project_id === scoped.id)
+      .sort((a, b) => sessionTime(b) - sessionTime(a));
+    for (const session of listed) {
+      if (!matches(sessionTitle(session), session.branch, session.work_dir)) continue;
+      found.add(session.id);
+      entries.push({
+        key: 's-' + session.id,
+        group: 'Sessions',
+        run: () => ui.showSession(session.project_id, session.id),
+        node: <><StatusDot status={statuses[session.id]?.state ?? session.status} />
+          <ResultText title={sessionTitle(session)}
+            detail={[projects.find(({ id }) => id === session.project_id)?.name, sessionPlace(session)].filter(Boolean).join(' › ')} /></>,
+      });
     }
-    for (const workspace of availableWorkspaces) {
-      if (category === 'All' && !needle && recentIds.has(workspace.id)) continue;
-      if (matches(workspace.name ?? 'New workspace', workspace.branch, workspace.work_dir)) {
-        entries.push(workspaceEntry(workspace, 'Workspaces'));
-      }
+    for (const hit of searchEnabled ? managed.data ?? [] : []) {
+      if (found.has(hit.session_id)) continue;
+      found.add(hit.session_id);
+      entries.push({
+        key: 's-' + hit.session_id,
+        group: 'Sessions',
+        run: () => void openFoundSession(hit.session_id),
+        node: <ResultText title={hit.session_title ?? 'New session'} detail={[hit.project_name, hit.snippet].filter(Boolean).join(' · ')} />,
+      });
     }
   }
 
   if (shows('Projects')) {
+    const tabs = readProjectOrder(projects.filter(({ closed }) => !closed).map(({ id }) => id));
     for (const p of projects) {
       if (!matches(p.name, p.path, pathLabel(p.path))) continue;
+      const position = tabPositions.find((position) => tabs[position - 1] === p.id);
       entries.push({
         key: 'p-' + p.id,
         group: 'Projects',
-        run: () => void openProjectDestination(
-          p.id, p.id === projectId ? workspaceId : availableWorkspaces.find((w) => w.project_id === p.id)?.id ?? null,
-        ),
+        run: () => void openProject(p),
         node: <><Folders className="size-4 shrink-0 text-muted-foreground" />
-          <ResultText title={p.name} detail={pathLabel(p.path)} /></>,
+          <ResultText title={p.name} detail={pathLabel(p.path)} />
+          {position && <Hotkey>{hotkey(`tab-${position}`)}</Hotkey>}</>,
       });
     }
   }
 
-  if (category === 'All' && !needle && ws && project) {
-    for (const session of [...sessions].sort((a, b) => b.updated_at - a.updated_at)) {
-      const status = statuses[session.id]?.state ?? session.status;
-      entries.push({
-        key: 's-' + session.id,
-        group: 'Sessions',
-        run: () => { ui.setScreen('projects'); openSession(project.id, ws.id, session.id, status === 'done'); },
-        node: <><StatusDot status={status} />
-          <ResultText title={session.title ?? 'New session'} detail={location(project.name, ws.name)} /></>,
-      });
-    }
-  }
-
-  const managedHits = searchEnabled || browseDetached ? managed.data ?? [] : [];
-  for (const hit of managedHits) {
-    const detached = workspaces.some((w) => w.id === hit.workspace_id && w.deleted_at != null);
-    entries.push({
-      key: 's-' + hit.session_id,
-      group: detached ? 'Sessions without a workspace' : 'Sessions',
-      run: () => void openFoundSession(hit.project_id, hit.workspace_id, hit.session_id),
-      node: <ResultText title={hit.session_title ?? 'New session'}
-        detail={[detached ? hit.project_name : location(hit.project_name, hit.workspace_name), !detached && hit.workspace_archived && 'Archived', hit.snippet].filter(Boolean).join(' · ')} />,
-    });
-  }
-  for (const hit of searchEnabled || browseSessions ? legacy.data ?? [] : []) {
-    if (browseSessions && sessions.some((s) => s.engine_session_id === hit.claude_session_id)) continue;
-    if (managedHits.some((s) => s.session_id === hit.session_id
-      || (!hit.session_id && s.engine_session_id === hit.claude_session_id))) continue;
-    const { session_id: sessionId, project_id: foundProject, workspace_id: foundWorkspace } = hit;
+  for (const hit of searchEnabled || browsing ? legacy.data ?? [] : []) {
+    const { session_id: sessionId } = hit;
+    if (sessionId && found.has(sessionId)) continue;
     entries.push({
       key: 'h-' + hit.claude_session_id,
       group: 'Claude conversations',
-      run: () => {
-        if (sessionId && foundProject && foundWorkspace) void openFoundSession(foundProject, foundWorkspace, sessionId);
-        else { ui.setScreen('projects'); void openClaudeConversation(qc, hit); }
-      },
+      run: () => void (sessionId ? openFoundSession(sessionId) : openClaudeConversation(qc, hit)),
       node: <ResultText title={hit.title ?? 'Conversation'}
-        detail={[hit.project_name, hit.workspace_name ?? pathLabel(hit.cwd ?? ''), hit.snippet].filter(Boolean).join(' · ')} />,
+        detail={[hit.project_name ?? pathLabel(hit.cwd ?? ''), hit.snippet].filter(Boolean).join(' · ')} />,
     });
   }
 
   const commands: { label: string; category?: Category; kbd?: string; Icon: typeof Plus; run: () => void; show?: boolean; keywords?: string }[] = [
-    { label: `New workspace in ${project?.name ?? 'project'}`, kbd: hotkey('new-workspace'), Icon: Plus, run: () => { if (project) { ui.setScreen('projects'); ui.setNewWorkspaceFor(project.id); } }, show: !!project },
-    { label: 'New session in workspace', kbd: hotkey('new-session'), Icon: SquarePlus, run: () => ui.setSessionLauncherOpen(true), show: !!ws && ws.archived_at === null },
+    { label: `New session in ${project?.name}`, kbd: hotkey('new-session'), Icon: Plus, run: () => { if (project) showNewSession(project.id); }, show: !!project && !project.closed },
+    { label: 'Close session', kbd: hotkey('close-tab'), Icon: X, run: () => { if (onView) requestClose(qc, onView); }, show: !!onView },
     { label: 'Quick Open File', kbd: hotkey('quick-open'), Icon: Search, run: openFiles },
     { label: 'Add project', kbd: hotkey('add-project'), Icon: FolderPlus, run: () => { ui.setScreen('projects'); ui.setAddProjectOpen(true); } },
     { label: sidebarOpen ? 'Hide sidebar' : 'Show sidebar', kbd: hotkey('sidebar'), Icon: PanelLeft, run: () => toggleSidebar('left') },
@@ -389,15 +337,6 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
     { label: `Decrease text size (${contentPx(contentStep)}px)`, kbd: hotkey('text-out'), Icon: ALargeSmall, run: ui.contentSmaller, keywords: 'font text size smaller' },
     { label: 'Reset text size', kbd: hotkey('text-reset'), Icon: ALargeSmall, run: ui.contentReset, keywords: 'font text size default' },
     { label: 'Open settings', category: 'Settings', kbd: hotkey('settings'), Icon: Settings, run: () => ui.setScreen('settings') },
-    ...tabPositions.map((position) => {
-      const id = `tab-${position}` as const;
-      return { label: `Switch to tab ${position}`, kbd: hotkey(id), Icon: SquarePlus,
-        show: ui.screen === 'projects' && !!document.querySelector('[data-workspace-tabs]')?.querySelectorAll('[role="tab"]')[position - 1],
-        run: () => requestAnimationFrame(() => runTabShortcut(id)) };
-    }),
-    { label: 'Close tab', kbd: hotkey('close-tab'), Icon: SquarePlus,
-      show: ui.screen === 'projects' && !!document.querySelector('[data-workspace-tabs] [aria-selected="true"]'),
-      run: () => requestAnimationFrame(() => runTabShortcut('close-tab')) },
     { label: 'Appearance', category: 'Settings', Icon: Paintbrush, keywords: 'settings theme font', run: () => ui.setScreen('settings') },
   ];
   for (const c of commands) {
@@ -412,26 +351,21 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
         <>
           <c.Icon className="size-4 shrink-0 text-muted-foreground" />
           <span className="flex-1 text-sm">{c.label}</span>
-          {c.kbd ? <kbd className="font-mono text-xs text-muted-foreground">{c.kbd}</kbd> : null}
+          <Hotkey>{c.kbd}</Hotkey>
         </>
       ),
     });
   }
-  const searching = category === 'All' && !!query && !invalidScope
-    && (!searchEnabled || managed.isPending || legacy.isPending);
-  const searchError = ((searchEnabled || browseDetached) && managed.isError)
-    || ((searchEnabled || browseSessions) && legacy.isError);
-  const offerAllSessions = searchEnabled && selectedScope !== 'all' && !searching && !searchError
-    && managedHits.length === 0 && !legacy.data?.length;
-  const browsePending = (shows('Projects') && projectsQuery.isPending)
-    || (shows('Workspaces') && workspacesQuery.isPending);
-  const browseError = (shows('Projects') && projectsQuery.isError)
-    || (shows('Workspaces') && workspacesQuery.isError);
+  const searching = showsSessions && !!query && (!searchEnabled || managed.isPending || legacy.isPending);
+  const searchError = (searchEnabled && managed.isError) || ((searchEnabled || browsing) && legacy.isError);
+  const offerAllSessions = searchEnabled && !!scoped && !searching && !searchError && found.size === 0 && !legacy.data?.length;
+  const browsePending = (shows('Projects') && projectsQuery.isPending) || (showsSessions && sessionsQuery.isPending);
+  const browseError = (shows('Projects') && projectsQuery.isError) || (showsSessions && sessionsQuery.isError);
   const selectedIndex = Math.max(0, entries.findIndex((entry) => entry.key === activeKey));
   const selectedEntry = entries[selectedIndex];
   const optionId = (key: string) => `${resultsId}-${encodeURIComponent(key)}`;
 
-  useEffect(() => setActiveKey(undefined), [q, category, selectedScope, scopedProjectId, scopedWorkspaceId]);
+  useEffect(() => setActiveKey(undefined), [q, category, scoped?.id]);
   useEffect(() => {
     listRef.current?.querySelector('[data-active="true"]')?.scrollIntoView?.({ block: 'nearest' });
   }, [selectedEntry?.key]);
@@ -488,20 +422,19 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
           </button>
         ))}
       </div>
-      {category === 'All' && (
+      {showsSessions && (
         <label className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-2 text-xs text-muted-foreground">
           Session scope
-          <select value={selectedScope} onChange={(e) => { setScope(e.target.value as Scope); setActiveKey(undefined); }}
+          <select value={scoped ? 'project' : 'all'} onChange={(e) => setEverywhere(e.target.value === 'all')}
             className="min-w-0 rounded border border-border bg-background px-2 py-1 text-foreground">
             <option value="all">All sessions</option>
             <option value="project" disabled={!project}>{project ? `Current project — ${project.name}` : 'Current project — none selected'}</option>
-            <option value="workspace" disabled={!ws}>{ws ? `Current workspace — ${ws.name ?? 'New workspace'}` : 'Current workspace — none selected'}</option>
           </select>
         </label>
       )}
       <div ref={listRef} id={resultsId} role="listbox" aria-label="Results" className="flex min-h-0 max-h-[420px] flex-col overflow-y-auto p-1">
         {/* The footer offer announces an empty scoped search; a second live region here would be read twice. */}
-        {entries.length === 0 && !searching && !searchError && !browseError && !browsePending && (category !== 'All' || !invalidScope)
+        {entries.length === 0 && !searching && !searchError && !browseError && !browsePending
           ? <p role={offerAllSessions ? undefined : 'status'} className="px-2 py-6 text-center text-xs text-muted-foreground">No results</p> : null}
         {entries.map((e, i) => {
           const header = e.group !== lastGroup;
@@ -528,13 +461,12 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
           );
         })}
       </div>
-      {category === 'All' && invalidScope && <p role="status" className="border-t border-border px-3 py-2 text-xs">Choose an available session scope.</p>}
       {searching && <p role="status" className="border-t border-border px-3 py-2 text-xs text-muted-foreground">Searching sessions…</p>}
       {(searchError || browseError) && <p role="alert" className="border-t border-border px-3 py-2 text-xs">Some results could not be loaded.</p>}
       {offerAllSessions && (
         <div className="flex shrink-0 items-center gap-2 border-t border-border px-3 py-1.5 text-xs">
-          <p role="status" className="min-w-0 flex-1">{`No sessions in this ${selectedScope}.`}</p>
-          <Button variant="outline" size="xs" onClick={() => { setScope('all'); inputRef.current?.focus(); }}>
+          <p role="status" className="min-w-0 flex-1">No sessions in this project.</p>
+          <Button variant="outline" size="xs" onClick={() => { setEverywhere(true); inputRef.current?.focus(); }}>
             Search all sessions
           </Button>
         </div>

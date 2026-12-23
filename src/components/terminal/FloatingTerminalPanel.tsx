@@ -2,7 +2,7 @@ import { useEffect, useRef, type PointerEvent } from 'react';
 import { GripHorizontal, Minus, Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import WorkspaceTerminal from './WorkspaceTerminal';
+import TerminalView from './TerminalView';
 
 export interface PanelPosition {
   left: number;
@@ -90,7 +90,7 @@ export function FloatingTerminalPanel({ terminal, terminals, position, onMove, o
         <Button size="icon-sm" variant="muted" aria-label="Minimize Terminal" aria-keyshortcuts="Escape" title="Minimize Terminal (Esc)" onClick={onHide}><Minus aria-hidden="true" /></Button>
       </header>
       {error && <p role="status" className="p-2 text-destructive">{error}</p>}
-      {terminal ? <WorkspaceTerminal key={terminal} address={terminal} live /> : (
+      {terminal ? <TerminalView key={terminal} address={terminal} live /> : (
         <p className="p-3 text-muted-foreground">{loading ? 'Loading terminals…' : 'Select + to start a shell.'}</p>
       )}
     </section>

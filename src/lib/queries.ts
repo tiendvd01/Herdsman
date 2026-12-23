@@ -7,31 +7,26 @@ export const qk = {
   projects: ['projects'] as const,
   removedProjects: ['projects', 'removed'] as const,
   savedProjects: ['projects', 'saved'] as const,
-  workspaces: (projectId: string, archived = false) => ['workspaces', projectId, archived] as const,
-  allWorkspaces: ['workspaces'] as const,
-  sessions: (workspaceId: string) => ['sessions', workspaceId] as const,
   allSessions: ['sessions'] as const,
   sessionList: ['sessions', 'list'] as const,
   session: (id: string) => ['sessions', 'one', id] as const,
   historySessions: ['sessions', 'history'] as const,
   allWorktrees: ['worktrees'] as const,
   worktrees: (projectId: string) => ['worktrees', projectId] as const,
+  branches: (projectId: string) => ['branches', projectId] as const,
+  remoteBranches: (projectId: string) => ['remote-branches', projectId] as const,
   allFolderTerminals: ['folder-terminals'] as const,
   folderTerminals: (folder: string) => ['folder-terminals', folder] as const,
-  allWorkspaceTerminals: ['workspace-terminals'] as const,
-  workspaceTerminals: (workspaceId: string) => ['workspace-terminals', workspaceId] as const,
   orchestration: ['orchestration'] as const,
-  allOrchestrationWorkspaceLinks: ['orchestration', 'workspace-links'] as const,
-  orchestrationWorkspaceLinks: (projectId: string) => ['orchestration', 'workspace-links', projectId] as const,
   orchestrationWorkers: (sessionId: string) => ['orchestration', sessionId] as const,
   orchestrationCoordinator: (sessionId: string) => ['orchestration', 'coordinator', sessionId] as const,
   agentTree: (sessionId: string) => ['agentTree', sessionId] as const,
-  projectCheckout: (projectId: string, workspaceId?: string) =>
-    ['project-checkout', projectId, ...(workspaceId ? [workspaceId] : [])] as const,
-  gitHistory: (workspaceId: string) => ['git-history', workspaceId] as const,
-  gitIndex: (workspaceId: string) => ['git-index', workspaceId] as const,
-  gitIndexDiffs: (workspaceId: string) => ['git-index-diff', workspaceId] as const,
-  projectFilesChanged: (projectId: string) => ['files', 'project', projectId] as const,
+  // `folder` is the path: sessions in one folder share its files, Git state and terminals.
+  projectCheckout: (folder: string) => ['project-checkout', folder] as const,
+  gitHistory: (folder: string) => ['git-history', folder] as const,
+  gitIndex: (folder: string) => ['git-index', folder] as const,
+  gitIndexDiffs: (folder: string) => ['git-index-diff', folder] as const,
+  filesChanged: (folder: string) => ['files', folder] as const,
 };
 
 /** Installed font families; fetched once per app run. */
@@ -52,9 +47,3 @@ export const useSessionList = () => useQuery(sessionListQuery);
 /** The linked worktrees of a project with the branch that Git has checked out there now. */
 export const useWorktrees = (projectId: string | null) =>
   useQuery({ queryKey: qk.worktrees(projectId ?? ''), queryFn: () => api.worktreeList(projectId!), enabled: !!projectId });
-export const useWorkspaces = (projectId: string | null, archived = false) =>
-  useQuery({ queryKey: qk.workspaces(projectId ?? '', archived), queryFn: () => api.workspaceList(projectId!, archived), enabled: !!projectId });
-export const usePaletteWorkspaces = () =>
-  useQuery({ queryKey: [...qk.allWorkspaces, 'palette'], queryFn: () => api.workspaceList(undefined, true, true) });
-export const useSessions = (workspaceId: string | null) =>
-  useQuery({ queryKey: qk.sessions(workspaceId ?? ''), queryFn: () => api.sessionHistory(workspaceId!), enabled: !!workspaceId });

@@ -47,10 +47,10 @@ beforeEach(() => {
 });
 
 describe('ProjectMcpSection', () => {
-  it('lists the built-in workspace MCP without management controls and includes it in search', async () => {
+  it('lists the built-in MCP server without management controls and includes it in search', async () => {
     vi.mocked(api.mcpCatalog).mockResolvedValueOnce({ servers: [], native: [] });
     renderSection();
-    const server = await screen.findByText('herdsman-workspace');
+    const server = await screen.findByText('herdsman');
     const row = within(server.closest('li')!);
     expect(row.getByText('Built in')).toBeTruthy();
     expect(row.getByText(/Available in Claude and Codex/)).toBeTruthy();
@@ -59,10 +59,10 @@ describe('ProjectMcpSection', () => {
 
     const search = screen.getByRole('textbox', { name: 'Search MCP servers' });
     fireEvent.change(search, { target: { value: 'codex' } });
-    expect(screen.getByText('herdsman-workspace')).toBeTruthy();
+    expect(screen.getByText('herdsman')).toBeTruthy();
     expect(screen.queryByText('No matching MCP servers.')).toBeNull();
     fireEvent.change(search, { target: { value: 'missing' } });
-    expect(screen.queryByText('herdsman-workspace')).toBeNull();
+    expect(screen.queryByText('herdsman')).toBeNull();
     expect(screen.getByText('No matching MCP servers.')).toBeTruthy();
   });
 

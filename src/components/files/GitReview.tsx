@@ -11,9 +11,8 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTrigger } from
 import { Spinner } from '@/components/ui/spinner';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { api, errMsg, type GitIndexArea, type GitIndexStatus } from '@/lib/api';
-import { qk, useSessions } from '@/lib/queries';
-import type { SessionStatus } from '@/lib/types';
-import { useFileStore } from '@/stores/useFileStore';
+import { qk } from '@/lib/queries';
+import type { Folder, Session, SessionStatus } from '@/lib/types';
 import { useSessionStore, type SessionView } from '@/stores/useSessionStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { gitIndexAreaLabel, parsePatch } from './gitPatch';
@@ -38,16 +37,16 @@ function noteLocation({ path, area, side, line }: NoteTarget) {
   return `${path}:${line} (${gitIndexAreaLabel[area]}, ${side} line)`;
 }
 
-// Notes of each workspace stay in memory until sent, since the side panel unmounts the review on a tab switch.
+// The notes of each session and new session chat stay in memory until sent, since the side panel unmounts the review on a tab switch.
 const emptyNotes = new Map<string, ReviewNote>();
 const useReviewNotes = create<Map<string, Map<string, ReviewNote>>>(() => new Map());
 
-function updateNotes(workspaceId: string, update: (notes: Map<string, ReviewNote>) => Map<string, ReviewNote>) {
+function updateNotes(view: string, update: (notes: Map<string, ReviewNote>) => Map<string, ReviewNote>) {
   useReviewNotes.setState((all) => {
     const next = new Map(all);
-    const notes = update(all.get(workspaceId) ?? emptyNotes);
-    if (notes.size) next.set(workspaceId, notes);
-    else next.delete(workspaceId);
+    const notes = update(all.get(view) ?? emptyNotes);
+    if (notes.size) next.set(view, notes);
+    else next.delete(view);
     return next;
   }, true);
 }
@@ -60,31 +59,32 @@ function canOpenAgentDraft(view: Pick<SessionView, 'closed' | 'error'> | undefin
   return !view?.error && (!view?.closed || status === 'done' || status === 'error');
 }
 
-export function GitReview({ workspaceId, status, canDraft }: {
-  workspaceId: string;
+/** `session` is null for the new session chat. */
+export function GitReview({ view, folder, session, status }: {
+  view: string;
+  folder: Folder;
+  session: Session | null | undefined;
   status: GitIndexStatus;
-  canDraft: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const notes = useReviewNotes((all) => all.get(workspaceId) ?? emptyNotes);
-  const sessionId = useUiStore((state) => state.sessionByWorkspace[workspaceId]);
-  const isHistory = useUiStore((state) => !!(sessionId && state.historyTabs[workspaceId]?.[sessionId]));
-  const liveStatus = useUiStore((state) => sessionId ? state.statuses[sessionId]?.state : undefined);
-  const view = useSessionStore(useShallow((state) => {
-    const current = sessionId ? state.sessions[sessionId] : undefined;
+  const notes = useReviewNotes((all) => all.get(view) ?? emptyNotes);
+  const liveStatus = useUiStore((state) => session ? state.statuses[session.id]?.state : undefined);
+  const starting = useUiStore((state) => !!state.newSessions[folder.projectId]?.starting);
+  const agent = useSessionStore(useShallow((state) => {
+    const current = session ? state.sessions[session.id] : undefined;
     return current && { closed: current.closed, error: current.error, status: current.status };
   }));
-  const { data: sessions } = useSessions(open && canDraft ? workspaceId : null);
-  const session = canDraft && !isHistory ? sessions?.find((item) => item.id === sessionId && item.workspace_id === workspaceId
-    && item.engine !== 'echo' && canOpenAgentDraft(view, liveStatus ?? view?.status ?? item.status)) : undefined;
+  const canDraft = session
+    ? session.engine !== 'echo' && canOpenAgentDraft(agent, liveStatus ?? agent?.status ?? session.status)
+    : session === null && !starting;
   const files = (['conflicts', 'staged', 'unstaged'] as const).flatMap((area) => status[area].map((file) => ({ ...file, area })));
 
   function saveNote(note: ReviewNote) {
-    updateNotes(workspaceId, (previous) => new Map(previous).set(noteKey(note), note));
+    updateNotes(view, (previous) => new Map(previous).set(noteKey(note), note));
   }
 
   function removeNote(target: NoteTarget) {
-    updateNotes(workspaceId, (previous) => {
+    updateNotes(view, (previous) => {
       const next = new Map(previous);
       next.delete(noteKey(target));
       return next;
@@ -92,18 +92,12 @@ export function GitReview({ workspaceId, status, canDraft }: {
   }
 
   function addToDraft() {
-    const ui = useUiStore.getState();
-    if (!session || !notes.size || ui.workspaceId !== workspaceId || ui.sessionByWorkspace[workspaceId] !== session.id
-      || ui.historyTabs[workspaceId]?.[session.id]) return;
-    const current = useSessionStore.getState().sessions[session.id];
-    if (!canOpenAgentDraft(current, ui.statuses[session.id]?.state ?? current?.status ?? session.status)) return;
+    if (!canDraft || !notes.size) return;
     const body = Array.from(notes.values(), (note) =>
       `- ${noteLocation(note)}\n  Code: ${JSON.stringify(note.excerpt)}\n  Note: ${note.comment}`).join('\n\n');
-    appendComposerDraft(session.id, `Please address these Git review notes:\n\n${body}`);
-    void useFileStore.getState().activate(workspaceId);
-    ui.selectSession(workspaceId, session.id);
+    appendComposerDraft(view, `Please address these Git review notes:\n\n${body}`);
     setOpen(false);
-    updateNotes(workspaceId, () => emptyNotes);
+    updateNotes(view, () => emptyNotes);
   }
 
   return (
@@ -120,7 +114,7 @@ export function GitReview({ workspaceId, status, canDraft }: {
         <div className="min-h-0 flex-1 space-y-2 overflow-auto">
           {!files.length && <p className="text-xs text-muted-foreground">No changes to display.</p>}
           {files.map(({ path, original, area }, index) => (
-            <GitReviewFile key={JSON.stringify([area, path])} workspaceId={workspaceId} path={path}
+            <GitReviewFile key={JSON.stringify([area, path])} folder={folder} path={path}
               original={original ?? undefined} area={area} initialOpen={index === 0}
               notes={notes} saveNote={saveNote} />
           ))}
@@ -139,16 +133,16 @@ export function GitReview({ workspaceId, status, canDraft }: {
           </ul>
         )}
         <DialogFooter className="items-center">
-          {notes.size > 0 && !session && <p className="mr-auto text-xs text-muted-foreground">Select an agent session in this workspace to add the notes to its draft.</p>}
-          <Button disabled={!notes.size || !session} onClick={addToDraft}>Add notes to agent draft</Button>
+          {notes.size > 0 && !canDraft && <p className="mr-auto text-xs text-muted-foreground">This session cannot take the notes now.</p>}
+          <Button disabled={!notes.size || !canDraft} onClick={addToDraft}>Add notes to agent draft</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
   );
 }
 
-function GitReviewFile({ workspaceId, path, original, area, initialOpen, notes, saveNote }: {
-  workspaceId: string;
+function GitReviewFile({ folder, path, original, area, initialOpen, notes, saveNote }: {
+  folder: Folder;
   path: string;
   original?: string;
   area: GitIndexArea;
@@ -161,8 +155,8 @@ function GitReviewFile({ workspaceId, path, original, area, initialOpen, notes, 
   const [comment, setComment] = useState('');
   const editor = useRef<HTMLTextAreaElement>(null);
   const { data, isPending, error } = useQuery({
-    queryKey: [...qk.gitIndexDiffs(workspaceId), area, path],
-    queryFn: () => api.gitIndexDiff(workspaceId, path, area),
+    queryKey: [...qk.gitIndexDiffs(folder.path), area, path],
+    queryFn: () => api.gitIndexDiff(folder, path, area),
     enabled: open,
   });
   const lines = useMemo(() => parsePatch(data ?? ''), [data]);

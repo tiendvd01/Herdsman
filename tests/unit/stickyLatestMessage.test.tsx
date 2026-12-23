@@ -8,7 +8,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { api } from '@/lib/api';
 import { openFindInView } from '@/lib/findInView';
 import { saveSessionScroll, sessionScroll } from '@/lib/sessionScroll';
-import type { AgentEvent, Workspace } from '@/lib/types';
+import type { AgentEvent } from '@/lib/types';
 import { useSessionStore } from '@/stores/useSessionStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { testSession } from './testSession';
@@ -67,10 +67,6 @@ afterEach(() => {
 
 it('replaces the conversation viewport when Resume reloads chat history', async () => {
   const session = testSession({ id: 'claude', status: 'done' });
-  const ws: Workspace = {
-    id: session.workspace_id, project_id: 'project-a', dir_kind: 'worktree', work_dir: '/workspace',
-    name: null, branch: null, base_branch: null, archived_at: null, worktree_removed: false, created_at: 0,
-  };
   const history = [userMessage(1, 'Earlier prompt'), ...replies(2, 1)];
   const open = vi.fn().mockImplementationOnce(() => {
     useSessionStore.getState().applyEvents(session.id, history, { closed: true });
@@ -84,7 +80,7 @@ it('replaces the conversation viewport when Resume reloads chat history', async 
   render(
     <QueryClientProvider client={new QueryClient()}>
       <TooltipProvider>
-        <SessionView session={session} ws={ws} />
+        <SessionView session={session} />
       </TooltipProvider>
     </QueryClientProvider>,
   );
@@ -110,10 +106,6 @@ it('replaces the conversation viewport when Resume reloads chat history', async 
 
 it.each(['claude', 'codex'] as const)('uses the active %s turn for Steer and keeps regular Enter queued', async (engine) => {
   const session = testSession({ id: engine, engine, status: 'working' });
-  const ws: Workspace = {
-    id: session.workspace_id, project_id: 'project-a', dir_kind: 'worktree', work_dir: '/workspace',
-    name: null, branch: null, base_branch: null, archived_at: null, worktree_removed: false, created_at: 0,
-  };
   const submit = vi.fn();
   mockIPC((command, args) => {
     if (command === 'session_open') {
@@ -130,7 +122,7 @@ it.each(['claude', 'codex'] as const)('uses the active %s turn for Steer and kee
   render(
     <QueryClientProvider client={new QueryClient()}>
       <TooltipProvider>
-        <SessionView session={session} ws={ws} />
+        <SessionView session={session} />
       </TooltipProvider>
     </QueryClientProvider>,
   );
@@ -195,10 +187,6 @@ it('animates a newly appended message when following the conversation', () => {
 
 it.each(['idle', 'working'] as const)('jumps to the latest when submitting from an older message while %s', async (status) => {
   const session = testSession({ id: 'claude', status });
-  const ws: Workspace = {
-    id: session.workspace_id, project_id: 'project-a', dir_kind: 'worktree', work_dir: '/workspace',
-    name: null, branch: null, base_branch: null, archived_at: null, worktree_removed: false, created_at: 0,
-  };
   const enqueue = vi.fn();
   mockIPC((command, args) => {
     if (command === 'session_open') useSessionStore.getState().applyEvents(session.id, replies(1, 19));
@@ -214,7 +202,7 @@ it.each(['idle', 'working'] as const)('jumps to the latest when submitting from 
   render(
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
-        <SessionView session={session} ws={ws} />
+        <SessionView session={session} />
       </TooltipProvider>
     </QueryClientProvider>,
   );
@@ -242,10 +230,6 @@ it.each(['idle', 'working'] as const)('jumps to the latest when submitting from 
 
 it('quotes a delivered message or selection in the current draft and jumps back to its source', async () => {
   const session = testSession({ id: 'claude' });
-  const ws: Workspace = {
-    id: session.workspace_id, project_id: 'project-a', dir_kind: 'worktree', work_dir: '/workspace',
-    name: null, branch: null, base_branch: null, archived_at: null, worktree_removed: false, created_at: 0,
-  };
   const enqueue = vi.fn();
   mockIPC((command, args) => {
     if (command === 'session_open') useSessionStore.getState().applyEvents(session.id, replies(1, 19));
@@ -257,7 +241,7 @@ it('quotes a delivered message or selection in the current draft and jumps back 
   const { container } = render(
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
-        <SessionView session={session} ws={ws} />
+        <SessionView session={session} />
       </TooltipProvider>
     </QueryClientProvider>,
   );
@@ -317,24 +301,24 @@ it('quotes a delivered message or selection in the current draft and jumps back 
   expect(composer.value).toBe('');
 });
 
-it('restores the reading position and the latest message across repeated workspace switches', () => {
+it('restores the reading position and the latest message across repeated switches of the session', () => {
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
     if (this.dataset.index === '0') return 150;
     return this.hasAttribute('data-index') ? 120 : 360;
   });
-  const { projectId, workspaceId, recentWorkspaceIds, sessionLauncherOpen } = useUiStore.getState();
+  const { projectId, sessionByProject } = useUiStore.getState();
   const { applyEvents } = useSessionStore.getState();
   applyEvents('codex', replies(1, 19));
   applyEvents('claude', replies(1, 19));
-  const view = (sessionId: string) => (
-    <MessageList key={sessionId} sessionId={sessionId} workspaceId={sessionId} working={false} agentName={sessionId} />
+  const view = (sessionId: string, project = 'project-a') => (
+    <MessageList key={sessionId} sessionId={sessionId} projectId={project} working={false} agentName={sessionId} />
   );
   const viewport = () => screen.getByRole('region', { name: 'Conversation' });
-  useUiStore.getState().selectWorkspace('project-a', 'codex');
+  useUiStore.getState().showSession('project-a', 'codex');
   const { rerender, unmount } = render(view('codex'));
   const switchTo = (project: string, session: string) => {
-    useUiStore.getState().selectWorkspace(project, session);
-    rerender(view(session));
+    useUiStore.getState().showSession(project, session);
+    rerender(view(session, project));
   };
 
   try {
@@ -367,7 +351,7 @@ it('restores the reading position and the latest message across repeated workspa
     expect(viewport().scrollTop).toBe(1227);
   } finally {
     unmount();
-    useUiStore.setState({ projectId, workspaceId, recentWorkspaceIds, sessionLauncherOpen });
+    useUiStore.setState({ projectId, sessionByProject });
   }
 });
 
@@ -390,12 +374,12 @@ it.each([true, false])('clears a closed session even when its chat unmounts afte
     expect(command).toBe('session_close');
   });
   useSessionStore.getState().applyEvents('codex', replies(1, 19));
-  ui.selectWorkspace('project-a', 'workspace-a');
-  const chat = render(<MessageList sessionId="codex" workspaceId="workspace-a" working={false} agentName="Codex" />);
+  ui.showSession('project-a', 'codex');
+  const chat = render(<MessageList sessionId="codex" projectId="project-a" working={false} agentName="Codex" />);
   try {
     scroll(screen.getByRole('region', { name: 'Conversation' }), 1097);
     if (closeFirst) await api.sessionClose('codex');
-    ui.selectWorkspace('project-b', 'workspace-b');
+    ui.showSession('project-b', 'claude');
     chat.unmount();
     if (!closeFirst) {
       expect(sessionScroll.get('codex')?.position).toBeDefined();
@@ -404,10 +388,7 @@ it.each([true, false])('clears a closed session even when its chat unmounts afte
     expect(sessionScroll.has('codex')).toBe(false);
   } finally {
     chat.unmount();
-    useUiStore.setState({
-      projectId: ui.projectId, workspaceId: ui.workspaceId,
-      recentWorkspaceIds: ui.recentWorkspaceIds, sessionLauncherOpen: ui.sessionLauncherOpen,
-    });
+    useUiStore.setState({ projectId: ui.projectId, sessionByProject: ui.sessionByProject });
   }
 });
 
@@ -496,7 +477,7 @@ it('keeps the original prompt in view after jumping to it near the bottom', () =
   expect(viewport.scrollTop).toBe(240);
 });
 
-it('does not resume following the latest message when a workspace restores near the bottom', () => {
+it('does not resume following the latest message when its session returns near the bottom', () => {
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
     if (this.dataset.index === '2') return 40;
     if (this.dataset.index === '6') return 20;
@@ -506,18 +487,18 @@ it('does not resume following the latest message when a workspace restores near 
   const ui = useUiStore.getState();
   const { applyEvents } = useSessionStore.getState();
   applyEvents('codex', [...replies(1, 2), userMessage(3, 'Nearby prompt'), ...replies(4, 3)]);
-  const view = <MessageList sessionId="codex" workspaceId="workspace-a" working agentName="Codex" />;
+  const view = <MessageList sessionId="codex" projectId="project-a" working agentName="Codex" />;
   const viewport = () => screen.getByRole('region', { name: 'Conversation' });
-  ui.selectWorkspace('project-a', 'workspace-a');
+  ui.showSession('project-a', 'codex');
   const { rerender, unmount } = render(view);
   try {
     scroll(viewport(), 0);
     scroll(viewport(), 290);
     fireEvent.click(screen.getByRole('button', { name: jumpLabel }));
     expect(viewport().scrollTop).toBe(240);
-    ui.selectWorkspace('project-b', 'workspace-b');
+    ui.showSession('project-a', 'claude');
     rerender(null);
-    ui.selectWorkspace('project-a', 'workspace-a');
+    ui.showSession('project-a', 'codex');
     rerender(view);
     expect(viewport().scrollTop).toBe(240);
     fireEvent.scroll(viewport());
@@ -525,10 +506,7 @@ it('does not resume following the latest message when a workspace restores near 
     expect(viewport().scrollTop).toBe(240);
   } finally {
     unmount();
-    useUiStore.setState({
-      projectId: ui.projectId, workspaceId: ui.workspaceId,
-      recentWorkspaceIds: ui.recentWorkspaceIds, sessionLauncherOpen: ui.sessionLauncherOpen,
-    });
+    useUiStore.setState({ projectId: ui.projectId, sessionByProject: ui.sessionByProject });
   }
 });
 

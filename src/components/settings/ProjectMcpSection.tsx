@@ -15,8 +15,8 @@ const SCOPE = { project: 'Claude project', local: 'Claude local', user: 'Claude 
 
 const target = (server: McpServerView) =>
   server.transport === 'stdio' ? [server.command, ...server.args].filter(Boolean).join(' ') : server.url ?? '';
-const BUILT_IN_NAME = 'herdsman-workspace';
-const BUILT_IN_DESCRIPTION = 'Lets agents inspect the current workspace, create Git worktrees and start workers in this project. Available in Claude and Codex.';
+const BUILT_IN_NAME = 'herdsman';
+const BUILT_IN_DESCRIPTION = 'Lets agents inspect their session, create Git worktrees and start workers in this project. Available in Claude and Codex.';
 
 export function ProjectMcpSection({ projectId }: { projectId: string }) {
   const queryClient = useQueryClient();

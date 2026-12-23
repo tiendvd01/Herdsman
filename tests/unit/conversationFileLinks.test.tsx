@@ -9,7 +9,7 @@ import { splitWebLinks } from '@/components/conversation/WebLink';
 import { api } from '@/lib/api';
 import { HomeDirectory } from '@/lib/homePath';
 
-import { useFileStore } from '@/stores/useFileStore';
+import { useFileStore, type FileItem } from '@/stores/useFileStore';
 import { useSessionStore } from '@/stores/useSessionStore';
 
 vi.mock('@tanstack/react-virtual', () => ({
@@ -29,7 +29,7 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
-  useFileStore.setState({ tabs: [], active: {} });
+  useFileStore.setState({ items: {}, opened: null, question: null });
   useSessionStore.getState().release('session');
 });
 
@@ -51,9 +51,9 @@ it('preserves punctuation around web URLs in plain text', () => {
 it('opens plain paths, inline paths and Markdown file links while preserving web links and code blocks', async () => {
   const openFile = vi.fn();
   const exists = vi.spyOn(api, 'sessionFileExists').mockImplementation(async (_sessionId, path) =>
-    ['src/lib/api.ts', '/workspace/Report draft.md', 'docs/guide.md'].includes(path));
+    ['src/lib/api.ts', '/project/Report draft.md', 'docs/guide.md'].includes(path));
   const client = new QueryClient();
-  const text = 'See src/lib/api.ts, `/workspace/Report draft.md` and [guide](docs/guide.md).\n\n'
+  const text = 'See src/lib/api.ts, `/project/Report draft.md` and [guide](docs/guide.md).\n\n'
     + '(3 nút close/minimize/maximize), `docs/deleted.md` and [missing](docs/missing.md).\n\n'
     + '[web](https://example.com/a/b)\n\n```\nsrc/private.txt\n```';
   const { rerender } = render(
@@ -63,10 +63,10 @@ it('opens plain paths, inline paths and Markdown file links while preserving web
   );
   expect(screen.queryByRole('link', { name: 'src/lib/api.ts' })).toBeNull();
   expect(openFile).not.toHaveBeenCalled();
-  for (const label of ['src/lib/api.ts', '/workspace/Report draft.md', 'guide']) {
+  for (const label of ['src/lib/api.ts', '/project/Report draft.md', 'guide']) {
     fireEvent.click(await screen.findByRole('link', { name: label }));
   }
-  expect(openFile.mock.calls).toEqual([['src/lib/api.ts'], ['/workspace/Report draft.md'], ['docs/guide.md']]);
+  expect(openFile.mock.calls).toEqual([['src/lib/api.ts'], ['/project/Report draft.md'], ['docs/guide.md']]);
   expect(screen.getByRole('link', { name: 'web' }).getAttribute('href')).toBe('https://example.com/a/b');
   expect(screen.queryByRole('link', { name: 'src/private.txt' })).toBeNull();
   await waitFor(() => expect(client.getQueryData(['session-file-exists', 'session', 'docs/missing.md', true])).toBe(false));
@@ -80,18 +80,18 @@ it('opens plain paths, inline paths and Markdown file links while preserving web
   expect(screen.getByRole('link', { name: 'guide' }).getAttribute('href')).toBe('docs/guide.md');
 });
 
-it('opens the resolved tab, keeps its draft and preserves selection after failure or an obsolete read', async () => {
+const inDrawer = () => useFileStore.getState().items.session as FileItem;
+
+it('opens the resolved file in the drawer of its session, keeps its draft, and changes nothing after a failure or an obsolete read', async () => {
   const document = { text: 'original', writable: true };
   const read = vi.spyOn(api, 'sessionFileRead').mockResolvedValue({ projectId: 'project', path: 'src/file.ts', document });
   const files = useFileStore.getState();
   await files.openSessionFile('session', './src/file.ts', () => true);
-  expect(read).toHaveBeenCalledWith('session', './src/file.ts', undefined);
-  const [tab] = useFileStore.getState().tabs;
-  expect(useFileStore.getState().active.project).toBe(tab.id);
-  files.edit(tab.id, 'draft');
-  await files.openSessionFile('session', '/workspace/src/file.ts', () => true, { line: 4, column: 2 });
-  expect(useFileStore.getState().tabs[0].position).toEqual({ line: 4, column: 2 });
-  expect(useFileStore.getState().tabs.map(({ draft }) => draft)).toEqual(['draft']);
+  expect(read).toHaveBeenCalledWith('session', './src/file.ts', true);
+  expect(inDrawer()).toMatchObject({ kind: 'file', path: 'src/file.ts', folder: { projectId: 'project', sessionId: 'session' } });
+  files.edit('session', 'draft');
+  await files.openSessionFile('session', '/project/src/file.ts', () => true, { line: 4, column: 2 });
+  expect(inDrawer()).toMatchObject({ draft: 'draft', position: { line: 4, column: 2 } });
 
   const state = useFileStore.getState();
   await files.openSessionFile('session', 'src/obsolete.ts', () => false);
@@ -101,7 +101,7 @@ it('opens the resolved tab, keeps its draft and preserves selection after failur
   expect(useFileStore.getState()).toBe(state);
 });
 
-it('opens external message paths in one read-only tab and keeps the tab if a later read fails', async () => {
+it('opens external message paths read-only and keeps the file on view if a later read fails', async () => {
   const path = '/vault/issue 292/solution-v4-draft.md';
   const plain = '../vault/notes.md';
   const document = { text: 'original', writable: false };
@@ -109,7 +109,7 @@ it('opens external message paths in one read-only tab and keeps the tab if a lat
     allowExternal === true && (reference === path || reference === plain));
   const read = vi.spyOn(api, 'sessionFileRead').mockResolvedValue({ projectId: 'project', path, document });
   const openFile = vi.fn((reference, position) =>
-    useFileStore.getState().openSessionFile('session', reference, () => true, position, true).catch(() => undefined));
+    useFileStore.getState().openSessionFile('session', reference, () => true, position).catch(() => undefined));
   render(<QueryClientProvider client={new QueryClient()}>
     <Markdown
       text={`See \`${path}\`, ${plain}, [line 4](</vault/issue 292/solution-v4-draft.md:4:2>), and [missing](/vault/deleted.md).`}
@@ -123,15 +123,12 @@ it('opens external message paths in one read-only tab and keeps the tab if a lat
   expect(exists).toHaveBeenCalledWith('session', path, true);
   expect(read).not.toHaveBeenCalled();
   fireEvent.click(draft);
-  await waitFor(() => expect(useFileStore.getState().tabs).toHaveLength(1));
-  const [tab] = useFileStore.getState().tabs;
-  expect(tab).toMatchObject({ path, document });
-  expect(useFileStore.getState().active.project).toBe(tab.id);
+  await waitFor(() => expect(inDrawer()).toMatchObject({ path, document }));
+  const { id } = inDrawer();
   expect(read).toHaveBeenLastCalledWith('session', path, true);
 
   fireEvent.click(screen.getByRole('link', { name: 'line 4' }));
-  await waitFor(() => expect(useFileStore.getState().tabs[0].position).toEqual({ line: 4, column: 2 }));
-  expect(useFileStore.getState().tabs).toHaveLength(1);
+  await waitFor(() => expect(inDrawer()).toMatchObject({ id, position: { line: 4, column: 2 } }));
 
   const state = useFileStore.getState();
   read.mockRejectedValueOnce(new Error('The file could not be found.'));
@@ -249,11 +246,11 @@ it('opens an external Read tool path from the conversation', async () => {
     { type: 'tool_result', seq: 2, ts: 2, tool_use_id: 'read', is_error: false, content: '# Notes' },
   ]);
   render(<QueryClientProvider client={new QueryClient()}><TooltipProvider>
-    <MessageList sessionId="session" workspaceId="w1" working={false} agentName="Claude" />
+    <MessageList sessionId="session" projectId="project" working={false} agentName="Claude" />
   </TooltipProvider></QueryClientProvider>);
 
   fireEvent.contextMenu(screen.getByRole('link', { name: path }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Open in Herdsman' }));
   expect(read).toHaveBeenCalledWith('session', path, true);
-  await waitFor(() => expect(useFileStore.getState().tabs[0]).toMatchObject({ path, document, tabWorkspaceId: 'w1' }));
+  await waitFor(() => expect(inDrawer()).toMatchObject({ path, document }));
 });

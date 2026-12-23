@@ -11,12 +11,13 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { TruncatedText } from '@/components/ui/truncated-text';
-import { openHistorySession } from '@/lib/actions';
+import { toast } from '@/components/ui/toast';
+import { openSession } from '@/lib/actions';
 import { api, errMsg } from '@/lib/api';
 import { qk } from '@/lib/queries';
-import type { ClaudeHit, CodexHistoryEntry, Engine, Session, StoredHistoryEntry, Workspace } from '@/lib/types';
+import { sessionPlace, sessionTime } from '@/lib/sessions';
+import type { ClaudeHit, CodexHistoryEntry, Engine, StoredHistoryEntry } from '@/lib/types';
 import { timeAgo } from '@/lib/utils';
-import { useFileStore } from '@/stores/useFileStore';
 import { useUiStore } from '@/stores/useUiStore';
 
 function codexHistoryTitle(entry: CodexHistoryEntry) {
@@ -35,13 +36,13 @@ function rowEngine({ stored, codex }: HistoryRow): Engine {
 
 function preferStored(previous: StoredHistoryEntry | undefined, entry: StoredHistoryEntry) {
   if (!previous) return entry;
-  if (!!previous.workspace.deleted_at !== !!entry.workspace.deleted_at) return previous.workspace.deleted_at ? entry : previous;
+  if (previous.session.listed !== entry.session.listed) return previous.session.listed ? previous : entry;
   return previous.session.updated_at >= entry.session.updated_at ? previous : entry;
 }
 
 // A transcript changes on every write, closing included: keep an unfinished session at its start unless the transcript predates it (a CLI import).
 const linkedTime = (stored: StoredHistoryEntry | undefined, transcriptTime: number) =>
-  stored?.completed_at ?? Math.min(transcriptTime, stored?.session.created_at ?? Infinity);
+  stored?.session.completed_at ?? Math.min(transcriptTime, stored?.session.created_at ?? Infinity);
 
 function historyRows(stored: StoredHistoryEntry[], claude: ClaudeHit[], codex: CodexHistoryEntry[], matches: StoredHistoryEntry[], query: string) {
   const byId = new Map(stored.map((entry) => [entry.session.id, entry]));
@@ -57,7 +58,7 @@ function historyRows(stored: StoredHistoryEntry[], claude: ClaudeHit[], codex: C
     const key = storedKey(entry);
     const preferred = preferStored(rows.get(key)?.stored, entry);
     // Not updated_at: every status change, closing included, bumps it.
-    rows.set(key, { stored: preferred, time: preferred.completed_at ?? preferred.session.created_at });
+    rows.set(key, { stored: preferred, time: sessionTime(preferred.session) });
   }
   for (const hit of claude) {
     const key = `claude:${hit.claude_session_id}`;
@@ -80,9 +81,8 @@ function historyRows(stored: StoredHistoryEntry[], claude: ClaudeHit[], codex: C
   return [...rows.entries()].sort(([idA, a], [idB, b]) => b.time - a.time || idA.localeCompare(idB));
 }
 
-export function HistoryPanel({ projectId, workspaceId, selectedSessionId, active }: {
-  projectId: string | null;
-  workspaceId: string | null;
+export function HistoryPanel({ selectedProjectId, selectedSessionId, active }: {
+  selectedProjectId: string | null;
   selectedSessionId?: string;
   active: boolean;
 }) {
@@ -91,12 +91,11 @@ export function HistoryPanel({ projectId, workspaceId, selectedSessionId, active
   const statuses = useUiStore((state) => state.statuses);
   const [input, setInput] = useState('');
   const [query, setQuery] = useState('');
-  const [scope, setScope] = useState(() => workspaceId ? 'workspace' : 'all');
+  const [scope, setScope] = useState('project');
   const [engineFilter, setEngineFilter] = useState('all');
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState('');
-  const scopedId = scope === 'workspace' ? workspaceId ?? undefined : undefined;
-  const scopedProjectId = scope === 'project' ? projectId ?? undefined : undefined;
+  const projectId = scope === 'project' && selectedProjectId ? selectedProjectId : undefined;
   const ready = input.trim() === query;
   useEffect(() => {
     const timer = window.setTimeout(() => setQuery(input.trim()), input.trim() ? 150 : 0);
@@ -104,24 +103,24 @@ export function HistoryPanel({ projectId, workspaceId, selectedSessionId, active
   }, [input]);
 
   const stored = useQuery({
-    queryKey: [...qk.historySessions, scopedId, scopedProjectId, 'browse'],
-    queryFn: () => api.historyStored('', scopedId, scopedProjectId),
+    queryKey: [...qk.historySessions, projectId, 'browse'],
+    queryFn: () => api.historyStored('', projectId),
     enabled: active,
   });
   const search = useQuery({
-    queryKey: [...qk.historySessions, scopedId, scopedProjectId, 'search', query],
-    queryFn: () => api.historyStored(query, scopedId, scopedProjectId),
+    queryKey: [...qk.historySessions, projectId, 'search', query],
+    queryFn: () => api.historyStored(query, projectId),
     enabled: active && ready && !!query,
   });
   const claude = useQuery({
-    queryKey: ['history-claude', scopedId, scopedProjectId, query],
-    queryFn: () => api.historyClaude(query, scopedId, scopedProjectId),
+    queryKey: ['history-claude', projectId, query],
+    queryFn: () => api.historyClaude(query, projectId),
     enabled: active && ready,
     retry: false,
   });
   const codex = useQuery({
-    queryKey: ['history-codex', scopedId, scopedProjectId],
-    queryFn: () => api.historyCodex(scopedId, scopedProjectId),
+    queryKey: ['history-codex', projectId],
+    queryFn: () => api.historyCodex(projectId),
     enabled: active,
     retry: false,
   });
@@ -158,35 +157,21 @@ export function HistoryPanel({ projectId, workspaceId, selectedSessionId, active
 
   async function open(row: HistoryRow) {
     if (opening || (row.codex && !row.stored && stored.isPending)) return;
-    if (!scopedId && !scopedProjectId) setScope('all');
+    // Opening a session can select a project, which does not narrow the list.
+    if (!projectId) setScope('all');
     setOpenError('');
     setOpening(true);
-    const targetWorkspaceId = scopedId ? null : workspaceId;
-    async function show(entry: { workspace: Workspace; session: Session }) {
-      if (targetWorkspaceId && targetWorkspaceId !== entry.workspace.id) {
-        const ui = useUiStore.getState();
-        ui.openHistoryTab(targetWorkspaceId, entry);
-        if (ui.workspaceId === targetWorkspaceId && ui.projectId) useFileStore.getState().activate(targetWorkspaceId);
-      } else {
-        await openHistorySession(qc, entry);
-      }
-    }
     try {
       if (row.stored) {
-        const { workspace, session } = row.stored;
-        if (workspace.deleted_at != null) {
-          // A deleted workspace opens read-only; rehome so the session can resume.
-          await show(await api.sessionRehome(session.id));
-        } else {
-          const status = useUiStore.getState().statuses[session.id]?.state ?? session.status;
-          await show({ workspace, session: { ...session, status } });
-        }
+        await openSession(qc, row.stored.session);
       } else if (row.claude) {
-        await show(await api.claudeOpen(row.claude.claude_session_id, row.claude.workspace_id ?? undefined));
+        await openSession(qc, await api.claudeOpen(row.claude.claude_session_id));
         void qc.invalidateQueries({ queryKey: ['history-claude'] });
       } else if (row.codex) {
-        await show(await api.codexHistoryOpen(row.codex.id, row.codex.cwd, codexHistoryTitle(row.codex), scopedId));
-        void qc.invalidateQueries({ queryKey: qk.historySessions });
+        const session = await api.codexHistoryOpen(row.codex.id, row.codex.cwd, codexHistoryTitle(row.codex));
+        // Codex continues the conversation at once, so the session view has nothing left to say about the old folder.
+        if (session.work_dir !== row.codex.cwd) toast('The folder of this conversation no longer exists. It continues in the project folder.');
+        await openSession(qc, session);
       }
     } catch (error) {
       setOpenError(errMsg(error));
@@ -211,12 +196,11 @@ export function HistoryPanel({ projectId, workspaceId, selectedSessionId, active
             className="h-8 pl-8" onChange={(event) => setInput(event.target.value)} />
         </div>
         <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] gap-2">
-          <Select value={scopedId ? 'workspace' : scopedProjectId ? 'project' : 'all'} onValueChange={setScope}>
+          <Select value={projectId ? 'project' : 'all'} onValueChange={setScope}>
             <SelectTrigger aria-label="History scope" className="min-w-0 px-2 text-xs"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectGroup>
-                <SelectItem value="workspace" disabled={!workspaceId}>Workspace</SelectItem>
-                <SelectItem value="project" disabled={!projectId}>This project</SelectItem>
+                <SelectItem value="project" disabled={!selectedProjectId}>This project</SelectItem>
                 <SelectItem value="all">All projects</SelectItem>
               </SelectGroup>
             </SelectContent>
@@ -259,9 +243,9 @@ export function HistoryPanel({ projectId, workspaceId, selectedSessionId, active
               const cliSource = codex ? 'Codex CLI' : 'Claude Code CLI';
               const source = stored && (claude || codex) ? `Herdsman · ${cliSource}`
                 : stored ? `${ENGINE_NAME[engine]} · Herdsman` : cliSource;
-              const context = !scopedId && (stored
-                ? [stored.project_name, stored.workspace.name ?? 'Untitled workspace'].join(' › ')
-                : [claude?.project_name, claude?.workspace_name ?? pathLabel(claude?.cwd ?? codex?.cwd ?? '')].filter(Boolean).join(' › ') || 'Unknown folder');
+              const place = stored ? sessionPlace(stored.session) : pathLabel(claude?.cwd ?? codex?.cwd ?? '');
+              const projectName = projectId ? null : (stored ?? claude ?? codex)?.project_name;
+              const context = [projectName, place].filter(Boolean).join(' › ') || 'Unknown folder';
               const snippet = stored?.snippet?.replace(/\[\[(.*?)\]\]/g, '$1') || claude?.snippet || (codex?.preview !== title ? codex?.preview : '');
               const current = !!stored && stored.session.id === selectedSessionId;
               const session = stored?.session;
@@ -286,12 +270,10 @@ export function HistoryPanel({ projectId, workspaceId, selectedSessionId, active
                         {running && <Badge variant="info">Running</Badge>}
                       </span>
                     )}
-                    {context && (
-                      <span className="inline-flex max-w-full items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
-                        <Folder aria-hidden="true" />
-                        <TruncatedText className="min-w-0 truncate">{context}</TruncatedText>
-                      </span>
-                    )}
+                    <span className="inline-flex max-w-full items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                      <Folder aria-hidden="true" />
+                      <TruncatedText className="min-w-0 truncate">{context}</TruncatedText>
+                    </span>
                   </Button>
                 </li>
               );

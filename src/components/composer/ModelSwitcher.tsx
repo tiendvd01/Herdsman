@@ -38,7 +38,7 @@ export function ModelSwitcher({ session, disabled }: { session: Session; disable
   const change = useMutation({
     mutationFn: (value: string) => api.sessionSetModel(session.id, value),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk.sessions(session.workspace_id) });
+      void qc.invalidateQueries({ queryKey: qk.allSessions });
       void qc.invalidateQueries({ queryKey: modelsKey(session.id) });
     },
     onError: (e) => toast(errMsg(e), 'error'),

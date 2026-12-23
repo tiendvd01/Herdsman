@@ -5,14 +5,12 @@ const hidden = '[hidden], [inert], [aria-hidden="true"]';
 
 export function openFindInView(target: EventTarget | null) {
   const focused = target instanceof Element ? target : document.activeElement;
-  const workspaceTab = document.querySelector('[data-workspace-tabs] [role="tab"][aria-selected="true"]');
-  const panelId = workspaceTab?.getAttribute('aria-controls');
-  const panel = panelId ? document.getElementById(panelId) : null;
   const visible = (element: Element) => !element.closest(hidden);
   const surface = [
     focused?.closest(scope),
     focused?.closest('#floating-terminal-panel')?.querySelector(scope),
-    ...Array.from(panel?.querySelectorAll(scope) ?? []),
+    ...document.querySelectorAll(`[data-drawer] ${scope}`),
+    ...document.querySelectorAll(`[data-slot="chat"] ${scope}`),
   ].find((element) => element && visible(element));
   if (!surface) return false;
   surface.dispatchEvent(new Event('find-in-view'));

@@ -5,8 +5,8 @@
 // Alignment rules:
 //   R1  Trailing action buttons in the same column share one right edge and one size
 //       (`icon-sm` in the sidebar): no extra pr-* / right-* on a single row.
-//   R2  Each indent level is one step of the scale (exception: the workspace tree line).
-//   R3  The sidebar, main and side-panel headers are all h-14 / min-h-14 so their borders line up.
+//   R2  Each indent level is one step of the scale (exception: the line of a session's workers).
+//   R3  The title line and the side-panel header are both h-shell-bar so their borders line up.
 //   R4  Buttons shown only on hover/focus use opacity or absolute positioning so they never
 //       shift other buttons in the column.
 

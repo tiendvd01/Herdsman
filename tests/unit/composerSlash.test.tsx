@@ -10,6 +10,7 @@ vi.mock('@/lib/api', () => ({
     sessionCreate: vi.fn(),
     sessionSideQuestion: vi.fn(async () => 'The config is quartz.toml.'),
     sessionFork: vi.fn(),
+    sessionList: vi.fn(async () => []),
     sessionPromptQueue: vi.fn(),
     sessionPrompt: vi.fn(async () => undefined),
     sessionInterrupt: vi.fn(async () => undefined),
@@ -198,10 +199,10 @@ describe('Claude session commands', () => {
   });
 
   it('forks an answered side question into a new session with an unsent draft', async () => {
-    const source = { ...session, id: 'side-fork-source', workspace_id: 'side-fork-workspace' };
+    const source = { ...session, id: 'side-fork-source' };
     const next = { ...source, id: 'side-fork-result' };
-    const { workspaceId, sessionByWorkspace, tempTabs } = useUiStore.getState();
-    useUiStore.setState({ workspaceId: source.workspace_id, sessionByWorkspace: { [source.workspace_id]: source.id } });
+    const { sessionByProject } = useUiStore.getState();
+    useUiStore.setState({ sessionByProject: { p1: source.id } });
     vi.mocked(api.sessionFork).mockClear().mockResolvedValueOnce(next);
     try {
       const view = renderComposer('idle', source);
@@ -211,7 +212,7 @@ describe('Claude session commands', () => {
       const fork = await screen.findByRole('button', { name: 'Fork to new session' });
       fireEvent.click(fork);
       fireEvent.click(fork);
-      await waitFor(() => expect(useUiStore.getState().sessionByWorkspace[source.workspace_id]).toBe(next.id));
+      await waitFor(() => expect(useUiStore.getState().sessionByProject.p1).toBe(next.id));
       expect(api.sessionFork).toHaveBeenCalledExactlyOnceWith(source.id, expect.any(String));
       expect(api.sessionPromptQueue).not.toHaveBeenCalled();
       expect(api.sessionPrompt).not.toHaveBeenCalled();
@@ -221,7 +222,7 @@ describe('Claude session commands', () => {
         "Side question:\nWhich config?\n\nClaude's answer:\nThe config is quartz.toml.",
       );
     } finally {
-      useUiStore.setState({ workspaceId, sessionByWorkspace, tempTabs });
+      useUiStore.setState({ sessionByProject });
     }
   });
 });

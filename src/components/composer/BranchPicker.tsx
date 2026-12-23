@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronDown, GitBranch } from 'lucide-react';
-import { activeAgentCount } from '@/lib/actions';
+import { activeSessions } from '@/lib/actions';
 import { api, errMsg } from '@/lib/api';
-import { qk } from '@/lib/queries';
+import { qk, sessionListQuery } from '@/lib/queries';
+import type { Folder } from '@/lib/types';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import {
@@ -22,14 +23,14 @@ export function BranchLabel({ label }: { label: string }) {
   );
 }
 
-export function BranchPicker({ projectId, workspaceId, workDir, label, current }: { projectId: string; workspaceId?: string; workDir: string; label: string; current?: string }) {
+/** Switches the branch that is checked out in the project folder. */
+export function BranchPicker({ folder, label, current }: { folder: Folder; label: string; current?: string }) {
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState<{ branch: string; agents: number }>();
   const trigger = useRef<HTMLButtonElement>(null);
   const qc = useQueryClient();
-  const scope = workspaceId ? [workspaceId] as const : [] as const;
-  const branchKey = ['branches', projectId, ...scope];
-  const mutationKey = ['switch-branch', projectId, ...scope];
+  const branchKey = qk.branches(folder.projectId);
+  const mutationKey = ['switch-branch', folder.path];
   const switching = useIsMutating({ mutationKey }) > 0;
   const picking = useRef(false);
   // The trigger is disabled while switching, so focus that fell to the page goes back once it is enabled again.
@@ -41,22 +42,22 @@ export function BranchPicker({ projectId, workspaceId, workDir, label, current }
   }, [refocus, switching]);
   const branches = useQuery({
     queryKey: branchKey,
-    queryFn: () => api.gitBranches(projectId, ...scope),
+    queryFn: () => api.gitBranches(folder),
     enabled: open,
     staleTime: 0,
   });
   const switchBranch = useMutation({
     mutationKey,
-    mutationFn: (branch: string) => api.projectSwitchBranch(projectId, branch, ...scope),
+    mutationFn: (branch: string) => api.projectSwitchBranch(folder, branch),
     onSuccess: async (_, name) => {
-      const queryKey = qk.projectCheckout(projectId, ...scope);
+      const queryKey = qk.projectCheckout(folder.path);
       await qc.cancelQueries({ queryKey });
       qc.setQueryData(queryKey, { kind: 'branch', name });
       await Promise.all([
         qc.invalidateQueries({ queryKey: branchKey }),
         qc.invalidateQueries({ queryKey: ['files'] }),
         qc.invalidateQueries({ queryKey: ['git-history'] }),
-        qc.invalidateQueries({ queryKey: ['projectFiles', projectId] }),
+        qc.invalidateQueries({ queryKey: ['projectFiles', folder.path] }),
       ]);
     },
     onError: (error) => toast(errMsg(error), 'error'),
@@ -72,7 +73,8 @@ export function BranchPicker({ projectId, workspaceId, workDir, label, current }
     if (picking.current) return;
     picking.current = true;
     try {
-      const agents = await activeAgentCount(qc, await api.workspaceCheckoutPeers(workDir));
+      const [peers, sessions] = await Promise.all([api.sessionCheckoutPeers(folder), qc.fetchQuery(sessionListQuery)]);
+      const agents = activeSessions(sessions.filter(({ id }) => peers.includes(id))).length;
       if (agents > 0) setPending({ branch, agents });
       else switchTo(branch);
     } catch (error) {

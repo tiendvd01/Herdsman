@@ -63,7 +63,7 @@ beforeEach(() => {
   vi.mocked(api.openNeovimInRex).mockResolvedValue(undefined);
   useUiStore.setState({
     projectId: 'p1', screen: 'projects', sidebarOpen: true, sessionByProject: {}, statuses: {}, viewedCompletions: {},
-    collapsed: {}, closing: {}, closeRequest: null, workspaceTerminalNames: {},
+    collapsed: {}, closing: {}, closeRequest: null, terminalNames: {},
   });
 });
 afterEach(() => {
@@ -383,7 +383,7 @@ describe('closing', () => {
       { address: 't2', state: 'live' },
       { address: 'nvim', state: 'live', labels: { 'herdsman.nvim_socket': '/tmp/nvim' } },
     ]);
-    useUiStore.setState({ workspaceTerminalNames: { t1: 'Dev server' } });
+    useUiStore.setState({ terminalNames: { t1: 'Dev server' } });
     list({ id: 'a', title: 'Final task', ...inLogin }, { id: 'b', title: 'Other task' });
     renderSidebar();
     await close('Final task');

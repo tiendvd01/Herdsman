@@ -6,8 +6,8 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { api, type ProjectFileEntry } from '@/lib/api';
 import { HomeDirectory } from '@/lib/homePath';
 import { qk } from '@/lib/queries';
-import type { ChangedFile } from '@/lib/types';
-import { useFileStore } from '@/stores/useFileStore';
+import type { ChangedFile, Folder } from '@/lib/types';
+import { useFileStore, type FileItem } from '@/stores/useFileStore';
 
 vi.mock('@/lib/api', () => ({
   api: {
@@ -22,14 +22,17 @@ vi.mock('@/lib/api', () => ({
   errMsg: String,
 }));
 
-const project = { id: 'project', name: 'Project', path: '/project', sort: 0, created_at: 0, missing: false };
+const project = { projectId: 'project', path: '/project' };
+const worktree = (sessionId: string): Folder => ({ projectId: 'project', sessionId, path: `/trees/${sessionId}` });
+const viewOf = ({ projectId, sessionId }: Folder) => sessionId ?? `new-session:${projectId}`;
+const opened = (folder: Folder = project) => useFileStore.getState().items[viewOf(folder)] as FileItem | undefined;
 const file = (path: string) => ({ path, name: path.slice(path.lastIndexOf('/') + 1), directory: false });
 
 beforeEach(() => {
   vi.resetAllMocks();
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(288);
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(240);
-  useFileStore.setState({ tabs: [], active: {} });
+  useFileStore.setState({ items: {}, opened: null, question: null });
   vi.mocked(api.projectFilesChanged).mockResolvedValue([]);
   vi.mocked(api.projectFiles).mockImplementation(async (_, path) => path === ''
     ? [{ path: 'src', name: 'src', directory: true }]
@@ -44,10 +47,10 @@ afterEach(() => {
 
 function renderFiles(home?: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  const panel = (current = project, workspaceId?: string) => (
+  const panel = (folder: Folder = project) => (
     <QueryClientProvider client={client}>
       <HomeDirectory.Provider value={home}>
-        <TooltipProvider><FileTree key={workspaceId ?? current.id} project={current} workspaceId={workspaceId} /></TooltipProvider>
+        <TooltipProvider><FileTree key={folder.path} folder={folder} view={viewOf(folder)} /></TooltipProvider>
       </HomeDirectory.Provider>
     </QueryClientProvider>
   );
@@ -58,8 +61,7 @@ function renderFiles(home?: string) {
       view.rerender(null);
       view.rerender(panel());
     },
-    switchWorkspace: (workspaceId?: string) => view.rerender(panel(project, workspaceId)),
-    switchProject: () => view.rerender(panel({ ...project, id: 'other' })),
+    switchTo: (folder: Folder) => view.rerender(panel(folder)),
     input: screen.getByRole<HTMLInputElement>('textbox', { name: 'Search files' }),
   };
 }
@@ -81,7 +83,7 @@ it('mutes ignored items, keeps them openable, and refreshes the tree on reopen',
   const tree = screen.getByRole('tree', { name: 'Project files' });
   fireEvent.keyDown(tree, { key: 'ArrowDown' });
   fireEvent.keyDown(tree, { key: 'Enter' });
-  expect(api.projectFileRead).toHaveBeenCalledWith(project.id, 'cache/local.txt');
+  expect(api.projectFileRead).toHaveBeenCalledWith(project, 'cache/local.txt');
 
   fireEvent.change(input, { target: { value: 'local' } });
   const result = await screen.findByRole('treeitem', { name: 'cache/local.txt' });
@@ -102,18 +104,18 @@ it('opens the exact path with the keyboard and restores the open folder on clear
   const results = await screen.findByRole('tree', { name: 'File search results' });
   expect(within(results).getByRole('treeitem', { name: 'src/main.ts' })).toBeTruthy();
   expect(within(results).getByRole('treeitem', { name: 'tests/main.ts' })).toBeTruthy();
-  expect(api.projectFilesSearch).toHaveBeenCalledWith(project.id, 'MAIN');
+  expect(api.projectFilesSearch).toHaveBeenCalledWith(project, 'MAIN');
 
   fireEvent.keyDown(results, { key: 'ArrowDown' });
   fireEvent.keyDown(results, { key: 'Enter' });
-  expect(api.projectFileRead).toHaveBeenCalledWith(project.id, 'tests/main.ts');
+  expect(api.projectFileRead).toHaveBeenCalledWith(project, 'tests/main.ts');
   fireEvent.click(within(results).getByRole('treeitem', { name: 'tests/main.ts' }));
   expect(api.projectFileRead).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole('button', { name: 'Clear file search' }));
 
   expect(input.value).toBe('');
   expect(screen.getByRole('treeitem', { name: 'src' }).getAttribute('aria-expanded')).toBe('true');
-  expect(useFileStore.getState().tabs.map(({ path }) => path)).toEqual(['tests/main.ts']);
+  expect(opened()?.path).toBe('tests/main.ts');
 });
 
 it('retries a failed search and ignores an earlier query and project', async () => {
@@ -122,9 +124,9 @@ it('retries a failed search and ignores an earlier query and project', async () 
     .mockImplementationOnce(() => new Promise((resolve) => { finishOldSearch = resolve; }))
     .mockRejectedValueOnce(new Error('Cannot search files.'))
     .mockResolvedValueOnce([]);
-  const { input, switchProject } = renderFiles();
+  const { input, switchTo } = renderFiles();
   fireEvent.change(input, { target: { value: 'old' } });
-  await waitFor(() => expect(api.projectFilesSearch).toHaveBeenCalledWith(project.id, 'old'));
+  await waitFor(() => expect(api.projectFilesSearch).toHaveBeenCalledWith(project, 'old'));
 
   fireEvent.change(input, { target: { value: 'current' } });
   fireEvent.click(await screen.findByRole('button', { name: 'Retry search' }));
@@ -134,32 +136,31 @@ it('retries a failed search and ignores an earlier query and project', async () 
   expect(screen.queryByText('old.ts')).toBeNull();
   expect(screen.getByText('No matching files.')).toBeTruthy();
 
-  switchProject();
+  switchTo({ projectId: 'other', path: '/other' });
   expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Search files' }).value).toBe('');
   expect(screen.queryByText('No matching files.')).toBeNull();
 });
 
-it('opens explicitly entered absolute paths and preserves normal project tabs', async () => {
+it('opens explicitly entered absolute paths, and one in the folder as a file of the folder', async () => {
   vi.mocked(api.absoluteFileRead).mockResolvedValue({ text: 'External', writable: false });
   vi.mocked(api.absoluteFilesSearch).mockImplementation(async (path) => [file(path)]);
   const { input } = renderFiles();
   fireEvent.change(input, { target: { value: '/project/src/main.ts' } });
   fireEvent.click(await screen.findByRole('treeitem', { name: '/project/src/main.ts' }));
-  await waitFor(() => expect(api.projectFileRead).toHaveBeenCalledWith(project.id, 'src/main.ts'));
+  await waitFor(() => expect(api.projectFileRead).toHaveBeenCalledWith(project, 'src/main.ts'));
 
   const path = '/project-other/with spaces.txt';
   fireEvent.change(input, { target: { value: path } });
   expect(await screen.findByRole('treeitem', { name: path })).toBeTruthy();
   expect(api.absoluteFileRead).not.toHaveBeenCalled();
   fireEvent.keyDown(input, { key: 'Enter' });
-  await waitFor(() => expect(useFileStore.getState().tabs[1]?.document?.text).toBe('External'));
+  await waitFor(() => expect(opened()?.document?.text).toBe('External'));
   expect(api.absoluteFileRead).toHaveBeenCalledWith(path);
   expect(api.projectFilesSearch).not.toHaveBeenCalled();
 
   const store = useFileStore.getState();
-  const external = store.tabs[1];
-  store.edit(external.id, 'Attempted edit');
-  await store.save(external.id);
+  store.edit(viewOf(project), 'Attempted edit');
+  await store.save(viewOf(project));
   expect(api.projectFileSave).not.toHaveBeenCalled();
 });
 
@@ -193,36 +194,34 @@ it('expands a home-relative path to a hidden directory before searching and open
 
 it('switches worktree trees and searches without leaking late results and saves to the opened checkout', async () => {
   let finishSearch!: (files: ProjectFileEntry[]) => void;
-  vi.mocked(api.projectFiles).mockImplementation(async (_, path, workspaceId) => {
-    if (workspaceId === 'missing') throw new Error('Worktree folder is unavailable.');
+  vi.mocked(api.projectFiles).mockImplementation(async ({ sessionId }, path) => {
+    if (sessionId === 'missing') throw new Error('Worktree folder is unavailable.');
     if (path === 'src') return [file('src/shared.txt')];
-    return [{ path: 'src', name: 'src', directory: true }, file(`${workspaceId ?? 'project'}.txt`)];
+    return [{ path: 'src', name: 'src', directory: true }, file(`${sessionId ?? 'project'}.txt`)];
   });
-  vi.mocked(api.projectFilesChanged).mockImplementation(async (_, workspaceId) => workspaceId === 'one'
+  vi.mocked(api.projectFilesChanged).mockImplementation(async ({ sessionId }) => sessionId === 'one'
     ? [{ path: 'src/shared.txt', status: 'M' }]
     : []);
-  vi.mocked(api.projectFilesSearch).mockImplementation(async (_, _query, workspaceId) => workspaceId === 'one'
+  vi.mocked(api.projectFilesSearch).mockImplementation(async ({ sessionId }) => sessionId === 'one'
     ? new Promise((resolve) => { finishSearch = resolve; })
     : [file('src/shared.txt')]);
-  vi.mocked(api.projectFileRead).mockImplementation(async (_, _path, workspaceId) => ({
-    text: workspaceId ?? 'project',
-    writable: true,
-  }));
+  vi.mocked(api.projectFileRead).mockImplementation(async ({ sessionId }) => ({ text: sessionId ?? 'project', writable: true }));
 
-  const { switchWorkspace } = renderFiles();
+  const one = worktree('one');
+  const { switchTo } = renderFiles();
   await screen.findByRole('treeitem', { name: 'project.txt' });
-  switchWorkspace('one');
+  switchTo(one);
   await screen.findByRole('treeitem', { name: 'one.txt' });
   fireEvent.click(screen.getByRole('treeitem', { name: 'src' }));
   fireEvent.click(await screen.findByRole('treeitem', { name: /^shared.txt, Git status:/ }));
-  expect(api.projectFiles).toHaveBeenCalledWith(project.id, 'src', 'one');
+  expect(api.projectFiles).toHaveBeenCalledWith(one, 'src');
 
   const search = () => fireEvent.change(screen.getByRole('textbox', { name: 'Search files' }), {
     target: { value: 'shared' },
   });
   search();
-  await waitFor(() => expect(api.projectFilesSearch).toHaveBeenCalledWith(project.id, 'shared', 'one'));
-  switchWorkspace('two');
+  await waitFor(() => expect(api.projectFilesSearch).toHaveBeenCalledWith(one, 'shared'));
+  switchTo(worktree('two'));
   await screen.findByRole('treeitem', { name: 'two.txt' });
   expect(screen.queryByRole('treeitem', { name: 'one.txt' })).toBeNull();
   search();
@@ -230,15 +229,16 @@ it('switches worktree trees and searches without leaking late results and saves 
   await act(async () => finishSearch([file('late.txt')]));
   expect(screen.queryByRole('treeitem', { name: 'late.txt' })).toBeNull();
 
+  expect(opened(one)?.document?.text).toBe('one');
+  expect(opened(worktree('two'))?.document?.text).toBe('two');
   const store = useFileStore.getState();
-  expect(store.tabs.map(({ document }) => document?.text)).toEqual(['one', 'two']);
-  store.edit(store.tabs[0].id, 'edited');
-  await store.save(store.tabs[0].id);
-  expect(api.projectFileSave).toHaveBeenCalledWith(project.id, 'src/shared.txt', 'one', 'edited', 'one');
+  store.edit('one', 'edited');
+  await store.save('one');
+  expect(api.projectFileSave).toHaveBeenCalledWith(one, 'src/shared.txt', 'one', 'edited');
 
-  switchWorkspace('missing');
+  switchTo(worktree('missing'));
   expect((await screen.findByRole('alert')).textContent).toContain('Worktree folder is unavailable.');
-  switchWorkspace();
+  switchTo(project);
   await screen.findByRole('treeitem', { name: 'project.txt' });
 });
 
@@ -250,11 +250,11 @@ it('lists the tree again only when Git reports another set of changes', async ()
   const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
   const poll = async (next: ChangedFile[]) => {
     vi.mocked(api.projectFilesChanged).mockResolvedValue(next);
-    await act(() => client.refetchQueries({ queryKey: qk.projectFilesChanged(project.id) }));
+    await act(() => client.refetchQueries({ queryKey: qk.filesChanged(project.path) }));
     await settle();
   };
   await screen.findByRole('treeitem', { name: 'src' });
-  await waitFor(() => expect(client.getQueryState(qk.projectFilesChanged(project.id))?.status).toBe('success'));
+  await waitFor(() => expect(client.getQueryState(qk.filesChanged(project.path))?.status).toBe('success'));
   await settle();
   expect(api.projectFiles).toHaveBeenCalledTimes(1);
 
@@ -264,7 +264,7 @@ it('lists the tree again only when Git reports another set of changes', async ()
   await poll(changes(['M', 'src/main.ts'], ['??', 'new.ts']));
   expect(await screen.findByRole('treeitem', { name: /^new\.ts, Git status:/ })).toBeTruthy();
   expect(api.projectFiles).toHaveBeenCalledTimes(2);
-  expect(api.projectFiles).toHaveBeenLastCalledWith(project.id, '');
+  expect(api.projectFiles).toHaveBeenLastCalledWith(project, '');
 
   await poll(changes(['M', 'src/main.ts'], ['??', 'new.ts']));
   await poll(changes(['??', 'new.ts'], ['M', 'src/main.ts']));
