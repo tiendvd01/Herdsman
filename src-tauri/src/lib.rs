@@ -6,13 +6,13 @@ mod project_codegraph;
 mod project_skills;
 mod mcp;
 mod notes;
-mod workspace_mcp;
 mod orchestration;
 mod diagnostics;
 pub mod secrets;
 mod editor_lsp;
-mod workspace_terminal;
+mod folder_terminal;
 mod process_manager;
+mod retired;
 mod worktree_postscript;
 mod hc_output;
 pub mod error;
@@ -20,6 +20,7 @@ pub mod git;
 mod pull_requests;
 pub mod claude_history;
 pub mod hc;
+mod herdsman_mcp;
 mod shell_env;
 mod session_metadata;
 pub mod state;
@@ -70,8 +71,8 @@ fn install_shortcut_menu(app: &tauri::App) -> tauri::Result<()> {
         MenuItem::with_id(handle, ZOOM_MENU_IDS[1], "Zoom Out", true, Some("CmdOrCtrl+-"))?,
         MenuItem::with_id(handle, ZOOM_MENU_IDS[2], "Actual Size", true, Some("CmdOrCtrl+0"))?,
     ];
-    // The webview handles Close Tab so holding the key cannot repeatedly close tabs.
-    let close_tab = MenuItem::with_id(handle, CLOSE_TAB_MENU_ID, "Close Tab", true, None::<&str>)?;
+    // The webview handles the key, so that holding it cannot close one thing after the other.
+    let close_tab = MenuItem::with_id(handle, CLOSE_TAB_MENU_ID, "Close", true, None::<&str>)?;
     // The default native Close Window accelerator consumes Cmd+W before the webview sees it.
     for item in menu.items()? {
         let Some(submenu) = item.as_submenu() else { continue };
@@ -332,7 +333,7 @@ fn set_shortcut_accelerators(
         for item in submenu.items().map_err(|error| error.to_string())? {
             let Some(item) = item.as_menuitem() else { continue };
             if item.id().as_ref() == CLOSE_TAB_MENU_ID {
-                item.set_text(format!("Close Tab ({close_tab_label})")).map_err(|error| error.to_string())?;
+                item.set_text(format!("Close ({close_tab_label})")).map_err(|error| error.to_string())?;
                 updated += 1;
             } else if let Some(index) = ZOOM_MENU_IDS.iter().position(|id| *id == item.id().as_ref()) {
                 item.set_accelerator(accelerators[index].as_deref()).map_err(|error| error.to_string())?;
@@ -361,9 +362,9 @@ fn allows_webview_command(label: &str, command: &str) -> bool {
             && matches!(
                 command,
                 "floating_terminal_attach"
-                    | "workspace_terminal_detach"
-                    | "workspace_terminal_input"
-                    | "workspace_terminal_resize"
+                    | "folder_terminal_detach"
+                    | "folder_terminal_input"
+                    | "folder_terminal_resize"
                     | "terminal_font_data"
             ))
 }
@@ -390,9 +391,9 @@ fn terminal_webviews_only_have_terminal_commands() {
     assert!(allows_webview_command("main", "absolute_file_read"));
     for command in [
         "floating_terminal_attach",
-        "workspace_terminal_detach",
-        "workspace_terminal_input",
-        "workspace_terminal_resize",
+        "folder_terminal_detach",
+        "folder_terminal_input",
+        "folder_terminal_resize",
         "terminal_font_data",
     ] {
         assert!(allows_webview_command("terminal-window", command));
@@ -468,28 +469,30 @@ pub fn run() {
                 hc_connected: AtomicBool::new(false),
                 hc_version: Mutex::new(None),
                 secrets: Arc::new(secrets::Keychain),
-                starting: Mutex::new(HashMap::new()),
                 wake: tokio::sync::Notify::new(),
             });
-            if let Err(error) = tauri::async_runtime::block_on(commands::workspaces::import_startup_worktrees(&st)) {
-                eprintln!("Could not import worktrees: {error}");
-            }
             install_shortcut_menu(app)?;
             #[cfg(target_os = "macos")]
             request_notification_permission();
-            if let Err(error) = tauri::async_runtime::block_on(workspace_mcp::start(st.clone())) {
-                eprintln!("Could not start the workspace MCP bridge: {error}");
+            if let Err(error) = tauri::async_runtime::block_on(herdsman_mcp::start(st.clone())) {
+                eprintln!("Could not start the Herdsman MCP bridge: {error}");
             }
             app.manage(st.clone());
             let st_watch = st.clone();
             tauri::async_runtime::spawn(async move { agent::watch_hc(st_watch).await });
             tauri::async_runtime::spawn(orchestration::watch_outcomes(st.clone()));
+            let st_retired = st.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Err(error) = retired::clean_up(&st_retired).await {
+                    eprintln!("Could not clean up after the deleted sessions: {error}");
+                }
+            });
             let st_index = st.clone();
             tauri::async_runtime::spawn_blocking(move || agent::backfill_index(&st_index));
             tauri::async_runtime::spawn(agent::watch_session_titles(st));
             Ok(())
         })
-        .manage(workspace_terminal::Viewers::default())
+        .manage(folder_terminal::Viewers::default())
         .manage(editor_lsp::EditorLsp::default())
         .manage(pull_requests::PullRequests::default())
         .invoke_handler(restrict_webview_commands(tauri::generate_handler![
@@ -506,25 +509,24 @@ pub fn run() {
             pull_requests::pull_requests_dismiss,
             pull_requests::pull_request_open,
             pull_requests::detail::pull_request_detail,
-            workspace_terminal::open_terminal_window,
-            workspace_terminal::open_in_rex,
-            workspace_terminal::workspace_open_neovim_in_rex,
-            workspace_terminal::floating_terminal_create,
-            workspace_terminal::floating_terminal_list,
-            workspace_terminal::floating_terminal_attach,
-            workspace_terminal::floating_terminal_stop,
-            workspace_terminal::workspace_terminal_create,
-            workspace_terminal::workspace_terminal_create_tab,
-            workspace_terminal::workspace_terminal_open_neovim,
+            folder_terminal::open_terminal_window,
+            folder_terminal::open_in_rex,
+            folder_terminal::open_neovim_in_rex,
+            folder_terminal::floating_terminal_create,
+            folder_terminal::floating_terminal_list,
+            folder_terminal::floating_terminal_attach,
+            folder_terminal::floating_terminal_stop,
+            folder_terminal::folder_terminal_create,
+            folder_terminal::folder_terminal_open_neovim,
             process_manager::managed_process_list,
             process_manager::managed_process_stop,
             process_manager::hc_terminal_list,
-            workspace_terminal::workspace_terminal_list,
-            workspace_terminal::workspace_terminal_stop,
-            workspace_terminal::workspace_terminal_attach,
-            workspace_terminal::workspace_terminal_input,
-            workspace_terminal::workspace_terminal_resize,
-            workspace_terminal::workspace_terminal_detach,
+            folder_terminal::folder_terminal_list,
+            folder_terminal::folder_terminal_stop,
+            folder_terminal::folder_terminal_attach,
+            folder_terminal::folder_terminal_input,
+            folder_terminal::folder_terminal_resize,
+            folder_terminal::folder_terminal_detach,
             commands::settings::app_info,
             commands::settings::binary_integrations,
             commands::settings::font_families,
@@ -532,7 +534,7 @@ pub fn run() {
             commands::settings::theme_files,
             commands::settings::settings_get,
             commands::settings::settings_set,
-            commands::workspaces::project_list,
+            commands::projects::project_list,
             project_skills::project_skill_catalog,
             project_skills::project_skill_change,
             mcp::mcp_catalog,
@@ -543,37 +545,29 @@ pub fn run() {
             mcp::mcp_server_remove,
             mcp::mcp_project_toggle,
             mcp::mcp_native_toggle,
-            commands::workspaces::project_add,
-            commands::workspaces::project_restore,
-            commands::workspaces::project_rename,
-            commands::workspaces::project_delete,
-            commands::workspaces::workspace_list,
-            commands::workspaces::workspace_checkout_peers,
-            commands::workspaces::workspace_create,
-            commands::workspaces::workspace_model_catalog,
+            commands::projects::project_add,
+            commands::projects::project_restore,
+            commands::projects::project_rename,
+            commands::projects::project_delete,
+            commands::projects::worktree_list,
+            commands::projects::model_catalog,
             project_codegraph::project_codegraph_status,
             project_codegraph::project_codegraph_run,
-            project_codegraph::workspace_codegraph_status,
-            project_codegraph::workspace_codegraph_run,
+            project_codegraph::session_codegraph_status,
+            project_codegraph::session_codegraph_run,
             worktree_postscript::project_postscript_get,
             worktree_postscript::project_postscript_set,
-            worktree_postscript::workspace_postscript_get,
             orchestration::orchestration_workers,
-            orchestration::orchestration_workspace_links,
             orchestration::orchestration_open_worker,
             orchestration::orchestration_stop_worker,
             orchestration::orchestration_coordinator,
-            commands::workspaces::workspace_rename,
-            commands::workspaces::workspace_move,
-            commands::workspaces::workspace_open_in_zed,
-            commands::workspaces::workspace_dirty_check,
-            commands::workspaces::workspace_archive,
-            commands::workspaces::workspace_unarchive,
-            commands::workspaces::workspace_delete,
-            commands::workspaces::git_branches,
-            commands::workspaces::project_checkout,
-            commands::workspaces::project_switch_branch,
-            commands::sessions::session_history,
+            commands::projects::open_in_zed,
+            commands::projects::git_branches,
+            commands::projects::project_checkout,
+            commands::projects::project_switch_branch,
+            commands::sessions::session_list,
+            commands::sessions::session_rename,
+            commands::sessions::session_checkout_peers,
             commands::sessions::session_create,
             commands::sessions::session_side_question,
             commands::sessions::session_fork,
@@ -597,8 +591,7 @@ pub fn run() {
             commands::sessions::session_resume,
             commands::sessions::session_kill,
             commands::sessions::session_close,
-            commands::sessions::session_close_tab,
-            commands::sessions::session_set_pinned,
+            commands::sessions::worktree_dirty_files,
             commands::sessions::session_get,
             diagnostics::session_export_diagnostics,
             commands::history::search,
@@ -608,9 +601,6 @@ pub fn run() {
             commands::history::history_claude_running,
             commands::history::history_codex,
             commands::history::claude_open,
-            commands::history::session_rehome,
-            commands::history::codex_threads,
-            commands::history::codex_open,
             commands::history::codex_history_open,
             commands::agent_output::terminal_read,
             hc_output::hc_output_target,

@@ -49,7 +49,7 @@ describe('layoutWidths', () => {
     expect(w.rightMax).toBeGreaterThanOrEqual(RIGHT.min);
   });
 
-  it('keeps the workspace sidebar available at maximum zoom in the smallest window', () => {
+  it('keeps the left sidebar available at maximum zoom in the smallest window', () => {
     const viewport = 960 / 1.65;
     const w = layoutWidths({ left: LEFT.def, right: RIGHT.def, leftOpen: true, rightOpen: true, viewport });
     expect(w.left).toBeGreaterThanOrEqual(LEFT.min);

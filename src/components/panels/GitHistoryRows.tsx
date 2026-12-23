@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { toast } from '@/components/ui/toast';
 import { api, errMsg } from '@/lib/api';
-import type { ChangedFile, GitCommit } from '@/lib/types';
+import type { ChangedFile, Folder, GitCommit } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { useFileStore, type DiffTarget } from '@/stores/useFileStore';
 import { ChangedDirectoryRows, groupChangedFiles, navigateChangedFiles } from './ChangedDirectoryRows';
@@ -32,15 +32,18 @@ function availableColor(lanes: readonly (Lane | null)[], lane: number) {
     ?? COLORS[lane % COLORS.length];
 }
 
-function CommitFiles({ commit, projectId, workspaceId }: { commit: GitCommit; projectId: string | null; workspaceId: string }) {
+/** `view` is the one whose drawer shows the changes of a file. */
+type OnView = { view: string; folder: Folder };
+
+function CommitFiles({ commit, view, folder }: { commit: GitCommit } & OnView) {
   const query = useQuery({
-    queryKey: ['commit-changes', workspaceId, commit.id],
-    queryFn: () => api.commitChanges(workspaceId, commit.id),
+    queryKey: ['commit-changes', folder.path, commit.id],
+    queryFn: () => api.commitChanges(folder, commit.id),
     staleTime: Infinity,
   });
   return (
     <ChangeList query={query} label={`Files changed in ${commit.short_id}`} loading="Loading commit changes…"
-      projectId={projectId} workspaceId={workspaceId}
+      view={view} folder={folder}
       target={(original) => ({ commit: { id: commit.id, shortId: commit.short_id, original } })} />
   );
 }
@@ -48,32 +51,28 @@ function CommitFiles({ commit, projectId, workspaceId }: { commit: GitCommit; pr
 export type CompareTarget = { ref: string; label: string };
 
 /** Files that changed on HEAD since it forked from `base`, like a pull request. */
-export function BranchFiles({ base, projectId, workspaceId, treeView }: {
-  base: CompareTarget; projectId: string | null; workspaceId: string; treeView?: boolean;
-}) {
+export function BranchFiles({ base, view, folder, treeView }: { base: CompareTarget; treeView?: boolean } & OnView) {
   const query = useQuery({
-    queryKey: ['branch-changes', workspaceId, base.ref],
-    queryFn: () => api.branchChanges(workspaceId, base.ref),
+    queryKey: ['branch-changes', folder.path, base.ref],
+    queryFn: () => api.branchChanges(folder, base.ref),
     refetchInterval: 5000,
   });
   return (
     <ChangeList query={query} label={`Files changed since ${base.label}`} loading="Loading branch changes…"
-      projectId={projectId} workspaceId={workspaceId}
+      view={view} folder={folder}
       treeView={treeView} target={(original) => ({ base: { ...base, original } })} />
   );
 }
 
 type HistoryChange = ChangedFile & { original: string | null };
 
-function ChangeList({ query: { data, isPending, isError, error }, label, loading, projectId, workspaceId, treeView, target }: {
+function ChangeList({ query: { data, isPending, isError, error }, label, loading, view, folder, treeView, target }: {
   query: UseQueryResult<HistoryChange[]>;
   label: string;
   loading: string;
-  projectId: string | null;
-  workspaceId: string;
   treeView?: boolean;
   target: (original: string | undefined) => DiffTarget;
-}) {
+} & OnView) {
   if (isPending) return <p role="status" className="px-2 py-1 text-muted-foreground">{loading}</p>;
   if (isError) return <p role="alert" className="px-2 py-1 break-words text-destructive">{errMsg(error)}</p>;
   if (!data.length) return <p className="px-2 py-1 text-muted-foreground">No files changed.</p>;
@@ -87,11 +86,7 @@ function ChangeList({ query: { data, isPending, isError, error }, label, loading
       <li key={'file:' + path}>
         <Button variant="ghost" size="xs" className={cn(fileRow, 'w-full min-w-0')}
           title={title} aria-label={`Changes for ${title}, Git status ${status}: ${change.label}`}
-          disabled={!projectId}
-          onClick={() => {
-            if (!projectId) return;
-            useFileStore.getState().openDiff(projectId, workspaceId, path, target(original ?? undefined));
-          }}>
+          onClick={() => useFileStore.getState().openChanges(view, folder, path, target(original ?? undefined))}>
           <img src={materialFileIcon(name, false)} alt="" className="size-4 shrink-0" />
           <span className="min-w-0 truncate">{name}</span>
           {!treeView && directory && <span className="min-w-0 truncate text-muted-foreground">{directory}</span>}
@@ -110,10 +105,9 @@ function ChangeList({ query: { data, isPending, isError, error }, label, loading
   );
 }
 
-export function GitHistoryRows({ commits, projectId, workspaceId, onCompare, repository }: {
-  commits: GitCommit[]; projectId: string | null; workspaceId: string; onCompare?: (target: CompareTarget) => void;
-  repository?: string | null;
-}) {
+export function GitHistoryRows({ commits, view, folder, onCompare, repository }: {
+  commits: GitCommit[]; onCompare?: (target: CompareTarget) => void; repository?: string | null;
+} & OnView) {
   const [expanded, setExpanded] = useState<string | null>(null);
   const [menu, setMenu] = useState<CompareTarget & { x: number; y: number; commitId: string }>();
   const menuRow = useRef<HTMLButtonElement | null>(null);
@@ -212,7 +206,7 @@ export function GitHistoryRows({ commits, projectId, workspaceId, onCompare, rep
                   <line key={index} x1={x(index)} x2={x(index)} y1="0" y2="100%" stroke={stroke} />
                 ))}
               </svg>
-              <CommitFiles commit={commit} projectId={projectId} workspaceId={workspaceId} />
+              <CommitFiles commit={commit} view={view} folder={folder} />
             </div>
           )}
         </li>

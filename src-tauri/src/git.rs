@@ -22,11 +22,11 @@ pub async fn is_repo(dir: &Path) -> bool {
     git(dir, &["rev-parse", "--git-dir"]).await.is_ok()
 }
 
-/// Ids of the `(id, work_dir)` workspaces in the same checkout as `dir`, whose files a branch switch there changes.
-pub async fn checkout_peers(dir: &Path, workspaces: Vec<(String, String)>) -> Vec<String> {
+/// Ids of the `(id, work_dir)` sessions in the same checkout as `dir`, whose files a branch switch there changes.
+pub async fn checkout_peers(dir: &Path, sessions: Vec<(String, String)>) -> Vec<String> {
     let root = index::checkout_root(dir).await.ok().flatten();
     let mut shared = HashMap::new();
-    for (_, work_dir) in &workspaces {
+    for (_, work_dir) in &sessions {
         if shared.contains_key(work_dir) {
             continue;
         }
@@ -38,10 +38,21 @@ pub async fn checkout_peers(dir: &Path, workspaces: Vec<(String, String)>) -> Ve
         // A nested repository or a linked worktree inside the checkout has a top level of its own.
         shared.insert(work_dir, folder == dir || inside && index::checkout_root(folder).await.ok().flatten() == root);
     }
-    workspaces.iter().filter(|(_, work_dir)| shared[work_dir]).map(|(id, _)| id.clone()).collect()
+    sessions.iter().filter(|(_, work_dir)| shared[work_dir]).map(|(id, _)| id.clone()).collect()
 }
 
-pub async fn linked_worktrees(dir: &Path) -> AppResult<Vec<(PathBuf, Option<String>)>> {
+#[derive(Debug, PartialEq, serde::Serialize)]
+pub struct Worktree {
+    pub path: String,
+    /// None while no branch is checked out.
+    pub branch: Option<String>,
+}
+
+/// The linked worktrees that exist on disk, without the one that holds `dir`. Empty outside a repository.
+pub async fn linked_worktrees(dir: &Path) -> AppResult<Vec<Worktree>> {
+    if !is_repo(dir).await {
+        return Ok(vec![]);
+    }
     let output = git(dir, &["worktree", "list", "--porcelain", "-z"]).await?;
     let project = tokio::fs::canonicalize(dir).await?;
     let mut worktrees = Vec::new();
@@ -53,9 +64,12 @@ pub async fn linked_worktrees(dir: &Path) -> AppResult<Vec<(PathBuf, Option<Stri
             continue;
         }
         let branch = fields.split('\0').find_map(|field| field.strip_prefix("branch refs/heads/"));
-        let Ok(path) = tokio::fs::canonicalize(path).await else { continue };
-        if path.is_dir() && !project.starts_with(&path) {
-            worktrees.push((path, branch.map(str::to_owned)));
+        let Ok(real) = tokio::fs::canonicalize(path).await else { continue };
+        if !real.is_dir() || project.starts_with(&real) {
+            continue;
+        }
+        if let Some(path) = real.to_str() {
+            worktrees.push(Worktree { path: path.to_owned(), branch: branch.map(str::to_owned) });
         }
     }
     Ok(worktrees)
@@ -247,16 +261,16 @@ pub fn slug(s: &str) -> String {
     out.chars().take(40).collect()
 }
 
-/// Thư mục đặt worktree: `<project>/../.herdsman-worktrees/<project-name>/<slug>`; không ghi được thì `fallback`.
+/// The folders for the worktrees of a project: `.herdsman-worktrees/<name of its folder>` beside it, else one below `fallback_root`.
+pub fn worktree_roots(project: &Path, fallback_root: &Path) -> [PathBuf; 2] {
+    let name = project.file_name().unwrap_or("project".as_ref());
+    [project.parent().unwrap_or(project).join(".herdsman-worktrees").join(name), fallback_root.join(name)]
+}
+
 pub fn worktree_path(project: &Path, slug: &str, fallback_root: &Path) -> PathBuf {
-    let name = project.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "project".into());
-    if let Some(parent) = project.parent() {
-        let root = parent.join(".herdsman-worktrees").join(&name);
-        if std::fs::create_dir_all(&root).is_ok() {
-            return root.join(slug);
-        }
-    }
-    fallback_root.join(&name).join(slug)
+    let [beside, fallback] = worktree_roots(project, fallback_root);
+    let root = if std::fs::create_dir_all(&beside).is_ok() { beside } else { fallback };
+    root.join(slug)
 }
 
 pub async fn worktree_add(project: &Path, path: &Path, branch: &str, base: &str) -> AppResult<()> {
@@ -515,18 +529,18 @@ mod tests {
         worktree_add(root, &root.join("linked"), "linked", "main").await.unwrap();
         let outside = tempfile::tempdir().unwrap();
         std::fs::create_dir(outside.path().join("sub")).unwrap();
-        let workspaces: Vec<(String, String)> = [
+        let sessions: Vec<(String, String)> = [
             ("root", root.to_path_buf()), ("app", root.join("app")), ("lib", root.join("lib")),
             ("nested", root.join("nested")), ("linked", root.join("linked")), ("gone", root.join("gone")),
             ("outside", outside.path().to_path_buf()), ("sub", outside.path().join("sub")), ("lib-again", root.join("lib")),
         ].into_iter().map(|(id, path)| (id.to_owned(), path.to_string_lossy().into_owned())).collect();
 
-        assert_eq!(checkout_peers(root, workspaces.clone()).await, ["root", "app", "lib", "lib-again"]);
-        assert_eq!(checkout_peers(&root.join("app"), workspaces.clone()).await, ["root", "app", "lib", "lib-again"]);
-        assert_eq!(checkout_peers(&root.join("linked"), workspaces.clone()).await, ["linked"]);
+        assert_eq!(checkout_peers(root, sessions.clone()).await, ["root", "app", "lib", "lib-again"]);
+        assert_eq!(checkout_peers(&root.join("app"), sessions.clone()).await, ["root", "app", "lib", "lib-again"]);
+        assert_eq!(checkout_peers(&root.join("linked"), sessions.clone()).await, ["linked"]);
         // Outside a repository, or in a folder that is gone, only the same folder counts.
-        assert_eq!(checkout_peers(outside.path(), workspaces.clone()).await, ["outside"]);
-        assert_eq!(checkout_peers(&root.join("gone"), workspaces).await, ["gone"]);
+        assert_eq!(checkout_peers(outside.path(), sessions.clone()).await, ["outside"]);
+        assert_eq!(checkout_peers(&root.join("gone"), sessions).await, ["gone"]);
     }
 
     #[tokio::test]
@@ -554,9 +568,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn imports_linked_worktrees_once_and_respects_removed_workspaces() {
-        use crate::store;
-
+    async fn linked_worktrees_have_a_path_and_a_branch_and_exist() {
         let repo = init_repo().await;
         let worktrees = tempfile::tempdir().unwrap();
         let feature = worktrees.path().join("feature\ncheckout");
@@ -567,22 +579,18 @@ mod tests {
         git(repo.path(), &["worktree", "add", "--detach", detached.to_str().unwrap()]).await.unwrap();
         std::fs::remove_dir_all(missing).unwrap();
 
-        let mut db = store::open_memory().unwrap();
-        let project = store::project_add(&db, "repo", repo.path().to_str().unwrap()).unwrap();
-        let discovered = linked_worktrees(repo.path()).await.unwrap();
-        assert_eq!(discovered.len(), 2);
-        assert_eq!(linked_worktrees(&feature).await.unwrap(), vec![(detached.canonicalize().unwrap(), None)]);
-        store::import_worktrees(&mut db, &project.id, discovered.clone()).unwrap();
-        let imported = store::workspace_list(&db, Some(&project.id), false).unwrap();
-        let feature = imported.iter().find(|ws| ws.branch.as_deref() == Some("feature/login")).unwrap();
-        assert_eq!(feature.name.as_deref(), Some("feature/login"));
-        assert!(imported.iter().any(|ws| ws.name.as_deref() == Some("detached") && ws.branch.is_none()));
-        assert!(store::session_list(&db, &feature.id).unwrap().is_empty());
-
-        store::workspace_keep_history(&db, &feature.id, false).unwrap();
-        store::import_worktrees(&mut db, &project.id, discovered).unwrap();
-        assert_eq!(store::workspace_list(&db, Some(&project.id), true).unwrap().len(), 2);
-        assert_eq!(store::workspace_list(&db, Some(&project.id), false).unwrap().len(), 1);
+        let worktree = |path: &Path, branch: Option<&str>| Worktree {
+            path: path.canonicalize().unwrap().to_str().unwrap().to_owned(),
+            branch: branch.map(str::to_owned),
+        };
+        let listed = linked_worktrees(repo.path()).await.unwrap();
+        assert_eq!(listed.len(), 2);
+        assert!(listed.contains(&worktree(&feature, Some("feature/login"))));
+        assert!(listed.contains(&worktree(&detached, None)));
+        // A project that is a linked worktree itself does not list its own folder.
+        assert_eq!(linked_worktrees(&feature).await.unwrap(), [worktree(&detached, None)]);
+        let outside = tempfile::tempdir().unwrap();
+        assert!(linked_worktrees(outside.path()).await.unwrap().is_empty());
     }
 
     #[tokio::test]

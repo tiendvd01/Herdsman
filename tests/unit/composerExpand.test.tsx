@@ -9,7 +9,7 @@ vi.mock('@/lib/api', () => ({
   api: {
     sessionCreate: vi.fn(),
     sessionClose: vi.fn(async () => {}),
-    sessionSetPinned: vi.fn(async () => {}),
+    sessionList: vi.fn(async () => []),
     sessionFork: vi.fn(),
     sessionPrompt: vi.fn(async () => undefined),
     sessionPromptQueue: vi.fn(async () => undefined),
@@ -26,9 +26,11 @@ vi.mock('@/components/composer/ReasoningSwitcher', () => ({ ReasoningSwitcher: (
 
 import { api } from '@/lib/api';
 import { useSessionStore } from '@/stores/useSessionStore';
+import { qk } from '@/lib/queries';
 import { useUiStore } from '@/stores/useUiStore';
 import { Composer } from '@/components/composer/Composer';
 import { useModelList } from '@/components/composer/ModelSwitcher';
+import { testSession } from './testSession';
 
 beforeAll(() => {
   globalThis.ResizeObserver ??= class {
@@ -38,22 +40,7 @@ beforeAll(() => {
   } as unknown as typeof ResizeObserver;
 });
 
-const session: Session = {
-  id: 's1',
-  workspace_id: 'w1',
-  engine: 'claude',
-  hc_terminal: 't1',
-  title: null,
-  status: 'idle',
-  permission_mode: 'ask',
-  model: null,
-  engine_session_id: null,
-  last_seen_seq: 0,
-  pinned_tab: true,
-  created_at: 0,
-  updated_at: 0,
-  ended_at: null,
-};
+const session = testSession();
 
 function renderComposer(status: SessionStatus = 'idle', disabled = false, engine: Session['engine'] = 'claude') {
   const qc = new QueryClient();
@@ -76,10 +63,8 @@ beforeEach(() => {
   useSessionStore.getState().release(session.id);
   vi.mocked(api.sessionPromptQueue).mockReset().mockResolvedValue(undefined);
   vi.mocked(api.sessionCreate).mockReset();
-  vi.mocked(api.sessionClose).mockReset().mockResolvedValue(undefined);
-  vi.mocked(api.sessionSetPinned).mockReset().mockResolvedValue(undefined);
-  useUiStore.setState({ tempTabs: {} });
-  useUiStore.getState().selectSession(session.workspace_id, session.id);
+  vi.mocked(api.sessionClose).mockReset().mockResolvedValue(null);
+  useUiStore.setState({ sessionByProject: { p1: session.id } });
   vi.mocked(api.sessionPrompt).mockReset().mockResolvedValue(undefined as never);
   vi.mocked(api.sessionInterrupt).mockReset().mockResolvedValue(undefined as never);
   vi.mocked(api.sessionListCommands).mockReset().mockResolvedValue({ commands: [] });
@@ -448,20 +433,22 @@ describe('Composer expand', () => {
 });
 
 describe('/clear', () => {
-  it('replaces only the calling tab with a named session without resuming or prompting its agent', async () => {
+  const onView = () => useUiStore.getState().sessionByProject.p1;
+
+  it('shows a named session in the same folder and closes the old one, whose workers go on', async () => {
     vi.mocked(api.sessionListCommands).mockResolvedValue({
       commands: [{ name: 'clear', description: 'Engine command', argument_hint: '', builtin: true }],
     });
-    vi.mocked(api.sessionCreate).mockResolvedValue({ ...session, id: 'named', title: 'Sửa bộ lọc' });
     const qc = new QueryClient();
     const other = { ...session, id: 'other' };
-    qc.setQueryData(['sessions', 'w1'], [session, other]);
-    useUiStore.setState({ tempTabs: { w1: [session.id, other.id] } });
+    const current = { ...session, worktree: true, work_dir: '/worktrees/login' };
+    vi.mocked(api.sessionCreate).mockResolvedValue({ ...current, id: 'named', title: 'Sửa bộ lọc' });
+    qc.setQueryData(qk.sessionList, [current, other]);
     const resume = vi.fn();
     render(
       <QueryClientProvider client={qc}>
         <TooltipProvider>
-          <Composer session={session} status="blocked" mode="ask" onNeedResume={resume} />
+          <Composer session={current} status="blocked" mode="ask" onNeedResume={resume} />
         </TooltipProvider>
       </QueryClientProvider>,
     );
@@ -470,14 +457,14 @@ describe('/clear', () => {
     expect(box().value).toBe('/clear ');
     fireEvent.change(box(), { target: { value: '/clear   Sửa bộ lọc   ' } });
     fireEvent.keyDown(box(), { key: 'Enter' });
-    await waitFor(() => expect(useUiStore.getState().sessionByWorkspace.w1).toBe('named'));
-    expect(api.sessionCreate).toHaveBeenCalledWith('w1', 'claude', undefined, 'Sửa bộ lọc');
-    expect(api.sessionClose).toHaveBeenCalledExactlyOnceWith('s1');
-    expect(api.sessionSetPinned).toHaveBeenCalledExactlyOnceWith('s1', false);
-    expect(useUiStore.getState().tempTabs.w1).toEqual(['other']);
-    expect(qc.getQueryData(['sessions', 'w1'])).toEqual([
-      { ...session, pinned_tab: false }, other, expect.objectContaining({ id: 'named' }),
-    ]);
+    await waitFor(() => expect(onView()).toBe('named'));
+    expect(api.sessionCreate).toHaveBeenCalledExactlyOnceWith({
+      projectId: 'p1', place: { kind: 'worktree', path: '/worktrees/login' }, engine: 'claude', title: 'Sửa bộ lọc',
+    });
+    await waitFor(() => expect(box().value).toBe(''));
+    expect(api.sessionClose).toHaveBeenCalledExactlyOnceWith('s1', { keep_children: true });
+    expect(vi.mocked(api.sessionClose).mock.invocationCallOrder[0]).toBeGreaterThan(vi.mocked(api.sessionCreate).mock.invocationCallOrder[0]);
+    expect(qc.getQueryData<Session[]>(qk.sessionList)?.map(({ id }) => id)).toEqual(['other', 'named']);
     expect(api.sessionPrompt).not.toHaveBeenCalled();
     expect(api.sessionInterrupt).not.toHaveBeenCalled();
     expect(resume).not.toHaveBeenCalled();
@@ -498,7 +485,7 @@ describe('/clear', () => {
       const { rerender } = render(panel(session));
       fireEvent.change(box(), { target: { value: '/clear' } });
       fireEvent.keyDown(box(), { key: 'Enter' });
-      await waitFor(() => expect(useUiStore.getState().sessionByWorkspace.w1).toBe(next.id));
+      await waitFor(() => expect(onView()).toBe(next.id));
       rerender(panel(next));
       expect(screen.getByText('— / 400K')).toBeTruthy();
     } finally {
@@ -512,24 +499,24 @@ describe('/clear', () => {
     fireEvent.change(box(), { target: { value: command } });
     fireEvent.keyDown(box(), { key: 'Enter' });
     await waitFor(() => expect(box().value).toBe(''));
-    expect(api.sessionCreate).toHaveBeenCalledWith('w1', 'claude', undefined, undefined);
+    expect(api.sessionCreate).toHaveBeenCalledWith({ projectId: 'p1', place: { kind: 'project' }, engine: 'claude', title: undefined });
   });
 
-  it('keeps the tab selected while the replacement is starting', async () => {
+  it('does not take the view from a session that was opened while the new one started', async () => {
     const next = { ...session, id: 'replacement' };
     vi.mocked(api.sessionCreate).mockImplementationOnce(async () => {
-      useUiStore.getState().selectSession('w1', 'other');
+      useUiStore.getState().showSession('p1', 'other');
       return next;
     });
     renderComposer();
     fireEvent.change(box(), { target: { value: '/clear' } });
     fireEvent.keyDown(box(), { key: 'Enter' });
     await waitFor(() => expect(box().value).toBe(''));
-    expect(api.sessionClose).toHaveBeenCalledExactlyOnceWith('s1');
-    expect(useUiStore.getState().sessionByWorkspace.w1).toBe('other');
+    expect(api.sessionClose).toHaveBeenCalledExactlyOnceWith('s1', { keep_children: true });
+    expect(onView()).toBe('other');
   });
 
-  it('retains the command on failure and still sends similar prefixes as prompts', async () => {
+  it('keeps the old session and the command when the new one cannot start, and still sends similar prefixes as prompts', async () => {
     vi.mocked(api.sessionCreate).mockRejectedValue(new Error('startup failed'));
     renderComposer();
     fireEvent.change(box(), { target: { value: '/clear Test' } });
@@ -537,7 +524,7 @@ describe('/clear', () => {
     await waitFor(() => expect(api.sessionCreate).toHaveBeenCalledTimes(1));
     await waitFor(() => expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(false));
     expect(box().value).toBe('/clear Test');
-    expect(useUiStore.getState().sessionByWorkspace.w1).toBe('s1');
+    expect(onView()).toBe('s1');
     expect(api.sessionClose).not.toHaveBeenCalled();
 
     fireEvent.change(box(), { target: { value: '/clearance' } });
@@ -646,7 +633,7 @@ it('forks through the selected message without submitting or replacing the compo
   fireEvent.change(box(), { target: { value: 'Keep this draft' } });
   await act(async () => { await forkRef.current?.(12); });
   expect(api.sessionFork).toHaveBeenCalledWith(session.id, expect.any(String), 12);
-  expect(useUiStore.getState().sessionByWorkspace[session.workspace_id]).toBe(fork.id);
+  expect(useUiStore.getState().sessionByProject.p1).toBe(fork.id);
   expect(api.sessionPromptQueue).not.toHaveBeenCalled();
   expect(box().value).toBe('Keep this draft');
   fireEvent.change(box(), { target: { value: '' } });

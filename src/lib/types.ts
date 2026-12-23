@@ -8,7 +8,6 @@ export type Engine = 'claude' | 'codex' | 'echo';
 export interface OrchestrationWorker {
   id: string;
   worker_session_id: string | null;
-  workspace_id: string | null;
   title: string;
   spec: string;
   engine: 'claude' | 'codex';
@@ -34,24 +33,38 @@ export interface Project {
   closed?: boolean;
 }
 
-export interface Workspace {
-  id: string;
-  project_id: string;
-  name: string | null;
-  dir_kind: 'project' | 'worktree';
-  work_dir: string;
-  worktree_repo?: string | null;
-  branch: string | null;
-  base_branch: string | null;
-  archived_at: number | null;
-  deleted_at?: number | null;
-  worktree_removed: boolean;
-  created_at: number;
+/** Folder in which files, Git and terminals work: that of a session, else that of the project. */
+export interface Folder {
+  projectId: string;
+  sessionId?: string;
+  path: string;
 }
+/** What the backend needs to know of a folder. */
+export type FolderRef = Pick<Folder, 'projectId' | 'sessionId'>;
+
+/** Linked worktree of a project, as Git lists it now. */
+export interface Worktree {
+  path: string;
+  /** null for a detached checkout. */
+  branch: string | null;
+}
+
+/** Where a new session runs. */
+export type Place =
+  | { kind: 'project' }
+  | { kind: 'new_branch'; branch: string; base_branch?: string }
+  | { kind: 'new_branch_from_ref'; branch: string; base_ref: { kind: 'remote'; name: string } | { kind: 'commit'; sha: string } }
+  | { kind: 'branch'; branch: string }
+  | { kind: 'worktree'; path: string };
 
 export interface Session {
   id: string;
-  workspace_id: string;
+  project_id: string;
+  work_dir: string;
+  /** false when the session runs in the project folder. */
+  worktree: boolean;
+  /** Branch at the start; the current one comes from Git. */
+  branch: string | null;
   engine: Engine;
   hc_terminal: string | null;
   title: string | null;
@@ -62,7 +75,13 @@ export interface Session {
   engine_session_id: string | null;
   last_seen_seq: number;
   completion_seq?: number;
-  pinned_tab: boolean;
+  /** In the session list; false once the user closed it. */
+  listed: boolean;
+  /** Session that started this one as a worker. */
+  coordinator_id: string | null;
+  folder_missing: boolean;
+  /** End of the last finished turn. */
+  completed_at: number | null;
   created_at: number;
   updated_at: number;
   ended_at: number | null;
@@ -72,21 +91,15 @@ export interface SearchHit {
   session_id: string;
   seq: number;
   snippet: string;
-  workspace_id: string;
-  workspace_name: string | null;
-  workspace_archived: boolean;
   project_id: string;
   project_name: string;
   session_title: string | null;
-  engine_session_id: string | null;
 }
 
 export interface StoredHistoryEntry {
   session: Session;
-  workspace: Workspace;
   project_name: string;
   snippet: string | null;
-  completed_at: number | null;
 }
 
 /** Hit in a Claude Code transcript (~/.claude/projects), not a Herdsman/hc session. */
@@ -96,6 +109,8 @@ export interface CodexHistoryEntry {
   name: string;
   preview: string;
   updated_at: number;
+  /** null when the folder of the conversation belongs to no project. */
+  project_name: string | null;
 }
 
 export interface ClaudeHit {
@@ -105,9 +120,7 @@ export interface ClaudeHit {
   title: string | null;
   snippet: string;
   updated_at: number;
-  /** Herdsman workspace whose folder matches `cwd`; null when the folder is not added to the app. */
-  workspace_id: string | null;
-  workspace_name: string | null;
+  /** null when the folder of the conversation belongs to no project. */
   project_id: string | null;
   project_name: string | null;
 }

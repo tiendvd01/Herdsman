@@ -9,11 +9,12 @@ import { Input } from '@/components/ui/input';
 import { StatusDot } from '@/components/ui/status-dot';
 import { toast } from '@/components/ui/toast';
 import { Tooltip } from '@/components/ui/tooltip';
-import { openStoredSession } from '@/lib/actions';
+import { openSession } from '@/lib/actions';
 import { api, errMsg } from '@/lib/api';
 import { formatElapsed, useElapsed } from '@/lib/elapsed';
 import { formatModel } from '@/lib/model';
 import { qk } from '@/lib/queries';
+import { sessionTitle } from '@/lib/sessions';
 import type { OrchestrationWorker, SessionStatus } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { COLUMN } from './MessageList';
@@ -159,14 +160,14 @@ export function CoordinatorBar({ sessionId, visible }: { sessionId: string; visi
   const back = useMutation({
     // Read it again: the copy above can hold an old status of the coordinator session.
     mutationFn: async () => {
-      const entry = await api.orchestrationCoordinator(sessionId);
-      if (entry) await openStoredSession(client, entry);
+      const session = await api.orchestrationCoordinator(sessionId);
+      if (session) await openSession(client, session);
       else await client.invalidateQueries({ queryKey: qk.orchestrationCoordinator(sessionId) });
     },
     onError: (error) => toast(errMsg(error), 'error'),
   });
   if (!data) return null;
-  const title = data.session.title ?? 'New session';
+  const title = sessionTitle(data);
   return (
     <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-1 text-xs text-muted-foreground">
       <Button size="xs" variant="ghost" className="shrink-0" disabled={back.isPending} onClick={() => back.mutate()}>

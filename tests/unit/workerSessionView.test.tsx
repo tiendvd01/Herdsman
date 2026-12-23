@@ -5,9 +5,10 @@ import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, expect, it, vi } from 'vitest';
 import { SessionView } from '@/components/conversation/SessionView';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import type { OrchestrationWorker, Session, Workspace } from '@/lib/types';
+import type { OrchestrationWorker, Session } from '@/lib/types';
 import { useSessionStore } from '@/stores/useSessionStore';
 import { useUiStore } from '@/stores/useUiStore';
+import { testSession } from './testSession';
 
 vi.mock('@/components/composer/Composer', async (original) => ({
   ...await original<typeof import('@/components/composer/Composer')>(),
@@ -20,17 +21,9 @@ afterEach(() => {
   useSessionStore.getState().release('parent');
 });
 
-const session: Session = {
-  id: 'parent', workspace_id: 'workspace-a', engine: 'claude', status: 'idle', permission_mode: 'ask',
-  hc_terminal: null, title: 'Fix the import', model: null, engine_session_id: null, last_seen_seq: 0,
-  pinned_tab: true, created_at: 0, updated_at: 0, ended_at: null,
-};
-const ws: Workspace = {
-  id: 'workspace-a', project_id: 'project-a', dir_kind: 'worktree', work_dir: '/workspace',
-  name: null, branch: null, base_branch: null, archived_at: null, worktree_removed: false, created_at: 0,
-};
+const session = testSession({ id: 'parent', title: 'Fix the import' });
 const worker = (id: string, title: string, pending: OrchestrationWorker['pending']): OrchestrationWorker => ({
-  id: `dispatch-${id}`, worker_session_id: id, workspace_id: null, title, spec: title, engine: 'claude', model: null,
+  id: `dispatch-${id}`, worker_session_id: id, title, spec: title, engine: 'claude', model: null,
   branch: id, state: 'blocked', pending, note: null, result: null, created_at: 1, started_at: 1, finished_at: null,
 });
 
@@ -38,11 +31,11 @@ function renderSession(shown: Session, answer: (command: string, args: Record<st
   const calls: [string, unknown][] = [];
   mockIPC((command, args) => {
     calls.push([command, args]);
-    return answer(command, args as Record<string, unknown>) ?? null;
+    return answer(command, args as Record<string, unknown>) ?? (command.endsWith('_list') ? [] : null);
   });
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <TooltipProvider><SessionView session={shown} ws={ws} /></TooltipProvider>
+      <TooltipProvider><SessionView session={shown} /></TooltipProvider>
     </QueryClientProvider>,
   );
   return (command: string) => calls.filter(([name]) => name === command).map(([, args]) => args);
@@ -80,7 +73,7 @@ async function renderOwnAndWorkerRequests() {
   const workerCard = await screen.findByRole('alertdialog', { name: 'Worker “Fix validation” wants to run a command' });
   act(() => {
     useSessionStore.getState().applyEvents('parent', [{
-      type: 'permission_request', seq: 1, ts: 1, id: 'perm_1', tool: 'Edit', cwd: '/workspace',
+      type: 'permission_request', seq: 1, ts: 1, id: 'perm_1', tool: 'Edit', cwd: '/project',
       input: { file_path: 'README.md', old_string: 'before', new_string: 'after' },
     }]);
   });
@@ -102,12 +95,11 @@ it('renders no own request area for a closed session', async () => {
   expect(workerCard.isConnected).toBe(true);
 });
 
-it('leads from a worker back to its coordinator in another workspace', async () => {
-  const parent = { session, workspace: { ...ws, id: 'workspace-a', project_id: 'project-a' } };
-  renderSession({ ...session, id: 'worker-a', workspace_id: 'workspace-b' },
-    (command) => command === 'orchestration_coordinator' ? parent : command === 'orchestration_workers' ? [] : undefined);
+it('leads from a worker back to its coordinator', async () => {
+  renderSession(testSession({ id: 'worker-a', work_dir: '/worktrees/fix', worktree: true, coordinator_id: 'parent' }),
+    (command) => command === 'orchestration_coordinator' ? session : command === 'orchestration_workers' ? [] : undefined);
   expect(await screen.findByText('Worker of “Fix the import”')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Back to coordinator' }));
-  await waitFor(() => expect(useUiStore.getState().sessionByWorkspace['workspace-a']).toBe('parent'));
-  expect(useUiStore.getState().workspaceId).toBe('workspace-a');
+  await waitFor(() => expect(useUiStore.getState().sessionByProject.p1).toBe('parent'));
+  expect(useUiStore.getState().projectId).toBe('p1');
 });

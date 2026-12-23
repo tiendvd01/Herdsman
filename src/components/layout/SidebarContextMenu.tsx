@@ -3,9 +3,11 @@ import { useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 
-export function SidebarContextMenu({ row, label, children }: {
+export function SidebarContextMenu({ row, label, onClosed, children }: {
   row: ReactElement;
   label: string;
+  /** Runs after the row has the focus again. */
+  onClosed?: () => void;
   children: ReactNode;
 }) {
   const [point, setPoint] = useState<{ x: number; y: number }>();
@@ -39,6 +41,7 @@ export function SidebarContextMenu({ row, label, children }: {
       <DropdownMenuContent aria-label={label} aria-labelledby={undefined} sideOffset={0} onCloseAutoFocus={(event) => {
         event.preventDefault();
         invoker.current?.focus();
+        onClosed?.();
       }}>
         {children}
       </DropdownMenuContent>

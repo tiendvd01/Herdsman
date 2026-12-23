@@ -436,18 +436,8 @@ mod tests {
         let cwd = dir.path().to_str().unwrap();
         let db = store::open(&dir.path().join("test.db")).unwrap();
         let project = store::project_add(&db, "output-test", cwd).unwrap();
-        let workspace = store::workspace_insert(
-            &db,
-            &store::new_id(),
-            &project.id,
-            None,
-            "project",
-            cwd,
-            None,
-            None,
-        )
-        .unwrap();
-        let session = store::session_insert(&db, &workspace.id, "claude", "ask", None).unwrap();
+        let folder = store::Folder::project(&project);
+        let session = store::session_insert(&db, &folder, "claude", "ask", None).unwrap();
         let st = AppState::new(
             Box::new(|_, _| {}),
             db,

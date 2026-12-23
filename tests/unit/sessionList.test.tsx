@@ -1,0 +1,483 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { openOriginal } from '@/components/layout/PullRequests';
+import { Sidebar } from '@/components/layout/Sidebar';
+import { CloseSessionDialog } from '@/components/session/CloseSessionDialog';
+import { Toaster } from '@/components/ui/toast';
+import { TooltipProvider } from '@/components/ui/tooltip';
+import { api } from '@/lib/api';
+import { qk } from '@/lib/queries';
+import type { Session } from '@/lib/types';
+import { useUiStore } from '@/stores/useUiStore';
+import { testSession } from './testSession';
+
+vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => true }));
+vi.mock('@/components/layout/PullRequests', () => ({ openOriginal: vi.fn() }));
+vi.mock('@/lib/api', () => ({
+  api: {
+    projectList: vi.fn(),
+    sessionList: vi.fn(),
+    sessionGet: vi.fn(),
+    sessionRename: vi.fn(),
+    sessionClose: vi.fn(),
+    worktreeList: vi.fn(),
+    worktreeDirtyFiles: vi.fn(),
+    folderTerminalList: vi.fn(),
+    folderTerminalStop: vi.fn(),
+    openInRex: vi.fn(),
+    openInZed: vi.fn(),
+    openNeovimInRex: vi.fn(),
+    sessionCodegraphStatus: vi.fn(),
+  },
+  errMsg: String,
+}));
+
+const MINUTE = 60_000;
+const NOW = Date.now();
+const LOGIN = { path: '/trees/login', branch: 'feature/login' };
+const inLogin = { worktree: true, work_dir: LOGIN.path, branch: 'feature/start' };
+let sessions: Session[] = [];
+let client: QueryClient;
+
+beforeAll(() => {
+  // Radix popper needs these in jsdom.
+  globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
+  Element.prototype.hasPointerCapture ??= () => false;
+  Element.prototype.scrollIntoView ??= () => {};
+});
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  const project = { id: 'p1', name: 'Local', path: '/project', sort: 0, created_at: 0, missing: false };
+  vi.mocked(api.projectList).mockResolvedValue([project, { ...project, id: 'p2', name: 'Remote', path: '/remote' }]);
+  vi.mocked(api.sessionList).mockImplementation(async () => [...sessions]);
+  vi.mocked(api.sessionClose).mockImplementation(async (id) => {
+    sessions = sessions.filter((session) => session.id !== id);
+    return null;
+  });
+  vi.mocked(api.worktreeList).mockResolvedValue([LOGIN]);
+  vi.mocked(api.folderTerminalList).mockResolvedValue([]);
+  vi.mocked(api.openInRex).mockResolvedValue(undefined);
+  vi.mocked(api.openInZed).mockResolvedValue(undefined);
+  vi.mocked(api.openNeovimInRex).mockResolvedValue(undefined);
+  useUiStore.setState({
+    projectId: 'p1', screen: 'projects', sidebarOpen: true, sessionByProject: {}, statuses: {}, viewedCompletions: {},
+    collapsed: {}, closing: {}, closeRequest: null, terminalNames: {},
+  });
+});
+afterEach(() => {
+  // Messages outlive the test that caused them.
+  for (const dismiss of screen.queryAllByRole('button', { name: 'Dismiss' })) fireEvent.click(dismiss);
+});
+
+function list(...values: Partial<Session>[]) {
+  sessions = values.map((value, index) => testSession({ created_at: NOW - (index + 1) * MINUTE, ...value }));
+}
+
+type Pulls = React.ComponentProps<typeof Sidebar>['pullRequestsByProject'];
+function renderSidebar(pulls?: Pulls) {
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = (current?: Pulls) => (
+    <QueryClientProvider client={client}><TooltipProvider>
+      <Sidebar pullRequestsByProject={current} />
+      <CloseSessionDialog />
+      <Toaster />
+    </TooltipProvider></QueryClientProvider>
+  );
+  const { rerender } = render(view(pulls));
+  return (next?: Pulls) => rerender(view(next));
+}
+
+const newSession = () => screen.getByRole('button', { name: 'New session' });
+const title = (name: string) => screen.findByRole('button', { name: new RegExp(`^${name}`) });
+const row = async (name: string) => within((await title(name)).closest<HTMLElement>('[data-session-id]')!);
+const names = () => Array.from(document.querySelectorAll('[data-session-id]'), (element) => element.getAttribute('data-session-id'));
+const setStatus = (id: string, status: Parameters<ReturnType<typeof useUiStore.getState>['setStatus']>[1]) =>
+  act(() => { useUiStore.getState().setStatus(id, status); });
+const refresh = () => client.invalidateQueries({ queryKey: qk.allSessions });
+
+describe('rows', () => {
+  it('lists the sessions of the selected project and marks the one on view', async () => {
+    list({ id: 'a', title: 'First' }, { id: 'b', title: 'Second' }, { id: 'c', title: 'Elsewhere', project_id: 'p2' });
+    renderSidebar();
+    expect((await title('First')).getAttribute('aria-current')).toBe('page');
+    expect(names()).toEqual(['a', 'b']);
+    expect(screen.getAllByRole('button', { current: 'page' })).toHaveLength(1);
+
+    fireEvent.click(await title('Second'));
+    expect(screen.getAllByRole('button', { current: 'page' })).toEqual([await title('Second')]);
+    expect(useUiStore.getState().sessionByProject.p1).toBe('b');
+
+    fireEvent.click(newSession());
+    expect(screen.getAllByRole('button', { current: 'page' })).toEqual([newSession()]);
+
+    // The second line belongs to the row too.
+    fireEvent.click((await row('First')).getByText('Project folder'));
+    expect(screen.getAllByRole('button', { current: 'page' })).toEqual([await title('First')]);
+
+    act(() => useUiStore.getState().selectProject('p2'));
+    expect(await title('Elsewhere')).toBeTruthy();
+    expect(names()).toEqual(['c']);
+  });
+
+  it('says that there are no sessions, and offers none without a project', async () => {
+    list();
+    renderSidebar();
+    expect(await screen.findByText('No sessions yet')).toBeTruthy();
+    expect(newSession().getAttribute('aria-current')).toBe('page');
+    act(() => useUiStore.setState({ projectId: null }));
+    expect(screen.queryByRole('button', { name: 'New session' })).toBeNull();
+    expect(screen.queryByText('No sessions yet')).toBeNull();
+  });
+
+  it('shows a failed request and tries again', async () => {
+    vi.mocked(api.sessionList).mockRejectedValueOnce('The database is locked.');
+    list({ title: 'First' });
+    renderSidebar();
+    expect((await screen.findByRole('alert')).textContent).toContain('The database is locked.');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await title('First')).toBeTruthy();
+  });
+
+  it('says where a session works, with the branch that is checked out there now', async () => {
+    vi.mocked(api.worktreeList).mockResolvedValue([LOGIN, { path: '/trees/detached', branch: null }]);
+    list(
+      { id: 'a', title: 'In a worktree', ...inLogin },
+      { id: 'b', title: 'In the project', engine: 'codex' },
+      { id: 'c', title: 'Without a branch', worktree: true, work_dir: '/trees/detached', branch: 'feature/old' },
+      { id: 'd', title: 'Folder gone', worktree: true, work_dir: '/trees/gone', branch: 'feature/gone', folder_missing: true },
+      { id: 'e', title: null },
+    );
+    renderSidebar();
+    expect(await (await row('In a worktree')).findByText('feature/login')).toBeTruthy();
+    expect((await row('In a worktree')).getByRole('img', { name: 'Claude' })).toBeTruthy();
+    expect((await row('In the project')).getByText('Project folder')).toBeTruthy();
+    expect((await row('In the project')).getByRole('img', { name: 'Codex' })).toBeTruthy();
+    expect((await row('Without a branch')).getByText('detached')).toBeTruthy();
+    expect((await row('Folder gone')).getByText('feature/gone')).toBeTruthy();
+    expect(document.querySelector('[data-session-id="e"]')!.textContent).toContain('New session');
+  });
+
+  it('shows the pull request of the branch and opens it on GitHub without selecting the session', async () => {
+    const pull = { number: 11, headRefName: LOGIN.branch, state: 'OPEN', isDraft: false } as const;
+    const worktreePulls = [
+      { ...pull, number: 40, state: 'MERGED' as const },
+      pull,
+      { ...pull, number: 12, isDraft: true },
+      { ...pull, number: 50, headRefName: LOGIN.branch.toUpperCase() },
+    ];
+    const pulls = { repository: 'org/repo', worktreePulls };
+    list({ id: 'a', title: 'First' }, { id: 'b', title: 'Second', ...inLogin }, { id: 'c', title: 'Third', branch: LOGIN.branch });
+    const rerender = renderSidebar({ p1: pulls });
+    const link = await (await row('Second')).findByRole('button', { name: 'Open pull request #12 on GitHub · Draft' });
+    expect(screen.getAllByRole('button', { name: /Open pull request/ })).toEqual([link]);
+    fireEvent.click(link);
+    expect(openOriginal).toHaveBeenCalledWith('org/repo', 12);
+    expect((await title('First')).getAttribute('aria-current')).toBe('page');
+
+    rerender({ p1: { ...pulls, worktreePulls: worktreePulls.slice(0, 1) } });
+    expect((await row('Second')).getByRole('button', { name: 'Open pull request #40 on GitHub · Merged' })).toBeTruthy();
+    rerender({ p1: { ...pulls, error: 'Offline', stale: true } });
+    expect(screen.getByRole('button', { name: /Open pull request/ })).toBeTruthy();
+    rerender({ p1: { ...pulls, error: 'Access revoked' } });
+    expect(screen.queryByRole('button', { name: /Open pull request/ })).toBeNull();
+  });
+
+  it('follows another branch in the worktree', async () => {
+    list({ title: 'First', ...inLogin });
+    renderSidebar({ p1: { repository: 'org/repo', worktreePulls: [{ number: 7, headRefName: 'feature/next', state: 'OPEN', isDraft: false }] } });
+    await (await row('First')).findByText('feature/login');
+    expect(screen.queryByRole('button', { name: /Open pull request/ })).toBeNull();
+    vi.mocked(api.worktreeList).mockResolvedValue([{ ...LOGIN, branch: 'feature/next' }]);
+    await act(async () => { await client.invalidateQueries({ queryKey: qk.allWorktrees }); });
+    expect((await row('First')).getByText('feature/next')).toBeTruthy();
+    expect((await row('First')).getByRole('button', { name: /#7/ })).toBeTruthy();
+  });
+
+  it('marks a session that waits, works, has failed or has finished', async () => {
+    list({ title: 'First', status: 'blocked' });
+    renderSidebar();
+    const marks = async () => (await row('First')).queryAllByRole('img').map((mark) => mark.getAttribute('aria-label')).slice(0, -1);
+    await title('First');
+    expect(await marks()).toEqual(['Awaiting approval']);
+    setStatus('s1', { state: 'working' });
+    expect(await marks()).toEqual(['Working']);
+    setStatus('s1', { state: 'error' });
+    expect(await marks()).toEqual(['Error · can resume']);
+    setStatus('s1', { state: 'idle', completionSeq: 4 });
+    expect(await marks()).toEqual(['Done']);
+    act(() => useUiStore.getState().acknowledgeCompletion(sessions[0]));
+    expect(await marks()).toEqual([]);
+  });
+});
+
+describe('order', () => {
+  it('puts a session first that finishes a turn, but not one that is opened', async () => {
+    list({ id: 'a', title: 'First' }, { id: 'b', title: 'Second', completed_at: NOW - 5 * 60 * MINUTE }, { id: 'c', title: 'Third' });
+    renderSidebar();
+    await title('First');
+    expect(names()).toEqual(['a', 'c', 'b']);
+    expect((await row('Third')).getByText('3m')).toBeTruthy();
+    expect((await row('Second')).getByText('5h')).toBeTruthy();
+    expect((await row('Second')).getByText('5 h ago')).toBeTruthy();
+
+    fireEvent.click(await title('Second'));
+    sessions[1] = { ...sessions[1], title: 'Second task', updated_at: NOW };
+    void refresh();
+    await title('Second task');
+    expect(names()).toEqual(['a', 'c', 'b']);
+
+    sessions[1] = { ...sessions[1], completed_at: NOW };
+    void refresh();
+    await waitFor(() => expect(names()).toEqual(['b', 'a', 'c']));
+    expect((await row('Second')).getByText('now')).toBeTruthy();
+  });
+
+  it('lists workers under their coordinator, where they can be collapsed', async () => {
+    list(
+      { id: 'other', title: 'Other' },
+      { id: 'lead', title: 'Coordinator' },
+      { id: 'w1', title: 'Check tests', coordinator_id: 'lead', completed_at: NOW - 9 * MINUTE },
+      { id: 'w2', title: 'Read repo', coordinator_id: 'lead' },
+    );
+    renderSidebar();
+    const workers = await screen.findByRole('list', { name: 'Workers of Coordinator' });
+    expect(names()).toEqual(['other', 'lead', 'w2', 'w1']);
+    expect((await title('Coordinator')).closest('li')!.contains(workers)).toBe(true);
+    expect(within(workers).getAllByRole('listitem')).toHaveLength(2);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse workers of Coordinator' }));
+    expect(screen.queryByRole('list', { name: 'Workers of Coordinator' })).toBeNull();
+    expect((await title('Other')).getAttribute('aria-current')).toBe('page');
+    setStatus('w1', { state: 'blocked' });
+    expect(screen.getByRole('img', { name: 'A worker waits for an answer' })).toBeTruthy();
+
+    // A worker that comes on view is not hidden.
+    act(() => useUiStore.getState().showSession('p1', 'w1'));
+    expect((await title('Check tests')).getAttribute('aria-current')).toBe('page');
+    expect(screen.queryByRole('img', { name: 'A worker waits for an answer' })).toBeNull();
+
+    sessions = sessions.filter(({ id }) => id !== 'lead');
+    void refresh();
+    await waitFor(() => expect(names()).toEqual(['other', 'w2', 'w1']));
+    expect(screen.queryByRole('list', { name: /^Workers of/ })).toBeNull();
+  });
+});
+
+describe('menu', () => {
+  async function openMenu(name: string) {
+    fireEvent.contextMenu(await title(name));
+    return within(await screen.findByRole('menu', { name: `Options for session ${name}` }));
+  }
+
+  it('opens the folder of a session in other apps', async () => {
+    list({ id: 'a', title: 'First' }, { id: 'b', title: 'Second', ...inLogin });
+    renderSidebar();
+    const folder = { projectId: 'p1', sessionId: 'b', path: LOGIN.path };
+    fireEvent.click((await openMenu('Second')).getByRole('menuitem', { name: 'Open in Zed' }));
+    expect(api.openInZed).toHaveBeenCalledWith(folder);
+    fireEvent.click((await openMenu('Second')).getByRole('menuitem', { name: 'Open in Neovim' }));
+    expect(api.openNeovimInRex).toHaveBeenCalledWith(folder);
+    fireEvent.click((await openMenu('Second')).getByRole('menuitem', { name: 'Open in Terminal' }));
+    expect(api.openInRex).toHaveBeenCalledWith(folder);
+    expect((await title('First')).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('offers an index of its own only for a worktree, and shortcuts only for the session on view', async () => {
+    vi.mocked(api.sessionCodegraphStatus).mockResolvedValue({
+      toolAvailable: true, indexed: false, ignored: false, tracked: false, running: false, runtimeError: null, runError: null, stats: null,
+    });
+    list({ id: 'a', title: 'First' }, { id: 'b', title: 'Second', ...inLogin });
+    renderSidebar();
+    let menu = await openMenu('First');
+    expect(menu.queryByRole('menuitem', { name: 'CodeGraph Index…' })).toBeNull();
+    expect(menu.getByRole('menuitem', { name: 'Open in Zed' }).getAttribute('aria-keyshortcuts')).toBeTruthy();
+    fireEvent.keyDown(menu.getByRole('menuitem', { name: 'Rename' }), { key: 'Escape' });
+    menu = await openMenu('Second');
+    expect(menu.getByRole('menuitem', { name: 'Open in Zed' }).getAttribute('aria-keyshortcuts')).toBeNull();
+    fireEvent.click(menu.getByRole('menuitem', { name: 'CodeGraph Index…' }));
+    expect(await screen.findByRole('button', { name: 'Initialize index' })).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'CodeGraph Index' }).textContent).toContain(LOGIN.path);
+    expect(api.sessionCodegraphStatus).toHaveBeenCalledWith('b');
+  });
+
+  it('opens nothing in a folder that is gone', async () => {
+    list({ title: 'First', ...inLogin, folder_missing: true });
+    renderSidebar();
+    const menu = await openMenu('First');
+    for (const name of ['Open in Zed', 'Open in Neovim', 'Open in Terminal', 'CodeGraph Index…']) {
+      expect(menu.getByRole('menuitem', { name }).getAttribute('aria-disabled')).toBe('true');
+    }
+    expect(menu.getByRole('menuitem', { name: 'Close session' }).getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('renames a session', async () => {
+    vi.mocked(api.sessionRename).mockImplementation(async (_, name) => { sessions = [{ ...sessions[0], title: name }]; });
+    list({ title: 'First' });
+    renderSidebar();
+    fireEvent.click((await openMenu('First')).getByRole('menuitem', { name: 'Rename' }));
+    const name = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Name' });
+    expect(name.value).toBe('First');
+    fireEvent.change(name, { target: { value: 'Final task' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await title('Final task')).toBeTruthy();
+    expect(api.sessionRename).toHaveBeenCalledWith('s1', 'Final task');
+  });
+});
+
+describe('closing', () => {
+  const close = async (name: string) => fireEvent.click(await screen.findByRole('button', { name: `Close session ${name}` }));
+  const closed = (name: string) => waitFor(() => expect(screen.queryByRole('button', { name: new RegExp(`^${name}`) })).toBeNull());
+
+  it('closes an idle session at once and shows the new session chat in its place', async () => {
+    list({ id: 'a', title: 'Final task' }, { id: 'b', title: 'Other task' });
+    useUiStore.setState({ sessionByProject: { p1: 'a' } });
+    renderSidebar();
+    await close('Final task');
+    await closed('Final task');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(api.sessionClose).toHaveBeenCalledExactlyOnceWith('a', undefined);
+    expect(newSession().getAttribute('aria-current')).toBe('page');
+    expect(names()).toEqual(['b']);
+  });
+
+  it('leaves another session on view and moves the focus out of the closed row', async () => {
+    list({ id: 'a', title: 'Final task' }, { id: 'b', title: 'Other task' });
+    renderSidebar();
+    (await screen.findByRole('button', { name: 'Close session Other task' })).focus();
+    await close('Other task');
+    await closed('Other task');
+    expect((await title('Final task')).getAttribute('aria-current')).toBe('page');
+    await waitFor(() => expect(document.activeElement).toBe(newSession()));
+  });
+
+  it.each([
+    ['working', 'The agent is working and will be stopped.'],
+    ['blocked', 'The agent waits for your answer and will be stopped.'],
+  ] as const)('asks first while the agent is %s', async (state, text) => {
+    list({ id: 'a', title: 'Final task', status: 'idle' });
+    renderSidebar();
+    await title('Final task');
+    setStatus('a', { state });
+    await close('Final task');
+    let dialog = within(screen.getByRole('alertdialog', { name: 'Close “Final task”?' }));
+    expect(dialog.getByText(new RegExp(`^${text}`))).toBeTruthy();
+    expect(dialog.queryByRole('checkbox')).toBeNull();
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(api.sessionClose).not.toHaveBeenCalled();
+    expect(await title('Final task')).toBeTruthy();
+
+    fireEvent.contextMenu(await title('Final task'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Close session' }));
+    dialog = within(screen.getByRole('alertdialog'));
+    fireEvent.click(dialog.getByRole('button', { name: 'Stop and close' }));
+    await closed('Final task');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('names the terminals that end with the last session of a worktree, and keeps the worktree', async () => {
+    vi.mocked(api.folderTerminalList).mockResolvedValue([
+      { address: 't1', state: 'live' },
+      { address: 't2', state: 'live' },
+      { address: 'nvim', state: 'live', labels: { 'herdsman.nvim_socket': '/tmp/nvim' } },
+    ]);
+    useUiStore.setState({ terminalNames: { t1: 'Dev server' } });
+    list({ id: 'a', title: 'Final task', ...inLogin }, { id: 'b', title: 'Other task' });
+    renderSidebar();
+    await close('Final task');
+    const dialog = within(screen.getByRole('alertdialog'));
+    expect(await dialog.findByText('Dev server, Terminal 2, Neovim')).toBeTruthy();
+    expect(dialog.getByRole<HTMLInputElement>('checkbox').checked).toBe(false);
+    fireEvent.click(dialog.getByRole('button', { name: 'Close session' }));
+    await closed('Final task');
+    const folder = { projectId: 'p1', sessionId: 'a', path: LOGIN.path };
+    expect(api.folderTerminalStop).toHaveBeenCalledExactlyOnceWith(folder, 'nvim');
+    expect(api.sessionClose).toHaveBeenCalledWith('a', undefined);
+    expect(api.worktreeDirtyFiles).not.toHaveBeenCalled();
+  });
+
+  it('keeps the session when Neovim has unsaved changes', async () => {
+    vi.mocked(api.folderTerminalList).mockResolvedValue([{ address: 'nvim', state: 'live', labels: { 'herdsman.nvim_socket': '/tmp/nvim' } }]);
+    vi.mocked(api.folderTerminalStop).mockRejectedValue('Save the changes in Neovim first.');
+    list({ title: 'Final task', ...inLogin });
+    renderSidebar();
+    await close('Final task');
+    fireEvent.click(screen.getByRole('button', { name: 'Close session' }));
+    expect(await screen.findByText('Save the changes in Neovim first.')).toBeTruthy();
+    expect(api.sessionClose).not.toHaveBeenCalled();
+    expect(screen.getByRole('alertdialog')).toBeTruthy();
+  });
+
+  it('names the uncommitted files before it deletes the worktree', async () => {
+    let finishCheck!: (files: string[]) => void;
+    vi.mocked(api.worktreeDirtyFiles).mockReturnValueOnce(new Promise((resolve) => { finishCheck = resolve; }));
+    list({ id: 'a', title: 'Final task', ...inLogin });
+    renderSidebar();
+    await (await row('Final task')).findByText(LOGIN.branch);
+    await close('Final task');
+    const dialog = within(screen.getByRole('alertdialog'));
+    fireEvent.click(dialog.getByRole('checkbox', { name: `Also delete the worktree of ${LOGIN.branch}. The branch stays.` }));
+    // Nothing can be confirmed before the files are known.
+    expect(dialog.getByRole<HTMLButtonElement>('button', { name: 'Working…' }).disabled).toBe(true);
+    finishCheck(['README.md', 'src/login.ts']);
+    const warning = await dialog.findByRole('alert');
+    expect(within(warning).getAllByRole('listitem').map(({ textContent }) => textContent)).toEqual(['README.md', 'src/login.ts']);
+    fireEvent.click(dialog.getByRole('button', { name: 'Close and delete worktree' }));
+    await closed('Final task');
+    expect(api.sessionClose).toHaveBeenCalledWith('a', { delete_worktree: true, confirm_dirty: true });
+  });
+
+  it('checks the files again when the worktree has changed meanwhile', async () => {
+    vi.mocked(api.worktreeDirtyFiles).mockResolvedValueOnce([]).mockResolvedValue(['late.ts']);
+    vi.mocked(api.sessionClose).mockRejectedValueOnce('The worktree has uncommitted changes.');
+    list({ title: 'Final task', ...inLogin });
+    renderSidebar();
+    await close('Final task');
+    const dialog = within(screen.getByRole('alertdialog'));
+    fireEvent.click(dialog.getByRole('checkbox'));
+    fireEvent.click(await dialog.findByRole('button', { name: 'Close and delete worktree' }));
+    expect(await dialog.findByText('late.ts')).toBeTruthy();
+    expect(api.sessionClose).toHaveBeenCalledWith('s1', { delete_worktree: true, confirm_dirty: false });
+    expect(await screen.findByText('The worktree has uncommitted changes.')).toBeTruthy();
+    expect(names()).toEqual(['s1']);
+  });
+
+  it('does not offer to delete a worktree that another session uses', async () => {
+    list({ id: 'a', title: 'Final task', ...inLogin }, { id: 'b', title: 'Other task', ...inLogin });
+    renderSidebar();
+    await close('Final task');
+    await closed('Final task');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(api.sessionClose).toHaveBeenCalledWith('a', undefined);
+  });
+
+  it('says why a worktree could not be deleted, and closes the session all the same', async () => {
+    vi.mocked(api.worktreeDirtyFiles).mockResolvedValue([]);
+    vi.mocked(api.sessionClose).mockImplementation(async () => { sessions = []; return 'The worktree is locked.'; });
+    list({ title: 'Final task', ...inLogin });
+    renderSidebar();
+    await close('Final task');
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Close and delete worktree' }));
+    await closed('Final task');
+    expect(await screen.findByText('The session is closed, but its worktree could not be deleted. The worktree is locked.')).toBeTruthy();
+  });
+
+  it('stays neutral while the agent ends, and keeps a session that cannot be closed', async () => {
+    let fail!: (reason: string) => void;
+    vi.mocked(api.sessionClose).mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+    list({ title: 'Final task' });
+    renderSidebar();
+    await close('Final task');
+    setStatus('s1', { state: 'done' });
+    expect((await row('Final task')).getByRole('img', { name: 'Closing session' })).toBeTruthy();
+    expect((await row('Final task')).queryByRole('img', { name: 'Done' })).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Close session Final task' }).disabled).toBe(true);
+    await act(async () => { fail('hc is not running.'); });
+    expect(await screen.findByText('hc is not running.')).toBeTruthy();
+    expect((await row('Final task')).queryByRole('img', { name: 'Closing session' })).toBeNull();
+    expect((await title('Final task')).getAttribute('aria-current')).toBe('page');
+  });
+});

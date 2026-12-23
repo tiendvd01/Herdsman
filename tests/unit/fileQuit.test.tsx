@@ -1,8 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AppShell } from '@/components/layout/AppShell';
-import { useFileStore } from '@/stores/useFileStore';
+import { qk } from '@/lib/queries';
+import { isDirty, useFileStore, type FileItem } from '@/stores/useFileStore';
 
 const native = vi.hoisted(() => ({
   isMac: false,
@@ -22,13 +23,14 @@ vi.mock('@/lib/platform', async (importOriginal) => ({
 }));
 vi.mock('@/components/layout/PullRequests', () => ({ usePullRequests: () => ({ unread: 0, projectQuery: { data: [] } }) }));
 vi.mock('@/components/layout/IssueMentions', () => ({ IssueMentionsView: () => null, useIssueMentions: () => ({}) }));
+vi.mock('@/components/project/ProjectBar', () => ({ ProjectBar: () => null }));
 vi.mock('@/components/layout/NavigationRail', () => ({ NavigationRail: () => null }));
 vi.mock('@/components/layout/StatusBar', () => ({
   StatusBar: ({ updateVersion, onRestartToUpdate }: { updateVersion?: string; onRestartToUpdate: () => void }) =>
     updateVersion ? <button onClick={onRestartToUpdate}>Restart to Update</button> : null,
 }));
 vi.mock('@/components/layout/Sidebar', () => ({ Sidebar: () => null }));
-vi.mock('@/components/layout/WorkspaceView', () => ({ WorkspaceView: () => null }));
+vi.mock('@/components/session/SessionPane', () => ({ SessionPane: () => null }));
 vi.mock('@/components/layout/ZoomIndicator', () => ({ ZoomIndicator: () => null }));
 vi.mock('@/components/panels/RightPanel', () => ({ RightPanel: () => null }));
 vi.mock('@/lib/zoomShortcuts', () => ({ useZoomEffect: () => {} }));
@@ -37,9 +39,25 @@ afterEach(() => {
   cleanup();
   native.isMac = false;
   vi.unstubAllEnvs();
-  useFileStore.setState({ tabs: [], active: {} });
+  useFileStore.setState({ items: {}, opened: null, question: null });
   vi.clearAllMocks();
 });
+
+const file = (sessionId: string) => useFileStore.getState().items[sessionId] as FileItem;
+
+/** Opens a file with unsaved edits in the drawer of a session. */
+function edit(sessionId: string, path = 'note.txt') {
+  useFileStore.setState(({ items }) => ({ items: { ...items, [sessionId]: {
+    kind: 'file', id: sessionId, folder: { projectId: 'p', sessionId }, path, name: path,
+    document: { text: 'saved', writable: true }, draft: 'unsaved',
+  } } }));
+}
+
+function renderShell() {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  client.setQueryData(qk.sessionList, []);
+  render(<QueryClientProvider client={client}><AppShell /></QueryClientProvider>);
+}
 
 it('downloads the update and reviews drafts before installing and restarting', async () => {
   vi.stubEnv('PROD', true);
@@ -47,23 +65,20 @@ it('downloads the update and reviews drafts before installing and restarting', a
   const download = vi.fn(async () => {});
   const install = vi.fn(async () => {});
   native.check.mockResolvedValue({ version: '0.1.2', download, install });
-  useFileStore.setState({ tabs: [
-    { id: 'one', projectId: 'p', path: 'note.txt', name: 'note.txt',
-      document: { text: 'saved', writable: true }, draft: 'unsaved' },
-  ] });
-  render(<QueryClientProvider client={new QueryClient()}><AppShell /></QueryClientProvider>);
+  edit('s1');
+  renderShell();
   const restart = await screen.findByRole('button', { name: 'Restart to Update' });
   expect(download).toHaveBeenCalledOnce();
   fireEvent.click(restart);
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   expect(install).not.toHaveBeenCalled();
-  expect(useFileStore.getState().tabs[0].draft).toBe('unsaved');
+  expect(file('s1').draft).toBe('unsaved');
 
   fireEvent.click(restart);
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(native.invoke).toHaveBeenCalledWith('exit_after_file_review', { restart: true }));
   expect(native.invoke).toHaveBeenNthCalledWith(1, 'project_file_save', {
-    projectId: 'p', path: 'note.txt', baseline: 'saved', text: 'unsaved',
+    projectId: 'p', sessionId: 's1', path: 'note.txt', baseline: 'saved', text: 'unsaved',
   });
   expect(native.invoke.mock.invocationCallOrder[0]).toBeLessThan(install.mock.invocationCallOrder[0]);
   expect(install.mock.invocationCallOrder[0]).toBeLessThan(native.invoke.mock.invocationCallOrder[1]);
@@ -71,11 +86,8 @@ it('downloads the update and reviews drafts before installing and restarting', a
 
 it('leaves macOS window closing to the native handler and reviews drafts on quit', () => {
   native.isMac = true;
-  useFileStore.setState({ tabs: [
-    { id: 'one', projectId: 'p', path: 'note.txt', name: 'note.txt',
-      document: { text: 'saved', writable: true }, draft: 'unsaved' },
-  ] });
-  render(<QueryClientProvider client={new QueryClient()}><AppShell /></QueryClientProvider>);
+  edit('s1');
+  renderShell();
   expect(native.onCloseRequested).not.toHaveBeenCalled();
 
   const quit = native.listen.mock.calls.find(([event]) => event === 'review-files-before-quit')?.[1];
@@ -85,12 +97,10 @@ it('leaves macOS window closing to the native handler and reviews drafts on quit
   expect(native.invoke).not.toHaveBeenCalled();
 });
 
-it('holds a native close request until the file draft has been reviewed', async () => {
-  useFileStore.setState({ tabs: [
-    { id: 'one', projectId: 'p', path: 'note.txt', name: 'note.txt',
-      document: { text: 'saved', writable: true }, draft: 'unsaved' },
-  ] });
-  render(<QueryClientProvider client={new QueryClient()}><AppShell /></QueryClientProvider>);
+it('holds a native close request until the drafts of all sessions have been reviewed', async () => {
+  edit('s2', 'other.txt');
+  edit('s1');
+  renderShell();
   const preventDefault = vi.fn();
   const closeRequested = native.onCloseRequested.mock.calls[0][0];
   act(() => closeRequested({ preventDefault }));
@@ -98,14 +108,17 @@ it('holds a native close request until the file draft has been reviewed', async 
   expect(native.invoke).not.toHaveBeenCalled();
 
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-  expect(useFileStore.getState().tabs[0].draft).toBe('unsaved');
+  expect(file('s1').draft).toBe('unsaved');
   expect(native.invoke).not.toHaveBeenCalled();
 
   act(() => native.listen.mock.calls[0][1]({ payload: false }));
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  expect(screen.getByRole('dialog', { name: 'Save changes to other.txt?' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+  expect(native.invoke).not.toHaveBeenCalled();
+  fireEvent.click(within(await screen.findByRole('dialog', { name: 'Save changes to note.txt?' })).getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(native.invoke).toHaveBeenCalledWith('exit_after_file_review'));
   expect(native.invoke).toHaveBeenNthCalledWith(1, 'project_file_save', {
-    projectId: 'p', path: 'note.txt', baseline: 'saved', text: 'unsaved',
+    projectId: 'p', sessionId: 's1', path: 'note.txt', baseline: 'saved', text: 'unsaved',
   });
-  expect(useFileStore.getState().tabs).toEqual([]);
+  expect(isDirty(file('s1')) || isDirty(file('s2'))).toBe(false);
 });

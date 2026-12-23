@@ -5,7 +5,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
-import { AlertCircle, ChevronRight, Folder, Search, X } from 'lucide-react';
+import { AlertCircle, ChevronRight, Folder as FolderIcon, Search, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
@@ -13,8 +13,9 @@ import { Spinner } from '@/components/ui/spinner';
 import { api, errMsg, type ProjectFileEntry } from '@/lib/api';
 import { HomeDirectory } from '@/lib/homePath';
 import { qk } from '@/lib/queries';
-import type { Project } from '@/lib/types';
+import type { Folder } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { useNeovim } from '@/components/terminal/TerminalPanel';
 import { useFileStore } from '@/stores/useFileStore';
 
 interface Row extends ProjectFileEntry {
@@ -22,14 +23,9 @@ interface Row extends ProjectFileEntry {
   parent: string;
 }
 
-export function FileTree({ project, workspaceId, workspaceRoot, tabWorkspaceId = workspaceId, neovim }: {
-  project: Project;
-  workspaceId?: string;
-  workspaceRoot?: string;
-  tabWorkspaceId?: string;
-  neovim?: { root: string; pending: boolean; open: (path: string) => void };
-}) {
-  const scope = workspaceId ? [workspaceId] as const : [] as const;
+/** The files of a folder. They open in the drawer of the given view. */
+export function FileTree({ folder, view }: { folder: Folder; view: string }) {
+  const neovim = useNeovim();
   const [expanded, setExpanded] = useState<string[]>([]);
   const [focused, setFocused] = useState('');
   const [searchFocused, setSearchFocused] = useState('');
@@ -51,18 +47,20 @@ export function FileTree({ project, workspaceId, workspaceRoot, tabWorkspaceId =
     return () => window.clearTimeout(timer);
   }, [query]);
   const search = useQuery({
-    queryKey: ['projectFilesSearch', project.id, workspaceId, searchQuery],
+    queryKey: ['projectFilesSearch', folder.path, searchQuery],
     queryFn: () => searchQuery.startsWith('/')
       ? api.absoluteFilesSearch(searchQuery)
-      : api.projectFilesSearch(project.id, searchQuery, ...scope),
+      : api.projectFilesSearch(folder, searchQuery),
     enabled: searchReady,
     retry: false,
   });
-  const active = useFileStore((state) => state.active[tabWorkspaceId ?? project.id]);
-  const activePath = useFileStore((state) => state.tabs.find((file) => file.id === active && file.workspaceId === workspaceId)?.path);
+  const activePath = useFileStore((state) => {
+    const item = state.items[view];
+    return item?.kind === 'file' ? item.path : undefined;
+  });
   const { data: changes } = useQuery({
-    queryKey: [...qk.projectFilesChanged(project.id), ...scope],
-    queryFn: () => api.projectFilesChanged(project.id, ...scope),
+    queryKey: qk.filesChanged(folder.path),
+    queryFn: () => api.projectFilesChanged(folder),
     refetchInterval: 5000,
   });
   const statuses = useMemo(() => new Map(changes?.map(({ path, status }) => [path, status])), [changes]);
@@ -73,16 +71,16 @@ export function FileTree({ project, workspaceId, workspaceRoot, tabWorkspaceId =
     // Refetch listings only when the set of changed paths or statuses differs, so a long edit does not refetch every poll.
     const key = changes.map(({ status, path }) => JSON.stringify([status, path])).sort().join();
     if (seenChanges.current !== undefined && key !== seenChanges.current) {
-      void qc.invalidateQueries({ queryKey: ['projectFiles', project.id, workspaceId] });
+      void qc.invalidateQueries({ queryKey: ['projectFiles', folder.path] });
     }
     seenChanges.current = key;
-  }, [changes, qc, project.id, workspaceId]);
+  }, [changes, qc, folder.path]);
   const expandedPaths = new Set(expanded);
   const paths = ['', ...expanded];
   const queries = useQueries({
     queries: paths.map((path) => ({
-      queryKey: ['projectFiles', project.id, workspaceId, path],
-      queryFn: () => api.projectFiles(project.id, path, ...scope),
+      queryKey: ['projectFiles', folder.path, path],
+      queryFn: () => api.projectFiles(folder, path),
       refetchOnMount: 'always' as const,
       retry: false,
     })),
@@ -127,9 +125,7 @@ export function FileTree({ project, workspaceId, workspaceRoot, tabWorkspaceId =
       toggle(row);
       return;
     }
-    const path = tabPath(row.path);
-    const scope = (workspaceRoot ? path : row.path).startsWith('/') ? undefined : workspaceId;
-    void useFileStore.getState().open(project, path, row.name, scope, undefined, tabWorkspaceId);
+    void useFileStore.getState().openFile(view, folder, pathInFolder(row.path));
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -174,18 +170,16 @@ export function FileTree({ project, workspaceId, workspaceRoot, tabWorkspaceId =
     searchInput.current?.focus();
   }
 
-  function tabPath(path: string) {
+  /** An absolute path that was searched for can be one in this folder. */
+  function pathInFolder(path: string) {
     if (!path.startsWith('/')) return path;
-    const prefix = `${(workspaceRoot ?? project.path).replace(/\/+$/, '')}/`;
+    const prefix = `${folder.path.replace(/\/+$/, '')}/`;
     const relative = path.startsWith(prefix) ? path.slice(prefix.length) : '';
-    const inProject = relative && relative.split('/').every((part) => part && part !== '.' && part !== '..');
-    return inProject ? relative : path;
+    const inside = relative && relative.split('/').every((part) => part && part !== '.' && part !== '..');
+    return inside ? relative : path;
   }
 
-  function canOpenInNeovim(row: Row) {
-    return neovim && !row.directory && (!row.path.startsWith('/')
-      || (neovim.root && row.path.startsWith(`${neovim.root.replace(/\/+$/, '')}/`)));
-  }
+  const canOpenInNeovim = (row: Row) => !row.directory && !pathInFolder(row.path).startsWith('/');
 
   const root = queries[0];
   return (
@@ -232,7 +226,7 @@ export function FileTree({ project, workspaceId, workspaceRoot, tabWorkspaceId =
         <>
           {root.isPending ? <p role="status" className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground"><Spinner className="text-muted-foreground" label="Loading" />Loading files…</p> : null}
           {root.error ? <Alert variant="destructive"><AlertCircle /><AlertDescription>{errMsg(root.error)}</AlertDescription></Alert> : null}
-          {root.data?.length === 0 ? <Empty><EmptyHeader><EmptyMedia><Folder /></EmptyMedia><EmptyDescription>This project has no files.</EmptyDescription></EmptyHeader></Empty> : null}
+          {root.data?.length === 0 ? <Empty><EmptyHeader><EmptyMedia><FolderIcon /></EmptyMedia><EmptyDescription>This project has no files.</EmptyDescription></EmptyHeader></Empty> : null}
         </>
       )}
       {rows.length > 0 ? (
@@ -248,7 +242,7 @@ export function FileTree({ project, workspaceId, workspaceRoot, tabWorkspaceId =
               const change = status ? gitStatusPresentation(status) : undefined;
               const directoryPath = searching ? row.path.slice(0, row.path.lastIndexOf('/') + 1) : '';
               const rowLabel = searching ? row.path : row.name;
-              const selected = !row.directory && activePath === tabPath(row.path);
+              const selected = !row.directory && activePath === pathInFolder(row.path);
               return (
                 <Button variant="ghost" size="xs" tabIndex={-1} key={row.path} id={`file-tree-${index}`} role="treeitem"
                   aria-level={row.depth + 1} aria-expanded={row.directory ? open : undefined}
@@ -285,7 +279,7 @@ export function FileTree({ project, workspaceId, workspaceRoot, tabWorkspaceId =
           event.preventDefault();
           host.current?.focus({ preventScroll: true });
         }}>
-          <DropdownMenuItem disabled={neovim?.pending} onSelect={() => { if (menu) neovim?.open(menu.path); }}>
+          <DropdownMenuItem disabled={neovim.opening} onSelect={() => { if (menu) neovim.open(view, folder, menu.path); }}>
             Open in Neovim
           </DropdownMenuItem>
         </DropdownMenuContent>

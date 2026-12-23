@@ -10,7 +10,6 @@ import type { Project } from '@/lib/types';
 import { toast } from '@/components/ui/toast';
 import { api, errMsg } from '@/lib/api';
 import { qk } from '@/lib/queries';
-import { useUiStore } from '@/stores/useUiStore';
 
 const baseName = (p: string) => {
   const trimmed = p.trim().replace(/[/\\]+$/, '');
@@ -27,7 +26,11 @@ async function resolveFolderPath(path: string) {
   return home + separator + relative;
 }
 
-export function AddProjectDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+export function AddProjectDialog({ open, onOpenChange, onAdded }: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  onAdded: (projectId: string) => void;
+}) {
   const qc = useQueryClient();
   const saved = useQuery({ queryKey: qk.removedProjects, queryFn: api.removedProjects, enabled: open });
   const [deleting, setDeleting] = useState<Project | null>(null);
@@ -60,16 +63,14 @@ export function AddProjectDialog({ open, onOpenChange }: { open: boolean; onOpen
     setBusy(true);
     setErr(null);
     try {
-      const p = await save();
-      qc.invalidateQueries({ queryKey: qk.allWorkspaces });
-      qc.invalidateQueries({ queryKey: qk.historySessions });
-      useUiStore.getState().selectWorkspace(p.id, null);
+      // The project must be in the list before it is selected.
+      const p = await save().finally(() => qc.invalidateQueries({ queryKey: qk.projects }));
+      onAdded(p.id);
       toast(`Added project ${p.name}`);
       onOpenChange(false);
     } catch (x) {
       setErr(errMsg(x));
     } finally {
-      qc.invalidateQueries({ queryKey: qk.projects });
       setBusy(false);
     }
   }

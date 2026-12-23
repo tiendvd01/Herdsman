@@ -24,7 +24,8 @@ export function toggleSidebar(side: SidebarSide) {
     const current = useUiStore.getState();
     if (side === 'left' ? current.sidebarOpen : current.rightOpen) return;
     if (document.activeElement !== active && document.activeElement !== document.body) return;
-    const target = document.querySelector<HTMLElement>('textarea[id^="composer-"]:not(:disabled)') ?? document.querySelector<HTMLElement>('main');
-    target?.focus();
+    // The sessions that are not on view have a message box too.
+    const box = [...document.querySelectorAll<HTMLElement>('textarea[id^="composer-"]:not(:disabled)')].find((box) => !box.closest('[inert]'));
+    (box ?? document.querySelector<HTMLElement>('main'))?.focus();
   });
 }

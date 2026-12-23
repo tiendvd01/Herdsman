@@ -5,7 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Message, MessageContent } from '@/components/ui/message';
 import { toast } from '@/components/ui/toast';
-import { openStoredSession } from '@/lib/actions';
+import { openSession } from '@/lib/actions';
 import { api, errMsg } from '@/lib/api';
 import type { OrchestrationWorker } from '@/lib/types';
 import { clockTime } from '@/lib/utils';
@@ -27,8 +27,7 @@ export function useOpenWorker(sessionId: string, dispatchId: string) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: async (showChanges: boolean) => {
-      const entry = await api.orchestrationOpenWorker(sessionId, dispatchId);
-      await openStoredSession(client, entry);
+      await openSession(client, await api.orchestrationOpenWorker(sessionId, dispatchId));
       if (showChanges) useUiStore.getState().setRightTab('files');
     },
     onError: (error) => toast(errMsg(error), 'error'),

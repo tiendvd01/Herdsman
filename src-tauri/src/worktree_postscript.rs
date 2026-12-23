@@ -71,11 +71,11 @@ pub async fn project_postscript_set(
     set_command(&st.db.lock(), &project_id, &command)
 }
 
-fn get_run(db: &Connection, workspace_id: &str) -> AppResult<Option<PostscriptRun>> {
+fn get_run(db: &Connection, work_dir: &str) -> AppResult<Option<PostscriptRun>> {
     Ok(db
         .query_row(
-            "SELECT status, stdout, stderr, error FROM workspace_postscripts WHERE workspace_id = ?1",
-            [workspace_id],
+            "SELECT status, stdout, stderr, error FROM worktree_postscripts WHERE work_dir = ?1",
+            [work_dir],
             |row| Ok(PostscriptRun {
                 status: row.get(0)?,
                 stdout: row.get(1)?,
@@ -86,19 +86,19 @@ fn get_run(db: &Connection, workspace_id: &str) -> AppResult<Option<PostscriptRu
         .optional()?)
 }
 
-pub(crate) async fn wait_ready(st: &AppState, workspace: &store::Workspace) -> AppResult<()> {
+/// Waits for the setup of the worktree in which this session works, as long as the user keeps the session.
+pub(crate) async fn wait_ready(st: &AppState, session: &store::Session) -> AppResult<()> {
     loop {
-        let (active, run, configured) = {
+        let (listed, run, configured) = {
             let db = st.db.lock();
-            let current = store::workspace_get(&db, &workspace.id)?;
             (
-                current.archived_at.is_none() && current.deleted_at.is_none(),
-                get_run(&db, &workspace.id)?,
-                get_command(&db, &workspace.project_id)?.is_some(),
+                store::session_get(&db, &session.id)?.listed,
+                get_run(&db, &session.work_dir)?,
+                get_command(&db, &session.project_id)?.is_some(),
             )
         };
-        if !active {
-            return Err(AppError::new("workspace_unavailable", "The worker workspace is no longer active."));
+        if !listed {
+            return Err(AppError::new("session_closed", "The session of the worker was closed."));
         }
         match run {
             Some(run) if run.status == "succeeded" => return Ok(()),
@@ -111,70 +111,46 @@ pub(crate) async fn wait_ready(st: &AppState, workspace: &store::Workspace) -> A
     }
 }
 
-#[tauri::command]
-pub fn workspace_postscript_get(
-    st: St<'_>,
-    workspace_id: String,
-) -> AppResult<Option<PostscriptRun>> {
-    get_run(&st.db.lock(), &workspace_id)
-}
-
-pub fn is_running(db: &Connection, workspace_id: &str) -> AppResult<bool> {
-    Ok(db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM workspace_postscripts WHERE workspace_id = ?1 AND status = 'running')",
-        [workspace_id],
-        |row| row.get(0),
-    )?)
+pub fn is_running(db: &Connection, work_dir: &str) -> AppResult<bool> {
+    Ok(get_run(db, work_dir)?.is_some_and(|run| run.status == "running"))
 }
 
 pub fn interrupt_unfinished(db: &Connection) -> AppResult<()> {
     db.execute(
-        "UPDATE workspace_postscripts SET status = 'interrupted' WHERE status = 'running'",
+        "UPDATE worktree_postscripts SET status = 'interrupted' WHERE status = 'running'",
         [],
     )?;
     Ok(())
 }
 
-fn reserve(db: &Connection, workspace: &store::Workspace) -> AppResult<Option<String>> {
-    if workspace.dir_kind != "worktree" {
-        return Ok(None);
-    }
-    let workspace = store::workspace_get(db, &workspace.id)?;
-    if workspace.deleted_at.is_some()
-        || workspace.archived_at.is_some()
-        || workspace.worktree_removed
-    {
-        return Ok(None);
-    }
-    let Some(command) = get_command(db, &workspace.project_id)? else {
+fn reserve(db: &Connection, worktree: &store::Folder) -> AppResult<Option<String>> {
+    // A stored run belongs to a deleted worktree that had the same path.
+    db.execute(
+        "DELETE FROM worktree_postscripts WHERE work_dir = ?1",
+        [&worktree.work_dir],
+    )?;
+    let Some(command) = get_command(db, &worktree.project_id)? else {
         return Ok(None);
     };
-    let inserted = db.execute(
-        "INSERT INTO workspace_postscripts (workspace_id, status) VALUES (?1, 'running')
-         ON CONFLICT(workspace_id) DO NOTHING",
-        [&workspace.id],
+    db.execute(
+        "INSERT INTO worktree_postscripts (work_dir, project_id, status) VALUES (?1, ?2, 'running')",
+        params![worktree.work_dir, worktree.project_id],
     )?;
-    Ok((inserted == 1).then_some(command))
+    Ok(Some(command))
 }
 
-pub fn start(st: Arc<AppState>, workspace: &store::Workspace) -> AppResult<()> {
-    let Some(command) = reserve(&st.db.lock(), workspace)? else {
+/// Runs the postscript of the project in a worktree that was made just now.
+pub fn start(st: Arc<AppState>, worktree: &store::Folder) -> AppResult<()> {
+    let Some(command) = reserve(&st.db.lock(), worktree)? else {
         return Ok(());
     };
-    let id = workspace.id.clone();
-    let directory = workspace.work_dir.clone();
-    let workspace_name = workspace
-        .name
-        .as_deref()
-        .or(workspace.branch.as_deref())
-        .unwrap_or(&id)
-        .to_owned();
+    let store::Folder { work_dir, branch, .. } = worktree.clone();
     tauri::async_runtime::spawn(async move {
-        let run = execute(Path::new(&directory), &command).await;
+        let run = execute(Path::new(&work_dir), &command).await;
         let updated = st.db.lock().execute(
-            "UPDATE workspace_postscripts SET status = ?2, stdout = ?3, stderr = ?4, error = ?5
-             WHERE workspace_id = ?1 AND status = 'running'",
-            params![id, run.status, run.stdout, run.stderr, run.error],
+            "UPDATE worktree_postscripts SET status = ?2, stdout = ?3, stderr = ?4, error = ?5
+             WHERE work_dir = ?1 AND status = 'running'",
+            params![work_dir, run.status, run.stdout, run.stderr, run.error],
         );
         match updated {
             Ok(1) if run.status == "failed" => {
@@ -188,7 +164,7 @@ pub fn start(st: Arc<AppState>, workspace: &store::Workspace) -> AppResult<()> {
                 st.emit(
                     "worktree-postscript:failed",
                     json!({
-                        "workspace_name": workspace_name,
+                        "branch": branch,
                         "error": run.error,
                         "detail": detail,
                     }),
@@ -279,7 +255,8 @@ mod tests {
     #[tokio::test]
     async fn runs_once_in_each_worktree_and_preserves_results() {
         let root = tempfile::tempdir().unwrap();
-        let repo = root.path().join("repo");
+        let dir = root.path().canonicalize().unwrap();
+        let repo = dir.join("repo");
         std::fs::create_dir(&repo).unwrap();
         let git = |args: &[&str]| {
             let output = std::process::Command::new("git")
@@ -301,8 +278,8 @@ mod tests {
             "Initial",
         ]);
         git(&["branch", "existing"]);
-        let fresh = root.path().join("fresh");
-        let existing = root.path().join("existing");
+        let fresh = dir.join("fresh");
+        let existing = dir.join("existing");
         git::worktree_add(&repo, &fresh, "fresh", "main")
             .await
             .unwrap();
@@ -321,34 +298,27 @@ mod tests {
             root.path().join("sidecar"),
         ));
         let project = store::project_add(&st.db.lock(), "project", repo.to_str().unwrap()).unwrap();
-        let workspace = |id, kind, path: &Path, branch| {
-            store::workspace_insert(
-                &st.db.lock(),
-                id,
-                &project.id,
-                None,
-                kind,
-                path.to_str().unwrap(),
-                branch,
-                None,
-            )
-            .unwrap()
+        let worktree = |path: &Path| {
+            let folder = store::Folder {
+                project_id: project.id.clone(),
+                work_dir: path.to_str().unwrap().into(),
+                worktree: true,
+                branch: None,
+            };
+            store::session_insert(&st.db.lock(), &folder, "echo", "ask", None).unwrap();
+            folder
         };
-        let project_ws = workspace("project", "project", &repo, None);
-        let fresh_ws = workspace("fresh", "worktree", &fresh, Some("fresh"));
-        let existing_ws = workspace("existing", "worktree", &existing, Some("existing"));
-        assert!(reserve(&st.db.lock(), &fresh_ws).unwrap().is_none());
+        let worktrees = [worktree(&fresh), worktree(&existing)];
+        assert!(reserve(&st.db.lock(), &worktrees[0]).unwrap().is_none());
         let command = "printf 'ready\\n' >> marker";
         set_command(&st.db.lock(), &project.id, command).unwrap();
-        start(st.clone(), &project_ws).unwrap();
-        for ws in [&fresh_ws, &existing_ws] {
-            start(st.clone(), ws).unwrap();
-            start(st.clone(), ws).unwrap();
+        for worktree in &worktrees {
+            start(st.clone(), worktree).unwrap();
         }
         tokio::time::timeout(std::time::Duration::from_secs(5), async {
             loop {
-                let finished = [&fresh_ws, &existing_ws].iter().all(|ws| {
-                    get_run(&st.db.lock(), &ws.id).unwrap().unwrap().status == "succeeded"
+                let finished = worktrees.iter().all(|worktree| {
+                    get_run(&st.db.lock(), &worktree.work_dir).unwrap().unwrap().status == "succeeded"
                 });
                 if finished {
                     break;
@@ -366,9 +336,9 @@ mod tests {
                 "ready\n"
             );
         }
-        let pending = workspace("pending", "worktree", &repo, Some("pending"));
+        let pending = worktree(&dir.join("pending"));
         reserve(&st.db.lock(), &pending).unwrap().unwrap();
-        assert!(is_running(&st.db.lock(), &pending.id).unwrap());
+        assert!(is_running(&st.db.lock(), &pending.work_dir).unwrap());
         let directory = root.path().to_path_buf();
         let interrupted = tokio::spawn(async move {
             execute(&directory, "printf started > started; exec sleep 30").await
@@ -385,15 +355,12 @@ mod tests {
         drop(st);
         let db = store::open(&path).unwrap();
         interrupt_unfinished(&db).unwrap();
-        assert_eq!(
-            get_run(&db, &pending.id).unwrap().unwrap().status,
-            "interrupted"
-        );
-        assert_eq!(
-            get_run(&db, &fresh_ws.id).unwrap().unwrap().status,
-            "succeeded"
-        );
-        assert!(reserve(&db, &pending).unwrap().is_none());
+        let status = |folder: &store::Folder| get_run(&db, &folder.work_dir).unwrap().unwrap().status;
+        assert_eq!(status(&pending), "interrupted");
+        assert_eq!(status(&worktrees[0]), "succeeded");
+        // The next worktree at the same path is set up again.
+        assert!(reserve(&db, &worktrees[0]).unwrap().is_some());
+        assert_eq!(status(&worktrees[0]), "running");
         assert_eq!(
             get_command(&db, &project.id).unwrap().as_deref(),
             Some(command)
@@ -406,19 +373,16 @@ mod tests {
     async fn emits_failure_after_saving_the_postscript_result() {
         let root = tempfile::tempdir().unwrap();
         let db = store::open(&root.path().join("test.db")).unwrap();
-        let directory = root.path().to_str().unwrap();
+        let directory = root.path().canonicalize().unwrap();
+        let directory = directory.to_str().unwrap();
         let project = store::project_add(&db, "project", directory).unwrap();
-        let workspace = store::workspace_insert(
-            &db,
-            "worktree",
-            &project.id,
-            Some("Feature worktree"),
-            "worktree",
-            directory,
-            Some("feature"),
-            None,
-        )
-        .unwrap();
+        let worktree = store::Folder {
+            project_id: project.id.clone(),
+            work_dir: directory.into(),
+            worktree: true,
+            branch: Some("feature/login".into()),
+        };
+        store::session_insert(&db, &worktree, "echo", "ask", None).unwrap();
         set_command(
             &db,
             &project.id,
@@ -435,23 +399,39 @@ mod tests {
             root.path().join("sidecar"),
         ));
 
-        start(st.clone(), &workspace).unwrap();
+        start(st.clone(), &worktree).unwrap();
         let (event, payload) = tokio::time::timeout(std::time::Duration::from_secs(5), events.recv())
             .await
             .unwrap()
             .unwrap();
         assert_eq!(event, "worktree-postscript:failed");
-        let run = get_run(&st.db.lock(), &workspace.id).unwrap().unwrap();
+        let run = get_run(&st.db.lock(), directory).unwrap().unwrap();
         assert_eq!(run.status, "failed");
         assert_eq!(run.stdout, "setup\n");
         assert_eq!(
             payload,
             json!({
-                "workspace_name": "Feature worktree",
+                "branch": "feature/login",
                 "error": run.error,
                 "detail": "Missing file",
             })
         );
+    }
+
+    #[tokio::test]
+    async fn a_worker_stops_waiting_for_the_setup_when_its_session_is_closed() {
+        let root = tempfile::tempdir().unwrap();
+        let db = store::open(&root.path().join("test.db")).unwrap();
+        let project = store::project_add(&db, "project", root.path().to_str().unwrap()).unwrap();
+        let worktree = store::Folder { worktree: true, ..store::Folder::project(&project) };
+        let session = store::session_insert(&db, &worktree, "echo", "ask", None).unwrap();
+        set_command(&db, &project.id, "true").unwrap();
+        reserve(&db, &worktree).unwrap().unwrap();
+        store::session_set_listed(&db, &session.id, false).unwrap();
+        let sidecar = root.path().join("sidecar");
+        let st = AppState::new(Box::new(|_, _| {}), db, root.path().into(), None, None, sidecar);
+
+        assert_eq!(wait_ready(&st, &session).await.unwrap_err().code, "session_closed");
     }
 
     #[tokio::test]

@@ -2,9 +2,9 @@
 
 <img src="./src-tauri/icons/128x128.png" alt="Herdsman app icon" width="96" height="96">
 
-Herdsman is a desktop workspace for developers who use Claude or Codex across Git projects. Keep a coding session, its working tree, and a terminal together so you can follow an agent’s progress and review its changes before moving on to the next task.
+Herdsman is a desktop app for developers who use Claude or Codex across Git projects. It keeps a coding session, its working tree, and a terminal together so you can follow an agent’s progress and review its changes before moving on to the next task.
 
-![Herdsman showing a Codex conversation, test results, changed files, and the Git graph in the sample Atlas workspace](docs/images/herdsman-workspace.png)
+![Herdsman with the sample project Atlas: its sessions, a Codex conversation with test results, the changed files, and the Git graph](docs/images/herdsman-session.png)
 
 ## Install on macOS
 
@@ -22,21 +22,21 @@ The release workflow currently builds macOS packages. Linux has no prebuilt inst
 | Area | Technologies | Role in Herdsman |
 | --- | --- | --- |
 | Desktop | Tauri 2, Rust, Tokio | Host the desktop window and handle native operations such as file access, Git commands, and process management. |
-| Frontend | React 18, TypeScript, Vite, Tailwind CSS | Build and style the workspace UI, conversation views, and project navigation. |
+| Frontend | React 18, TypeScript, Vite, Tailwind CSS | Build and style the session list, conversation views, and project navigation. |
 | State | Zustand, TanStack Query | Track UI state and fetch and cache data from the Rust backend. |
-| Storage | SQLite, rusqlite | Persist project, workspace, and session records locally. |
+| Storage | SQLite, rusqlite | Persist project and session records locally. |
 | Agent integration | Node.js, Claude Agent SDK, Codex CLI | Run Claude and Codex sessions through a dedicated sidecar process. |
 | Editor and terminal | CodeMirror 6, xterm.js, portable-pty | Display editable files and diffs, and connect the terminal view to a local shell. |
 | Testing | Vitest, React Testing Library, Node.js test runner, Cargo | Test frontend interactions, sidecar behavior, and Rust backend logic. |
 
-When you start a session, the React frontend sends a Tauri command to the Rust backend. Rust manages the workspace and launches the Node.js sidecar, which communicates with the selected agent. Session updates flow back to the UI so you can follow the conversation alongside the files the agent is changing.
+When you start a session, the React frontend sends a Tauri command to the Rust backend. Rust prepares the folder in which the session runs and launches the Node.js sidecar, which communicates with the selected agent. Session updates flow back to the UI so you can follow the conversation alongside the files the agent is changing.
 
 ## Working with Herdsman
 
-1. **Add a project.** Open a local Git repository and create a workspace. Use a Git worktree when you want to work on another branch in parallel.
-2. **Start a session.** Choose Claude or Codex, describe the task, and follow the conversation. You can respond to permission requests as the agent works.
-3. **Review the result.** Open changed files, inspect diffs and commit history, or run the project’s tests in the workspace terminal.
-4. **Pick up where you left off.** Use the Command Palette to find a project, workspace, or previous session and revisit its conversation history.
+1. **Open a project.** Choose **+** in the title bar to add a local Git repository. Each open project has a tab there, and the sidebar lists the sessions of the selected one.
+2. **Start a session.** Choose **New session**, describe the task, and send it to Claude or Codex. The agent works in the project folder, or in a Git worktree when you want to work on another branch in parallel. You can respond to permission requests as the agent works.
+3. **Review the result.** Open changed files, inspect diffs and commit history, or run the project’s tests in the terminal of the session’s folder.
+4. **Pick up where you left off.** Closed sessions stay in History. Use it or the Command Palette to find a previous session and continue its conversation.
 
 ## Run from source on macOS
 

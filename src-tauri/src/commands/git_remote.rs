@@ -1,4 +1,4 @@
-use super::git_index::writable_worktree;
+use super::{files::file_root, git_index::writable_worktree};
 use crate::{
     error::{AppError, AppResult},
     git::{self, git},
@@ -21,13 +21,6 @@ pub enum WorktreeBaseRef {
 }
 
 impl WorktreeBaseRef {
-    pub(super) fn label(&self) -> &str {
-        match self {
-            Self::Remote { name } => name,
-            Self::Commit { sha } => sha,
-        }
-    }
-
     pub(super) async fn resolve(&self, dir: &Path) -> AppResult<String> {
         let unavailable =
             || AppError::new("base_not_found", "The selected start point is unavailable.");
@@ -220,16 +213,15 @@ async fn remote_status(dir: &Path, writable: bool) -> AppResult<RemoteStatus> {
 #[tauri::command]
 pub async fn git_remote_status(
     st: St<'_>,
-    workspace_id: String,
+    project_id: String,
+    session_id: Option<String>,
 ) -> AppResult<Option<RemoteStatus>> {
-    let ws = store::workspace_get(&st.db.lock(), &workspace_id)?;
-    let dir = Path::new(&ws.work_dir);
-    if ws.worktree_removed || ws.deleted_at.is_some() || !git::is_repo(dir).await {
+    let folder = file_root(&st.db.lock(), &project_id, session_id.as_deref())?;
+    let dir = Path::new(&folder.work_dir);
+    if !git::is_repo(dir).await {
         return Ok(None);
     }
-    let writable = ws.dir_kind == "worktree"
-        && ws.archived_at.is_none()
-        && writable_worktree(&st, &workspace_id).await.is_ok();
+    let writable = writable_worktree(&st, &project_id, session_id.as_deref()).await.is_ok();
     remote_status(dir, writable).await.map(Some)
 }
 
@@ -327,12 +319,13 @@ async fn push_branch(dir: &Path, branch: &str, head: &str) -> AppResult<()> {
 #[tauri::command]
 pub async fn git_push_branch(
     st: St<'_>,
-    workspace_id: String,
+    project_id: String,
+    session_id: Option<String>,
     expected_branch: String,
     expected_head: String,
 ) -> AppResult<()> {
-    let _lifecycle = crate::workspace_terminal::LIFECYCLE.lock().await;
-    let dir = writable_worktree(&st, &workspace_id).await?;
+    let _lifecycle = crate::folder_terminal::LIFECYCLE.lock().await;
+    let dir = writable_worktree(&st, &project_id, session_id.as_deref()).await?;
     push_branch(&dir, &expected_branch, &expected_head).await
 }
 

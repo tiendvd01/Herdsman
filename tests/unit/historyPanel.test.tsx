@@ -2,63 +2,82 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { RightPanel } from '@/components/panels/RightPanel';
+import { Toaster } from '@/components/ui/toast';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { api } from '@/lib/api';
-import type { ClaudeHit, CodexHistoryEntry, StoredHistoryEntry, Workspace } from '@/lib/types';
+import { qk } from '@/lib/queries';
+import type { ClaudeHit, CodexHistoryEntry, Project, Session, StoredHistoryEntry } from '@/lib/types';
 import { useUiStore } from '@/stores/useUiStore';
+import { testSession } from './testSession';
 
 vi.mock('@/lib/api', () => ({
   api: {
-    projectList: vi.fn(async () => []), historyStored: vi.fn(), historyClaude: vi.fn(), claudeOpen: vi.fn(), codexHistoryOpen: vi.fn(), sessionRehome: vi.fn(),
-    historyCodex: vi.fn(), historyClaudeRunning: vi.fn(),
+    projectList: vi.fn(), projectRestore: vi.fn(), sessionList: vi.fn(), sessionGet: vi.fn(), sessionResume: vi.fn(), worktreeList: vi.fn(),
+    folderTerminalList: vi.fn(),
+    historyStored: vi.fn(), historyClaude: vi.fn(), historyCodex: vi.fn(), historyClaudeRunning: vi.fn(), claudeOpen: vi.fn(), codexHistoryOpen: vi.fn(),
   },
   errMsg: String,
 }));
 
-const workspace: Workspace = {
-  id: 'w1', project_id: 'p1', name: 'Primary', dir_kind: 'project', work_dir: '/primary',
-  branch: null, base_branch: null, archived_at: null, worktree_removed: false, created_at: 10,
-};
+/** A closed session. */
 const saved: StoredHistoryEntry = {
-  workspace, project_name: 'Project', snippet: 'A [[query]] from Herdsman', completed_at: 20,
-  session: {
-    id: 's1', workspace_id: 'w1', engine: 'claude', hc_terminal: null, title: 'Saved session',
-    status: 'done', permission_mode: 'ask', model: null, engine_session_id: 'c1',
-    last_seen_seq: 0, pinned_tab: false, created_at: 10, updated_at: 20, ended_at: 20,
-  },
+  project_name: 'Project', snippet: 'A [[query]] from Herdsman',
+  session: testSession({
+    title: 'Saved session', status: 'done', engine_session_id: 'c1', listed: false,
+    completed_at: 20, created_at: 10, updated_at: 20, ended_at: 20,
+  }),
 };
+const entry = (values: Partial<Session>, project_name = 'Project'): StoredHistoryEntry =>
+  ({ ...saved, project_name, session: { ...saved.session, ...values } });
 const duplicate: ClaudeHit = {
-  claude_session_id: 'c1', session_id: 's1', cwd: workspace.work_dir, title: 'Original CLI title',
-  snippet: 'A CLI query', updated_at: 25, workspace_id: workspace.id, workspace_name: workspace.name,
-  project_id: workspace.project_id, project_name: 'Project',
+  claude_session_id: 'c1', session_id: 's1', cwd: '/project', title: 'Original CLI title',
+  snippet: 'A CLI query', updated_at: 25, project_id: 'p1', project_name: 'Project',
 };
 const standalone: ClaudeHit = {
   ...duplicate, claude_session_id: 'c2', session_id: null, title: 'Standalone CLI session',
-  cwd: '/outside', workspace_id: null, workspace_name: null, project_id: null, project_name: null, updated_at: 30,
+  cwd: '/outside', project_id: null, project_name: null, updated_at: 30,
 };
 const codexOutside: CodexHistoryEntry = {
-  id: 'codex-outside', cwd: '/outside-codex', name: 'CLI Codex conversation', preview: 'Old review prompt', updated_at: 40,
+  id: 'codex-outside', cwd: '/outside-codex', name: 'CLI Codex conversation', preview: 'Old review prompt', updated_at: 40, project_name: null,
 };
+let projects: Project[];
 
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.mocked(api.projectList).mockResolvedValue([]);
+  Element.prototype.scrollIntoView ??= () => {};
+  projects = ['p1', 'p2'].map((id) => ({ id, name: id === 'p1' ? 'Project' : 'Second', path: `/${id}` }) as Project);
+  vi.mocked(api.projectList).mockImplementation(async () => projects);
+  // The backend adds the folder of a conversation as a project, or opens the project again.
+  vi.mocked(api.projectRestore).mockImplementation(async (id) => {
+    const project = { id, name: 'Reopened', path: `/${id}` } as Project;
+    projects = [...projects, project];
+    return project;
+  });
+  vi.mocked(api.sessionList).mockResolvedValue([]);
+  vi.mocked(api.sessionGet).mockResolvedValue(saved.session);
+  vi.mocked(api.worktreeList).mockResolvedValue([]);
+  vi.mocked(api.folderTerminalList).mockResolvedValue([]);
+  vi.mocked(api.historyStored).mockResolvedValue([]);
+  vi.mocked(api.historyClaude).mockResolvedValue({ hits: [], partial: false });
   vi.mocked(api.historyCodex).mockResolvedValue([]);
   vi.mocked(api.historyClaudeRunning).mockResolvedValue([]);
-  useUiStore.setState({ rightOpen: true, rightTab: 'history', projectId: 'p1', workspaceId: 'w1', statuses: {}, tempTabs: {}, historyTabs: {}, sessionByWorkspace: {} });
+  useUiStore.setState({ rightOpen: true, rightTab: 'history', projectId: 'p1', sessionByProject: { p1: null, p2: null }, statuses: {} });
 });
 
 function renderPanel() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={client}><TooltipProvider><RightPanel /></TooltipProvider></QueryClientProvider>);
+  client.setQueryData(qk.projects, projects);
+  render(<QueryClientProvider client={client}><TooltipProvider><RightPanel /><Toaster /></TooltipProvider></QueryClientProvider>);
   return screen.getByRole('tabpanel', { name: 'History' });
+}
+const scope = (panel: HTMLElement) => within(panel).getByRole('combobox', { name: 'History scope' });
+async function chooseScope(panel: HTMLElement, name: string) {
+  fireEvent.keyDown(scope(panel), { key: 'Enter' });
+  fireEvent.keyDown(await screen.findByRole('option', { name }), { key: 'Enter' });
 }
 
 it('keeps history ordered by the last completed turn when an older session is closed', async () => {
-  const newer: StoredHistoryEntry = {
-    ...saved, completed_at: 30,
-    session: { ...saved.session, id: 's2', engine_session_id: 'newer', title: 'Newer session', ended_at: null },
-  };
+  const newer = entry({ id: 's2', engine_session_id: 'newer', title: 'Newer session', completed_at: 30, ended_at: null });
   vi.mocked(api.historyStored).mockResolvedValue([saved, newer]);
   vi.mocked(api.historyClaude).mockResolvedValue({ hits: [duplicate], partial: false });
   const panel = renderPanel();
@@ -68,7 +87,7 @@ it('keeps history ordered by the last completed turn when an older session is cl
   expect(timestamps()).toEqual(expected);
 
   vi.mocked(api.historyStored).mockResolvedValue([
-    { ...saved, session: { ...saved.session, updated_at: 50, ended_at: 50 } }, newer,
+    entry({ updated_at: 50, ended_at: 50 }), newer,
   ]);
   vi.mocked(api.historyClaude).mockResolvedValue({ hits: [{ ...duplicate, updated_at: 50 }], partial: false });
   const refresh = within(panel).getByRole('button', { name: 'Refresh session history' });
@@ -82,16 +101,12 @@ it('keeps history ordered by the last completed turn when an older session is cl
 });
 
 it('shows and sorts by the start time of a session without a finished turn, also after it closes', async () => {
-  const newer: StoredHistoryEntry = {
-    ...saved, completed_at: 30,
-    session: { ...saved.session, id: 's2', engine_session_id: 'newer', title: 'Newer session' },
-  };
-  const unfinished: StoredHistoryEntry = {
-    ...saved, completed_at: null,
-    session: { ...saved.session, id: 's3', engine_session_id: null, title: 'Unfinished session', status: 'working', created_at: 25, updated_at: 26, ended_at: null },
-  };
+  const newer = entry({ id: 's2', engine_session_id: 'newer', title: 'Newer session', completed_at: 30 });
+  const unfinished = entry({
+    id: 's3', engine_session_id: null, title: 'Unfinished session', status: 'working', listed: true,
+    completed_at: null, created_at: 25, updated_at: 26, ended_at: null,
+  });
   vi.mocked(api.historyStored).mockResolvedValue([saved, unfinished, newer]);
-  vi.mocked(api.historyClaude).mockResolvedValue({ hits: [], partial: false });
   const panel = renderPanel();
   const rows = within(await within(panel).findByRole('list', { name: 'Sessions' }));
   const timestamps = () => rows.getAllByRole('listitem').map((row) => row.querySelector('time')?.dateTime);
@@ -100,7 +115,7 @@ it('shows and sorts by the start time of a session without a finished turn, also
   expect(rows.getByRole('button', { name: /Unfinished session/ }).querySelector('time')?.dateTime).toBe(expected[1]);
 
   vi.mocked(api.historyStored).mockResolvedValue([
-    saved, { ...unfinished, session: { ...unfinished.session, status: 'done', updated_at: 50, ended_at: 50 } }, newer,
+    saved, { ...unfinished, session: { ...unfinished.session, status: 'done', listed: false, updated_at: 50, ended_at: 50 } }, newer,
   ]);
   const refresh = within(panel).getByRole('button', { name: 'Refresh session history' });
   await waitFor(() => expect(refresh).toHaveProperty('disabled', false));
@@ -113,14 +128,14 @@ it('shows and sorts by the start time of a session without a finished turn, also
 });
 
 it('keeps an unfinished session linked to a CLI transcript at its start, and an imported one at its transcript time', async () => {
-  const linked: StoredHistoryEntry = {
-    ...saved, completed_at: null,
-    session: { ...saved.session, id: 's3', engine_session_id: 'c3', title: 'Linked session', status: 'working', created_at: 25, updated_at: 26, ended_at: null },
-  };
-  const imported: StoredHistoryEntry = {
-    ...saved, completed_at: null,
-    session: { ...saved.session, id: 's4', engine_session_id: 'c4', title: 'Imported session', status: 'idle', created_at: 90, updated_at: 90, ended_at: null },
-  };
+  const linked = entry({
+    id: 's3', engine_session_id: 'c3', title: 'Linked session', status: 'working',
+    completed_at: null, created_at: 25, updated_at: 26, ended_at: null,
+  });
+  const imported = entry({
+    id: 's4', engine_session_id: 'c4', title: 'Imported session', status: 'idle',
+    completed_at: null, created_at: 90, updated_at: 90, ended_at: null,
+  });
   const hits = (linkedTime: number) => [
     duplicate,
     { ...duplicate, claude_session_id: 'c3', session_id: 's3', updated_at: linkedTime },
@@ -153,7 +168,6 @@ it('marks busy local Claude sessions and live Herdsman sessions as running', asy
   vi.mocked(api.historyStored).mockResolvedValue([saved]);
   vi.mocked(api.historyClaude).mockResolvedValue({ hits: [duplicate, standalone], partial: false });
   vi.mocked(api.historyClaudeRunning).mockResolvedValue(['c2']);
-  useUiStore.setState({ workspaceId: null });
   const panel = renderPanel();
   const external = await within(panel).findByRole('button', { name: /Standalone CLI session/ });
   const managed = within(panel).getByRole('button', { name: /Saved session/ });
@@ -170,61 +184,78 @@ it('combines duplicates, keeps readable sessions on a partial CLI error and pres
   const panel = renderPanel();
   const search = within(panel).getByRole('searchbox');
   fireEvent.change(search, { target: { value: 'query' } });
-  await waitFor(() => expect(api.historyClaude).toHaveBeenCalledWith('query', 'w1', undefined));
+  await waitFor(() => expect(api.historyClaude).toHaveBeenCalledWith('query', 'p1'));
   const row = await within(panel).findByRole('button', { name: /Saved session/ });
   expect(within(panel).queryByText('Original CLI title')).toBeNull();
   expect(within(panel).getByText('A query from Herdsman')).toBeTruthy();
   expect(within(panel).getByText(/Some Claude Code CLI history/)).toBeTruthy();
   fireEvent.click(row);
-  await waitFor(() => expect(useUiStore.getState().tempTabs.w1).toContain('s1'));
+  await waitFor(() => expect(useUiStore.getState().sessionByProject.p1).toBe('s1'));
   expect(useUiStore.getState().rightTab).toBe('history');
   expect((search as HTMLInputElement).value).toBe('query');
   expect(api.claudeOpen).not.toHaveBeenCalled();
 });
 
-it('allows app-wide browsing and opens a standalone CLI session without a selected workspace', async () => {
-  useUiStore.setState({ projectId: null, workspaceId: null });
-  vi.mocked(api.historyStored).mockResolvedValue([]);
-  vi.mocked(api.historyClaude).mockResolvedValue({ hits: [{ ...standalone, title: null }], partial: false });
-  vi.mocked(api.claudeOpen).mockResolvedValue({ workspace, session: saved.session });
+it('shows a closed session that is only read, without putting it in the list', async () => {
+  vi.mocked(api.historyStored).mockResolvedValue([saved]);
   const panel = renderPanel();
-  expect(within(panel).getByRole('combobox', { name: 'History scope' }).textContent).toBe('All projects');
+  const row = await within(panel).findByRole('button', { name: /Saved session/ });
+  expect(row.getAttribute('aria-current')).toBeNull();
+  fireEvent.click(row);
+  await waitFor(() => expect(row.getAttribute('aria-current')).toBe('true'));
+  expect(useUiStore.getState()).toMatchObject({ projectId: 'p1', sessionByProject: { p1: 's1' } });
+  expect(api.projectRestore).not.toHaveBeenCalled();
+  expect(api.sessionResume).not.toHaveBeenCalled();
+});
+
+it('opens the project of a session again and selects it when it was closed', async () => {
+  vi.mocked(api.historyStored).mockResolvedValue([entry({ id: 's9', project_id: 'p9', title: 'Old task' }, 'Closed project')]);
+  const panel = renderPanel();
+  await chooseScope(panel, 'All projects');
+  fireEvent.click(await within(panel).findByRole('button', { name: /Old task/ }));
+  await waitFor(() => expect(useUiStore.getState()).toMatchObject({ projectId: 'p9', sessionByProject: { p9: 's9' } }));
+  expect(api.projectRestore).toHaveBeenCalledExactlyOnceWith('p9');
+  expect(scope(panel).textContent).toBe('All projects');
+});
+
+it('browses all projects without a selected one, and selects the project that is added for the folder of a conversation', async () => {
+  useUiStore.setState({ projectId: null });
+  vi.mocked(api.historyClaude).mockResolvedValue({ hits: [{ ...standalone, title: null }], partial: false });
+  vi.mocked(api.claudeOpen).mockResolvedValue({ ...saved.session, id: 's-new', project_id: 'p-new', work_dir: '/outside' });
+  const panel = renderPanel();
+  expect(scope(panel).textContent).toBe('All projects');
   const row = await within(panel).findByRole('button', { name: /Claude session c2/ });
   expect(within(row).getByText('/outside')).toBeTruthy();
   expect(api.claudeOpen).not.toHaveBeenCalled();
   fireEvent.click(row);
-  await waitFor(() => expect(useUiStore.getState().sessionByWorkspace.w1).toBe('s1'));
-  expect(api.claudeOpen).toHaveBeenCalledWith('c2', undefined);
-  expect(within(panel).getByRole('combobox', { name: 'History scope' }).textContent).toBe('All projects');
+  await waitFor(() => expect(useUiStore.getState()).toMatchObject({ projectId: 'p-new', sessionByProject: { 'p-new': 's-new' } }));
+  expect(api.claudeOpen).toHaveBeenCalledWith('c2');
+  // The new project does not narrow the list.
+  expect(scope(panel).textContent).toBe('All projects');
   expect(useUiStore.getState().rightTab).toBe('history');
 });
 
 it('finds a linked Codex session by CLI preview and opens the stored session once', async () => {
-  const linked: StoredHistoryEntry = {
-    ...saved, session: { ...saved.session, engine: 'codex', engine_session_id: 'linked', title: 'Managed Codex' },
-  };
+  const linked = entry({ engine: 'codex', engine_session_id: 'linked', title: 'Managed Codex' });
   vi.mocked(api.historyStored).mockImplementation(async (query) => query ? [] : [linked, saved]);
-  vi.mocked(api.historyClaude).mockResolvedValue({ hits: [], partial: false });
   vi.mocked(api.historyCodex).mockResolvedValue([
-    { ...codexOutside, id: 'linked', cwd: workspace.work_dir, name: 'CLI title' },
-    { ...codexOutside, id: 'independent', cwd: workspace.work_dir, name: 'Independent Codex', preview: '' },
+    { ...codexOutside, id: 'linked', cwd: '/project', name: 'CLI title' },
+    { ...codexOutside, id: 'independent', cwd: '/project', name: 'Independent Codex', preview: '' },
   ]);
   const panel = renderPanel();
   await within(panel).findByRole('button', { name: /Independent Codex/ });
-  expect(api.historyCodex).toHaveBeenCalledWith('w1', undefined);
+  expect(api.historyCodex).toHaveBeenLastCalledWith('p1');
   fireEvent.change(within(panel).getByRole('searchbox'), { target: { value: 'REVIEW prompt' } });
   await waitFor(() => expect(within(panel).getAllByRole('listitem')).toHaveLength(1));
   const linkedRow = within(panel).getByRole('button', { name: /Managed Codex/ });
   expect(within(linkedRow).getByText(/Herdsman · Codex CLI/)).toBeTruthy();
-  expect(api.historyCodex).toHaveBeenCalledTimes(1);
   fireEvent.click(linkedRow);
-  await waitFor(() => expect(useUiStore.getState().tempTabs.w1).toContain('s1'));
+  await waitFor(() => expect(useUiStore.getState().sessionByProject.p1).toBe('s1'));
+  expect(api.codexHistoryOpen).not.toHaveBeenCalled();
 });
 
 it('filters the merged session list by agent and counts the visible results', async () => {
-  Element.prototype.scrollIntoView ??= () => {};
-  const modeled = { ...saved, session: { ...saved.session, model: 'claude-sonnet' } };
-  vi.mocked(api.historyStored).mockResolvedValue([modeled]);
+  vi.mocked(api.historyStored).mockResolvedValue([entry({ model: 'claude-sonnet' })]);
   vi.mocked(api.historyClaude).mockResolvedValue({ hits: [duplicate], partial: false });
   vi.mocked(api.historyCodex).mockResolvedValue([codexOutside]);
   const panel = renderPanel();
@@ -248,104 +279,73 @@ it('filters the merged session list by agent and counts the visible results', as
 
 it('refreshes history in the current scope without clearing the search', async () => {
   vi.mocked(api.historyStored).mockResolvedValue([saved]);
-  vi.mocked(api.historyClaude).mockResolvedValue({ hits: [], partial: false });
   const panel = renderPanel();
   const search = within(panel).getByRole<HTMLInputElement>('searchbox');
   fireEvent.change(search, { target: { value: 'query' } });
   await within(panel).findByText('1 result');
 
+  for (const call of [api.historyStored, api.historyClaude, api.historyCodex]) vi.mocked(call).mockClear();
   fireEvent.click(within(panel).getByRole('button', { name: 'Refresh session history' }));
-  await waitFor(() => expect(api.historyCodex).toHaveBeenCalledTimes(2));
-  expect(vi.mocked(api.historyStored).mock.calls).toEqual([
-    ['', 'w1', undefined], ['query', 'w1', undefined], ['', 'w1', undefined], ['query', 'w1', undefined],
-  ]);
-  expect(api.historyClaude).toHaveBeenLastCalledWith('query', 'w1', undefined);
+  await waitFor(() => expect(api.historyCodex).toHaveBeenCalledExactlyOnceWith('p1'));
+  expect(vi.mocked(api.historyStored).mock.calls).toEqual([['', 'p1'], ['query', 'p1']]);
+  expect(api.historyClaude).toHaveBeenLastCalledWith('query', 'p1');
   expect(search.value).toBe('query');
 });
 
-it('browses and searches all history sources in the selected project', async () => {
-  Element.prototype.scrollIntoView ??= () => {};
-  const worktree = { ...workspace, id: 'w2', name: 'Worktree', dir_kind: 'worktree' as const };
-  const worktreeSession = {
-    ...saved, workspace: worktree,
-    session: { ...saved.session, id: 's2', workspace_id: worktree.id, title: 'Worktree session', engine_session_id: null },
-  };
-  vi.mocked(api.historyStored).mockImplementation(async (_, workspaceId, projectId) =>
-    workspaceId === 'w1' ? [saved] : projectId === 'p1' ? [worktreeSession] : []);
-  vi.mocked(api.historyClaude).mockImplementation(async (_, __, projectId) => ({
-    hits: projectId === 'p1' ? [{ ...standalone, title: 'Project Claude query', project_id: 'p1' }] : [],
-    partial: false,
-  }));
-  vi.mocked(api.historyCodex).mockImplementation(async (_, projectId) =>
-    projectId === 'p1' ? [{ ...codexOutside, name: 'Project Codex query' }] : []);
+it('browses and searches all history sources in the selected project or in all projects', async () => {
+  const worktree = entry({ id: 's2', title: 'Worktree session', engine_session_id: null, work_dir: '/worktrees/fix-login', worktree: true, branch: 'fix-login' });
+  const other = entry({ id: 's5', project_id: 'p2', title: 'Other task', engine_session_id: null }, 'Second');
+  const claudeHit = { ...standalone, title: 'Project Claude query', cwd: '/project', project_id: 'p1', project_name: 'Project' };
+  const codexHit = { ...codexOutside, name: 'Project Codex query', cwd: '/project', project_name: 'Project' };
+  const inScope = <T,>(projectId: string | undefined, own: T[], all: T[]) => projectId === 'p1' ? own : projectId ? [] : all;
+  vi.mocked(api.historyStored).mockImplementation(async (_, projectId) => inScope(projectId, [worktree], [worktree, other]));
+  vi.mocked(api.historyClaude).mockImplementation(async (_, projectId) =>
+    ({ hits: inScope(projectId, [claudeHit], [claudeHit, { ...standalone, claude_session_id: 'c5', title: 'Outside query' }]), partial: false }));
+  vi.mocked(api.historyCodex).mockImplementation(async (projectId) => inScope(projectId, [codexHit], [codexHit]));
 
   const panel = renderPanel();
-  expect(await within(panel).findByText('1 session')).toBeTruthy();
-  fireEvent.keyDown(within(panel).getByRole('combobox', { name: 'History scope' }), { key: 'Enter' });
-  fireEvent.keyDown(await screen.findByRole('option', { name: 'This project' }), { key: 'Enter' });
   expect(await within(panel).findByText('3 sessions')).toBeTruthy();
-  expect(within(panel).getByRole('button', { name: /Worktree session/ })).toBeTruthy();
-  expect(api.historyStored).toHaveBeenLastCalledWith('', undefined, 'p1');
-  expect(api.historyCodex).toHaveBeenLastCalledWith(undefined, 'p1');
+  const row = (name: RegExp) => within(within(panel).getByRole('button', { name }));
+  expect(row(/Worktree session/).getByText('fix-login')).toBeTruthy();
+  expect(row(/Project Claude query/).getByText('/project')).toBeTruthy();
 
   fireEvent.change(within(panel).getByRole('searchbox'), { target: { value: 'query' } });
   expect(await within(panel).findByText('3 results')).toBeTruthy();
-  expect(api.historyStored).toHaveBeenLastCalledWith('query', undefined, 'p1');
-  expect(api.historyClaude).toHaveBeenLastCalledWith('query', undefined, 'p1');
+  expect(api.historyStored).toHaveBeenLastCalledWith('query', 'p1');
+  expect(api.historyClaude).toHaveBeenLastCalledWith('query', 'p1');
 
-  act(() => useUiStore.setState({ projectId: 'p2', workspaceId: null }));
+  await chooseScope(panel, 'All projects');
+  expect(await within(panel).findByText('5 results')).toBeTruthy();
+  expect(api.historyCodex).toHaveBeenLastCalledWith(undefined);
+  expect(row(/Worktree session/).getByText('Project › fix-login')).toBeTruthy();
+  expect(row(/Other task/).getByText('Second › Project folder')).toBeTruthy();
+  expect(row(/Outside query/).getByText('/outside')).toBeTruthy();
+
+  await chooseScope(panel, 'This project');
+  act(() => useUiStore.setState({ projectId: 'p2' }));
   expect(await within(panel).findByText('0 results')).toBeTruthy();
-  expect(api.historyCodex).toHaveBeenLastCalledWith(undefined, 'p2');
-  expect(within(panel).getByRole('combobox', { name: 'History scope' }).textContent).toBe('This project');
+  expect(api.historyCodex).toHaveBeenLastCalledWith('p2');
+  expect(scope(panel).textContent).toBe('This project');
 });
 
-it('opens an All projects result in the selected workspace using its original working folder', async () => {
-  useUiStore.setState({ projectId: 'p2', workspaceId: null });
-  vi.mocked(api.historyStored).mockResolvedValue([saved]);
-  vi.mocked(api.historyClaude).mockResolvedValue({ hits: [], partial: false });
-  const panel = renderPanel();
-  act(() => useUiStore.getState().selectWorkspace('p2', 'w2'));
-
-  const row = await within(panel).findByRole('button', { name: /Saved session/ });
-  await act(async () => { fireEvent.click(row); });
-  expect(useUiStore.getState()).toMatchObject({
-    projectId: 'p2', workspaceId: 'w2', sessionByWorkspace: { w2: 's1' },
-    historyTabs: { w2: { s1: { workspace, session: saved.session } } },
-  });
-  expect(api.sessionRehome).not.toHaveBeenCalled();
-});
-
-it('resumes a Codex CLI conversation in a Herdsman workspace', async () => {
-  useUiStore.setState({ projectId: null, workspaceId: null });
-  vi.mocked(api.historyStored).mockResolvedValue([]);
-  vi.mocked(api.historyClaude).mockResolvedValue({ hits: [], partial: false });
+it('continues a Codex conversation, and says so when that has to happen in the project folder', async () => {
   vi.mocked(api.historyCodex).mockResolvedValue([codexOutside]);
-  const opened = {
-    workspace: { ...workspace, id: 'w-codex', project_id: 'p-codex', work_dir: codexOutside.cwd },
-    session: { ...saved.session, id: 's-codex', workspace_id: 'w-codex', engine: 'codex' as const, engine_session_id: codexOutside.id, status: 'idle' as const },
-  };
-  vi.mocked(api.codexHistoryOpen).mockResolvedValue(opened);
+  const opened = { ...saved.session, id: 's-codex', engine: 'codex' as const, engine_session_id: codexOutside.id, status: 'idle' as const, listed: true };
+  vi.mocked(api.codexHistoryOpen).mockResolvedValueOnce({ ...opened, work_dir: codexOutside.cwd }).mockResolvedValueOnce(opened);
   const panel = renderPanel();
-  fireEvent.click(await within(panel).findByRole('button', { name: /CLI Codex conversation/ }));
-  await waitFor(() => expect(useUiStore.getState().sessionByWorkspace['w-codex']).toBe('s-codex'));
-  expect(api.codexHistoryOpen).toHaveBeenCalledWith(codexOutside.id, codexOutside.cwd, codexOutside.name, undefined);
-  expect(screen.queryByRole('dialog')).toBeNull();
-});
+  const row = await within(panel).findByRole('button', { name: /CLI Codex conversation/ });
+  fireEvent.click(row);
+  await waitFor(() => expect(useUiStore.getState().sessionByProject.p1).toBe('s-codex'));
+  expect(api.codexHistoryOpen).toHaveBeenCalledWith(codexOutside.id, codexOutside.cwd, codexOutside.name);
+  expect(screen.queryByText(/no longer exists/)).toBeNull();
 
-it('rehomes a session from a deleted workspace before opening it', async () => {
-  const deleted = { ...saved, workspace: { ...workspace, deleted_at: 5, archived_at: 5 } };
-  vi.mocked(api.historyStored).mockResolvedValue([deleted]);
-  vi.mocked(api.historyClaude).mockResolvedValue({ hits: [], partial: false });
-  vi.mocked(api.sessionRehome).mockResolvedValue({ workspace: { ...workspace, id: 'w2' }, session: { ...saved.session, workspace_id: 'w2' } });
-  const panel = renderPanel();
-  fireEvent.click(await within(panel).findByRole('button', { name: /Saved session/ }));
-  await waitFor(() => expect(useUiStore.getState().sessionByWorkspace.w2).toBe('s1'));
-  expect(api.sessionRehome).toHaveBeenCalledWith('s1');
+  await waitFor(() => expect(row.getAttribute('aria-disabled')).toBe('false'));
+  fireEvent.click(row);
+  expect(await screen.findByText('The folder of this conversation no longer exists. It continues in the project folder.')).toBeTruthy();
 });
 
 it('keeps Herdsman history visible when Codex history cannot be loaded', async () => {
   vi.mocked(api.historyStored).mockResolvedValue([saved]);
-  vi.mocked(api.historyClaude).mockResolvedValue({ hits: [], partial: false });
   vi.mocked(api.historyCodex).mockRejectedValue(new Error('Codex is unavailable'));
   const panel = renderPanel();
   expect(await within(panel).findByText(/Could not load Codex CLI history/)).toBeTruthy();
@@ -353,8 +353,6 @@ it('keeps Herdsman history visible when Codex history cannot be loaded', async (
 });
 
 it('shows why a Codex CLI conversation could not be opened', async () => {
-  vi.mocked(api.historyStored).mockResolvedValue([]);
-  vi.mocked(api.historyClaude).mockResolvedValue({ hits: [], partial: false });
   vi.mocked(api.historyCodex).mockResolvedValue([codexOutside]);
   vi.mocked(api.codexHistoryOpen).mockRejectedValue(new Error("The Codex conversation's working folder no longer exists"));
   const panel = renderPanel();

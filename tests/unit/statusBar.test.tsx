@@ -14,7 +14,7 @@ vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn(),
 }));
 
-it('opens the workspace in Rex and reports launch errors', async () => {
+it('opens the folder on view in Rex and reports launch errors', async () => {
   const appInfo = vi.spyOn(api, 'appInfo').mockImplementation(() => new Promise(() => {}));
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
   const info = { hc_connected: true, hc_path: '/bin/hc', node_path: '/bin/node' };
@@ -24,7 +24,7 @@ it('opens the workspace in Rex and reports launch errors', async () => {
   render(
     <QueryClientProvider client={client}>
       <TooltipProvider>
-        <StatusBar workspaceId="workspace" projectId="project" />
+        <StatusBar folder={{ projectId: 'project', sessionId: 'session' }} />
         <Toaster />
       </TooltipProvider>
     </QueryClientProvider>,
@@ -41,7 +41,7 @@ it('opens the workspace in Rex and reports launch errors', async () => {
   expect(screen.queryByText(/^(Development|Production)$/)).toBeNull();
   const button = screen.getByRole('button', { name: 'Terminal' });
   fireEvent.click(button);
-  expect(open).toHaveBeenCalledExactlyOnceWith('workspace', 'project');
+  expect(open).toHaveBeenCalledExactlyOnceWith({ projectId: 'project', sessionId: 'session' });
   fireEvent.click(button);
   expect(await screen.findByText('Could not open the folder in Rex.')).toBeTruthy();
   open.mockRestore();
@@ -59,7 +59,7 @@ it.each([
   render(
     <QueryClientProvider client={client}>
       <TooltipProvider>
-        <StatusBar workspaceId={null} projectId={null} />
+        <StatusBar folder={null} />
       </TooltipProvider>
     </QueryClientProvider>,
   );

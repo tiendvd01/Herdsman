@@ -17,10 +17,12 @@ const published: GitRemoteStatus = {
   ahead: 0, behind: 0, github_repository: 'owner/repo', writable: true,
 };
 
+const folder = { projectId: 'p1', sessionId: 's1', path: '/trees/feature' };
+
 function mount(status: GitRemoteStatus, pullRequestsByProject?: WorktreePullsByProject) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(<QueryClientProvider client={client}>
-    <GitRemoteControls workspaceId="w1" status={status} pullRequestsByProject={pullRequestsByProject} />
+    <GitRemoteControls folder={folder} status={status} pullRequestsByProject={pullRequestsByProject} />
   </QueryClientProvider>);
 }
 
@@ -38,7 +40,7 @@ it('publishes the displayed branch and commit and surfaces a push failure', asyn
   vi.mocked(api.gitPushBranch).mockRejectedValueOnce(new Error('Remote branch changed'));
   mount({ ...published, upstream: null });
   fireEvent.click(screen.getByRole('button', { name: 'Publish branch' }));
-  expect(api.gitPushBranch).toHaveBeenCalledWith('w1', 'feature', published.head);
+  expect(api.gitPushBranch).toHaveBeenCalledWith(folder, 'feature', published.head);
   expect((await screen.findByRole('alert')).textContent).toBe('Remote branch changed');
 });
 

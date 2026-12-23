@@ -11,8 +11,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Bot, ChevronDown, ChevronUp, FolderTree, GitBranch, GitCompare, History, Maximize2, Minimize2, RefreshCw, X } from 'lucide-react';
 import { api, errMsg, type GitIndexArea } from '@/lib/api';
-import { qk, useProjects, useSessions, useWorkspaces } from '@/lib/queries';
-import type { AgentNode, ChangedFile, SessionStatus } from '@/lib/types';
+import { qk, useWorktrees } from '@/lib/queries';
+import { sessionPlace, sessionTitle, useView } from '@/lib/sessions';
+import type { AgentNode, ChangedFile, Folder, Session, SessionStatus } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { useUiStore, type RightTab } from '@/stores/useUiStore';
 import { RIGHT } from '@/lib/layout';
@@ -27,7 +28,7 @@ import { useSessionStore } from '@/stores/useSessionStore';
 import { SubagentDetail } from './SubagentDetail';
 import { activityStatusLabel } from '@/components/conversation/ActivityTrace';
 import { hcSubagentStatus, SubagentTrace } from './SubagentTrace';
-import { WorkspaceTerminalPanel, useWorkspaceTerminals } from '@/components/terminal/WorkspaceTerminalPanel';
+import { TerminalPanel } from '@/components/terminal/TerminalPanel';
 import { HcOutputPanel } from './HcOutputPanel';
 import { ChangedDirectoryRows, changedFileRow, groupChangedFiles, navigateChangedFiles } from './ChangedDirectoryRows';
 import { gitIndexAreaLabel } from '@/components/files/gitPatch';
@@ -51,57 +52,32 @@ export function RightPanel({ pullRequestsByProject }: { pullRequestsByProject?: 
   const tab = useUiStore((s) => s.rightTab);
   const open = useUiStore((s) => s.rightOpen);
   const visible = useUiStore((s) => s.screen === 'projects');
+  const selectedProjectId = useUiStore((s) => s.projectId);
   const rightWidth = useUiStore((s) => s.rightWidth);
   const wide = rightWidth > RIGHT.def;
   const { right: width, rightMax } = useLayoutWidths();
-  const projectId = useUiStore((s) => s.projectId);
-  const workspaceId = useUiStore((s) => s.workspaceId);
-  const { data: projects = [] } = useProjects();
-  const project = projects.find((item) => item.id === projectId);
-  const workspaces = useWorkspaces(workspaceId ? projectId : null, true);
-  const workspace = workspaces.data?.find((item) => item.id === workspaceId);
-  const terminalWorkspaceId = workspace?.archived_at == null ? workspace?.id : undefined;
-  const terminals = useWorkspaceTerminals(terminalWorkspaceId, visible);
-  const workspaceRoot = workspace?.work_dir && workspace.work_dir !== project?.path ? workspace.work_dir : undefined;
-  const filesWorkspaceId = workspace?.dir_kind === 'worktree' || workspaceRoot ? workspace?.id : undefined;
-  const listedFolder = workspace && filesWorkspaceId
-    ? (!workspace.worktree_removed && workspace.branch) || workspaceRoot?.split(/[\\/]/).filter(Boolean).pop()
-    : undefined;
-  const sessionId = useUiStore((s) => (s.workspaceId ? s.sessionByWorkspace[s.workspaceId] : undefined));
+  const { project, session, folder, view } = useView();
+  const { data: worktrees } = useWorktrees(project?.id ?? null);
   const filesPanel = (
     <section aria-label="Files" className="flex min-h-0 flex-1 flex-col">
       {project ? (
         <>
           <div className={rightPanelHeader}>
             <FolderTree className="size-4 shrink-0 text-muted-foreground" />
-            <h2 className="flex min-w-0 text-xs font-medium" title={workspaceRoot ?? project.path}>
+            <h2 className="flex min-w-0 text-xs font-medium" title={folder?.path}>
               <TruncatedText className="min-w-0 truncate">{project.name}</TruncatedText>
-              {listedFolder && <>
+              {session?.worktree && <>
                 <span className="shrink-0 whitespace-pre text-muted-foreground"> · </span>
-                <TruncatedText className="min-w-0 truncate">{listedFolder}</TruncatedText>
+                <TruncatedText className="min-w-0 truncate">{sessionPlace(session, worktrees)}</TruncatedText>
               </>}
             </h2>
           </div>
           <div className="flex min-h-0 flex-1 flex-col px-2 py-2">
-            {workspaceId && !workspace ? (
-              workspaces.isPending ? (
-                <p role="status" className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground">
+            {folder && view !== undefined
+              ? <FileTree key={folder.path} folder={folder} view={view} />
+              : <p role="status" className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground">
                   <Spinner label="Loading" />Loading files…
-                </p>
-              ) : (
-                <Alert variant="destructive">
-                  <AlertDescription>{workspaces.error ? errMsg(workspaces.error) : 'The workspace folder is unavailable.'}</AlertDescription>
-                </Alert>
-              )
-            ) : (
-              <FileTree key={filesWorkspaceId ?? project.id} project={project} workspaceId={filesWorkspaceId}
-                workspaceRoot={workspaceRoot} tabWorkspaceId={workspaceId ?? undefined}
-                neovim={terminalWorkspaceId && workspace ? {
-                  root: workspace.work_dir,
-                  pending: terminals.openNeovim.isPending,
-                  open: (path) => terminals.openNeovim.mutate({ id: terminalWorkspaceId, path }),
-                } : undefined} />
-            )}
+                </p>}
           </div>
         </>
       ) : (
@@ -127,8 +103,7 @@ export function RightPanel({ pullRequestsByProject }: { pullRequestsByProject?: 
         onReset={() => useUiStore.getState().setRightWidth(RIGHT.def)}
       />
     }>
-      <aside style={{ width }} className="relative flex h-full shrink-0 flex-col bg-surface after:pointer-events-none after:absolute after:top-shell-bar after:bottom-0 after:left-0 after:border-l after:border-border" aria-label="Side panel">
-        <div data-tauri-drag-region className="h-shell-bar shrink-0 border-b border-border" />
+      <aside style={{ width }} className="flex h-full shrink-0 flex-col border-l border-border bg-surface" aria-label="Side panel">
         <Tabs value={tab} onValueChange={(value) => useUiStore.getState().setRightTab(value as RightTab)}
           activationMode="manual" className="flex min-h-0 flex-1 flex-col">
           <div className="flex h-shell-bar shrink-0 items-center justify-between gap-2 border-b border-border px-3">
@@ -159,24 +134,20 @@ export function RightPanel({ pullRequestsByProject }: { pullRequestsByProject?: 
               {wide ? <Minimize2 className="size-[15px]" /> : <Maximize2 className="size-[15px]" />}
             </Button>
           </div>
-          <TabsContent value="agents" className="min-h-0 flex-1 overflow-y-auto">{tab === 'agents' && <AgentsPanel key={sessionId} sessionId={sessionId} />}</TabsContent>
+          <TabsContent value="agents" className="min-h-0 flex-1 overflow-y-auto">{tab === 'agents' && <AgentsPanel key={session?.id} session={session} />}</TabsContent>
           <TabsContent value="files" className="flex min-h-0 flex-1 flex-col overflow-hidden data-[state=inactive]:hidden">
-            {tab === 'files' && <GitPanel projectId={projectId} workspaceId={workspaceId}
+            {tab === 'files' && <GitPanel view={view} folder={folder} session={session}
               pullRequestsByProject={pullRequestsByProject}
-              canDraft={!!workspace && !workspace.worktree_removed && workspace.archived_at == null && workspace.deleted_at == null}
               graphRatio={graphRatio} setGraphRatio={setGraphRatio} graphOpen={graphOpen} setGraphOpen={setGraphOpen} />}
           </TabsContent>
           <TabsContent value="project-files" className="flex min-h-0 flex-1 flex-col overflow-y-auto data-[state=inactive]:hidden">
             {tab === 'project-files' && filesPanel}
           </TabsContent>
           <TabsContent value="history" forceMount className="flex min-h-0 flex-1 flex-col overflow-hidden data-[state=inactive]:hidden">
-            <HistoryPanel projectId={projectId} workspaceId={workspaceId} selectedSessionId={sessionId} active={tab === 'history'} />
+            <HistoryPanel selectedProjectId={selectedProjectId} selectedSessionId={session?.id} active={tab === 'history'} />
           </TabsContent>
         </Tabs>
-        {terminalWorkspaceId && (
-          <WorkspaceTerminalPanel key={terminalWorkspaceId} workspaceId={terminalWorkspaceId}
-            visible={open && visible} {...terminals} />
-        )}
+        {folder && !session?.folder_missing && <TerminalPanel folder={folder} visible={open && visible} />}
       </aside>
     </PanelReveal>
   );
@@ -206,17 +177,14 @@ function LoadError({ error }: { error: unknown }) {
 }
 
 // ── Agents ──
-function AgentsPanel({ sessionId }: { sessionId?: string }) {
+function AgentsPanel({ session }: { session?: Session | null }) {
+  const sessionId = session?.id;
   const { data, isLoading, error } = useQuery({
     queryKey: qk.agentTree(sessionId ?? ''),
     queryFn: () => api.agentTree(sessionId!),
     enabled: !!sessionId,
     refetchInterval: 5000,
   });
-  const workspaceId = useUiStore((s) => s.workspaceId);
-  const { data: sessions = [] } = useSessions(workspaceId);
-  const session = sessions.find((s) => s.id === sessionId);
-  const title = session?.title ?? 'This session';
   const items = useSessionStore((s) => sessionId ? s.sessions[sessionId]?.items : undefined);
   const [selected, setSelected] = useState<string>();
   const subagents = items?.filter((item) => item.kind === 'activity_status').filter((item) => item.agentId).reverse();
@@ -242,7 +210,7 @@ function AgentsPanel({ sessionId }: { sessionId?: string }) {
         <>
           <div className="flex items-center gap-2 text-xs">
             <StatusDot status={agentStatus(data)} />
-            <TruncatedText className="min-w-0 flex-1 truncate font-medium">{title}</TruncatedText>
+            <TruncatedText className="min-w-0 flex-1 truncate font-medium">{sessionTitle(session!)}</TruncatedText>
             <span className="font-mono text-xs text-muted-foreground">{data.terminal}</span>
           </div>
           {data.children.length ? (
@@ -308,17 +276,17 @@ function AgentRow({ node, sessionId, selected, toggle }: {
 }
 
 // ── Git ──
-function GitPanel({ projectId, workspaceId, canDraft, graphRatio, setGraphRatio, graphOpen, setGraphOpen, pullRequestsByProject }: {
-  projectId: string | null;
-  workspaceId: string | null;
-  canDraft: boolean;
+function GitPanel({ view, folder, session, graphRatio, setGraphRatio, graphOpen, setGraphOpen, pullRequestsByProject }: {
+  view: string | undefined;
+  folder: Folder | null;
+  session?: Session | null;
   pullRequestsByProject?: WorktreePullsByProject;
   graphRatio: number;
   setGraphRatio: (ratio: number) => void;
   graphOpen: boolean;
   setGraphOpen: (open: boolean) => void;
 }) {
-  const { data: remoteStatus } = useGitRemoteStatus(workspaceId);
+  const { data: remoteStatus } = useGitRemoteStatus(folder);
   const panel = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState(0);
   useLayoutEffect(() => {
@@ -337,9 +305,9 @@ function GitPanel({ projectId, workspaceId, canDraft, graphRatio, setGraphRatio,
 
   return (
     <div ref={panel} className="flex min-h-0 flex-1 flex-col">
-      <ChangesPanel key={`changes:${workspaceId}`} projectId={projectId} workspaceId={workspaceId} canDraft={canDraft} />
-      {workspaceId && projectId && remoteStatus &&
-        <GitRemoteControls key={`remote:${workspaceId}`} workspaceId={workspaceId}
+      <ChangesPanel key={`changes:${folder?.path}`} view={view} folder={folder} session={session} />
+      {folder && remoteStatus &&
+        <GitRemoteControls key={`remote:${folder.path}`} folder={folder}
           status={remoteStatus} pullRequestsByProject={pullRequestsByProject} />}
       <div className="relative min-h-0 shrink-0 border-t border-border"
         style={{ height: graphOpen ? (height ? graphHeight : '50%') : undefined }}>
@@ -350,16 +318,16 @@ function GitPanel({ projectId, workspaceId, canDraft, graphRatio, setGraphRatio,
             onReset={() => setGraphRatio(0.5)}
           />
         )}
-        <GitHistoryPanel key={workspaceId} projectId={projectId} workspaceId={workspaceId}
+        <GitHistoryPanel key={folder?.path} view={view} folder={folder}
           open={graphOpen} setOpen={setGraphOpen} repository={remoteStatus?.github_repository} />
       </div>
     </div>
   );
 }
 
-function GitHistoryPanel({ projectId, workspaceId, open, setOpen, repository }: {
-  projectId: string | null;
-  workspaceId: string | null;
+function GitHistoryPanel({ view, folder, open, setOpen, repository }: {
+  view: string | undefined;
+  folder: Folder | null;
   open: boolean;
   setOpen: (open: boolean) => void;
   repository?: string | null;
@@ -370,9 +338,9 @@ function GitHistoryPanel({ projectId, workspaceId, open, setOpen, repository }: 
   const compareTreeView = useUiStore((state) => state.gitCompareTreeView);
   const toggleCompareTreeView = useUiStore((state) => state.toggleGitCompareTreeView);
   const { data, isPending, error } = useQuery({
-    queryKey: qk.gitHistory(workspaceId ?? ''),
-    queryFn: () => api.gitHistory(workspaceId!),
-    enabled: !!workspaceId && open && !compare,
+    queryKey: qk.gitHistory(folder?.path ?? ''),
+    queryFn: () => api.gitHistory(folder!),
+    enabled: !!folder && open && !compare,
     refetchInterval: 5000,
   });
   return (
@@ -386,7 +354,7 @@ function GitHistoryPanel({ projectId, workspaceId, open, setOpen, repository }: 
         </Button>
       </div>
       <div id={id} hidden={!open} className="min-h-0 flex-1 overflow-auto px-2 py-2">
-        {!workspaceId ? <Empty>Select a workspace to view Git history.</Empty>
+        {!folder || view === undefined ? <Empty>Open a project to view its Git history.</Empty>
           : compare ? <>
             <div className="flex h-7 items-center gap-2 px-2 text-xs text-muted-foreground">
               <GitCompare className="size-3.5 shrink-0" aria-hidden="true" />
@@ -400,14 +368,14 @@ function GitHistoryPanel({ projectId, workspaceId, open, setOpen, repository }: 
                 <X aria-hidden="true" />
               </Button>
             </div>
-            <BranchFiles key={compare.ref} treeView={compareTreeView} base={compare} projectId={projectId} workspaceId={workspaceId} />
+            <BranchFiles key={compare.ref} treeView={compareTreeView} base={compare} view={view} folder={folder} />
           </>
           : isPending ? <Loading />
           : error ? <LoadError error={error} />
-          : data === null ? <Empty>This workspace is not in a Git repository.</Empty>
+          : data === null ? <Empty>This folder is not in a Git repository.</Empty>
           : !data?.commits.length ? <Empty>No commits yet.</Empty>
           : <>
-            <GitHistoryRows commits={data.commits} projectId={projectId} workspaceId={workspaceId!}
+            <GitHistoryRows commits={data.commits} view={view} folder={folder}
               onCompare={setCompare} repository={repository} />
             {data.truncated && (
               <p className="px-2 py-2 text-xs text-muted-foreground">Showing the latest {data.commits.length} commits.</p>
@@ -420,41 +388,36 @@ function GitHistoryPanel({ projectId, workspaceId, open, setOpen, repository }: 
 
 const changeAreas = ['conflicts', 'staged', 'unstaged'] as const;
 
-function ChangesPanel({ projectId, workspaceId, canDraft }: { projectId: string | null; workspaceId: string | null; canDraft: boolean }) {
+function ChangesPanel({ view, folder, session }: { view: string | undefined; folder: Folder | null; session?: Session | null }) {
   const { data: status, refetch, isFetching, isPending, error } = useQuery({
-    queryKey: qk.gitIndex(workspaceId ?? ''),
-    queryFn: () => api.gitIndexStatus(workspaceId!),
-    enabled: !!workspaceId,
+    queryKey: qk.gitIndex(folder?.path ?? ''),
+    queryFn: () => api.gitIndexStatus(folder!),
+    enabled: !!folder,
     refetchInterval: 5000,
   });
   const qc = useQueryClient();
   const treeView = useUiStore((state) => state.gitTreeView);
   const toggleTreeView = useUiStore((state) => state.toggleGitTreeView);
-  const activeDiff = useFileStore((state) => state.diffs.find((diff) =>
-    diff.area && diff.workspaceId === workspaceId && diff.id === state.active[diff.workspaceId]));
+  const shown = useFileStore((state) => view === undefined ? undefined : state.items[view]);
   const count = status && new Set(changeAreas.flatMap((area) => status[area].map(({ path }) => path))).size;
 
   function refreshRelated() {
-    if (!workspaceId) return;
+    if (!folder) return;
     return Promise.all([
-      qc.invalidateQueries({ queryKey: qk.gitHistory(workspaceId) }),
-      qc.invalidateQueries({ queryKey: ['git-remote-status', workspaceId] }),
-      qc.invalidateQueries({ queryKey: qk.gitIndexDiffs(workspaceId) }),
-      qc.invalidateQueries({ queryKey: ['branch-changes', workspaceId] }),
-      qc.invalidateQueries({ queryKey: ['branch-diff', workspaceId] }),
-      projectId && qc.invalidateQueries({ queryKey: qk.projectFilesChanged(projectId) }),
-    ]);
+      qk.gitHistory(folder.path), ['git-remote-status', folder.path], qk.gitIndexDiffs(folder.path),
+      ['branch-changes', folder.path], ['branch-diff', folder.path], qk.filesChanged(folder.path),
+    ].map((queryKey) => qc.invalidateQueries({ queryKey })));
   }
 
   function renderFile(area: GitIndexArea, { path, status }: ChangedFile) {
     const name = path.slice(path.lastIndexOf('/') + 1);
     const change = gitStatusPresentation(status);
-    const selected = activeDiff?.path === path && activeDiff.area === area;
+    const selected = shown?.kind === 'changes' && shown.path === path && shown.area === area;
     return (
       <li key={'file:' + path} className="h-[32px]">
         <Button variant="ghost" size="xs" title={path} aria-label={`Changes for ${path}, Git status ${status}: ${change.label}`}
           aria-current={selected || undefined}
-          onClick={() => { if (projectId && workspaceId) useFileStore.getState().openDiff(projectId, workspaceId, path, { area }); }}
+          onClick={() => { if (folder && view !== undefined) useFileStore.getState().openChanges(view, folder, path, { area }); }}
           className={cn(changedFileRow, fileRow, selected && selectedFileRow)}>
           <img src={materialFileIcon(name, false)} alt="" data-icon="inline-start" className="size-4 shrink-0" />
           <TruncatedText className={cn('min-w-0 flex-1 truncate text-left', change.className)}>{treeView ? name : path}</TruncatedText>
@@ -469,12 +432,12 @@ function ChangesPanel({ projectId, workspaceId, canDraft }: { projectId: string 
       <div className={rightPanelHeader}>
         <GitBranch className="size-4 shrink-0 text-muted-foreground" />
         <h2 className="min-w-0 flex-1 text-xs font-medium">Changes{count != null ? ` (${count})` : ''}</h2>
-        {workspaceId && status && <GitReview workspaceId={workspaceId} status={status} canDraft={canDraft} />}
+        {folder && view !== undefined && status && <GitReview view={view} folder={folder} session={session} status={status} />}
         <Button variant={treeView ? 'secondary' : 'ghost'} size="icon-sm" aria-label="Tree view"
           aria-pressed={treeView} title={treeView ? 'Show as list' : 'Show as tree'} onClick={toggleTreeView}>
           <FolderTree data-icon="inline-start" />
         </Button>
-        {workspaceId ? (
+        {folder ? (
           <Button variant="ghost" size="icon-sm" aria-label="Refresh Git changes" disabled={isFetching}
             onClick={() => { void refetch(); void refreshRelated(); }}>
             <RefreshCw className={cn(isFetching && 'animate-spin')} />
@@ -482,10 +445,10 @@ function ChangesPanel({ projectId, workspaceId, canDraft }: { projectId: string 
         ) : null}
       </div>
       <div className="min-h-0 flex-1 overflow-auto px-2 py-2">
-        {!workspaceId ? <Empty>Select a workspace to view changes.</Empty>
+        {!folder ? <Empty>Open a project to view its changes.</Empty>
           : isPending ? <Loading />
           : error ? <LoadError error={error} />
-          : status === null ? <Empty>This workspace is not in a Git repository.</Empty>
+          : status === null ? <Empty>This folder is not in a Git repository.</Empty>
           : count === 0 ? <Empty>No changes yet.</Empty> : null}
         {!error && status && changeAreas.map((area) => {
           const files = status[area];

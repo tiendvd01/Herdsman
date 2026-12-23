@@ -125,10 +125,10 @@ function AppearanceSection() {
       <Row label="Interface font" hint="Menus, sidebar and conversation text.">
         <FontPicker kind="ui" />
       </Row>
-      <Row label="Code font" hint="Code blocks, diffs, paths, commands, logs and workspace terminals.">
+      <Row label="Code font" hint="Code blocks, diffs, paths, commands, logs and terminals.">
         <FontPicker kind="code" />
       </Row>
-      <Row label="Code font size" hint="Code snippets, file editor, diffs, logs and workspace terminals.">
+      <Row label="Code font size" hint="Code snippets, file editor, diffs, logs and terminals.">
         <CodeFontSizePicker />
       </Row>
     </>

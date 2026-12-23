@@ -1,15 +1,16 @@
 import { Prec } from '@codemirror/state';
 import { closeHoverTooltips, EditorView, hoverTooltip, keymap } from '@codemirror/view';
 import { api, errMsg } from '@/lib/api';
+import type { FolderRef } from '@/lib/types';
 
-export function editorHover(projectId: string, workspaceId: string | undefined, path: string, text: string,
+export function editorHover(folder: FolderRef, path: string, text: string,
   setStatus: (status: string | null) => void) {
   const session = crypto.randomUUID();
   let disposed = false;
   let revision = 0;
   let available = false;
   setStatus('Starting type hover…');
-  const opening = Promise.resolve().then(() => api.editorLspOpen(session, projectId, workspaceId, path, text)).then(() => {
+  const opening = Promise.resolve().then(() => api.editorLspOpen(session, folder, path, text)).then(() => {
     available = true;
     if (!disposed) setStatus(null);
   }).catch((error) => {

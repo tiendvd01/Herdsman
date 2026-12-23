@@ -83,21 +83,21 @@ it('shows the completed Codex turn diff per file without counting individual edi
 it('groups successful recorded edits by path in replayed history and keeps turns separate', () => {
   apply([
     { type: 'user_message', source: 'app', text: 'Update both files' },
-    edit('first', '/workspace/src/app.ts', 'first version', 'second version'),
+    edit('first', '/project/src/app.ts', 'first version', 'second version'),
     result('first'),
-    { type: 'permission_request', id: 'pause', tool: 'UserQuestion', input: {}, cwd: '/workspace' },
+    { type: 'permission_request', id: 'pause', tool: 'UserQuestion', input: {}, cwd: '/project' },
     { type: 'permission_resolved', id: 'pause', decision: 'allow', by: 'user' },
     edit('second', './src/app.ts', 'second version', 'third version'),
     result('second'),
-    edit('failed', '/workspace/src/failed.ts', 'before', 'after'),
+    edit('failed', '/project/src/failed.ts', 'before', 'after'),
     result('failed', true),
     done,
     { type: 'user_message', source: 'app', text: 'Update the other file' },
-    edit('third', '/workspace/src/other.ts', 'before', 'after'),
+    edit('third', '/project/src/other.ts', 'before', 'after'),
     result('third'),
     done,
   ]);
-  render(<MessageList sessionId={sessionId} workDir="/workspace" working={false} agentName="Claude" />, { wrapper: TooltipProvider });
+  render(<MessageList sessionId={sessionId} workDir="/project" working={false} agentName="Claude" />, { wrapper: TooltipProvider });
   const [first, second] = screen.getAllByText('1 file changed').map((label) => label.closest('summary')!);
   expect(first.textContent).toContain('+2 −2');
   expect(second.textContent).toContain('+1 −1');

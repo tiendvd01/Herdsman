@@ -14,20 +14,20 @@ type ModeInfo = { label: string; desc: string };
 
 export const MODES: Record<Exclude<PermissionMode, 'custom'>, ModeInfo> = {
   ask: { label: 'Ask', desc: 'Wait for approval before each action' },
-  accept_edits: { label: 'Edit', desc: 'Allow workspace edits; ask before shell commands' },
+  accept_edits: { label: 'Edit', desc: 'Allow file edits; ask before shell commands' },
   auto: { label: 'Auto', desc: 'Approve routine actions; ask before risky ones' },
   bypass: { label: 'Bypass', desc: 'Run every action without asking' },
 };
 
 const CODEX_MODES: Partial<Record<PermissionMode, ModeInfo>> = {
   ask: { label: 'Read-only', desc: 'Read files and answer questions; ask before edits or commands.' },
-  auto: { label: 'Ask', desc: 'Allow workspace changes; ask before extra access.' },
+  auto: { label: 'Ask', desc: 'Allow changes in the folder; ask before extra access.' },
   accept_edits: { label: 'Auto', desc: 'Automatically review requests for extra access.' },
-  bypass: { label: 'Bypass', desc: 'Allow file edits and commands outside the workspace.' },
+  bypass: { label: 'Bypass', desc: 'Allow file edits and commands outside the folder.' },
   custom: { label: 'Custom', desc: 'Use your Codex configuration.' },
 };
 
-/** This engine's modes, in the order the session menu and the New workspace dialog list them. */
+/** This engine's modes, in the order the message boxes list them. */
 export const modesFor = (engine: Engine): Partial<Record<string, ModeInfo>> => engine === 'codex' ? CODEX_MODES : MODES;
 
 /** The name a permission mode has for this engine; a mode this app does not know shows as stored. */
@@ -42,7 +42,7 @@ export function ModeSwitcher({ session, mode }: { session: Session; mode: Permis
   async function setMode(m: PermissionMode, confirmBypass = false) {
     try {
       await api.sessionSetPermissionMode(session.id, m, confirmBypass);
-      qc.invalidateQueries({ queryKey: qk.sessions(session.workspace_id) });
+      qc.invalidateQueries({ queryKey: qk.allSessions });
     } catch (e) {
       toast(errMsg(e), 'error');
     }

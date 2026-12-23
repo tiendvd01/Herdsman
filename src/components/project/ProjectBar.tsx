@@ -1,0 +1,276 @@
+// The title bar: a tab for each open project, and "+" to open another one.
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertTriangle, Plus, X } from 'lucide-react';
+import lightIconUrl from '@/assets/herdsman_lightmode.png';
+import darkIconUrl from '@/assets/herdsman_darkmode.png';
+import { SidebarContextMenu } from '@/components/layout/SidebarContextMenu';
+import { AddProjectDialog } from '@/components/project/AddProjectDialog';
+import { ProjectCodegraphDialog } from '@/components/project/ProjectCodegraphDialog';
+import { RenameDialog } from '@/components/project/RenameDialog';
+import { WorktreePostscriptDialog } from '@/components/project/WorktreePostscriptDialog';
+import { Button } from '@/components/ui/button';
+import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
+import { Input } from '@/components/ui/input';
+import { OverlayScrollbarX } from '@/components/ui/overlay-scrollbar';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Spinner } from '@/components/ui/spinner';
+import { StatusDot } from '@/components/ui/status-dot';
+import { toast } from '@/components/ui/toast';
+import { Tooltip } from '@/components/ui/tooltip';
+import { TruncatedText } from '@/components/ui/truncated-text';
+import { agentsKeepRunning, projectAgentCount, reopenSavedProject } from '@/lib/actions';
+import { api, errMsg } from '@/lib/api';
+import { usePathLabel } from '@/lib/homePath';
+import { IS_MAC, TRAFFIC_LIGHTS_PAD } from '@/lib/platform';
+import { qk, useProjects, useSessionList } from '@/lib/queries';
+import { useSessionOnView } from '@/lib/sessions';
+import { useThemeColors } from '@/lib/theme';
+import type { Project, Session, SessionStatus } from '@/lib/types';
+import { readProjectOrder, useNavigationOrder } from '@/lib/useNavigationOrder';
+import { cn } from '@/lib/utils';
+import { shownStatus, useUiStore } from '@/stores/useUiStore';
+
+const selectProject = (id: string) => useUiStore.getState().selectProject(id);
+
+export function ProjectBar() {
+  const qc = useQueryClient();
+  const { appearance } = useThemeColors();
+  const { data: projects = [], isSuccess } = useProjects();
+  const { data: sessions = [] } = useSessionList();
+  const closing = useUiStore((s) => s.closing);
+  const projectId = useUiStore((s) => s.projectId);
+  const addOpen = useUiStore((s) => s.addProjectOpen);
+  const reorder = useNavigationOrder('projects', projects.map(({ id }) => id), 'horizontal', isSuccess);
+  const projectsById = new Map(projects.map((project) => [project.id, project]));
+  const bar = useRef<HTMLElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const track = useRef<HTMLDivElement>(null);
+  const onView = useSessionOnView(projectId);
+  const entry = useUiStore((s) => projectId ? s.sessionByProject[projectId] : undefined);
+
+  // One of the open projects is always selected.
+  useLayoutEffect(() => {
+    if (isSuccess && !(projectId && projectsById.has(projectId))) useUiStore.setState({ projectId: reorder.order[0] ?? null });
+  });
+  // Without an entry the first session is on view. Keep it there when another one becomes the first.
+  useLayoutEffect(() => {
+    if (projectId && onView !== undefined && entry !== (onView?.id ?? null)) {
+      useUiStore.getState().setSessionOnView(projectId, onView?.id ?? null);
+    }
+  });
+
+  const close = useMutation({
+    mutationFn: async ({ id }: Project) => {
+      const agents = await projectAgentCount(qc, id);
+      await api.projectDelete(id, false);
+      return agents;
+    },
+    onSuccess: async (agents, { id, name }) => {
+      await qc.cancelQueries({ queryKey: qk.projects, exact: true });
+      const order = readProjectOrder((qc.getQueryData<Project[]>(qk.projects) ?? []).map((project) => project.id));
+      const index = order.indexOf(id);
+      const focused = document.activeElement?.closest<HTMLElement>('[data-reorder-id]')?.dataset.reorderId === id;
+      if (useUiStore.getState().projectId === id) {
+        useUiStore.setState({ projectId: order[index - 1] ?? order[index + 1] ?? null });
+      }
+      qc.setQueryData<Project[]>(qk.projects, (current) => current?.filter((project) => project.id !== id));
+      if (focused) {
+        // The query cache removes the tab in a timer of its own, which was set before this one.
+        setTimeout(() => (bar.current?.querySelector<HTMLElement>('[aria-selected="true"]')
+          ?? bar.current?.querySelector('button'))?.focus());
+      }
+      toast(`Closed “${name}”.${agentsKeepRunning(agents)}`, 'info', {
+        label: 'Undo',
+        run: () => void reopenSavedProject(qc, id).catch((error) => toast(errMsg(error), 'error')),
+      });
+      await qc.invalidateQueries();
+    },
+    onError: (error) => toast(errMsg(error), 'error'),
+  });
+
+  function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]'));
+    const index = tabs.indexOf(event.target as HTMLElement);
+    if (index < 0) return;
+    const next = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: tabs.length - 1 }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    tabs[(next + tabs.length) % tabs.length].focus();
+  }
+
+  return (
+    <header ref={bar} data-tauri-drag-region
+      className={cn('flex h-shell-bar shrink-0 select-none items-center gap-1 border-b border-sidebar-border bg-sidebar pr-16 text-sidebar-foreground',
+        IS_MAC ? TRAFFIC_LIGHTS_PAD : 'pl-2')}>
+      <img src={appearance === 'dark' ? darkIconUrl : lightIconUrl} alt="Herdsman"
+        className="pointer-events-none mr-1 size-6 shrink-0 rounded-sm" />
+      {projects.length > 0 && (
+        <div className="group/scroller relative min-w-0">
+          {/* The selected tab sticks to the edges, so the scroll padding keeps it off a tab that gets the focus. */}
+          <div ref={scroller} role="tablist" aria-label="Open projects" data-project-tabs data-reorder-scroll onKeyDown={moveFocus}
+            className="overflow-x-auto scroll-px-29 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {/* As wide as the tabs at their minimum width, so that a tab sticks along the whole way. */}
+            <div ref={track} className="flex gap-0.5 py-0.5"
+              style={{ minWidth: `calc(var(--spacing) * ${reorder.order.length * 28.5})` }}>
+              {reorder.order.map((id) => (
+                <ProjectTab key={id} project={projectsById.get(id)!} selected={id === projectId} reorder={reorder}
+                  sessions={sessions.filter((session) => session.project_id === id && !closing[session.id])}
+                  closing={close.isPending} onClose={close.mutate} />
+              ))}
+            </div>
+          </div>
+          <OverlayScrollbarX target={scroller} content={track} />
+        </div>
+      )}
+      <ClosedProjects projects={projects} />
+      <AddProjectDialog open={addOpen} onOpenChange={useUiStore.getState().setAddProjectOpen} onAdded={selectProject} />
+    </header>
+  );
+}
+
+function ProjectTab({ project, selected, reorder, sessions, closing, onClose }: {
+  project: Project;
+  selected: boolean;
+  reorder: ReturnType<typeof useNavigationOrder>;
+  sessions: Session[];
+  closing: boolean;
+  onClose: (project: Project) => void;
+}) {
+  const qc = useQueryClient();
+  const pathLabel = usePathLabel();
+  const statuses = useUiStore((s) => s.statuses);
+  const viewed = useUiStore((s) => s.viewedCompletions);
+  const [dialog, setDialog] = useState<'rename' | 'codegraph' | 'postscript'>();
+  const closeDialog = () => setDialog(undefined);
+
+  return (
+    <>
+      <SidebarContextMenu label={`Options for project ${project.name}`} row={
+        <div {...reorder.row(project.id)} className={cn(reorder.indicator,
+          'flex h-7 min-w-28 max-w-60 shrink items-center rounded-md border border-transparent pr-0.5 transition-colors motion-reduce:transition-none hover:bg-muted data-menu-open:bg-muted',
+          selected && 'sticky inset-x-0 z-10 border-border bg-muted')}>
+          <button type="button" role="tab" aria-selected={selected} tabIndex={selected ? 0 : -1} {...reorder.item(project.id)}
+            className={cn('flex h-full min-w-0 flex-1 touch-none items-center gap-1.5 rounded-md pl-1.5 text-left text-xs focus-visible:outline-2 focus-visible:outline-sidebar-ring focus-visible:-outline-offset-2',
+              selected ? 'font-semibold' : 'text-muted-foreground')}
+            onClick={() => selectProject(project.id)}>
+            {project.missing ? (
+              <Tooltip content="The project folder no longer exists">
+                <AlertTriangle role="img" aria-label="The project folder no longer exists" className="size-4 shrink-0 text-st-blocked" />
+              </Tooltip>
+            ) : (
+              <span aria-hidden="true" className="grid size-4 shrink-0 place-items-center rounded-sm bg-foreground/15 text-[9px] font-bold text-foreground">
+                {(project.name.match(/\p{L}/u)?.[0] ?? project.name[0])?.toUpperCase()}
+              </span>
+            )}
+            <TruncatedText className="min-w-0 truncate">{project.name}</TruncatedText>
+            {' '}
+            <Attention states={sessions.map((session) => shownStatus(session, statuses[session.id], viewed[session.id]))} />
+          </button>
+          <Button variant="muted" size="icon-sm" className="size-5 shrink-0 focus-visible:ring-inset focus-visible:ring-offset-0 [&_svg]:size-3"
+            aria-label={`Close project ${project.name}`} tabIndex={selected ? 0 : -1} disabled={closing} onClick={() => onClose(project)}>
+            <X />
+          </Button>
+        </div>
+      }>
+        <DropdownMenuGroup>
+          <DropdownMenuItem disabled className="font-mono text-xs">{pathLabel(project.path)}</DropdownMenuItem>
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuGroup>
+          <DropdownMenuItem onSelect={() => setDialog('rename')}>Rename</DropdownMenuItem>
+          <DropdownMenuItem disabled={project.missing} onSelect={() => setDialog('codegraph')}>CodeGraph Index</DropdownMenuItem>
+          <DropdownMenuItem disabled={project.missing} onSelect={() => setDialog('postscript')}>Worktree Postscript</DropdownMenuItem>
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuGroup>
+          <DropdownMenuItem disabled={closing} onSelect={() => onClose(project)}>Close project</DropdownMenuItem>
+        </DropdownMenuGroup>
+      </SidebarContextMenu>
+      <RenameDialog open={dialog === 'rename'} onOpenChange={closeDialog} title="Rename project" initial={project.name}
+        onSave={async (name) => {
+          await api.projectRename(project.id, name);
+          void qc.invalidateQueries({ queryKey: qk.projects });
+        }} />
+      {dialog === 'codegraph' && <ProjectCodegraphDialog project={project} onClose={closeDialog} />}
+      {dialog === 'postscript' && <WorktreePostscriptDialog projectId={project.id} onClose={closeDialog} />}
+    </>
+  );
+}
+
+/** The most urgent state of the sessions of a project. */
+function Attention({ states }: { states: SessionStatus[] }) {
+  const waiting = states.filter((state) => state === 'blocked').length;
+  if (waiting) {
+    return (
+      <span className="shrink-0 rounded-full bg-st-blocked px-1 text-[10px] leading-4 font-bold text-background tabular-nums">
+        <span aria-hidden="true">{waiting}</span>
+        <span className="sr-only">{waiting === 1 ? '1 session waits for an answer' : `${waiting} sessions wait for an answer`}</span>
+      </span>
+    );
+  }
+  if (states.includes('working')) return <Spinner label="A session is working" />;
+  if (states.includes('error')) return <StatusDot status="error" label="A session has failed" />;
+  if (states.includes('done')) return <StatusDot status="done" label="A session has finished" />;
+  return null;
+}
+
+function ClosedProjects({ projects }: { projects: Project[] }) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const qc = useQueryClient();
+  const closed = useQuery({ queryKey: qk.removedProjects, queryFn: api.removedProjects, enabled: open });
+  const reopen = useMutation({
+    mutationFn: (id: string) => reopenSavedProject(qc, id),
+    onSuccess: (_, id) => {
+      selectProject(id);
+      setOpen(false);
+    },
+  });
+  const openIds = new Set(projects.map(({ id }) => id));
+  const query = search.trim().toLowerCase();
+  const matches = (closed.data ?? []).filter(({ id, name, path }) =>
+    !openIds.has(id) && (name.toLowerCase().includes(query) || path.toLowerCase().includes(query)));
+
+  return (
+    <Popover open={open} onOpenChange={(next) => { setOpen(next); if (next) setSearch(''); }}>
+      <PopoverTrigger asChild>
+        <Button variant="muted" size="icon-sm" className="shrink-0" aria-label="Add or reopen a project" title="Add or reopen a project">
+          <Plus />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" aria-label="Closed projects" className="flex max-h-[min(26rem,var(--popup-height))] w-72 flex-col overflow-hidden p-0"
+        onCloseAutoFocus={(event) => { if (useUiStore.getState().addProjectOpen) event.preventDefault(); }}>
+        <div className="shrink-0 border-b border-border p-2">
+          <Input aria-label="Search projects" placeholder="Search projects…" value={search} onChange={(event) => setSearch(event.target.value)} />
+        </div>
+        <div className="min-h-0 overflow-y-auto overscroll-contain p-1.5">
+          <h3 className="px-2 py-1 text-xs font-medium text-muted-foreground">Closed projects</h3>
+          {closed.isPending && <p role="status" className="px-2 py-2 text-xs text-muted-foreground">Loading projects…</p>}
+          {closed.isError && <p role="alert" className="px-2 py-2 text-xs text-destructive">Could not load closed projects.</p>}
+          {reopen.isError && <p role="alert" className="px-2 py-2 text-xs text-destructive">{errMsg(reopen.error)}</p>}
+          {closed.isSuccess && matches.length === 0 && <p className="px-2 py-2 text-xs text-muted-foreground">{query ? 'No matching projects' : 'No closed projects'}</p>}
+          <ul>
+            {matches.map((project) => (
+              <li key={project.id}>
+                <Button variant="ghost" size="sm" className="w-full justify-start px-2" title={project.path}
+                  disabled={reopen.isPending} onClick={() => reopen.mutate(project.id)}>
+                  <TruncatedText className="truncate">{project.name}</TruncatedText>
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className="shrink-0 border-t border-border p-1.5">
+          <Button variant="ghost" size="sm" className="w-full justify-start px-2" disabled={reopen.isPending} onClick={() => {
+            setOpen(false);
+            useUiStore.getState().setAddProjectOpen(true);
+          }}>
+            <Plus data-icon="inline-start" /> Add project
+          </Button>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}

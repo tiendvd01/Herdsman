@@ -1,14 +1,14 @@
 // Bridges events from the Rust backend into stores/query cache, plus OS notifications.
 import { useEffect } from 'react';
 import { listen } from '@tauri-apps/api/event';
-import { useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { isPermissionGranted, requestPermission, sendNotification } from '@tauri-apps/plugin-notification';
 import contract from '../../sidecar/src/runtime-contract.json';
 import { runtimeContract } from '../../sidecar/src/runtime-contract.mjs';
 import { toast } from '@/components/ui/toast';
 import { useSessionStore } from '@/stores/useSessionStore';
 import { useUiStore } from '@/stores/useUiStore';
-import { openStoredSession } from './actions';
+import { openSession } from './actions';
 import { api } from './api';
 import { IS_MAC } from './platform';
 import { qk } from './queries';
@@ -49,18 +49,16 @@ async function notify(title: string, body: string, sound?: string, sessionId?: s
   if (await notifyReady) sendNotification({ title, body, ...(sound ? { sound } : {}) });
 }
 
-async function openSessionFromNotification(qc: QueryClient, sessionId: string) {
-  const session = await api.sessionGet(sessionId);
-  const workspaces = await api.workspaceList(undefined, true);
-  const workspace = workspaces.find((w) => w.id === session.workspace_id);
-  if (!workspace) return;
-  useUiStore.getState().setScreen('projects');
-  await openStoredSession(qc, { workspace, session });
-}
-
 export function useBackendEvents() {
   const qc = useQueryClient();
   useEffect(() => {
+    const refreshWorktrees = () => void qc.invalidateQueries({ queryKey: qk.allWorktrees });
+    const refreshSessions = () => {
+      void qc.invalidateQueries({ queryKey: qk.allSessions });
+      refreshWorktrees();
+    };
+    // Branches are switched and worktrees deleted outside the app too.
+    window.addEventListener('focus', refreshSessions);
     const offs = [
       listen<{
         session_id: string;
@@ -97,15 +95,16 @@ export function useBackendEvents() {
         });
         if (delivery_id) void api.sessionAckEvents(session_id, delivery_id, appliedSeq).catch(console.error);
       }),
-      listen<{ session_id: string; workspace_id: string; state: SessionStatus; kind?: string | null; completion?: Completion; completion_seq?: number; completion_ts?: number }>('status:changed', (e) => {
-        const { session_id, workspace_id, state, kind, completion, completion_seq, completion_ts } = e.payload;
+      listen<{ session_id: string; project_id: string; state: SessionStatus; kind?: string | null; completion?: Completion; completion_seq?: number; completion_ts?: number }>('status:changed', (e) => {
+        const { session_id, project_id, state, kind, completion, completion_seq, completion_ts } = e.payload;
         const ui = useUiStore.getState();
         const prev = ui.statuses[session_id]?.state;
         const seq = completion?.seq ?? completion_seq;
         const ts = completion?.ts ?? completion_ts;
-        ui.setStatus(session_id, { state, kind, workspace_id, completionSeq: seq, completionTs: ts });
-        qc.invalidateQueries({ queryKey: qk.sessions(workspace_id) });
-        qc.invalidateQueries({ queryKey: qk.historySessions });
+        ui.setStatus(session_id, { state, kind, project_id, completionSeq: seq, completionTs: ts });
+        qc.invalidateQueries({ queryKey: qk.allSessions });
+        // The agent can have checked out another branch in its turn.
+        if (prev === 'working' && state !== 'working' && state !== 'blocked') refreshWorktrees();
         // The session can be a worker whose requests show in its coordinator session.
         if ((prev === 'blocked') !== (state === 'blocked')) qc.invalidateQueries({ queryKey: qk.orchestration });
         const sessionTitle = () => qc.fetchQuery({
@@ -125,8 +124,7 @@ export function useBackendEvents() {
           }
         }
         const title = state === 'error' && kind === 'stopped_by_restart' ? 'Agent stopped when hc restarted' : NOTIFY[state];
-        const viewingSession = ui.screen === 'projects' && !ui.sessionLauncherOpen
-          && !!ui.workspaceId && ui.sessionByWorkspace[ui.workspaceId] === session_id;
+        const viewingSession = ui.screen === 'projects' && !!ui.projectId && ui.sessionByProject[ui.projectId] === session_id;
         if (title && prev !== state && (!document.hasFocus() || !viewingSession)) {
           void sessionTitle().then((body) => notify(title, body, undefined, session_id)).catch(console.error);
         }
@@ -134,30 +132,26 @@ export function useBackendEvents() {
       listen<{ session_id: string }>('notification:open', (e) => {
         const sessionId = e.payload?.session_id;
         if (typeof sessionId !== 'string' || !sessionId) return;
-        void openSessionFromNotification(qc, sessionId).catch(console.error);
+        void api.sessionGet(sessionId).then((session) => openSession(qc, session)).catch(console.error);
       }),
-      listen('workspace:changed', () => {
-        qc.invalidateQueries({ queryKey: qk.allOrchestrationWorkspaceLinks });
-        qc.invalidateQueries({ queryKey: qk.allWorkspaces });
-        qc.invalidateQueries({ queryKey: qk.allSessions });
-        qc.invalidateQueries({ queryKey: qk.historySessions });
-      }),
-      listen<{ workspace_name: string; error: string | null; detail: string | null }>('worktree-postscript:failed', ({ payload }) => {
-        const { workspace_name, error, detail } = payload;
-        toast([`Worktree Postscript failed in ${workspace_name}.`, error, detail].filter(Boolean).join(' '), 'error');
+      listen('sessions:changed', refreshSessions),
+      listen<{ branch: string; error: string | null; detail: string | null }>('worktree-postscript:failed', ({ payload }) => {
+        const { branch, error, detail } = payload;
+        toast([`Worktree Postscript failed in ${branch}.`, error, detail].filter(Boolean).join(' '), 'error');
       }),
       listen('orchestration:changed', () => qc.invalidateQueries({ queryKey: qk.orchestration })),
       listen('hc:connection', () => {
         qc.invalidateQueries({ queryKey: qk.orchestration });
         qc.invalidateQueries({ queryKey: qk.appInfo });
-        qc.invalidateQueries({ queryKey: qk.allWorkspaceTerminals });
+        qc.invalidateQueries({ queryKey: qk.allFolderTerminals });
       }),
-      listen<{ workspace_id: string }>('terminals:changed', ({ payload }) =>
-        qc.invalidateQueries({ queryKey: qk.workspaceTerminals(payload.workspace_id) })),
+      listen<{ folder: string }>('terminals:changed', ({ payload }) =>
+        qc.invalidateQueries({ queryKey: qk.folderTerminals(payload.folder) })),
 
       listen('agents:changed', () => qc.invalidateQueries({ queryKey: ['agentTree'] })),
     ];
     return () => {
+      window.removeEventListener('focus', refreshSessions);
       offs.forEach((p) => p.then((off) => off()));
     };
   }, [qc]);

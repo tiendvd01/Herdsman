@@ -1,22 +1,33 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CommandDialog } from '@/components/command/CommandDialog';
 import { KeyboardShortcutsSection } from '@/components/settings/KeyboardShortcutsSection';
 import { effectiveShortcut, matchShortcut, saveShortcut } from '@/lib/keyboardShortcuts';
 import { IS_MAC } from '@/lib/platform';
+import { qk } from '@/lib/queries';
 import { useUiStore } from '@/stores/useUiStore';
+import { testSession } from './testSession';
 
 const modifier = IS_MAC ? { metaKey: true } : { ctrlKey: true };
 const storageKey = 'herdsman.keyboardShortcuts';
 const press = (code: string, options: KeyboardEventInit = {}) =>
-  fireEvent.keyDown(window, { ...modifier, code, ...options });
+  fireEvent.keyDown(document.activeElement ?? window, { ...modifier, code, ...options });
 
 afterEach(async () => {
   cleanup();
   await saveShortcut();
-  useUiStore.setState({ cmdOpen: false, screen: 'projects' });
+  useUiStore.setState({ cmdOpen: false, screen: 'projects', projectId: null, sessionByProject: {}, statuses: {}, closeRequest: null });
 });
+
+function renderWith(children?: React.ReactNode) {
+  const client = new QueryClient();
+  client.setQueryData(qk.projects, [{ id: 'p1', name: 'Project', path: '/project' }]);
+  client.setQueryData(qk.sessionList, [testSession({ id: 's1', status: 'working' })]);
+  const view = (children?: React.ReactNode) => <QueryClientProvider client={client}><CommandDialog />{children}</QueryClientProvider>;
+  const { rerender } = render(view(children));
+  return (children?: React.ReactNode) => rerender(view(children));
+}
 
 describe('keyboard shortcuts', () => {
   it('keeps a custom binding that already uses the Neovim default', async () => {
@@ -29,87 +40,155 @@ describe('keyboard shortcuts', () => {
     expect(matchShortcut(new KeyboardEvent('keydown', { ...modifier, code: 'KeyI', shiftKey: true }))).toBe('open-in-neovim');
   });
 
-  it('selects positions 1–9 from the rendered order after reordering', () => {
+  it('leaves New Session unassigned when a shortcut from before the update uses its keys', async () => {
+    const chord = effectiveShortcut('new-session', {});
+    expect(chord).toBe(IS_MAC ? 'Meta+KeyN' : 'Control+KeyN');
+    const saved = { 'new-note': chord, sidebar: chord.replace('KeyN', 'Shift+KeyB'), 'removed-action': chord.replace('KeyN', 'Shift+KeyJ') };
+    localStorage.setItem(storageKey, JSON.stringify(saved));
+    vi.resetModules();
+    const updated = await import('@/lib/keyboardShortcuts');
+    expect(updated.effectiveShortcut('new-session')).toBe('');
+    expect(updated.effectiveShortcut('new-note')).toBe(saved['new-note']);
+    expect(updated.effectiveShortcut('sidebar')).toBe(saved.sidebar);
+
+    await saveShortcut('new-note', chord);
+    render(<KeyboardShortcutsSection />);
+    const row = screen.getByRole('button', { name: 'Change New Session shortcut' }).closest('li')!;
+    expect(row.textContent).toContain('Unassigned');
+  });
+
+  it('selects the project at positions 1–9 of the bar on every screen, and nothing where there is none', () => {
     const pick = vi.fn();
-    const client = new QueryClient();
-    const frame = (ids: number[]) => (
-      <QueryClientProvider client={client}>
-        <CommandDialog />
-        <div data-workspace-tabs="">
-          {ids.map((id) => <button key={id} role="tab" onClick={() => pick(id)}>{id}</button>)}
-        </div>
-      </QueryClientProvider>
+    const bar = (ids: number[]) => (
+      <div data-project-tabs="">
+        {ids.map((id) => <button key={id} role="tab" onClick={() => pick(id)}>{id}</button>)}
+      </div>
     );
     const order = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
-    const view = render(frame(order));
+    const show = renderWith(bar(order));
+    act(() => useUiStore.getState().setScreen('pull-requests'));
     for (let index = 1; index <= 9; index++) press(`Digit${index}`);
     expect(pick.mock.calls.flat()).toEqual(order.slice(0, 9));
     pick.mockClear();
     const reordered = [5, 4, 3, 2, 1, 10, 9, 8, 7, 6];
-    view.rerender(frame(reordered));
+    show(bar(reordered));
     for (let index = 1; index <= 9; index++) press(`Digit${index}`);
     expect(pick.mock.calls.flat()).toEqual(reordered.slice(0, 9));
-    view.rerender(frame([5]));
+    show(bar([5]));
     pick.mockClear();
     press('Digit2');
     expect(pick).not.toHaveBeenCalled();
+    expect(useUiStore.getState().screen).toBe('pull-requests');
   });
 
-  it('clicks only the selected tab’s close button and blocks repeats and dialogs', () => {
-    const close = vi.fn();
-    const other = vi.fn();
-    render(<QueryClientProvider client={new QueryClient()}>
-      <CommandDialog />
-      <div data-workspace-tabs="">
-        <div><button role="tab" aria-selected={false} /><button data-close-tab="" onClick={other} /></div>
-        <div><button role="tab" aria-selected /><button data-close-tab="" onClick={close} /></div>
-      </div>
-    </QueryClientProvider>);
+  it('closes the focused terminal, or else the drawer, or else the session, and asks as their buttons do', () => {
+    useUiStore.setState({ projectId: 'p1', sessionByProject: { p1: 's1' } });
+    const [first, second, drawer] = [vi.fn(), vi.fn(), vi.fn()];
+    const terminals = (
+      <section data-terminal-panel="">
+        <div><button role="tab" aria-selected={false} /><button data-close-tab="" onClick={first} /></div>
+        <div><button role="tab" aria-selected /><button data-close-tab="" onClick={second} /></div>
+        <textarea aria-label="Terminal input" />
+      </section>
+    );
+    const show = renderWith(<>{terminals}<button data-close-drawer="" onClick={drawer} /></>);
+    const input = screen.getByRole('textbox', { name: 'Terminal input' });
+    input.focus();
     expect(press('KeyW')).toBe(false);
     press('KeyW', { repeat: true });
-    expect(close).toHaveBeenCalledTimes(1);
-    expect(other).not.toHaveBeenCalled();
+    expect([first, second, drawer].map(({ mock }) => mock.calls.length)).toEqual([0, 1, 0]);
+
+    input.blur();
+    press('KeyW');
+    expect([first, second, drawer].map(({ mock }) => mock.calls.length)).toEqual([0, 1, 1]);
+    expect(useUiStore.getState().closeRequest).toBeNull();
+
+    show(terminals);
+    act(() => useUiStore.getState().setScreen('pull-requests'));
+    press('KeyW');
+    expect(useUiStore.getState().closeRequest).toBeNull();
+    act(() => useUiStore.getState().setScreen('projects'));
     const dialog = document.createElement('div');
     dialog.setAttribute('role', 'dialog');
     dialog.dataset.state = 'open';
     document.body.append(dialog);
     try {
-      press('KeyW');
-      expect(close).toHaveBeenCalledTimes(1);
+      expect(press('KeyW')).toBe(false);
+      expect(useUiStore.getState().closeRequest).toBeNull();
     } finally {
       dialog.remove();
     }
-    screen.getAllByRole('tab')[1].setAttribute('aria-selected', 'false');
+    press('KeyW');
+    // Its agent works, so the app asks first.
+    expect(useUiStore.getState().closeRequest?.id).toBe('s1');
+  });
+
+  it('shows the new session chat from any screen, where nothing closes', () => {
+    useUiStore.setState({ projectId: 'p1', sessionByProject: { p1: 's1' }, screen: 'pull-requests' });
+    renderWith();
+    press('KeyN');
+    expect(useUiStore.getState()).toMatchObject({ screen: 'projects', sessionByProject: { p1: null } });
     expect(press('KeyW')).toBe(false);
-    expect(close).toHaveBeenCalledTimes(1);
+    expect(useUiStore.getState()).toMatchObject({ projectId: 'p1', sessionByProject: { p1: null }, closeRequest: null });
+  });
+
+  it('finds in the focused terminal, or else in the drawer, or else in the conversation on view', () => {
+    const find = Object.fromEntries(['terminal', 'floating', 'drawer', 'hidden', 'chat'].map((name) => [name, vi.fn()]));
+    const scope = (name: string) => <div data-find-in-view="" ref={(element) => { element?.addEventListener('find-in-view', find[name]); }} />;
+    const rest = (
+      <>
+        <section data-terminal-panel=""><div data-find-in-view="" data-testid="terminal"><textarea aria-label="Terminal input" /></div></section>
+        <section id="floating-terminal-panel"><button>Floating terminal</button>{scope('floating')}</section>
+        <div {...{ inert: '' }} data-slot="chat">{scope('hidden')}</div>
+        <div data-slot="chat">{scope('chat')}</div>
+      </>
+    );
+    const show = renderWith(<>{rest}<section data-drawer="">{scope('drawer')}</section></>);
+    screen.getByTestId('terminal').addEventListener('find-in-view', find.terminal);
+    const found = () => Object.keys(find).filter((name) => {
+      const { calls } = find[name].mock;
+      return calls.splice(0).length;
+    });
+    screen.getByRole('textbox', { name: 'Terminal input' }).focus();
+    press('KeyF');
+    expect(found()).toEqual(['terminal']);
+    screen.getByRole('button', { name: 'Floating terminal' }).focus();
+    press('KeyF');
+    expect(found()).toEqual(['floating']);
+    screen.getByRole('button', { name: 'Floating terminal' }).blur();
+    press('KeyF');
+    expect(found()).toEqual(['drawer']);
+    show(rest);
+    press('KeyF');
+    expect(found()).toEqual(['chat']);
   });
 
   it('edits a binding, reports a conflict, and restores the default', async () => {
     render(<KeyboardShortcutsSection />);
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Close Tab' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Change Close Tab shortcut' }));
-    const recorder = screen.getByRole('textbox', { name: 'Record shortcut for Close Tab' });
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Close Terminal, File or Session' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Change Close Terminal, File or Session shortcut' }));
+    const recorder = screen.getByRole('textbox', { name: 'Record shortcut for Close Terminal, File or Session' });
     fireEvent.keyDown(recorder, { ...modifier, code: 'Digit1', key: '1' });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect((await screen.findByRole('alert')).textContent).toMatch(/Switch to Tab 1/);
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Switch to Project 1/);
     fireEvent.keyDown(recorder, { ...modifier, shiftKey: true, code: 'KeyW', key: 'W' });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     const replacement = IS_MAC ? 'Meta+Shift+KeyW' : 'Control+Shift+KeyW';
     await waitFor(() => expect(effectiveShortcut('close-tab')).toBe(replacement));
     expect(JSON.parse(localStorage.getItem(storageKey)!)['close-tab']).toBe(replacement);
     expect(matchShortcut(new KeyboardEvent('keydown', { ...modifier, code: 'KeyW' }))).toBeUndefined();
-    fireEvent.click(await screen.findByRole('button', { name: 'Reset Close Tab shortcut' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Reset Close Terminal, File or Session shortcut' }));
     await waitFor(() => expect(matchShortcut(new KeyboardEvent('keydown', { ...modifier, code: 'KeyW' }))).toBe('close-tab'));
   });
 
   it('explains a conflict in the row of the last shortcut and links it to the recorder', async () => {
     render(<KeyboardShortcutsSection />);
-    fireEvent.click(screen.getByRole('button', { name: 'Change Close Tab shortcut' }));
-    const recorder = screen.getByRole('textbox', { name: 'Record shortcut for Close Tab' });
+    fireEvent.click(screen.getByRole('button', { name: 'Change Close Terminal, File or Session shortcut' }));
+    const recorder = screen.getByRole('textbox', { name: 'Record shortcut for Close Terminal, File or Session' });
     fireEvent.keyDown(recorder, { ...modifier, code: 'Digit1', key: '1' });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toMatch(/Switch to Tab 1 and Close Tab/);
+    expect(alert.textContent).toMatch(/Switch to Project 1 and Close Terminal, File or Session/);
     expect(alert.closest('li')).toBe(recorder.closest('li'));
     expect(recorder.getAttribute('aria-describedby')).toBe(alert.id);
     expect(screen.getAllByRole('alert')).toHaveLength(1);
@@ -120,10 +199,10 @@ describe('keyboard shortcuts', () => {
     await saveShortcut('close-tab', IS_MAC ? 'Meta+Shift+KeyW' : 'Control+Shift+KeyW');
     await saveShortcut('sidebar', closeDefault);
     render(<KeyboardShortcutsSection />);
-    const reset = screen.getByRole('button', { name: 'Reset Close Tab shortcut' });
+    const reset = screen.getByRole('button', { name: 'Reset Close Terminal, File or Session shortcut' });
     fireEvent.click(reset);
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toMatch(/Toggle Sidebar and Close Tab/);
+    expect(alert.textContent).toMatch(/Toggle Sidebar and Close Terminal, File or Session/);
     expect(alert.closest('li')).toBe(reset.closest('li'));
     expect(effectiveShortcut('close-tab')).not.toBe(closeDefault);
   });

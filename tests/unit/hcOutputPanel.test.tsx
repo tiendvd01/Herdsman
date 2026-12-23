@@ -5,8 +5,11 @@ import { MessageList } from '@/components/conversation/MessageList';
 import { RightPanel } from '@/components/panels/RightPanel';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { api } from '@/lib/api';
+import { qk } from '@/lib/queries';
+import type { Project } from '@/lib/types';
 import { useSessionStore } from '@/stores/useSessionStore';
 import { useUiStore } from '@/stores/useUiStore';
+import { testSession } from './testSession';
 
 vi.mock('@tanstack/react-virtual', () => ({
   useVirtualizer: ({ count }: { count: number }) => ({
@@ -20,12 +23,23 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   useSessionStore.getState().release('session');
-  useUiStore.setState({ agentOutput: null, rightOpen: true, rightTab: 'agents', workspaceId: null, sessionByWorkspace: {} });
+  useUiStore.setState({ agentOutput: null, rightOpen: true, rightTab: 'agents', projectId: null, sessionByProject: {} });
 });
 
+/** A client that knows the session on view. */
+function clientWithSession() {
+  const projects = [{ id: 'p1', name: 'Project', path: '/project' } as Project];
+  const sessions = [testSession({ id: 'session' })];
+  vi.spyOn(api, 'projectList').mockResolvedValue(projects);
+  vi.spyOn(api, 'sessionList').mockResolvedValue(sessions);
+  vi.spyOn(api, 'worktreeList').mockResolvedValue([]);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(qk.projects, projects);
+  client.setQueryData(qk.sessionList, sessions);
+  return client;
+}
+
 it('moves hc output from the conversation to Agents and retains captured output if the terminal is gone', async () => {
-  vi.spyOn(api, 'projectList').mockResolvedValue([]);
-  vi.spyOn(api, 'sessionHistory').mockResolvedValue([]);
   vi.spyOn(api, 'agentTree').mockResolvedValue(null);
   vi.spyOn(api, 'hcOutputTarget').mockImplementation(async (_sessionId, toolId) => {
     if (toolId === 'live') return 't7-1';
@@ -36,7 +50,7 @@ it('moves hc output from the conversation to Agents and retains captured output 
     text: '\x1b[31m<test failure>\x1b[0m',
     complete: false,
   });
-  useUiStore.setState({ rightOpen: false, rightTab: 'project-files', workspaceId: 'workspace', sessionByWorkspace: { workspace: 'session' } });
+  useUiStore.setState({ rightOpen: false, rightTab: 'project-files', projectId: 'p1', sessionByProject: { p1: 'session' } });
   useSessionStore.getState().applyEvents('session', [
     { type: 'tool_use', seq: 1, ts: 1, tool_use_id: 'live', tool: 'Bash', input: { command: 'hc read t7' } },
     { type: 'tool_result', seq: 2, ts: 2, tool_use_id: 'live', is_error: false, content: 'captured hc output' },
@@ -45,7 +59,7 @@ it('moves hc output from the conversation to Agents and retains captured output 
     { type: 'tool_use', seq: 5, ts: 5, tool_use_id: 'plain', tool: 'Bash', input: { command: 'echo plain' } },
     { type: 'tool_result', seq: 6, ts: 6, tool_use_id: 'plain', is_error: false, content: 'ordinary output' },
   ]);
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = clientWithSession();
   const { container } = render(
     <QueryClientProvider client={client}>
       <TooltipProvider>
@@ -73,8 +87,6 @@ it('moves hc output from the conversation to Agents and retains captured output 
 });
 
 it('shows native and verified hc subagents without a false empty state', async () => {
-  vi.spyOn(api, 'projectList').mockResolvedValue([]);
-  vi.spyOn(api, 'sessionHistory').mockResolvedValue([]);
   vi.spyOn(api, 'agentTree').mockResolvedValue({
     terminal: 't1', title: 'Parent', state: 'live', status: null, kind: null, progress: null, children: [],
   });
@@ -82,15 +94,15 @@ it('shows native and verified hc subagents without a false empty state', async (
     address: 't2', name: 'Terminal reviewer', state: 'finished', exit_code: 0,
   });
   vi.spyOn(api, 'terminalRead').mockResolvedValue('Terminal review complete');
-  useUiStore.setState({ rightOpen: true, rightTab: 'agents', workspaceId: 'workspace', sessionByWorkspace: { workspace: 'session' } });
+  useUiStore.setState({ rightOpen: true, rightTab: 'agents', projectId: 'p1', sessionByProject: { p1: 'session' } });
   useSessionStore.getState().applyEvents('session', [
     { type: 'activity_status', seq: 1, ts: 1, activity_id: 'claude-task:child', agent_id: 'child',
       label: 'Native reviewer', status: 'running' },
     { type: 'tool_use', seq: 2, ts: 2, tool_use_id: 'launch', tool: 'Bash', input: { command: 'hc run --bg claude' } },
   ]);
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = clientWithSession();
   render(
-    <QueryClientProvider client={queryClient}>
+    <QueryClientProvider client={client}>
       <TooltipProvider>
         <MessageList sessionId="session" working agentName="Claude" />
         <RightPanel />

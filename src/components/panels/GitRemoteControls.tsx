@@ -4,12 +4,13 @@ import { openOriginal, type WorktreePull } from '@/components/layout/PullRequest
 import { Button } from '@/components/ui/button';
 import { api, errMsg, type GitRemoteStatus } from '@/lib/api';
 import { qk } from '@/lib/queries';
+import type { Folder } from '@/lib/types';
 
-export function useGitRemoteStatus(workspaceId: string | null) {
+export function useGitRemoteStatus(folder: Folder | null) {
   return useQuery({
-    queryKey: ['git-remote-status', workspaceId],
-    queryFn: () => api.gitRemoteStatus(workspaceId!),
-    enabled: !!workspaceId,
+    queryKey: ['git-remote-status', folder?.path],
+    queryFn: () => api.gitRemoteStatus(folder!),
+    enabled: !!folder,
     retry: false,
     refetchInterval: 15_000,
   });
@@ -22,8 +23,8 @@ export type WorktreePullsByProject = Record<string, {
   worktreePulls?: WorktreePull[];
 }>;
 
-export function GitRemoteControls({ workspaceId, status, pullRequestsByProject }: {
-  workspaceId: string;
+export function GitRemoteControls({ folder, status, pullRequestsByProject }: {
+  folder: Folder;
   status: GitRemoteStatus;
   pullRequestsByProject?: WorktreePullsByProject;
 }) {
@@ -46,12 +47,12 @@ export function GitRemoteControls({ workspaceId, status, pullRequestsByProject }
     setPushing(true);
     setError(undefined);
     try {
-      await api.gitPushBranch(workspaceId, branch, head);
-      await queryClient.invalidateQueries({ queryKey: qk.gitHistory(workspaceId) });
+      await api.gitPushBranch(folder, branch, head);
+      await queryClient.invalidateQueries({ queryKey: qk.gitHistory(folder.path) });
     } catch (error) {
       setError(errMsg(error));
     } finally {
-      await queryClient.invalidateQueries({ queryKey: ['git-remote-status', workspaceId] });
+      await queryClient.invalidateQueries({ queryKey: ['git-remote-status', folder.path] });
       setPushing(false);
     }
   }

@@ -8,6 +8,7 @@ vi.mock('@/lib/api', () => ({
   errMsg: String,
 }));
 
+const folder = { projectId: 'project', sessionId: 'session' };
 const cleanup: (() => void)[] = [];
 afterEach(() => {
   cleanup.splice(0).forEach((dispose) => dispose());
@@ -17,7 +18,7 @@ afterEach(() => {
 async function open() {
   const status = vi.fn();
   const doc = 'let value = 1;';
-  const hover = editorHover('project', 'workspace', 'src/main.ts', doc, status);
+  const hover = editorHover(folder, 'src/main.ts', doc, status);
   const view = new EditorView({ parent: document.body, doc, extensions: hover.extensions });
   cleanup.push(() => { hover.dispose(); view.destroy(); });
   await vi.waitFor(() => expect(status).toHaveBeenLastCalledWith(null));
@@ -56,7 +57,7 @@ it('discards a pending result after an edit', async () => {
 it('keeps the editor usable when the language server is unavailable', async () => {
   vi.mocked(api.editorLspOpen).mockRejectedValueOnce('Server unavailable');
   const status = vi.fn();
-  const hover = editorHover('project', 'workspace', 'index.js', 'let value = 1;', status);
+  const hover = editorHover(folder, 'index.js', 'let value = 1;', status);
   const view = new EditorView({ parent: document.body, doc: 'let value = 1;', extensions: hover.extensions });
   cleanup.push(() => { hover.dispose(); view.destroy(); });
 

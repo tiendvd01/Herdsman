@@ -5,8 +5,8 @@
 // Alignment rules:
 //   R1  Trailing action buttons in the same column share one right edge and one size
 //       (`icon-sm` in the sidebar): no extra pr-* / right-* on a single row.
-//   R2  Each indent level is one step of the scale (exception: the workspace tree line).
-//   R3  The sidebar, main and side-panel headers are all h-14 / min-h-14 so their borders line up.
+//   R2  Each indent level is one step of the scale (exception: the line of a session's workers).
+//   R3  The title line and the side-panel header are both h-shell-bar so their borders line up.
 //   R4  Buttons shown only on hover/focus use opacity or absolute positioning so they never
 //       shift other buttons in the column.
 
@@ -24,7 +24,7 @@ export const SPACING_STEPS = [
 /** Values outside the scale that are allowed on purpose. Each must still be used in its file. */
 export const SPACING_EXCEPTIONS: readonly { file: string; token: string; reason: string }[] = [
   { file: 'src/lib/platform.ts', token: 'pl-[84px]', reason: 'room for the macOS traffic lights; size set by the OS' },
-  { file: 'src/components/workspace/WorkspaceTreeItem.tsx', token: 'pl-8.5', reason: 'lines the pull request chips up under the workspace name: size-7 icon column + gap-1.5' },
+  { file: 'src/components/project/ProjectBar.tsx', token: 'pr-16', reason: 'free part of the title bar with which the user moves the window' },
 ];
 
 const ALLOWED = new Set<string>(['0', ...SPACING_STEPS.map((s) => s.step)]);

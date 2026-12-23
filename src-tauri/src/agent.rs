@@ -4,14 +4,14 @@ use crate::diagnostics::{record, BridgeEvent};
 use crate::error::{AppError, AppResult};
 use crate::hc::Terminal;
 use crate::state::AppState;
-use crate::store::{self, IndexItem, Session, Workspace};
+use crate::store::{self, IndexItem, Session};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use crate::agent_runtime::Runtime;
 use std::time::SystemTime;
 use std::fs::File;
-use std::io::{BufRead, BufReader as FileReader, Read, Seek, SeekFrom};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -92,7 +92,7 @@ fn prepare_session_storage(st: &AppState, s: &Session, fresh: bool) -> AppResult
     Ok(recovered)
 }
 
-pub async fn spawn_sidecar(st: &AppState, s: &Session, ws: &Workspace) -> AppResult<Terminal> {
+pub async fn spawn_sidecar(st: &AppState, s: &Session) -> AppResult<Terminal> {
     match UnixStream::connect(st.sock_path(&s.id)).await {
         Ok(_) => return Err(AppError::new("session_busy", "A running agent still owns this session. Try again shortly.")),
         Err(error) if matches!(error.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused) => {}
@@ -101,25 +101,21 @@ pub async fn spawn_sidecar(st: &AppState, s: &Session, ws: &Workspace) -> AppRes
     let recovered = prepare_session_storage(st, s, false)?;
     let mut warnings = Vec::new();
     if s.engine == "claude" {
-        warnings = crate::project_skills::prepare_missing(st, ws, &s.id).await;
+        warnings = crate::project_skills::prepare_missing(st, s).await;
     }
-    spawn_with_skills(st, s, ws, warnings, false, recovered).await
+    spawn_with_skills(st, s, warnings, false, recovered).await
 }
 
-pub async fn spawn_new_sidecar(st: &AppState, s: &Session, ws: &Workspace) -> AppResult<Terminal> {
+pub async fn spawn_new_sidecar(st: &AppState, s: &Session) -> AppResult<Terminal> {
     let recovered = prepare_session_storage(st, s, true)?;
     let mut warnings = Vec::new();
     if s.engine == "claude" {
-        warnings = crate::project_skills::prepare(st, ws, &s.id).await;
+        warnings = crate::project_skills::prepare(st, s).await;
     }
-    spawn_with_skills(st, s, ws, warnings, true, recovered).await
+    spawn_with_skills(st, s, warnings, true, recovered).await
 }
 
-async fn spawn_with_skills(st: &AppState, s: &Session, ws: &Workspace, mut warnings: Vec<String>, fresh: bool, recovered: bool) -> AppResult<Terminal> {
-    if !fresh {
-        // Resuming replaces any failed background start.
-        st.starting.lock().remove(&s.id);
-    }
+async fn spawn_with_skills(st: &AppState, s: &Session, mut warnings: Vec<String>, fresh: bool, recovered: bool) -> AppResult<Terminal> {
     let hc = st.hc()?;
     let node = st
         .node
@@ -131,7 +127,7 @@ async fn spawn_with_skills(st: &AppState, s: &Session, ws: &Workspace, mut warni
         "--session".into(),
         s.id.clone(),
         "--cwd".into(),
-        ws.work_dir.clone(),
+        s.work_dir.clone(),
         "--engine".into(),
         s.engine.clone(),
         "--permission-mode".into(),
@@ -167,7 +163,7 @@ async fn spawn_with_skills(st: &AppState, s: &Session, ws: &Workspace, mut warni
             let claude = Runtime::Claude.ensure(st).await?;
             argv.extend(["--claude-binary".into(), claude.to_string_lossy().into()]);
         }
-        warnings.extend(crate::mcp::prepare_launch(st, ws, &s.id, fresh));
+        warnings.extend(crate::mcp::prepare_launch(st, s, fresh));
         let plugin = crate::project_skills::plugin_path(&st.session_dir(&s.id));
         if plugin.is_dir() {
             argv.extend(["--project-skills-plugin".into(), plugin.to_string_lossy().into()]);
@@ -185,26 +181,25 @@ async fn spawn_with_skills(st: &AppState, s: &Session, ws: &Workspace, mut warni
         }
     }
     if matches!(s.engine.as_str(), "claude" | "codex") {
-        match crate::workspace_mcp::prepare_session(st, &s.id) {
+        match crate::herdsman_mcp::prepare_session(st, &s.id) {
             Ok(()) => {
-                argv.push("--workspace-mcp".into());
-                if !crate::orchestration::is_worker(&st.db.lock(), &s.id, ws.branch.as_deref())? {
+                argv.push("--herdsman-mcp".into());
+                if !crate::orchestration::is_worker(&st.db.lock(), &s.id, s.branch.as_deref())? {
                     argv.push("--conductor".into());
                 }
             }
-            Err(error) => eprintln!("Could not attach the workspace MCP for session {}: {error}", s.id),
+            Err(error) => eprintln!("Could not attach the Herdsman MCP for session {}: {error}", s.id),
         }
     }
     let labels = [
         ("herdsman.app", "1".to_string()),
         ("herdsman.kind", "session".to_string()),
-        ("herdsman.project", ws.project_id.clone()),
-        ("herdsman.workspace", ws.id.clone()),
+        ("herdsman.project", s.project_id.clone()),
         ("herdsman.session", s.id.clone()),
         ("herdsman.engine", s.engine.clone()),
     ];
     let name = format!("hs-{}", s.id);
-    let term = match hc.run_named(&argv, &ws.work_dir, &labels, Some(&name)).await {
+    let term = match hc.run_named(&argv, &s.work_dir, &labels, Some(&name)).await {
         Ok(term) => term,
         Err(error) => {
             // The sidecar never started, so nobody will delete the secrets file it was meant to read.
@@ -218,24 +213,6 @@ async fn spawn_with_skills(st: &AppState, s: &Session, ws: &Workspace, mut warni
 }
 
 async fn connect(st: &AppState, sid: &str, attempts: u32) -> AppResult<UnixStream> {
-    wait_for_start(st, sid).await?;
-    connect_now(st, sid, attempts).await
-}
-
-async fn wait_for_start(st: &AppState, sid: &str) -> AppResult<()> {
-    let pending = st.starting.lock().get(sid).cloned();
-    if let Some(mut rx) = pending {
-        // A new session's sidecar is still launching; wait for it instead of timing out.
-        if let Ok(result) = rx.wait_for(|r| r.is_some()).await {
-            if let Some(Err((code, message))) = result.clone() {
-                return Err(AppError::new(&code, message));
-            }
-        }
-    }
-    Ok(())
-}
-
-async fn connect_now(st: &AppState, sid: &str, attempts: u32) -> AppResult<UnixStream> {
     let path = st.sock_path(sid);
     let startup_error = st.session_dir(sid).join("metadata-startup-error");
     let mut last = String::new();
@@ -266,11 +243,6 @@ pub async fn command(st: &AppState, sid: &str, cmd: Value) -> AppResult<Value> {
     send_command(connect(st, sid, 25).await?, sid, cmd).await
 }
 
-/// `command` for the task that is itself starting the sidecar: skips the start gate.
-pub(crate) async fn command_while_starting(st: &AppState, sid: &str, cmd: Value) -> AppResult<Value> {
-    send_command(connect_now(st, sid, 25).await?, sid, cmd).await
-}
-
 pub(crate) async fn wait_for_sidecar(st: &AppState, sid: &str) -> AppResult<()> {
     let stream = connect(st, sid, 25).await?;
     let (reader, mut writer) = stream.into_split();
@@ -279,10 +251,9 @@ pub(crate) async fn wait_for_sidecar(st: &AppState, sid: &str) -> AppResult<()> 
 }
 
 pub fn lock_session_lifecycle(st: &AppState, session: &Session) -> AppResult<File> {
-    let dir = st.data_dir.join("session-locks");
-    std::fs::create_dir_all(&dir)?;
+    std::fs::create_dir_all(st.data_dir.join("session-locks"))?;
     let lock = File::options().read(true).write(true).create(true).truncate(false)
-        .open(dir.join(&session.id))?;
+        .open(st.lock_path(&session.id))?;
     match lock.try_lock() {
         Ok(()) => Ok(lock),
         Err(std::fs::TryLockError::WouldBlock) => Err(AppError::new(
@@ -297,7 +268,6 @@ pub async fn session_terminals(st: &AppState, session: &Session) -> AppResult<Ve
         ("herdsman.app", "1"),
         ("herdsman.kind", "session"),
         ("herdsman.session", &session.id),
-        ("herdsman.workspace", &session.workspace_id),
         ("herdsman.engine", &session.engine),
     ], true).await
 }
@@ -624,7 +594,7 @@ async fn run_view(st: Arc<AppState>, sid: &str) -> AppResult<()> {
                         let (state, kind, changed) = {
                             let db = st.db.lock();
                             let current = store::session_get(&db, sid)?;
-                            if current.hc_terminal != session.hc_terminal || current.workspace_id != session.workspace_id {
+                            if current.hc_terminal != session.hc_terminal {
                                 continue;
                             }
                             let (state, kind) = reconciled_session_status(&st, &current, terminal);
@@ -632,7 +602,7 @@ async fn run_view(st: Arc<AppState>, sid: &str) -> AppResult<()> {
                             (state, kind, changed)
                         };
                         if changed || kind == Some("stopped_by_restart") {
-                            st.emit("status:changed", json!({"session_id": sid, "workspace_id": session.workspace_id, "state": state, "kind": kind}));
+                            st.emit("status:changed", json!({"session_id": sid, "project_id": session.project_id, "state": state, "kind": kind}));
                         }
                         record(&session_dir, BridgeEvent::ReadingSavedHistory, cursor);
                         emit_saved_history(&st, sid).await?;
@@ -798,7 +768,6 @@ fn persist_events(st: &AppState, sid: &str, events: &[Value]) {
     let terminal_stopped_by_restart = session.hc_terminal.as_ref().is_some_and(|address| {
         st.terminals.lock().get(address).is_some_and(stopped_by_restart)
     });
-    let ws = store::workspace_get(&db, &session.workspace_id).ok();
     let mut max_seq = session.last_seen_seq;
     let mut items: Vec<(i64, String, String)> = Vec::new();
     let mut rewinds = Vec::new();
@@ -814,7 +783,7 @@ fn persist_events(st: &AppState, sid: &str, events: &[Value]) {
                 let kind = ev.get("kind").cloned().unwrap_or(Value::Null);
                 let completed = kind.as_str() == Some("turn_complete");
                 if store::session_set_status(&db, sid, state).unwrap_or(false) || completed {
-                    let mut status = json!({"session_id": sid, "workspace_id": session.workspace_id, "state": state, "kind": kind});
+                    let mut status = json!({"session_id": sid, "project_id": session.project_id, "state": state, "kind": kind});
                     if completed {
                         if let Some((seq, ts)) = completed_turn_before(&st.session_dir(sid).join("events.ndjson"), Some(seq as u64)) {
                             status["completion_seq"] = json!(seq);
@@ -859,14 +828,12 @@ fn persist_events(st: &AppState, sid: &str, events: &[Value]) {
             }
         }
     }
-    if let Some(ws) = ws {
-        if !items.is_empty() || !rewinds.is_empty() {
-            let idx: Vec<IndexItem> = items
-                .iter()
-                .map(|(seq, role, text)| IndexItem { session_id: sid, workspace_id: &ws.id, project_id: &ws.project_id, seq: *seq, role, text })
-                .collect();
-            let _ = store::index_messages_after_rewind(&db, &idx, sid, max_seq, &rewinds);
-        }
+    if !items.is_empty() || !rewinds.is_empty() {
+        let idx: Vec<IndexItem> = items
+            .iter()
+            .map(|(seq, role, text)| IndexItem { session_id: sid, project_id: &session.project_id, seq: *seq, role, text })
+            .collect();
+        let _ = store::index_messages_after_rewind(&db, &idx, sid, max_seq, &rewinds);
     }
     let _ = store::session_set_seen(&db, sid, max_seq);
 }
@@ -899,69 +866,13 @@ pub fn index_text(ev: &Value) -> Option<(String, String)> {
     }
 }
 
-fn matches_legacy_prompt_title(path: &Path, saved: &str) -> bool {
-    let Ok(file) = File::open(path) else { return false };
-    for line in FileReader::new(file).lines().map_while(Result::ok) {
-        let Ok(event) = serde_json::from_str::<Value>(&line) else { continue };
-        if event["type"] == "user_message" && event["source"] == "app" {
-            let Some(text) = event["text"].as_str() else { return false };
-            let title = text.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("Session");
-            return saved == title || title.char_indices().nth(40).is_some_and(|(cut, _)| {
-                format!("{}…", title[..cut].trim_end()) == saved
-            });
-        }
-    }
-    false
-}
-
-/// Remove older prompt-derived names only when the recorded prompt matches.
-fn clear_legacy_prompt_titles(st: &AppState) -> AppResult<()> {
-    const KEY: &str = "legacy_prompt_titles_cleared";
-    let sessions = {
-        let db = st.db.lock();
-        if store::setting_get(&db, KEY)?.is_some() {
-            return Ok(());
-        }
-        store::session_all(&db)?
-    };
-    let mut repairs = Vec::new();
-    let mut workspace_names = HashSet::new();
-    for session in &sessions {
-        let Some(saved) = session.title.as_deref() else { continue };
-        let path = st.session_dir(&session.id).join("events.ndjson");
-        if matches_legacy_prompt_title(&path, saved) {
-            repairs.push((&session.id, saved));
-            workspace_names.insert((&session.workspace_id, saved));
-        }
-    }
-    let mut db = st.db.lock();
-    let tx = db.transaction()?;
-    let mut changed = 0;
-    for (id, saved) in repairs {
-        changed += tx.execute("UPDATE sessions SET title = NULL WHERE id = ?1 AND title = ?2", rusqlite::params![id, saved])?;
-    }
-    for (id, saved) in workspace_names {
-        changed += tx.execute("UPDATE workspaces SET name = NULL WHERE id = ?1 AND name = ?2", rusqlite::params![id, saved])?;
-    }
-    store::setting_set(&tx, KEY, "true")?;
-    tx.commit()?;
-    drop(db);
-    if changed > 0 {
-        st.emit("workspace:changed", json!({}));
-    }
-    Ok(())
-}
-
 fn refresh_session_titles(st: &AppState, claude_projects: Option<&Path>, untitled: &mut HashMap<PathBuf, SystemTime>) -> AppResult<()> {
     let sessions = store::session_all(&st.db.lock())?;
     let mut checked = HashSet::new();
     let mut changed = false;
 
     for session in sessions {
-        let previous = session.title.as_deref();
-        let repair = session.engine == "claude"
-            && previous.is_some_and(|title| title.starts_with(claude_history::TASK_NOTIFICATION_PREFIX));
-        if previous.is_some() && !repair {
+        if session.title.is_some() && !session.title_from_prompt {
             continue;
         }
         // Read persisted titles even when the session view is closed.
@@ -982,32 +893,24 @@ fn refresh_session_titles(st: &AppState, claude_projects: Option<&Path>, untitle
             if untitled.get(&path) == Some(&modified) {
                 return None;
             }
-            let title = claude_history::session_title(&path, repair)
-                .filter(|title| Some(title.as_str()) != previous);
+            let title = claude_history::session_title(&path);
             if title.is_none() {
                 untitled.insert(path, modified);
             }
             title
         });
-        let Some(title) = title.as_deref().filter(|title| Some(*title) != previous) else { continue };
-        changed |= store::update_conversation_title(&mut st.db.lock(), &session.id, &session.workspace_id, previous, title)?;
+        let Some(title) = title else { continue };
+        changed |= store::session_set_agent_title(&st.db.lock(), &session.id, &title)?;
     }
 
     untitled.retain(|path, _| checked.contains(path));
     if changed {
-        st.emit("workspace:changed", json!({}));
+        st.emit("sessions:changed", json!({}));
     }
     Ok(())
 }
 
 pub async fn watch_session_titles(st: Arc<AppState>) {
-    let cleanup_state = st.clone();
-    let _ = tokio::task::spawn_blocking(move || {
-        if let Err(error) = clear_legacy_prompt_titles(&cleanup_state) {
-            eprintln!("Could not clear legacy conversation titles: {}", error.message);
-        }
-    }).await;
-
     let projects = claude_history::claude_dir().map(|dir| dir.join("projects"));
     let mut untitled = HashMap::new();
     loop {
@@ -1184,11 +1087,6 @@ fn reconcile(st: &AppState, t: &Terminal) {
             let Some(sid) = t.label("herdsman.session") else { return };
             let db = st.db.lock();
             let Ok(s) = store::session_get(&db, sid) else { return };
-            if t.label("herdsman.workspace").is_some_and(|id| id != s.workspace_id)
-                || store::workspace_get(&db, &s.workspace_id).is_ok_and(|w| w.deleted_at.is_some())
-            {
-                return;
-            }
             if s.hc_terminal.as_deref() != Some(t.address.as_str()) {
                 // terminal cũ của session (trước lần resume): bỏ qua
                 if s.hc_terminal.is_some() {
@@ -1215,7 +1113,7 @@ fn reconcile(st: &AppState, t: &Terminal) {
             if completion.is_some() && kind.is_none() {
                 kind = Some("turn_complete");
             }
-            let mut event = json!({"session_id": sid, "workspace_id": s.workspace_id, "state": state, "kind": kind});
+            let mut event = json!({"session_id": sid, "project_id": s.project_id, "state": state, "kind": kind});
             if let Some((seq, ts)) = completion {
                 event["completion"] = json!({"seq": seq, "ts": ts, "title": s.title});
             }
@@ -1234,7 +1132,7 @@ fn mark_lost(st: &AppState, known: &HashMap<String, Terminal>) {
         if s.hc_terminal.as_ref().is_some_and(|t| !known.contains_key(t)) && !matches!(s.status.as_str(), "done" | "error") {
             let (state, kind) = reconciled_session_status(st, &s, None);
             if store::session_set_status(&db, &s.id, state).unwrap_or(false) {
-                st.emit("status:changed", json!({"session_id": s.id, "workspace_id": s.workspace_id, "state": state, "kind": kind}));
+                st.emit("status:changed", json!({"session_id": s.id, "project_id": s.project_id, "state": state, "kind": kind}));
             }
         }
     }
@@ -1283,7 +1181,7 @@ pub async fn watch_hc(st: Arc<AppState>) {
             if ty == "removed" {
                 let removed = st.terminals.lock().remove(&addr);
                 if let Some(t) = removed.filter(|t| t.label("herdsman.kind") == Some("terminal")) {
-                    st.emit("terminals:changed", json!({"workspace_id": t.label("herdsman.workspace")}));
+                    st.emit("terminals:changed", json!({"folder": t.label("herdsman.folder")}));
                 }
                 st.emit("agents:changed", json!({"terminal": addr}));
                 continue;
@@ -1294,7 +1192,7 @@ pub async fn watch_hc(st: Arc<AppState>) {
             if let Ok(t) = hc.get(&addr).await {
                 st.terminals.lock().insert(addr.clone(), t.clone());
                 if t.label("herdsman.kind") == Some("terminal") && matches!(ty.as_str(), "created" | "finished" | "lost" | "restarted" | "labels") {
-                    st.emit("terminals:changed", json!({"workspace_id": t.label("herdsman.workspace")}));
+                    st.emit("terminals:changed", json!({"folder": t.label("herdsman.folder")}));
                 }
                 reconcile(&st, &t);
                 st.wake.notify_one();
@@ -1510,37 +1408,18 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn connect_waits_for_a_background_start_and_reports_its_error() {
-        let dir = tempfile::tempdir().unwrap();
-        let db = store::open_memory().unwrap();
-        let st = Arc::new(AppState::new(Box::new(|_, _| {}), db, dir.path().into(), None, None, Default::default()));
-        let (tx, rx) = tokio::sync::watch::channel(None);
-        st.starting.lock().insert("s1".into(), rx);
-        let waiting = tokio::spawn({
-            let st = st.clone();
-            async move { connect(&st, "s1", 1).await.map(|_| ()) }
-        });
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        assert!(!waiting.is_finished(), "connect must wait while the sidecar is starting");
-        tx.send(Some(Err(("node_missing".into(), "no node".into())))).unwrap();
-        let error = waiting.await.unwrap().unwrap_err();
-        assert_eq!(error.code, "node_missing");
-    }
-
     #[test]
     fn startup_index_stops_at_a_required_unknown_or_invalid_event() {
         let dir = tempfile::tempdir().unwrap();
         let db = store::open(&dir.path().join("herdsman.db")).unwrap();
         let project = store::project_add(&db, "Project", "/project").unwrap();
-        store::workspace_insert(&db, "ws", &project.id, None, "project", "/project", None, None).unwrap();
         let st = AppState::new(Box::new(|_, _| {}), db, dir.path().into(), None, None, Default::default());
 
         for bad in [
             json!({"type": "future_activity", "required": true, "seq": 3, "ts": 3}),
             json!({"type": "status", "state": 42, "seq": 3, "ts": 3}),
         ] {
-            let session = store::session_insert(&st.db.lock(), "ws", "claude", "ask", None).unwrap();
+            let session = store::session_insert(&st.db.lock(), &store::Folder::project(&project), "claude", "ask", None).unwrap();
             let directory = st.session_dir(&session.id);
             std::fs::create_dir_all(&directory).unwrap();
             let working = json!({"type": "status", "state": "working", "seq": 1, "ts": 1});
@@ -1559,9 +1438,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = store::open(&dir.path().join("herdsman.db")).unwrap();
         let project = store::project_add(&db, "Project", "/project").unwrap();
-        store::workspace_insert(&db, "ws", &project.id, None, "project", "/project", None, None).unwrap();
         let st = AppState::new(Box::new(|_, _| {}), db, dir.path().into(), None, None, Default::default());
-        let session = store::session_insert(&st.db.lock(), "ws", "claude", "ask", None).unwrap();
+        let session = store::session_insert(&st.db.lock(), &store::Folder::project(&project), "claude", "ask", None).unwrap();
         let delta = json!({"type": "delta", "seq": null, "ts": 1, "message_id": "m", "text": "a"});
 
         let (sent, received) = std::sync::mpsc::channel();
@@ -1655,7 +1533,6 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = store::open_memory().unwrap();
         let project = store::project_add(&db, "Project", "/project").unwrap();
-        store::workspace_insert(&db, "ws", &project.id, None, "project", "/project", None, None).unwrap();
         let statuses = Arc::new(parking_lot::Mutex::new(Vec::new()));
         let emitted = statuses.clone();
         let st = AppState::new(Box::new(move |event, payload| {
@@ -1677,7 +1554,7 @@ mod tests {
         ] {
             let session = {
                 let db = st.db.lock();
-                let session = store::session_insert(&db, "ws", "echo", "ask", None).unwrap();
+                let session = store::session_insert(&db, &store::Folder::project(&project), "echo", "ask", None).unwrap();
                 store::session_set_terminal(&db, &session.id, Some("t1")).unwrap();
                 store::session_set_status(&db, &session.id, saved_state).unwrap();
                 session
@@ -1704,7 +1581,7 @@ mod tests {
 
             assert_eq!(store::session_get(&st.db.lock(), &session.id).unwrap().status, state);
             let statuses = std::mem::take(&mut *statuses.lock());
-            assert_eq!(statuses, [json!({"session_id": session.id, "workspace_id": "ws", "state": state, "kind": kind})]);
+            assert_eq!(statuses, [json!({"session_id": session.id, "project_id": project.id, "state": state, "kind": kind})]);
         }
     }
 
@@ -1725,124 +1602,55 @@ mod title_backfill_tests {
     use super::*;
 
     #[test]
-    fn saved_agent_titles_update_untitled_sessions_and_prompt_named_workspaces() {
+    fn a_saved_agent_title_replaces_no_other_name_than_the_first_message() {
         let dir = tempfile::tempdir().unwrap();
-        let db = store::open_memory().unwrap();
-        let project = store::project_add(&db, "Project", "/project").unwrap();
-        let cases = [
-            ("ws", "Original prompt", None, "Login fix", "Login fix"),
-            ("manual", "My workspace", None, "Login fix", "My workspace"),
-            ("named", "Original prompt", Some("My session"), "My session", "Original prompt"),
-        ];
-        let mut expected = Vec::new();
-        for (workspace, name, title, expected_title, expected_workspace) in cases {
-            store::workspace_insert(&db, workspace, &project.id, Some(name), "project", "/project", None, None).unwrap();
-            if workspace != "manual" {
-                store::workspace_mark_name_from_prompt(&db, workspace).unwrap();
+        let st = AppState::new(Box::new(|_, _| {}), store::open_memory().unwrap(), dir.path().into(), None, None, Default::default());
+        let project = store::project_add(&st.db.lock(), "Project", "/project").unwrap();
+        for (title, from_prompt, expected) in [
+            (None, false, "Login fix"),
+            (Some("Fix the login"), true, "Login fix"),
+            (Some("My session"), false, "My session"),
+        ] {
+            let id = store::session_insert(&st.db.lock(), &store::Folder::project(&project), "codex", "ask", None).unwrap().id;
+            if let Some(title) = title {
+                store::session_set_title(&st.db.lock(), &id, title, from_prompt).unwrap();
             }
-            let session = store::session_insert(&db, workspace, "codex", "ask", title).unwrap();
-            crate::session_metadata::write(
-                &dir.path().join("sessions").join(&session.id),
-                &json!({"session_title": "Login fix"}),
-            ).unwrap();
-            expected.push((session.id, workspace, expected_title, expected_workspace));
-        }
-        let st = AppState::new(Box::new(|_, _| {}), db, dir.path().into(), None, None, Default::default());
-        refresh_session_titles(&st, None, &mut HashMap::new()).unwrap();
-        let db = st.db.lock();
-        for (id, workspace, title, name) in expected {
-            assert_eq!(store::session_get(&db, &id).unwrap().title.as_deref(), Some(title));
-            assert_eq!(store::workspace_get(&db, workspace).unwrap().name.as_deref(), Some(name));
+            crate::session_metadata::write(&st.session_dir(&id), &json!({"session_title": "Login fix"})).unwrap();
+            refresh_session_titles(&st, None, &mut HashMap::new()).unwrap();
+            let session = store::session_get(&st.db.lock(), &id).unwrap();
+            assert_eq!((session.title.as_deref(), session.title_from_prompt), (Some(expected), false));
         }
     }
 
     #[test]
-    fn repairs_saved_task_notification_titles_from_the_first_prompt() {
+    fn a_session_keeps_its_first_message_as_title_until_claude_provides_one() {
         let dir = tempfile::tempdir().unwrap();
-        let db = store::open(&dir.path().join("herdsman.db")).unwrap();
-        let project = store::project_add(&db, "Project", "/project").unwrap();
-        let bad_title = "<task-notification> <task-id>b7ybwd5q0</task-id> <tool-use-id>toolu";
-        store::workspace_insert(&db, "ws", &project.id, Some(bad_title), "project", "/project", None, None).unwrap();
-        let session = store::session_insert(&db, "ws", "claude", "ask", Some(bad_title)).unwrap();
+        let st = AppState::new(Box::new(|_, _| {}), store::open_memory().unwrap(), dir.path().into(), None, None, Default::default());
+        let project = store::project_add(&st.db.lock(), "Project", "/project").unwrap();
+        let id = store::session_insert(&st.db.lock(), &store::Folder::project(&project), "claude", "ask", None).unwrap().id;
+        let prompt = "Đổi icon của app này";
+        store::session_set_title(&st.db.lock(), &id, prompt, true).unwrap();
         let engine_id = "01234567-89ab-cdef-0123-456789abcdef";
-        store::session_set_field(&db, &session.id, "engine_session_id", Some(engine_id)).unwrap();
+        crate::session_metadata::write(&st.session_dir(&id), &json!({"engine_session_id": engine_id})).unwrap();
         let projects = dir.path().join("projects");
-        let project_dir = projects.join("project");
-        std::fs::create_dir_all(&project_dir).unwrap();
-        let prompt = "Run the backend tests";
-        std::fs::write(project_dir.join(format!("{engine_id}.jsonl")), format!("{}\n{}\n{}\n",
-            json!({"type": "user", "message": {"content": "<task-notification>\n<status>completed</status>\n</task-notification>"}}),
-            json!({"type": "ai-title", "aiTitle": bad_title}),
-            json!({"type": "user", "message": {"content": prompt}}),
-        )).unwrap();
-
-        let st = AppState::new(Box::new(|_, _| {}), db, dir.path().into(), None, None, Default::default());
-        refresh_session_titles(&st, Some(&projects), &mut HashMap::new()).unwrap();
-        let db = st.db.lock();
-        assert_eq!(store::session_get(&db, &session.id).unwrap().title.as_deref(), Some(prompt));
-        assert_eq!(store::workspace_get(&db, "ws").unwrap().name.as_deref(), Some(prompt));
-    }
-
-    #[test]
-    fn replaces_prompt_names_only_when_claude_provides_a_title() {
-        let dir = tempfile::tempdir().unwrap();
-        let db = store::open(&dir.path().join("herdsman.db")).unwrap();
-        let project = store::project_add(&db, "Project", "/project").unwrap();
-        let full = "Đổi icon của app này thành icon ở trong thư mục assets";
-        let legacy = "Đổi icon của app này thành icon ở trong…";
-        store::workspace_insert(&db, "ws", &project.id, Some(legacy), "project", "/project", None, None).unwrap();
-        store::workspace_insert(&db, "manual", &project.id, Some("Tên riêng…"), "project", "/project", None, None).unwrap();
-        let sessions = [
-            (store::session_insert(&db, "ws", "claude", "ask", Some(legacy)).unwrap(), full),
-            (store::session_insert(&db, "manual", "claude", "ask", Some(full)).unwrap(), full),
-            (store::session_insert(&db, "ws", "claude", "ask", Some("Tên khác…")).unwrap(), full),
-        ];
-        let st = AppState::new(Box::new(|_, _| {}), db, dir.path().into(), None, None, Default::default());
-        for (session, prompt) in &sessions {
-            let path = st.session_dir(&session.id);
-            std::fs::create_dir_all(&path).unwrap();
-            std::fs::write(path.join("events.ndjson"), format!("{}\n{}\n",
-                json!({"type": "user_message", "source": "cli", "text": "A separate terminal message"}),
-                json!({"type": "user_message", "source": "app", "text": format!("\n  {prompt}\nChi tiết")}),
-            )).unwrap();
-        }
-
-        clear_legacy_prompt_titles(&st).unwrap();
-        let engine_id = "01234567-89ab-cdef-0123-456789abcdef";
-        let projects = dir.path().join("projects");
-        let project_dir = projects.join("project");
-        std::fs::create_dir_all(&project_dir).unwrap();
-        for (session, _) in &sessions[..2] {
-            std::fs::write(st.session_dir(&session.id).join("meta.json"), json!({"engine_session_id": engine_id}).to_string()).unwrap();
-        }
-        let transcript = project_dir.join(format!("{engine_id}.jsonl"));
-        std::fs::write(&transcript, format!("{}\n", json!({"type": "user", "message": {"content": full}}))).unwrap();
+        std::fs::create_dir_all(projects.join("project")).unwrap();
+        let transcript = projects.join("project").join(format!("{engine_id}.jsonl"));
+        let title = |untitled: &mut _| {
+            refresh_session_titles(&st, Some(&projects), untitled).unwrap();
+            store::session_get(&st.db.lock(), &id).unwrap().title
+        };
 
         let mut untitled = HashMap::new();
-        refresh_session_titles(&st, Some(&projects), &mut untitled).unwrap();
-        {
-            let db = st.db.lock();
-            assert_eq!(store::workspace_get(&db, "ws").unwrap().name, None);
-            for (session, _) in &sessions[..2] {
-                assert_eq!(store::session_get(&db, &session.id).unwrap().title, None);
-            }
-        }
+        std::fs::write(&transcript, format!("{}\n", json!({"type": "user", "message": {"content": prompt}}))).unwrap();
+        assert_eq!(title(&mut untitled).as_deref(), Some(prompt));
 
-        let generated = "Đổi icon ứng dụng";
         let custom = "Icon ứng dụng";
         std::fs::write(&transcript, format!("{}\n{}\n",
             json!({"type": "custom-title", "customTitle": custom}),
-            json!({"type": "ai-title", "aiTitle": generated}),
+            json!({"type": "ai-title", "aiTitle": "Đổi icon ứng dụng"}),
         )).unwrap();
         // Avoid file modification timestamp granularity affecting this fixture.
         untitled.clear();
-        refresh_session_titles(&st, Some(&projects), &mut untitled).unwrap();
-        clear_legacy_prompt_titles(&st).unwrap();
-        let db = st.db.lock();
-        assert_eq!(store::workspace_get(&db, "ws").unwrap().name.as_deref(), Some(custom));
-        assert_eq!(store::workspace_get(&db, "manual").unwrap().name.as_deref(), Some("Tên riêng…"));
-        assert_eq!(store::session_get(&db, &sessions[0].0.id).unwrap().title.as_deref(), Some(custom));
-        assert_eq!(store::session_get(&db, &sessions[1].0.id).unwrap().title.as_deref(), Some(custom));
-        assert_eq!(store::session_get(&db, &sessions[2].0.id).unwrap().title.as_deref(), Some("Tên khác…"));
+        assert_eq!(title(&mut untitled).as_deref(), Some(custom));
     }
 }

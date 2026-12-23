@@ -1,0 +1,90 @@
+// A session in the sidebar: its title, state and time, and below them where it works.
+import type { ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { Folder, GitBranch, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, X } from 'lucide-react';
+import { openOriginal, type WorktreePull } from '@/components/layout/PullRequests';
+import { Button } from '@/components/ui/button';
+import { EngineIcon } from '@/components/ui/engine-icon';
+import { Spinner } from '@/components/ui/spinner';
+import { StatusDot } from '@/components/ui/status-dot';
+import { TruncatedText } from '@/components/ui/truncated-text';
+import { requestClose } from '@/lib/actions';
+import { sessionTime, sessionTitle } from '@/lib/sessions';
+import type { Session } from '@/lib/types';
+import { cn, timeAgo, timeShort } from '@/lib/utils';
+import { shownStatus, useUiStore } from '@/stores/useUiStore';
+import { SessionMenu } from './SessionMenu';
+
+const PULL_STATE = {
+  OPEN: { label: 'Open', icon: GitPullRequest, color: 'text-diff-add-fg' },
+  DRAFT: { label: 'Draft', icon: GitPullRequestDraft, color: '' },
+  MERGED: { label: 'Merged', icon: GitMerge, color: 'text-[color:color-mix(in_srgb,var(--git-graph-purple),var(--foreground)_25%)]' },
+  CLOSED: { label: 'Closed', icon: GitPullRequestClosed, color: 'text-destructive' },
+} as const;
+
+export function SessionRow({ session, place, pull, onView, toggle }: {
+  session: Session;
+  place: string;
+  /** The pull request of the branch, with the repository to open it in. */
+  pull?: WorktreePull & { repository: string };
+  onView: boolean;
+  /** Collapses the workers of the session. */
+  toggle?: ReactNode;
+}) {
+  const qc = useQueryClient();
+  const live = useUiStore((s) => s.statuses[session.id]);
+  const viewed = useUiStore((s) => s.viewedCompletions[session.id]);
+  const closing = useUiStore((s) => !!s.closing[session.id]);
+  const title = sessionTitle(session);
+  const time = sessionTime(session);
+  const state = shownStatus(session, live, viewed);
+  const PlaceIcon = session.worktree ? GitBranch : Folder;
+  const pullState = pull && PULL_STATE[pull.state === 'OPEN' && pull.isDraft ? 'DRAFT' : pull.state];
+  const select = () => useUiStore.getState().showSession(session.project_id, session.id);
+
+  return (
+    <SessionMenu session={session} onView={onView} row={
+      <div data-session-id={session.id}
+        className={cn('group/row flex cursor-pointer flex-col gap-0.5 rounded-md p-2 transition-colors motion-reduce:transition-none hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground data-menu-open:bg-sidebar-accent',
+          onView && 'bg-sidebar-accent text-sidebar-accent-foreground hover:bg-sidebar-accent')}
+        onClick={(event) => { if (!(event.target as Element).closest('button')) select(); }}>
+        <div className="flex h-5 items-center gap-1.5">
+          {toggle}
+          <button type="button" aria-current={onView ? 'page' : undefined} onClick={select}
+            className="flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-sm text-left text-sm focus-visible:outline-2 focus-visible:outline-sidebar-ring">
+            <TruncatedText className="min-w-0 flex-1 truncate">{title}</TruncatedText>
+            {' '}
+            {closing ? <Spinner label="Closing session" className="text-muted-foreground" />
+              : state !== 'idle' && <StatusDot status={state} spin className={state === 'working' ? undefined : 'size-2'} />}
+          </button>
+          <span className="grid shrink-0 items-center justify-items-end *:col-start-1 *:row-start-1">
+            {/* A transparent element still lies over the button, so the time must let the clicks through. */}
+            <time dateTime={new Date(time).toISOString()} className={cn('pointer-events-none text-xs text-muted-foreground tabular-nums',
+              !closing && 'group-hover/row:opacity-0 group-has-[[data-close-session]:focus-visible]/row:opacity-0')}>
+              <span aria-hidden="true">{timeShort(time)}</span>
+              <span className="sr-only">{timeAgo(time)}</span>
+            </time>
+            <Button data-close-session variant="muted" size="icon-sm" disabled={closing} aria-label={`Close session ${title}`} title="Close session"
+              className="size-5 opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 focus-visible:ring-inset focus-visible:ring-offset-0 disabled:opacity-0 [&_svg]:size-3"
+              onClick={() => requestClose(qc, session)}>
+              <X />
+            </Button>
+          </span>
+        </div>
+        <div className="flex h-4 items-center gap-1.5 text-xs text-muted-foreground">
+          <PlaceIcon aria-hidden="true" className="size-3 shrink-0" />
+          <TruncatedText className="min-w-0 flex-1 truncate">{place}</TruncatedText>
+          {pull && pullState && (
+            <button type="button" aria-label={`Open pull request #${pull.number} on GitHub · ${pullState.label}`}
+              title={`${pullState.label} pull request #${pull.number}`}
+              className={cn('flex shrink-0 cursor-pointer items-center gap-0.5 rounded-sm tabular-nums hover:underline focus-visible:outline-2 focus-visible:outline-sidebar-ring', pullState.color)}
+              onClick={() => void openOriginal(pull.repository, pull.number)}>
+              <pullState.icon aria-hidden="true" className="size-3" />{pull.number}
+            </button>
+          )}
+          <EngineIcon engine={session.engine} className="size-3" />
+        </div>
+      </div>
+    } />
+  );
+}

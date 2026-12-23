@@ -4,7 +4,6 @@ import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { agentsKeepRunning, projectAgentCount } from '@/lib/actions';
 import { api, errMsg } from '@/lib/api';
 import type { Project } from '@/lib/types';
-import { useUiStore } from '@/stores/useUiStore';
 import { toast } from '@/components/ui/toast';
 
 export function DeleteProjectDialog({ project, open, onOpenChange, permanent = false }: { project: Project; open: boolean; onOpenChange: (o: boolean) => void; permanent?: boolean }) {
@@ -25,7 +24,7 @@ export function DeleteProjectDialog({ project, open, onOpenChange, permanent = f
       busy={busy}
       title={permanent ? `Permanently delete “${project.name}”?` : `Close project “${project.name}”?`}
       description={permanent
-        ? 'Running processes will be stopped. The project, its workspaces, and session history will be deleted from Herdsman. Project files and worktree folders stay on disk.'
+        ? 'Running processes will be stopped. The project and its session history will be deleted from Herdsman. Project files and worktree folders stay on disk.'
         : `The project will stay in Herdsman. You can reopen it from Closed projects.${agents.isError
           ? ' Could not check for running agents.' : agentsKeepRunning(agents.data ?? 0)}`}
       confirmLabel={permanent ? 'Delete permanently' : 'Close project'}
@@ -34,8 +33,6 @@ export function DeleteProjectDialog({ project, open, onOpenChange, permanent = f
         setBusy(true);
         try {
           await api.projectDelete(project.id, permanent);
-          const ui = useUiStore.getState();
-          if (ui.projectId === project.id) ui.selectWorkspace('', null);
           qc.invalidateQueries();
           onOpenChange(false);
           toast(`${permanent ? 'Deleted' : 'Closed'} project ${project.name}`);

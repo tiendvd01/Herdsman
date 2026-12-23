@@ -16,14 +16,16 @@ import type {
   OrchestrationWorker,
   ChangedFile,
   Engine,
+  FolderRef,
   PermissionMode,
+  Place,
   Project,
   SearchHit,
   StoredHistoryEntry,
   ClaudeHit,
   CodexHistoryEntry,
   Session,
-  Workspace,
+  Worktree,
 } from './types';
 
 export type PromptQueueAction =
@@ -49,13 +51,6 @@ export interface ProjectCodegraphStatus {
   runtimeError: string | null;
   runError: string | null;
   stats: { fileCount: number | null; nodeCount: number | null; lastIndexed: string | null } | null;
-}
-
-export interface WorktreePostscriptRun {
-  status: 'running' | 'succeeded' | 'failed' | 'interrupted';
-  stdout: string;
-  stderr: string;
-  error: string | null;
 }
 
 export interface ProjectSkillId {
@@ -175,12 +170,6 @@ export function errCode(e: unknown): string | undefined {
   return undefined;
 }
 
-export type DirChoice =
-  | { kind: 'project' }
-  | { kind: 'worktree'; base_branch?: string; branch?: string }
-  | { kind: 'worktree_from_ref'; branch: string; base_ref: { kind: 'remote'; name: string } | { kind: 'commit'; sha: string } }
-  | { kind: 'existing_worktree'; branch: string };
-
 export interface GitRemoteStatus {
   branch: string | null;
   head: string | null;
@@ -204,7 +193,7 @@ export interface ProjectFileDocument {
   writable: boolean;
 }
 
-export interface WorkspaceTerminalRef {
+export interface TerminalRef {
   address: string;
   state: string;
   labels?: Record<string, string>;
@@ -236,7 +225,6 @@ export interface ManagedProcess {
   leftover: boolean;
   name: string;
   project: string | null;
-  workspace: Workspace | null;
   session: Session | null;
   cwd: string;
   pid: number | null;
@@ -261,43 +249,40 @@ export const api = {
   managedProcessStop: (address: string, createdMs: number | null) =>
     invoke<void>('managed_process_stop', { address, createdMs }),
   openWebUrl: (url: string) => invoke<void>('open_web_url', { url }),
-  openInRex: (workspaceId: string | null, projectId: string | null) =>
-    invoke<void>('open_in_rex', { workspaceId, projectId }),
-  workspaceOpenNeovimInRex: (workspaceId: string) =>
-    invoke<void>('workspace_open_neovim_in_rex', { workspaceId }),
-  openTerminalWindow: (workspaceId: string | null, projectId: string | null) =>
-    invoke<void>('open_terminal_window', { workspaceId, projectId }),
-  floatingTerminalCreate: (workspaceId: string | null, projectId: string | null) =>
-    invoke<WorkspaceTerminalRef>('floating_terminal_create', { workspaceId, projectId }),
+  /** Opens the home folder without a folder. */
+  openInRex: (folder: FolderRef | null) =>
+    invoke<void>('open_in_rex', { projectId: folder?.projectId, sessionId: folder?.sessionId }),
+  openTerminalWindow: (folder: FolderRef | null) =>
+    invoke<void>('open_terminal_window', { projectId: folder?.projectId, sessionId: folder?.sessionId }),
+  floatingTerminalCreate: (folder: FolderRef | null) =>
+    invoke<TerminalRef>('floating_terminal_create', { projectId: folder?.projectId, sessionId: folder?.sessionId }),
   floatingTerminalStop: (address: string) => invoke<void>('floating_terminal_stop', { address }),
-  floatingTerminalList: () => invoke<WorkspaceTerminalRef[]>('floating_terminal_list'),
+  floatingTerminalList: () => invoke<TerminalRef[]>('floating_terminal_list'),
   floatingTerminalAttach: (id: string, address: string, rows: number, cols: number, onOutput: (bytes: ArrayBuffer) => void) =>
     invoke<void>('floating_terminal_attach', { id, address, rows, cols, output: new Channel(onOutput) }),
 
-  workspaceTerminalList: (workspaceId: string) =>
-    invoke<WorkspaceTerminalRef[]>('workspace_terminal_list', { workspaceId }),
-  workspaceTerminalCreate: (workspaceId: string) =>
-    invoke<WorkspaceTerminalRef>('workspace_terminal_create', { workspaceId }),
-  workspaceTerminalCreateTab: (workspaceId: string) =>
-    invoke<WorkspaceTerminalRef>('workspace_terminal_create_tab', { workspaceId }),
-  workspaceTerminalOpenNeovim: (workspaceId: string, path: string) =>
-    invoke<WorkspaceTerminalRef>('workspace_terminal_open_neovim', { workspaceId, path }),
-  workspaceTerminalStop: (workspaceId: string, address: string) =>
-    invoke<void>('workspace_terminal_stop', { workspaceId, address }),
-  workspaceTerminalAttach: (id: string, workspaceId: string, address: string, rows: number, cols: number, onOutput: (bytes: ArrayBuffer) => void) =>
-    invoke<void>('workspace_terminal_attach', { id, workspaceId, address, rows, cols, output: new Channel(onOutput) }),
-  workspaceTerminalDetach: (id: string) => invoke<void>('workspace_terminal_detach', { id }),
-  workspaceTerminalInput: (id: string, data: Uint8Array) =>
-    invoke<void>('workspace_terminal_input', { id, data: Array.from(data) }),
-  workspaceTerminalResize: (id: string, rows: number, cols: number) =>
-    invoke<void>('workspace_terminal_resize', { id, rows, cols }),
+  folderTerminalList: ({ projectId, sessionId }: FolderRef) =>
+    invoke<TerminalRef[]>('folder_terminal_list', { projectId, sessionId }),
+  folderTerminalCreate: ({ projectId, sessionId }: FolderRef) =>
+    invoke<TerminalRef>('folder_terminal_create', { projectId, sessionId }),
+  folderTerminalOpenNeovim: ({ projectId, sessionId }: FolderRef, path: string) =>
+    invoke<TerminalRef>('folder_terminal_open_neovim', { projectId, sessionId, path }),
+  folderTerminalStop: ({ projectId, sessionId }: FolderRef, address: string) =>
+    invoke<void>('folder_terminal_stop', { projectId, sessionId, address }),
+  folderTerminalAttach: (id: string, { projectId, sessionId }: FolderRef, address: string, rows: number, cols: number, onOutput: (bytes: ArrayBuffer) => void) =>
+    invoke<void>('folder_terminal_attach', { id, projectId, sessionId, address, rows, cols, output: new Channel(onOutput) }),
+  folderTerminalDetach: (id: string) => invoke<void>('folder_terminal_detach', { id }),
+  folderTerminalInput: (id: string, data: Uint8Array) =>
+    invoke<void>('folder_terminal_input', { id, data: Array.from(data) }),
+  folderTerminalResize: (id: string, rows: number, cols: number) =>
+    invoke<void>('folder_terminal_resize', { id, rows, cols }),
 
-  projectFiles: (projectId: string, path: string, workspaceId?: string) =>
-    invoke<ProjectFileEntry[]>('project_files_list', { projectId, workspaceId, path }),
-  projectFilesSearch: (projectId: string, query: string, workspaceId?: string, fuzzy?: boolean) =>
-    invoke<ProjectFileEntry[]>('project_files_search', { projectId, workspaceId, query, ...(fuzzy && { fuzzy }) }),
-  projectFileRead: (projectId: string, path: string, workspaceId?: string) =>
-    invoke<ProjectFileDocument>('project_file_read', { projectId, workspaceId, path }),
+  projectFiles: ({ projectId, sessionId }: FolderRef, path: string) =>
+    invoke<ProjectFileEntry[]>('project_files_list', { projectId, sessionId, path }),
+  projectFilesSearch: ({ projectId, sessionId }: FolderRef, query: string, fuzzy?: boolean) =>
+    invoke<ProjectFileEntry[]>('project_files_search', { projectId, sessionId, query, ...(fuzzy && { fuzzy }) }),
+  projectFileRead: ({ projectId, sessionId }: FolderRef, path: string) =>
+    invoke<ProjectFileDocument>('project_file_read', { projectId, sessionId, path }),
   sessionFileExists: (sessionId: string, path: string, allowExternal?: boolean) =>
     invoke<boolean>('session_file_exists', { sessionId, path, allowExternal }),
   sessionFileRead: (sessionId: string, path: string, allowExternal?: boolean) =>
@@ -308,10 +293,10 @@ export const api = {
     invoke<ProjectFileDocument>('absolute_file_read', { path }),
   absoluteFilesSearch: (path: string, fuzzy?: boolean) =>
     invoke<ProjectFileEntry[]>('absolute_files_search', { path, ...(fuzzy && { fuzzy }) }),
-  projectFileSave: (projectId: string, path: string, baseline: string, text: string, workspaceId?: string) =>
-    invoke<void>('project_file_save', { projectId, workspaceId, path, baseline, text }),
-  projectMarkdownDownload: (projectId: string, path: string, text: string, workspaceId?: string) =>
-    invoke<void>('project_markdown_download', { projectId, workspaceId, path, text }),
+  projectFileSave: ({ projectId, sessionId }: FolderRef, path: string, baseline: string, text: string) =>
+    invoke<void>('project_file_save', { projectId, sessionId, path, baseline, text }),
+  projectMarkdownDownload: ({ projectId, sessionId }: FolderRef, path: string, text: string) =>
+    invoke<void>('project_markdown_download', { projectId, sessionId, path, text }),
 
   appInfo: () => invoke<AppInfo>('app_info'),
   binaryIntegrations: () => invoke<BinaryIntegration[]>('binary_integrations'),
@@ -357,66 +342,51 @@ export const api = {
   projectRename: (id: string, name: string) => invoke<Project>('project_rename', { id, name }),
   projectDelete: (id: string, permanent = false) => invoke<void>('project_delete', { id, confirm: true, permanent }),
 
-  workspaceList: (projectId?: string, includeArchived = false, includeClosed = false) =>
-    invoke<Workspace[]>('workspace_list', { projectId, includeArchived, ...(includeClosed && { includeClosed }) }),
-  /** Ids of the workspaces in the same Git checkout as this folder, whose files a branch switch there changes. */
-  workspaceCheckoutPeers: (workDir: string) => invoke<string[]>('workspace_checkout_peers', { workDir }),
+  worktreeList: (projectId: string) => invoke<Worktree[]>('worktree_list', { projectId }),
+  modelCatalog: (projectId: string, engine: Engine) =>
+    invoke<ModelList & { default_reasoning_efforts?: ModelOption['reasoning_efforts'] }>('model_catalog', { projectId, engine }),
+  openInZed: ({ projectId, sessionId }: FolderRef) => invoke<void>('open_in_zed', { projectId, sessionId }),
+  openNeovimInRex: ({ projectId, sessionId }: FolderRef) => invoke<void>('open_neovim_in_rex', { projectId, sessionId }),
   projectCodegraphStatus: (projectId: string) =>
     invoke<ProjectCodegraphStatus>('project_codegraph_status', { projectId }),
   projectCodegraphRun: (projectId: string, action: ProjectCodegraphAction) =>
     invoke<void>('project_codegraph_run', { projectId, action }),
-  workspaceCodegraphStatus: (workspaceId: string) =>
-    invoke<ProjectCodegraphStatus>('workspace_codegraph_status', { workspaceId }),
-  workspaceCodegraphRun: (workspaceId: string, action: ProjectCodegraphAction) =>
-    invoke<void>('workspace_codegraph_run', { workspaceId, action }),
+  sessionCodegraphStatus: (sessionId: string) =>
+    invoke<ProjectCodegraphStatus>('session_codegraph_status', { sessionId }),
+  sessionCodegraphRun: (sessionId: string, action: ProjectCodegraphAction) =>
+    invoke<void>('session_codegraph_run', { sessionId, action }),
   projectPostscriptGet: (projectId: string) => invoke<string | null>('project_postscript_get', { projectId }),
   projectPostscriptSet: (projectId: string, command: string) => invoke<void>('project_postscript_set', { projectId, command }),
-  workspacePostscriptGet: (workspaceId: string) => invoke<WorktreePostscriptRun | null>('workspace_postscript_get', { workspaceId }),
-  workspaceModelCatalog: (projectId: string, engine: Engine) =>
-    invoke<ModelList & { default_reasoning_efforts?: ModelOption['reasoning_efforts'] }>('workspace_model_catalog', { projectId, engine }),
-  workspaceCreate: (args: {
-    projectId: string;
-    name?: string;
-    dir: DirChoice;
-    engine: Engine;
-    permissionMode?: PermissionMode;
-    nameFromPrompt?: boolean;
-  }) => invoke<{ workspace: Workspace; session: Session }>('workspace_create', args),
-  workspaceRename: (id: string, name: string) => invoke<Workspace>('workspace_rename', { id, name }),
-  workspaceOpenInZed: (id: string) => invoke<void>('workspace_open_in_zed', { id }),
-  workspaceDirtyCheck: (id: string) => invoke<{ dirty: boolean; files: string[] }>('workspace_dirty_check', { id }),
-  workspaceArchive: (id: string, removeWorktreeDir: boolean, confirmDirty = false) =>
-    invoke<Workspace>('workspace_archive', { id, removeWorktreeDir, confirmDirty }),
-  workspaceMove: (id: string, fromProjectId: string, projectId: string) =>
-    invoke<Workspace>('workspace_move', { id, fromProjectId, projectId }),
-  workspaceUnarchive: (id: string) => invoke<Workspace>('workspace_unarchive', { id }),
-  workspaceDelete: (id: string, removeWorktreeDir: boolean, confirmDirty = false) =>
-    invoke<void>('workspace_delete', { id, removeWorktreeDir, confirmDirty }),
-  gitBranches: (projectId: string, workspaceId?: string) => invoke<BranchInfo>('git_branches', { projectId, workspaceId }),
+  gitBranches: ({ projectId, sessionId }: FolderRef) => invoke<BranchInfo>('git_branches', { projectId, sessionId }),
   gitRemoteBranches: (projectId: string) => invoke<string[]>('git_remote_branches', { projectId }),
-  gitRemoteStatus: (workspaceId: string) => invoke<GitRemoteStatus | null>('git_remote_status', { workspaceId }),
-  gitPushBranch: (workspaceId: string, expectedBranch: string, expectedHead: string) =>
-    invoke<void>('git_push_branch', { workspaceId, expectedBranch, expectedHead }),
-  projectSwitchBranch: (projectId: string, branch: string, workspaceId?: string) =>
-    invoke<void>('project_switch_branch', { projectId, branch, workspaceId }),
-  projectCheckout: (projectId: string, workspaceId?: string) =>
-    invoke<{ kind: 'branch'; name: string } | { kind: 'detached' } | null>('project_checkout', { projectId, workspaceId }),
+  gitRemoteStatus: ({ projectId, sessionId }: FolderRef) => invoke<GitRemoteStatus | null>('git_remote_status', { projectId, sessionId }),
+  gitPushBranch: ({ projectId, sessionId }: FolderRef, expectedBranch: string, expectedHead: string) =>
+    invoke<void>('git_push_branch', { projectId, sessionId, expectedBranch, expectedHead }),
+  projectSwitchBranch: ({ projectId, sessionId }: FolderRef, branch: string) =>
+    invoke<void>('project_switch_branch', { projectId, sessionId, branch }),
+  projectCheckout: ({ projectId, sessionId }: FolderRef) =>
+    invoke<{ kind: 'branch'; name: string } | { kind: 'detached' } | null>('project_checkout', { projectId, sessionId }),
 
-  orchestrationWorkspaceLinks: (projectId: string) =>
-    invoke<{ workspace_id: string; parent_workspace_id: string }[]>('orchestration_workspace_links', { projectId }),
   orchestrationWorkers: (sessionId: string) =>
     invoke<OrchestrationWorker[]>('orchestration_workers', { sessionId }),
   orchestrationOpenWorker: (sessionId: string, dispatchId: string) =>
-    invoke<{ workspace: Workspace; session: Session }>('orchestration_open_worker', { sessionId, dispatchId }),
+    invoke<Session>('orchestration_open_worker', { sessionId, dispatchId }),
   orchestrationStopWorker: (sessionId: string, dispatchId: string) =>
     invoke<void>('orchestration_stop_worker', { sessionId, dispatchId }),
   orchestrationCoordinator: (sessionId: string) =>
-    invoke<{ workspace: Workspace; session: Session } | null>('orchestration_coordinator', { sessionId }),
-  sessionHistory: (workspaceId: string) => invoke<Session[]>('session_history', { workspaceId }),
+    invoke<Session | null>('orchestration_coordinator', { sessionId }),
+  /** The listed sessions of all projects. */
+  sessionList: () => invoke<Session[]>('session_list'),
+  sessionRename: (id: string, title: string) => invoke<void>('session_rename', { id, title }),
+  /** Files with uncommitted changes that are lost when the worktree of this session is deleted. */
+  worktreeDirtyFiles: (id: string) => invoke<string[]>('worktree_dirty_files', { id }),
+  /** IDs of the sessions in the same Git checkout, whose files a branch switch there changes. */
+  sessionCheckoutPeers: ({ projectId, sessionId }: FolderRef) =>
+    invoke<string[]>('session_checkout_peers', { projectId, sessionId }),
   sessionGet: (id: string) => invoke<Session>('session_get', { id }),
   sessionExportDiagnostics: (id: string) => invoke<boolean>('session_export_diagnostics', { id }),
-  sessionCreate: (workspaceId: string, engine: Engine, permissionMode?: PermissionMode, title?: string) =>
-    invoke<Session>('session_create', { workspaceId, engine, permissionMode, title }),
+  sessionCreate: (values: { projectId: string; place: Place; engine: Engine; permissionMode?: PermissionMode; title?: string }) =>
+    invoke<Session>('session_create', values),
   sessionOpen: (id: string) => invoke<void>('session_open', { id }),
   sessionAckEvents: (id: string, deliveryId: string, appliedSeq: number) => invoke<void>('session_ack_events', { id, deliveryId, appliedSeq }),
   sessionCloseView: (id: string) => invoke<void>('session_close_view', { id }),
@@ -445,33 +415,25 @@ export const api = {
   sessionSetReasoningEffort: (id: string, effort: string | null, model: string | null, previous: string | null, automatic?: boolean) =>
     invoke<void>('session_set_reasoning_effort', { id, effort, model, previous, automatic }),
   sessionResume: (id: string) => invoke<Session>('session_resume', { id }),
-  sessionClose: async (id: string) => {
-    await invoke<void>('session_close', { id });
+  /** Returns the reason when the worktree was to be deleted and stays. */
+  sessionClose: async (id: string, options: { keep_children?: boolean; delete_worktree?: boolean; confirm_dirty?: boolean } = {}) => {
+    const kept = await invoke<string | null>('session_close', { id, options });
     sessionScroll.delete(id);
-  },
-  sessionCloseTab: async (id: string) => {
-    await invoke<void>('session_close_tab', { id });
-    sessionScroll.delete(id);
+    return kept;
   },
   sessionKill: (id: string) => invoke<void>('session_kill', { id }),
-  sessionSetPinned: (id: string, pinned: boolean) => invoke<void>('session_set_pinned', { id, pinned }),
-  search: (query: string, workspaceId?: string, projectId?: string) => invoke<SearchHit[]>('search', { query, workspaceId, projectId }),
-  historyStored: (query: string, workspaceId?: string, projectId?: string) =>
-    invoke<StoredHistoryEntry[]>('history_stored', { query, workspaceId, projectId }),
-  historyClaude: (query: string, workspaceId?: string, projectId?: string) =>
-    invoke<{ hits: ClaudeHit[]; partial: boolean }>('history_claude', { query, workspaceId, projectId }),
+  // These cover all projects without a project.
+  search: (query: string, projectId?: string) => invoke<SearchHit[]>('search', { query, projectId }),
+  historyStored: (query: string, projectId?: string) =>
+    invoke<StoredHistoryEntry[]>('history_stored', { query, projectId }),
+  historyClaude: (query: string, projectId?: string) =>
+    invoke<{ hits: ClaudeHit[]; partial: boolean }>('history_claude', { query, projectId }),
   historyClaudeRunning: () => invoke<string[]>('history_claude_running'),
-  historyCodex: (workspaceId?: string, projectId?: string) =>
-    invoke<CodexHistoryEntry[]>('history_codex', { workspaceId, projectId }),
-  claudeSearch: (query: string, scope?: { workspaceId?: string; projectId?: string }) =>
-    invoke<ClaudeHit[]>('claude_search', { query, ...scope, palette: !!scope }),
-  codexThreads: (workspaceId: string) => invoke<{ id: string; name: string }[]>('codex_threads', { workspaceId }),
-  codexOpen: (workspaceId: string, threadId: string) => invoke<Session>('codex_open', { workspaceId, threadId }),
-  codexHistoryOpen: (threadId: string, cwd: string, title: string, workspaceId?: string) =>
-    invoke<{ workspace: Workspace; session: Session }>('codex_history_open', { threadId, cwd, title, workspaceId }),
-  claudeOpen: (claudeSessionId: string, workspaceId?: string) =>
-    invoke<{ workspace: Workspace; session: Session }>('claude_open', { claudeSessionId, workspaceId }),
-  sessionRehome: (id: string) => invoke<{ workspace: Workspace; session: Session }>('session_rehome', { id }),
+  historyCodex: (projectId?: string) => invoke<CodexHistoryEntry[]>('history_codex', { projectId }),
+  claudeSearch: (query: string, projectId?: string) => invoke<ClaudeHit[]>('claude_search', { query, projectId }),
+  codexHistoryOpen: (threadId: string, cwd: string, title: string) =>
+    invoke<Session>('codex_history_open', { threadId, cwd, title }),
+  claudeOpen: (claudeSessionId: string) => invoke<Session>('claude_open', { claudeSessionId }),
 
   hcSubagentLaunch: (sessionId: string, toolId: string) =>
     invoke<{ address: string; name?: string; title?: string; state: string; status?: { state: string }; reason?: string; exit_code?: number } | null>(
@@ -490,21 +452,21 @@ export const api = {
   subagentSend: (sessionId: string, target: string, message: string, terminal: boolean) =>
     invoke<void>('subagent_send', { sessionId, target, message, terminal }),
   agentTree: (sessionId: string) => invoke<AgentNode | null>('agent_tree', { sessionId }),
-  gitHistory: (workspaceId: string) => invoke<GitHistory | null>('git_history', { workspaceId }),
-  gitIndexStatus: (workspaceId: string) => invoke<GitIndexStatus | null>('git_index_status', { workspaceId }),
-  gitIndexDiff: (workspaceId: string, path: string, area: GitIndexArea) =>
-    invoke<string>('git_index_diff', { workspaceId, path, area }),
-  commitChanges: (workspaceId: string, commit: string) =>
-    invoke<(ChangedFile & { original: string | null })[]>('git_commit_changes', { workspaceId, commit }),
-  commitFileDiff: (workspaceId: string, commit: string, path: string, original?: string) =>
-    invoke<string>('git_commit_file_diff', { workspaceId, commit, path, original }),
-  branchChanges: (workspaceId: string, base: string) =>
-    invoke<(ChangedFile & { original: string | null })[]>('git_branch_changes', { workspaceId, base }),
-  branchFileDiff: (workspaceId: string, base: string, path: string, original?: string) =>
-    invoke<string>('git_branch_file_diff', { workspaceId, base, path, original }),
-  projectFilesChanged: (projectId: string, workspaceId?: string) => invoke<ChangedFile[]>('project_files_changed', { projectId, workspaceId }),
-  editorLspOpen: (session: string, projectId: string, workspaceId: string | undefined, path: string, text: string) =>
-    invoke<void>('editor_lsp_open', { session, projectId, workspaceId, path, text }),
+  gitHistory: ({ projectId, sessionId }: FolderRef) => invoke<GitHistory | null>('git_history', { projectId, sessionId }),
+  gitIndexStatus: ({ projectId, sessionId }: FolderRef) => invoke<GitIndexStatus | null>('git_index_status', { projectId, sessionId }),
+  gitIndexDiff: ({ projectId, sessionId }: FolderRef, path: string, area: GitIndexArea) =>
+    invoke<string>('git_index_diff', { projectId, sessionId, path, area }),
+  commitChanges: ({ projectId, sessionId }: FolderRef, commit: string) =>
+    invoke<(ChangedFile & { original: string | null })[]>('git_commit_changes', { projectId, sessionId, commit }),
+  commitFileDiff: ({ projectId, sessionId }: FolderRef, commit: string, path: string, original?: string) =>
+    invoke<string>('git_commit_file_diff', { projectId, sessionId, commit, path, original }),
+  branchChanges: ({ projectId, sessionId }: FolderRef, base: string) =>
+    invoke<(ChangedFile & { original: string | null })[]>('git_branch_changes', { projectId, sessionId, base }),
+  branchFileDiff: ({ projectId, sessionId }: FolderRef, base: string, path: string, original?: string) =>
+    invoke<string>('git_branch_file_diff', { projectId, sessionId, base, path, original }),
+  projectFilesChanged: ({ projectId, sessionId }: FolderRef) => invoke<ChangedFile[]>('project_files_changed', { projectId, sessionId }),
+  editorLspOpen: (session: string, { projectId, sessionId }: FolderRef, path: string, text: string) =>
+    invoke<void>('editor_lsp_open', { session, projectId, sessionId, path, text }),
   editorLspHover: (session: string, text: string, line: number, character: number) =>
     invoke<string | null>('editor_lsp_hover', { session, text, line, character }),
   editorLspClose: (session: string) => invoke<void>('editor_lsp_close', { session }),

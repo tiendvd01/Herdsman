@@ -1,8 +1,8 @@
 use crate::commands::{sessions::stop_session_runtime, St};
 use crate::error::{AppError, AppResult};
 use crate::hc::Terminal;
-use crate::store::{self, Session, Workspace};
-use crate::{agent, workspace_terminal};
+use crate::store::{self, Session};
+use crate::{agent, folder_terminal};
 use rusqlite::Connection;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -14,7 +14,6 @@ pub(crate) struct ManagedProcess {
     leftover: bool,
     name: String,
     project: Option<String>,
-    workspace: Option<Workspace>,
     session: Option<Session>,
     cwd: String,
     pid: Option<u32>,
@@ -175,8 +174,7 @@ fn managed_kind(term: &Terminal) -> Option<&str> {
 
 fn owning_session(db: &Connection, term: &Terminal) -> Option<Session> {
     let session = store::session_get(db, term.label("herdsman.session")?).ok()?;
-    (term.label("herdsman.workspace") == Some(session.workspace_id.as_str())
-        && term.label("herdsman.engine") == Some(session.engine.as_str())
+    (term.label("herdsman.engine") == Some(session.engine.as_str())
         && session.hc_terminal.as_deref() == Some(term.address.as_str()))
     .then_some(session)
 }
@@ -263,7 +261,7 @@ pub(crate) async fn managed_process_list(st: St<'_>) -> AppResult<ProcessSnapsho
 }
 
 fn managed_rows(db: &Connection, terms: Vec<Terminal>) -> AppResult<Vec<ManagedProcess>> {
-    let projects: HashMap<_, _> = store::project_list(db)?
+    let projects: HashMap<_, _> = store::project_list_by_status(db, None)?
         .into_iter()
         .map(|project| (project.id, project.name))
         .collect();
@@ -273,18 +271,11 @@ fn managed_rows(db: &Connection, terms: Vec<Terminal>) -> AppResult<Vec<ManagedP
             if term.state != "live" || managed_kind(&term) != Some("session") {
                 return None;
             }
-            let workspace = term
-                .label("herdsman.workspace")
-                .and_then(|id| store::workspace_get(db, id).ok());
-            let project = workspace
-                .as_ref()
-                .and_then(|ws| projects.get(&ws.project_id).cloned());
+            let project = term
+                .label("herdsman.project")
+                .and_then(|id| projects.get(id).cloned());
             let session = owning_session(db, &term);
-            let leftover = workspace
-                .as_ref()
-                .is_none_or(|ws| ws.deleted_at.is_some() || ws.archived_at.is_some())
-                || project.is_none()
-                || session.is_none();
+            let leftover = project.is_none() || session.is_none();
             let name = session
                 .as_ref()
                 .and_then(|s| s.title.clone())
@@ -295,7 +286,6 @@ fn managed_rows(db: &Connection, terms: Vec<Terminal>) -> AppResult<Vec<ManagedP
                 leftover,
                 name,
                 project,
-                workspace,
                 session,
                 cwd: term.cwd,
                 pid: term.pid,
@@ -328,7 +318,7 @@ pub(crate) async fn managed_process_stop(
     address: String,
     created_ms: Option<u64>,
 ) -> AppResult<()> {
-    let _lifecycle = workspace_terminal::LIFECYCLE.lock().await;
+    let _lifecycle = folder_terminal::LIFECYCLE.lock().await;
     let hc = st.hc()?;
     let term = hc.get(&address).await?;
     if managed_kind(&term) != Some("session")
@@ -368,7 +358,6 @@ mod tests {
             leftover: false,
             name: String::new(),
             project: None,
-            workspace: None,
             session: None,
             cwd: String::new(),
             pid: Some(pid),
@@ -430,19 +419,8 @@ mod tests {
     fn hc_inventory_includes_open_app_terminals_and_process_manager_lists_live_agent_roots() {
         let db = store::open_memory().unwrap();
         let project = store::project_add(&db, "Project", "/project").unwrap();
-        let workspace = store::workspace_insert(
-            &db,
-            "workspace",
-            &project.id,
-            None,
-            "project",
-            &project.path,
-            None,
-            None,
-        )
-        .unwrap();
-        let session =
-            store::session_insert(&db, &workspace.id, "codex", "ask", Some("Build")).unwrap();
+        let folder = store::Folder::project(&project);
+        let session = store::session_insert(&db, &folder, "codex", "ask", Some("Build")).unwrap();
         store::session_set_terminal(&db, &session.id, Some("t1")).unwrap();
         let root: Terminal = serde_json::from_value(json!({
             "address": "t1",
@@ -451,7 +429,7 @@ mod tests {
                 "herdsman.app": "1",
                 "herdsman.kind": "session",
                 "herdsman.session": session.id,
-                "herdsman.workspace": workspace.id,
+                "herdsman.project": project.id,
                 "herdsman.engine": "codex"
             }
         }))
@@ -487,11 +465,20 @@ mod tests {
         assert_eq!(open[0].name.as_deref(), Some("Build"));
         assert_eq!(open[4].parent.as_deref(), Some("t5"));
 
-        let rows = managed_rows(&db, terms).unwrap();
+        let rows = managed_rows(&db, terms.clone()).unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].address, "t1");
         assert_eq!(rows[0].name, "Build");
+        assert_eq!(rows[0].project.as_deref(), Some("Project"));
         assert!(!rows[0].leftover);
         assert_eq!(rows[0].session.as_ref().unwrap().id, session.id);
+
+        // An agent in a closed project still has its session; one without a session is left over.
+        store::project_delete(&db, &project.id).unwrap();
+        assert!(!managed_rows(&db, terms.clone()).unwrap()[0].leftover);
+        db.execute("DELETE FROM sessions", []).unwrap();
+        let rows = managed_rows(&db, terms).unwrap();
+        assert!(rows[0].leftover && rows[0].session.is_none());
+        assert_eq!(rows[0].project.as_deref(), Some("Project"));
     }
 }

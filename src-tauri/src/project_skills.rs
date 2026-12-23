@@ -485,26 +485,25 @@ pub fn plugin_path(session_dir: &Path) -> PathBuf {
     session_dir.join(PLUGIN)
 }
 
-pub async fn prepare(st: &AppState, workspace: &store::Workspace, sid: &str) -> Vec<String> {
-    prepare_with(st, workspace, sid, stage).await
+pub async fn prepare(st: &AppState, session: &store::Session) -> Vec<String> {
+    prepare_with(st, session, stage).await
 }
 
 /// Resume/restart: keep the skills staged when the session was created; rebuild only a lost copy
-pub async fn prepare_missing(st: &AppState, workspace: &store::Workspace, sid: &str) -> Vec<String> {
-    prepare_with(st, workspace, sid, stage_if_missing).await
+pub async fn prepare_missing(st: &AppState, session: &store::Session) -> Vec<String> {
+    prepare_with(st, session, stage_if_missing).await
 }
 
 async fn prepare_with(
     st: &AppState,
-    workspace: &store::Workspace,
-    sid: &str,
+    session: &store::Session,
     run: fn(&Path, &Path, &Path, &Config) -> AppResult<Vec<String>>,
 ) -> Vec<String> {
-    let result = read_config(st, &workspace.project_id).and_then(|(_, raw)| decode(raw.as_deref()));
+    let result = read_config(st, &session.project_id).and_then(|(_, raw)| decode(raw.as_deref()));
     let data = st.data_dir.clone();
-    let cwd = PathBuf::from(&workspace.work_dir);
-    let session = st.session_dir(sid);
-    match blocking(move || run(&data, &cwd, &session, &result?)).await {
+    let cwd = PathBuf::from(&session.work_dir);
+    let folder = st.session_dir(&session.id);
+    match blocking(move || run(&data, &cwd, &folder, &result?)).await {
         Ok(warnings) => warnings,
         Err(error) => vec![format!(
             "Could not attach project skills: {}",

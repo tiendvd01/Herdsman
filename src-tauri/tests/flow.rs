@@ -83,21 +83,19 @@ async fn session_survives_app_restart_and_permission_flow() {
     let st = env.st.clone();
     let work = tempfile::tempdir().unwrap();
 
-    // Project → workspace → session (engine echo)
-    let (s, ws) = {
+    let (project, s) = {
         let db = st.db.lock();
         let p = store::project_add(&db, "demo", work.path().to_str().unwrap()).unwrap();
-        let ws = store::workspace_insert(&db, &store::new_id(), &p.id, None, "project", &p.path, None, None).unwrap();
-        let s = store::session_insert(&db, &ws.id, "echo", "ask", Some("Session recovery")).unwrap();
-        (s, ws)
+        let s = store::session_insert(&db, &store::Folder::project(&p), "echo", "ask", Some("Session recovery")).unwrap();
+        (p, s)
     };
-    let term = agent::spawn_new_sidecar(&st, &s, &ws).await.expect("chạy sidecar qua hc");
+    let term = agent::spawn_new_sidecar(&st, &s).await.expect("chạy sidecar qua hc");
     let hcc = st.hc().unwrap().clone();
 
     // terminal có đủ label, lọc theo herdsman.app=1 thấy nó
     let listed = hcc.list(&[("herdsman.app", "1"), ("herdsman.session", &s.id)], false).await.unwrap();
     assert_eq!(listed.len(), 1);
-    assert_eq!(listed[0].label("herdsman.workspace"), Some(ws.id.as_str()));
+    assert_eq!(listed[0].label("herdsman.project"), Some(project.id.as_str()));
     assert_eq!(listed[0].label("herdsman.kind"), Some("session"));
 
     // agent xin quyền Edit → có diff → Allow → chạy tiếp
@@ -122,8 +120,8 @@ async fn session_survives_app_restart_and_permission_flow() {
     }
     assert!(blocked, "hc phải thấy blocked");
 
-    let named = store::session_insert(&st.db.lock(), &ws.id, &s.engine, "ask", Some("Sửa bộ lọc")).unwrap();
-    let named_term = agent::spawn_new_sidecar(&st, &named, &ws).await.unwrap();
+    let named = store::session_insert(&st.db.lock(), &store::Folder::project(&project), &s.engine, "ask", Some("Sửa bộ lọc")).unwrap();
+    let named_term = agent::spawn_new_sidecar(&st, &named).await.unwrap();
     wait_for(&data_dir, &named.id, |e| e["type"] == "session_started", 10).await;
     assert!(!read_log(&data_dir, &named.id).iter().any(|e| e["type"] == "user_message"));
 
@@ -143,7 +141,7 @@ async fn session_survives_app_restart_and_permission_flow() {
     let adopted = commands::resume_session(&st2, &s.id).await.unwrap();
     assert_eq!(adopted.hc_terminal.as_deref(), Some(term.address.as_str()));
     assert_eq!(adopted.status, "blocked");
-    let sessions = store::session_list(&st2.db.lock(), &ws.id).unwrap();
+    let sessions = store::session_all(&st2.db.lock()).unwrap();
     assert!(sessions.iter().any(|row| row.id == named.id && row.title.as_deref() == Some("Sửa bộ lọc")));
     assert!(sessions.iter().any(|row| row.id == s.id));
     assert_eq!(hcc.get(&named_term.address).await.unwrap().state, "live");
@@ -204,7 +202,7 @@ async fn session_survives_app_restart_and_permission_flow() {
     assert!(!store::search(&st2.db.lock(), "README", None, 10).unwrap().is_empty(), "tìm được nội dung hội thoại");
 
     // Stop waits for hc to confirm the terminal has finished.
-    commands::close_session(&st2, &s.id).await.unwrap();
+    commands::close_session(&st2, &s.id, Default::default()).await.unwrap();
     assert_eq!(store::session_get(&st2.db.lock(), &s.id).unwrap().status, "done");
     assert_ne!(hcc.get(&term.address).await.unwrap().state, "live");
     hcc.rm(&term.address).await.unwrap();
@@ -236,7 +234,7 @@ async fn session_survives_app_restart_and_permission_flow() {
     assert_ne!(resumed_address, term.address);
     let started = wait_for(&data_dir, &s.id, |e| e["type"] == "session_started" && e["resumed"] == true, 10).await;
     assert_eq!(started["engine"], "echo");
-    commands::close_session(&st2, &s.id).await.unwrap();
+    commands::close_session(&st2, &s.id, Default::default()).await.unwrap();
     hcc.rm(&resumed_address).await.unwrap();
 
     hcc.kill(&named_term.address).await.unwrap();
@@ -266,14 +264,12 @@ async fn hc_send_and_agent_tree() {
     };
     let st = env.st.clone();
     let work = tempfile::tempdir().unwrap();
-    let (s, ws) = {
+    let s = {
         let db = st.db.lock();
         let p = store::project_add(&db, "demo", work.path().to_str().unwrap()).unwrap();
-        let ws = store::workspace_insert(&db, &store::new_id(), &p.id, None, "project", &p.path, None, None).unwrap();
-        let s = store::session_insert(&db, &ws.id, "echo", "ask", None).unwrap();
-        (s, ws)
+        store::session_insert(&db, &store::Folder::project(&p), "echo", "ask", None).unwrap()
     };
-    let term = agent::spawn_new_sidecar(&st, &s, &ws).await.unwrap();
+    let term = agent::spawn_new_sidecar(&st, &s).await.unwrap();
     wait_for(&data_dir, &s.id, |e| e["type"] == "session_started", 10).await;
     let hc_bin = st.hc().unwrap().bin.clone();
 
@@ -327,14 +323,12 @@ async fn model_change_survives_app_restart() {
     };
     let st = env.st.clone();
     let work = tempfile::tempdir().unwrap();
-    let (s, ws) = {
+    let s = {
         let db = st.db.lock();
         let p = store::project_add(&db, "demo", work.path().to_str().unwrap()).unwrap();
-        let ws = store::workspace_insert(&db, &store::new_id(), &p.id, None, "project", &p.path, None, None).unwrap();
-        let s = store::session_insert(&db, &ws.id, "echo", "ask", None).unwrap();
-        (s, ws)
+        store::session_insert(&db, &store::Folder::project(&p), "echo", "ask", None).unwrap()
     };
-    let term = agent::spawn_new_sidecar(&st, &s, &ws).await.unwrap();
+    let term = agent::spawn_new_sidecar(&st, &s).await.unwrap();
     wait_for(&data_dir, &s.id, |e| e["type"] == "session_started", 10).await;
 
     let list = agent::command(&st, &s.id, json!({"cmd": "list_models"})).await.unwrap();
@@ -366,7 +360,7 @@ async fn model_change_survives_app_restart() {
 }
 
 #[tokio::test]
-async fn close_session_tab_stops_idle_terminal_and_its_children() {
+async fn closing_a_session_stops_its_agent_and_only_keeps_children_when_asked() {
     let tmp = tempfile::Builder::new().prefix("hsc-").tempdir_in("/tmp").unwrap();
     let data_dir = tmp.path().to_path_buf();
     let (Some(hc_bin), Some(node)) = (hc::find_hc(), node()) else {
@@ -395,42 +389,248 @@ await import({});
         ),
     )
     .unwrap();
-    let st = AppState::new(
+    let st = Arc::new(AppState::new(
         Box::new(|_, _| {}),
         store::open_memory().unwrap(),
         data_dir.clone(),
         Some(hc::Hc { bin: hc_bin }),
         Some(node),
         wrapped_sidecar,
-    );
+    ));
     let work = tempfile::tempdir().unwrap();
-    let (s, ws) = {
-        let db = st.db.lock();
-        let p = store::project_add(&db, "demo", work.path().to_str().unwrap()).unwrap();
-        let ws = store::workspace_insert(&db, &store::new_id(), &p.id, None, "project", &p.path, None, None).unwrap();
-        let s = store::session_insert(&db, &ws.id, "echo", "ask", None).unwrap();
-        (s, ws)
-    };
-    let term = agent::spawn_new_sidecar(&st, &s, &ws).await.expect("chạy sidecar qua hc");
-    wait_for(&data_dir, &s.id, |event| event["type"] == "session_started", 10).await;
-    let pid = std::fs::read_to_string(pid_file).unwrap().parse::<u32>().unwrap();
-    let pid = sysinfo::Pid::from_u32(pid);
+    let project = store::project_add(&st.db.lock(), "demo", work.path().to_str().unwrap()).unwrap();
     let hcc = st.hc().unwrap().clone();
-    assert_eq!(hcc.get(&term.address).await.unwrap().state, "live");
+    for keep_children in [false, true] {
+        let s = store::session_insert(&st.db.lock(), &store::Folder::project(&project), "echo", "ask", None).unwrap();
+        let term = agent::spawn_new_sidecar(&st, &s).await.expect("chạy sidecar qua hc");
+        wait_for(&data_dir, &s.id, |event| event["type"] == "session_started", 10).await;
+        let pid = std::fs::read_to_string(&pid_file).unwrap().parse::<u32>().unwrap();
+        let pid = sysinfo::Pid::from_u32(pid);
+        assert_eq!(hcc.get(&term.address).await.unwrap().state, "live");
 
-    let closed = commands::close_session_tab(&st, &s.id).await;
+        let options = commands::CloseOptions { keep_children, ..Default::default() };
+        let closed = commands::close_session(&st, &s.id, options).await;
 
-    let mut system = sysinfo::System::new();
-    system.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
-    if let Some(process) = system.process(pid).filter(|process| {
-        !matches!(process.status(), sysinfo::ProcessStatus::Zombie | sysinfo::ProcessStatus::Dead)
-    }) {
-        process.kill();
-        panic!("closing the agent tab left a running child process");
+        let mut system = sysinfo::System::new();
+        system.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
+        let child = system.process(pid).filter(|process| {
+            !matches!(process.status(), sysinfo::ProcessStatus::Zombie | sysinfo::ProcessStatus::Dead)
+        });
+        if let Some(process) = child {
+            process.kill();
+        }
+        assert_eq!(child.is_some(), keep_children, "the child process after closing");
+        assert_eq!(closed.unwrap(), None);
+        assert!(hcc.list(&[("herdsman.session", &s.id)], true).await.unwrap().is_empty(), "session chưa chat bị rm hẳn");
+        assert!(store::session_get(&st.db.lock(), &s.id).is_err(), "session chưa chat bị xoá khỏi DB");
     }
-    closed.unwrap();
-    assert!(hcc.list(&[("herdsman.session", &s.id)], true).await.unwrap().is_empty(), "session chưa chat bị rm hẳn");
-    assert!(store::session_get(&st.db.lock(), &s.id).is_err(), "session chưa chat bị xoá khỏi DB");
+}
+
+/// A repository whose new worktrees get no CodeGraph index, because nobody would remove its terminal.
+fn make_repo(root: &std::path::Path) -> PathBuf {
+    let repo = root.join("repo");
+    std::fs::create_dir_all(repo.join(".codegraph")).unwrap();
+    // CodeGraph skips a folder that Git tracks.
+    std::fs::write(repo.join(".codegraph/tracked"), "").unwrap();
+    git(&repo, &["init", "-b", "main"]);
+    git(&repo, &["add", "-f", ".codegraph"]);
+    git(&repo, &["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "Initial"]);
+    repo
+}
+
+fn git(repo: &std::path::Path, args: &[&str]) -> String {
+    let output = std::process::Command::new("git").current_dir(repo).args(args).output().unwrap();
+    assert!(output.status.success(), "{args:?}: {}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8(output.stdout).unwrap()
+}
+
+/// The worktree goes only when nothing needs it, and its terminals end with its last session.
+#[tokio::test]
+async fn closing_the_last_session_of_a_worktree_can_delete_it() {
+    let tmp = tempfile::Builder::new().prefix("hsw-").tempdir_in("/tmp").unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let repo = make_repo(&root);
+    let data_dir = root.join("data");
+    std::fs::create_dir_all(data_dir.join("sock")).unwrap();
+    let Some(env) = make_state(&data_dir, store::open_memory().unwrap()) else {
+        eprintln!("skipped: hc or node unavailable");
+        return;
+    };
+    let st = env.st;
+    let hcc = st.hc().unwrap().clone();
+    let project = store::project_add(&st.db.lock(), "demo", repo.to_str().unwrap()).unwrap();
+    st.db.lock().execute(
+        "INSERT INTO project_postscripts (project_id, command) VALUES (?1, 'while [ ! -e ready ]; do sleep 0.1; done')", [&project.id],
+    ).unwrap();
+    let create = |place, title| commands::create_session(&st, &project.id, place, "echo", Some("ask"), Some(title));
+    let first = create(commands::Place::NewBranch { branch: "feature/login".into(), base_branch: None }, "First").await.unwrap();
+    let worktree = PathBuf::from(&first.work_dir);
+    let existing = || commands::Place::Worktree { path: first.work_dir.clone() };
+    let second = create(existing(), "Second").await.unwrap();
+    let main = create(commands::Place::Project, "Main").await.unwrap();
+    let terminal = |folder: String| {
+        let hcc = hcc.clone();
+        async move {
+            let labels = [("herdsman.app", "1".into()), ("herdsman.kind", "terminal".into()), ("herdsman.folder", folder.clone())];
+            hcc.run(&[], &folder, &labels).await.unwrap().address
+        }
+    };
+    let in_worktree = terminal(first.work_dir.clone()).await;
+    let in_project = terminal(project.path.clone()).await;
+    let is_live = |address: &str| {
+        let (hcc, address) = (hcc.clone(), address.to_owned());
+        async move { hcc.get(&address).await.is_ok_and(|terminal| terminal.state == "live") }
+    };
+    let agent_of = |session: &store::Session| session.hc_terminal.clone().unwrap();
+    let delete = |confirm_dirty| commands::CloseOptions { delete_worktree: true, confirm_dirty, ..Default::default() };
+    let listed = || store::session_list(&st.db.lock()).unwrap().into_iter().filter_map(|session| session.title).collect::<Vec<_>>();
+
+    // Refused: another session works there.
+    assert_eq!(commands::close_session(&st, &second.id, delete(true)).await.unwrap_err().code, "worktree_in_use");
+    assert_eq!(commands::close_session(&st, &main.id, delete(true)).await.unwrap_err().code, "worktree_in_use");
+    assert!(is_live(&agent_of(&second)).await && is_live(&agent_of(&main)).await);
+    assert_eq!(commands::close_session(&st, &first.id, Default::default()).await.unwrap(), None);
+    assert!(!is_live(&agent_of(&first)).await && is_live(&agent_of(&second)).await && is_live(&in_worktree).await);
+    assert_eq!(listed(), ["Second", "Main"]);
+    assert!(store::session_get(&st.db.lock(), &first.id).is_ok(), "a closed session stays in History");
+
+    // Refused: the worktree is not set up yet, then it has a file that is not committed.
+    assert_eq!(commands::close_session(&st, &second.id, delete(false)).await.unwrap_err().code, "postscript_running");
+    std::fs::write(worktree.join("ready"), "").unwrap();
+    let error = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let error = commands::close_session(&st, &second.id, delete(false)).await.unwrap_err();
+            if error.code != "postscript_running" {
+                break error;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }).await.unwrap();
+    assert_eq!(error.code, "dirty_confirm_required");
+    assert!(is_live(&agent_of(&second)).await && is_live(&in_worktree).await && worktree.join("ready").exists());
+
+    // Git refuses to remove a locked worktree, but the session is closed all the same.
+    git(&repo, &["worktree", "lock", worktree.to_str().unwrap()]);
+    let reason = commands::close_session(&st, &second.id, delete(true)).await.unwrap();
+    assert!(reason.is_some_and(|reason| reason.contains("lock")));
+    assert_eq!(listed(), ["Main"]);
+    assert!(!is_live(&agent_of(&second)).await && !is_live(&in_worktree).await && worktree.join("ready").exists());
+
+    git(&repo, &["worktree", "unlock", worktree.to_str().unwrap()]);
+    let third = create(existing(), "Third").await.unwrap();
+    assert_eq!(commands::close_session(&st, &third.id, delete(true)).await.unwrap(), None);
+    assert!(!worktree.exists());
+    assert_eq!(git(&repo, &["worktree", "list"]).lines().count(), 1);
+    assert!(!git(&repo, &["branch", "--list", "feature/login"]).is_empty());
+
+    commands::close_session(&st, &main.id, Default::default()).await.unwrap();
+    assert!(is_live(&in_project).await, "the terminals of the project folder keep running");
+    hcc.kill(&in_project).await.unwrap();
+    for address in [in_project, agent_of(&first), agent_of(&second), agent_of(&third), agent_of(&main)] {
+        hcc.rm(&address).await.unwrap();
+    }
+}
+
+/// A start that fails leaves only the new branch, and a session answers as soon as it is created.
+#[tokio::test]
+async fn new_session_answers_at_once_or_leaves_only_its_branch() {
+    let tmp = tempfile::Builder::new().prefix("hsn-").tempdir_in("/tmp").unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let repo = make_repo(&root);
+    let (Some(hc_bin), Some(node)) = (hc::find_hc(), node()) else {
+        eprintln!("skipped: hc or node unavailable");
+        return;
+    };
+    let silent = root.join("silent.mjs");
+    std::fs::write(&silent, r#"
+import { mkdirSync } from 'node:fs';
+const value = (name) => process.argv[process.argv.indexOf(name) + 1];
+mkdirSync(`${value('--data-dir')}/sessions/${value('--session')}`, { recursive: true });
+setInterval(() => {}, 1000);
+"#).unwrap();
+    let broken_dir = root.join("broken");
+    let broken = Arc::new(AppState::new(
+        Box::new(|_, _| {}), store::open_memory().unwrap(), broken_dir.clone(),
+        Some(hc::Hc { bin: hc_bin }), Some(node), silent,
+    ));
+    let project = store::project_add(&broken.db.lock(), "demo", repo.to_str().unwrap()).unwrap();
+    let place = commands::Place::NewBranch { branch: "feature/login".into(), base_branch: None };
+    let error = commands::create_session(&broken, &project.id, place, "echo", Some("ask"), None).await.unwrap_err();
+    assert_eq!(error.code, "sidecar_unreachable");
+    assert!(store::session_all(&broken.db.lock()).unwrap().is_empty());
+    assert_eq!(std::fs::read_dir(broken_dir.join("sessions")).unwrap().count(), 0);
+    let left = broken.hc().unwrap().list(&[("herdsman.project", &project.id)], true).await.unwrap();
+    assert!(left.is_empty(), "{left:?}");
+    assert_eq!(git(&repo, &["worktree", "list"]).lines().count(), 1);
+    let worktree = root.join(".herdsman-worktrees/repo/feature-login");
+    assert!(!worktree.exists());
+    assert!(!git(&repo, &["branch", "--list", "feature/login"]).is_empty());
+
+    let data_dir = root.join("data");
+    std::fs::create_dir_all(data_dir.join("sock")).unwrap();
+    let env = make_state(&data_dir, store::open_memory().unwrap()).unwrap();
+    let st = env.st;
+    let project = store::project_add(&st.db.lock(), "demo", repo.to_str().unwrap()).unwrap();
+    st.db.lock().execute(
+        "INSERT INTO project_postscripts (project_id, command) VALUES (?1, 'printf ready > marker')", [&project.id],
+    ).unwrap();
+    let place = commands::Place::Branch { branch: "feature/login".into() };
+    let session = commands::create_session(&st, &project.id, place, "echo", Some("ask"), Some(" Login ")).await.unwrap();
+    let models = agent::command(&st, &session.id, json!({"cmd": "list_models"})).await.unwrap();
+    assert!(!models["models"].as_array().unwrap().is_empty());
+    assert_eq!(session.title.as_deref(), Some("Login"));
+    assert!(session.listed && session.hc_terminal.is_some());
+    assert_eq!((session.work_dir.as_str(), session.branch.as_deref()), (worktree.to_str().unwrap(), Some("feature/login")));
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while std::fs::read_to_string(worktree.join("marker")).unwrap_or_default() != "ready" {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }).await.expect("the postscript runs in the new worktree");
+    commands::close_session(&st, &session.id, Default::default()).await.unwrap();
+    st.hc().unwrap().rm(session.hc_terminal.as_deref().unwrap()).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_session_whose_worktree_is_gone_resumes_in_the_project_folder() {
+    let tmp = tempfile::Builder::new().prefix("hsr-").tempdir_in("/tmp").unwrap();
+    let data_dir = tmp.path().to_path_buf();
+    let Some(env) = make_state(&data_dir, store::open_memory().unwrap()) else {
+        eprintln!("skipped: hc or node unavailable");
+        return;
+    };
+    let st = env.st;
+    let work = tempfile::tempdir().unwrap();
+    let work = work.path().canonicalize().unwrap();
+    let worktree = work.join("worktree");
+    std::fs::create_dir(&worktree).unwrap();
+    let (project, session) = {
+        let db = st.db.lock();
+        let project = store::project_add(&db, "demo", work.to_str().unwrap()).unwrap();
+        let folder = store::Folder {
+            project_id: project.id.clone(), work_dir: worktree.to_str().unwrap().into(),
+            worktree: true, branch: Some("feature/login".into()),
+        };
+        (project, store::session_insert(&db, &folder, "echo", "ask", Some("Login")).unwrap())
+    };
+    let old = agent::spawn_new_sidecar(&st, &session).await.unwrap();
+    agent::command(&st, &session.id, json!({"cmd": "prompt", "text": "hi"})).await.unwrap();
+    let end = wait_for(&data_dir, &session.id, |event| event["type"] == "turn_end", 10).await;
+    commands::close_session(&st, &session.id, Default::default()).await.unwrap();
+    std::fs::remove_dir(&worktree).unwrap();
+    store::session_set_listed(&st.db.lock(), &session.id, false).unwrap();
+    agent::open_saved_history(st.clone(), session.id.clone());
+    assert!(store::session_list(&st.db.lock()).unwrap().is_empty(), "reading a closed session does not list it");
+
+    let resumed = commands::resume_session(&st, &session.id).await.unwrap();
+    assert_eq!(resumed.folder(), store::Folder::project(&project));
+    assert!(resumed.listed && !resumed.folder_missing);
+    assert_eq!(resumed.completed_at, end["ts"].as_i64(), "its place in the list stays");
+    assert!(env.events.lock().iter().any(|(name, event)| name == "sessions:changed" && event["project_id"] == project.id.as_str()));
+    let terminal = resumed.hc_terminal.unwrap();
+    assert_ne!(terminal, old.address);
+    assert_eq!(st.hc().unwrap().get(&terminal).await.unwrap().cwd, project.path);
+    commands::close_session(&st, &session.id, Default::default()).await.unwrap();
+    st.hc().unwrap().rm(&terminal).await.unwrap();
 }
 
 #[tokio::test]
@@ -443,22 +643,18 @@ async fn metadata_recovery_restarts_the_same_agent_session() {
     };
     let st = env.st;
     let work = tempfile::tempdir().unwrap();
-    let (session, workspace) = {
+    let session = {
         let db = st.db.lock();
         let project = store::project_add(&db, "recovery", work.path().to_str().unwrap()).unwrap();
-        let workspace = store::workspace_insert(
-            &db, &store::new_id(), &project.id, None, "project", &project.path, None, None,
-        ).unwrap();
-        let session = store::session_insert(&db, &workspace.id, "echo", "ask", None).unwrap();
-        (session, workspace)
+        store::session_insert(&db, &store::Folder::project(&project), "echo", "ask", None).unwrap()
     };
     let hc = st.hc().unwrap();
-    let first = agent::spawn_new_sidecar(&st, &session, &workspace).await.unwrap();
+    let first = agent::spawn_new_sidecar(&st, &session).await.unwrap();
     let original = wait_for(&data_dir, &session.id, |event| event["type"] == "engine_session", 10).await;
     hc.kill(&first.address).await.unwrap();
     let metadata = st.session_dir(&session.id).join("meta.json");
     std::fs::write(&metadata, b"{\"engine_session_id\":").unwrap();
-    let resumed = agent::spawn_sidecar(&st, &session, &workspace).await.unwrap();
+    let resumed = agent::spawn_sidecar(&st, &session).await.unwrap();
     wait_for(&data_dir, &session.id, |event| {
         event["type"] == "session_notice" && event["message"].as_str().is_some_and(|message| message.contains("metadata was recovered"))
     }, 10).await;

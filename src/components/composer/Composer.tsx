@@ -6,10 +6,12 @@ import { ArrowUp, FileIcon, FolderIcon, Gauge, GitFork, ImageIcon, Maximize2, Mi
 import { create } from 'zustand';
 import { skipToken, useIsMutating, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, errCode, errMsg, type PromptQueueAction } from '@/lib/api';
-import { createWorkspaceSession } from '@/lib/actions';
+import { closeSession, createSession, listSession } from '@/lib/actions';
 import { qk } from '@/lib/queries';
+import { sessionFolder } from '@/lib/sessions';
 import { COMPOSER, effectiveComposerHeight } from '@/lib/layout';
 import { useViewportHeight } from '@/lib/useLayoutWidths';
+import { isDirty, useFileStore } from '@/stores/useFileStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { useSessionStore } from '@/stores/useSessionStore';
 import type { PermissionMode, Session, SessionStatus, SlashCommandInfo } from '@/lib/types';
@@ -159,7 +161,7 @@ function DraftAttachmentItem({ image, onSelect, onRemove }: {
   );
 }
 
-// Unsent drafts survive switching conversations and closing the New workspace dialog (in memory).
+// Unsent drafts survive switching conversations (in memory). The new session chat of a project has one too.
 interface Draft {
   text: string;
   images: DraftAttachment[];
@@ -198,12 +200,13 @@ export function clearComposerDraft(key: string) {
   updateDraft(key, () => emptyDraft);
 }
 
-/** Moves the whole draft (text, attachments, quote) to another key, replacing its draft. */
-export function moveComposerDraft(from: string, to: string) {
+/** Moves an unsent draft to the session it was for. Sent from there unchanged, it keeps its message ID. */
+export function moveComposerDraft(from: string, sessionId: string, messageId: string) {
   const draft = useDrafts.getState().get(from);
   if (!draft) return;
   clearComposerDraft(from);
-  updateDraft(to, () => draft);
+  updateDraft(sessionId, () => draft);
+  queuedDrafts.set(sessionId, { ...draft, text: promptText(draft.text.trim(), draft.quote), id: messageId });
 }
 
 function promptText(text: string, quote?: ConversationQuote) {
@@ -245,12 +248,12 @@ function UsageLimitBanner({ text, blocked, resetsAt }: { text: string; blocked: 
   );
 }
 
-type WorkspaceLaunch = {
+/** The message box of a session that does not exist yet. */
+type Launch = {
   controls: ReactNode;
-  canCreate: boolean;
-  /** Key of the draft in the draft store, so the prompt outlives the dialog. */
   draftKey: string;
-  onCreate: (prompt: Extract<PromptQueueAction, { kind: 'enqueue' }>) => Promise<void>;
+  /** Takes over the draft. Missing while nothing can be sent. */
+  onSend?: (prompt: Extract<PromptQueueAction, { kind: 'enqueue' }>) => void;
 };
 
 function promptAttachments(images: DraftAttachment[]) {
@@ -270,12 +273,11 @@ export function Composer({
   onNeedResume,
   onSend,
   agentName = 'Agent',
-  firstPrompt,
   branch,
   forkRef,
   onJumpToQuote,
   launch,
-  projectId,
+  unavailable,
 }: ({
   session: Session;
   status: SessionStatus;
@@ -285,19 +287,18 @@ export function Composer({
   session?: never;
   status?: never;
   mode?: never;
-  launch: WorkspaceLaunch;
+  launch: Launch;
 }) & {
   visible?: boolean;
   disabled?: boolean;
   onNeedResume?: () => Promise<void>;
   onSend?: () => void;
   agentName?: string;
-  firstPrompt?: boolean;
   branch?: ReactNode;
   forkRef?: Ref<(throughSeq: number) => Promise<void>>;
   onJumpToQuote?: (rowKey: string) => void;
-  /** Enables `@` file mentions from this project (and the session's workspace). */
-  projectId?: string;
+  /** Why nothing can be sent. The box shows it in place of its hint. */
+  unavailable?: string;
 }) {
   const sessionId = session?.id ?? launch!.draftKey;
   const engine = session?.engine;
@@ -321,7 +322,6 @@ export function Composer({
   const [readingAttachments, setReadingAttachments] = useState(0);
   const [stopping, setStopping] = useState(false);
   const sendInFlight = useRef(false);
-  const launchSubmission = useRef<{ draft: Draft; id: string } | null>(null);
   const [slashOpen, setSlashOpen] = useState(false);
   const [slashIdx, setSlashIdx] = useState(0);
   // taller editor for long prompts; UI-only, back to normal on session switch.
@@ -380,7 +380,7 @@ export function Composer({
   const sessionCommand = launch ? null : SESSION_COMMAND.exec(text.trim());
   // Matches send(): /btw, /fork, /clear and a bare /compact run at once instead of joining the queue.
   const queuesOnSubmit = queueOnSend && !sessionCommand && !clearCommand && !(text.trim() === '/compact' && images.length === 0);
-  const submitLabel = launch ? 'Create workspace' : queuesOnSubmit ? 'Queue message' : 'Send';
+  const submitLabel = queuesOnSubmit ? 'Queue message' : 'Send';
   const sideQuestionKey = ['side-question', sessionId] as const;
   const { data: sideQuestion } = useQuery<SideQuestion>({
     queryKey: sideQuestionKey,
@@ -393,16 +393,16 @@ export function Composer({
   const sideQuestionSheet = useRef<HTMLDivElement>(null);
   const sideQuestionCount = sideQuestion?.entries.length ?? 0;
   const sideQuestionOpen = visible && !!sideQuestion && !sideQuestion.hidden;
-  // Switching to (or creating) a session tab puts the cursor in its chat box.
+  // The session that comes on view takes the focus in its message box.
   // The box is disabled while a new session opens, so retry once it becomes usable.
   useEffect(() => {
     if (!visible || disabled) return;
     const id = requestAnimationFrame(() => {
       const el = ta.current;
       if (!el || el.closest('[inert]')) return;
-      // Leave focus alone when the user is in a dialog or another text field.
+      // Leave focus alone when the user is in a dialog, the drawer or another text field.
       const current = document.activeElement as HTMLElement | null;
-      if (current && current !== document.body && (current.closest('[role="dialog"],[role="alertdialog"]')
+      if (current && current !== document.body && (current.closest('[role="dialog"],[role="alertdialog"],[data-drawer]')
         || current.isContentEditable || current.matches('input, textarea, select'))) return;
       el.focus();
     });
@@ -448,15 +448,15 @@ export function Composer({
     const prefix = typedSlash && s.cmd.startsWith('$') ? '$' + text.slice(1) : text;
     return s.cmd.startsWith(prefix) || !!s.label?.startsWith(text);
   }) : slashOpen ? all : [];
-  // `@` file mentions: the token before the caret, searched in the workspace.
+  // `@` file mentions: the token before the caret, searched in the folder of the session.
   const [caret, setCaret] = useState<number | null>(null);
   const [mentionIdx, setMentionIdx] = useState(0);
   const [mentionDismissed, setMentionDismissed] = useState<string | null>(null);
-  const mentionMatch = projectId && session && caret !== null ? MENTION.exec(text.slice(0, caret)) : null;
+  const mentionMatch = session && caret !== null ? MENTION.exec(text.slice(0, caret)) : null;
   const mentionQuery = mentionMatch && mentionDismissed !== text ? mentionMatch[1] : null;
   const mentionSearch = useQuery({
-    queryKey: ['projectFilesSearch', projectId, session?.workspace_id, mentionQuery, 'mention'],
-    queryFn: () => api.projectFilesSearch(projectId!, mentionQuery!, session!.workspace_id, true),
+    queryKey: ['projectFilesSearch', session?.work_dir, mentionQuery, 'mention'],
+    queryFn: () => api.projectFilesSearch(sessionFolder(session!), mentionQuery!, true),
     enabled: mentionQuery !== null,
     staleTime: 10_000,
   });
@@ -538,14 +538,14 @@ export function Composer({
       : await api.sessionFork(source.id, requestId, throughSeq);
     forkRequests.delete(forkKey);
     if (draftText) setComposerDraft(next.id, draftText);
-    qc.setQueryData<Session[]>(qk.sessions(source.workspace_id), (old) =>
-      [next, ...(old ?? []).filter((item) => item.id !== next.id)]);
-    void qc.invalidateQueries({ queryKey: qk.sessions(source.workspace_id) });
+    await listSession(qc, next);
+    replaceOnView(next.id);
+  }
+
+  /** Unless the user went to another session meanwhile. */
+  function replaceOnView(next: string) {
     const ui = useUiStore.getState();
-    if (ui.workspaceId === source.workspace_id && ui.sessionByWorkspace[source.workspace_id] === source.id) {
-      ui.addTempTab(source.workspace_id, next.id);
-      ui.selectSession(source.workspace_id, next.id);
-    }
+    if (session && ui.sessionByProject[session.project_id] === session.id) ui.setSessionOnView(session.project_id, next);
   }
 
   async function forkSideQuestion(entry: SideQuestionEntry) {
@@ -568,7 +568,7 @@ export function Composer({
     const forkFromMessage = throughSeq !== undefined;
     const body = forkFromMessage ? '/fork' : compact ? '/compact' : text.trim();
     const command = forkFromMessage ? SESSION_COMMAND.exec(body) : sessionCommand;
-    if (!body || disabled || launch?.canCreate === false || sendInFlight.current || (!compact && (changingReasoning || readingAttachments))) return;
+    if (!body || disabled || (launch && !launch.onSend) || sendInFlight.current || (!compact && (changingReasoning || readingAttachments))) return;
     if (!forkFromMessage && !compact && unconfirmedSteers.has(draft)) {
       toast('Check the conversation for the steered message before editing and sending this draft again.', 'error');
       return;
@@ -594,20 +594,17 @@ export function Composer({
       toast('A message supports up to 100 attachments and 20 MiB in total.', 'error');
       return;
     }
-    sendInFlight.current = true;
-    setSending(true);
     if (launch) {
-      try {
-        const id = launchSubmission.current?.draft === draft ? launchSubmission.current.id : crypto.randomUUID();
-        launchSubmission.current = { draft, id };
-        await launch.onCreate({ kind: 'enqueue', message_id: id, text: body, ...promptAttachments(images) });
-      } finally {
-        sendInFlight.current = false;
-        setSending(false);
-        ta.current?.focus();
-      }
+      launch.onSend?.({ kind: 'enqueue', message_id: crypto.randomUUID(), text: body, ...promptAttachments(images) });
       return;
     }
+    // /clear closes this session, and its drawer with it.
+    if (!forking && !compact && clearCommand && isDirty(useFileStore.getState().items[sessionId])) {
+      useFileStore.getState().leave(sessionId, () => void send());
+      return;
+    }
+    sendInFlight.current = true;
+    setSending(true);
     const directCompact = body === '/compact' && (compact || images.length === 0);
     const queued = !forking && !(clearCommand && !compact) && !directCompact;
     const outgoingText = queued ? promptText(body, quote) : body;
@@ -628,23 +625,11 @@ export function Composer({
       if (forking) {
         await forkSession(session, throughSeq === undefined ? sessionId : `${sessionId}:${throughSeq}`, throughSeq);
       } else if (clearCommand && !compact) {
-        const workspaceId = session.workspace_id;
-        const key = qk.sessions(workspaceId);
-        const next = await createWorkspaceSession(qc, workspaceId, session.engine, clearCommand[1]);
-        try {
-          await api.sessionClose(sessionId);
-          await api.sessionSetPinned(sessionId, false);
-          qc.setQueryData<Session[]>(key, (items) => items?.map((item) =>
-            item.id === sessionId ? { ...item, pinned_tab: false } : item));
-          useUiStore.setState((ui) => ({
-            tempTabs: { ...ui.tempTabs, [workspaceId]: (ui.tempTabs[workspaceId] ?? []).filter((id) => id !== sessionId) },
-            sessionByWorkspace: ui.sessionByWorkspace[workspaceId] === sessionId
-              ? { ...ui.sessionByWorkspace, [workspaceId]: next.id }
-              : ui.sessionByWorkspace,
-          }));
-        } finally {
-          void qc.invalidateQueries({ queryKey: key });
-        }
+        const { project_id: projectId, engine, worktree, folder_missing, work_dir: path } = session;
+        const place = worktree && !folder_missing ? { kind: 'worktree', path } as const : { kind: 'project' } as const;
+        const next = await createSession(qc, { projectId, place, engine, title: clearCommand[1] });
+        replaceOnView(next.id);
+        if (session.listed) await closeSession(qc, session, { keep_children: true });
       } else {
         if (onNeedResume) await onNeedResume();
         const attachments = promptAttachments(compact ? [] : images);
@@ -658,8 +643,7 @@ export function Composer({
           queuedDrafts.delete(sessionId);
           if (!useSessionStore.getState().sessions[sessionId]) finishSendingPrompt(sessionId, id);
         }
-        qc.invalidateQueries({ queryKey: qk.sessions(session.workspace_id) });
-        qc.invalidateQueries({ queryKey: ['workspaces'] });
+        void qc.invalidateQueries({ queryKey: qk.allSessions });
       }
       if (!forkFromMessage && !compact && useDrafts.getState().get(sessionId) === draft) {
         updateDraft(sessionId, () => emptyDraft);
@@ -784,19 +768,17 @@ export function Composer({
     requestAnimationFrame(() => ta.current?.setSelectionRange(insert.length, insert.length));
   }
 
-  const placeholder = launch ? 'What do you want to work on?' : status === 'blocked'
+  const placeholder = unavailable ?? (launch ? 'Describe the task…' : status === 'blocked'
     ? `${agentName} is waiting for your answer — your message will be queued…`
     : working
       ? `${agentName} is working — your message will be queued…`
-      : firstPrompt
-        ? 'First prompt for this workspace…'
-        : `Message ${agentName}… type / for commands${projectId ? ', @ for files' : ''}`;
+      : `Message ${agentName}… type / for commands, @ for files`);
 
   const showStop = working && !text.trim();
 
   return (
     // Collapsed, it shrinks after the requests and the task roster above, so a short window still shows the toolbar.
-    <div className={cn('flex min-h-0 flex-col gap-1.5', !launch && COLUMN, !launch && (branch ? 'pb-2' : 'pb-6'), expanded ? 'shrink' : launch ? 'shrink-0' : 'shrink-[0.0001]')}>
+    <div className={cn('flex min-h-0 flex-col gap-1.5', COLUMN, branch ? 'pb-2' : 'pb-6', expanded ? 'shrink' : launch ? 'shrink-0' : 'shrink-[0.0001]')}>
       <Dialog open={sideQuestionOpen} onOpenChange={(open) => {
         if (!open) qc.setQueryData<SideQuestion>(sideQuestionKey, (current) => current && { ...current, hidden: true });
       }}>
@@ -979,15 +961,14 @@ export function Composer({
         ) : null}
         <ImagePreview image={preview} onClose={() => setPreview(null)} />
         <label htmlFor={`composer-${sessionId}`} className="sr-only">
-          {launch ? 'First prompt' : 'Message the agent'}
+          {launch ? 'First message' : 'Message the agent'}
         </label>
         <PromptInputTextarea
           id={`composer-${sessionId}`}
           ref={ta}
-          rows={launch ? 6 : 2}
-          autoFocus={!!launch}
+          rows={2}
           value={text}
-          disabled={disabled || (!!launch && sending)}
+          disabled={disabled}
           onChange={(e) => {
             setText(e.target.value);
             setSlashIdx(0);
@@ -1058,7 +1039,7 @@ export function Composer({
           className={cn(
             'block min-h-[40px] w-full resize-none overflow-x-hidden overflow-y-auto bg-transparent px-0.5 text-content placeholder:text-muted-foreground focus:outline-none',
             // Expanded: saved height, but shrink when the pane is short so the toolbar stays on screen.
-            launch ? 'h-[clamp(7rem,28vh,14rem)] p-1 py-2' : expanded ? 'shrink' : 'max-h-60 field-sizing-content',
+            expanded ? 'shrink' : 'max-h-60 field-sizing-content',
           )}
           style={expanded ? { height: editorHeight } : undefined}
         />
@@ -1076,7 +1057,7 @@ export function Composer({
               }}
             />
             <Tooltip content="Attach files, drop files, or paste an image">
-              <Button variant="ghost" size="icon-sm" className="shrink-0" aria-label="Attach files" onClick={() => fileRef.current?.click()} disabled={disabled || (!!launch && sending)}>
+              <Button variant="ghost" size="icon-sm" className="shrink-0" aria-label="Attach files" onClick={() => fileRef.current?.click()} disabled={disabled}>
                 <Paperclip />
               </Button>
             </Tooltip>
@@ -1128,14 +1109,14 @@ export function Composer({
           )}
           {!showStop && (
             <Button
-              size={launch ? 'sm' : 'icon-sm'}
+              size="icon-sm"
               className="shrink-0"
               type="submit"
-              disabled={disabled || launch?.canCreate === false || !text.trim() || sending || changingReasoning || readingAttachments > 0}
+              disabled={disabled || (launch && !launch.onSend) || !text.trim() || sending || changingReasoning || readingAttachments > 0}
               aria-label={submitLabel}
               title={submitLabel}
             >
-              {launch ? (sending ? 'Creating…' : 'Create workspace') : <ArrowUp aria-hidden="true" />}
+              <ArrowUp aria-hidden="true" />
             </Button>
           )}
         </PromptInputFooter>

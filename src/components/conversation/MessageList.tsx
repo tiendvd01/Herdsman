@@ -64,10 +64,11 @@ type SelectionAction = { quote: ConversationQuote; left: number; top: number };
 
 const estimatedRowHeight = 120;
 
-export function MessageList({ sessionId, visible = true, workspaceId, workDir, working, agentName, transcript, workers, sendCount, onEditMessage, onFork, onQuote, jumpToQuoteRef }: {
+export function MessageList({ sessionId, visible = true, projectId, workDir, working, agentName, transcript, workers, sendCount, onEditMessage, onFork, onQuote, jumpToQuoteRef }: {
   sessionId: string;
   visible?: boolean;
-  workspaceId?: string;
+  /** Set for the conversation of a session, whose reading position is kept. */
+  projectId?: string;
   workDir?: string;
   working: boolean;
   agentName: string;
@@ -118,11 +119,10 @@ export function MessageList({ sessionId, visible = true, workspaceId, workDir, w
   const openFile = useCallback<OpenFile>((path, position) => {
     const request = ++fileRequest.current;
     const isCurrent = () => request === fileRequest.current;
-    const tabWorkspaceId = useUiStore.getState().workspaceId ?? workspaceId;
-    void useFileStore.getState().openSessionFile(sessionId, path, isCurrent, position, true, tabWorkspaceId).catch((error) => {
+    void useFileStore.getState().openSessionFile(sessionId, path, isCurrent, position).catch((error) => {
       if (isCurrent()) toast(`Could not open file: ${errMsg(error)}`, 'error');
     });
-  }, [sessionId, workspaceId]);
+  }, [sessionId]);
   const previewScrollTop = useRef<number | null>(null);
   function closeImage() {
     const el = parentRef.current;
@@ -136,7 +136,7 @@ export function MessageList({ sessionId, visible = true, workspaceId, workDir, w
   const total = streamIndex + 1; // +1: streaming row / running indicator
   const getItemKey = (index: number) => conversation[index]?.key
     ?? (sending && index === count ? `prompt:${sending.id}` : `${sessionId}:stream`);
-  const [savedScroll] = useState(() => workspaceId ? sessionScroll.get(sessionId)?.position : undefined);
+  const [savedScroll] = useState(() => projectId ? sessionScroll.get(sessionId)?.position : undefined);
   const [initialOffset] = useState(() => {
     if (!savedScroll) return undefined;
     // Rebuild the anchor's offset using the same row sizes as the virtualizer.
@@ -193,14 +193,16 @@ export function MessageList({ sessionId, visible = true, workspaceId, workDir, w
   useLayoutEffect(() => {
     const viewport = parentRef.current;
     const content = innerRef.current;
-    if (!workspaceId || !viewport || !content) return;
+    if (!projectId || !viewport || !content) return;
     const entry = {};
     sessionScroll.set(sessionId, entry);
     if (initialOffset !== undefined) restoreScroll(viewport);
     return () => {
       // Closing a session can finish before React unmounts it.
       if (sessionScroll.get(sessionId) !== entry) return;
-      if (useUiStore.getState().workspaceId === workspaceId || stick.current) {
+      const ui = useUiStore.getState();
+      const onView = ui.projectId === projectId && ui.sessionByProject[projectId] === sessionId;
+      if (onView || stick.current) {
         sessionScroll.delete(sessionId);
         return;
       }
@@ -226,7 +228,7 @@ export function MessageList({ sessionId, visible = true, workspaceId, workDir, w
         sessionScroll.delete(sessionId);
       }
     };
-  }, [initialOffset, restoreScroll, sessionId, stick, v, workspaceId]);
+  }, [initialOffset, restoreScroll, sessionId, stick, v, projectId]);
   useLayoutEffect(alignReadingAnchor);
 
   const [finding, setFinding] = useState(false);
@@ -354,9 +356,9 @@ export function MessageList({ sessionId, visible = true, workspaceId, workDir, w
       followLatest();
     }
     if (!stick.current) return;
-    if (workspaceId) pinToLatest();
+    if (projectId) pinToLatest();
     else v.scrollToIndex(total - 1, { align: 'end' });
-  }, [sendCount, followLatest, total, transcriptStreamLength, pinToLatest, stick, v, workspaceId]);
+  }, [sendCount, followLatest, total, transcriptStreamLength, pinToLatest, stick, v, projectId]);
   // Lazy content can change the geometry after the initial virtualizer estimates.
   useEffect(() => {
     const inner = innerRef.current;
@@ -364,7 +366,7 @@ export function MessageList({ sessionId, visible = true, workspaceId, workDir, w
     if (!inner || !el || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() => {
       if (stick.current) {
-        if (workspaceId) pinToLatest();
+        if (projectId) pinToLatest();
         else el.scrollTop = el.scrollHeight;
       } else {
         alignReadingAnchor();
@@ -373,7 +375,7 @@ export function MessageList({ sessionId, visible = true, workspaceId, workDir, w
     ro.observe(inner);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [alignReadingAnchor, pinToLatest, stick, workspaceId]);
+  }, [alignReadingAnchor, pinToLatest, stick, projectId]);
 
   const rows = v.getVirtualItems();
   const matchMounted = rows.some((row) => row.index === matchRow);
@@ -558,7 +560,7 @@ export function MessageList({ sessionId, visible = true, workspaceId, workDir, w
           releaseReadingAnchor();
           followLatest();
           parentRef.current?.focus({ preventScroll: true });
-          if (workspaceId) pinToLatest();
+          if (projectId) pinToLatest();
           else v.scrollToIndex(total - 1, { align: 'end' });
         }} />
       )}
