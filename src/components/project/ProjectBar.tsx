@@ -76,7 +76,8 @@ export function ProjectBar() {
       }
       qc.setQueryData<Project[]>(qk.projects, (current) => current?.filter((project) => project.id !== id));
       if (focused) {
-        requestAnimationFrame(() => (bar.current?.querySelector<HTMLElement>('[aria-selected="true"]')
+        // The query cache removes the tab in a timer of its own, which was set before this one.
+        setTimeout(() => (bar.current?.querySelector<HTMLElement>('[aria-selected="true"]')
           ?? bar.current?.querySelector('button'))?.focus());
       }
       toast(`Closed “${name}”.${agentsKeepRunning(agents)}`, 'info', {

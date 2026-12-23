@@ -120,7 +120,8 @@ export async function closeSession(qc: QueryClient, session: Session, options?: 
     leaveSession(session);
     qc.setQueryData<Session[]>(qk.sessionList, (sessions) => sessions?.filter((other) => other.id !== id));
     if (worktreeKept) toast(`The session is closed, but its worktree could not be deleted. ${worktreeKept}`, 'error');
-    requestAnimationFrame(focusNewSession);
+    // The query cache removes the row in a timer of its own, which was set before this one.
+    setTimeout(focusNewSession);
   } finally {
     setClosing(false);
     void qc.invalidateQueries({ queryKey: qk.allSessions });
