@@ -13,7 +13,6 @@ import { materialFileIcon } from '@/components/files/materialFileIcons';
 import { WorkspaceView } from '@/components/layout/WorkspaceView';
 import { SessionView } from '@/components/conversation/SessionView';
 import type { Session, Workspace } from '@/lib/types';
-import { Sidebar } from '@/components/layout/Sidebar';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { runTabShortcut } from '@/lib/keyboardShortcuts';
 import { api, type GitIndexStatus, type GitRemoteStatus } from '@/lib/api';
@@ -83,7 +82,7 @@ it('shows and refreshes the checkout below the chat composer', async () => {
   const ws = { id: 'w1', project_id: 'p1', dir_kind: 'project' } as Workspace;
   const view = (workspace: Workspace) => (
     <QueryClientProvider client={client}>
-      <TooltipProvider><Sidebar /><SessionView session={session} ws={workspace} /></TooltipProvider>
+      <TooltipProvider><SessionView session={session} ws={workspace} /></TooltipProvider>
     </QueryClientProvider>
   );
   const { rerender } = render(view(ws));
@@ -791,94 +790,5 @@ it('highlights the old and new code inside Git diff rows while retaining row col
     expect(token.classList.contains('shiki-token')).toBe(true);
     expect(token.getAttribute('style')).toContain('--syntax-keyword');
     expect(token.parentElement?.classList.contains(rowColor)).toBe(true);
-  }
-});
-
-it('nests existing worker workspaces under their coordinator and keeps orphaned workers visible', () => {
-  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  client.setQueryData(qk.projects, [{ id: 'p1', name: 'Demo project', path: '/demo' }]);
-  client.setQueryData(qk.workspaces('p1', true), [
-    { id: 'worker-a', name: 'Check tests', dir_kind: 'worktree' },
-    { id: 'worker-b', name: 'Read repo', dir_kind: 'worktree' },
-    { id: 'w1', name: 'Coordinator', dir_kind: 'project' },
-    { id: 'orphan', name: 'Archived parent worker', dir_kind: 'worktree' },
-  ]);
-  client.setQueryData(qk.orchestrationWorkspaceLinks('p1'), [
-    { workspace_id: 'worker-a', parent_workspace_id: 'w1' },
-    { workspace_id: 'worker-b', parent_workspace_id: 'w1' },
-    { workspace_id: 'orphan', parent_workspace_id: 'missing-parent' },
-  ]);
-  useUiStore.setState({ sidebarOpen: true, collapsed: {} });
-  render(
-    <QueryClientProvider client={client}>
-      <TooltipProvider><Sidebar /></TooltipProvider>
-    </QueryClientProvider>
-  );
-
-  const workers = screen.getByRole('list', { name: 'Worker workspaces' });
-  const parent = screen.getByText('Coordinator').closest('li');
-  expect(parent?.contains(workers)).toBe(true);
-  expect(workers.contains(screen.getByRole('button', { name: /Archived parent worker/ }))).toBe(false);
-  expect(within(workers).getAllByRole('button')).toHaveLength(2);
-
-  fireEvent.click(screen.getByRole('button', { name: 'Collapse workers for Coordinator' }));
-  expect(screen.queryByRole('list', { name: 'Worker workspaces' })).toBeNull();
-  act(() => useUiStore.getState().selectWorkspace('p1', 'worker-a'));
-  expect(screen.getByRole('button', { name: /Check tests/ }).getAttribute('aria-current')).toBe('page');
-  fireEvent.click(within(workers).getByRole('button', { name: /Read repo/ }));
-  expect(useUiStore.getState().workspaceId).toBe('worker-b');
-});
-
-it('moves a lone workspace onto a collapsed project without losing its selection or working folder', async () => {
-  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  const workspace = {
-    id: 'w1', project_id: 'p1', name: 'Move this workspace', dir_kind: 'project', work_dir: '/source',
-    branch: null, base_branch: null, archived_at: null, worktree_removed: false, created_at: 1,
-  } satisfies Workspace;
-  const moved = { ...workspace, project_id: 'p2' };
-  client.setQueryData(qk.projects, [
-    { id: 'p1', name: 'Source project', path: '/source' },
-    { id: 'p2', name: 'Destination project', path: '/destination' },
-  ]);
-  client.setQueryData(qk.workspaces('p1', true), [workspace]);
-  client.setQueryData(qk.workspaces('p2', true), []);
-  vi.mocked(api.workspaceMove).mockResolvedValue(moved);
-  vi.mocked(api.workspaceList).mockImplementation(async (id) => id === 'p2' ? [moved] : []);
-  useUiStore.setState({ sidebarOpen: true, collapsed: { p2: true }, sessionByWorkspace: { w1: 's1' } });
-  useFileStore.setState({
-    tabs: [{
-      id: 'file', projectId: 'p1', tabWorkspaceId: 'w1', path: 'README.md', name: 'README.md',
-      document: { text: 'Saved', writable: true }, draft: 'Unsaved',
-    }],
-    active: { w1: 'file' },
-  });
-  render(<QueryClientProvider client={client}><TooltipProvider><Sidebar /></TooltipProvider></QueryClientProvider>);
-  const source = screen.getByRole('button', { name: /Move this workspace/ });
-  const target = screen.getByRole('button', { name: 'Destination project' });
-  const header = target.closest('[data-workspace-drop-project]');
-  source.setPointerCapture = vi.fn();
-  const hitTest = vi.fn(() => target);
-  const original = Object.getOwnPropertyDescriptor(document, 'elementFromPoint');
-  Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: hitTest });
-  try {
-    const pointer = { pointerId: 1, button: 0, isPrimary: true };
-    fireEvent.pointerDown(source, { ...pointer, clientX: 10, clientY: 10 });
-    fireEvent.pointerMove(source, { ...pointer, clientX: 10, clientY: 40 });
-    expect(header?.hasAttribute('data-reorder-drop')).toBe(true);
-    fireEvent.pointerUp(source, { ...pointer, clientX: 10, clientY: 40 });
-    expect(header?.hasAttribute('data-reorder-drop')).toBe(false);
-    await waitFor(() => expect(useUiStore.getState().projectId).toBe('p2'));
-    expect(api.workspaceMove).toHaveBeenCalledExactlyOnceWith('w1', 'p1', 'p2');
-    expect(useUiStore.getState().sessionByWorkspace.w1).toBe('s1');
-    expect(useFileStore.getState().tabs[0]).toMatchObject({
-      id: 'file', projectId: 'p2', workspaceId: 'w1', draft: 'Unsaved',
-    });
-    expect(useFileStore.getState().active.w1).toBe('file');
-    expect(screen.getByRole('button', { name: 'Collapse Destination project' })).toBeTruthy();
-    expect(client.getQueryData(qk.workspaces('p1', true))).toEqual([]);
-    expect(client.getQueryData(qk.workspaces('p2', true))).toEqual([moved]);
-  } finally {
-    if (original) Object.defineProperty(document, 'elementFromPoint', original);
-    else Reflect.deleteProperty(document, 'elementFromPoint');
   }
 });

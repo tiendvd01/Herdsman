@@ -53,6 +53,10 @@ interface UiState {
   /** Changes what is on view in a project without going there; undefined for the first of the list. */
   setSessionOnView: (projectId: string, sessionId: string | null | undefined) => void;
   sessionClosed: (session: Session) => void;
+  /** The session that the close dialog asks about. */
+  closeRequest: Session | null;
+  /** Sessions whose agent is being ended. */
+  closing: Record<string, boolean>;
   setNewSession: (projectId: string, values: Partial<NewSession>) => void;
   clearNewSession: (projectId: string) => void;
   workspaceId: string | null;
@@ -166,6 +170,8 @@ export const useUiStore = create<UiState>()(
         const { projectId, sessionByProject, setSessionOnView } = get();
         if (sessionByProject[project_id] === id) setSessionOnView(project_id, project_id === projectId ? null : undefined);
       },
+      closeRequest: null,
+      closing: {},
       setNewSession: (projectId, values) => set((s) => ({
         newSessions: { ...s.newSessions, [projectId]: { ...NEW_SESSION, ...s.newSessions[projectId], ...values } },
       })),
@@ -396,6 +402,8 @@ export function migrateUi(persisted: unknown, version: number): Partial<UiState>
 
 function completionKey(session: Session, live?: LiveStatus): string | undefined {
   const status = live?.state ?? session.status;
+  // The next change of a failed session is its resume, so the time names this failure.
+  if (status === 'error') return `failed:${session.updated_at}`;
   if (status === 'done' && session.ended_at != null) return `ended:${session.ended_at}`;
   if (status !== 'idle') return;
   const seq = live ? live.completionSeq : session.completion_seq;
@@ -404,7 +412,7 @@ function completionKey(session: Session, live?: LiveStatus): string | undefined 
 
 export function sessionTabStatus(session: Session, live?: LiveStatus, viewed?: string): SessionStatus {
   const key = completionKey(session, live);
-  if (key !== undefined) return key === viewed ? 'idle' : 'done';
   const status = live?.state ?? session.status;
+  if (key !== undefined) return key === viewed ? 'idle' : status === 'error' ? 'error' : 'done';
   return status === 'idle' && live?.kind === 'turn_complete' ? 'done' : status;
 }

@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AppShell } from '@/components/layout/AppShell';
+import { qk } from '@/lib/queries';
 import { useFileStore } from '@/stores/useFileStore';
 
 const native = vi.hoisted(() => ({
@@ -22,6 +23,7 @@ vi.mock('@/lib/platform', async (importOriginal) => ({
 }));
 vi.mock('@/components/layout/PullRequests', () => ({ usePullRequests: () => ({ unread: 0, projectQuery: { data: [] } }) }));
 vi.mock('@/components/layout/IssueMentions', () => ({ IssueMentionsView: () => null, useIssueMentions: () => ({}) }));
+vi.mock('@/components/project/ProjectBar', () => ({ ProjectBar: () => null }));
 vi.mock('@/components/layout/NavigationRail', () => ({ NavigationRail: () => null }));
 vi.mock('@/components/layout/StatusBar', () => ({
   StatusBar: ({ updateVersion, onRestartToUpdate }: { updateVersion?: string; onRestartToUpdate: () => void }) =>
@@ -41,6 +43,12 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+function renderShell() {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  client.setQueryData(qk.sessionList, []);
+  render(<QueryClientProvider client={client}><AppShell /></QueryClientProvider>);
+}
+
 it('downloads the update and reviews drafts before installing and restarting', async () => {
   vi.stubEnv('PROD', true);
   native.isMac = true;
@@ -51,7 +59,7 @@ it('downloads the update and reviews drafts before installing and restarting', a
     { id: 'one', projectId: 'p', path: 'note.txt', name: 'note.txt',
       document: { text: 'saved', writable: true }, draft: 'unsaved' },
   ] });
-  render(<QueryClientProvider client={new QueryClient()}><AppShell /></QueryClientProvider>);
+  renderShell();
   const restart = await screen.findByRole('button', { name: 'Restart to Update' });
   expect(download).toHaveBeenCalledOnce();
   fireEvent.click(restart);
@@ -75,7 +83,7 @@ it('leaves macOS window closing to the native handler and reviews drafts on quit
     { id: 'one', projectId: 'p', path: 'note.txt', name: 'note.txt',
       document: { text: 'saved', writable: true }, draft: 'unsaved' },
   ] });
-  render(<QueryClientProvider client={new QueryClient()}><AppShell /></QueryClientProvider>);
+  renderShell();
   expect(native.onCloseRequested).not.toHaveBeenCalled();
 
   const quit = native.listen.mock.calls.find(([event]) => event === 'review-files-before-quit')?.[1];
@@ -90,7 +98,7 @@ it('holds a native close request until the file draft has been reviewed', async 
     { id: 'one', projectId: 'p', path: 'note.txt', name: 'note.txt',
       document: { text: 'saved', writable: true }, draft: 'unsaved' },
   ] });
-  render(<QueryClientProvider client={new QueryClient()}><AppShell /></QueryClientProvider>);
+  renderShell();
   const preventDefault = vi.fn();
   const closeRequested = native.onCloseRequested.mock.calls[0][0];
   act(() => closeRequested({ preventDefault }));

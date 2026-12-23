@@ -4,34 +4,34 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader } from '@/components/ui/dialog';
 import { Spinner } from '@/components/ui/spinner';
 import { api, errMsg, type ProjectCodegraphAction } from '@/lib/api';
-import type { Project, Workspace } from '@/lib/types';
+import type { Project, Session } from '@/lib/types';
 
 type Target =
-  | { project: Pick<Project, 'id' | 'name'>; workspace?: never }
-  | { workspace: Pick<Workspace, 'id' | 'work_dir'>; project?: never };
+  | { project: Pick<Project, 'id' | 'name'>; session?: never }
+  | { session: Pick<Session, 'id' | 'work_dir'>; project?: never };
 
 export function ProjectCodegraphDialog({ onClose, ...target }: Target & { onClose: () => void }) {
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent>
-        <DialogHeader title="CodeGraph Index" description={target.workspace ? target.workspace.work_dir : target.project.name} />
+        <DialogHeader title="CodeGraph Index" description={target.session ? target.session.work_dir : target.project.name} />
         <ProjectCodegraphControls {...target} inDialog />
       </DialogContent>
     </Dialog>
   );
 }
 
-export function ProjectCodegraphControls({ project, workspace, inDialog }: Target & { inDialog?: boolean }) {
-  const id = (workspace ?? project).id;
+export function ProjectCodegraphControls({ project, session, inDialog }: Target & { inDialog?: boolean }) {
+  const id = (session ?? project).id;
   const query = useQuery({
-    queryKey: [workspace ? 'workspace-codegraph' : 'project-codegraph', id],
-    queryFn: () => workspace ? api.workspaceCodegraphStatus(id) : api.projectCodegraphStatus(id),
+    queryKey: [session ? 'session-codegraph' : 'project-codegraph', id],
+    queryFn: () => session ? api.sessionCodegraphStatus(id) : api.projectCodegraphStatus(id),
     refetchInterval: (query) => query.state.data?.running ? 1500 : false,
     gcTime: 0,
     retry: false,
   });
   const action = useMutation({
-    mutationFn: (action: ProjectCodegraphAction) => workspace ? api.workspaceCodegraphRun(id, action) : api.projectCodegraphRun(id, action),
+    mutationFn: (action: ProjectCodegraphAction) => session ? api.sessionCodegraphRun(id, action) : api.projectCodegraphRun(id, action),
     onSettled: () => query.refetch().then(() => undefined),
   });
   const status = query.data;

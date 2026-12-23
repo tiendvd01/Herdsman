@@ -264,8 +264,9 @@ export const api = {
   managedProcessStop: (address: string, createdMs: number | null) =>
     invoke<void>('managed_process_stop', { address, createdMs }),
   openWebUrl: (url: string) => invoke<void>('open_web_url', { url }),
-  openInRex: (workspaceId: string | null, projectId: string | null) =>
-    invoke<void>('open_in_rex', { workspaceId, projectId }),
+  /** Opens the home folder without a folder. */
+  openInRex: (folder: Pick<Folder, 'projectId' | 'sessionId'> | null) =>
+    invoke<void>('open_in_rex', { projectId: folder?.projectId, sessionId: folder?.sessionId }),
   workspaceOpenNeovimInRex: (workspaceId: string) =>
     invoke<void>('workspace_open_neovim_in_rex', { workspaceId }),
   openTerminalWindow: (workspaceId: string | null, projectId: string | null) =>

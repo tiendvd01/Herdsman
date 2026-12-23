@@ -11,6 +11,7 @@ import { TruncatedText } from '@/components/ui/truncated-text';
 import { api, errMsg } from '@/lib/api';
 import { qk, useSavedProjects } from '@/lib/queries';
 import type { Project } from '@/lib/types';
+import { useUiStore } from '@/stores/useUiStore';
 
 export function ProjectsSettingsSection() {
   const projects = useSavedProjects();
@@ -70,7 +71,7 @@ export function ProjectsSettingsSection() {
           ))}
         </ul>
       )}
-      {adding && <AddProjectDialog open onOpenChange={setAdding} />}
+      {adding && <AddProjectDialog open onOpenChange={setAdding} onAdded={(projectId) => useUiStore.setState({ projectId })} />}
     </div>
   );
 }

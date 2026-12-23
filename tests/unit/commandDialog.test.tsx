@@ -1,21 +1,15 @@
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { Toaster } from '@/components/ui/toast';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CommandDialog } from '@/components/command/CommandDialog';
-import { Sidebar } from '@/components/layout/Sidebar';
 import { RAIL_SCREENS } from '@/components/layout/NavigationRail';
-import { openOriginal } from '@/components/layout/PullRequests';
 import { api } from '@/lib/api';
-import { qk } from '@/lib/queries';
 import { useFileStore } from '@/stores/useFileStore';
 import { HomeDirectory } from '@/lib/homePath';
 import { IS_MAC } from '@/lib/platform';
 import type { SearchHit, Session, Workspace } from '@/lib/types';
 import { useUiStore } from '@/stores/useUiStore';
-
-vi.mock('@/components/layout/PullRequests', () => ({ openOriginal: vi.fn() }));
 
 vi.mock('@/lib/api', () => ({
   api: {
@@ -25,8 +19,6 @@ vi.mock('@/lib/api', () => ({
     projectFileRead: vi.fn(),
     absoluteFilesSearch: vi.fn(),
     absoluteFileRead: vi.fn(),
-    removedProjects: vi.fn(),
-    projectDelete: vi.fn(),
     projectRestore: vi.fn(),
     workspaceList: vi.fn(),
     workspaceOpenInZed: vi.fn(async () => undefined),
@@ -80,67 +72,13 @@ beforeEach(() => {
   });
 });
 
-function openPalette(showSidebar = false) {
+function openPalette() {
   render(<QueryClientProvider client={new QueryClient()}><TooltipProvider>
-    {showSidebar && <Sidebar />}
     <CommandDialog />
   </TooltipProvider></QueryClientProvider>);
   fireEvent.keyDown(window, { key: 'k', metaKey: true });
   return screen.getByRole('combobox', { name: 'Search sessions, projects or commands' });
 }
-
-it('shows attention before running and unread completion for open workspace sessions only', async () => {
-  useUiStore.setState({ collapsed: {}, viewedCompletions: {}, historyTabs: {}, sessionByWorkspace: { w1: 's-w1' } });
-  const session = { id: 's-w1', workspace_id: 'w1', status: 'working' } as Session;
-  const closed = { id: 'closed', workspace_id: 'w1', status: 'blocked', pinned_tab: false } as Session;
-  vi.mocked(api.sessionHistory).mockImplementation(async (id) => id === 'w1'
-    ? [session, closed]
-    : []);
-
-  render(<QueryClientProvider client={new QueryClient()}><TooltipProvider>
-    <Sidebar />
-  </TooltipProvider></QueryClientProvider>);
-
-  const row = within((await screen.findByText('Current')).closest('button')!);
-  expect(await row.findByRole('img', { name: 'Agent running' })).toBeTruthy();
-
-  act(() => useUiStore.getState().setStatus(session.id, {
-    state: 'idle', kind: 'turn_complete', workspace_id: 'w1', completionSeq: 10,
-  }));
-  expect(row.getByRole('img', { name: 'Done' })).toBeTruthy();
-
-  act(() => {
-    const ui = useUiStore.getState();
-    ui.setStatus(closed.id, { state: 'blocked', workspace_id: 'w1' });
-    ui.setStatus('other', { state: 'working', workspace_id: 'w1' });
-  });
-  expect(row.getByRole('img', { name: 'Done' })).toBeTruthy();
-  expect(row.queryByRole('img', { name: 'Agent running' })).toBeNull();
-  expect(row.queryByRole('img', { name: 'Awaiting approval' })).toBeNull();
-
-  act(() => useUiStore.getState().addTempTab('w1', 'other'));
-  expect(row.getByRole('img', { name: 'Agent running' })).toBeTruthy();
-  expect(row.queryByRole('img', { name: 'Done' })).toBeNull();
-
-  act(() => {
-    const ui = useUiStore.getState();
-    ui.addTempTab('w1', 'approval');
-    ui.setStatus('approval', { state: 'blocked', workspace_id: 'w1' });
-  });
-  expect(row.getByRole('img', { name: 'Awaiting approval' })).toBeTruthy();
-  expect(row.queryByRole('img', { name: 'Agent running' })).toBeNull();
-  expect(row.queryByRole('img', { name: 'Done' })).toBeNull();
-
-  act(() => {
-    const ui = useUiStore.getState();
-    ui.removeTempTab('w1', 'other');
-    ui.removeTempTab('w1', 'approval');
-  });
-  expect(row.getByRole('img', { name: 'Done' })).toBeTruthy();
-
-  act(() => useUiStore.getState().acknowledgeCompletion(session));
-  expect(row.queryByRole('img', { name: 'Done' })).toBeNull();
-});
 
 it('opens nested workspace files and external home paths from Quick Open', async () => {
   useFileStore.setState({ tabs: [], active: {} });
@@ -187,13 +125,6 @@ it('opens nested workspace files and external home paths from Quick Open', async
   expect(useUiStore.getState().cmdOpen).toBe(false);
 });
 
-function openClosedProjects() {
-  fireEvent.click(screen.getByRole('button', { name: 'Add or reopen a project' }));
-  const picker = screen.getByRole('dialog', { name: 'Closed projects' });
-  expect(within(picker).getByRole('heading', { name: 'Closed projects' })).toBeTruthy();
-  return within(picker);
-}
-
 it('finds saved sessions for a closed project and reopens the project when selected', async () => {
   let closed = true;
   vi.mocked(api.projectList).mockImplementation(async (includeClosed) =>
@@ -204,184 +135,12 @@ it('finds saved sessions for a closed project and reopens the project when selec
   });
   vi.mocked(api.sessionGet).mockResolvedValue({ status: 'idle' } as Session);
   useUiStore.getState().selectWorkspace('', null);
-  const input = openPalette(true);
+  const input = openPalette();
   fireEvent.change(input, { target: { value: 'Shared content' } });
 
-  const hit = await screen.findByText('Session w3');
-  expect(screen.queryByRole('button', { name: 'Remote', hidden: true })).toBeNull();
-  fireEvent.click(hit);
+  fireEvent.click(await screen.findByText('Session w3'));
   await waitFor(() => expect(useUiStore.getState()).toMatchObject({ projectId: 'p2', workspaceId: 'w3' }));
   expect(api.projectRestore).toHaveBeenCalledWith('p2');
-  expect(await screen.findByRole('button', { name: 'Remote' })).toBeTruthy();
-});
-
-it('focuses the project immediately above the closed project in sidebar order', async () => {
-  const remaining = [projects[1], { ...projects[0], id: 'p3', name: 'Third' }];
-  vi.mocked(api.projectList).mockResolvedValue([projects[0], ...remaining]);
-  vi.mocked(api.projectDelete).mockImplementation(async () => {
-    vi.mocked(api.projectList).mockResolvedValue(remaining);
-  });
-  const orderKey = 'herdsman.navigation-order:projects';
-  localStorage.setItem(orderKey, JSON.stringify(['p2', 'p1', 'p3']));
-  const client = new QueryClient();
-  const view = render(<QueryClientProvider client={client}><TooltipProvider>
-    <Sidebar />
-  </TooltipProvider></QueryClientProvider>);
-
-  try {
-    await waitFor(() => expect(client.getQueryData(qk.workspaces('p2', true))).toBeDefined());
-    const local = screen.getByRole('button', { name: 'Local', current: true });
-    fireEvent.contextMenu(local);
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Close project' }));
-    await waitFor(() => expect(useUiStore.getState()).toMatchObject({ projectId: 'p2', workspaceId: 'w3' }));
-  } finally {
-    view.unmount();
-    localStorage.removeItem(orderKey);
-  }
-});
-
-it('closes a sidebar project at once, offers Undo, and reopens it from Closed projects', async () => {
-  vi.mocked(api.removedProjects).mockResolvedValue([]);
-  vi.mocked(api.projectDelete).mockImplementation(async () => {
-    vi.mocked(api.projectList).mockResolvedValue([projects[0]]);
-    vi.mocked(api.removedProjects).mockResolvedValue([projects[1]]);
-  });
-  vi.mocked(api.projectRestore).mockImplementation(async () => {
-    vi.mocked(api.projectList).mockResolvedValue(projects);
-    vi.mocked(api.removedProjects).mockResolvedValue([]);
-    return projects[1];
-  });
-  // One agent waits by its stored status, one works by a live status the list lacks, one works in another project.
-  vi.mocked(api.sessionHistory).mockImplementation(async (id) =>
-    id === 'w3' ? [{ id: 'stored', workspace_id: 'w3', status: 'blocked' } as Session] : []);
-  useUiStore.setState({ statuses: {
-    live: { state: 'working', workspace_id: 'w3' },
-    elsewhere: { state: 'working', workspace_id: 'w1' },
-  } });
-  render(<QueryClientProvider client={new QueryClient()}><TooltipProvider>
-    <Sidebar />
-    <Toaster />
-  </TooltipProvider></QueryClientProvider>);
-
-  let picker = openClosedProjects();
-  expect(await picker.findByText('No closed projects')).toBeTruthy();
-  fireEvent.keyDown(picker.getByRole('textbox'), { key: 'Escape' });
-  const sidebar = within(screen.getByRole('navigation', { name: 'Projects' }));
-  const remote = await sidebar.findByRole('button', { name: 'Remote' });
-  expect(sidebar.queryByRole('button', { name: 'Close Remote' })).toBeNull();
-  fireEvent.contextMenu(remote);
-  const menu = within(await screen.findByRole('menu', { name: 'Options for project Remote' }));
-  expect(menu.getByRole('menuitem', { name: 'Rename' })).toBeTruthy();
-  expect(menu.getByRole('menuitem', { name: 'CodeGraph Index' })).toBeTruthy();
-  expect(menu.getByRole('menuitem', { name: 'Worktree Postscript' })).toBeTruthy();
-  fireEvent.click(menu.getByRole('menuitem', { name: 'Close project' }));
-  await waitFor(() => expect(sidebar.queryByRole('button', { name: 'Remote' })).toBeNull());
-  expect(api.projectDelete).toHaveBeenCalledWith('p2', false);
-  expect(screen.queryByRole('alertdialog')).toBeNull();
-
-  let notice = (await screen.findByText('Closed “Remote”. 2 agents keep running.')).closest<HTMLElement>('[role="status"]')!;
-  fireEvent.click(within(notice).getByRole('button', { name: 'Undo' }));
-  expect(await sidebar.findByRole('button', { name: 'Remote' })).toBeTruthy();
-  expect(api.projectRestore).toHaveBeenCalledWith('p2');
-  expect(screen.queryByText('Closed “Remote”. 2 agents keep running.')).toBeNull();
-
-  vi.mocked(api.projectRestore).mockClear();
-  vi.mocked(api.sessionHistory).mockResolvedValue([]);
-  act(() => useUiStore.setState({ statuses: {} }));
-  fireEvent.contextMenu(sidebar.getByRole('button', { name: 'Remote' }));
-  fireEvent.click(await screen.findByRole('menuitem', { name: 'Close project' }));
-  await waitFor(() => expect(sidebar.queryByRole('button', { name: 'Remote' })).toBeNull());
-  notice = (await screen.findByText('Closed “Remote”.')).closest<HTMLElement>('[role="status"]')!;
-  fireEvent.click(within(notice).getByRole('button', { name: 'Dismiss' }));
-
-  picker = openClosedProjects();
-  await picker.findByRole('button', { name: 'Remote' });
-  expect(picker.queryByRole('button', { name: 'Local' })).toBeNull();
-  expect(picker.queryByRole('button', { name: /^(Close|Remove) / })).toBeNull();
-  fireEvent.change(picker.getByRole('textbox', { name: 'Search projects' }), { target: { value: '/local' } });
-  expect(picker.getByText('No matching projects')).toBeTruthy();
-  fireEvent.change(picker.getByRole('textbox', { name: 'Search projects' }), { target: { value: '/remote' } });
-  fireEvent.click(picker.getByRole('button', { name: 'Remote' }));
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Closed projects' })).toBeNull());
-  expect(await sidebar.findByRole('button', { name: 'Remote' })).toBeTruthy();
-  expect(api.projectRestore).toHaveBeenCalledWith('p2');
-  expect(useUiStore.getState().projectId).toBe('p2');
-
-  picker = openClosedProjects();
-  expect(await picker.findByText('No closed projects')).toBeTruthy();
-});
-
-it('reports a failed close and keeps the project in the sidebar', async () => {
-  vi.mocked(api.projectDelete).mockRejectedValue('The database is locked.');
-  render(<QueryClientProvider client={new QueryClient()}><TooltipProvider>
-    <Sidebar />
-    <Toaster />
-  </TooltipProvider></QueryClientProvider>);
-
-  const sidebar = within(screen.getByRole('navigation', { name: 'Projects' }));
-  fireEvent.contextMenu(await sidebar.findByRole('button', { name: 'Remote' }));
-  fireEvent.click(await screen.findByRole('menuitem', { name: 'Close project' }));
-  const alert = (await screen.findByText('The database is locked.')).closest<HTMLElement>('[role="alert"]')!;
-  expect(alert).toBeTruthy();
-  expect(api.projectDelete).toHaveBeenCalledWith('p2', false);
-  expect(sidebar.getByRole('button', { name: 'Remote' })).toBeTruthy();
-  expect(screen.queryByText(/^Closed “Remote”/)).toBeNull();
-  fireEvent.click(within(alert).getByRole('button', { name: 'Dismiss' }));
-});
-
-it('manages saved projects from the sidebar and requires confirmation to delete', async () => {
-  const removed = projects[1];
-  let saved = [removed];
-  vi.mocked(api.projectList).mockResolvedValue([projects[0]]);
-  vi.mocked(api.removedProjects).mockImplementation(async () => saved);
-  vi.mocked(api.projectDelete).mockImplementation(async (id) => {
-    saved = saved.filter((project) => project.id !== id);
-  });
-
-  render(<QueryClientProvider client={new QueryClient()}><TooltipProvider>
-    <Sidebar />
-  </TooltipProvider></QueryClientProvider>);
-  fireEvent.click(openClosedProjects().getByRole('button', { name: 'Add project' }));
-  expect((await screen.findByRole<HTMLButtonElement>('button', { name: 'Reopen Remote' })).disabled).toBe(false);
-  expect(within(screen.getByRole('dialog', { name: 'Projects' })).getByRole('heading', { name: 'Closed projects' })).toBeTruthy();
-
-  fireEvent.click(screen.getByRole('button', { name: 'Delete Remote' }));
-  let confirmation = screen.getByRole('alertdialog');
-  expect(confirmation.textContent).toContain('Permanently delete “Remote”?');
-  expect(api.projectDelete).not.toHaveBeenCalled();
-  fireEvent.click(within(confirmation).getByRole('button', { name: 'Cancel' }));
-  expect(api.projectDelete).not.toHaveBeenCalled();
-
-  fireEvent.click(screen.getByRole('button', { name: 'Delete Remote' }));
-  confirmation = screen.getByRole('alertdialog');
-  fireEvent.click(within(confirmation).getByRole('button', { name: 'Delete permanently' }));
-  await waitFor(() => expect(api.projectDelete).toHaveBeenCalledWith(removed.id, true));
-  await waitFor(() => {
-    expect(screen.getByRole('dialog', { name: 'Projects' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Delete Remote' })).toBeNull();
-  });
-});
-
-it('reopens an inactive project in the sidebar by ID', async () => {
-  const removed = projects[1];
-  vi.mocked(api.projectList).mockResolvedValue([projects[0]]);
-  vi.mocked(api.removedProjects).mockResolvedValue([removed]);
-  vi.mocked(api.projectRestore).mockImplementation(async () => {
-    vi.mocked(api.projectList).mockResolvedValue(projects);
-    vi.mocked(api.removedProjects).mockResolvedValue([]);
-    return removed;
-  });
-
-  render(<QueryClientProvider client={new QueryClient()}><TooltipProvider>
-    <Sidebar />
-  </TooltipProvider></QueryClientProvider>);
-  fireEvent.click(openClosedProjects().getByRole('button', { name: 'Add project' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Reopen Remote' }));
-
-  const sidebarProjects = screen.getByRole('navigation', { name: 'Projects', hidden: true });
-  expect(await within(sidebarProjects).findByText('Remote')).toBeTruthy();
-  expect(api.projectRestore).toHaveBeenCalledWith(removed.id);
-  expect(useUiStore.getState().projectId).toBe(removed.id);
 });
 
 describe('CommandDialog', () => {
@@ -457,7 +216,7 @@ describe('CommandDialog', () => {
   });
 
   it('retains the query through scope changes and opens an archived session', async () => {
-    const input = openPalette(true);
+    const input = openPalette();
     expect(await screen.findByText('Recent workspaces')).toBeTruthy();
     const scope = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Session scope' });
     expect(scope.value).toBe('workspace');
@@ -476,10 +235,6 @@ describe('CommandDialog', () => {
     expect(useUiStore.getState().workspaceId).toBe('w2');
     expect(useUiStore.getState().reopenedWorkspaceIds).toContain('w2');
     expect(useUiStore.getState().collapsed.p1).toBe(false);
-    const reopened = screen.getByRole('button', { name: /^Project folder\s*Archived$/ });
-    expect(reopened.getAttribute('aria-current')).toBe('page');
-    act(() => useUiStore.getState().selectWorkspace('p1', 'w1'));
-    expect(screen.getByRole('button', { name: /^Project folder\s*Archived$/ })).toBe(reopened);
   });
 
   it('opens a standalone CLI session from All sessions without a search term', async () => {
@@ -632,38 +387,4 @@ describe('CommandDialog', () => {
     expect(await screen.findByText('Session w2')).toBeTruthy();
     expect(api.search).toHaveBeenLastCalledWith('shared', undefined, 'p1');
   });
-});
-
-it('shows project-scoped PR statuses under the matching worktree and opens GitHub without selecting it', async () => {
-  const branch = 'feature/sidebar';
-  const worktree = { ...workspaces[0], id: 'wt', name: 'Feature worktree', dir_kind: 'worktree' as const, branch };
-  const projectFolder = { ...workspaces[0], branch };
-  const other = { ...worktree, id: 'other', project_id: 'p2', name: 'Other worktree' };
-  vi.mocked(api.workspaceList).mockImplementation(async (id) => id === 'p1' ? [projectFolder, worktree] : [other]);
-  useUiStore.setState({ collapsed: {} });
-  const worktreePulls = [
-    { number: 11, headRefName: branch, state: 'OPEN', isDraft: false },
-    { number: 12, headRefName: branch, state: 'OPEN', isDraft: true },
-    { number: 13, headRefName: branch, state: 'MERGED', isDraft: false },
-    { number: 14, headRefName: branch, state: 'CLOSED', isDraft: false },
-    { number: 15, headRefName: branch.toUpperCase(), state: 'OPEN', isDraft: false },
-  ] as const;
-  const projectPulls = { repository: 'org/repo', worktreePulls: [...worktreePulls] };
-  const client = new QueryClient();
-  const { rerender } = render(<QueryClientProvider client={client}><TooltipProvider>
-    <Sidebar pullRequestsByProject={{ p1: projectPulls }} />
-  </TooltipProvider></QueryClientProvider>);
-
-  const row = (await screen.findByText('Feature worktree')).closest('li')!;
-  const links = within(row).getAllByRole('button', { name: /Open pull request/ });
-  expect(links.map((link) => link.getAttribute('aria-label')?.split(' · ')[1])).toEqual(['Draft', 'Open', 'Closed', 'Merged']);
-  expect(screen.getAllByRole('button', { name: /Open pull request/ })).toHaveLength(4);
-  fireEvent.click(links[0]);
-  expect(openOriginal).toHaveBeenCalledWith('org/repo', 12);
-  expect(useUiStore.getState().workspaceId).toBe('w1');
-
-  rerender(<QueryClientProvider client={client}><TooltipProvider>
-    <Sidebar pullRequestsByProject={{ p1: { ...projectPulls, error: 'Access revoked' } }} />
-  </TooltipProvider></QueryClientProvider>);
-  expect(screen.queryByRole('button', { name: /Open pull request/ })).toBeNull();
 });

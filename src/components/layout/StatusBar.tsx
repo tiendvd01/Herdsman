@@ -8,9 +8,8 @@ import { useUiStore } from '@/stores/useUiStore';
 import { AccountUsage } from './AccountUsage';
 import { version } from '../../../src-tauri/tauri.conf.json';
 
-export function StatusBar({ workspaceId, projectId, updateVersion, restarting, onRestartToUpdate }: {
-  workspaceId: string | null;
-  projectId: string | null;
+export function StatusBar({ folder, updateVersion, restarting, onRestartToUpdate }: {
+  folder: Parameters<typeof openInRex>[0];
   updateVersion?: string;
   restarting?: boolean;
   onRestartToUpdate?: () => void;
@@ -53,7 +52,7 @@ export function StatusBar({ workspaceId, projectId, updateVersion, restarting, o
             </Tooltip>
           )}
           <AccountUsage />
-          <Button variant="muted" size="xs" onClick={() => void openInRex(workspaceId, projectId)}>
+          <Button variant="muted" size="xs" onClick={() => openInRex(folder)}>
             <SquareTerminal data-icon="inline-start" aria-hidden="true" />
             Terminal
           </Button>

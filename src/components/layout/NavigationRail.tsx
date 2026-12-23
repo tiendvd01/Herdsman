@@ -29,7 +29,10 @@ export function NavigationRail({ unread, mentionsUnread = 0 }: { unread: number;
   const projectsButton = useRef<HTMLButtonElement>(null);
   const previousScreen = useRef(screen);
   useEffect(() => {
-    if (previousScreen.current !== 'projects' && screen === 'projects') projectsButton.current?.focus();
+    // A project tab that was used to leave the other screen keeps the focus.
+    if (previousScreen.current !== 'projects' && screen === 'projects' && !document.activeElement?.closest('header')) {
+      projectsButton.current?.focus();
+    }
     previousScreen.current = screen;
   }, [screen]);
 
@@ -44,7 +47,7 @@ export function NavigationRail({ unread, mentionsUnread = 0 }: { unread: number;
       animate={{ '--rail-size': expanded ? 44 : 12 }}
       transition={interfaceTransition(reduced, !expanded)}
     >
-      <SidebarLayout as="nav" aria-label="Views" className="gap-1">
+      <SidebarLayout as="nav" aria-label="Views" className="gap-1 pt-1">
         {RAIL_SCREENS.map(({ id, name, Icon }) => {
           const count = unreadCount[id] ?? 0;
           return (

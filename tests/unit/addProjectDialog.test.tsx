@@ -32,9 +32,10 @@ it.each([
     id: 'project', name, path, sort: 0, created_at: 0, missing: false,
   });
   const onOpenChange = vi.fn();
+  const onAdded = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <AddProjectDialog open onOpenChange={onOpenChange} />
+      <AddProjectDialog open onOpenChange={onOpenChange} onAdded={onAdded} />
     </QueryClientProvider>,
   );
 
@@ -44,6 +45,7 @@ it.each([
   await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
   expect(api.projectAdd).toHaveBeenCalledWith(path);
   expect(api.projectRename).not.toHaveBeenCalled();
+  expect(onAdded).toHaveBeenCalledWith('project');
 });
 
 it('lists closed projects to reopen', async () => {
@@ -52,7 +54,7 @@ it('lists closed projects to reopen', async () => {
   ]);
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <AddProjectDialog open onOpenChange={vi.fn()} />
+      <AddProjectDialog open onOpenChange={vi.fn()} onAdded={vi.fn()} />
     </QueryClientProvider>,
   );
 

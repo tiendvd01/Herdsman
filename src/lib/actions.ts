@@ -1,23 +1,22 @@
-// Actions shared by the sidebar, header and command menu.
+// Actions shared by the sidebar, title line and command menu.
 import { isTauri } from '@tauri-apps/api/core';
 import type { QueryClient } from '@tanstack/react-query';
 import { api, errMsg } from './api';
 import { qk, savedProjectsQuery, sessionListQuery } from './queries';
-import type { ClaudeHit, Engine, Session, Workspace } from './types';
+import { isLastInWorktree } from './sessions';
+import type { ClaudeHit, Engine, Folder, Session, Workspace } from './types';
 import { useUiStore, type Theme } from '@/stores/useUiStore';
 import { toast } from '@/components/ui/toast';
 
-export async function openInRex(workspaceId: string | null, projectId: string | null = null) {
-  if (!isTauri()) {
-    toast('Rex is available in the desktop app.', 'error');
-    return;
-  }
-  try {
-    await api.openInRex(workspaceId, projectId);
-  } catch (error) {
-    toast(errMsg(error), 'error');
-  }
+const showError = (error: unknown) => toast(errMsg(error), 'error');
+
+export function openInRex(folder: Parameters<typeof api.openInRex>[0]) {
+  if (isTauri()) void api.openInRex(folder).catch(showError);
+  else toast('Rex is available in the desktop app.', 'error');
 }
+
+export const openInZed = (folder: Folder) => void api.openInZed(folder).catch(showError);
+export const openInNeovim = (folder: Folder) => void api.openNeovimInRex(folder).catch(showError);
 
 export async function openWorkspaceInZed(workspaceId: string) {
   try {
@@ -68,6 +67,39 @@ export async function openSession(qc: QueryClient, session: Session) {
   qc.setQueryData(qk.session(session.id), session);
   useUiStore.getState().showSession(session.project_id, session.id);
   void qc.invalidateQueries({ queryKey: qk.allSessions });
+}
+
+/** Closes a session, and asks first when its agent runs or its worktree has no other session. */
+export function requestClose(qc: QueryClient, session: Session) {
+  const ui = useUiStore.getState();
+  if (ui.closing[session.id]) return;
+  if (!session.listed) return ui.sessionClosed(session);
+  const sessions = qc.getQueryData<Session[]>(qk.sessionList) ?? [];
+  if (isLastInWorktree(session, sessions) || activeSessions([session]).length) useUiStore.setState({ closeRequest: session });
+  else void closeSession(qc, session).catch(showError);
+}
+
+export async function closeSession(qc: QueryClient, session: Session, options?: Parameters<typeof api.sessionClose>[1]) {
+  const { id } = session;
+  const setClosing = (closing: boolean) => useUiStore.setState((s) => ({ closing: { ...s.closing, [id]: closing } }));
+  setClosing(true);
+  try {
+    const worktreeKept = await api.sessionClose(id, options);
+    await qc.cancelQueries({ queryKey: qk.sessionList, exact: true });
+    useUiStore.getState().sessionClosed(session);
+    qc.setQueryData<Session[]>(qk.sessionList, (sessions) => sessions?.filter((other) => other.id !== id));
+    if (worktreeKept) toast(`The session is closed, but its worktree could not be deleted. ${worktreeKept}`, 'error');
+    requestAnimationFrame(focusNewSession);
+  } finally {
+    setClosing(false);
+    void qc.invalidateQueries({ queryKey: qk.allSessions });
+    void qc.invalidateQueries({ queryKey: qk.allWorktrees });
+  }
+}
+
+/** For a focus that went away with the row of a closed session. */
+export function focusNewSession() {
+  if (document.activeElement === document.body) document.querySelector<HTMLElement>('[data-new-session]')?.focus();
 }
 
 /** The sessions whose agent is working or waiting for the user. */

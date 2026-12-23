@@ -17,6 +17,15 @@ export function timeAgo(ms: number | null | undefined): string {
   return d === 1 ? 'yesterday' : `${d} days ago`;
 }
 
+/** "4m", "5h" or "2d". */
+export function timeShort(ms: number): string {
+  const minutes = Math.max(0, Math.round((Date.now() - ms) / 60_000));
+  if (minutes < 1) return 'now';
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.round(minutes / 60);
+  return hours < 24 ? `${hours}h` : `${Math.round(hours / 24)}d`;
+}
+
 export function clockTime(ms: number | null | undefined): string {
   if (!ms) return '';
   return new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
