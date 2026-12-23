@@ -2,12 +2,12 @@
 
 ## Purpose
 
-Defines how the line notes a user writes in "Review changes" are kept until the user sends them to the agent of the workspace.
+Defines how the line notes a user writes in "Review changes" are kept until the user sends them to the agent of the session.
 
 ## Requirements
 
-### Requirement: Review notes are kept until they are sent
-The system SHALL keep the review notes of each workspace while the app runs, until the user adds them to a message. Closing the review dialog or showing another tab of the side panel SHALL NOT discard them.
+### Requirement: Review notes of a session are kept until they are sent
+The system SHALL keep the review notes of each session, and those of the new session chat of each project, while the app runs, until the user adds them to a message. Closing the review dialog or showing another tab of the side panel SHALL NOT discard them.
 
 #### Scenario: Side panel tab switched
 - **WHEN** the user writes two notes, switches the side panel from Git to Files and back, and opens Review changes
@@ -15,8 +15,12 @@ The system SHALL keep the review notes of each workspace while the app runs, unt
 
 #### Scenario: Notes sent
 - **WHEN** the user adds the notes to the message box
-- **THEN** the next review of that workspace starts without notes
+- **THEN** the next review of that session starts without notes
 
-#### Scenario: Another workspace
-- **WHEN** the user opens Review changes in another workspace
-- **THEN** it shows only the notes of that workspace
+#### Scenario: Another session
+- **WHEN** the user opens Review changes in another session
+- **THEN** it shows only the notes of that session
+
+#### Scenario: New session
+- **WHEN** the user reviews the changes of the project folder while the new session chat is on view and adds the notes to the message box
+- **THEN** the message for the new session holds the notes

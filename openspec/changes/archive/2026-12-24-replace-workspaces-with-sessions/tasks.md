@@ -98,6 +98,6 @@ Every group compiles and passes its tests. The commands change before the screen
 
 ## Workflow follow-up
 
-- Archive `worker-visibility-and-control` first. Only its manual check 6.2 is open. Then add a delta for `worker-supervision` to this change, because one of its scenarios says "also when it belongs to another workspace".
-- Archiving this change removes the main specs `workspace-creation` and `session-tabs`, which `.openspec.yaml` allows with `retire_capabilities`.
-- After archiving, reword the Purpose of the main specs `change-review` ("the agent of the workspace") and `session-history`, because a delta does not change a Purpose.
+- This change was archived before `worker-visibility-and-control`, whose manual check 6.2 is still open. The scenario of `worker-supervision` that said "also when it belongs to another workspace" is reworded in the delta of that change.
+- Archiving this change removed the main specs `workspace-creation` and `session-tabs`, which `.openspec.yaml` allows with `retire_capabilities`.
+- The Purpose of the main specs `change-review`, `keyboard-shortcuts` and `session-history` was reworded after the sync, because a delta does not change a Purpose.
