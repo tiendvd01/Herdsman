@@ -48,7 +48,7 @@ When the rule is on, the app SHALL delete a worktree when the last activity of e
 - **THEN** the worktree stays
 
 ### Requirement: What is in use stays
-The app MUST NOT delete a worktree on its own while a session had activity in it within the last hour, an agent in it works or waits for the user, a worker of its sessions has not reported, or a program that the app or one of its agents started runs in it. It SHALL check this again right before it deletes the worktree.
+The app MUST NOT delete a worktree on its own while a session had activity in it within the last hour, an agent in it works or waits for the user, a worker of its sessions has not reported, or a program runs in it, wherever it was started. It SHALL check this again right before it deletes the worktree.
 
 #### Scenario: Running server
 - **WHEN** a terminal of the worktree still runs a command or a shell of the user
@@ -57,6 +57,10 @@ The app MUST NOT delete a worktree on its own while a session had activity in it
 #### Scenario: Finished setup
 - **WHEN** the only terminals of the worktree are those of actions whose commands have ended
 - **THEN** they do not keep the worktree
+
+#### Scenario: Terminal of another program
+- **WHEN** the user opened the worktree in Rex, or an agent left a server behind that runs in it
+- **THEN** the worktree stays
 
 #### Scenario: Command after the setup
 - **WHEN** the user started a command in the shell that a finished action left
@@ -71,7 +75,7 @@ The app MUST NOT delete a worktree on its own while a session had activity in it
 - **THEN** the worktree stays
 
 ### Requirement: What is not saved or not the app's stays
-The app MUST NOT delete a worktree on its own when it was not made by the app, no session belongs to it, no branch is checked out in it, it is locked, or it has something that would be lost: uncommitted changes, untracked files, submodules, or another worktree or project inside.
+The app MUST NOT delete a worktree on its own when it was not made by the app, no session belongs to it, no branch is checked out in it, it is locked, or it has something that would be lost: uncommitted changes, untracked files, submodules, another worktree or project inside, or a repository in an ignored folder with work that is not on its remote.
 
 #### Scenario: Uncommitted file
 - **WHEN** the pull request is merged and the worktree has an untracked file
@@ -88,6 +92,10 @@ The app MUST NOT delete a worktree on its own when it was not made by the app, n
 #### Scenario: Worktree inside
 - **WHEN** another worktree is in an ignored folder of the worktree
 - **THEN** both stay
+
+#### Scenario: Repository inside
+- **WHEN** an ignored folder of the worktree has a clone of another repository with a commit that was not pushed
+- **THEN** the worktree stays
 
 ### Requirement: The branch and the conversations stay, and the user is told
 Deleting a worktree SHALL keep its branch and its sessions, listed or closed, and SHALL end their idle agents. The app SHALL say which worktree it deleted and why.

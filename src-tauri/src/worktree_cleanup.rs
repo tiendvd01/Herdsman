@@ -1,8 +1,9 @@
 //! Deletes the worktrees that the sessions of a project no longer need, when its settings say so.
 //! The branch and the sessions stay, and a session that is continued gets its worktree back.
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
 use crate::folder_terminal::{self, LIFECYCLE};
 use crate::git::{self, git};
+use crate::hc::{Terminal, TerminalChildren};
 use crate::project_settings::{self, ProjectSettings};
 use crate::state::AppState;
 use crate::store::{self, Project, Session};
@@ -167,21 +168,59 @@ async fn in_use(st: &AppState, sessions: &[Session], path: &str) -> AppResult<bo
     if git::worktree_is_fixed(dir).await? || !git(dir, &["status", "--porcelain", "--untracked-files=normal"]).await?.is_empty() {
         return Ok(true);
     }
+    let mut idle = Vec::new();
     for terminal in st.hc()?.list(&[], false).await? {
         if let Some(id) = terminal.label("herdsman.session").filter(|id| sessions.iter().any(|session| session.id == *id)) {
             if matches!(agent::derive_status(&terminal), "working" | "blocked") {
                 return Ok(true);
             }
-            // Codex is idle while commands that it started go on. Only its sidecar knows them.
+            // Commands in the background can go on after a turn. Only the sidecar knows them.
             let tasks = agent::command(st, id, json!({"cmd": "list_background_tasks"})).await;
             if !tasks.is_ok_and(|reply| reply["tasks"].as_array().is_some_and(Vec::is_empty)) {
                 return Ok(true);
             }
-            continue;
+            idle.push(terminal);
+        } else if Path::new(&terminal.cwd).starts_with(dir) {
+            if !project_actions::has_ended(&terminal) {
+                return Ok(true);
+            }
+            idle.push(terminal);
         }
-        let inside = Path::new(&terminal.cwd).starts_with(dir) || terminal.current_dir().is_some_and(|now| now.starts_with(dir));
-        if inside && !project_actions::has_ended(&terminal) {
-            return Ok(true);
+    }
+    let inside = dir.to_owned();
+    let runs = tokio::task::spawn_blocking(move || has_program(&inside, &idle)).await
+        .map_err(|error| AppError::new("processes", error.to_string()))?;
+    Ok(runs || has_unsaved_repository(dir).await?)
+}
+
+/// Whether a program is in the folder that does not belong to these terminals. It can run in Rex, or have left the agent that started it.
+fn has_program(dir: &Path, idle: &[Terminal]) -> bool {
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+    let mut system = System::new();
+    let refresh = ProcessRefreshKind::nothing().without_tasks().with_cwd(UpdateKind::Always).with_cmd(UpdateKind::Always);
+    system.refresh_processes_specifics(ProcessesToUpdate::All, true, refresh);
+    let children: Vec<_> = idle.iter().map(TerminalChildren::capture).collect();
+    system.processes().iter().any(|(pid, process)| {
+        process.cwd().is_some_and(|cwd| cwd.starts_with(dir))
+            && !idle.iter().any(|terminal| terminal.pid.map(Pid::from_u32) == Some(*pid))
+            && !children.iter().any(|children| children.contains(*pid))
+            // Its index server leaves the agent, and stays for as long as the agent is there.
+            && !process.cmd().iter().any(|word| word.to_string_lossy().contains("codegraph"))
+    })
+}
+
+/// Whether an ignored folder has a repository with work that is nowhere else. Git would delete it without a word.
+async fn has_unsaved_repository(dir: &Path) -> AppResult<bool> {
+    // Git lists the files of an ignored folder, but does not look into a repository there.
+    let ignored = git(dir, &["ls-files", "--others", "--ignored", "--exclude-standard", "-z"]).await?;
+    for repository in ignored.split('\0').filter(|path| path.ends_with('/')) {
+        for look in [
+            &["status", "--porcelain", "--untracked-files=normal"][..],
+            &["rev-list", "-n1", "HEAD", "--branches", "--glob=refs/stash", "--not", "--remotes", "--tags"],
+        ] {
+            if !git(&dir.join(repository), look).await.is_ok_and(|unsaved| unsaved.is_empty()) {
+                return Ok(true);
+            }
         }
     }
     Ok(false)
@@ -379,6 +418,16 @@ mod tests {
         assert_kept!("it is locked");
         f.git(&f.repo, &["worktree", "unlock", &path]).await;
 
+        // Another repository in an ignored folder: with a commit of its own, then with all of it on its remote.
+        f.git(&f.root, &["clone", "-q", "repo", dir.join("nested/clone").to_str().unwrap()]).await;
+        let clone = dir.join("nested/clone");
+        f.git(&clone, &["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "--allow-empty", "-m", "Only here"]).await;
+        assert_kept!("a commit in another repository inside");
+        f.git(&clone, &["reset", "-q", "--hard", "HEAD~"]).await;
+        std::fs::write(clone.join("draft.txt"), "").unwrap();
+        assert_kept!("a file in another repository inside");
+        std::fs::remove_file(clone.join("draft.txt")).unwrap();
+
         std::fs::write(dir.join("local.json"), "{}").unwrap();
         f.git(dir, &["add", "local.json"]).await;
         f.git(dir, &["commit", "-qm", "Config"]).await;
@@ -411,14 +460,10 @@ mod tests {
         let server = hc.run(&["sleep".into(), "60".into()], &path, &labels(None)).await.unwrap();
         assert_kept!("a server");
         folder_terminal::stop(&hc, server).await.unwrap();
-        let sh = |script: String| ["sh".to_owned(), "-c".into(), script];
-        let moved = hc.run(&sh(format!("cd '{path}' && sleep 60; true")), f.root.to_str().unwrap(), &[]).await.unwrap();
-        while !hc.get(&moved.address).await.unwrap().current_dir().is_some_and(|now| now == dir) {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        assert_kept!("a terminal of another folder that went into it");
-        folder_terminal::stop(&hc, moved).await.unwrap();
-        let again = hc.run(&sh("sleep 60; true".into()), &path, &labels(Some("0"))).await.unwrap();
+        let mut elsewhere_started = tokio::process::Command::new("sleep").arg("60").current_dir(dir).kill_on_drop(true).spawn().unwrap();
+        assert_kept!("a program that hc does not know, such as in a terminal of Rex");
+        elsewhere_started.kill().await.unwrap();
+        let again = hc.run(&["sh".into(), "-c".into(), "sleep 60; true".into()], &path, &labels(Some("0"))).await.unwrap();
         assert_kept!("a command in the shell that an action left");
         folder_terminal::stop(&hc, again).await.unwrap();
 
@@ -431,6 +476,7 @@ mod tests {
         assert_kept!("a command that the agent left running");
         assert_eq!(hc.get(&agent.address).await.unwrap().state, "live");
         *tasks.lock() = json!([]);
+        assert!(clone.exists(), "a repository with everything on its remote does not keep the worktree");
 
         // The shell after an action does not count, and an ignored file such as .env goes too.
         std::fs::write(dir.join(".env"), "").unwrap();

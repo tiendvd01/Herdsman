@@ -613,8 +613,17 @@ async fn a_session_whose_worktree_was_deleted_resumes_in_it() {
     assert_eq!((resumed.work_dir.as_str(), resumed.branch.as_deref()), (session.work_dir.as_str(), Some("feature/signup")));
     assert_eq!(git(&worktree, &["branch", "--show-current"]).trim(), "feature/signup");
     marker().await;
+    let first = resumed.hc_terminal.unwrap();
+    assert_eq!(st.hc().unwrap().get(&first).await.unwrap().cwd, session.work_dir);
+
+    // Deleted outside the app while the agent is there, on a branch that only Git knows.
+    git(&worktree, &["switch", "-c", "feature/reset"]);
+    std::fs::remove_dir_all(&worktree).unwrap();
+    let resumed = commands::resume_session(&st, &session.id).await.unwrap();
+    assert_eq!((resumed.folder_missing, resumed.branch.as_deref()), (false, Some("feature/reset")));
+    assert_eq!(git(&worktree, &["branch", "--show-current"]).trim(), "feature/reset");
     let terminal = resumed.hc_terminal.unwrap();
-    assert_eq!(st.hc().unwrap().get(&terminal).await.unwrap().cwd, session.work_dir);
+    assert_ne!(terminal, first);
     commands::close_session(&st, &session.id, Default::default()).await.unwrap();
     for address in [terminal, session.hc_terminal.unwrap()] {
         let _ = st.hc().unwrap().rm(&address).await;

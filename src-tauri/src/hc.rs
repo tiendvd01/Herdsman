@@ -6,7 +6,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, Signal, System, UpdateKind};
+use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, Signal, System};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 
@@ -67,15 +67,6 @@ impl Terminal {
     pub fn label(&self, k: &str) -> Option<&str> {
         self.labels.get(k).map(|s| s.as_str())
     }
-
-    /// Where its shell is now. `cwd` is the folder where it started.
-    pub(crate) fn current_dir(&self) -> Option<PathBuf> {
-        let pid = Pid::from_u32(self.pid.filter(|_| !self.address.contains('/'))?);
-        let mut system = System::new();
-        let refresh = ProcessRefreshKind::nothing().without_tasks().with_cwd(UpdateKind::Always);
-        system.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, refresh);
-        system.process(pid)?.cwd().map(Path::to_path_buf)
-    }
 }
 
 #[derive(Default)]
@@ -84,6 +75,10 @@ pub(crate) struct TerminalChildren(HashMap<Pid, u64>);
 impl TerminalChildren {
     pub(crate) fn is_empty(&self) -> bool {
         self.0.is_empty()
+    }
+
+    pub(crate) fn contains(&self, pid: Pid) -> bool {
+        self.0.contains_key(&pid)
     }
 
     pub(crate) fn capture(terminal: &Terminal) -> Self {

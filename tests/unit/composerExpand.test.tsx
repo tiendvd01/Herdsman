@@ -474,7 +474,7 @@ describe('/clear', () => {
 
   it.each([true, false])('starts in the deleted worktree only when it can be made again (%s)', async (restores) => {
     const gone = { ...session, worktree: true, folder_missing: true, listed: false, work_dir: '/worktrees/login' };
-    vi.mocked(api.sessionRestoresWorktree).mockResolvedValue(restores);
+    vi.mocked(api.sessionRestoresWorktree).mockResolvedValue(restores ? 'fix-login' : null);
     vi.mocked(api.sessionResume).mockReset().mockResolvedValue({ ...gone, folder_missing: false, listed: true });
     vi.mocked(api.sessionCreate).mockResolvedValue({ ...gone, id: 'cleared', worktree: restores, folder_missing: false, listed: true });
     const qc = new QueryClient();

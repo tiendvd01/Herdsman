@@ -728,6 +728,9 @@ export function createClaudeEngine(ctx, runQuery = query) {
         });
       });
     },
+    async listBackgroundTasks() {
+      return tasks?.running() ?? [];
+    },
     async stopTask(target) {
       if (!running || !tasks) throw new Error('This Claude session is not running.');
       await tasks.stop(target, q);

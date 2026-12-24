@@ -486,7 +486,7 @@ export const api = {
   sessionCreate: (values: { projectId: string; place: Place; engine: Engine; permissionMode?: PermissionMode; title?: string; startId?: string }) =>
     invoke<Session>('session_create', values),
   /** Whether a session gets its deleted worktree back when it is continued. Else it moves to the project folder. */
-  sessionRestoresWorktree: (id: string) => invoke<boolean>('session_restores_worktree', { id }),
+  sessionRestoresWorktree: (id: string) => invoke<string | null>('session_restores_worktree', { id }),
   /** False when the agent is starting already. */
   sessionCreateCancel: (startId: string) => invoke<boolean>('session_create_cancel', { startId }),
   sessionOpen: (id: string) => invoke<void>('session_open', { id }),

@@ -806,7 +806,12 @@ pub async fn resume_session(st: &AppState, id: &str) -> AppResult<Session> {
     let _lifecycle = crate::folder_terminal::LIFECYCLE.lock().await;
     let mut s = store::session_get(&st.db.lock(), id)?;
     let _session_lock = agent::lock_session_lifecycle(st, &s)?;
-    let terms = agent::session_terminals(st, &s).await?;
+    let mut terms = agent::session_terminals(st, &s).await?;
+    if s.folder_missing && live_session_terminal(&terms)?.is_some() {
+        // The agent goes on in another folder, or in the same one that is made again.
+        stop_session_runtime(st, &s, None).await?;
+        terms = agent::session_terminals(st, &s).await?;
+    }
     let state = if let Some(term) = live_session_terminal(&terms)? {
         if term.status.as_ref().and_then(|status| status.kind.as_deref()) == Some("metadata_write") {
             return Err(AppError::new("metadata_write", "Could not save session metadata. Check free space and storage permissions. Stop the agent, then try Resume again."));
@@ -847,22 +852,24 @@ pub async fn resume_session(st: &AppState, id: &str) -> AppResult<Session> {
 /// The project and the branch from which the deleted worktree of a session can be made again.
 async fn restorable(st: &AppState, session: &Session) -> Option<(Project, String)> {
     let project = store::project_get(&st.db.lock(), &session.project_id).ok()?;
-    let branch = session.branch.clone()?;
-    let repo = Path::new(&project.path);
+    let (repo, own) = (Path::new(&project.path), Path::new(&session.work_dir));
     if !session.worktree || !session.folder_missing || project.missing
-        || !git::made_by_app(repo, Path::new(&session.work_dir), &st.data_dir.join("worktrees"))
+        || !git::made_by_app(repo, own, &st.data_dir.join("worktrees"))
     {
         return None;
     }
-    let free = git::branches(repo).await.ok()?.contains(&branch) && !git::is_checked_out(repo, &branch).await.ok()?;
+    // After a deletion outside the app, only Git knows the branch to which the agent switched.
+    let (deleted, others): (Vec<_>, Vec<_>) = git::registered_worktrees(repo).await.ok()?.into_iter().partition(|(path, _)| path == own);
+    let branch = deleted.into_iter().find_map(|(_, branch)| branch).or_else(|| session.branch.clone())?;
+    let free = git::branches(repo).await.ok()?.contains(&branch) && !others.iter().any(|(_, other)| other.as_ref() == Some(&branch));
     free.then_some((project, branch))
 }
 
-/// Whether the session gets its deleted worktree back when it is continued. Else it moves to the project folder.
+/// The branch from which the session gets its deleted worktree back when it is continued. None when it moves to the project folder.
 #[tauri::command]
-pub async fn session_restores_worktree(st: St<'_>, id: String) -> AppResult<bool> {
+pub async fn session_restores_worktree(st: St<'_>, id: String) -> AppResult<Option<String>> {
     let session = store::session_get(&st.db.lock(), &id)?;
-    Ok(restorable(&st, &session).await.is_some())
+    Ok(restorable(&st, &session).await.map(|(_, branch)| branch))
 }
 
 /// Makes the deleted worktree of a session again and prepares it. At the same path, so that its transcript and its terminals fit.
@@ -881,7 +888,9 @@ async fn restore_worktree(st: &AppState, session: &Session) -> AppResult<Option<
         // Git still knows a worktree whose folder was deleted by hand.
         git::worktree_remove(repo, path, false).await?;
         git::worktree_add_existing(repo, path, &branch).await?;
-        store::session_get(&st.db.lock(), &session.id)
+        let db = st.db.lock();
+        store::work_dir_set_branch(&db, &session.work_dir, &branch)?;
+        store::session_get(&db, &session.id)
     }.await;
     let session = made.map_err(|error: AppError| AppError::new(&error.code, format!("Could not make the worktree of {branch} again. {}", error.message)))?;
     // Now, because nobody does it later when the agent does not start.
@@ -1426,7 +1435,9 @@ mod restore_tests {
         run(&["switch", "-q", "main"]).await;
         run(&["worktree", "add", "-q", "../elsewhere", "login"]).await;
         assert!(restore_worktree(&st, &login).await.unwrap().is_none(), "another worktree has the branch");
-        run(&["worktree", "remove", "../elsewhere"]).await;
+        std::fs::remove_dir_all(root.join("elsewhere")).unwrap();
+        assert!(restore_worktree(&st, &login).await.unwrap().is_none(), "Git keeps the branch for a worktree that can come back");
+        run(&["worktree", "prune"]).await;
 
         // The user was told that the worktree is made again, so the session does not go on elsewhere when that fails.
         std::fs::create_dir_all(path.parent().unwrap().parent().unwrap()).unwrap();

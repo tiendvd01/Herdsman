@@ -26,7 +26,7 @@ The log of a session is written on every event of its agent, also for turns that
 
 ### The order right before deleting
 
-Under `LIFECYCLE` and the file lock of every session of the folder, the procedure reads everything again: activity, state of the agents, dispatches, live terminals that are inside now, projects and worktrees inside, branch, HEAD and `git status` with untracked files. An idle agent is asked for its background commands, because Codex keeps them after a turn; without an answer the worktree stays. What `git worktree remove` always refuses (locked, submodules) is known before anything is ended. Then the procedure stores the current branch in the sessions, ends the idle agents and the finished actions, and calls `git worktree remove` without `--force`, so Git refuses once more when something has changed. A message that arrives meanwhile stops it. `hc` must be reachable, because without it nobody knows what runs.
+Under `LIFECYCLE` and the file lock of every session of the folder, the procedure reads everything again: activity, state of the agents, dispatches, live terminals and programs that are inside now, projects and worktrees inside, branch, HEAD and `git status` with untracked files. An idle agent is asked for its background commands and those of its subagents, because they go on after a turn; without an answer the worktree stays. Every other process whose current folder is inside keeps the worktree too, because terminals can be in Rex and a server can leave the agent that started it. Only the index server of CodeGraph does not count, since it stays for as long as the agent is there. What `git worktree remove` always refuses (locked, submodules) is known before anything is ended. Then the procedure stores the current branch in the sessions, ends the idle agents and the finished actions, and calls `git worktree remove` without `--force`, so Git refuses once more when something has changed. A message that arrives meanwhile stops it. `hc` must be reachable, because without it nobody knows what runs.
 
 When Git lets go of a worktree but cannot delete every file, the rest is moved aside, so that it does not pass for the worktree.
 
@@ -34,7 +34,7 @@ Ignored files such as `.env` are deleted, as in the default of T3 Code. The sett
 
 ### Restoring keeps the path
 
-`resume_session` first tries `git worktree add` with the stored branch at the stored path. The same path means that the transcript, the terminals and other sessions of the folder fit again, and nothing has to be copied. It only does so below the folders where the app makes worktrees. A command tells the frontend beforehand whether that is possible; if not, the session goes on in the project folder, as before. When it was possible and Git fails all the same, continuing fails with the reason, because an agent must not start in another folder than the user was told. What still runs in the deleted folder is ended first, and the worktree is prepared right after it was made, so also when the agent then does not start. `/clear` makes the worktree again too, since the new session starts in the same folder.
+`resume_session` first tries `git worktree add` with the stored branch at the stored path. The same path means that the transcript, the terminals and other sessions of the folder fit again, and nothing has to be copied. It only does so below the folders where the app makes worktrees. The branch is the one that Git still knows for the path, else the stored one. A command tells the frontend beforehand whether that is possible; if not, the session goes on in the project folder, as before. When it was possible and Git fails all the same, continuing fails with the reason, because an agent must not start in another folder than the user was told. What still runs in the deleted folder is ended first, and the worktree is prepared right after it was made, so also when the agent then does not start. `/clear` makes the worktree again too, since the new session starts in the same folder.
 
 Closing a session with its worktree now also stores the current branch, so that it can be restored after the agent has switched branches.
 
@@ -45,6 +45,7 @@ Closing a session with its worktree now also stores the current branch, so that 
 ## Risks / Trade-offs
 
 - [An edit that is not saved in the drawer is not seen by the backend] → It stays in the drawer. The file can be saved again after the session was continued.
-- [Zed and other programs that the app did not start are not seen] → Only worktrees without activity in the last hour are considered, and committed work stays.
+- [An editor that has the worktree open, but does not run in it, is not seen] → Only worktrees without activity in the last hour are considered, and committed work stays.
+- [Other session and terminal actions wait some seconds while a large worktree is deleted or made again] → Nothing can start in a folder that is going away.
 - [Pull requests that were merged long ago are not among the last 50] → The rule for unused worktrees covers them.
 - [The setup runs again after restoring] → It is the price for the space, and the agent starts without waiting for it.

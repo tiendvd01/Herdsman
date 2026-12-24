@@ -125,7 +125,7 @@ export function SessionView({ session, visible = true }: { session: Session; vis
   const notice = view?.error ? {
     title: session.listed ? 'Could not connect to the agent' : 'Could not load the whole conversation', text: view.error, failed: true,
   } : folderGone && restores.data ? {
-    title: 'The worktree of this session was deleted', text: `It is made again from ${session.branch} when you continue.`,
+    title: 'The worktree of this session was deleted', text: `It is made again from ${restores.data} when you continue.`,
   } : folderGone ? {
     title: 'The folder of this session no longer exists',
     text: cannotContinue ? 'The session cannot continue without the project folder.'
@@ -137,7 +137,6 @@ export function SessionView({ session, visible = true }: { session: Session; vis
   } : undefined;
 
   async function resumeAgent() {
-    if (moves) await api.sessionKill(session.id);
     await listSession(qc, await api.sessionResume(session.id));
     // A session that was not listed opens again when it is.
     if (session.listed) setNonce((n) => n + 1);

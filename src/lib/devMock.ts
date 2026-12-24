@@ -313,7 +313,7 @@ export function installDevMock() {
             return { ...session };
           })();
         case 'session_restores_worktree':
-          return true;
+          return SESSIONS.find(({ id }) => id === a.id)!.branch;
         case 'session_create_cancel':
           cancelled.add(a.startId);
           return true;

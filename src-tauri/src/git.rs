@@ -101,6 +101,15 @@ pub async fn linked_worktrees(dir: &Path) -> AppResult<Vec<Worktree>> {
     Ok(worktrees)
 }
 
+/// Every worktree that Git knows and its branch: the primary one, and those whose folder is gone too.
+pub async fn registered_worktrees(dir: &Path) -> AppResult<Vec<(PathBuf, Option<String>)>> {
+    Ok(git(dir, &["worktree", "list", "--porcelain", "-z"]).await?.split("\0\0").filter_map(|record| {
+        let mut fields = record.split('\0');
+        let path = fields.next()?.strip_prefix("worktree ")?;
+        Some((path.into(), fields.find_map(|field| field.strip_prefix("branch refs/heads/")).map(str::to_owned)))
+    }).collect())
+}
+
 const HISTORY_LIMIT: usize = 200;
 
 #[derive(serde::Serialize)]
@@ -232,15 +241,6 @@ pub async fn branches_with_checkouts(dir: &Path) -> AppResult<(Vec<String>, Vec<
         }
     }
     Ok((branches, checked_out))
-}
-
-/// Whether a checkout that is there has this branch, the primary one included.
-pub async fn is_checked_out(dir: &Path, branch: &str) -> AppResult<bool> {
-    let field = format!("branch refs/heads/{branch}");
-    Ok(git(dir, &["worktree", "list", "--porcelain", "-z"]).await?.split("\0\0").any(|record| {
-        let has = |name: &str| record.split('\0').any(|line| line == name || line.strip_prefix(name).is_some_and(|rest| rest.starts_with(' ')));
-        has(&field) && !has("prunable")
-    }))
 }
 
 pub async fn current_branch(dir: &Path) -> Option<String> {
@@ -920,9 +920,8 @@ mod tests {
         std::fs::rename(&elsewhere, &away).unwrap();
         assert_eq!(current_branch(&away).await.as_deref(), Some("away"));
         // Seen from a linked worktree, too.
-        for (branch, checked_out) in [("main", true), ("away", true), ("half", false)] {
-            assert_eq!(is_checked_out(&away, branch).await.unwrap(), checked_out, "{branch}");
-        }
+        let branches: Vec<_> = registered_worktrees(&away).await.unwrap().into_iter().map(|(_, branch)| branch.unwrap()).collect();
+        assert_eq!(branches, ["main", "away"]);
     }
 
     #[tokio::test]
