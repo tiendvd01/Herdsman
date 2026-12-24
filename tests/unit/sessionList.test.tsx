@@ -30,7 +30,6 @@ vi.mock('@/lib/api', () => ({
     openInRex: vi.fn(),
     openInZed: vi.fn(),
     openNeovimInRex: vi.fn(),
-    sessionCodegraphStatus: vi.fn(),
     gitBranches: vi.fn(),
     sessionCreate: vi.fn(),
     sessionPromptQueue: vi.fn(),
@@ -392,29 +391,21 @@ describe('menu', () => {
     expect((await title('First')).getAttribute('aria-current')).toBe('page');
   });
 
-  it('offers an index of its own only for a worktree, and shortcuts only for the session on view', async () => {
-    vi.mocked(api.sessionCodegraphStatus).mockResolvedValue({
-      toolAvailable: true, indexed: false, ignored: false, tracked: false, running: false, runtimeError: null, runError: null, stats: null,
-    });
+  it('offers shortcuts only for the session on view', async () => {
     list({ id: 'a', title: 'First' }, { id: 'b', title: 'Second', ...inLogin });
     renderSidebar();
     let menu = await openMenu('First');
-    expect(menu.queryByRole('menuitem', { name: 'CodeGraph Index…' })).toBeNull();
     expect(menu.getByRole('menuitem', { name: 'Open in Zed' }).getAttribute('aria-keyshortcuts')).toBeTruthy();
     fireEvent.keyDown(menu.getByRole('menuitem', { name: 'Rename' }), { key: 'Escape' });
     menu = await openMenu('Second');
     expect(menu.getByRole('menuitem', { name: 'Open in Zed' }).getAttribute('aria-keyshortcuts')).toBeNull();
-    fireEvent.click(menu.getByRole('menuitem', { name: 'CodeGraph Index…' }));
-    expect(await screen.findByRole('button', { name: 'Initialize index' })).toBeTruthy();
-    expect(screen.getByRole('dialog', { name: 'CodeGraph Index' }).textContent).toContain(LOGIN.path);
-    expect(api.sessionCodegraphStatus).toHaveBeenCalledWith('b');
   });
 
   it('opens nothing in a folder that is gone', async () => {
     list({ title: 'First', ...inLogin, folder_missing: true });
     renderSidebar();
     const menu = await openMenu('First');
-    for (const name of ['Open in Zed', 'Open in Neovim', 'Open in Terminal', 'CodeGraph Index…']) {
+    for (const name of ['Open in Zed', 'Open in Neovim', 'Open in Terminal']) {
       expect(menu.getByRole('menuitem', { name }).getAttribute('aria-disabled')).toBe('true');
     }
     expect(menu.getByRole('menuitem', { name: 'Close session' }).getAttribute('aria-disabled')).toBeNull();
@@ -489,6 +480,7 @@ describe('closing', () => {
     vi.mocked(api.folderTerminalList).mockResolvedValue([
       { address: 't1', state: 'live' },
       { address: 't2', state: 'live' },
+      { address: 't3', state: 'live', labels: { 'herdsman.action': 'setup', 'herdsman.action_name': 'Worktree setup' } },
       { address: 'nvim', state: 'live', labels: { 'herdsman.nvim_socket': '/tmp/nvim' } },
     ]);
     useUiStore.setState({ terminalNames: { t1: 'Dev server' } });
@@ -496,7 +488,7 @@ describe('closing', () => {
     renderSidebar();
     await close('Final task');
     const dialog = within(screen.getByRole('alertdialog'));
-    expect(await dialog.findByText('Dev server, Terminal 2, Neovim')).toBeTruthy();
+    expect(await dialog.findByText('Dev server, Terminal 2, Worktree setup, Neovim')).toBeTruthy();
     expect(dialog.getByRole<HTMLInputElement>('checkbox').checked).toBe(false);
     fireEvent.click(dialog.getByRole('button', { name: 'Close session' }));
     await closed('Final task');

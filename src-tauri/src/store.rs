@@ -26,6 +26,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0017_worker_stopped.sql"),
     include_str!("../migrations/0018_worker_wake.sql"),
     include_str!("../migrations/0019_sessions_without_workspaces.sql"),
+    include_str!("../migrations/0020_project_actions.sql"),
 ];
 
 pub fn now_ms() -> i64 {

@@ -205,12 +205,8 @@ mod tests {
         std::fs::create_dir_all(data_dir.join("sock")).unwrap();
         let repo = root.path().join("repo");
         std::fs::create_dir(&repo).unwrap();
-        // CodeGraph would index each worktree in a terminal that nobody removes, unless Git tracks one.
-        std::fs::create_dir(repo.join(".codegraph")).unwrap();
-        std::fs::write(repo.join(".codegraph/tracked"), "").unwrap();
         for args in [
             &["init", "-b", "main"][..],
-            &["add", "-f", ".codegraph"],
             &[
                 "-c",
                 "user.name=Test",

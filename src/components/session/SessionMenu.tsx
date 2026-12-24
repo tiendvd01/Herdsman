@@ -3,7 +3,6 @@ import { useRef, useState, type ReactElement } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { MoreHorizontal } from 'lucide-react';
 import { SidebarContextMenu } from '@/components/layout/SidebarContextMenu';
-import { ProjectCodegraphDialog } from '@/components/project/ProjectCodegraphDialog';
 import { RenameDialog } from '@/components/project/RenameDialog';
 import { Button, Kbd } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -20,8 +19,7 @@ import { useUiStore } from '@/stores/useUiStore';
 export function SessionMenu({ session, onView, row }: { session: Session; onView: boolean; row?: ReactElement }) {
   const qc = useQueryClient();
   const bindings = useShortcutBindings();
-  const [dialog, setDialog] = useState<'rename' | 'codegraph'>();
-  const closeDialog = () => setDialog(undefined);
+  const [renaming, setRenaming] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const logChosen = useRef(false);
   const folder = sessionFolder(session);
@@ -50,14 +48,11 @@ export function SessionMenu({ session, onView, row }: { session: Session; onView
         {editor('Open in Zed', 'open-in-zed', openInZed)}
         {editor('Open in Neovim', 'open-in-neovim', openInNeovim)}
         <DropdownMenuItem disabled={gone} onSelect={() => openInRex(folder)}>Open in Terminal</DropdownMenuItem>
-        {session.worktree && (
-          <DropdownMenuItem disabled={gone} onSelect={() => setDialog('codegraph')}>CodeGraph Index…</DropdownMenuItem>
-        )}
       </DropdownMenuGroup>
       <DropdownMenuSeparator />
       <DropdownMenuGroup>
         <DropdownMenuItem onSelect={() => { logChosen.current = true; }}>View log</DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => setDialog('rename')}>Rename</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => setRenaming(true)}>Rename</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => requestClose(qc, session)}>Close session</DropdownMenuItem>
       </DropdownMenuGroup>
     </>
@@ -77,12 +72,11 @@ export function SessionMenu({ session, onView, row }: { session: Session; onView
           }}>{items}</DropdownMenuContent>
         </DropdownMenu>
       )}
-      <RenameDialog open={dialog === 'rename'} onOpenChange={closeDialog} title="Rename session" initial={session.title ?? ''}
+      <RenameDialog open={renaming} onOpenChange={setRenaming} title="Rename session" initial={session.title ?? ''}
         onSave={async (title) => {
           await api.sessionRename(session.id, title);
           void qc.invalidateQueries({ queryKey: qk.allSessions });
         }} />
-      {dialog === 'codegraph' && <ProjectCodegraphDialog session={session} onClose={closeDialog} />}
     </>
   );
 }

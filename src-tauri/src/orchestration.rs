@@ -6,7 +6,7 @@ use crate::commands::{
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 use crate::store::{self, Session};
-use crate::{agent, git, worktree_postscript};
+use crate::{agent, git, project_actions};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -489,7 +489,7 @@ async fn launch(
     // Only now does the session belong to its coordinator.
     st.emit("sessions:changed", json!({ "project_id": project }));
     changed(st);
-    worktree_postscript::wait_ready(st, &session).await?;
+    project_actions::wait_ready(st, &session).await?;
     st.db.lock().execute(
         "UPDATE worker_dispatches SET state = 'delivering' WHERE id = ?1 AND state = 'starting'",
         [&worker.id],
@@ -852,12 +852,8 @@ mod tests {
             .unwrap();
         let repo = root.path().join("repo");
         std::fs::create_dir(&repo).unwrap();
-        // CodeGraph would index each worktree in a terminal that nobody removes, unless Git tracks one.
-        std::fs::create_dir(repo.join(".codegraph")).unwrap();
-        std::fs::write(repo.join(".codegraph/tracked"), "").unwrap();
         for args in [
             &["init", "-b", "main"][..],
-            &["add", "-f", ".codegraph"],
             &[
                 "-c",
                 "user.name=Test",
@@ -886,6 +882,11 @@ mod tests {
         let db_path = data.join("herdsman.db");
         let db = store::open(&db_path).unwrap();
         let project = store::project_add(&db, "Demo", repo.to_str().unwrap()).unwrap();
+        db.execute(
+            "INSERT INTO project_actions VALUES ('setup', ?1, 'Setup', 'sleep 1; touch setup.txt', 1, 1)",
+            [&project.id],
+        )
+        .unwrap();
         // The coordinator works in a worktree, whose branch is ahead of the project folder.
         let worktree = root.path().join("feature");
         git::worktree_add(&repo, &worktree, "feature", "main")
@@ -962,6 +963,8 @@ mod tests {
                 assert_eq!(session.branch.as_ref(), Some(&worker.branch));
                 assert!(session.listed && session.worktree);
                 assert!(Path::new(&session.work_dir).join("base.txt").exists());
+                // The worker got its task after the setup of its worktree.
+                assert!(Path::new(&session.work_dir).join("setup.txt").exists());
             }
             Ok(two.work_dir)
         })();
@@ -980,11 +983,14 @@ mod tests {
             Err(_) => Ok(Default::default()),
         };
         for worker in [&first, &second] {
-            let terminal = worker
+            let session = worker
                 .worker_session_id
                 .as_ref()
-                .and_then(|id| store::session_get(&st.db.lock(), id).ok()?.hc_terminal);
-            if let Some(terminal) = terminal {
+                .and_then(|id| store::session_get(&st.db.lock(), id).ok());
+            if let Some(session) = &session {
+                let _ = crate::folder_terminal::stop_all(&st, &session.work_dir).await;
+            }
+            if let Some(terminal) = session.and_then(|session| session.hc_terminal) {
                 let hc = st.hc().unwrap();
                 let _ = hc.kill(&terminal).await;
                 let _ = hc.rm(&terminal).await;

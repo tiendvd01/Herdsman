@@ -3,15 +3,13 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render as rtlRender, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { EditorView } from '@codemirror/view';
 
 vi.mock('@/lib/api', () => ({
   api: {
     projectList: vi.fn(async () => [{ id: 'alpha', name: 'Alpha', path: '/projects/alpha' }, { id: 'beta', name: 'Beta', path: '/projects/beta', missing: true }]),
     projectRename: vi.fn(),
-    projectCodegraphStatus: vi.fn(),
-    projectPostscriptGet: vi.fn(),
-    projectPostscriptSet: vi.fn(),
+    projectActionList: vi.fn(),
+    projectActionSave: vi.fn(),
     removedProjects: vi.fn(async () => []),
     sessionList: vi.fn(async () => []),
     githubAccounts: vi.fn(async () => ['personal-account', 'work-account']),
@@ -150,12 +148,9 @@ describe('SettingsView', () => {
   });
 
   it('shows project settings inline, saves edits, and returns through the breadcrumb', async () => {
-    vi.mocked(api.projectCodegraphStatus).mockResolvedValue({
-      toolAvailable: true, indexed: false, ignored: false, tracked: false, running: false,
-      runtimeError: null, runError: null, stats: null,
-    });
-    vi.mocked(api.projectPostscriptGet).mockResolvedValue('echo ready');
-    vi.mocked(api.projectPostscriptSet).mockResolvedValue(undefined);
+    vi.mocked(api.projectActionList).mockImplementation(async (id) => id === 'alpha'
+      ? [{ id: 'setup', name: 'Worktree setup', command: 'pnpm install', on_worktree_create: true }] : []);
+    vi.mocked(api.projectActionSave).mockImplementation(async (_, action) => ({ id: 'setup', ...action }));
     render(<SettingsView section="projects" />);
     const list = await screen.findByRole('list', { name: 'Registered projects' });
     fireEvent.click(within(list).getByRole('button', { name: /Alpha/ }));
@@ -163,20 +158,19 @@ describe('SettingsView', () => {
     expect(screen.getByRole('heading', { name: 'Alpha' })).toBeTruthy();
     expect(screen.queryByRole('list', { name: 'Registered projects' })).toBeNull();
     expect(screen.getAllByRole('heading', { level: 3 }).map((item) => item.textContent)).toEqual([
-      'CodeGraph Index', 'Worktree Postscript', 'Close project',
+      'Actions', 'Close project',
     ]);
-    expect(await screen.findByRole('button', { name: 'Initialize index' })).toBeTruthy();
     const name = screen.getByRole<HTMLInputElement>('textbox', { name: 'Project name' });
     expect(name.value).toBe('Alpha');
-    const command = await screen.findByRole('textbox', { name: 'Shell command' });
-    expect(document.activeElement).not.toBe(command);
-    const editor = EditorView.findFromDOM(command)!;
-    expect(editor.state.sliceDoc()).toBe('echo ready');
-    act(() => editor.dispatch({ changes: { from: editor.state.doc.length, insert: '\necho done' } }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save command' }));
-    await waitFor(() => expect(api.projectPostscriptSet).toHaveBeenCalledWith('alpha', 'echo ready\necho done'));
-    expect(screen.getByRole('textbox', { name: 'Shell command' })).toBe(command);
-    expect(screen.queryByRole('dialog')).toBeNull();
+    const action = within(await screen.findByRole('list', { name: 'Actions' })).getByRole('button', { name: 'Edit Worktree setup' });
+    expect(action.textContent).toContain('pnpm install');
+    expect(action.textContent).toContain('New worktrees');
+    fireEvent.click(action);
+    const dialog = within(screen.getByRole('dialog', { name: 'Edit action' }));
+    fireEvent.change(dialog.getByRole('textbox', { name: 'Name' }), { target: { value: 'Install' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(api.projectActionSave).toHaveBeenCalledWith('alpha', { id: 'setup', name: 'Install', command: 'pnpm install', on_worktree_create: true });
 
     const breadcrumb = screen.getByRole('navigation', { name: 'Breadcrumb' });
     expect(within(breadcrumb).getByText('Alpha').getAttribute('aria-current')).toBe('page');
@@ -194,10 +188,8 @@ describe('SettingsView', () => {
     fireEvent.click(screen.getByRole('button', { name: /Beta/ }));
     expect(screen.getByRole('heading', { name: 'Beta' })).toBeTruthy();
     expect(screen.getByText('/projects/beta')).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'CodeGraph Index' })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Worktree Postscript' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Initialize index' })).toBeNull();
-    expect(screen.queryByRole('textbox', { name: 'Shell command' })).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Actions' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Add action' })).toBeTruthy();
   });
 
   it('shows Appearance by default in the Settings page', () => {

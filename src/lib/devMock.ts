@@ -2,8 +2,8 @@
 // Fakes the backend with @tauri-apps/api/mocks and sample data; never loaded in a build.
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
 import { emit } from '@tauri-apps/api/event';
-import type { GitIndexStatus } from './api';
-import type { AccountUsageSnapshot, OrchestrationWorker, Place, Project, Session, SessionStatus, Worktree } from './types';
+import type { GitIndexStatus, TerminalRef } from './api';
+import type { AccountUsageSnapshot, OrchestrationWorker, Place, Project, ProjectAction, Session, SessionStatus, Worktree } from './types';
 import { useSessionStore } from '@/stores/useSessionStore';
 
 const now = Date.now();
@@ -116,7 +116,12 @@ let mockNotes = [
 export function installDevMock() {
   let projects: (Project & { removed?: boolean })[] = [{ ...P }, { ...P2 }];
   const fileContents = new Map<string, string>();
-  const postscripts = new Map<string, string>();
+  const actions: Record<string, ProjectAction[]> = { p1: [
+    { id: 'setup', name: 'Worktree setup', command: 'cp "$HERDSMAN_PROJECT_ROOT/.env" .env\npnpm install', on_worktree_create: true },
+    { id: 'dev', name: 'Dev server', command: 'pnpm dev', on_worktree_create: false },
+    { id: 'test', name: 'Tests', command: 'pnpm test', on_worktree_create: false },
+  ] };
+  const terminals: Record<string, TerminalRef[]> = {};
   const projectBranches = new Map<string, string>();
   const sampleFile = (path: string) => path === 'README.md' ? '# Herdsman\n\nSessions with coding agents.\n' : 'export const session = "Herdsman";\n';
   // The folder that a command names: that of the session, else that of the project.
@@ -225,11 +230,34 @@ export function installDevMock() {
           if (pr) pr.name = a.name;
           return pr ? { ...pr } : null;
         }
-        case 'project_postscript_get':
-          return postscripts.get(a.projectId) || null;
-        case 'project_postscript_set':
-          postscripts.set(a.projectId, a.command.trim() ? a.command : '');
-          return;
+        case 'project_action_list':
+          return [...actions[a.projectId] ?? []];
+        case 'project_action_save': {
+          const { action } = args as { action: Omit<ProjectAction, 'id'> & { id?: string } };
+          const saved = { ...action, id: action.id ?? crypto.randomUUID() };
+          const list = actions[a.projectId] ??= [];
+          const index = list.findIndex(({ id }) => id === saved.id);
+          list.splice(index < 0 ? list.length : index, 1, saved);
+          return saved;
+        }
+        case 'project_action_delete':
+          actions[a.projectId] = actions[a.projectId].filter(({ id }) => id !== a.id);
+          return null;
+        case 'project_action_run': {
+          const folder = folderOf(a);
+          const list = terminals[folder] ??= [];
+          const running = list.find(({ labels }) => labels?.['herdsman.action'] === a.id && !labels['herdsman.exit']);
+          if (running) return running;
+          const { name } = actions[a.projectId].find(({ id }) => id === a.id)!;
+          const terminal = { address: `m${++mockSeq}`, state: 'live', labels: { 'herdsman.action': a.id, 'herdsman.action_name': name } as Record<string, string> };
+          list.push(terminal);
+          // The tests fail, the other commands keep running.
+          if (a.id === 'test') setTimeout(() => {
+            terminals[folder] = terminals[folder].map((other) => other.address === terminal.address ? { ...other, labels: { ...other.labels, 'herdsman.exit': '1' } } : other);
+            void emit('terminals:changed', { folder });
+          }, 1500);
+          return terminal;
+        }
         case 'session_list':
           return SESSIONS.filter((session) => session.listed);
         case 'worktree_list':
@@ -275,7 +303,12 @@ export function installDevMock() {
         case 'model_catalog':
           return { models: MODELS, current: null, default_model: 'claude-opus-5-5' };
         case 'folder_terminal_list':
-          return [];
+          return [...terminals[folderOf(a)] ?? []];
+        case 'folder_terminal_stop': {
+          const folder = folderOf(a);
+          terminals[folder] = terminals[folder].filter(({ address }) => address !== a.address);
+          return null;
+        }
         case 'folder_terminal_create':
         case 'folder_terminal_open_neovim':
           throw new Error('Terminal requires the desktop app.');

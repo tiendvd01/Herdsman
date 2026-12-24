@@ -80,7 +80,7 @@ A "+" button after the tabs SHALL list the closed projects, let the user search 
 - **THEN** the new project has a tab and is the selected project
 
 ### Requirement: Project actions are in the menu of its tab
-The context menu of a project tab SHALL show the path of the project and offer to rename it, to manage its CodeGraph index and its worktree postscript, and to close it. The menu SHALL also open with the keyboard.
+The context menu of a project tab SHALL show the path of the project and offer to rename it and to close it. The menu SHALL also open with the keyboard.
 
 #### Scenario: Rename a project
 - **WHEN** the user opens the menu of a tab, chooses "Rename" and enters a new name

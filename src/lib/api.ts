@@ -20,6 +20,7 @@ import type {
   PermissionMode,
   Place,
   Project,
+  ProjectAction,
   SearchHit,
   StoredHistoryEntry,
   ClaudeHit,
@@ -39,19 +40,6 @@ export type PromptQueueAction =
 export type GitIndexArea = 'staged' | 'unstaged' | 'conflicts';
 
 export type GitIndexStatus = Record<GitIndexArea, (ChangedFile & { original: string | null })[]>;
-
-export type ProjectCodegraphAction = 'init' | 'refresh' | 'exclude';
-
-export interface ProjectCodegraphStatus {
-  toolAvailable: boolean;
-  indexed: boolean;
-  ignored: boolean;
-  tracked: boolean;
-  running: boolean;
-  runtimeError: string | null;
-  runError: string | null;
-  stats: { fileCount: number | null; nodeCount: number | null; lastIndexed: string | null } | null;
-}
 
 export interface ProjectSkillId {
   source_id: string;
@@ -236,7 +224,7 @@ export interface ManagedProcess {
 
 export interface OpenHcTerminal {
   address: string;
-  kind: 'session' | 'terminal' | 'floating-terminal' | 'codegraph' | 'child';
+  kind: 'session' | 'terminal' | 'floating-terminal' | 'child';
   name: string | null;
   cwd: string;
   parent: string | null;
@@ -347,16 +335,14 @@ export const api = {
     invoke<ModelList & { default_reasoning_efforts?: ModelOption['reasoning_efforts'] }>('model_catalog', { projectId, engine }),
   openInZed: ({ projectId, sessionId }: FolderRef) => invoke<void>('open_in_zed', { projectId, sessionId }),
   openNeovimInRex: ({ projectId, sessionId }: FolderRef) => invoke<void>('open_neovim_in_rex', { projectId, sessionId }),
-  projectCodegraphStatus: (projectId: string) =>
-    invoke<ProjectCodegraphStatus>('project_codegraph_status', { projectId }),
-  projectCodegraphRun: (projectId: string, action: ProjectCodegraphAction) =>
-    invoke<void>('project_codegraph_run', { projectId, action }),
-  sessionCodegraphStatus: (sessionId: string) =>
-    invoke<ProjectCodegraphStatus>('session_codegraph_status', { sessionId }),
-  sessionCodegraphRun: (sessionId: string, action: ProjectCodegraphAction) =>
-    invoke<void>('session_codegraph_run', { sessionId, action }),
-  projectPostscriptGet: (projectId: string) => invoke<string | null>('project_postscript_get', { projectId }),
-  projectPostscriptSet: (projectId: string, command: string) => invoke<void>('project_postscript_set', { projectId, command }),
+  projectActionList: (projectId: string) => invoke<ProjectAction[]>('project_action_list', { projectId }),
+  /** Adds the action when it has no ID. */
+  projectActionSave: (projectId: string, action: Omit<ProjectAction, 'id'> & { id?: string }) =>
+    invoke<ProjectAction>('project_action_save', { projectId, action }),
+  projectActionDelete: (projectId: string, id: string) => invoke<void>('project_action_delete', { projectId, id }),
+  /** Returns the terminal in which the action runs, also when it was running already. */
+  projectActionRun: ({ projectId, sessionId }: FolderRef, id: string) =>
+    invoke<TerminalRef>('project_action_run', { projectId, sessionId, id }),
   gitBranches: ({ projectId, sessionId }: FolderRef) => invoke<BranchInfo>('git_branches', { projectId, sessionId }),
   gitRemoteBranches: (projectId: string) => invoke<string[]>('git_remote_branches', { projectId }),
   gitRemoteStatus: ({ projectId, sessionId }: FolderRef) => invoke<GitRemoteStatus | null>('git_remote_status', { projectId, sessionId }),

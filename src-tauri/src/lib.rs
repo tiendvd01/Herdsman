@@ -2,7 +2,7 @@ pub mod agent;
 mod agent_runtime;
 pub mod commands;
 mod project_files;
-mod project_codegraph;
+mod project_actions;
 mod project_skills;
 mod mcp;
 mod notes;
@@ -13,7 +13,6 @@ mod editor_lsp;
 mod folder_terminal;
 mod process_manager;
 mod retired;
-mod worktree_postscript;
 mod hc_output;
 pub mod error;
 pub mod git;
@@ -450,7 +449,6 @@ pub fn run() {
             }
             mcp::clean_expired_launch_files(&data_dir.join("sessions"));
             let db = store::open(&data_dir.join("herdsman.db")).map_err(|e| e.message)?;
-            worktree_postscript::interrupt_unfinished(&db).map_err(|e| e.message)?;
             let st = Arc::new(AppState {
                 emitter: {
                     let h = handle.clone();
@@ -551,12 +549,10 @@ pub fn run() {
             commands::projects::project_delete,
             commands::projects::worktree_list,
             commands::projects::model_catalog,
-            project_codegraph::project_codegraph_status,
-            project_codegraph::project_codegraph_run,
-            project_codegraph::session_codegraph_status,
-            project_codegraph::session_codegraph_run,
-            worktree_postscript::project_postscript_get,
-            worktree_postscript::project_postscript_set,
+            project_actions::project_action_list,
+            project_actions::project_action_save,
+            project_actions::project_action_delete,
+            project_actions::project_action_run,
             orchestration::orchestration_workers,
             orchestration::orchestration_open_worker,
             orchestration::orchestration_stop_worker,

@@ -3,6 +3,7 @@ import { useLayoutEffect, useState } from 'react';
 import { PanelLeft, PanelRight } from 'lucide-react';
 import { SessionView } from '@/components/conversation/SessionView';
 import { FileDrawer } from '@/components/files/FileDrawer';
+import { ProjectActions } from '@/components/project/ProjectActions';
 import { Button, Kbd } from '@/components/ui/button';
 import { EarTag } from '@/components/ui/ear-tag';
 import { Tooltip } from '@/components/ui/tooltip';
@@ -23,7 +24,7 @@ export function SessionPane({ visible = true }: { visible?: boolean }) {
 
   return (
     <>
-      <header className="flex h-panel-bar shrink-0 items-center gap-2 border-b-[1.5px] border-edge px-3">
+      <header className="@container/title flex h-panel-bar shrink-0 items-center gap-2 border-b-[1.5px] border-edge px-3">
         <SidebarToggle />
         {session !== undefined && (
           <h1 className="min-w-0 font-display text-[17px] font-extrabold">
@@ -35,6 +36,7 @@ export function SessionPane({ visible = true }: { visible?: boolean }) {
           <SessionMenu key={session.id} session={session} onView />
         </>}
         <span className="flex-1" />
+        {project && <ProjectActions key={project.id} projectId={project.id} folder={(session ? session.folder_missing : project.missing) ? null : folder} />}
         <RightPanelToggle />
       </header>
       <div className="relative flex min-h-0 flex-1 flex-col">

@@ -13,7 +13,6 @@ const kindLabels: Record<OpenHcTerminal['kind'], string> = {
   session: 'Agent session',
   terminal: 'Terminal',
   'floating-terminal': 'Floating terminal',
-  codegraph: 'CodeGraph',
   child: 'Child terminal',
 };
 
