@@ -61,7 +61,7 @@ export function SessionRow({ session, place, pull, onView, toggle }: {
             <TruncatedText className="min-w-0 flex-1 truncate">{title}</TruncatedText>
             {' '}
             {closing ? <Spinner label="Closing session" className="text-muted-foreground" />
-              : state !== 'idle' && <StatusDot status={state} spin className={state === 'working' ? undefined : 'size-2'} />}
+              : state !== 'idle' && <StatusDot status={state} />}
           </button>
           <span className="grid shrink-0 items-center justify-items-end *:col-start-1 *:row-start-1">
             {/* A transparent element still lies over the button, so the time must let the clicks through. */}

@@ -13,7 +13,7 @@ export function DialogContent({ className, bodyClassName, children, hideClose, .
       <D.Overlay className="fixed inset-0 z-50 bg-scrim" />
       <D.Content
         className={cn(
-          'fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100%_-_2rem)] w-[min(480px,calc(100%-32px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground focus:outline-none',
+          'fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100%_-_2rem)] w-[min(480px,calc(100%-32px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden border-[1.5px] border-edge rounded-xl bg-popover text-popover-foreground shadow-sm focus:outline-none',
           className,
         )}
         {...props}
@@ -34,7 +34,7 @@ export function DialogContent({ className, bodyClassName, children, hideClose, .
 export function DialogHeader({ title, description }: { title: React.ReactNode; description?: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-1.5 pr-6">
-      <D.Title className="text-lg font-semibold leading-tight">{title}</D.Title>
+      <D.Title className="font-display text-lg leading-tight font-extrabold">{title}</D.Title>
       {description ? <D.Description className="text-sm text-muted-foreground">{description}</D.Description> : <D.Description />}
     </div>
   );

@@ -13,7 +13,7 @@ const ENGINE_ICON: Partial<Record<Engine, string>> = { claude: claudeUrl, codex:
 export function EngineIcon({ engine, className, tooltip = true }: { engine: Engine; className?: string; tooltip?: boolean }) {
   const label = ENGINE_LABEL[engine] ?? engine;
   const url = ENGINE_ICON[engine];
-  const cls = cn('size-3.5 shrink-0', className);
+  const cls = cn('size-3.5 shrink-0 grayscale', className);
   const icon = (
     <span role="img" aria-label={label} data-engine={engine} className="inline-flex shrink-0">
       {url ? <img src={url} alt="" aria-hidden="true" draggable={false} className={cls} /> : <Bot aria-hidden="true" className={cls} />}

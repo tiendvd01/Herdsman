@@ -1,18 +1,16 @@
 import type { ComponentPropsWithoutRef } from 'react';
 import { cn } from '@/lib/utils';
 
-type Props = ComponentPropsWithoutRef<'aside'> & { as?: 'aside' | 'nav' };
-
-export function SidebarLayout({ as: Panel = 'aside', children, className, ...props }: Props) {
+export function SidebarLayout({ children, className, ...props }: ComponentPropsWithoutRef<'aside'>) {
   return (
-    <Panel
+    <aside
       {...props}
       className={cn(
-        'flex h-full shrink-0 flex-col border-r border-sidebar-border bg-sidebar px-2 text-sidebar-foreground',
+        'tile flex h-full shrink-0 flex-col bg-sidebar px-2 text-sidebar-foreground',
         className,
       )}
     >
       {children}
-    </Panel>
+    </aside>
   );
 }

@@ -15,18 +15,18 @@ export function Switch({ checked, onCheckedChange, className, ...props }: Switch
       aria-checked={checked}
       onClick={() => onCheckedChange(!checked)}
       className={cn(
-        'inline-flex h-5 w-9 shrink-0 items-center rounded-full px-0.5 transition-colors',
+        'inline-flex border-[1.5px] border-edge h-5 w-9 shrink-0 items-center rounded-full px-0.5 transition-colors',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
         'disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none',
-        checked ? 'bg-primary' : 'bg-muted-foreground',
+        checked ? 'bg-primary' : 'bg-code',
         className,
       )}
     >
       <span
         aria-hidden="true"
         className={cn(
-          'pointer-events-none size-4 rounded-full bg-background transition-transform motion-reduce:transition-none',
-          checked && 'translate-x-4',
+          'pointer-events-none size-3 rounded-full transition-[translate,background-color] motion-reduce:transition-none',
+          checked ? 'translate-x-[15px] bg-primary-foreground' : 'bg-edge',
         )}
       />
     </button>

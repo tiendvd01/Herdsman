@@ -91,7 +91,7 @@ export function SessionList({ project, pulls }: { project: Project; pulls?: Proj
                       aria-expanded={open} aria-controls={`workers-${id}`} onClick={() => setCollapsed(id, open)}>
                       <ChevronRight aria-hidden="true" className={cn(open && 'rotate-90')} />
                     </Button>
-                    {!open && waiting && <StatusDot status="blocked" label="A worker waits for an answer" className="size-2" />}
+                    {!open && waiting && <StatusDot status="blocked" label="A worker waits for an answer" />}
                   </>
                 ))}
                 {workers.length > 0 && (

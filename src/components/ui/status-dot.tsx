@@ -1,13 +1,21 @@
+// The state of a session as a robot of the herd in the app's logo: the eyes tell it, and colour marks only what needs the user.
 import { cn } from '@/lib/utils';
 import type { SessionStatus } from '@/lib/types';
-import { Spinner } from '@/components/ui/spinner';
 
-const COLOR: Record<SessionStatus, string> = {
-  idle: 'bg-st-idle',
-  working: 'bg-st-working hs-pulse',
-  blocked: 'bg-st-blocked',
-  done: 'bg-st-done',
-  error: 'bg-st-error',
+const HEAD: Record<SessionStatus, string> = {
+  idle: 'fill-st-idle',
+  working: 'fill-background dark:fill-foreground',
+  blocked: 'fill-attention',
+  done: 'fill-st-idle',
+  error: 'fill-failed',
+};
+
+const EYES: Record<SessionStatus, { d: string; width: number }> = {
+  idle: { d: 'M7.6 14h3M13.4 14h3', width: 1.6 },
+  working: { d: 'M9.2 12.6v2.2M14.8 12.6v2.2', width: 2.4 },
+  blocked: { d: 'M9.2 13.7h.01M14.8 13.7h.01', width: 4.2 },
+  done: { d: 'M7.5 14.8q1.6-2.8 3.2 0M13.3 14.8q1.6-2.8 3.2 0', width: 1.6 },
+  error: { d: 'M7.9 12.4l2.6 2.6m0-2.6l-2.6 2.6M13.5 12.4l2.6 2.6m0-2.6l-2.6 2.6', width: 1.6 },
 };
 
 export const STATUS_LABEL: Record<SessionStatus, string> = {
@@ -18,8 +26,19 @@ export const STATUS_LABEL: Record<SessionStatus, string> = {
   error: 'Error · can resume',
 };
 
-/** `spin`: show a spinner instead of the pulsing dot while working. */
-export function StatusDot({ status, className, spin, label = STATUS_LABEL[status] }: { status: SessionStatus; className?: string; spin?: boolean; label?: string }) {
-  if (spin && status === 'working') return <Spinner label={label} className={className} />;
-  return <span role="img" aria-label={label} className={cn('inline-block size-1.5 shrink-0 rounded-full', COLOR[status], className)} />;
+/** An empty `label` hides it from screen readers, for where the text next to it says the same. */
+export function StatusDot({ status, className, label = STATUS_LABEL[status] }: { status: SessionStatus; className?: string; label?: string }) {
+  const eyes = EYES[status];
+  return (
+    <svg viewBox="0 0 24 24" className={cn('size-4.5 shrink-0', className)}
+      {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}>
+      <g strokeWidth="1.6" className={cn('stroke-edge', HEAD[status])}>
+        <path d="M12 7V4" />
+        <circle cx="12" cy="3" r="2" className={status === 'working' ? 'hs-pulse' : undefined} />
+        <rect x="2" y="6.6" width="20" height="15" rx="7.2" />
+      </g>
+      <rect x="5" y="10" width="14" height="7.4" rx="3.7" className="fill-foreground dark:fill-background" />
+      <path d={eyes.d} strokeWidth={eyes.width} strokeLinecap="round" fill="none" className="stroke-background dark:stroke-foreground" />
+    </svg>
+  );
 }

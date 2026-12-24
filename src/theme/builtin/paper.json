@@ -20,7 +20,6 @@
     "blocked": "#9a4a0a",
     "error": "#b91c1c",
     "done": "#166534",
-    "idle": "#625a4b",
     "warn_bg": "#f7ead0",
     "warn_fg": "#7c3a0c",
     "warn_border": "#d9b46a",

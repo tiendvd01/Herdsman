@@ -95,6 +95,7 @@ export function RightPanel({ pullRequestsByProject }: { pullRequestsByProject?: 
     <PanelReveal width={open ? width : 0} side="right" splitter={
       <ResizeHandle
         side="right"
+        className="left-0"
         label="Resize side panel"
         value={width}
         min={RIGHT.min}
@@ -103,21 +104,17 @@ export function RightPanel({ pullRequestsByProject }: { pullRequestsByProject?: 
         onReset={() => useUiStore.getState().setRightWidth(RIGHT.def)}
       />
     }>
-      <aside style={{ width }} className="flex h-full shrink-0 flex-col border-l border-border bg-surface" aria-label="Side panel">
+      <aside className="tile flex h-full w-full flex-col bg-sidebar" aria-label="Side panel">
         <Tabs value={tab} onValueChange={(value) => useUiStore.getState().setRightTab(value as RightTab)}
           activationMode="manual" className="flex min-h-0 flex-1 flex-col">
-          <div className="flex h-shell-bar shrink-0 items-center justify-between gap-2 border-b border-border px-3">
-            <TabsList aria-label="Side panel content" className="h-auto gap-1 bg-transparent p-0">
+          <div className="flex h-panel-bar shrink-0 items-center justify-between gap-2 border-b-[1.5px] border-edge px-3">
+            <TabsList aria-label="Side panel content" className="h-auto gap-1 border-0 bg-transparent p-0">
               {TABS.map(({ id, label, Icon }) => (
                 <Tooltip key={id} content={label}>
                   <TabsTrigger
                     value={id}
                     aria-label={label}
-                    className={cn(
-                      'size-8 shrink-0 justify-center border-0 p-0 transition-colors motion-reduce:transition-none',
-                      'hover:bg-accent active:bg-accent aria-selected:bg-secondary aria-selected:text-secondary-foreground',
-                      'aria-selected:hover:bg-accent aria-selected:hover:text-accent-foreground',
-                    )}
+                    className="size-8 shrink-0 justify-center rounded-md p-0 transition-colors hover:bg-accent motion-reduce:transition-none aria-selected:hover:bg-secondary"
                   >
                     <Icon aria-hidden="true" />
                   </TabsTrigger>

@@ -14,7 +14,7 @@ export function DropdownMenuContent({ className, sideOffset = 4, align = 'start'
         sideOffset={sideOffset}
         collisionPadding={8}
         align={align}
-        className={cn('z-50 min-w-[min(180px,var(--popup-width))] max-h-(--popup-height) max-w-(--popup-width) overflow-y-auto rounded-lg border border-border bg-popover text-popover-foreground p-1', className)}
+        className={cn('z-50 min-w-[min(180px,var(--popup-width))] max-h-(--popup-height) max-w-(--popup-width) overflow-y-auto border-[1.5px] border-edge rounded-lg bg-popover text-popover-foreground p-1 shadow-sm', className)}
         {...props}
       />
     </M.Portal>
@@ -25,7 +25,7 @@ export function DropdownMenuItem({ className, destructive, ...props }: React.Com
   return (
     <M.Item
       className={cn(
-        'flex min-h-8 cursor-pointer select-none items-center gap-2 rounded-md px-2 py-1.5 text-xs data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:opacity-50 [&_svg]:size-4',
+        'flex min-h-8 cursor-pointer select-none items-center gap-2 rounded-sm border-[1.5px] border-transparent px-2 py-1 text-xs data-[highlighted]:border-edge data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:opacity-50 [&_svg]:size-4',
         destructive && 'text-destructive',
         className,
       )}
@@ -37,7 +37,7 @@ export function DropdownMenuItem({ className, destructive, ...props }: React.Com
 export function DropdownMenuRadioItem({ className, ...props }: React.ComponentProps<typeof M.RadioItem>) {
   return (
     <M.RadioItem
-      className={cn('flex min-h-8 cursor-pointer select-none items-center gap-2 rounded-md px-2 py-1.5 text-xs data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:opacity-50 [&_svg]:size-4', className)}
+      className={cn('flex min-h-8 cursor-pointer select-none items-center gap-2 rounded-sm border-[1.5px] border-transparent px-2 py-1 text-xs data-[highlighted]:border-edge data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:opacity-50 [&_svg]:size-4', className)}
       {...props}
     />
   );

@@ -43,7 +43,7 @@ export function SettingsSidebar({ section, onSelect }: {
   onSelect: (section: SettingsSection) => void;
 }) {
   return (
-    <SidebarLayout className="w-52">
+    <SidebarLayout className="mr-2 w-52">
       <nav aria-label="Settings sections" className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto py-2 -mx-2 px-2">
         {SECTIONS.map(({ id, label, Icon }) => (
           <Button key={id} variant={section === id ? 'secondary' : 'ghost'} size="sm"

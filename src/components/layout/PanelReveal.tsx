@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { AnimatePresence, motion, useIsPresent } from 'motion/react';
 import { interfaceTransition, useReduceInterfaceMotion } from '@/lib/interfaceMotion';
+import { cn } from '@/lib/utils';
 
 interface PanelRevealProps {
   width: number;
@@ -34,7 +35,8 @@ function PanelColumn({ width, side, splitter, children, reduced }: PanelRevealPr
       transition={interfaceTransition(reduced)}
     >
       <div className="flex h-full overflow-clip" style={{ justifyContent: side === 'right' ? 'flex-end' : 'flex-start' }}>
-        {children}
+        {/* The width includes the ground between the panel and the next one, where the splitter is. */}
+        <div className={cn('flex h-full shrink-0', side === 'left' ? 'pr-2' : 'pl-2')} style={{ width }}>{children}</div>
       </div>
       {present && splitter}
     </motion.div>

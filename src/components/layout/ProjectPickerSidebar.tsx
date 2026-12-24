@@ -21,7 +21,7 @@ export function ProjectPickerSidebar({ projects, selectedId, allProjectsId, pend
   }
 
   return (
-    <SidebarLayout className="w-52">
+    <SidebarLayout className="mr-2 w-52">
       <div className="px-2 py-2 text-sm font-medium text-muted-foreground">Projects</div>
       <nav aria-label="Select project" className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto pb-2 -mx-2 px-2">
         {pending && <p role="status" className="px-2 text-xs text-muted-foreground">Loading projects…</p>}
