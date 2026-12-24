@@ -21,6 +21,7 @@ import type {
   Place,
   Project,
   ProjectAction,
+  ProjectSettings,
   SearchHit,
   StoredHistoryEntry,
   ClaudeHit,
@@ -335,6 +336,10 @@ export const api = {
     invoke<ModelList & { default_reasoning_efforts?: ModelOption['reasoning_efforts'] }>('model_catalog', { projectId, engine }),
   openInZed: ({ projectId, sessionId }: FolderRef) => invoke<void>('open_in_zed', { projectId, sessionId }),
   openNeovimInRex: ({ projectId, sessionId }: FolderRef) => invoke<void>('open_neovim_in_rex', { projectId, sessionId }),
+  projectSettingsGet: (projectId: string) =>
+    invoke<ProjectSettings & { default_branch_instructions: string }>('project_settings_get', { projectId }),
+  projectSettingsSet: (projectId: string, settings: ProjectSettings) =>
+    invoke<ProjectSettings & { default_branch_instructions: string }>('project_settings_set', { projectId, settings }),
   projectActionList: (projectId: string) => invoke<ProjectAction[]>('project_action_list', { projectId }),
   /** Adds the action when it has no ID. */
   projectActionSave: (projectId: string, action: Omit<ProjectAction, 'id'> & { id?: string }) =>
@@ -371,8 +376,11 @@ export const api = {
     invoke<string[]>('session_checkout_peers', { projectId, sessionId }),
   sessionGet: (id: string) => invoke<Session>('session_get', { id }),
   sessionExportDiagnostics: (id: string) => invoke<boolean>('session_export_diagnostics', { id }),
-  sessionCreate: (values: { projectId: string; place: Place; engine: Engine; permissionMode?: PermissionMode; title?: string }) =>
+  /** `startId` names the start for its session:starting events and for cancelling it. */
+  sessionCreate: (values: { projectId: string; place: Place; engine: Engine; permissionMode?: PermissionMode; title?: string; startId?: string }) =>
     invoke<Session>('session_create', values),
+  /** False when the agent is starting already. */
+  sessionCreateCancel: (startId: string) => invoke<boolean>('session_create_cancel', { startId }),
   sessionOpen: (id: string) => invoke<void>('session_open', { id }),
   sessionAckEvents: (id: string, deliveryId: string, appliedSeq: number) => invoke<void>('session_ack_events', { id, deliveryId, appliedSeq }),
   sessionCloseView: (id: string) => invoke<void>('session_close_view', { id }),

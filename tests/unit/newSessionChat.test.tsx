@@ -26,17 +26,20 @@ vi.mock('@/lib/api', () => ({
     sessionSetModel: vi.fn(),
     sessionSetReasoningEffort: vi.fn(),
     sessionPromptQueue: vi.fn(),
+    sessionCreateCancel: vi.fn(),
+    projectSettingsGet: vi.fn(),
     sessionListModels: vi.fn(),
     sessionListCommands: vi.fn(),
   },
   errMsg: (error: Error) => error.message,
-  errCode: () => undefined,
+  errCode: (error: { code?: string }) => error.code,
 }));
 
 const branchInfo = {
   is_repo: true,
   current: 'develop',
   default_branch: 'main',
+  default_base: 'origin/main',
   branches: ['develop', 'feature/import', 'feature/login', 'main'],
   checked_out: ['develop', 'feature/login'],
 };
@@ -94,6 +97,11 @@ async function openPlaces() {
   return input;
 }
 
+async function openBases() {
+  fireEvent.click(await screen.findByRole('button', { name: /^Branch starts ?From/ }));
+  return screen.findByRole('combobox', { name: 'Branch from' });
+}
+
 async function enterBranch(branch: string) {
   fireEvent.change(await openPlaces(), { target: { value: branch } });
 }
@@ -119,8 +127,9 @@ beforeEach(() => {
   useDrafts.setState(new Map(), true);
   useUiStore.setState({ projectId: null, sessionByProject: {}, newSessions: {}, newSessionChats: {} });
   vi.mocked(api.gitBranches).mockResolvedValue(branchInfo);
-  vi.mocked(api.gitRemoteBranches).mockResolvedValue(['origin/release']);
+  vi.mocked(api.gitRemoteBranches).mockResolvedValue(['origin/main', 'origin/release']);
   vi.mocked(api.worktreeList).mockResolvedValue(worktrees);
+  vi.mocked(api.projectSettingsGet).mockResolvedValue({ new_worktree: false, branch_instructions: null, default_branch_instructions: 'Short names.' });
   vi.mocked(api.modelCatalog).mockResolvedValue({
     current: null, default_model: 'baseline', models: [
       { value: 'advanced', display_name: 'Advanced', description: '', reasoning_efforts: [{ value: 'high' }] },
@@ -161,7 +170,7 @@ it('starts the session with its first message, after the choices are set', async
   fireEvent.keyDown(message(), { key: 'Enter' });
   await waitFor(() => expect(onView()).toBe('s1'));
   expect(api.sessionCreate).toHaveBeenCalledExactlyOnceWith({
-    projectId: 'p1', place: { kind: 'project' }, engine: 'codex', permissionMode: 'accept_edits',
+    projectId: 'p1', place: { kind: 'project' }, engine: 'codex', permissionMode: 'accept_edits', startId: expect.any(String),
   });
   expect(api.sessionSetModel).toHaveBeenCalledWith('s1', 'advanced');
   expect(api.sessionSetReasoningEffort).toHaveBeenCalledWith('s1', 'high', 'advanced', null);
@@ -252,7 +261,7 @@ describe('where to run', () => {
   it('offers the project folder, the worktrees and the other branches', async () => {
     openChat();
     const input = await openPlaces();
-    expect(options()).toEqual(['Project folderdevelop', 'feature/loginWorktree', 'bisectWorktree', 'feature/import', 'main']);
+    expect(options()).toEqual(['Project folderdevelop', 'New worktreeNew branch', 'feature/loginWorktree', 'bisectWorktree', 'feature/import', 'main']);
     fireEvent.change(input, { target: { value: 'IMPORT' } });
     expect(options()).toEqual(['feature/import']);
     fireEvent.keyDown(input, { key: 'ArrowDown' });
@@ -265,27 +274,30 @@ describe('where to run', () => {
     await waitFor(() => expect(place()).toEqual({ kind: 'branch', branch: 'feature/import' }));
   });
 
-  it('starts a new branch from the default branch and says so', async () => {
+  it('starts a new branch from the default branch of the remote and says so', async () => {
     openChat();
     writeMessage();
     await enterBranch('feature/new');
-    expect(await screen.findByText('The agent works in a new worktree. Its branch starts from main.')).toBeTruthy();
+    expect(await screen.findByText('The agent works in a new worktree. Its branch starts from origin/main.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Use branch' }));
-    expect(screen.getByRole('status').textContent).toBe('The agent works in a new worktree. Its branch starts from main.');
+    expect(screen.getByRole('status').textContent).toBe('The agent works in a new worktree. Its branch starts from origin/main.');
     await send();
     await waitFor(() => expect(place()).toEqual({ kind: 'new_branch', branch: 'feature/new' }));
   });
 
   it.each([
     ['origin/release', { kind: 'remote', name: 'origin/release' }],
+    ['develop', { kind: 'local', name: 'develop' }],
     ['f'.repeat(40), { kind: 'commit', sha: 'f'.repeat(40) }],
   ])('starts a new branch from %s', async (base, base_ref) => {
     openChat();
     writeMessage();
     await enterBranch('feature/new');
-    fireEvent.change(await screen.findByLabelText('Branch from'), { target: { value: base } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Use branch' }));
+    fireEvent.change(await openBases(), { target: { value: base } });
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Branch from' }).getAttribute('aria-invalid')).not.toBe('true'));
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Branch from' }), { key: 'Enter' });
     expect(await screen.findByText(`The agent works in a new worktree. Its branch starts from ${base}.`)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Use branch' }));
     await send();
     await waitFor(() => expect(place()).toEqual({ kind: 'new_branch_from_ref', branch: 'feature/new', base_ref }));
   });
@@ -294,16 +306,16 @@ describe('where to run', () => {
     openChat();
     writeMessage();
     await enterBranch('feature/new');
-    fireEvent.change(await screen.findByLabelText('Branch from'), { target: { value: 'release' } });
-    expect(await screen.findByText('Choose a remote branch or enter the full commit SHA.')).toBeTruthy();
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Use branch' }).disabled).toBe(true);
+    fireEvent.click(await screen.findByRole('button', { name: 'Use branch' }));
+    fireEvent.change(await openBases(), { target: { value: 'release' } });
+    expect(await screen.findByText('Choose a branch or enter the full commit SHA.')).toBeTruthy();
     expect(sendButton().disabled).toBe(true);
     fireEvent.keyDown(message(), { key: 'Enter' });
     expect(api.sessionCreate).not.toHaveBeenCalled();
   });
 
   it('does not send a new branch when the project has no default branch', async () => {
-    vi.mocked(api.gitBranches).mockResolvedValue({ ...branchInfo, default_branch: null });
+    vi.mocked(api.gitBranches).mockResolvedValue({ ...branchInfo, default_branch: null, default_base: null });
     openChat();
     writeMessage();
     await enterBranch('feature/new');
@@ -346,7 +358,7 @@ describe('where to run', () => {
   });
 
   it('offers only the project folder without Git', async () => {
-    vi.mocked(api.gitBranches).mockResolvedValue({ is_repo: false, current: null, default_branch: null, branches: [], checked_out: [] });
+    vi.mocked(api.gitBranches).mockResolvedValue({ is_repo: false, current: null, default_branch: null, default_base: null, branches: [], checked_out: [] });
     vi.mocked(api.worktreeList).mockResolvedValue([]);
     openChat();
     writeMessage();
@@ -379,6 +391,104 @@ describe('where to run', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await screen.findByRole('option', { name: 'feature/import' });
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('a new worktree', () => {
+  const pickNew = () => openPlaces().then(() => { fireEvent.click(screen.getByRole('option', { name: /New worktree/ })); });
+
+  it('needs no branch name, which comes from the message', async () => {
+    openChat();
+    await pickNew();
+    expect(placeButton().textContent).toContain('New worktree');
+    expect(screen.getByRole('status').textContent)
+      .toBe('The agent works in a new worktree. Its branch is named after your message and starts from origin/main.');
+    fireEvent.change(message(), { target: { value: 'Sửa lỗi Đăng nhập: không báo\nsai mật khẩu nữa nhé' } });
+    await send();
+    await waitFor(() => expect(place()).toEqual({
+      kind: 'named_branch', message: 'Sửa lỗi Đăng nhập: không báo\nsai mật khẩu nữa nhé', words: 'Sua loi dang nhap khong bao', base_ref: undefined,
+    }));
+  });
+
+  it('starts from another branch that the user picks', async () => {
+    openChat();
+    writeMessage();
+    await pickNew();
+    const input = await openBases();
+    await screen.findByRole('option', { name: /^origin\/release/ });
+    expect(options()).toEqual(['origin/mainDefault', 'origin/releaseRemote', 'developLocal', 'feature/importLocal', 'feature/loginLocal', 'mainLocal']);
+    fireEvent.change(input, { target: { value: 'mai' } });
+    fireEvent.click(screen.getByRole('option', { name: /^main/ }));
+    expect(screen.getByRole('button', { name: /^Branch starts ?From main$/ })).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toContain('starts from main.');
+    await send();
+    await waitFor(() => expect(place()).toMatchObject({ kind: 'named_branch', base_ref: { kind: 'local', name: 'main' } }));
+  });
+
+  it('is the default place when the project says so, until the user picks another one', async () => {
+    vi.mocked(api.projectSettingsGet).mockResolvedValue({ new_worktree: true, branch_instructions: null, default_branch_instructions: '' });
+    openChat();
+    writeMessage();
+    await waitFor(() => expect(placeButton().textContent).toContain('New worktree'));
+    const input = await openPlaces();
+    fireEvent.change(input, { target: { value: 'fea' } });
+    fireEvent.change(input, { target: { value: '' } });
+    expect(placeButton().textContent).toContain('New worktree');
+    fireEvent.click(screen.getByRole('option', { name: /Project folder/ }));
+    await send();
+    await waitFor(() => expect(place()).toEqual({ kind: 'project' }));
+    await waitFor(() => expect(onView()).toBe('s1'));
+    cleanup();
+    openChat();
+    await waitFor(() => expect(placeButton().textContent).toContain('New worktree'));
+  });
+
+  it('does not send before the settings of the project are known, and works without them', async () => {
+    let fail!: (error: Error) => void;
+    vi.mocked(api.projectSettingsGet).mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+    openChat();
+    writeMessage();
+    await waitFor(() => expect(api.projectSettingsGet).toHaveBeenCalled());
+    expect(sendButton().disabled).toBe(true);
+    await act(async () => { fail(new Error('locked')); });
+    await send();
+    await waitFor(() => expect(place()).toEqual({ kind: 'project' }));
+  });
+
+  it('shows the steps of the start and keeps the message when the user cancels', async () => {
+    let fail!: (error: object) => void;
+    vi.mocked(api.sessionCreate).mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+    vi.mocked(api.sessionCreateCancel).mockResolvedValue(true);
+    openChat();
+    writeMessage();
+    await pickNew();
+    await send();
+    const { startId } = vi.mocked(api.sessionCreate).mock.lastCall![0];
+    const step = (step: string, state: 'running' | 'done' | 'warning', detail: string) => act(() => {
+      const ui = useUiStore.getState();
+      ui.setNewSession(startId!, { steps: { ...ui.newSessions[startId!]!.steps, [step]: { state, detail } } });
+    });
+    step('name', 'running', '');
+    step('fetch', 'warning', 'Could not fetch origin/main.');
+    const steps = () => within(screen.getByRole('status', { name: 'Starting the session' })).getAllByRole('listitem').map((item) => item.textContent);
+    expect(steps()).toEqual(['Naming the branch…', 'Could not fetch origin/main.']);
+    step('name', 'done', 'fix/login');
+    step('worktree', 'running', 'fix/login');
+    expect(steps()).toEqual(['Named the branch fix/login', 'Could not fetch origin/main.', 'Creating the worktree…']);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(api.sessionCreateCancel).toHaveBeenCalledWith(startId);
+    await act(async () => { fail({ code: 'cancelled', message: 'The start was cancelled.' }); });
+    expect(message().value).toBe('Continue login\nAdd a regression test');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(placeButton().textContent).toContain('New worktree');
+
+    // Nothing of the last start is left, and an agent that starts cannot be cancelled.
+    await send();
+    expect(screen.queryByRole('list')).toBeNull();
+    step('worktree', 'done', 'fix/login');
+    step('agent', 'running', '');
+    expect(steps()).toEqual(['Created the worktree', 'Starting the agent…']);
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
   });
 });
 

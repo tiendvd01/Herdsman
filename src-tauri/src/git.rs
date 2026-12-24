@@ -18,6 +18,32 @@ async fn git_output(dir: &Path, args: &[&str], allow_differences: bool) -> AppRe
     Ok(String::from_utf8_lossy(&out.stdout).to_string())
 }
 
+/// Where a new branch starts.
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum BaseRef {
+    Local { name: String },
+    /// Named with its remote, as in "origin/main".
+    Remote { name: String },
+    Commit { sha: String },
+}
+
+/// The remote and the branch in a name such as "origin/main". `remotes` has one on each line.
+pub fn split_remote<'a>(remotes: &'a str, name: &'a str) -> Option<(&'a str, &'a str)> {
+    remotes.lines()
+        .filter_map(|remote| Some((remote, name.strip_prefix(remote)?.strip_prefix('/')?)))
+        .max_by_key(|(remote, _)| remote.len())
+}
+
+impl BaseRef {
+    pub fn label(&self) -> &str {
+        match self {
+            Self::Local { name } | Self::Remote { name } => name,
+            Self::Commit { sha } => sha,
+        }
+    }
+}
+
 pub async fn is_repo(dir: &Path) -> bool {
     git(dir, &["rev-parse", "--git-dir"]).await.is_ok()
 }
@@ -248,6 +274,23 @@ pub async fn default_branch(dir: &Path, branches: &[String]) -> Option<String> {
         .filter(|current| branches.contains(current))
 }
 
+/// Where a new branch starts when nobody says otherwise: the default branch as the remote has it, else the local one.
+pub async fn default_base(dir: &Path) -> AppResult<Option<BaseRef>> {
+    let on_origin = |name: String| async move {
+        let reference = format!("refs/remotes/origin/{name}");
+        git(dir, &["show-ref", "--verify", "--quiet", &reference]).await.is_ok()
+            .then(|| BaseRef::Remote { name: format!("origin/{name}") })
+    };
+    let head = git(dir, &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]).await.unwrap_or_default();
+    if let Some(name) = head.trim_end().strip_prefix("refs/remotes/origin/") {
+        if let Some(base) = on_origin(name.to_owned()).await {
+            return Ok(Some(base));
+        }
+    }
+    let Some(name) = default_branch(dir, &branches(dir).await?).await else { return Ok(None) };
+    Ok(Some(on_origin(name.clone()).await.unwrap_or(BaseRef::Local { name })))
+}
+
 pub fn slug(s: &str) -> String {
     let mut out = String::new();
     for ch in s.to_lowercase().chars() {
@@ -273,6 +316,7 @@ pub fn worktree_path(project: &Path, slug: &str, fallback_root: &Path) -> PathBu
     root.join(slug)
 }
 
+#[cfg(test)]
 pub async fn worktree_add(project: &Path, path: &Path, branch: &str, base: &str) -> AppResult<()> {
     let list = branches(project).await?;
     if !list.iter().any(|b| b == base) {
@@ -292,10 +336,14 @@ async fn add_worktree(project: &Path, path: &Path, branch: &str, base: &str, bra
     if path.exists() {
         return Err(AppError::new("worktree_failed", format!("Folder {} already exists", path.display())));
     }
-    git(project, &["worktree", "add", "-b", branch, "--", &path.to_string_lossy(), base])
-        .await
-        .map_err(|e| AppError::new("worktree_failed", e.message))?;
-    Ok(())
+    let failed = |error: AppError| AppError::new("worktree_failed", error.message);
+    // Git refuses a name that exists, so afterwards the branch is ours and can go again.
+    git(project, &["branch", "--no-track", "--", branch, base]).await.map_err(failed)?;
+    let added = worktree_add_existing(project, path, branch).await;
+    if added.is_err() {
+        let _ = git(project, &["branch", "-D", "--", branch]).await;
+    }
+    added
 }
 
 pub async fn worktree_add_existing(project: &Path, path: &Path, branch: &str) -> AppResult<()> {
@@ -313,9 +361,11 @@ pub async fn worktree_add_existing(project: &Path, path: &Path, branch: &str) ->
     if path.exists() {
         return Err(AppError::new("worktree_failed", format!("Folder {} already exists", path.display())));
     }
-    git(project, &["worktree", "add", "--no-guess-remote", "--", &path.to_string_lossy(), branch])
-        .await
-        .map_err(|e| AppError::new("worktree_failed", e.message))?;
+    if let Err(error) = git(project, &["worktree", "add", "--no-guess-remote", "--", &path.to_string_lossy(), branch]).await {
+        // After a hook that fails, the worktree is there all the same.
+        let _ = worktree_remove(project, path, true).await;
+        return Err(AppError::new("worktree_failed", error.message));
+    }
 
     // If the branch vanished during creation, Git can resolve the name as another ref.
     let head = git(path, &["symbolic-ref", "--quiet", "HEAD"]).await.ok();

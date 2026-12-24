@@ -1,7 +1,7 @@
 // Actions shared by the sidebar, title line and command menu.
 import { isTauri } from '@tauri-apps/api/core';
 import type { QueryClient } from '@tanstack/react-query';
-import { api, errMsg, type PromptQueueAction } from './api';
+import { api, errCode, errMsg, type PromptQueueAction } from './api';
 import { qk, sessionListQuery } from './queries';
 import { isLastInWorktree, sessionFolder } from './sessions';
 import type { ClaudeHit, FolderRef, Place, Project, Session } from './types';
@@ -63,20 +63,24 @@ export function discardDraft(projectId: string, chat: string) {
   }
 }
 
+/** The first words of a message, without accents, as Git and folders can carry them. */
+const words = (text: string) => (text.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').match(/[a-z0-9]+/gi) ?? []).slice(0, 6).join(' ');
+
 /** Starts the session of a new session chat. This goes on when the user leaves the chat, and then the view does not change. */
 export async function startSession(qc: QueryClient, projectId: string, chat: string, place: Place, prompt: Extract<PromptQueueAction, { kind: 'enqueue' }>) {
   const ui = useUiStore.getState();
   const { engine, model, effort, mode, startedAt } = ui.newSessions[chat] ?? NEW_SESSION;
   if (startedAt) return;
-  ui.setNewSession(chat, { startedAt: Date.now(), error: '' });
+  ui.setNewSession(chat, { startedAt: Date.now(), steps: {}, error: '' });
+  if (place.kind === 'named_branch') place = { ...place, message: prompt.text, words: words(prompt.text) };
   let session: Session;
   try {
-    session = await createSession(qc, { projectId, place, engine, permissionMode: mode || undefined });
+    session = await createSession(qc, { projectId, place, engine, permissionMode: mode || undefined, startId: chat });
   } catch (error) {
     // The branch can exist by now, and then the next try has to use it instead of creating it. The list can still have the session.
     await Promise.all([qk.sessionList, qk.branches(projectId), qk.remoteBranches(projectId), qk.worktrees(projectId)]
       .map((queryKey) => qc.invalidateQueries({ queryKey, refetchType: 'all' })));
-    ui.setNewSession(chat, { startedAt: 0, error: errMsg(error) });
+    ui.setNewSession(chat, { startedAt: 0, error: errCode(error) === 'cancelled' ? '' : errMsg(error) });
     return;
   }
   const { id } = session;

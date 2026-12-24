@@ -3,7 +3,7 @@
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
 import { emit } from '@tauri-apps/api/event';
 import type { GitIndexStatus, TerminalRef } from './api';
-import type { AccountUsageSnapshot, OrchestrationWorker, Place, Project, ProjectAction, Session, SessionStatus, Worktree } from './types';
+import type { AccountUsageSnapshot, OrchestrationWorker, Place, Project, ProjectAction, ProjectSettings, Session, SessionStatus, Worktree } from './types';
 import { useSessionStore } from '@/stores/useSessionStore';
 
 const now = Date.now();
@@ -122,6 +122,12 @@ export function installDevMock() {
     { id: 'test', name: 'Tests', command: 'pnpm test', on_worktree_create: false },
   ] };
   const terminals: Record<string, TerminalRef[]> = {};
+  const projectSettings: Record<string, ProjectSettings> = {};
+  const settingsOf = (id: string) => ({
+    ...(projectSettings[id] ?? { new_worktree: false, branch_instructions: null }),
+    default_branch_instructions: 'Name the branch after the work that the message asks for.\n- Start with a type and a slash: feat, fix, refactor, docs, test or chore.\n- Then use two to five short English words in lowercase, joined with hyphens. Translate a message in another language.\n- When the message names an issue number, put it first after the slash.\nExamples: feat/add-search, fix/42-login-error, docs/setup-guide',
+  });
+  const cancelled = new Set<string>();
   const projectBranches = new Map<string, string>();
   const sampleFile = (path: string) => path === 'README.md' ? '# Herdsman\n\nSessions with coding agents.\n' : 'export const session = "Herdsman";\n';
   // The folder that a command names: that of the session, else that of the project.
@@ -230,6 +236,13 @@ export function installDevMock() {
           if (pr) pr.name = a.name;
           return pr ? { ...pr } : null;
         }
+        case 'project_settings_get':
+          return settingsOf(a.projectId);
+        case 'project_settings_set': {
+          const { settings } = args as { settings: ProjectSettings };
+          projectSettings[a.projectId] = { ...settings, branch_instructions: settings.branch_instructions?.trim() || null };
+          return settingsOf(a.projectId);
+        }
         case 'project_action_list':
           return [...actions[a.projectId] ?? []];
         case 'project_action_save': {
@@ -262,22 +275,46 @@ export function installDevMock() {
           return SESSIONS.filter((session) => session.listed);
         case 'worktree_list':
           return WORKTREES[a.projectId] ?? [];
-        case 'session_create': {
-          const project = projects.find(({ id }) => id === a.projectId)!;
-          const place = (args as { place: Place }).place;
-          const trees = WORKTREES[project.id] ??= [];
-          let tree = place.kind === 'worktree' ? trees.find(({ path }) => path === place.path) : undefined;
-          if (!tree && 'branch' in place) {
-            tree = { ...worktree(place.branch.split('/').pop()!), branch: place.branch };
-            trees.push(tree);
-          }
-          const session = S(crypto.randomUUID(), project, a.title ?? null, 'idle', {
-            engine: a.engine as Session['engine'], model: null, permission_mode: (a.permissionMode ?? 'ask') as Session['permission_mode'], created_at: Date.now(),
-          }, tree);
-          SESSIONS.push(session);
-          sessionsChanged(project.id);
-          return new Promise((resolve) => setTimeout(() => resolve({ ...session }), 800));
-        }
+        case 'session_create':
+          return (async () => {
+            const project = projects.find(({ id }) => id === a.projectId)!;
+            const { place } = args as { place: Place };
+            const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+            const tell = (step: string, state: string, detail = '') => a.startId && emit('session:starting', { id: a.startId, step, state, detail });
+            const trees = WORKTREES[project.id] ??= [];
+            let tree = place.kind === 'worktree' ? trees.find(({ path }) => path === place.path) : undefined;
+            if (place.kind !== 'project' && !tree) {
+              const named = place.kind === 'named_branch';
+              const branch = named ? `feat/${place.words.toLowerCase().split(' ').slice(0, 3).join('-') || 'session'}` : 'branch' in place ? place.branch : '';
+              if (named) void tell('name', 'running');
+              if (place.kind !== 'branch') void tell('fetch', 'running', 'origin/main');
+              await wait(1500);
+              if (cancelled.delete(a.startId)) throw { code: 'cancelled', message: 'The start was cancelled.' };
+              if (named) void tell('name', 'done', branch);
+              if (place.kind !== 'branch') void tell('fetch', 'done', 'origin/main');
+              void tell('worktree', 'running', branch);
+              await wait(700);
+              if (cancelled.delete(a.startId)) throw { code: 'cancelled', message: 'The start was cancelled.' };
+              void tell('worktree', 'done', branch);
+              tree = { ...worktree(branch.split('/').pop()!), branch };
+              trees.push(tree);
+              const folder = tree.path;
+              terminals[folder] = (actions[project.id] ?? []).filter((action) => action.on_worktree_create).map(({ id, name }) => ({
+                address: `m${++mockSeq}`, state: 'live', labels: { 'herdsman.action': id, 'herdsman.action_name': name, 'herdsman.setup': '1' },
+              }));
+            }
+            void tell('agent', 'running');
+            await wait(800);
+            const session = S(crypto.randomUUID(), project, a.title ?? null, 'idle', {
+              engine: a.engine as Session['engine'], model: null, permission_mode: (a.permissionMode ?? 'ask') as Session['permission_mode'], created_at: Date.now(),
+            }, tree);
+            SESSIONS.push(session);
+            sessionsChanged(project.id);
+            return { ...session };
+          })();
+        case 'session_create_cancel':
+          cancelled.add(a.startId);
+          return true;
         case 'session_rename': {
           const session = SESSIONS.find(({ id }) => id === a.id)!;
           session.title = a.title;
@@ -480,9 +517,11 @@ export function installDevMock() {
           return `@@ -1 +1 @@\n-# Agents\n+# Herdsman vs ${a.base}`;
         case 'git_commit_file_diff':
           return `@@ -1 +1 @@\n-# Agents\n+# Herdsman at commit ${a.commit}`;
+        case 'git_remote_branches':
+          return ['origin/main', 'origin/release'];
         case 'git_branches': {
           const current = sessionOf(a.sessionId)?.branch ?? projectBranches.get(a.projectId) ?? 'main';
-          return { is_repo: true, branches: ['main', 'develop'], checked_out: [current], default_branch: 'main', current };
+          return { is_repo: true, branches: ['main', 'develop'], checked_out: [current], default_branch: 'main', default_base: 'origin/main', current };
         }
         case 'project_checkout':
           return { kind: 'branch', name: sessionOf(a.sessionId)?.branch ?? projectBranches.get(a.projectId) ?? 'main' };

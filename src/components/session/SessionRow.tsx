@@ -15,7 +15,7 @@ import { sessionTime, sessionTitle } from '@/lib/sessions';
 import type { Session } from '@/lib/types';
 import { cn, timeAgo, timeShort } from '@/lib/utils';
 import { NEW_SESSION, shownStatus, useUiStore } from '@/stores/useUiStore';
-import { usePlace } from './PlacePicker';
+import { placeIcon, usePlace } from './PlacePicker';
 import { SessionMenu } from './SessionMenu';
 
 const PULL_STATE = {
@@ -112,7 +112,7 @@ export function NewSessionRow({ projectId, chat, onView }: { projectId: string; 
   const { engine, place, startedAt, error } = useUiStore((s) => s.newSessions[chat]) ?? NEW_SESSION;
   const title = useDrafts((drafts) => draftTitle(drafts.get(chat)));
   const { choice, label } = usePlace(projectId, place, false);
-  const PlaceIcon = choice.kind === 'project' ? Folder : GitBranch;
+  const PlaceIcon = placeIcon(choice);
   const starting = startedAt > 0;
   const select = () => showNewSession(projectId, chat);
 

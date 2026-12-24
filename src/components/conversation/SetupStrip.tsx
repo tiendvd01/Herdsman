@@ -1,0 +1,48 @@
+// The actions that still prepare the worktree of a session, and those that failed.
+import { useQuery } from '@tanstack/react-query';
+import { SquareTerminal } from 'lucide-react';
+import { terminalName } from '@/components/terminal/TerminalPanel';
+import { Button } from '@/components/ui/button';
+import { StatusDot } from '@/components/ui/status-dot';
+import { api } from '@/lib/api';
+import { qk } from '@/lib/queries';
+import { sessionFolder } from '@/lib/sessions';
+import type { Session } from '@/lib/types';
+import { useUiStore } from '@/stores/useUiStore';
+import { COLUMN } from './MessageList';
+
+export function SetupStrip({ session, visible }: { session: Session; visible: boolean }) {
+  const folder = sessionFolder(session);
+  const names = useUiStore((s) => s.terminalNames);
+  // terminals:changed refreshes the list.
+  const { data: terminals = [] } = useQuery({
+    queryKey: qk.folderTerminals(folder.path),
+    queryFn: () => api.folderTerminalList(folder),
+    enabled: visible && session.worktree && session.listed && !session.folder_missing,
+    retry: false,
+  });
+  // 130: the user stopped it with Ctrl+C.
+  const setups = terminals.filter(({ labels }) => labels?.['herdsman.setup'] && !['0', '130'].includes(labels['herdsman.exit'] ?? ''));
+  if (!setups.length) return null;
+  return (
+    <section aria-label="Worktree setup" className={`${COLUMN} pb-2`}>
+      <ul className="divide-y divide-border rounded-lg border border-border bg-surface">
+        {setups.map((terminal) => {
+          const code = terminal.labels?.['herdsman.exit'];
+          return (
+            <li key={terminal.address} className="flex min-h-9 items-center gap-2 px-3 py-1">
+              <StatusDot status={code ? 'error' : 'working'} label="" />
+              <span className="min-w-0 flex-1 truncate text-xs">
+                <span className="font-semibold">{terminalName(terminal, names, 1)}</span>
+                {code ? ` failed with exit code ${code}` : ' prepares the worktree'}
+              </span>
+              <Button size="xs" variant="ghost" onClick={() => useUiStore.getState().showTerminal(folder.path, terminal.address)}>
+                <SquareTerminal aria-hidden="true" /> Show terminal
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}

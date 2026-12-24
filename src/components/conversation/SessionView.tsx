@@ -21,6 +21,7 @@ import { ENGINE_LABEL } from '@/components/ui/engine-icon';
 import { COLUMN, MessageList, type ConversationQuote } from './MessageList';
 import { EmptySession } from './EmptySession';
 import { SessionTasks } from './SessionTasks';
+import { SetupStrip } from './SetupStrip';
 import { CoordinatorBar, WorkerStrip } from './WorkerStrip';
 import { BranchPicker, BranchLabel } from '@/components/composer/BranchPicker';
 import { Composer, setComposerQuote } from '@/components/composer/Composer';
@@ -213,6 +214,7 @@ export function SessionView({ session, visible = true }: { session: Session; vis
           </div>
         </div>
       ) : null}
+      <SetupStrip session={session} visible={visible} />
       {!view?.closed && !view?.error && !!view?.pending.length && (
         // Above the pinned prompt, which reaches over the requests when a low window leaves the messages no room.
         <div data-slot="session-requests" className="relative z-10 min-h-0 shrink overflow-y-auto">

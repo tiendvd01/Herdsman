@@ -170,7 +170,7 @@ async fn dispatch(st: &Arc<AppState>, request: Request) -> AppResult<Value> {
             };
             let title = input.title.as_deref();
             let created =
-                create_session(st, &project.id, place, &session.engine, None, title).await?;
+                create_session(st, &project.id, place, &session.engine, None, title, None).await?;
             Ok(json!({
                 "session_id": created.id,
                 "branch": created.branch,

@@ -7,7 +7,7 @@ import contract from '../../sidecar/src/runtime-contract.json';
 import { runtimeContract } from '../../sidecar/src/runtime-contract.mjs';
 import { toast } from '@/components/ui/toast';
 import { useSessionStore } from '@/stores/useSessionStore';
-import { useUiStore } from '@/stores/useUiStore';
+import { useUiStore, type StartStep, type StepState } from '@/stores/useUiStore';
 import { openSession } from './actions';
 import { api } from './api';
 import { IS_MAC } from './platform';
@@ -136,6 +136,13 @@ export function useBackendEvents() {
         void api.sessionGet(sessionId).then((session) => openSession(qc, session)).catch(console.error);
       }),
       listen('sessions:changed', refreshSessions),
+      listen<{ id: string | null; step: StartStep } & StepState>('session:starting', ({ payload: { id, step, state, detail } }) => {
+        const ui = useUiStore.getState();
+        const chat = id ? ui.newSessions[id] : undefined;
+        if (id && chat?.startedAt) ui.setNewSession(id, { steps: { ...chat.steps, [step]: { state, detail } } });
+        // The chat gives way to the session soon after.
+        if (state === 'warning') toast(detail);
+      }),
       listen<{ folder: string; name: string; error: string; address?: string }>('setup:failed', ({ payload }) => {
         const { folder, name, error, address } = payload;
         const tell = (session?: Session) => toast(

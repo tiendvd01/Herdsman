@@ -7,7 +7,6 @@ import { COLUMN } from '@/components/conversation/MessageList';
 import { Button } from '@/components/ui/button';
 import { EngineIcon } from '@/components/ui/engine-icon';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Spinner } from '@/components/ui/spinner';
 import { startSession } from '@/lib/actions';
 import { api } from '@/lib/api';
 import { findModel, modelLabel } from '@/lib/model';
@@ -16,7 +15,8 @@ import type { Engine, PermissionMode, Project } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { NEW_SESSION, useUiStore, type NewSession } from '@/stores/useUiStore';
 import { HerdDrawing } from './HerdDrawing';
-import { PlacePicker, usePlace } from './PlacePicker';
+import { BasePicker, PlacePicker, usePlace } from './PlacePicker';
+import { StartSteps } from './StartSteps';
 
 export function NewSessionChat(props: { project: Project; visible?: boolean }) {
   const { current } = useNewSessionChats(props.project.id);
@@ -29,7 +29,8 @@ function Chat({ chat, project, visible = true }: { chat: string; project: Projec
   const { engine, model, effort, mode, error } = chosen;
   const starting = chosen.startedAt > 0;
   const [picking, setPicking] = useState(false);
-  const where = usePlace(project.id, chosen.place, picking);
+  const [pickingBase, setPickingBase] = useState(false);
+  const where = usePlace(project.id, chosen.place, pickingBase);
   const choose = (values: Partial<NewSession>) => useUiStore.getState().setNewSession(chat, { ...values, error: '' });
   const catalog = useQuery({
     queryKey: ['model-catalog', project.id, engine],
@@ -59,7 +60,7 @@ function Chat({ chat, project, visible = true }: { chat: string; project: Projec
       {/* In a low window the drawing shrinks, and then it goes, so that the text and the message box keep their place. */}
       <div className="@container-[size] flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-6 py-4 text-center">
         {starting
-          ? <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner /> Starting the session…</p>
+          ? <StartSteps chat={chat} steps={chosen.steps} />
           : <>
             <HerdDrawing className="mb-4 hidden min-h-0 w-130 max-w-full [@container(min-height:13rem)]:block" />
             <h2 className="font-display text-xl leading-tight font-extrabold text-balance [@container(min-height:13rem)]:text-[29px]">What do you want to work on?</h2>
@@ -75,7 +76,7 @@ function Chat({ chat, project, visible = true }: { chat: string; project: Projec
           </div>
         )}
         {project.missing ? <p role="status" className="text-destructive">The project folder no longer exists.</p>
-          : where.choice.kind !== 'project' && !picking && (
+          : where.choice.kind !== 'project' && !picking && !pickingBase && !starting && (
             <p role="status" className={cn('break-words', where.problem ? 'text-destructive' : 'text-muted-foreground')}>{where.hint}</p>
           )}
       </div>
@@ -84,6 +85,8 @@ function Chat({ chat, project, visible = true }: { chat: string; project: Projec
         onSend: place && !project.missing ? (prompt) => void startSession(qc, project.id, chat, place, prompt) : undefined,
         controls: <>
           <PlacePicker where={where} disabled={starting || project.missing} open={picking} onOpenChange={setPicking}
+            onChange={(place) => choose({ place })} />
+          <BasePicker where={where} disabled={starting || project.missing} open={pickingBase} onOpenChange={setPickingBase}
             onChange={(place) => choose({ place })} />
           <ToolbarSelect aria-label="Agent" icon={engine} value={engine} disabled={starting}
             onChange={(value) => choose({ engine: value as Engine, model: '', effort: '', mode: '' })}>

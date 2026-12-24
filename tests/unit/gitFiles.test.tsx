@@ -120,7 +120,7 @@ it('switches the shared project checkout for all project-folder sessions', async
   checkout.mockResolvedValue({ kind: 'branch', name: 'main' });
   vi.mocked(api.gitBranches).mockResolvedValue({
     is_repo: true, branches: ['main', 'develop', 'occupied'], checked_out: ['main', 'occupied'],
-    current: 'main', default_branch: 'main',
+    current: 'main', default_branch: 'main', default_base: 'main',
   });
   vi.mocked(api.projectSwitchBranch).mockImplementation(async () => {
     checkout.mockResolvedValue({ kind: 'branch', name: 'develop' });
@@ -154,7 +154,7 @@ describe('BranchPicker', () => {
   beforeEach(() => {
     branch = 'main';
     vi.mocked(api.gitBranches).mockImplementation(async () => ({
-      is_repo: true, branches: ['main', 'develop'], checked_out: [branch], current: branch, default_branch: 'main',
+      is_repo: true, branches: ['main', 'develop'], checked_out: [branch], current: branch, default_branch: 'main', default_base: 'main',
     }));
     vi.mocked(api.projectSwitchBranch).mockImplementation(async (_, name) => { branch = name; });
     vi.mocked(api.sessionCheckoutPeers).mockResolvedValue(['s1', 'peer']);
@@ -503,7 +503,7 @@ it('keeps review notes per session across side panel tabs until they are added t
 it('adds review notes of the new session chat to the message that starts the session', async () => {
   const client = newClient();
   client.setQueryData(qk.gitIndex('/project'), indexStatus([{ path: 'src/main.ts', status: 'M' }]));
-  vi.mocked(api.gitBranches).mockResolvedValue({ is_repo: true, branches: ['main'], checked_out: ['main'], current: 'main', default_branch: 'main' });
+  vi.mocked(api.gitBranches).mockResolvedValue({ is_repo: true, branches: ['main'], checked_out: ['main'], current: 'main', default_branch: 'main', default_base: 'main' });
   vi.mocked(api.gitIndexDiff).mockResolvedValue('@@ -1 +1 @@\n-old one\n+new one\n');
   showSession(null);
   render(<QueryClientProvider client={client}><TooltipProvider><NewSessionChat project={project} /><RightPanel /></TooltipProvider></QueryClientProvider>);

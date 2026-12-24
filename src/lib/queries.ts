@@ -13,6 +13,7 @@ export const qk = {
   historySessions: ['sessions', 'history'] as const,
   allWorktrees: ['worktrees'] as const,
   worktrees: (projectId: string) => ['worktrees', projectId] as const,
+  projectSettings: (projectId: string) => ['project-settings', projectId] as const,
   projectActions: (projectId: string) => ['project-actions', projectId] as const,
   branches: (projectId: string) => ['branches', projectId] as const,
   remoteBranches: (projectId: string) => ['remote-branches', projectId] as const,
@@ -48,5 +49,7 @@ export const useSessionList = () => useQuery(sessionListQuery);
 /** The linked worktrees of a project with the branch that Git has checked out there now. */
 export const useWorktrees = (projectId: string | null) =>
   useQuery({ queryKey: qk.worktrees(projectId ?? ''), queryFn: () => api.worktreeList(projectId!), enabled: !!projectId });
+export const useProjectSettings = (projectId: string) =>
+  useQuery({ queryKey: qk.projectSettings(projectId), queryFn: () => api.projectSettingsGet(projectId), networkMode: 'always' });
 export const useProjectActions = (projectId: string) =>
   useQuery({ queryKey: qk.projectActions(projectId), queryFn: () => api.projectActionList(projectId) });

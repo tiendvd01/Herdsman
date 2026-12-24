@@ -1,8 +1,10 @@
 pub mod agent;
 mod agent_runtime;
+mod branch_name;
 pub mod commands;
 mod project_files;
 mod project_actions;
+mod project_settings;
 mod project_skills;
 mod mcp;
 mod notes;
@@ -468,6 +470,7 @@ pub fn run() {
                 hc_version: Mutex::new(None),
                 secrets: Arc::new(secrets::Keychain),
                 wake: tokio::sync::Notify::new(),
+                starts: Mutex::new(HashMap::new()),
             });
             install_shortcut_menu(app)?;
             #[cfg(target_os = "macos")]
@@ -549,6 +552,8 @@ pub fn run() {
             commands::projects::project_delete,
             commands::projects::worktree_list,
             commands::projects::model_catalog,
+            project_settings::project_settings_get,
+            project_settings::project_settings_set,
             project_actions::project_action_list,
             project_actions::project_action_save,
             project_actions::project_action_delete,
@@ -565,6 +570,7 @@ pub fn run() {
             commands::sessions::session_rename,
             commands::sessions::session_checkout_peers,
             commands::sessions::session_create,
+            commands::sessions::session_create_cancel,
             commands::sessions::session_side_question,
             commands::sessions::session_fork,
             commands::sessions::session_edit_prompt,

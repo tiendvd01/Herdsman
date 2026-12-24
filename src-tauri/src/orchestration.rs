@@ -480,6 +480,7 @@ async fn launch(
         &worker.engine,
         Some(mode),
         Some(&worker.title),
+        None,
     )
     .await?;
     st.db.lock().execute(
