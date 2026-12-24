@@ -318,7 +318,11 @@ export function createCodexEngine(ctx) {
     const cursors = new Set();
     let cursor;
     do {
-      const page = await request('thread/backgroundTerminals/list', { threadId: owner, cursor });
+      const page = await request('thread/backgroundTerminals/list', { threadId: owner, cursor }).catch((error) => {
+        // Codex does not load a subagent from before the last restart, so nothing of it runs.
+        if (owner === threadId || error.code !== -32600) throw error;
+        return { data: [] };
+      });
       terminals.push(...page.data);
       cursor = page.nextCursor;
       if (cursor && (cursors.has(cursor) || cursors.size >= 100)) {
@@ -816,11 +820,17 @@ export function createCodexEngine(ctx) {
     },
     async listBackgroundTasks() {
       await initialized;
-      const terminals = await backgroundTerminals(rpc.request, threadId);
-      return terminals.map(({ processId, command, itemId, cwd }) => {
-        if (itemId) activity.trackBackground({ id: itemId, type: 'commandExecution', processId, command, cwd, status: 'inProgress' });
-        return { id: processId, label: command, item_id: itemId };
-      });
+      const [terminals, ...children] = await Promise.all([
+        backgroundTerminals(rpc.request, threadId),
+        ...[...subagents.keys()].map((id) => backgroundTerminals(rpc.request, id)),
+      ]);
+      return [
+        ...terminals.map(({ processId, command, itemId, cwd }) => {
+          if (itemId) activity.trackBackground({ id: itemId, type: 'commandExecution', processId, command, cwd, status: 'inProgress' });
+          return { id: processId, label: command, item_id: itemId };
+        }),
+        ...children.flat().map(({ processId, command }) => ({ id: processId, label: command })),
+      ];
     },
     async stopTask(target, background, expectedTurnId) {
       await initialized;
@@ -843,8 +853,10 @@ export function createCodexEngine(ctx) {
         return result;
       };
       if (background) {
-        const terminals = await backgroundTerminals(request, owner);
-        if (terminals.some(({ processId }) => processId === target)) await stopTerminals(request, owner, [target]);
+        for (const id of [owner, ...subagents.keys()]) {
+          const terminals = await backgroundTerminals(request, id);
+          if (terminals.some(({ processId }) => processId === target)) return stopTerminals(request, id, [target]);
+        }
         return;
       }
       if (!subagents.has(target)) throw new Error('This Codex subagent is unavailable in the current session.');

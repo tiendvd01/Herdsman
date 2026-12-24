@@ -8,6 +8,7 @@ import { actionIcon } from '@/components/project/ProjectActions';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input, Label, NativeSelect } from '@/components/ui/input';
 import { toast } from '@/components/ui/toast';
 import { TruncatedText } from '@/components/ui/truncated-text';
@@ -135,10 +136,15 @@ function Worktrees({ projectId }: { projectId: string }) {
   const query = useProjectSettings(projectId);
   const [draft, setDraft] = useState<string>();
   const save = useMutation({
+    // One after the other, each on top of what the one before has saved.
+    scope: { id: `project-settings:${projectId}` },
     mutationFn: (change: Partial<ProjectSettings>) => {
-      const { new_worktree, branch_instructions } = query.data!;
-      return api.projectSettingsSet(projectId, { new_worktree, branch_instructions, ...change });
+      const { default_branch_instructions: _, ...current } = qc.getQueryData<typeof query.data>(qk.projectSettings(projectId))!;
+      return api.projectSettingsSet(projectId, { ...current, ...change });
     },
+    networkMode: 'always',
+    // Shown at once, so that nothing has to be disabled and lose the focus while it is saved.
+    onMutate: (change) => qc.setQueryData<typeof query.data>(qk.projectSettings(projectId), (settings) => settings && { ...settings, ...change }),
     onSuccess: (saved, change) => {
       qc.setQueryData(qk.projectSettings(projectId), saved);
       if ('branch_instructions' in change) {
@@ -146,12 +152,15 @@ function Worktrees({ projectId }: { projectId: string }) {
         toast(saved.branch_instructions ? 'Saved the instructions for branch names.' : 'Branch names follow the default instructions.');
       }
     },
-    onError: (error) => toast(errMsg(error), 'error'),
+    onError: (error) => {
+      toast(errMsg(error), 'error');
+      void query.refetch();
+    },
   });
   const settings = query.data;
-  const saved = settings?.branch_instructions ?? settings?.default_branch_instructions ?? '';
+  const saved = settings?.branch_instructions || settings?.default_branch_instructions || '';
   const instructions = draft ?? saved;
-  const busy = !settings || save.isPending;
+  const days = settings?.delete_after_days;
 
   return (
     <section className="flex flex-col gap-4 py-4">
@@ -167,26 +176,50 @@ function Worktrees({ projectId }: { projectId: string }) {
           <Label htmlFor={`${id}-place`} className="font-semibold">New sessions start in</Label>
           <p id={`${id}-place-hint`} className="text-xs text-muted-foreground">You can choose another place in each new session.</p>
         </div>
-        <NativeSelect id={`${id}-place`} aria-describedby={`${id}-place-hint`} className="h-8.5 w-48" disabled={busy}
+        <NativeSelect id={`${id}-place`} aria-describedby={`${id}-place-hint`} className="h-8.5 w-48" disabled={!settings}
           value={settings?.new_worktree ? 'worktree' : 'project'} onChange={(event) => save.mutate({ new_worktree: event.target.value === 'worktree' })}>
           <option value="project">Project folder</option>
           <option value="worktree">New worktree</option>
         </NativeSelect>
       </div>
+      <fieldset aria-describedby={`${id}-delete-hint`} disabled={!settings} className="flex max-w-2xl flex-col gap-2 text-sm">
+        <legend className="mb-1 font-semibold">Delete worktrees that are no longer needed</legend>
+        <label className="flex items-center gap-2">
+          <Checkbox checked={!!settings?.delete_merged} onChange={(event) => save.mutate({ delete_merged: event.target.checked })} />
+          When the pull request of the branch is merged
+        </label>
+        <div className="flex flex-wrap items-center gap-2">
+          <label htmlFor={`${id}-days`}>When no session used the worktree</label>
+          <NativeSelect id={`${id}-days`} className="h-8.5 w-36" value={days ?? ''}
+            onChange={(event) => save.mutate({ delete_after_days: Number(event.target.value) || null })}>
+            <option value="">Never</option>
+            {[...new Set([1, 3, 7, 14, 30, 90, ...days ? [days] : []])].sort((a, b) => a - b)
+              .map((days) => <option key={days} value={days}>{days === 1 ? 'for 1 day' : `for ${days} days`}</option>)}
+          </NativeSelect>
+        </div>
+        <p id={`${id}-delete-hint`} className="text-xs text-muted-foreground">
+          Only worktrees that the app made, and none with changes that are not committed or with a running agent or terminal.
+          Ignored files such as .env are deleted too. The branch and the conversations stay, and a session gets its worktree back when you continue it.
+        </p>
+      </fieldset>
+      <label className="flex max-w-2xl items-center gap-2 text-sm">
+        <Checkbox checked={!!settings?.delete_on_close} disabled={!settings} onChange={(event) => save.mutate({ delete_on_close: event.target.checked })} />
+        Preselect “Also delete the worktree” when I close its last session
+      </label>
       <form className="flex max-w-2xl flex-col gap-2" onSubmit={(event) => {
         event.preventDefault();
-        if (!busy) save.mutate({ branch_instructions: instructions });
+        if (draft !== undefined && !save.isPending) save.mutate({ branch_instructions: draft });
       }}>
         <Label htmlFor={`${id}-names`} className="font-semibold">Instructions for branch names</Label>
         <p id={`${id}-names-hint`} className="text-xs text-muted-foreground">
           Haiku follows them when it names the branch of a new worktree after your first message. The app adds that it must answer with the name only.
         </p>
-        <textarea id={`${id}-names`} aria-describedby={`${id}-names-hint`} rows={8} spellCheck={false} disabled={busy} value={instructions}
+        <textarea id={`${id}-names`} aria-describedby={`${id}-names-hint`} rows={8} spellCheck={false} disabled={!settings} value={instructions}
           className="w-full resize-y rounded-md border-[1.5px] border-input bg-code p-3 font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
           onChange={(event) => setDraft(event.target.value)} />
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" size="sm" disabled={busy || instructions === saved}>Save instructions</Button>
-          <Button size="sm" variant="outline" disabled={busy || instructions === settings?.default_branch_instructions}
+          <Button type="submit" size="sm" disabled={!settings || save.isPending || instructions === saved}>Save instructions</Button>
+          <Button size="sm" variant="outline" disabled={!settings || save.isPending || instructions === settings.default_branch_instructions}
             onClick={() => {
               if (settings?.branch_instructions) save.mutate({ branch_instructions: null });
               else setDraft(undefined);

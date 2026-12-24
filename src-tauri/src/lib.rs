@@ -5,6 +5,7 @@ pub mod commands;
 mod project_files;
 mod project_actions;
 mod project_settings;
+mod worktree_cleanup;
 mod project_skills;
 mod mcp;
 mod notes;
@@ -482,6 +483,7 @@ pub fn run() {
             let st_watch = st.clone();
             tauri::async_runtime::spawn(async move { agent::watch_hc(st_watch).await });
             tauri::async_runtime::spawn(orchestration::watch_outcomes(st.clone()));
+            tauri::async_runtime::spawn(worktree_cleanup::watch(st.clone()));
             let st_retired = st.clone();
             tauri::async_runtime::spawn(async move {
                 if let Err(error) = retired::clean_up(&st_retired).await {
@@ -581,6 +583,7 @@ pub fn run() {
             commands::sessions::session_checkout_peers,
             commands::sessions::session_create,
             commands::sessions::session_create_cancel,
+            commands::sessions::session_restores_worktree,
             commands::sessions::session_side_question,
             commands::sessions::session_fork,
             commands::sessions::session_edit_prompt,

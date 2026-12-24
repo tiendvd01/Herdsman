@@ -124,7 +124,7 @@ export function installDevMock() {
   const terminals: Record<string, TerminalRef[]> = {};
   const projectSettings: Record<string, ProjectSettings> = {};
   const settingsOf = (id: string) => ({
-    ...(projectSettings[id] ?? { new_worktree: false, branch_instructions: null }),
+    ...(projectSettings[id] ?? { new_worktree: false, branch_instructions: null, delete_on_close: false, delete_merged: false, delete_after_days: null }),
     default_branch_instructions: 'Name the branch after the work that the message asks for.\n- Start with a type and a slash: feat, fix, refactor, docs, test or chore.\n- Then use two to five short English words in lowercase, joined with hyphens. Translate a message in another language.\n- When the message names an issue number, put it first after the slash.\nExamples: feat/add-search, fix/42-login-error, docs/setup-guide',
   });
   const cancelled = new Set<string>();
@@ -312,6 +312,8 @@ export function installDevMock() {
             sessionsChanged(project.id);
             return { ...session };
           })();
+        case 'session_restores_worktree':
+          return SESSIONS.find(({ id }) => id === a.id)!.branch;
         case 'session_create_cancel':
           cancelled.add(a.startId);
           return true;
@@ -372,7 +374,10 @@ export function installDevMock() {
         case 'session_resume': {
           const session = sessionOf(a.id)!;
           Object.assign(session, { listed: true, status: 'idle' });
-          if (session.folder_missing) Object.assign(session, { folder_missing: false, worktree: false, branch: null, work_dir: folderOf({ projectId: session.project_id }) });
+          if (session.folder_missing) {
+            session.folder_missing = false;
+            WORKTREES[session.project_id].push({ path: session.work_dir, branch: session.branch });
+          }
           sessionsChanged(session.project_id);
           return { ...session };
         }

@@ -19,6 +19,8 @@ let sessions: Session[];
 let calls: { command: string; args: Record<string, unknown> }[];
 /** Sessions without an open agent. */
 let stopped: string[];
+/** Whether a deleted worktree can be made again. */
+let restores: string | null;
 
 const sent = (...commands: string[]) => calls.filter(({ command }) => commands.includes(command));
 const showSession = (projectId: string, id: string | null) => act(() => { useUiStore.getState().showSession(projectId, id); });
@@ -41,6 +43,7 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800);
   calls = [];
   stopped = [];
+  restores = null;
   projects = [{ id: 'p1', name: 'Project', path: '/project' }, { id: 'p2', name: 'Other', path: '/other' }] as Project[];
   sessions = [
     testSession({ id: 's1', title: 'First' }),
@@ -53,6 +56,7 @@ beforeEach(() => {
     calls.push({ command, args });
     if (command === 'project_list') return projects;
     if (command === 'session_list') return sessions;
+    if (command === 'session_restores_worktree') return restores;
     if (command === 'worktree_list') return [{ path: WORKTREE, branch: 'fix-login-again' }];
     if (command === 'session_open') {
       queueMicrotask(() => act(() => {
@@ -153,7 +157,7 @@ it.each([['open', false], ['stopped', true]])('continues in the project folder w
   stopped = ended ? ['s1'] : [];
   renderPane();
   expect(await screen.findByText('The folder of this session no longer exists')).toBeTruthy();
-  expect(screen.getByText('The session continues in the project folder.')).toBeTruthy();
+  expect(await screen.findByText('The session continues in the project folder.')).toBeTruthy();
   expect(screen.getByText('Answer in s1')).toBeTruthy();
   expect(titleLine().queryByText('Project folder')).toBeNull();
   expect(sent('session_resume')).toEqual([]);
@@ -161,11 +165,21 @@ it.each([['open', false], ['stopped', true]])('continues in the project folder w
   fireEvent.change(messageBox(), { target: { value: 'Go on' } });
   fireEvent.click(screen.getByRole('button', { name: 'Send' }));
   await waitFor(() => expect(sent('session_prompt_queue')).toHaveLength(1));
-  expect(sent('session_kill', 'session_resume', 'session_prompt_queue').map(({ command }) => command))
-    .toEqual([...(ended ? [] : ['session_kill']), 'session_resume', 'session_prompt_queue']);
+  expect(sent('session_resume', 'session_prompt_queue').map(({ command }) => command)).toEqual(['session_resume', 'session_prompt_queue']);
   expect(sent('session_prompt_queue')[0].args).toMatchObject({ id: 's1', action: { kind: 'enqueue', text: 'Go on' } });
   expect(titleLine().getByText('Project folder')).toBeTruthy();
   expect(screen.queryByText('The folder of this session no longer exists')).toBeNull();
+});
+
+it('says that a deleted worktree is made again', async () => {
+  restores = 'fix-signup';
+  sessions = [testSession({ id: 's1', title: 'First', status: 'done', work_dir: WORKTREE, worktree: true, branch: 'fix-login', folder_missing: true })];
+  stopped = ['s1'];
+  renderPane();
+  expect(await screen.findByText('The worktree of this session was deleted')).toBeTruthy();
+  expect(screen.getByText('It is made again from fix-signup when you continue.')).toBeTruthy();
+  expect(screen.queryByText('The session continues in the project folder.')).toBeNull();
+  expect(messageBox().disabled).toBe(false);
 });
 
 it('can only be read when the project folder is gone too', async () => {

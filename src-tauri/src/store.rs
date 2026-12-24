@@ -290,6 +290,12 @@ fn canonical(work_dir: &str) -> String {
         .unwrap_or_else(|| work_dir.to_owned())
 }
 
+/// Notes the branch from which the worktree can be made again.
+pub fn work_dir_set_branch(c: &Connection, work_dir: &str, branch: &str) -> AppResult<()> {
+    c.execute("UPDATE sessions SET branch = ?2 WHERE work_dir = ?1", [work_dir, branch])?;
+    Ok(())
+}
+
 /// Whether a session worked in this folder, which can be gone by now.
 pub fn work_dir_known(c: &Connection, work_dir: &str) -> AppResult<bool> {
     Ok(c.query_row("SELECT EXISTS (SELECT 1 FROM sessions WHERE work_dir = ?1)", [work_dir], |row| row.get(0))?)

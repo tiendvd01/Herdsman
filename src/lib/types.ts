@@ -67,6 +67,12 @@ export interface ProjectSettings {
   new_worktree: boolean;
   /** What Haiku follows when it names a branch; null for the default instructions. */
   branch_instructions: string | null;
+  /** Preselects deleting the worktree when its last session is closed. */
+  delete_on_close: boolean;
+  /** Deletes a worktree when the pull request of its branch is merged. */
+  delete_merged: boolean;
+  /** Deletes a worktree that no session used for so many days. */
+  delete_after_days: number | null;
 }
 
 /** Where a new session runs. */

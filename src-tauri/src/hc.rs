@@ -73,6 +73,14 @@ impl Terminal {
 pub(crate) struct TerminalChildren(HashMap<Pid, u64>);
 
 impl TerminalChildren {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub(crate) fn contains(&self, pid: Pid) -> bool {
+        self.0.contains_key(&pid)
+    }
+
     pub(crate) fn capture(terminal: &Terminal) -> Self {
         let (Some(pid), Some(created_ms)) = (terminal.pid, terminal.created_ms) else {
             return Self::default();
