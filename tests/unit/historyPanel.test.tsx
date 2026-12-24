@@ -254,6 +254,30 @@ it('finds a linked Codex session by CLI preview and opens the stored session onc
   expect(api.codexHistoryOpen).not.toHaveBeenCalled();
 });
 
+it('lists a session that changed its agent once, whichever conversation is found', async () => {
+  const both = entry({
+    engine: 'codex', engine_session_id: 'now', title: 'Went to Codex', earlier_threads: [{ engine: 'claude', engine_session_id: 'c1' }],
+  });
+  const returned = entry({
+    id: 's2', engine_session_id: 'c3', title: 'Back to Claude', earlier_threads: [{ engine: 'codex', engine_session_id: 'before' }],
+  });
+  vi.mocked(api.historyStored).mockImplementation(async (query) => query ? [] : [both, returned]);
+  vi.mocked(api.historyClaude).mockResolvedValue({ hits: [duplicate, { ...duplicate, claude_session_id: 'c3', session_id: 's2' }], partial: false });
+  vi.mocked(api.historyCodex).mockResolvedValue([{ ...codexOutside, id: 'now' }, { ...codexOutside, id: 'before' }]);
+  const panel = renderPanel();
+  expect(await within(panel).findByText('2 sessions')).toBeTruthy();
+  const names = () => within(panel).getAllByRole('listitem').map((row) => /Went to Codex|Back to Claude/.exec(row.textContent!)?.[0]).sort();
+  await waitFor(() => expect(names()).toEqual(['Back to Claude', 'Went to Codex']));
+
+  // Only Claude has text of the search, in the part that it held.
+  vi.mocked(api.historyClaude).mockResolvedValue({ hits: [duplicate], partial: false });
+  fireEvent.change(within(panel).getByRole('searchbox'), { target: { value: 'CLI query' } });
+  expect(await within(panel).findByText('1 result')).toBeTruthy();
+  fireEvent.click(within(panel).getByRole('button', { name: /Went to Codex/ }));
+  await waitFor(() => expect(useUiStore.getState().sessionByProject.p1).toBe('s1'));
+  expect(api.claudeOpen).not.toHaveBeenCalled();
+});
+
 it('filters the merged session list by agent and counts the visible results', async () => {
   vi.mocked(api.historyStored).mockResolvedValue([entry({ model: 'claude-sonnet' })]);
   vi.mocked(api.historyClaude).mockResolvedValue({ hits: [duplicate], partial: false });

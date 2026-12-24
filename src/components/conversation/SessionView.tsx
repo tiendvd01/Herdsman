@@ -6,12 +6,12 @@ import { RotateCcw } from 'lucide-react';
 import { listSession } from '@/lib/actions';
 import { api, errMsg } from '@/lib/api';
 import { interfaceTransition, useReduceInterfaceMotion } from '@/lib/interfaceMotion';
-import { sessionFolder, sessionPlace, useLiveStatus } from '@/lib/sessions';
+import { changedAgent, sessionFolder, sessionPlace, useLiveStatus } from '@/lib/sessions';
 import type { OrchestrationWorker, Session } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { selectSendingPrompt, useSessionStore, type PermissionReq } from '@/stores/useSessionStore';
 import { useUiStore } from '@/stores/useUiStore';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useIsMutating, useQuery, useQueryClient } from '@tanstack/react-query';
 import { qk, useProjects, useWorktrees } from '@/lib/queries';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader } from '@/components/ui/dialog';
@@ -156,7 +156,8 @@ export function SessionView({ session, visible = true }: { session: Session; vis
   const isEmpty = view?.loaded && !view.hasItems && !view.hasStream && !workers?.length;
   const working = busy && !view?.closed && !view?.error;
 
-  const canCompose = !opening && !view?.error && (needsResume || (!view?.closed && !cannotContinue));
+  const switching = useIsMutating({ mutationKey: qk.switchAgent(session.id) }) > 0;
+  const canCompose = !opening && !switching && !view?.error && (needsResume || (!view?.closed && !cannotContinue));
   const forkRef = useRef<((throughSeq: number) => Promise<void>) | null>(null);
   const forkConversation = useCallback(async (throughSeq: number) => { await forkRef.current?.(throughSeq); }, []);
   const jumpToQuoteRef = useRef<((rowKey: string) => boolean) | null>(null);
@@ -164,7 +165,7 @@ export function SessionView({ session, visible = true }: { session: Session; vis
   const jumpToQuote = useCallback((rowKey: string) => {
     if (!jumpToQuoteRef.current?.(rowKey)) toast('The quoted message is no longer in this conversation.', 'error');
   }, []);
-  const canFork = canCompose && session.engine === 'claude' && !working && !view?.hasQueuedPrompts;
+  const canFork = canCompose && session.engine === 'claude' && !changedAgent(session) && !working && !view?.hasQueuedPrompts;
   const canEdit = session.engine !== 'echo' && canCompose && (needsResume || (!view?.closed && status === 'idle')) && !view?.syncError && !view?.hasQueuedPrompts;
   const editMessage = useCallback((text: string, seq: number) => setEdited({ text, seq, id: crypto.randomUUID() }), []);
 
@@ -276,7 +277,7 @@ export function SessionView({ session, visible = true }: { session: Session; vis
         status={status}
         mode={view?.mode ?? session.permission_mode}
         disabled={!canCompose}
-        unavailable={cannotContinue ? 'The project folder no longer exists.' : undefined}
+        unavailable={cannotContinue ? 'The project folder no longer exists.' : switching ? 'Changing the agent…' : undefined}
         onNeedResume={needsResume ? resume : undefined}
         onSend={() => setSendCount((count) => count + 1)}
         agentName={agentName}

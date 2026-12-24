@@ -82,7 +82,8 @@ pub async fn account_usage(st: &AppState, provider: &str) -> AppResult<Value> {
 
 fn prepare_session_storage(st: &AppState, s: &Session, fresh: bool) -> AppResult<bool> {
     let dir = st.session_dir(&s.id);
-    let recovered = crate::session_metadata::prepare(&dir, &s.engine, s.engine_session_id.as_deref(), fresh)?;
+    crate::session_metadata::follow_switch(&dir, s)?;
+    let recovered = crate::session_metadata::prepare(&dir, &s.engine, s.engine_session_id.as_deref(), s.engine_since_seq, fresh)?;
     let startup_error = dir.join("metadata-startup-error");
     match std::fs::remove_file(&startup_error) {
         Ok(()) => {}
@@ -163,7 +164,9 @@ async fn spawn_with_skills(st: &AppState, s: &Session, mut warnings: Vec<String>
             let claude = Runtime::Claude.ensure(st).await?;
             argv.extend(["--claude-binary".into(), claude.to_string_lossy().into()]);
         }
-        warnings.extend(crate::mcp::prepare_launch(st, s, fresh));
+        // A session that switched to Claude has no MCP servers chosen for it yet.
+        let first = fresh || (!s.earlier_threads.is_empty() && s.engine_session_id.is_none());
+        warnings.extend(crate::mcp::prepare_launch(st, s, first));
         let plugin = crate::project_skills::plugin_path(&st.session_dir(&s.id));
         if plugin.is_dir() {
             argv.extend(["--project-skills-plugin".into(), plugin.to_string_lossy().into()]);
@@ -268,7 +271,6 @@ pub async fn session_terminals(st: &AppState, session: &Session) -> AppResult<Ve
         ("herdsman.app", "1"),
         ("herdsman.kind", "session"),
         ("herdsman.session", &session.id),
-        ("herdsman.engine", &session.engine),
     ], true).await
 }
 
@@ -585,6 +587,11 @@ async fn run_view(st: Arc<AppState>, sid: &str) -> AppResult<()> {
         let stream = match connect(&st, sid, 5).await {
             Ok(stream) => stream,
             Err(error) if error.code == "sidecar_unreachable" => {
+                if crate::folder_terminal::LIFECYCLE.try_lock().is_err() {
+                    // The session can be changing its agent. Its view goes on with the next one.
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                    continue;
+                }
                 st.hc()?;
                 let session = store::session_get(&st.db.lock(), sid)?;
                 if let Ok(terminals) = session_terminals(&st, &session).await {
@@ -776,7 +783,10 @@ fn persist_events(st: &AppState, sid: &str, events: &[Value]) {
         max_seq = max_seq.max(seq);
         // Event đã thấy (phát lại khi mở lại view) không được ghi đè trạng thái hiện tại.
         let fresh = seq > session.last_seen_seq;
+        // What an earlier agent said about itself is not true for the present one.
+        let present = seq > session.engine_since_seq;
         match if fresh { ev.get("type").and_then(|t| t.as_str()).unwrap_or("") } else { "" } {
+            "engine_session" | "model_fallback" | "model_changed" | "permission_mode_changed" if !present => {}
             // Saved statuses describe the agent before hc stopped its terminal.
             "status" if !terminal_stopped_by_restart => {
                 let state = ev.get("state").and_then(|s| s.as_str()).unwrap_or("idle");
@@ -1006,6 +1016,17 @@ fn stopped_by_restart(t: &Terminal) -> bool {
 // sidecar log, starting at the tail so long conversations usually cost one read.
 pub(crate) fn completed_turn(log: &Path) -> Option<(u64, i64)> {
     completed_turn_before(log, None)
+}
+
+pub(crate) fn last_seq(log: &Path) -> i64 {
+    read_log_tail(log, |events, _| {
+        for event in events {
+            if let Some(seq) = safe_integer(&event["seq"]) {
+                return Some(seq as i64);
+            }
+        }
+        None
+    }).unwrap_or(0)
 }
 
 pub(crate) fn last_user_message_at(log: &Path) -> Option<i64> {
@@ -1597,6 +1618,39 @@ mod tests {
             let statuses = std::mem::take(&mut *statuses.lock());
             assert_eq!(statuses, [json!({"session_id": session.id, "project_id": project.id, "state": state, "kind": kind})]);
         }
+    }
+
+    #[test]
+    fn a_late_view_does_not_bring_back_what_an_earlier_agent_said() {
+        let dir = tempfile::tempdir().unwrap();
+        let st = AppState::new(Box::new(|_, _| {}), store::open_memory().unwrap(), dir.path().into(), None, None, Default::default());
+        let session = {
+            let db = st.db.lock();
+            let project = store::project_add(&db, "demo", dir.path().to_str().unwrap()).unwrap();
+            let left = store::session_insert(&db, &store::Folder::project(&project), "claude", "bypass", Some("Login")).unwrap();
+            store::session_switch_agent(&db, &left, "codex", None, Some("gpt"), 4).unwrap()
+        };
+        let events = [
+            json!({"type": "engine_session", "seq": 1, "ts": 1, "engine_session_id": "claude-1", "model": "opus"}),
+            json!({"type": "user_message", "seq": 2, "ts": 1, "text": "fix the plum", "source": "gui"}),
+            json!({"type": "model_changed", "seq": 3, "ts": 1, "model": "haiku"}),
+            json!({"type": "permission_mode_changed", "seq": 4, "ts": 1, "mode": "ask"}),
+            json!({"type": "agent_switched", "seq": 5, "ts": 1, "from": "claude", "to": "codex", "seen_seq": 0}),
+        ];
+        std::fs::create_dir_all(st.session_dir(&session.id)).unwrap();
+        let log = st.session_dir(&session.id).join("events.ndjson");
+        std::fs::write(&log, events.iter().map(|event| format!("{event}\n")).collect::<String>()).unwrap();
+        assert_eq!(last_seq(&log), 5);
+
+        persist_events(&st, &session.id, &events);
+        let seen = store::session_get(&st.db.lock(), &session.id).unwrap();
+        assert_eq!((seen.engine_session_id.as_deref(), seen.model.as_deref(), seen.permission_mode.as_str()), (None, Some("gpt"), "bypass"));
+        assert_eq!(seen.last_seen_seq, 5);
+        assert_eq!(store::search(&st.db.lock(), "plum", None, 5).unwrap().len(), 1);
+
+        persist_events(&st, &session.id, &[json!({"type": "engine_session", "seq": 6, "ts": 1, "engine_session_id": "codex-1", "model": "gpt-luna"})]);
+        let seen = store::session_get(&st.db.lock(), &session.id).unwrap();
+        assert_eq!((seen.engine_session_id.as_deref(), seen.model.as_deref()), (Some("codex-1"), Some("gpt-luna")));
     }
 
     #[test]

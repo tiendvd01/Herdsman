@@ -28,7 +28,7 @@ const WORKTREES: Record<string, Worktree[]> = { p1: [FIX_LOGIN, worktree('dark-m
 const S = (id: string, project: Pick<Project, 'id' | 'path'>, title: string | null, status: SessionStatus, values: Partial<Session> = {}, tree?: Worktree): Session => ({
   id, project_id: project.id, work_dir: tree?.path ?? project.path, worktree: !!tree, branch: tree?.branch ?? null,
   engine: 'claude', hc_terminal: `t${id}`, title, status, permission_mode: 'ask', model: 'claude-opus-5-5', reasoning_effort: null,
-  engine_session_id: null, last_seen_seq: 0, listed: true, coordinator_id: null, folder_missing: false, completed_at: null,
+  engine_session_id: null, earlier_threads: [], last_seen_seq: 0, listed: true, coordinator_id: null, folder_missing: false, completed_at: null,
   created_at: now - 36e5, updated_at: now - 6e4, ended_at: null, ...values,
 });
 const SESSIONS = [
@@ -391,11 +391,34 @@ export function installDevMock() {
           setTimeout(() => emit('session:events', { session_id: a.id, closed: !sessionOf(a.id)?.listed, events: [...(a.id === 's1' ? EVENTS : ['s2', 'wk1', 'wk2'].includes(a.id) ? EVENTS.slice(0, 2) : []), ...(extraEvents[a.id] ?? [])] }), 50);
           return null;
         case 'session_list_models':
-          if (a.id === 'codex-reasoning') return { current: 'codex-preview', models: CODEX_MODELS, fast_mode: sessionFast[a.id] ?? false };
+          if (sessionOf(a.id)?.engine === 'codex') return { current: 'codex-preview', models: CODEX_MODELS, fast_mode: sessionFast[a.id] ?? false };
           return {
             models: MODELS, current: sessionModel[a.id] ?? null, default_model: 'claude-opus-5-5',
             default_reasoning_effort: 'high', fast_mode: sessionFast[a.id] ?? false,
           };
+        case 'session_switch_agent': {
+          const { id, engine, model } = args as { id: string; engine: Session['engine']; model: string };
+          const session = sessionOf(id)!;
+          return new Promise((resolve, reject) => setTimeout(() => {
+            // The first try in this session fails, like an agent that is not signed in.
+            if (id === 's5' && !session.earlier_threads.length) {
+              session.earlier_threads = [{ engine, engine_session_id: null }];
+              return reject({ code: 'agent_switch_failed', message: 'The agent did not start, so the session keeps the one it had. Sign in to Codex with codex login.' });
+            }
+            const from = session.engine;
+            Object.assign(session, { engine, model, reasoning_effort: null, earlier_threads: [{ engine: from, engine_session_id: `${from}-${id}` }] });
+            sessionModel[id] = model;
+            delete sessionFast[id];
+            const event = { ts: Date.now(), engine, model, permission_mode: session.permission_mode, cwd: session.work_dir };
+            const events = [
+              { ...event, seq: ++mockSeq, type: 'agent_switched', from, to: engine, seen_seq: 0 },
+              { ...event, seq: ++mockSeq, type: 'session_started', resumed: true },
+            ];
+            (extraEvents[id] ??= []).push(...events);
+            void emit('session:events', { session_id: id, events });
+            resolve({ ...session });
+          }, 1200));
+        }
         case 'session_set_fast_mode':
           sessionFast[a.id] = Boolean(a.enabled);
           return null;

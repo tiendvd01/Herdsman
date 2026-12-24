@@ -10,6 +10,9 @@ export const qk = {
   allSessions: ['sessions'] as const,
   sessionList: ['sessions', 'list'] as const,
   session: (id: string) => ['sessions', 'one', id] as const,
+  sessionCommands: (id: string) => ['commands', id] as const,
+  /** The mutation that runs while a session changes its agent. */
+  switchAgent: (sessionId: string) => ['switch-agent', sessionId] as const,
   historySessions: ['sessions', 'history'] as const,
   allWorktrees: ['worktrees'] as const,
   worktrees: (projectId: string) => ['worktrees', projectId] as const,

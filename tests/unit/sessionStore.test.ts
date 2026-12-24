@@ -128,6 +128,44 @@ describe('applyEvent', () => {
     ]);
   });
 
+  it('keeps the author of each message when the agent changes', () => {
+    const v = view();
+    let seq = 0;
+    const add = (...events: Record<string, unknown>[]) => { for (const event of events) applyEvent(v, ev({ seq: ++seq, ...event })); };
+    const start = (engine: string) => ({ type: 'session_started', engine, model: null, permission_mode: 'ask', cwd: '/', resumed: true });
+    const say = (text: string) => ({ type: 'user_message', text, source: 'app' });
+    const answer = (text: string) => ({ type: 'assistant_message', message_id: text, blocks: [{ kind: 'text', text }] });
+    const go = (from: string, to: string, model?: string) => ({ type: 'agent_switched', from, to, model, seen_seq: 0 });
+    const lines = () => v.items.flatMap((item) => item.kind === 'notice' ? [item.text] : []);
+
+    // Imported, so it begins before the first start.
+    add(say('Imported'), answer('From Claude'), start('claude'));
+    add({ type: 'usage_snapshot', context_tokens: { used: 10, max: 100 }, limits: null },
+      { type: 'session_notice', message: 'Limit reached', tone: 'error', usage_limit: {} });
+    expect(v.usageLimit?.blocked).toBe(true);
+    expect(v.lockedSeq).toBeUndefined();
+    add(go('claude', 'codex', 'gpt'), start('codex'), say('Go on'), answer('From Codex'));
+    expect(v).toMatchObject({ engine: 'codex', model: 'gpt', ctxPct: null, contextTokens: null, lockedSeq: 1 });
+    expect(v.usageLimit).toBeUndefined();
+    expect(lines()).toEqual(['Agent resumed — the conversation continues.', 'Switched from Claude to Codex']);
+    expect(v.items.flatMap((item) => item.kind === 'user' || item.kind === 'assistant' ? [item.engine] : [])).toEqual(['claude', 'claude', 'codex', 'codex']);
+
+    // Claude gets no message before Codex is back, as when it does not start.
+    const locked = v.lockedSeq;
+    add(go('codex', 'claude'), start('claude'));
+    expect(v).toMatchObject({ engine: 'claude', model: null, lockedSeq: 8 });
+    expect(lines()).toHaveLength(3);
+    add(go('claude', 'codex', 'gpt'), start('codex'));
+    expect(v.lockedSeq).toBe(locked);
+    expect(lines()).toHaveLength(2);
+    add(start('codex'));
+    expect(lines().pop()).toMatch(/Agent resumed/);
+
+    const imported = view();
+    for (const [index, event] of [answer('From Claude'), go('claude', 'codex')].entries()) applyEvent(imported, ev({ seq: index + 1, ...event }));
+    expect(imported.items[0]).toMatchObject({ kind: 'assistant', engine: 'claude' });
+  });
+
   it('model_changed đổi model và chèn notice một lần', () => {
     const v = view();
     applyEvent(v, ev({ seq: 1, type: 'session_started', engine: 'claude', model: 'claude-opus-5-5', cwd: '/x', permission_mode: 'ask', resumed: false }));

@@ -1,7 +1,7 @@
 //! SQLite: projects, sessions, settings, chỉ mục tìm kiếm (data-model.md).
 use crate::error::{AppError, AppResult};
 use rusqlite::{params, Connection, OptionalExtension, Row};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 pub const DEFAULT_MODE: &str = "auto";
@@ -27,6 +27,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0018_worker_wake.sql"),
     include_str!("../migrations/0019_sessions_without_workspaces.sql"),
     include_str!("../migrations/0020_project_actions.sql"),
+    include_str!("../migrations/0021_session_agents.sql"),
 ];
 
 pub fn now_ms() -> i64 {
@@ -214,6 +215,18 @@ impl Session {
             branch: self.branch.clone(),
         }
     }
+
+    /// Whether this agent works in the session or did so earlier.
+    pub fn had_agent(&self, engine: &str) -> bool {
+        self.engine == engine || self.earlier_threads.iter().any(|thread| thread.engine == engine)
+    }
+}
+
+/// The conversation of an agent that a session left.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EarlierThread {
+    pub engine: String,
+    pub engine_session_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -235,6 +248,10 @@ pub struct Session {
     pub model: Option<String>,
     pub reasoning_effort: Option<String>,
     pub engine_session_id: Option<String>,
+    pub earlier_threads: Vec<EarlierThread>,
+    /// The last event of the earlier agent.
+    #[serde(skip)]
+    pub engine_since_seq: i64,
     pub last_seen_seq: i64,
     pub indexed_seq: i64,
     /// False once the user has closed the session.
@@ -251,10 +268,11 @@ pub struct Session {
     pub completion_seq: Option<u64>,
 }
 
-const SELECT_SESSION: &str = "SELECT id, project_id, work_dir, worktree, branch, engine, hc_terminal, title, title_from_prompt, status, permission_mode, model, reasoning_effort, engine_session_id, last_seen_seq, indexed_seq, listed, created_at, updated_at, ended_at, (SELECT coordinator_session_id FROM worker_dispatches WHERE worker_session_id = sessions.id) FROM sessions";
+const SELECT_SESSION: &str = "SELECT id, project_id, work_dir, worktree, branch, engine, hc_terminal, title, title_from_prompt, status, permission_mode, model, reasoning_effort, engine_session_id, last_seen_seq, indexed_seq, listed, created_at, updated_at, ended_at, (SELECT coordinator_session_id FROM worker_dispatches WHERE worker_session_id = sessions.id), engine_since_seq, (SELECT json_group_array(json_object('engine', engine, 'engine_session_id', engine_session_id)) FROM session_agents WHERE session_id = sessions.id) FROM sessions";
 
 fn s_row(r: &Row) -> rusqlite::Result<Session> {
     let work_dir: String = r.get(2)?;
+    let earlier_threads: String = r.get(22)?;
     Ok(Session {
         id: r.get(0)?,
         project_id: r.get(1)?,
@@ -271,6 +289,8 @@ fn s_row(r: &Row) -> rusqlite::Result<Session> {
         model: r.get(11)?,
         reasoning_effort: r.get(12)?,
         engine_session_id: r.get(13)?,
+        earlier_threads: serde_json::from_str(&earlier_threads).unwrap_or_default(),
+        engine_since_seq: r.get(21)?,
         last_seen_seq: r.get(14)?,
         indexed_seq: r.get(15)?,
         listed: r.get(16)?,
@@ -434,6 +454,59 @@ fn confirm_session_preference(c: &Connection, id: &str, field: &str, value: &str
     }
     tx.commit()?;
     Ok(())
+}
+
+/// The mode of the other agent that does the same. The stored names differ: `auto` is "Auto" in Claude and "Ask" in Codex.
+fn mode_for_other_agent(mode: &str) -> &str {
+    match mode {
+        "accept_edits" => "auto",
+        "auto" => "accept_edits",
+        "bypass" => "bypass",
+        _ => "ask",
+    }
+}
+
+/// Hands a session to another agent. `thread` is its earlier conversation when it can go on there, and `since_seq` the last event of the agent that leaves.
+pub fn session_switch_agent(
+    c: &Connection, left: &Session, engine: &str, thread: Option<&str>, model: Option<&str>, since_seq: i64,
+) -> AppResult<Session> {
+    let tx = c.unchecked_transaction()?;
+    let updated = tx.execute(
+        "UPDATE sessions SET engine = ?2, engine_session_id = ?3, model = ?4, reasoning_effort = NULL, permission_mode = ?5, engine_since_seq = ?6
+         WHERE id = ?1 AND engine = ?7",
+        params![left.id, engine, thread, model, mode_for_other_agent(&left.permission_mode), since_seq, left.engine],
+    )?;
+    if updated == 0 {
+        return Err(AppError::new("session_changed", "The session changed. Try again."));
+    }
+    tx.execute("DELETE FROM session_agents WHERE session_id = ?1 AND engine = ?2", [&left.id, engine])?;
+    tx.execute(
+        "INSERT INTO session_agents (session_id, engine, engine_session_id) VALUES (?1, ?2, ?3)",
+        params![left.id, left.engine, left.engine_session_id],
+    )?;
+    tx.commit()?;
+    session_get(c, &left.id)
+}
+
+/// Gives a session back to the agent that it had before a switch that failed.
+pub fn session_undo_switch(c: &Connection, before: &Session, failed: &str, since_seq: i64) -> AppResult<Session> {
+    let tx = c.unchecked_transaction()?;
+    tx.execute(
+        "UPDATE sessions SET engine = ?2, engine_session_id = ?3, model = ?4, reasoning_effort = ?5, permission_mode = ?6, engine_since_seq = ?7 WHERE id = ?1",
+        params![before.id, before.engine, before.engine_session_id, before.model, before.reasoning_effort, before.permission_mode, since_seq],
+    )?;
+    tx.execute("DELETE FROM session_agents WHERE session_id = ?1", [&before.id])?;
+    // The agent that failed stays known, because its metadata can still be in the folder of the session.
+    let unused = EarlierThread { engine: failed.to_owned(), engine_session_id: None };
+    let known = before.earlier_threads.iter().any(|thread| thread.engine == failed);
+    for thread in before.earlier_threads.iter().chain((!known).then_some(&unused)) {
+        tx.execute(
+            "INSERT INTO session_agents (session_id, engine, engine_session_id) VALUES (?1, ?2, ?3)",
+            params![before.id, thread.engine, thread.engine_session_id],
+        )?;
+    }
+    tx.commit()?;
+    session_get(c, &before.id)
 }
 
 pub fn session_set_listed(c: &Connection, id: &str, listed: bool) -> AppResult<()> {
@@ -721,6 +794,48 @@ mod tests {
         assert!(!session_set_status(&c, &s.id, "working").unwrap());
         assert!(session_set_status(&c, &s.id, "done").unwrap());
         assert!(session_get(&c, &s.id).unwrap().ended_at.is_some());
+    }
+
+    #[test]
+    fn a_session_changes_its_agent_and_returns() {
+        let c = open_memory().unwrap();
+        let (project, _) = seed(&c);
+        let folder = Folder::project(&project);
+        let thread = |engine: &str, id: Option<&str>| EarlierThread { engine: engine.into(), engine_session_id: id.map(Into::into) };
+        for (engine, other, mode, mapped, back) in [
+            ("claude", "codex", "ask", "ask", "ask"),
+            ("claude", "codex", "accept_edits", "auto", "accept_edits"),
+            ("claude", "codex", "auto", "accept_edits", "auto"),
+            ("claude", "codex", "bypass", "bypass", "bypass"),
+            ("codex", "claude", "custom", "ask", "ask"),
+        ] {
+            let s = session_insert(&c, &folder, engine, mode, None).unwrap();
+            session_set_field(&c, &s.id, "engine_session_id", Some("first")).unwrap();
+            session_set_reasoning_effort(&c, &s.id, Some("high"), None, None, false).unwrap();
+            let s = session_get(&c, &s.id).unwrap();
+            let there = session_switch_agent(&c, &s, other, None, Some("model"), 7).unwrap();
+            assert_eq!((there.engine.as_str(), there.permission_mode.as_str(), there.engine_since_seq), (other, mapped, 7));
+            assert_eq!((there.engine_session_id.as_deref(), there.model.as_deref(), there.reasoning_effort.as_deref()), (None, Some("model"), None));
+            assert_eq!(there.earlier_threads, [thread(engine, Some("first"))]);
+            assert_eq!(session_switch_agent(&c, &s, other, None, None, 7).unwrap_err().code, "session_changed");
+
+            session_set_field(&c, &s.id, "engine_session_id", Some("second")).unwrap();
+            let there = session_get(&c, &s.id).unwrap();
+            let here = session_switch_agent(&c, &there, engine, Some("first"), None, 9).unwrap();
+            assert_eq!((here.engine_session_id.as_deref(), here.permission_mode.as_str()), (Some("first"), back));
+            assert_eq!(here.earlier_threads, [thread(other, Some("second"))]);
+
+            session_switch_agent(&c, &here, other, Some("second"), None, 11).unwrap();
+            let undone = session_undo_switch(&c, &here, other, 12).unwrap();
+            assert_eq!((undone.engine.as_str(), undone.permission_mode.as_str(), undone.engine_since_seq), (engine, back, 12));
+            assert_eq!(undone.earlier_threads, here.earlier_threads);
+        }
+
+        let s = session_insert(&c, &folder, "claude", "ask", None).unwrap();
+        session_switch_agent(&c, &s, "codex", None, None, 0).unwrap();
+        assert_eq!(session_undo_switch(&c, &s, "codex", 0).unwrap().earlier_threads, [thread("codex", None)]);
+        c.execute("DELETE FROM sessions", []).unwrap();
+        assert_eq!(c.query_row("SELECT count(*) FROM session_agents", [], |row| row.get::<_, i64>(0)).unwrap(), 0);
     }
 
     #[test]

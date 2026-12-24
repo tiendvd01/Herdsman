@@ -10,6 +10,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { saveSessionScroll, sessionScroll } from '@/lib/sessionScroll';
 import { Activity, AlertCircle, ArrowUp, Bot, Check, ChevronDown, ChevronRight, Copy, FileIcon, GitFork, Info, Pencil, Quote, Reply, SquareTerminal, Terminal, TriangleAlert } from 'lucide-react';
 import { selectSendingPrompt, useSessionStore, type Item, type SessionView } from '@/stores/useSessionStore';
+import { ENGINE_LABEL } from '@/components/ui/engine-icon';
 import { api, errMsg } from '@/lib/api';
 import { formatElapsed, useElapsed } from '@/lib/elapsed';
 import { interfaceTransition, useReduceInterfaceMotion } from '@/lib/interfaceMotion';
@@ -102,6 +103,7 @@ export function MessageList({ sessionId, visible = true, projectId, workDir, wor
   const setOpen = useCallback((key: string, open: boolean) => {
     setDisclosures((previous) => previous.get(key) === open ? previous : new Map(previous).set(key, open));
   }, []);
+  const lockedSeq = useSessionStore((s) => s.sessions[sessionId]?.lockedSeq ?? 0);
   const hasStream = useSessionStore((s) => !!(transcript ? transcript.streaming : s.sessions[sessionId]?.streaming));
   const hasStreamText = useSessionStore((s) => !!(transcript ? transcript.streaming : s.sessions[sessionId]?.streaming)?.text);
   const reducedMotion = useReduceInterfaceMotion();
@@ -520,7 +522,7 @@ export function MessageList({ sessionId, visible = true, projectId, workDir, wor
                       onSelect={selectImage} openFile={openFile} />
                   ) : entry ? (
                     <Row transcript={transcript} sessionId={sessionId} index={entry.index} blockStart={entry.blockStart} blockEnd={entry.blockEnd}
-                      turnStart={entry.turnStart} workDir={workDir} startsReply={startsReply} onSelect={selectImage} openFile={openFile} onEditMessage={onEditMessage}
+                      turnStart={entry.turnStart} workDir={workDir} startsReply={startsReply} onSelect={selectImage} openFile={openFile} onEditMessage={onEditMessage} lockedSeq={lockedSeq}
                       rowKey={entry.key} agentName={agentName} onQuote={transcript ? undefined : onQuote} onFileDiffOpen={preserveScrollOnFileOpen}
                       onFork={transcript ? undefined : onFork} open={disclosures.get(entry.key)} setOpen={setOpen} />
                   ) : sending && row.index === count ? (
@@ -592,7 +594,7 @@ function TurnSummary({ end, collapsible, open, onToggle }: {
   );
 }
 
-const Row = memo(function Row({ transcript, sessionId, index, blockStart, blockEnd, turnStart, workDir, startsReply, onSelect, openFile, rowKey, open, setOpen, onEditMessage, onFork, onQuote, agentName, onFileDiffOpen }: ItemPosition & {
+const Row = memo(function Row({ transcript, sessionId, index, blockStart, blockEnd, turnStart, workDir, startsReply, onSelect, openFile, rowKey, open, setOpen, onEditMessage, lockedSeq, onFork, onQuote, agentName, onFileDiffOpen }: ItemPosition & {
   turnStart?: number;
   workDir?: string;
   transcript?: ConversationTranscript;
@@ -603,6 +605,7 @@ const Row = memo(function Row({ transcript, sessionId, index, blockStart, blockE
   onQuote?: (quote: ConversationQuote) => void;
   onFork?: (throughSeq: number) => Promise<void>;
   onEditMessage?: (text: string, seq: number) => void;
+  lockedSeq: number;
   onFileDiffOpen: () => void;
   open?: boolean;
   setOpen: (key: string, open: boolean) => void;
@@ -616,7 +619,7 @@ const Row = memo(function Row({ transcript, sessionId, index, blockStart, blockE
   const text = item.kind === 'user' ? item.text : item.kind === 'assistant'
     ? item.blocks.slice(blockStart, blockEnd).filter((block) => block.kind === 'text').map((block) => block.text).join('\n\n')
     : '';
-  const author = item.kind !== 'user' ? agentName : item.source === 'worker' ? 'Herdsman' : 'You';
+  const author = item.kind !== 'user' ? (item.kind === 'assistant' && item.engine ? ENGINE_LABEL[item.engine] : agentName) : item.source === 'worker' ? 'Herdsman' : 'You';
   const excerpt = !onQuote ? '' : quoteExcerpt(text) || (item.kind === 'user' && item.images.length
     ? attachmentCountLabel(item.images) : '');
   return (
@@ -633,7 +636,7 @@ const Row = memo(function Row({ transcript, sessionId, index, blockStart, blockE
               disclosure={{ open, onOpenChange: (next) => setOpen(rowKey, next) }} />
           </div>
           {(item.kind === 'user' || item.kind === 'assistant') && (
-            <MessageActions text={text} ts={item.ts} onEdit={item.kind === 'user' && item.source !== 'steer' && item.source !== 'worker' && text.trim() && seq != null && !transcript && onEditMessage
+            <MessageActions text={text} ts={item.ts} onEdit={item.kind === 'user' && item.source !== 'steer' && item.source !== 'worker' && text.trim() && seq != null && seq > lockedSeq && !transcript && onEditMessage
               ? () => onEditMessage(text, seq) : undefined} onFork={fork}
               onReply={onQuote && excerpt ? () => onQuote({ rowKey, author, excerpt, kind: 'reply' }) : undefined} />
           )}
