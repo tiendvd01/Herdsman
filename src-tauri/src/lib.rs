@@ -496,9 +496,13 @@ pub fn run() {
         .manage(folder_terminal::Viewers::default())
         .manage(editor_lsp::EditorLsp::default())
         .manage(pull_requests::PullRequests::default())
+        .manage(pull_requests::accounts::Accounts::default())
         .invoke_handler(restrict_webview_commands(tauri::generate_handler![
             commands::browser::open_web_url,
-            pull_requests::github_accounts,
+            pull_requests::accounts::github_accounts,
+            pull_requests::accounts::github_sign_in,
+            pull_requests::accounts::github_sign_in_cancel,
+            pull_requests::accounts::github_sign_out,
             pull_requests::mentions::issue_mentions,
             pull_requests::mentions::issue_mention_open,
             pull_requests::mentions::issue_mention_mark_read,
@@ -510,6 +514,11 @@ pub fn run() {
             pull_requests::pull_requests_dismiss,
             pull_requests::pull_request_open,
             pull_requests::detail::pull_request_detail,
+            pull_requests::items::github_item,
+            pull_requests::items::github_item_options,
+            pull_requests::items::github_item_action,
+            pull_requests::items::pull_request_files,
+            pull_requests::items::issue_list,
             folder_terminal::open_terminal_window,
             folder_terminal::open_in_rex,
             folder_terminal::open_neovim_in_rex,

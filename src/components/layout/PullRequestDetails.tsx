@@ -3,10 +3,13 @@ import { Activity, ArrowDownToLine, Check, CircleHelp, Clock, ExternalLink, Eye,
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { EarTag } from '@/components/ui/ear-tag';
+import type { PullItem } from '@/lib/api';
 import { CheckWithAiDialog, promptExcerpt } from './CheckWithAiDialog';
 import { CopyGitHubLinkButton } from './CopyGitHubLinkButton';
 import { GitHubDetail } from './GitHubDetail';
-import { PullRequestActivityFeedback, PullRequestCi, PullRequestDescription, PullRequestReview, PullRequestStatusChip, usePullRequestActivity, type PullRequestActivity } from './PullRequestActivity';
+import { ItemFooter, PullRequestActions, PullRequestFields, useGitHubItem } from './GitHubItem';
+import { PullRequestCode } from './PullRequestCode';
+import { PullRequestActivityFeedback, PullRequestCi, PullRequestComments, PullRequestDescription, PullRequestReview, PullRequestStatusChip, usePullRequestActivity, type PullRequestActivity } from './PullRequestActivity';
 
 export interface PullRequest {
   number: number;
@@ -152,11 +155,15 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
 }>(function PullRequestDetails({ pull, projectId, number, notificationTitle, repository, account, summaryUpdatedAt, snapshotWarning, onOpen }, ref) {
   const { activity, body } = usePullRequestActivity(repository, number, account);
   const current = activity.data?.data;
+  const control = useGitHubItem<PullItem>(account, repository, number);
+  const { item } = control;
   const [action, setAction] = useState<'Check' | 'Rebase'>();
   const actionButton = useRef<HTMLButtonElement | null>(null);
-  const summary = pull ?? current?.summary;
-  const open = summary && (summary.state?.toLowerCase() ?? 'open') === 'open'
-    && (current?.summary?.state ?? 'open') === 'open';
+  const listed = pull ?? current?.summary;
+  // Each source is read at its own pace, and the first one to say that the pull request is over is right.
+  const ended = [item?.state, current?.summary?.state, listed?.state].find((state) => state && state.toLowerCase() !== 'open');
+  const summary = listed && { ...listed, state: ended ?? listed.state, isDraft: item?.isDraft ?? listed.isDraft };
+  const open = summary && !ended;
   const rebasable = open && pull?.mergeStateStatus === 'BEHIND';
   const unresolved = current?.threads.data?.some((thread) => !thread.isResolved && !thread.isOutdated) ?? false;
   const previousCommit = Boolean(current && pull?.headRefOid && current.headSha !== pull.headRefOid && summaryUpdatedAt > activity.dataUpdatedAt);
@@ -174,6 +181,7 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
   return (
     <>
       <GitHubDetail
+        account={account}
         repository={repository}
         number={number}
         title={summary?.title ?? notificationTitle ?? `Pull request #${number}`}
@@ -203,6 +211,10 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
               <GitPullRequestArrow aria-hidden="true" data-icon="inline-start" />Rebase
             </Button>
           )}
+          {open && (
+            <PullRequestActions control={control} title={summary.title} base={summary.baseRefName || 'the base branch'} ci={ci}
+              reviewDecision={pull?.reviewDecision ?? null} isDraft={summary.isDraft} own={pull?.role === 'authored'} />
+          )}
           <Button variant="outline" size="sm" onClick={onOpen}>Open on GitHub<ExternalLink aria-hidden="true" data-icon="inline-end" /></Button>
           <CopyGitHubLinkButton url={`https://github.com/${repository}/pull/${number}`} label={`${repository} #${number}`} />
         </>}
@@ -216,6 +228,9 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
         feedback={<>
           {snapshotWarning && <Alert><AlertDescription>{snapshotWarning}</AlertDescription></Alert>}
           <PullRequestActivityFeedback query={activity} />
+          {open && item?.mergeable === 'CONFLICTING' && (
+            <Alert><AlertDescription>This branch conflicts with {summary.baseRefName || 'the base branch'}. Resolve the conflicts, then merge.</AlertDescription></Alert>
+          )}
         </>}
         tabs={[
           { id: 'summary', label: 'Summary', content: <>
@@ -229,10 +244,17 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
                 ))}
               </dl>
             )}
+            <PullRequestFields control={control} />
             <PullRequestDescription query={activity} body={body} />
             {activity.isPending && body !== undefined && <p role="status" className="text-sm text-muted-foreground">Loading details…</p>}
           </> },
-          { id: 'timeline', label: 'Timeline', content: <PullRequestReview query={activity} /> },
+          { id: 'timeline', label: 'Timeline', content: <>
+            <PullRequestReview query={activity} />
+            {item && <PullRequestComments comments={item.comments.nodes} />}
+          </> },
+          { id: 'code', label: 'Code', content: (
+            <PullRequestCode account={account} repository={repository} number={number} head={current?.headSha ?? item?.headRefOid} total={item?.changedFiles} />
+          ) },
           { id: 'checks', label: 'Checks', content: (
             <section aria-labelledby="pr-checks-title" className="flex min-w-0 flex-col gap-3">
               <h3 id="pr-checks-title" className="flex items-center gap-2 font-display text-[15px] font-extrabold"><Activity aria-hidden="true" className="size-4" />CI checks</h3>
@@ -240,6 +262,7 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
             </section>
           ) },
         ]}
+        footer={<ItemFooter control={control} pull />}
       />
       {action && summaryWithProgress && (action === 'Rebase' ? rebasable : checkable) && (
         <CheckWithAiDialog

@@ -2,6 +2,8 @@ import { useId, type ReactNode, type Ref } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
 interface GitHubDetailProps {
+  /** The account that the actions use. */
+  account: string;
   repository: string;
   number: number;
   title: string;
@@ -12,9 +14,10 @@ interface GitHubDetailProps {
   tabAccessory?: ReactNode;
   feedback?: ReactNode;
   tabs: { id: string; label: string; content: ReactNode }[];
+  footer: ReactNode;
 }
 
-export function GitHubDetail({ repository, number, title, headingRef, status, metadata, actions, tabAccessory, feedback, tabs }: GitHubDetailProps) {
+export function GitHubDetail({ account, repository, number, title, headingRef, status, metadata, actions, tabAccessory, feedback, tabs, footer }: GitHubDetailProps) {
   const titleId = useId();
   return (
     // A short window (a high zoom) has no room for the text under a fixed header, so there all of it scrolls.
@@ -24,6 +27,7 @@ export function GitHubDetail({ repository, number, title, headingRef, status, me
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <span className="min-w-0 font-mono text-xs wrap-anywhere text-muted-foreground">{repository} <span className="text-foreground">#{number}</span></span>
             {status}
+            <span className="ml-auto min-w-0 truncate text-xs text-muted-foreground">Acting as <strong className="font-semibold text-foreground">@{account}</strong></span>
           </div>
           <h2 id={titleId} ref={headingRef} tabIndex={-1} title={title}
             className="line-clamp-3 wrap-anywhere font-display text-[17px] leading-snug font-extrabold outline-none">{title}</h2>
@@ -50,6 +54,7 @@ export function GitHubDetail({ repository, number, title, headingRef, status, me
           </TabsContent>
         ))}
       </Tabs>
+      {footer}
     </article>
   );
 }

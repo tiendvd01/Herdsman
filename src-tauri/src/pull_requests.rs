@@ -14,7 +14,11 @@ use std::{
 use tauri::State;
 use tokio::process::Command;
 
+use accounts::{Accounts, Signed};
+
+pub mod accounts;
 pub mod detail;
+pub mod items;
 pub mod mentions;
 
 #[derive(Default)]
@@ -178,10 +182,7 @@ impl GitHubCli {
         cmd
     }
 
-    async fn with_account(mut self, account: Option<&str>) -> AppResult<Self> {
-        let Some(account) = account else {
-            return Ok(self);
-        };
+    async fn with_account(mut self, account: &str) -> AppResult<Self> {
         let mut cmd = self.command();
         cmd.args([
             "auth",
@@ -231,59 +232,32 @@ pub(crate) async fn github_cli_binary() -> Option<std::path::PathBuf> {
     github_cli().await.ok().map(|cli| cli.path)
 }
 
-#[tauri::command]
-pub async fn github_accounts() -> AppResult<Vec<String>> {
-    let mut cmd = github_cli().await?.command();
-    cmd.args([
-        "auth",
-        "status",
-        "--hostname",
-        "github.com",
-        "--json",
-        "hosts",
-    ])
-    .env_remove("GH_TOKEN")
-    .env_remove("GITHUB_TOKEN");
-    let output = command(cmd).await?;
-    if !output.status.success() {
-        return Err(error(
-            "access",
-            "Could not list GitHub accounts. Check GitHub CLI and try again.",
-        ));
-    }
-    let status: Value = serde_json::from_slice(&output.stdout)?;
-    let mut accounts = status["hosts"]["github.com"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|account| account["login"].as_str().map(str::to_owned))
-        .collect::<Vec<_>>();
-    accounts.sort_unstable();
-    accounts.dedup();
-    Ok(accounts)
-}
-
 async fn api(gh: &GitHubCli, args: &[&str]) -> AppResult<Value> {
     let mut cmd = gh.command();
     cmd.args(["api", "--hostname", "github.com"]).args(args);
     let output = command(cmd).await?;
     if !output.status.success() {
-        let message = String::from_utf8_lossy(&output.stderr);
-        if message.contains("gh auth login")
-            || message.contains("HTTP 404")
-            || message.contains("HTTP 401")
-            || message.contains("HTTP 403") && !message.to_lowercase().contains("rate limit")
-            || message.contains("Could not resolve to a Repository")
-            || message.contains("Resource not accessible")
-        {
-            return Err(error("access", "GitHub access is unavailable. Check your GitHub CLI sign-in and repository permissions."));
-        }
-        return Err(error(
-            "offline",
-            "Could not refresh from GitHub. Try again shortly.",
-        ));
+        return Err(failure(&output.stderr));
     }
     Ok(serde_json::from_slice(&output.stdout)?)
+}
+
+/// What a failed request says about the access to GitHub.
+fn failure(stderr: &[u8]) -> AppError {
+    let message = String::from_utf8_lossy(stderr);
+    if message.contains("gh auth login")
+        || message.contains("HTTP 404")
+        || message.contains("HTTP 401")
+        || message.contains("HTTP 403") && !message.to_lowercase().contains("rate limit")
+        || message.contains("Could not resolve to a Repository")
+        || message.contains("Resource not accessible")
+    {
+        return error("access", "GitHub access is unavailable. Check your GitHub CLI sign-in and repository permissions.");
+    }
+    error(
+        "offline",
+        "Could not refresh from GitHub. Try again shortly.",
+    )
 }
 
 const PULLS_QUERY: &str = r#"
@@ -632,7 +606,7 @@ async fn remote_snapshot(
 }
 
 fn snapshot_key(account: &str, repo: &str) -> String {
-    format!("pull_requests:{account}:{repo}")
+    format!("pull_requests:{}:{repo}", account.to_ascii_lowercase())
 }
 
 fn cached(st: &AppState, key: &str) -> AppResult<Option<Snapshot>> {
@@ -670,6 +644,11 @@ async fn discover_projects(st: &AppState) -> AppResult<Vec<GitHubProject>> {
     Ok(repositories)
 }
 
+async fn project_repositories(st: &AppState) -> AppResult<BTreeSet<String>> {
+    let projects = discover_projects(st).await?;
+    Ok(projects.into_iter().map(|project| project.repository).collect())
+}
+
 #[tauri::command]
 pub async fn github_projects(st: State<'_, Arc<AppState>>) -> AppResult<Vec<GitHubProject>> {
     discover_projects(&st).await
@@ -679,6 +658,7 @@ pub async fn github_projects(st: State<'_, Arc<AppState>>) -> AppResult<Vec<GitH
 pub async fn pull_requests_refresh(
     st: State<'_, Arc<AppState>>,
     tracker: State<'_, PullRequests>,
+    accounts: State<'_, Accounts>,
     github_account: Option<String>,
 ) -> AppResult<Value> {
     let _guard = tracker.0.lock().await;
@@ -690,28 +670,15 @@ pub async fn pull_requests_refresh(
         return Ok(serde_json::json!({"projects": {}, "notifications": []}));
     }
     let mut results = serde_json::Map::new();
-    let gh = github_cli()
-        .await?
-        .with_account(github_account.as_deref())
+    let repositories = groups.keys().cloned().collect();
+    let mut signed = accounts
+        .by_repository(github_account.as_deref(), &repositories)
         .await?;
-    let identity = api(&gh, &["user"]).await?;
-    let account = identity["login"]
-        .as_str()
-        .ok_or_else(|| error("access", "Sign in with gh auth login."))?
-        .to_ascii_lowercase();
-    if github_account
-        .as_deref()
-        .is_some_and(|selected| !account.eq_ignore_ascii_case(selected))
-    {
-        return Err(error(
-            "access",
-            "GitHub CLI returned a different account. Check Settings → GitHub.",
-        ));
-    }
     let mut jobs = tokio::task::JoinSet::new();
     for (repo, projects) in groups {
-        let gh = gh.clone();
-        let account = account.clone();
+        let Some(Signed { login: account, gh }) = signed.remove(&repo) else {
+            continue;
+        };
         let st = Arc::clone(&st);
         jobs.spawn(async move {
             let key = snapshot_key(&account, &repo);
@@ -732,12 +699,12 @@ pub async fn pull_requests_refresh(
                 Err(issue) if issue.code == "offline" => (old, Some(issue.message)),
                 Err(issue) => (None, Some(issue.message)),
             };
-            Ok::<_, AppError>((repo, projects, snapshot, issue))
+            Ok::<_, AppError>((repo, account, projects, snapshot, issue))
         });
     }
     let mut notifications = Vec::new();
     while let Some(result) = jobs.join_next().await {
-        let (repo, projects, snapshot, issue) =
+        let (repo, account, projects, snapshot, issue) =
             result.map_err(|_| error("unavailable", "Could not refresh Pull Requests."))??;
         let mut pulls: Vec<_> = snapshot
             .iter()
@@ -755,7 +722,7 @@ pub async fn pull_requests_refresh(
         for project in &projects {
             results.insert(
                 project.id.clone(),
-                serde_json::json!({"repository": repo, "error": issue, "stale": issue.is_some() && snapshot.is_some(), "pulls": pulls, "recentPulls": recent_pulls, "worktreePulls": worktree_pulls}),
+                serde_json::json!({"repository": repo, "account": account, "error": issue, "stale": issue.is_some() && snapshot.is_some(), "pulls": pulls, "recentPulls": recent_pulls, "worktreePulls": worktree_pulls}),
             );
         }
         let destinations: Vec<_> = projects
@@ -767,19 +734,8 @@ pub async fn pull_requests_refresh(
             .flat_map(|state| state.notifications.values())
             .filter(|notification| !notification.dismissed)
         {
-            notifications.push(serde_json::json!({"repository": repo, "event": notification, "projects": destinations}));
+            notifications.push(serde_json::json!({"repository": repo, "account": account, "event": notification, "projects": destinations}));
         }
-    }
-    let changed_account = match api(&gh, &["user"]).await {
-        Ok(identity) => !same_account(&identity["login"], &account),
-        Err(issue) if issue.code == "offline" => false,
-        Err(issue) => return Err(issue),
-    };
-    if changed_account {
-        return Err(error(
-            "access",
-            "GitHub CLI account changed. Refresh to continue.",
-        ));
     }
     notifications.sort_by(|a, b| {
         b["event"]["at"]
@@ -787,7 +743,7 @@ pub async fn pull_requests_refresh(
             .cmp(&a["event"]["at"].as_str())
             .then_with(|| a["event"]["key"].as_str().cmp(&b["event"]["key"].as_str()))
     });
-    Ok(serde_json::json!({"account": account, "projects": results, "notifications": notifications}))
+    Ok(serde_json::json!({"projects": results, "notifications": notifications}))
 }
 
 #[tauri::command]
@@ -1185,7 +1141,7 @@ esac
             path: gh,
             token: None,
         };
-        let gh = gh.with_account(Some("me")).await.unwrap();
+        let gh = gh.with_account("me").await.unwrap();
         let write =
             |name: &str, value: Value| fs::write(dir.join(name), value.to_string()).unwrap();
         let list = |requested| {

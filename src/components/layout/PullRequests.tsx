@@ -24,14 +24,20 @@ import { PULL_COLOR, PullRequestAuthor, PullRequestDetails, PullRequestUpdated, 
 
 interface Notification {
   repository: string;
+  account: string;
   projects: { id: string; name: string }[];
   event: { key: string; title: string; number: number; kind: string; read: boolean; at?: string };
 }
 
 type NotificationAction = 'read' | 'unread' | 'delete';
 
-function notificationKey({ repository, event }: Notification) {
-  return JSON.stringify([repository, event.key]);
+function notificationKey({ account, repository, event }: Notification) {
+  return JSON.stringify([account, repository, event.key]);
+}
+
+/** A repository as one account reads it. */
+function sourceKey({ account, repository }: { account?: string; repository?: string }) {
+  return `${account}:${repository}`;
 }
 
 const notificationTypes = {
@@ -77,9 +83,8 @@ export type WorktreePull = {
 };
 
 interface Snapshot {
-  account?: string;
   error?: string;
-  projects: Record<string, { repository?: string; error?: string; stale?: boolean; pulls: PullRequest[]; recentPulls?: PullRequest[]; worktreePulls?: WorktreePull[] }>;
+  projects: Record<string, { repository?: string; account?: string; error?: string; stale?: boolean; pulls: PullRequest[]; recentPulls?: PullRequest[]; worktreePulls?: WorktreePull[] }>;
   notifications: Notification[];
 }
 
@@ -121,8 +126,8 @@ export function usePullRequests() {
   const [choice, setChoice] = useState<Notification>();
   const [updatingNotifications, setUpdatingNotifications] = useState(false);
   const client = useQueryClient();
-  const previous = useRef<{ account?: string; keys: Set<string> }>();
-  const openNotification = useRef<(item: Notification, account?: string) => void>();
+  const previous = useRef<{ sources: Set<string>; keys: Set<string> }>();
+  const openNotification = useRef<(item: Notification) => void>();
   const query = useQuery({
     queryKey: accountQueryKey,
     queryFn: async (): Promise<Snapshot> => {
@@ -151,19 +156,15 @@ export function usePullRequests() {
 
   const data = query.data;
   useEffect(() => {
-    const inaccessible = new Set(Object.values(data?.projects ?? {})
-      .filter((project) => project.error && !project.stale)
-      .map((project) => project.repository));
+    const readable = new Set(Object.values(data?.projects ?? {}).filter((project) => !project.error || project.stale).map(sourceKey));
     client.removeQueries({
       queryKey: [pullRequestDetailKey],
       type: 'inactive',
-      predicate: ({ queryKey: [, selected, account, repository] }) => selected !== githubAccount
-        || Boolean(data?.error || (data?.account && account !== data.account))
-        || (typeof repository === 'string' && inaccessible.has(repository)),
+      predicate: ({ queryKey: [, account, repository] }) => !readable.has(`${account}:${repository}`),
     });
-  }, [client, data, githubAccount]);
+  }, [client, data]);
   const error = query.isError ? errMsg(query.error) : data?.error;
-  const stale = query.isError && Boolean(data?.account);
+  const stale = query.isError && Boolean(data && !data.error);
   const projectId = projects.some((project) => project.id === projectFilter) ? projectFilter : allProjects;
   useEffect(() => {
     if (screen === 'pull-requests' && isSuccess) setProjectFilter(projectId);
@@ -178,10 +179,9 @@ export function usePullRequests() {
 
   const visibleProjects = projectId === allProjects ? projects : projects.filter((project) => project.id === projectId);
   const projectLists = visibleProjects.map((project) => ({ ...project, current: data?.projects[project.id] }));
-  const current = target && target.account === data?.account
-    ? projectLists.find(({ id }) => id === target.projectId)?.current : undefined;
-  const validTarget = target && current?.repository === target.repository && (!current.error || current.stale)
-    && !data?.error ? target : undefined;
+  const current = target && projectLists.find(({ id }) => id === target.projectId)?.current;
+  const validTarget = target && current?.repository === target.repository && current.account === target.account
+    && (!current.error || current.stale) && !data?.error ? target : undefined;
   const pull = validTarget && (current?.pulls.find((item) => item.number === validTarget.number)
     ?? current?.recentPulls?.find((item) => item.number === validTarget.number));
   const detail = validTarget && (pull || validTarget.notificationTitle !== undefined)
@@ -199,41 +199,28 @@ export function usePullRequests() {
   const visibleNotifications = notifications.filter((item) =>
     projectId === allProjects || item.projects.some((project) => project.id === projectId));
   async function updateNotifications(items: Notification[], action: NotificationAction) {
-    const account = data?.account;
-    if (!account || updatingNotifications || !items.length) return false;
-    const eventsByRepository = new Map<string, Set<string>>();
-    for (const { repository, event } of items) {
-      const events = eventsByRepository.get(repository) ?? new Set<string>();
-      events.add(event.key);
-      eventsByRepository.set(repository, events);
-    }
+    if (updatingNotifications || !items.length) return false;
+    const selected = new Set(items.map(notificationKey));
+    const accounts: Record<string, Record<string, string[]>> = {};
+    for (const { account, repository, event } of items) ((accounts[account] ??= {})[repository] ??= []).push(event.key);
 
     setUpdatingNotifications(true);
     try {
-      const scope = {
-        account,
-        eventsByRepository: Object.fromEntries(
-          Array.from(eventsByRepository, ([repository, events]) => [repository, [...events]]),
-        ),
-      };
       const read = action === 'read';
-      if (action === 'delete') await invoke('pull_requests_dismiss', scope);
-      else await invoke('pull_requests_set_read', { ...scope, read });
+      for (const [account, eventsByRepository] of Object.entries(accounts)) {
+        if (action === 'delete') await invoke('pull_requests_dismiss', { account, eventsByRepository });
+        else await invoke('pull_requests_set_read', { account, eventsByRepository, read });
+      }
       if (useUiStore.getState().githubAccount !== githubAccount) return false;
       await client.cancelQueries({ queryKey: accountQueryKey, exact: true });
-      client.setQueryData<Snapshot>(accountQueryKey, (snapshot) => {
-        if (!snapshot || snapshot.account !== account) return snapshot;
-        return {
-          ...snapshot,
-          notifications: snapshot.notifications.flatMap((notification) => {
-            if (!eventsByRepository.get(notification.repository)?.has(notification.event.key)) return [notification];
-            return action === 'delete' ? [] : [{ ...notification, event: { ...notification.event, read } }];
-          }),
-        };
+      client.setQueryData<Snapshot>(accountQueryKey, (snapshot) => snapshot && {
+        ...snapshot,
+        notifications: snapshot.notifications.flatMap((notification) => {
+          if (!selected.has(notificationKey(notification))) return [notification];
+          return action === 'delete' ? [] : [{ ...notification, event: { ...notification.event, read } }];
+        }),
       });
-      if (action === 'delete') {
-        setChoice((current) => current && eventsByRepository.get(current.repository)?.has(current.event.key) ? undefined : current);
-      }
+      if (action === 'delete') setChoice((current) => current && selected.has(notificationKey(current)) ? undefined : current);
       return true;
     } catch (error) {
       const message = action === 'delete' ? 'delete notifications' : `mark notifications as ${action}`;
@@ -245,7 +232,6 @@ export function usePullRequests() {
   }
 
   async function showNotification(item: Notification, destination?: string, fromToast = false) {
-    if (!data?.account) return;
     const id = destination ?? item.projects.find((project) => project.id === projectId)?.id
       ?? (item.projects.length === 1 ? item.projects[0].id : undefined);
     setScreen('pull-requests');
@@ -258,25 +244,20 @@ export function usePullRequests() {
     }
     setChoice(undefined);
     setProjectFilter(id);
-    setTarget({ projectId: id, repository: item.repository, number: item.event.number, account: data.account, notificationTitle: item.event.title });
+    setTarget({ projectId: id, repository: item.repository, number: item.event.number, account: item.account, notificationTitle: item.event.title });
     await markNotificationRead(item);
   }
 
   async function markNotificationRead(item: Notification) {
-    const account = data?.account;
-    if (!account || item.event.read || useUiStore.getState().githubAccount !== githubAccount) return;
+    const { account, repository, event } = item;
+    if (event.read || useUiStore.getState().githubAccount !== githubAccount) return;
     try {
-      await invoke('pull_requests_read', { account, repository: item.repository, eventKey: item.event.key });
+      await invoke('pull_requests_read', { account, repository, eventKey: event.key });
       await client.cancelQueries({ queryKey: accountQueryKey, exact: true });
-      client.setQueryData<Snapshot>(accountQueryKey, (snapshot) => {
-        if (!snapshot || snapshot.account !== account) return snapshot;
-        return {
-          ...snapshot,
-          notifications: snapshot.notifications.map((notification) =>
-            notification.repository === item.repository && notification.event.key === item.event.key
-              ? { ...notification, event: { ...notification.event, read: true } }
-              : notification),
-        };
+      client.setQueryData<Snapshot>(accountQueryKey, (snapshot) => snapshot && {
+        ...snapshot,
+        notifications: snapshot.notifications.map((notification) => notificationKey(notification) === notificationKey(item)
+          ? { ...notification, event: { ...notification.event, read: true } } : notification),
       });
     } catch (error) {
       toast(errMsg(error), 'error');
@@ -284,18 +265,19 @@ export function usePullRequests() {
   }
 
   useEffect(() => {
-    openNotification.current = (item, account) => {
-      if (data?.account !== account) return;
-      const latest = notifications.find((candidate) => candidate.repository === item.repository && candidate.event.key === item.event.key);
+    openNotification.current = (item) => {
+      const latest = notifications.find((candidate) => notificationKey(candidate) === notificationKey(item));
       if (latest) void showNotification(latest, undefined, true);
     };
   });
   useEffect(() => {
     if (!data) return;
     const last = previous.current;
-    const keys = last?.account === data.account ? new Set(last?.keys) : new Set<string>();
+    const keys = new Set(last?.keys);
     for (const item of data.notifications) {
-      if (last && last.account === data.account && !keys.has(notificationKey(item)) && !item.event.read) {
+      const key = notificationKey(item);
+      // What another account finds in a repository that it reads from now on is not news.
+      if (last?.sources.has(sourceKey(item)) && !keys.has(key) && !item.event.read) {
         const name = item.projects.map((project) => project.name).join(', ');
         if (IS_MAC) {
           void api.notify(`Pull request · ${item.event.kind}`, `${item.repository} #${item.event.number} · ${item.event.title}`, false)
@@ -303,13 +285,13 @@ export function usePullRequests() {
         } else {
           toast(`${name} · #${item.event.number} ${item.event.title} · ${item.event.kind}`, 'info', {
             label: 'View',
-            run: () => openNotification.current?.(item, data.account),
+            run: () => openNotification.current?.(item),
           }, <NotificationTypeBadge kind={item.event.kind} />);
         }
       }
-      keys.add(notificationKey(item));
+      keys.add(key);
     }
-    previous.current = { account: data.account, keys };
+    previous.current = { sources: new Set(Object.values(data.projects).map(sourceKey)), keys };
   }, [data]);
 
   return { projectQuery, projects, projectId, projectLists, view, unread, detail, choice, showNotification,
@@ -317,15 +299,16 @@ export function usePullRequests() {
       if (await openOriginal(item.repository, item.event.number)) await markNotificationRead(item);
     },
     githubAccount, updatingNotifications, updateNotifications,
-    worktreePullsByProject: data?.account && !data.error ? data.projects : undefined,
+    worktreePullsByProject: data && !data.error ? data.projects : undefined,
     selectView: (next: ContentView) => {
       setView(next);
       setTarget(undefined);
       setChoice(undefined);
     },
     openDetail: (id: string, repository: string, number: number) => {
-      if (!data?.account) return;
-      setTarget({ projectId: id, repository, number, account: data.account });
+      const account = data?.projects[id]?.account;
+      if (!account) return;
+      setTarget({ projectId: id, repository, number, account });
       setChoice(undefined);
     },
     closeDetail: () => setTarget(undefined),

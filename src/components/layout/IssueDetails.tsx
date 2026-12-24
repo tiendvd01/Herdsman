@@ -1,19 +1,25 @@
 import { useId, type ReactNode, type RefObject } from 'react';
 import { queryOptions, useQuery } from '@tanstack/react-query';
-import { AtSign, ExternalLink, FileText, MessageSquareText, RefreshCw, UserRound, UserRoundCheck } from 'lucide-react';
+import { AtSign, CircleCheck, CircleDot, ExternalLink, FileText, MessageSquareText, RefreshCw, UserRound, UserRoundCheck } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { api, errMsg, type IssueComment, type IssueMention, type IssueMentionContext } from '@/lib/api';
+import { api, errMsg, type GitHubIssue, type IssueComment, type IssueItem, type IssueMention, type IssueMentionContext } from '@/lib/api';
 import { CopyGitHubLinkButton } from './CopyGitHubLinkButton';
 import { GitHubDetail } from './GitHubDetail';
 import { GitHubDetailLink, GitHubDetailMarkdown } from './GitHubDetailMarkdown';
+import { IssueFields, issueDetailKey, ItemFooter, useGitHubItem } from './GitHubItem';
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
-export function issueDetailOptions(account: string | null, { repository, number }: IssueMention) {
+/** An issue in a list. In the lists of notifications it comes with the one about it. */
+export type ListedIssue = Omit<IssueMention, 'threadId' | 'reason' | 'unread'>
+  & Partial<Pick<IssueMention, 'threadId' | 'reason' | 'unread'>>
+  & Partial<Pick<GitHubIssue, 'author' | 'labels' | 'comments'>>;
+
+export function issueDetailOptions({ account, repository, number }: ListedIssue) {
   return queryOptions({
-    queryKey: ['issue-mention-context', account, repository, number],
+    queryKey: [issueDetailKey, account, repository, number],
     queryFn: () => api.issueMentionContext(account, repository, number),
     retry: false,
   });
@@ -26,16 +32,17 @@ function sameComment(first: IssueComment, second: IssueComment) {
 }
 
 interface IssueDetailsProps {
-  account: string | null;
-  mention: IssueMention;
+  issue: ListedIssue;
   headingRef: RefObject<HTMLHeadingElement>;
   actions: ReactNode;
   onOpen: (context?: IssueMentionContext) => void;
 }
 
-export function IssueDetails({ account, mention, headingRef, actions, onOpen }: IssueDetailsProps) {
-  const { repository, number, reason, updatedAt } = mention;
-  const query = useQuery(issueDetailOptions(account, mention));
+export function IssueDetails({ issue, headingRef, actions, onOpen }: IssueDetailsProps) {
+  const { account, repository, number, reason, updatedAt } = issue;
+  const control = useGitHubItem<IssueItem>(account, repository, number);
+  const state = control.item?.state;
+  const query = useQuery(issueDetailOptions(issue));
   const context = query.isError ? undefined : query.data;
   const descriptionId = useId();
   const commentsId = useId();
@@ -47,13 +54,17 @@ export function IssueDetails({ account, mention, headingRef, actions, onOpen }: 
   const refreshLabel = query.isFetching ? 'Refreshing details…' : 'Refresh details';
   return (
     <GitHubDetail
+      account={account}
       repository={repository}
       number={number}
-      title={context?.title ?? mention.title}
+      title={context?.title ?? issue.title}
       headingRef={headingRef}
-      status={reason === 'assign'
-        ? <Badge><UserRoundCheck aria-hidden="true" />Assigned</Badge>
-        : <Badge><AtSign aria-hidden="true" />Mentioned</Badge>}
+      status={<>
+        {state === 'OPEN' && <Badge variant="success"><CircleDot aria-hidden="true" />Open</Badge>}
+        {state === 'CLOSED' && <Badge variant="merged"><CircleCheck aria-hidden="true" />Closed</Badge>}
+        {reason === 'assign' && <Badge><UserRoundCheck aria-hidden="true" />Assigned</Badge>}
+        {reason === 'mention' && <Badge><AtSign aria-hidden="true" />Mentioned</Badge>}
+      </>}
       metadata={Number.isFinite(date.getTime()) && <time dateTime={updatedAt}>Updated {dateFormat.format(date)}</time>}
       actions={<>
         {actions}
@@ -71,12 +82,13 @@ export function IssueDetails({ account, mention, headingRef, actions, onOpen }: 
         {query.isError && <Alert variant="destructive"><AlertDescription>{errMsg(query.error)}</AlertDescription></Alert>}
       </>}
       tabs={[
-        { id: 'summary', label: 'Summary', content: context && (
+        { id: 'summary', label: 'Summary', content: context && <>
+          <IssueFields control={control} />
           <section aria-labelledby={descriptionId} className="flex min-w-0 flex-col gap-3">
             <h3 id={descriptionId} className="flex items-center gap-2 font-display text-[15px] font-extrabold"><FileText aria-hidden="true" className="size-4" />Description</h3>
             {context.body.trim() ? <GitHubDetailMarkdown body={context.body} /> : <p className="text-sm text-muted-foreground">This issue has no description.</p>}
           </section>
-        ) },
+        </> },
         { id: 'timeline', label: 'Timeline', content: context && (
           <section aria-labelledby={commentsId} className="flex min-w-0 flex-col gap-3">
             <h3 id={commentsId} className="flex items-center gap-2 font-display text-[15px] font-extrabold"><MessageSquareText aria-hidden="true" className="size-4" />Recent comments</h3>
@@ -103,6 +115,7 @@ export function IssueDetails({ account, mention, headingRef, actions, onOpen }: 
           </section>
         ) },
       ]}
+      footer={<ItemFooter control={control} pull={false} />}
     />
   );
 }

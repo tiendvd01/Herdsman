@@ -19,7 +19,7 @@ import { IS_MAC } from '@/lib/platform';
 import { cn } from '@/lib/utils';
 import { useZoomEffect } from '@/lib/zoomShortcuts';
 import { ZoomIndicator } from './ZoomIndicator';
-import { IssueMentionsView, useIssueMentions } from './IssueMentions';
+import { IssuesView, useIssueMentions } from './Issues';
 import { allProjects, PullRequestsView, usePullRequests } from './PullRequests';
 import { readProjectOrder } from '@/lib/useNavigationOrder';
 import { ProjectPickerSidebar } from './ProjectPickerSidebar';
@@ -154,7 +154,7 @@ export function AppShell() {
             <SessionPane visible={projectsVisible} />
           </div>
           {screen === 'pull-requests' && <PullRequestsView tracker={pullRequests} />}
-          {screen === 'issue-mentions' && <IssueMentionsView />}
+          {screen === 'issue-mentions' && <IssuesView />}
           {!projectsVisible && !pullRequestsVisible && screen !== 'issue-mentions' && (
             <div className="tile flex min-h-0 flex-1 flex-col">
               {screen === 'notes' && <NotesView />}

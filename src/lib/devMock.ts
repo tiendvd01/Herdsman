@@ -203,7 +203,7 @@ export function installDevMock() {
           return note;
         }
         case 'github_accounts':
-          return ['personal-account', 'work-account'];
+          return [{ login: 'personal-account', repositories: ['dev/herdsman'] }, { login: 'work-account', repositories: ['acme/api-server'] }];
         case 'project_skill_catalog':
           return { sources: [{ id: 'shared', path: '~/herdsman/skills', available: true }], skills: [], enabled: [] };
         case 'project_skill_change':

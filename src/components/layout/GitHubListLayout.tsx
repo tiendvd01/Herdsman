@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
 interface GitHubListLayoutProps<View extends string> {
-  kind: 'Pull request' | 'Issue mention';
+  kind: 'Pull request' | 'Issue';
   titleId: string;
   title: string;
   Icon: LucideIcon;

@@ -14,7 +14,14 @@ vi.mock('@/lib/api', () => ({
     projectActionSave: vi.fn(),
     removedProjects: vi.fn(async () => []),
     sessionList: vi.fn(async () => []),
-    githubAccounts: vi.fn(async () => ['personal-account', 'work-account']),
+    githubAccounts: vi.fn(async () => [
+      { login: 'personal-account', repositories: ['me/app'] },
+      { login: 'work-account', repositories: ['acme/api', 'acme/web'] },
+    ]),
+    githubSignIn: vi.fn(),
+    githubSignInCancel: vi.fn(async () => {}),
+    githubSignOut: vi.fn(async () => {}),
+    openWebUrl: vi.fn(async () => {}),
     projectSkillCatalog: vi.fn(),
     projectSkillChange: vi.fn(async () => {}),
     fontFamilies: vi.fn(async () => ['Arial', 'Courier New', 'Georgia', 'Menlo']),
@@ -246,21 +253,72 @@ describe('SettingsView', () => {
     }
   });
 
-  it('selects and restores the GitHub account independently of the CLI default', async () => {
+  it('picks one GitHub account for every repository, and goes back to the automatic choice', async () => {
     useUiStore.getState().setGitHubAccount(null);
     try {
       render(<SettingsScreen />);
       fireEvent.click(screen.getByRole('button', { name: 'GitHub' }));
       const account = screen.getByRole('combobox', { name: 'GitHub account' });
-      expect(account.textContent).toContain('GitHub CLI default');
+      expect(account.textContent).toContain('Automatic');
       await waitFor(() => expect(screen.queryByText('Loading GitHub accounts…')).toBeNull());
       fireEvent.keyDown(account, { key: 'ArrowDown' });
       fireEvent.click(await screen.findByRole('option', { name: 'work-account' }));
       expect(useUiStore.getState().githubAccount).toBe('work-account');
+      const accounts = screen.getByRole('list', { name: 'GitHub accounts' });
+      expect(accounts.textContent).toContain('@work-accountUsed for every repository');
       await act(async () => { await useUiStore.persist.rehydrate(); });
       expect(account.textContent).toContain('work-account');
       fireEvent.keyDown(account, { key: 'ArrowDown' });
-      fireEvent.click(await screen.findByRole('option', { name: 'GitHub CLI default' }));
+      fireEvent.click(await screen.findByRole('option', { name: 'Automatic' }));
+      expect(useUiStore.getState().githubAccount).toBeNull();
+      expect(accounts.textContent).toContain('@personal-accountUsed for me/app');
+      expect(accounts.textContent).toContain('@work-accountUsed for acme/api, acme/web');
+    } finally {
+      useUiStore.getState().setGitHubAccount(null);
+    }
+  });
+
+  it('adds a GitHub account with a code, and removes one after a confirmation', async () => {
+    const signIn = vi.mocked(api.githubSignIn);
+    let finish!: (login: string | null) => void;
+    let fail!: (error: unknown) => void;
+    signIn.mockImplementation((onCode) => new Promise((resolve, reject) => {
+      finish = resolve;
+      fail = reject;
+      onCode('AB12-CD34');
+    }));
+    useUiStore.getState().setGitHubAccount('work-account');
+    try {
+      render(<SettingsScreen />);
+      fireEvent.click(screen.getByRole('button', { name: 'GitHub' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Add account' }));
+      const dialog = within(screen.getByRole('dialog', { name: 'Add a GitHub account' }));
+      expect(await dialog.findByText('AB12-CD34')).toBeTruthy();
+      fireEvent.click(dialog.getByRole('button', { name: 'Copy code and open GitHub' }));
+      expect(api.openWebUrl).toHaveBeenCalledWith('https://github.com/login/device');
+
+      await act(async () => fail('The code may have expired.'));
+      expect(dialog.getByRole('alert').textContent).toBe('The code may have expired.');
+      fireEvent.click(dialog.getByRole('button', { name: 'Try again' }));
+      expect(await dialog.findByText('AB12-CD34')).toBeTruthy();
+      fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+      expect(api.githubSignInCancel).toHaveBeenCalledTimes(1);
+      await act(async () => finish(null));
+
+      vi.mocked(api.githubAccounts).mockClear();
+      fireEvent.click(screen.getByRole('button', { name: 'Add account' }));
+      await act(async () => finish('new-account'));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      await waitFor(() => expect(api.githubAccounts).toHaveBeenCalled());
+      expect(api.githubSignInCancel).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Remove @work-account' }));
+      const confirmation = within(screen.getByRole('alertdialog', { name: 'Remove @work-account?' }));
+      expect(confirmation.getByText(/The terminal, your agents and other apps that use gh lose it too/)).toBeTruthy();
+      expect(api.githubSignOut).not.toHaveBeenCalled();
+      fireEvent.click(confirmation.getByRole('button', { name: 'Remove' }));
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+      expect(api.githubSignOut).toHaveBeenCalledWith('work-account');
       expect(useUiStore.getState().githubAccount).toBeNull();
     } finally {
       useUiStore.getState().setGitHubAccount(null);

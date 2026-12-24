@@ -1,0 +1,413 @@
+//! What the user can do on a pull request or an issue, and the open issues of the projects.
+use super::{
+    accounts::{signed_in_as, Accounts, Signed},
+    api, command,
+    detail::Part,
+    error, failure, graphql,
+    mentions::issue_repository,
+    project_repositories, verify_viewer, GitHubCli,
+};
+use crate::{
+    error::{AppError, AppResult},
+    state::AppState,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::sync::Arc;
+use tauri::State;
+
+const ITEM_QUERY: &str = r#"
+query($owner:String!, $name:String!, $number:Int!) {
+  viewer { login }
+  repository(owner:$owner,name:$name) {
+    viewerPermission viewerDefaultMergeMethod mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed
+    item: issueOrPullRequest(number:$number) {
+      ... on Issue {
+        id state viewerCanClose viewerCanReopen viewerCanLabel viewerCanAssign
+        labels(first:50) { nodes { id name color } }
+        assignees(first:20) { nodes { id login } }
+      }
+      ... on PullRequest {
+        id state viewerCanClose viewerCanReopen viewerCanLabel viewerCanUpdate
+        labels(first:50) { nodes { id name color } }
+        isDraft mergeable headRefOid viewerDidAuthor changedFiles author { login }
+        reviewRequests(first:20) { nodes { requestedReviewer { ... on User { login } ... on Team { name } } } }
+        latestReviews(first:20) { nodes { state author { login } } }
+        comments(last:50) { nodes { id url createdAt body author { login } } }
+      }
+    }
+  }
+}"#;
+
+async fn read_item(
+    gh: &GitHubCli,
+    repo: &str,
+    number: u64,
+    account: &str,
+) -> AppResult<Value> {
+    let number = format!("number={number}");
+    let pages = graphql(gh, repo, ITEM_QUERY, &["-F", &number]).await?;
+    let page = pages.first().unwrap_or(&Value::Null);
+    verify_viewer(page, account)?;
+    let repository = &page["data"]["repository"];
+    if repository["item"].is_null() {
+        return Err(error("access", "GitHub did not return this item."));
+    }
+    Ok(repository.clone())
+}
+
+/// What the account may do on an item, with its labels and people.
+#[tauri::command]
+pub async fn github_item(account: String, repository: String, number: u64) -> AppResult<Value> {
+    let repo = issue_repository(&repository, number)?;
+    read_item(&signed_in_as(&account).await?, &repo, number, &account).await
+}
+
+const OPTIONS_QUERY: &str = r#"
+query($owner:String!, $name:String!, $search:String!) {
+  repository(owner:$owner,name:$name) {
+    labels(first:100,query:$search,orderBy:{field:NAME,direction:ASC}) { nodes { id name color } }
+    assignableUsers(first:50,query:$search) { nodes { id login } }
+  }
+}"#;
+
+/// The labels and the people of a repository that match `search`.
+#[tauri::command]
+pub async fn github_item_options(
+    account: String,
+    repository: String,
+    search: String,
+) -> AppResult<Value> {
+    let repo = issue_repository(&repository, 1)?;
+    let gh = signed_in_as(&account).await?;
+    let search = format!("search={}", search.trim());
+    let pages = graphql(&gh, &repo, OPTIONS_QUERY, &["-f", &search]).await?;
+    let page = pages.first().unwrap_or(&Value::Null);
+    Ok(page["data"]["repository"].clone())
+}
+
+/// The first 100 changed files of a pull request with their patches.
+#[tauri::command]
+pub async fn pull_request_files(
+    account: String,
+    repository: String,
+    number: u64,
+) -> AppResult<Value> {
+    let repo = issue_repository(&repository, number)?;
+    let endpoint = format!("repos/{repo}/pulls/{number}/files?per_page=100");
+    let fields = "[.[] | {filename, previous_filename, status, additions, deletions, patch}]";
+    api(&signed_in_as(&account).await?, &[&endpoint, "--jq", fields]).await
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum ItemAction {
+    Comment { body: String },
+    /// Merges only `head`, the commit that the user saw.
+    Merge { method: String, head: String },
+    /// Approves, or requests changes, which needs a text.
+    Review { approve: bool, body: String },
+    MarkReady,
+    Close { pull: bool },
+    Reopen { pull: bool },
+    Label { id: String, on: bool },
+    Assignee { id: String, on: bool },
+    Reviewer { id: String },
+}
+
+/// The mutation of an action, and its variables besides the id of the item.
+fn mutation(action: ItemAction) -> AppResult<(&'static str, Vec<(&'static str, String)>)> {
+    Ok(match action {
+        ItemAction::Comment { body } | ItemAction::Review { approve: false, body }
+            if body.trim().is_empty() =>
+        {
+            return Err(error("text", "Write something first."));
+        }
+        ItemAction::Comment { body } => (
+            "mutation($id:ID!,$body:String!){addComment(input:{subjectId:$id,body:$body}){clientMutationId}}",
+            vec![("body", body)],
+        ),
+        ItemAction::Merge { method, head } => (
+            "mutation($id:ID!,$method:PullRequestMergeMethod!,$head:GitObjectID!){mergePullRequest(input:{pullRequestId:$id,mergeMethod:$method,expectedHeadOid:$head}){clientMutationId}}",
+            vec![("method", method), ("head", head)],
+        ),
+        ItemAction::Review { approve, body } => {
+            let event = if approve { "APPROVE" } else { "REQUEST_CHANGES" };
+            let mut variables = vec![("event", event.to_owned())];
+            if !body.trim().is_empty() {
+                variables.push(("body", body));
+            }
+            (
+                "mutation($id:ID!,$event:PullRequestReviewEvent!,$body:String){addPullRequestReview(input:{pullRequestId:$id,event:$event,body:$body}){clientMutationId}}",
+                variables,
+            )
+        }
+        ItemAction::MarkReady => (
+            "mutation($id:ID!){markPullRequestReadyForReview(input:{pullRequestId:$id}){clientMutationId}}",
+            Vec::new(),
+        ),
+        ItemAction::Close { pull: true } => (
+            "mutation($id:ID!){closePullRequest(input:{pullRequestId:$id}){clientMutationId}}",
+            Vec::new(),
+        ),
+        ItemAction::Close { pull: false } => (
+            "mutation($id:ID!){closeIssue(input:{issueId:$id}){clientMutationId}}",
+            Vec::new(),
+        ),
+        ItemAction::Reopen { pull: true } => (
+            "mutation($id:ID!){reopenPullRequest(input:{pullRequestId:$id}){clientMutationId}}",
+            Vec::new(),
+        ),
+        ItemAction::Reopen { pull: false } => (
+            "mutation($id:ID!){reopenIssue(input:{issueId:$id}){clientMutationId}}",
+            Vec::new(),
+        ),
+        ItemAction::Label { id, on: true } => (
+            "mutation($id:ID!,$label:ID!){addLabelsToLabelable(input:{labelableId:$id,labelIds:[$label]}){clientMutationId}}",
+            vec![("label", id)],
+        ),
+        ItemAction::Label { id, on: false } => (
+            "mutation($id:ID!,$label:ID!){removeLabelsFromLabelable(input:{labelableId:$id,labelIds:[$label]}){clientMutationId}}",
+            vec![("label", id)],
+        ),
+        ItemAction::Assignee { id, on: true } => (
+            "mutation($id:ID!,$user:ID!){addAssigneesToAssignable(input:{assignableId:$id,assigneeIds:[$user]}){clientMutationId}}",
+            vec![("user", id)],
+        ),
+        ItemAction::Assignee { id, on: false } => (
+            "mutation($id:ID!,$user:ID!){removeAssigneesFromAssignable(input:{assignableId:$id,assigneeIds:[$user]}){clientMutationId}}",
+            vec![("user", id)],
+        ),
+        // `union` keeps the reviewers that were asked before.
+        ItemAction::Reviewer { id } => (
+            "mutation($id:ID!,$user:ID!){requestReviews(input:{pullRequestId:$id,userIds:[$user],union:true}){pullRequest{reviewRequests(first:100){nodes{requestedReviewer{... on User{id}}}}}}}",
+            vec![("user", id)],
+        ),
+    })
+}
+
+async fn act(gh: &GitHubCli, id: &str, action: ItemAction) -> AppResult<()> {
+    let reviewer = match &action {
+        ItemAction::Reviewer { id } => Some(id.clone()),
+        _ => None,
+    };
+    let (query, variables) = mutation(action)?;
+    let mut cmd = gh.command();
+    cmd.args(["api", "--hostname", "github.com", "graphql"])
+        .args(["-f", &format!("query={query}"), "-f", &format!("id={id}")]);
+    for (name, value) in variables {
+        cmd.args(["-f", &format!("{name}={value}")]);
+    }
+    let unanswered = |issue: AppError| match issue.code.as_str() {
+        "offline" => error("offline", "GitHub did not answer, so this may have gone through. Check on GitHub before you try again."),
+        _ => issue,
+    };
+    let output = command(cmd).await.map_err(unanswered)?;
+    let reply: Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
+    if let Some(reason) = reply["errors"][0]["message"].as_str() {
+        return Err(AppError::new("refused", reason));
+    }
+    if !output.status.success() {
+        return Err(unanswered(failure(&output.stderr)));
+    }
+    // GitHub drops a reviewer who cannot open the repository, and reports no error.
+    let requests = &reply["data"]["requestReviews"]["pullRequest"]["reviewRequests"]["nodes"];
+    let requested = |user: &String| {
+        let mut requests = requests.as_array().into_iter().flatten();
+        requests.any(|request| request["requestedReviewer"]["id"] == user.as_str())
+    };
+    if reviewer.is_some_and(|user| !requested(&user)) {
+        return Err(error("refused", "GitHub did not add this reviewer. The person may not have access to the repository."));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn github_item_action(account: String, id: String, action: ItemAction) -> AppResult<()> {
+    act(&signed_in_as(&account).await?, &id, action).await
+}
+
+const ISSUES_QUERY: &str = r#"
+query($owner:String!, $name:String!, $endCursor:String) {
+  viewer { login }
+  repository(owner:$owner,name:$name) {
+    issues(states:OPEN,first:100,after:$endCursor,orderBy:{field:UPDATED_AT,direction:DESC}) {
+      pageInfo { endCursor hasNextPage }
+      nodes {
+        number title updatedAt author { login }
+        assignees(first:20) { nodes { login } }
+        labels(first:10) { nodes { name color } }
+        comments { totalCount }
+      }
+    }
+  }
+}"#;
+
+async fn open_issues(gh: &GitHubCli, repo: &str, account: &str) -> AppResult<Vec<Value>> {
+    let mut issues = Vec::new();
+    for page in graphql(gh, repo, ISSUES_QUERY, &[]).await? {
+        verify_viewer(&page, account)?;
+        let nodes = page["data"]["repository"]["issues"]["nodes"].as_array();
+        issues.extend(nodes.into_iter().flatten().cloned());
+    }
+    Ok(issues)
+}
+
+#[derive(Serialize)]
+pub struct RepositoryIssues {
+    repository: String,
+    account: String,
+    issues: Part<Vec<Value>>,
+}
+
+/// The open issues of each repository of the projects.
+#[tauri::command]
+pub async fn issue_list(
+    st: State<'_, Arc<AppState>>,
+    accounts: State<'_, Accounts>,
+    github_account: Option<String>,
+) -> AppResult<Vec<RepositoryIssues>> {
+    let repositories = project_repositories(&st).await?;
+    if repositories.is_empty() {
+        return Ok(Vec::new());
+    }
+    let signed = accounts.by_repository(github_account.as_deref(), &repositories).await?;
+    let mut jobs = tokio::task::JoinSet::new();
+    for (repository, Signed { login, gh }) in signed {
+        jobs.spawn(async move {
+            let issues = open_issues(&gh, &repository, &login).await.into();
+            RepositoryIssues { repository, account: login, issues }
+        });
+    }
+    let mut lists = Vec::new();
+    while let Some(list) = jobs.join_next().await {
+        lists.push(list.map_err(|_| error("unavailable", "Could not read the issues."))?);
+    }
+    lists.sort_unstable_by(|a, b| a.repository.cmp(&b.repository));
+    Ok(lists)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::{fs, os::unix::fs::PermissionsExt, path::Path};
+
+    /// A CLI that notes its arguments in `args` and answers with `reply`, `stderr` and `status`.
+    fn fake_gh(dir: &Path) -> GitHubCli {
+        let path = dir.join("gh");
+        let script = r#"#!/bin/sh
+cd "$(dirname "$0")" || exit 1
+printf '%s\n' "$@" > args
+cat reply; cat stderr >&2; exit "$(cat status)"
+"#;
+        fs::write(&path, script).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        GitHubCli { path, token: None }
+    }
+
+    fn action(value: Value) -> ItemAction {
+        serde_json::from_value(value).unwrap()
+    }
+
+    #[tokio::test]
+    async fn an_action_passes_on_what_the_user_wrote_and_why_github_refuses() {
+        let dir = tempfile::tempdir().unwrap();
+        let gh = fake_gh(dir.path());
+        let answer = |reply: Value, stderr: &str, status: &str| {
+            for (file, text) in [("reply", reply.to_string().as_str()), ("stderr", stderr), ("status", status)] {
+                fs::write(dir.path().join(file), text).unwrap();
+            }
+        };
+
+        answer(json!({ "data": {} }), "", "0");
+        let body = "@me \"quotes\" $id {}\nsecond=line";
+        act(&gh, "I_1", action(json!({ "type": "comment", "body": body }))).await.unwrap();
+        let args = fs::read_to_string(dir.path().join("args")).unwrap();
+        assert!(args.contains("addComment(") && !args.contains("mutation{"));
+        assert!(args.ends_with(&format!("-f\nid=I_1\n-f\nbody={body}\n")));
+
+        let head = "a".repeat(40);
+        act(&gh, "PR_1", action(json!({ "type": "merge", "method": "SQUASH", "head": head }))).await.unwrap();
+        let args = fs::read_to_string(dir.path().join("args")).unwrap();
+        assert!(args.contains("expectedHeadOid:$head") && args.contains(&format!("head={head}")));
+
+        let refused = json!({ "data": null, "errors": [{ "message": "At least 1 approving review is required." }] });
+        answer(refused, "gh: At least 1 approving review is required.", "1");
+        let approve = || action(json!({ "type": "review", "approve": true, "body": "" }));
+        let issue = act(&gh, "PR_1", approve()).await.unwrap_err();
+        assert_eq!((issue.code.as_str(), issue.message.as_str()), ("refused", "At least 1 approving review is required."));
+
+        answer(json!(null), "error connecting to api.github.com", "1");
+        let issue = act(&gh, "PR_1", approve()).await.unwrap_err();
+        assert!(issue.code == "offline" && issue.message.contains("may have gone through"));
+
+        fs::remove_file(dir.path().join("args")).unwrap();
+        for kind in ["comment", "review"] {
+            let empty = action(json!({ "type": kind, "approve": false, "body": " \n" }));
+            assert_eq!(act(&gh, "PR_1", empty).await.unwrap_err().code, "text");
+        }
+        assert!(!dir.path().join("args").exists());
+    }
+
+    /// The actions as `GitHubItemAction` in `src/lib/api.ts` writes them.
+    #[test]
+    fn every_action_of_the_frontend_has_its_mutation() {
+        for (sent, name, variables) in [
+            (json!({ "type": "comment", "body": "Hi" }), "addComment", "body"),
+            (json!({ "type": "merge", "method": "SQUASH", "head": "a" }), "mergePullRequest", "method head"),
+            (json!({ "type": "review", "approve": true, "body": "" }), "addPullRequestReview", "event"),
+            (json!({ "type": "review", "approve": false, "body": "No" }), "addPullRequestReview", "event body"),
+            (json!({ "type": "markReady" }), "markPullRequestReadyForReview", ""),
+            (json!({ "type": "close", "pull": true }), "closePullRequest", ""),
+            (json!({ "type": "close", "pull": false }), "closeIssue", ""),
+            (json!({ "type": "reopen", "pull": true }), "reopenPullRequest", ""),
+            (json!({ "type": "reopen", "pull": false }), "reopenIssue", ""),
+            (json!({ "type": "label", "id": "L", "on": true }), "addLabelsToLabelable", "label"),
+            (json!({ "type": "label", "id": "L", "on": false }), "removeLabelsFromLabelable", "label"),
+            (json!({ "type": "assignee", "id": "U", "on": true }), "addAssigneesToAssignable", "user"),
+            (json!({ "type": "assignee", "id": "U", "on": false }), "removeAssigneesFromAssignable", "user"),
+            (json!({ "type": "reviewer", "id": "U" }), "requestReviews", "user"),
+        ] {
+            let (query, given) = mutation(action(sent)).unwrap();
+            assert!(query.contains(&format!("{{{name}(input:")), "{name}: {query}");
+            assert_eq!(given.iter().map(|(name, _)| *name).collect::<Vec<_>>().join(" "), variables, "{name}");
+            for (variable, _) in given {
+                assert!(query.contains(&format!("${variable}:")), "{name}: {variable}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_reviewer_that_github_drops_is_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        let gh = fake_gh(dir.path());
+        fs::write(dir.path().join("stderr"), "").unwrap();
+        fs::write(dir.path().join("status"), "0").unwrap();
+        let requests = json!([{ "requestedReviewer": { "id": "U_1" } }, { "requestedReviewer": {} }]);
+        let reply = json!({ "data": { "requestReviews": { "pullRequest": { "reviewRequests": { "nodes": requests } } } } });
+        fs::write(dir.path().join("reply"), reply.to_string()).unwrap();
+        let ask = |id: &str| action(json!({ "type": "reviewer", "id": id }));
+        act(&gh, "PR_1", ask("U_1")).await.unwrap();
+        assert_eq!(act(&gh, "PR_1", ask("U_2")).await.unwrap_err().code, "refused");
+    }
+
+    #[tokio::test]
+    async fn open_issues_come_from_all_pages_of_the_account() {
+        let dir = tempfile::tempdir().unwrap();
+        let gh = fake_gh(dir.path());
+        let page = |number: u64| {
+            json!({ "data": { "viewer": { "login": "Me" }, "repository": { "issues": { "nodes": [{ "number": number }] } } } })
+        };
+        for (file, text) in [("reply", json!([page(2), page(1)]).to_string()), ("stderr", String::new()), ("status", "0".into())] {
+            fs::write(dir.path().join(file), text).unwrap();
+        }
+        assert_eq!(open_issues(&gh, "me/app", "me").await.unwrap(), [json!({ "number": 2 }), json!({ "number": 1 })]);
+        assert_eq!(open_issues(&gh, "me/app", "work").await.unwrap_err().code, "access");
+
+        fs::write(dir.path().join("status"), "1").unwrap();
+        fs::write(dir.path().join("stderr"), "gh: Could not resolve to a Repository").unwrap();
+        let list = RepositoryIssues { repository: "me/app".into(), account: "me".into(), issues: open_issues(&gh, "me/app", "me").await.into() };
+        assert_eq!(json!(list)["issues"]["error"]["code"], "access");
+    }
+}
