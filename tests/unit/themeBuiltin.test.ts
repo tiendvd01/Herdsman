@@ -14,7 +14,7 @@ describe('built-in themes', () => {
     const theme = byId(id);
     const { colors } = theme;
     expect(contrast(colors.git_ignored_fg, colors.foreground)).toBeGreaterThanOrEqual(1.2);
-    for (const background of [colors.background, colors.surface, colors.muted, mix(colors.background, colors.accent, 60), colors.accent]) {
+    for (const background of [colors.background, colors.surface, colors.muted, mix(colors.background, colors.accent, 60), colors.accent, colors.selected]) {
       expect(contrast(colors.git_ignored_fg, background)).toBeGreaterThanOrEqual(4.5);
     }
   });

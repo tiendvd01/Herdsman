@@ -257,7 +257,7 @@ export function HistoryPanel({ selectedProjectId, selectedSessionId, active }: {
                 <li key={id} className="min-w-0 px-2 py-1">
                   <Button type="button" variant="ghost" aria-current={current || undefined}
                     aria-disabled={opening || (!!codex && !stored && scopedStoredPending)} onClick={() => void open(row)}
-                    className={cn('h-auto w-full min-w-0 flex-col items-start gap-1 whitespace-normal px-2 py-1.5 text-left', current && 'border-edge bg-muted hover:bg-muted')}>
+                    className={cn('h-auto w-full min-w-0 flex-col items-start gap-1 whitespace-normal px-2 py-1.5 text-left', current && 'border-edge bg-selected hover:bg-selected')}>
                     <TruncatedText className="block w-full truncate text-sm font-semibold">{title}</TruncatedText>
                     {snippet && <TruncatedText className="line-clamp-2 w-full break-words text-xs font-normal text-muted-foreground">{snippet}</TruncatedText>}
                     <span className="flex w-full min-w-0 items-center gap-1.5 text-xs font-normal text-muted-foreground">

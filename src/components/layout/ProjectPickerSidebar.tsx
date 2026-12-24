@@ -13,12 +13,13 @@ interface Props {
   onSelect: (id: string) => void;
 }
 
-const row = 'h-auto min-h-8.5 shrink-0 justify-start gap-2 px-2 py-1 text-left aria-[current]:border-edge aria-[current]:bg-muted aria-[current]:font-semibold';
+const row = 'h-auto min-h-8.5 shrink-0 justify-start gap-2 px-2 py-1 text-left aria-[current]:border-edge aria-[current]:bg-selected aria-[current]:font-semibold';
 
-/** The first letter of a project, as on its tab in the title bar. */
-export function ProjectLetter({ name, className }: { name: string; className?: string }) {
+/** The first letter of a project, as on its tab in the title bar. `sort` is its number, which moving the tabs does not change, so it keeps its colour. */
+export function ProjectLetter({ name, sort, className }: { name: string; sort: number; className?: string }) {
   return (
-    <span aria-hidden="true" className={cn('grid size-5 shrink-0 place-items-center rounded-[5px] bg-foreground font-display text-[11px] leading-none font-extrabold text-background', className)}>
+    <span aria-hidden="true" style={{ background: `var(--project-${sort % 6 + 1})` }}
+      className={cn('grid size-5 shrink-0 place-items-center rounded-[5px] border-[1.5px] border-edge font-display text-[11px] leading-none font-extrabold text-project-foreground', className)}>
       {(name.match(/\p{L}/u)?.[0] ?? name[0])?.toUpperCase()}
     </span>
   );
@@ -53,11 +54,11 @@ export function ProjectPickerSidebar({ projects, selectedId, allProjectsId, pend
             All projects
           </Button>
         )}
-        {projects.map(({ id, name, path }) => (
+        {projects.map(({ id, name, path, sort }) => (
           <Button key={id} size="sm" variant="ghost"
             aria-current={selectedId === id ? 'true' : undefined} title={path}
             className={row} onClick={() => onSelect(id)}>
-            <ProjectLetter name={name} />
+            <ProjectLetter name={name} sort={sort} />
             <span className="min-w-0">
               <span className="block truncate">{name}</span>
               {duplicates.has(name) && <span className="block whitespace-normal break-all text-xs text-muted-foreground">{path}</span>}

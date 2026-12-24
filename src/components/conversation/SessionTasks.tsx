@@ -202,7 +202,7 @@ export function SessionTasks({ session, items, workers = [] }: {
                             setOpen(true);
                           }}>
                           <span aria-hidden="true">
-                            {isSubagent(entry) ? <StatusDot status={activityRobot[entry.status] ?? 'idle'} label="" className="size-5!" /> : <Icon />}
+                            {isSubagent(entry) ? <StatusDot status={activityRobot[entry.status] ?? 'idle'} label="" className="size-5!" /> : <Icon className={cn(entry.status === 'running' && 'text-st-working')} />}
                           </span>
                           <span className={cn('min-w-0 flex-1 truncate text-left', !isSubagent(entry) && 'font-mono text-xs')}
                             title={entry.label}>{entry.label}</span>

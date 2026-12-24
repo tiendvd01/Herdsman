@@ -20,6 +20,7 @@ import { RIGHT } from '@/lib/layout';
 import { useLayoutWidths } from '@/lib/useLayoutWidths';
 import { ResizeHandle } from '@/components/layout/ResizeHandle';
 import { Button } from '@/components/ui/button';
+import { Meter } from '@/components/ui/meter';
 import { StatusDot } from '@/components/ui/status-dot';
 import { fileIcon, fileRow, gitStatusMarker, gitStatusPresentation, selectedFileRow } from '@/components/files/fileRows';
 import { materialFileIcon } from '@/components/files/materialFileIcons';
@@ -113,7 +114,7 @@ export function RightPanel({ pullRequestsByProject }: { pullRequestsByProject?: 
                   <TabsTrigger
                     value={id}
                     aria-label={label}
-                    className="size-8 shrink-0 justify-center rounded-md p-0 transition-colors hover:bg-accent motion-reduce:transition-none aria-selected:hover:bg-secondary"
+                    className="size-8 shrink-0 justify-center rounded-md p-0 transition-colors hover:bg-accent motion-reduce:transition-none"
                   >
                     <Icon aria-hidden="true" />
                   </TabsTrigger>
@@ -241,6 +242,8 @@ const agentBranch = 'ml-6 flex flex-col gap-3 pl-3';
 /** Joins an agent to its parent; the second line leads on to the next agent. */
 const elbow = 'relative before:absolute before:-top-3 before:-left-3 before:h-10 before:w-3 before:rounded-bl-md before:border-b-[1.5px] before:border-l-[1.5px] before:border-edge not-last:after:absolute not-last:after:top-0 not-last:after:-bottom-3 not-last:after:-left-3 not-last:after:border-l-[1.5px] not-last:after:border-edge';
 
+const BAR: Record<SessionStatus, string> = { idle: 'bg-st-idle', working: 'bg-info', blocked: 'bg-attention', done: 'bg-success', error: 'bg-failed' };
+
 function AgentRow({ node, sessionId, selected, toggle }: {
   node: AgentNode;
   sessionId: string;
@@ -262,9 +265,7 @@ function AgentRow({ node, sessionId, selected, toggle }: {
           {node.progress != null && st !== 'done' ? `${node.progress}%` : undefined}
         </AgentStatus>
         {pct != null ? (
-          <span aria-hidden="true" className="mt-1 h-2 w-full overflow-hidden rounded-full border border-edge bg-code">
-            <span className="block h-full bg-primary" style={{ width: `${pct}%` }} />
-          </span>
+          <Meter pct={pct} fill={BAR[st]} className="mt-1 w-full" />
         ) : null}
       </Button>
       {selected === node.terminal && (

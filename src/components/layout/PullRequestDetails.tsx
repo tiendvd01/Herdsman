@@ -38,19 +38,27 @@ const ciStatus: Record<string, Status> = {
 
 const reviewStatus: Record<string, Status> = {
   APPROVED: { value: 'Approved', variant: 'success', icon: Check },
-  CHANGES_REQUESTED: { value: 'Changes requested', variant: 'danger', icon: MessageSquareWarning },
-  REVIEW_REQUIRED: { value: 'Review required', variant: 'info', icon: Eye },
+  CHANGES_REQUESTED: { value: 'Changes requested', variant: 'warn', icon: MessageSquareWarning },
+  REVIEW_REQUIRED: { value: 'Review required', variant: 'muted', icon: Eye },
 };
 
-/** Yellow only for what waits for this user: a requested review, or the own branch that is behind. */
+/** The colour of the number or the icon of a pull request, by its state. */
+export const PULL_COLOR: Record<string, string> = {
+  Open: 'text-diff-add-fg',
+  Draft: 'text-muted-foreground',
+  Merged: 'text-[color:color-mix(in_srgb,var(--git-graph-purple),var(--foreground))]',
+  Closed: 'text-destructive',
+};
+
+/** Yellow only for what the user can act on, such as a requested review or the own branch that is behind. Blue only for what runs. */
 export function pullRequestProgress(pr: Omit<PullRequest, 'role'> & { role?: PullRequest['role'] }) {
   const status = pr.state?.toLowerCase();
-  const state: Status = status === 'merged' ? { value: 'Merged', variant: 'info', icon: GitMerge }
-    : status === 'closed' ? { value: 'Closed', variant: 'muted', icon: GitPullRequestClosed }
+  const state: Status = status === 'merged' ? { value: 'Merged', variant: 'merged', icon: GitMerge }
+    : status === 'closed' ? { value: 'Closed', variant: 'danger', icon: GitPullRequestClosed }
     : pr.isDraft ? { value: 'Draft', variant: 'muted', icon: GitPullRequestDraft }
     : { value: 'Open', variant: 'success', icon: GitPullRequest };
   const base: Status = pr.mergeStateStatus === 'BEHIND'
-    ? { value: `Update from ${pr.baseRefName || 'base branch'}`, variant: pr.role === 'authored' ? 'warn' : 'info', icon: ArrowDownToLine }
+    ? { value: `Update from ${pr.baseRefName || 'base branch'}`, variant: pr.role === 'authored' ? 'warn' : 'muted', icon: ArrowDownToLine }
     : pr.mergeStateStatus === 'DIRTY'
       ? { value: 'Merge conflict', variant: 'danger', icon: GitMergeConflict }
       : pr.mergeStateStatus === 'UNKNOWN' ? unknown : { value: 'No update reported', variant: 'muted', icon: Check };

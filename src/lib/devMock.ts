@@ -157,7 +157,7 @@ export function installDevMock() {
           }
           const project = {
             id: crypto.randomUUID(), name: a.path.split('/').filter(Boolean).pop() ?? a.path,
-            path: a.path, sort: projects.length, created_at: Date.now(), missing: false,
+            path: a.path, sort: projects.length + 1, created_at: Date.now(), missing: false,
           };
           projects.push(project);
           return { ...project };

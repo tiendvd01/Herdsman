@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from '@/components/ui/empty';
 import { Input } from '@/components/ui/input';
+import { Meter } from '@/components/ui/meter';
 import { Spinner } from '@/components/ui/spinner';
 import { toast } from '@/components/ui/toast';
 import { openSession } from '@/lib/actions';
@@ -81,9 +82,7 @@ function UsageMeter({ label, value, detail }: { label: keyof typeof metrics; val
         <span className="inline-flex items-center gap-1.5 font-semibold"><Icon className="size-4" aria-hidden="true" />{label}</span>
         <span className="font-mono text-sm font-semibold tabular-nums">{formatPercent(value)}</span>
       </div>
-      <div aria-hidden="true" className="h-2 overflow-hidden rounded-full border border-edge bg-code">
-        <div className="h-full bg-foreground" style={{ width: `${Math.min(100, Math.max(0, value ?? 0))}%` }} />
-      </div>
+      <Meter pct={value ?? 0} />
       <p className="text-xs text-muted-foreground">{detail}</p>
     </div>
   );

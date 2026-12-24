@@ -9,7 +9,7 @@ import { api, errMsg } from '@/lib/api';
 const statuses = {
   connected: { label: 'Connected', variant: 'success' },
   disconnected: { label: 'Disconnected', variant: 'danger' },
-  detected: { label: 'Detected', variant: 'outline' },
+  detected: { label: 'Detected', variant: 'success' },
   missing: { label: 'Not found', variant: 'outline' },
 } as const;
 

@@ -851,7 +851,7 @@ export function Composer({
                 aria-selected={i === slashIdx}
                 key={s.cmd}
                 title={s.label ? `${s.cmd}\n${s.desc}` : s.desc}
-                className={cn('flex h-8 shrink-0 items-center gap-3 rounded-sm border-[1.5px] border-transparent px-2 text-left hover:bg-accent', i === slashIdx && 'border-edge bg-accent')}
+                className={cn('flex h-8 shrink-0 items-center gap-3 rounded-sm border-[1.5px] border-transparent px-2 text-left hover:bg-accent', i === slashIdx && 'border-edge bg-selected hover:bg-selected')}
                 onMouseMove={() => setSlashIdx(i)}
                 onClick={() => pickSlash(s.cmd)}
               >
@@ -877,7 +877,7 @@ export function Composer({
                 aria-selected={i === mentionIdx}
                 key={f.path}
                 title={f.path}
-                className={cn('flex h-8 shrink-0 items-center gap-2 rounded-sm border-[1.5px] border-transparent px-2 text-left hover:bg-accent', i === mentionIdx && 'border-edge bg-accent')}
+                className={cn('flex h-8 shrink-0 items-center gap-2 rounded-sm border-[1.5px] border-transparent px-2 text-left hover:bg-accent', i === mentionIdx && 'border-edge bg-selected hover:bg-selected')}
                 onMouseMove={() => setMentionIdx(i)}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => pickMention(f.path, f.directory)}

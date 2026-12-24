@@ -162,7 +162,7 @@ function Choices({ where, onChange, onDone }: {
           {options.map(({ label, note, choice }, index) => (
             <li key={choice.kind === 'worktree' ? choice.path : label} id={`${id}-${index}`} role="option" aria-selected={index === active} title={label}
               onMouseDown={(event) => event.preventDefault()} onClick={() => pick(choice)}
-              className="flex cursor-pointer items-center gap-2 rounded-sm border-[1.5px] border-transparent px-2 py-1 text-sm hover:bg-accent aria-selected:border-edge aria-selected:bg-accent">
+              className="flex cursor-pointer items-center gap-2 rounded-sm border-[1.5px] border-transparent px-2 py-1 text-sm hover:bg-accent aria-selected:border-edge aria-selected:bg-selected">
               {choice.kind === 'project' ? <Folder aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
                 : <GitBranch aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />}
               <span className="min-w-0 flex-1 truncate">{label}</span>

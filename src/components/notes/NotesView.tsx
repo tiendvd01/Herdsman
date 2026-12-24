@@ -54,7 +54,7 @@ export function NotesView() {
                 <li key={n.id}>
                   <button type="button" aria-current={n.id === selected?.id ? 'true' : undefined} onClick={() => setSelectedId(n.id)}
                     className={cn('w-full cursor-pointer rounded-md border-[1.5px] border-transparent px-2 py-1.5 text-left text-sm font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                      n.id === selected?.id && 'border-edge bg-muted font-semibold hover:bg-muted')}>
+                      n.id === selected?.id && 'border-edge bg-selected font-semibold hover:bg-selected')}>
                     <span className="block truncate">{dayLabel(n.noteDate)}</span>
                     <span className="line-clamp-1 text-xs font-normal text-muted-foreground wrap-anywhere">{n.body.replace(/[#*`>-]/g, '').trim() || 'Empty'}</span>
                   </button>

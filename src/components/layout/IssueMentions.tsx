@@ -210,7 +210,7 @@ export function IssueMentionsView() {
               const { threadId, repository, number, title, reason, unread, updatedAt } = mention;
               const date = new Date(updatedAt);
               return (
-                <li key={threadId} className="relative flex min-w-0 items-center justify-between gap-3 p-3 outline-edge hover:bg-muted has-aria-expanded:z-10 has-aria-expanded:bg-muted has-aria-expanded:outline-[1.5px]">
+                <li key={threadId} className="relative flex min-w-0 items-center justify-between gap-3 p-3 outline-edge hover:bg-muted has-aria-expanded:z-10 has-aria-expanded:bg-selected has-aria-expanded:outline-[1.5px]">
                   <button
                     type="button"
                     aria-label={`${title} · ${repository} #${number} · View issue details`}
@@ -227,7 +227,7 @@ export function IssueMentionsView() {
                     <div className="flex flex-wrap items-center gap-2">
                       <h3 className="wrap-anywhere text-sm font-semibold">{title}</h3>
                       {reason === 'assign' && <Badge>Assigned</Badge>}
-                      {unread && <Badge variant="info">Unread</Badge>}
+                      {unread && <Badge variant="warn">Unread</Badge>}
                     </div>
                     <div className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
                       <span className="font-mono wrap-anywhere">{repository} #{number}</span>

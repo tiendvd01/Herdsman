@@ -157,7 +157,7 @@ function ProjectTab({ project, selected, reorder, sessions, closing, onClose }: 
                 <AlertTriangle role="img" aria-label="The project folder no longer exists" className="size-4 shrink-0 text-destructive" />
               </Tooltip>
             ) : (
-              <ProjectLetter name={project.name} />
+              <ProjectLetter name={project.name} sort={project.sort} />
             )}
             <TruncatedText className="min-w-0 truncate">{project.name}</TruncatedText>
             {' '}

@@ -2,7 +2,7 @@ import * as React from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 
-// Flat, so that it does not look like a button. Only what needs the user or has failed has a colour.
+// Flat, so that it does not look like a button.
 const chip = 'bg-secondary text-secondary-foreground';
 
 const badgeVariants = cva('inline-flex h-5 shrink-0 items-center gap-1.5 rounded-sm px-2 text-xs font-medium whitespace-nowrap [&_svg]:size-3 [&_svg]:shrink-0', {
@@ -11,10 +11,11 @@ const badgeVariants = cva('inline-flex h-5 shrink-0 items-center gap-1.5 rounded
       default: 'bg-primary text-primary-foreground',
       outline: chip,
       muted: `${chip} font-mono font-normal`,
-      success: chip,
-      info: chip,
+      success: 'bg-success text-success-foreground',
+      info: 'bg-info text-info-foreground',
       warn: 'bg-attention text-attention-foreground',
       danger: 'bg-failed text-failed-foreground',
+      merged: 'bg-[color-mix(in_srgb,var(--git-graph-purple)_15%,var(--background))] text-foreground',
     },
   },
   defaultVariants: { variant: 'outline' },

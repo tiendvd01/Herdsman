@@ -579,12 +579,13 @@ function TurnSummary({ end, collapsible, open, onToggle }: {
 }) {
   const status = end.interrupted ? 'Stopped' : end.failed ? 'Failed' : undefined;
   if (!collapsible) {
-    return <p className="pt-3 text-sm text-muted-foreground">{status}</p>;
+    return <p className={cn('pt-3 text-sm', status === 'Failed' ? 'text-destructive' : 'text-muted-foreground')}>{status}</p>;
   }
   const duration = end.durationMs == null ? undefined : `Worked for ${formatElapsed(Math.round(end.durationMs / 1000))}`;
   return (
     <button type="button" aria-expanded={open} onClick={onToggle}
-      className="mt-3 inline-flex cursor-pointer items-center gap-1 rounded py-1 text-sm text-muted-foreground tabular-nums hover:text-foreground focus-visible:outline-offset-2">
+      className={cn('mt-3 inline-flex cursor-pointer items-center gap-1 rounded py-1 text-sm text-muted-foreground tabular-nums hover:text-foreground focus-visible:outline-offset-2',
+        status === 'Failed' && 'text-destructive')}>
       {duration ?? 'Activity'}{status && ` · ${status.toLowerCase()}`}
       <ChevronRight aria-hidden="true" className={`size-4 transition-transform motion-reduce:transition-none ${open ? 'rotate-90' : ''}`} />
     </button>

@@ -1,13 +1,12 @@
 export const fileRow = 'justify-start gap-1.5';
-export const selectedFileRow = 'border-edge bg-muted font-semibold hover:bg-muted';
-/** Grey, because colour here is only for the Git status. */
-export const fileIcon = 'size-4 shrink-0 grayscale';
+export const selectedFileRow = 'border-edge bg-selected font-semibold hover:bg-selected';
+export const fileIcon = 'size-4 shrink-0';
 export const filePanelHeader = 'flex h-panel-bar shrink-0 items-center gap-2 border-b-[1.5px] border-edge px-3 text-xs';
 
 const conflictStatuses = new Set(['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU']);
 const added = 'bg-diff-add text-diff-add-fg';
 const deleted = 'bg-diff-del text-diff-del-fg';
-const changed = 'bg-secondary text-secondary-foreground';
+const changed = 'bg-diff-mod text-diff-mod-fg';
 const gitStatusKinds = [
   ['D', 'Deleted', deleted],
   ['R', 'Renamed', changed],

@@ -3,8 +3,9 @@ import { isTauri } from '@tauri-apps/api/core';
 import { queryOptions, useQueries, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { EngineIcon, ENGINE_LABEL } from '@/components/ui/engine-icon';
+import { Meter } from '@/components/ui/meter';
 import { Tooltip } from '@/components/ui/tooltip';
-import { limitView, type UsageLevel } from '@/lib/usageFormat';
+import { limitView } from '@/lib/usageFormat';
 import { useSessionStore } from '@/stores/useSessionStore';
 import { api } from '@/lib/api';
 import type { UsageProvider } from '@/lib/types';
@@ -21,12 +22,6 @@ const usageQuery = (engine: UsageProvider) => queryOptions({
   refetchInterval: 30_000,
   retry: false,
 });
-
-const fill: Record<UsageLevel, string> = {
-  normal: 'bg-foreground',
-  warn: 'border-r border-edge bg-attention',
-  danger: 'border-r border-edge bg-failed',
-};
 
 export function AccountUsage() {
   const client = useQueryClient();
@@ -81,10 +76,7 @@ export function AccountUsage() {
                   <span>{label}</span>
                   <span className="tabular-nums text-muted-foreground">{view.text}</span>
                 </div>
-                <div aria-hidden="true" className="h-2 overflow-hidden rounded-full border border-edge bg-code">
-                  <div className={`h-full ${fill[view.level]}`}
-                    style={{ width: view.text === '—' ? '0%' : view.text.replace('~', '') }} />
-                </div>
+                <Meter pct={view.pct ?? 0} />
                 {view.resetText && <span className="text-xs text-muted-foreground">Resets in {view.resetText}</span>}
               </div>
             ))}

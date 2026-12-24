@@ -120,8 +120,8 @@ const statuses: Record<string, Chip> = {
   timed_out: { value: 'Timed out', variant: 'danger', icon: CircleAlert },
   action_required: { value: 'Action required', variant: 'warn', icon: CircleAlert },
   approved: { value: 'Approved', variant: 'success', icon: Check },
-  changes_requested: { value: 'Changes requested', variant: 'danger', icon: MessageSquareWarning },
-  commented: { value: 'Commented', variant: 'info', icon: Minus },
+  changes_requested: { value: 'Changes requested', variant: 'warn', icon: MessageSquareWarning },
+  commented: { value: 'Commented', variant: 'muted', icon: Minus },
   dismissed: { value: 'Dismissed', variant: 'muted', icon: Minus },
 };
 const unknown: Chip = { value: 'Unknown', variant: 'muted', icon: CircleHelp };

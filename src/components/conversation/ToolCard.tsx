@@ -171,6 +171,7 @@ export function ToolCard({ item, disconnected = false, action, openFile, session
   const shown = status ?? label;
   const waits = shown === 'Waiting for input' || shown === 'Awaiting approval';
   const bad = !waits && (error || shown === 'Denied');
+  const runs = shown === 'Running' || shown === 'In progress';
   const toolLabel = (
     <>
       <TraceIcon><Icon /></TraceIcon>
@@ -212,9 +213,9 @@ export function ToolCard({ item, disconnected = false, action, openFile, session
             )}
             {diff ? <DiffStat {...diffStats(diff.lines)} /> : null}
             {item.steps ? <span className="shrink-0 font-mono text-xs text-muted-foreground">{item.steps} steps</span> : null}
-            <Badge variant={waits ? 'warn' : bad ? 'danger' : 'outline'}>
+            <Badge variant={waits ? 'warn' : bad ? 'danger' : shown === 'Succeeded' ? 'success' : runs ? 'info' : 'outline'}>
               {waits ? <Clock aria-hidden="true" /> : bad ? <X aria-hidden="true" /> : shown === 'Succeeded' ? <Check aria-hidden="true" />
-                : shown === 'Running' || shown === 'In progress' ? <span aria-hidden="true"><Spinner /></span> : null}
+                : runs ? <span aria-hidden="true"><Spinner className="text-current" /></span> : null}
               {shown}
             </Badge>
             {hasDetails && <ChevronDown aria-hidden="true" className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform duration-150', open && 'rotate-180')} />}

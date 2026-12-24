@@ -1,14 +1,15 @@
 // The herd in front of its fence, with the herdsman. Decoration for a chat that is still empty.
-import { EYES } from '@/components/ui/status-dot';
+import { EYES, HEAD } from '@/components/ui/status-dot';
+import type { SessionStatus } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
 /** The robots of status-dot.tsx with a body. */
-const HERD = [
-  { x: 62, y: 94, scale: 3.06, eyes: EYES.working },
-  { x: 146, y: 112, scale: 2.46, eyes: EYES.done, resting: true },
-  { x: 214, y: 82, scale: 3.47, eyes: EYES.blocked },
-  { x: 306, y: 118, scale: 2.24, eyes: EYES.idle, resting: true },
-  { x: 372, y: 58, scale: 4.28, eyes: EYES.working, herdsman: true },
+const HERD: { x: number; y: number; scale: number; status: SessionStatus; herdsman?: boolean }[] = [
+  { x: 62, y: 94, scale: 3.06, status: 'working' },
+  { x: 146, y: 112, scale: 2.46, status: 'done' },
+  { x: 214, y: 82, scale: 3.47, status: 'blocked' },
+  { x: 306, y: 118, scale: 2.24, status: 'idle' },
+  { x: 372, y: 58, scale: 4.28, status: 'working', herdsman: true },
 ];
 
 export function HerdDrawing({ className }: { className?: string }) {
@@ -20,10 +21,10 @@ export function HerdDrawing({ className }: { className?: string }) {
         {[34, 144, 254, 364, 474].map((x) => <rect key={x} x={x} y="72" width="12" height="74" rx="4" />)}
       </g>
       <path d="M2 184H518" />
-      {HERD.map(({ x, y, scale, eyes, resting, herdsman }) => (
+      {HERD.map(({ x, y, scale, status, herdsman }) => (
         <g key={x} transform={`translate(${x} ${y}) scale(${scale})`}>
           {/* The outlines are as thick as the fence at every scale. */}
-          <g strokeWidth={2 / scale} className={resting ? 'fill-st-idle' : 'fill-background dark:fill-foreground'}>
+          <g strokeWidth={2 / scale} className={herdsman ? 'fill-background dark:fill-foreground' : HEAD[status]}>
             <path d="M8.5 24v5.4M15.5 24v5.4" />
             <rect x="6" y="17" width="12" height="9.6" rx="4" />
             <path d="M12 7V3.6" />
@@ -31,7 +32,7 @@ export function HerdDrawing({ className }: { className?: string }) {
             <rect x="2" y="6.6" width="20" height="15" rx="7.2" />
           </g>
           <rect x="5" y="10" width="14" height="7.4" rx="3.7" className="fill-foreground stroke-none dark:fill-background" />
-          <path d={eyes.d} strokeWidth={eyes.width} className="stroke-background dark:stroke-foreground" />
+          <path d={EYES[status].d} strokeWidth={EYES[status].width} className="stroke-background dark:stroke-foreground" />
           {herdsman && (
             <g strokeWidth={2 / scale} className="fill-attention">
               <path d="M6 6.6C6 1 8-1.4 12-1.4S18 1 18 6.6z" />
