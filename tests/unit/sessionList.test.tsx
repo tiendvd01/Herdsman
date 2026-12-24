@@ -352,6 +352,23 @@ describe('order', () => {
     expect((await row('Second')).getByText('now')).toBeTruthy();
   });
 
+  it('counts the workers of a session that work or wait for an answer', async () => {
+    list(
+      { id: 'lead', title: 'Coordinator' },
+      { id: 'w1', title: 'Check tests', coordinator_id: 'lead', status: 'working' },
+      { id: 'w2', title: 'Read repo', coordinator_id: 'lead' },
+    );
+    renderSidebar();
+    expect((await row('Coordinator')).getByText('1 active worker')).toBeTruthy();
+    setStatus('w2', { state: 'blocked' });
+    expect((await row('Coordinator')).getByText('2 active workers')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse workers of Coordinator' }));
+    expect((await row('Coordinator')).getByText('2 active workers')).toBeTruthy();
+    setStatus('w1', { state: 'idle', kind: 'turn_complete' });
+    setStatus('w2', { state: 'error' });
+    expect(screen.queryByText(/active worker/)).toBeNull();
+  });
+
   it('lists workers under their coordinator, where they can be collapsed', async () => {
     list(
       { id: 'other', title: 'Other' },
