@@ -15,7 +15,6 @@ vi.mock('@/lib/api', () => ({
   errMsg: (error: Error) => error.message,
 }));
 vi.mock('@/components/conversation/MessageList', () => ({ COLUMN: '', HistoryAttachment: () => null }));
-vi.mock('@/components/composer/ModeSwitcher', () => ({ ModeSwitcher: () => null }));
 vi.mock('@/components/composer/UsageIndicators', () => ({ UsageIndicators: () => null }));
 
 import { api } from '@/lib/api';
@@ -58,7 +57,7 @@ function renderComposer(initial: Partial<Session> = {}) {
   return (next: Partial<Session>) => view.rerender(wrapper({ ...session, ...next }));
 }
 
-const findPicker = (label: string) => screen.findByRole('button', { name: `Model: ${label}` });
+const findPicker = (label: string) => screen.findByRole('button', { name: new RegExp(`^Model: ${label}, Permissions: `) });
 const level = (name: RegExp) => screen.getByRole<HTMLButtonElement>('button', { name });
 
 it('offers Default and the levels of the model in use,', async () => {

@@ -6,10 +6,11 @@ import { listSession } from '@/lib/actions';
 import { api, errCode, errMsg } from '@/lib/api';
 import { findModel } from '@/lib/model';
 import { qk } from '@/lib/queries';
-import type { Engine, ModelList, Session } from '@/lib/types';
+import type { Engine, ModelList, PermissionMode, Session } from '@/lib/types';
 import { useSessionStore } from '@/stores/useSessionStore';
 import { toast } from '@/components/ui/toast';
 import { ModelPicker } from './ModelPicker';
+import { ModeSwitcher } from './ModeSwitcher';
 
 export const modelsKey = (sessionId: string) => ['models', sessionId] as const;
 
@@ -24,7 +25,7 @@ export function useModelList(sessionId: string, enabled = true) {
 }
 
 /** `busy`: a turn runs or starts, so the reasoning level has to stay. */
-export function ModelSwitcher({ session, disabled, busy }: { session: Session; disabled?: boolean; busy?: boolean }) {
+export function ModelSwitcher({ session, mode, disabled, busy }: { session: Session; mode: PermissionMode; disabled?: boolean; busy?: boolean }) {
   const qc = useQueryClient();
   const reported = useSessionStore((s) => s.sessions[session.id]?.model);
   const hasMessages = useSessionStore((s) => !!s.sessions[session.id]?.items.some(({ kind }) => kind === 'user'));
@@ -107,6 +108,7 @@ export function ModelSwitcher({ session, disabled, busy }: { session: Session; d
       model={inUse} onModel={changeModel.mutate}
       efforts={efforts} effort={effort} defaultEffort={defaultEffort} onEffort={(value) => { if (value !== effort) changeEffort({ effort: value }); }}
       effortLocked={busy ? 'The level can change after this turn.' : undefined}
-      fast={list.data?.fast_mode ?? null} onFast={changeSpeed.mutate} />
+      fast={list.data?.fast_mode ?? null} onFast={changeSpeed.mutate}
+      mode={mode} permissions={<ModeSwitcher session={session} mode={mode} />} />
   );
 }

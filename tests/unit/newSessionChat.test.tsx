@@ -75,13 +75,6 @@ const onView = () => useUiStore.getState().sessionByProject.p1;
 const chats = () => newSessionChats(useUiStore.getState(), 'p1');
 const place = () => vi.mocked(api.sessionCreate).mock.lastCall?.[0].place;
 
-async function choose(name: string, option: string) {
-  const trigger = screen.getByRole<HTMLButtonElement>('combobox', { name });
-  await waitFor(() => expect(trigger.disabled).toBe(false));
-  fireEvent.keyDown(trigger, { key: 'ArrowDown' });
-  fireEvent.click(await screen.findByRole('option', { name: option }));
-}
-
 const picker = () => screen.getByRole<HTMLButtonElement>('button', { name: /^Model:/ });
 
 /** Opens the model picker, picks in it and closes it again. */
@@ -94,6 +87,14 @@ async function pick(...names: string[]) {
     fireEvent.click(await screen.findByRole(model ? 'option' : 'button', { name: model ? /Advanced/ : name }));
   }
   fireEvent.click(picker());
+}
+
+/** Opens the permission modes of the model picker. */
+async function openModes() {
+  await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+  fireEvent.click(picker());
+  fireEvent.click(await screen.findByRole('button', { name: /^Permission mode: / }));
+  return within(await screen.findByRole('group', { name: 'Permission mode' }));
 }
 
 const agent = () => within(picker()).getByRole('img', { hidden: true }).getAttribute('aria-label');
@@ -177,7 +178,7 @@ it('opens an empty chat with the focus in the message box and creates nothing', 
 it('starts the session with its first message, after the choices are set', async () => {
   openChat();
   await pick('Codex', 'Advanced', 'High', 'Fast');
-  await choose('Permission mode', 'Auto');
+  fireEvent.click((await openModes()).getByRole('button', { name: 'Auto' }));
   writeMessage();
   await attachNotes();
   fireEvent.keyDown(message(), { key: 'Enter', shiftKey: true });
@@ -640,18 +641,22 @@ describe('the start', () => {
 });
 
 describe('the controls', () => {
-  const permissionMode = () => screen.getByRole('combobox', { name: 'Permission mode' });
+  const permissions = () => /Permissions: (.+)$/.exec(picker().getAttribute('aria-label')!)?.[1];
+  const names = (modes: Awaited<ReturnType<typeof openModes>>, filter = {}) =>
+    modes.getAllByRole('button', filter).map((button) => button.getAttribute('aria-label'));
 
   it.each([
-    ['Claude', 'bypass', 'Default (Bypass)'],
-    ['Claude', null, 'Default (Auto)'],
-    ['Codex', null, 'Default (Ask)'],
-    ['Codex', 'ask', 'Default (Read-only)'],
+    ['Claude', 'bypass', 'Bypass'],
+    ['Claude', null, 'Auto'],
+    ['Codex', null, 'Ask'],
+    ['Codex', 'ask', 'Read-only'],
   ])('names the default permission mode of %s with %s saved', async (engine, saved, label) => {
     vi.mocked(api.settingsGet).mockImplementation(async (key) => key === `${engine.toLowerCase()}_permission_mode_preference` ? saved : null);
     openChat();
     if (engine === 'Codex') await pick('Codex');
-    await waitFor(() => expect(permissionMode().textContent).toBe(label));
+    await waitFor(() => expect(permissions()).toBe(label));
+    expect(names(await openModes(), { pressed: true })).toEqual([label]);
+    expect(within(screen.getByRole('dialog', { name: 'Permission mode' })).getByText('Default')).toBeTruthy();
   });
 
   it('shows plain default permissions while the saved mode loads and after it fails', async () => {
@@ -659,23 +664,38 @@ describe('the controls', () => {
     vi.mocked(api.settingsGet).mockReturnValue(new Promise((_, reject) => { fail = reject; }));
     openChat();
     await waitFor(() => expect(api.settingsGet).toHaveBeenCalledWith('claude_permission_mode_preference'));
-    expect(permissionMode().textContent).toBe('Default permissions');
+    await openModes();
+    const control = () => screen.getByRole('button', { name: /^Permission mode: / }).textContent;
+    expect([control(), permissions()]).toEqual(['Default permissions', undefined]);
     await act(async () => {
       fail(new Error('Settings unavailable'));
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
-    expect(permissionMode().textContent).toBe('Default permissions');
+    expect([control(), permissions()]).toEqual(['Default permissions', undefined]);
   });
 
   it.each([
-    ['Claude', ['Default (Auto)', 'Ask', 'Edit', 'Auto']],
-    ['Codex', ['Default (Ask)', 'Read-only', 'Ask', 'Auto', 'Custom']],
-  ])('lists the permission modes of %s in the session menu order, without Bypass', async (engine, modes) => {
+    ['Claude', ['Ask', 'Edit', 'Auto']],
+    ['Codex', ['Read-only', 'Ask', 'Auto', 'Custom']],
+  ])('lists the permission modes of %s in the order of a session, without Bypass', async (engine, modes) => {
     openChat();
     if (engine === 'Codex') await pick('Codex');
-    await waitFor(() => expect(permissionMode().textContent).toBe(modes[0]));
-    fireEvent.keyDown(permissionMode(), { key: 'ArrowDown' });
-    expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(modes);
+    expect(names(await openModes())).toEqual(modes);
+  });
+
+  it('can go back to Bypass only where it is the default, and then leaves it unset', async () => {
+    vi.mocked(api.settingsGet).mockResolvedValue('bypass');
+    openChat();
+    await waitFor(() => expect(permissions()).toBe('Bypass'));
+    const modes = await openModes();
+    fireEvent.click(modes.getByRole('button', { name: 'Ask' }));
+    await waitFor(() => expect(permissions()).toBe('Ask'));
+    fireEvent.click(modes.getByRole('button', { name: 'Bypass' }));
+    await waitFor(() => expect(permissions()).toBe('Bypass'));
+    writeMessage();
+    await send();
+    await waitFor(() => expect(api.sessionCreate).toHaveBeenCalledOnce());
+    expect(vi.mocked(api.sessionCreate).mock.lastCall?.[0].permissionMode).toBeUndefined();
   });
 
   it('can start with the default model when the models do not load', async () => {
