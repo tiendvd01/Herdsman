@@ -227,6 +227,9 @@ const queuedDrafts = new Map<string, Draft & { id: string }>();
 const unconfirmedSteers = new WeakSet<Draft>();
 
 function UsageLimitBanner({ text, blocked, resetsAt }: { text: string; blocked: boolean; resetsAt?: number }) {
+  // The first sentence names the limit; the percentage after it changes within one usage window.
+  const limit = text.split('.')[0];
+  const dismissed = useUiStore((s) => resetsAt != null && s.dismissedLimits[limit] === resetsAt);
   const [hidden, setHidden] = useState(false);
   useEffect(() => {
     if (resetsAt == null) return;
@@ -234,14 +237,15 @@ function UsageLimitBanner({ text, blocked, resetsAt }: { text: string; blocked: 
     return () => window.clearTimeout(timer);
   }, [resetsAt]);
 
-  if (hidden || (resetsAt != null && resetsAt <= Date.now())) return null;
+  if (hidden || dismissed || (resetsAt != null && resetsAt <= Date.now())) return null;
   return (
     <div className={cn('flex shrink-0 items-center gap-2 rounded-lg px-3 py-1.5 text-xs',
       blocked ? 'border-[1.5px] border-edge bg-failed text-failed-foreground' : 'border border-border bg-surface')}>
       <Gauge aria-hidden="true" className="size-4 shrink-0" />
       <span role={blocked ? 'alert' : 'status'} className="min-w-0 flex-1 break-words">{text}</span>
       <Button size="icon-sm" variant="ghost" className="text-current hover:bg-current/10 hover:text-current active:bg-current/20 focus-visible:ring-current focus-visible:ring-offset-0"
-        aria-label="Dismiss usage limit warning" onClick={() => setHidden(true)}>
+        aria-label="Dismiss usage limit warning"
+        onClick={() => resetsAt == null ? setHidden(true) : useUiStore.getState().dismissLimit(limit, resetsAt)}>
         <X />
       </Button>
     </div>
