@@ -1,4 +1,4 @@
-// The centre of the Projects screen: the session on view with its title line, and the drawer over it.
+// The centre of the screen of a project: the session on view with its title line, and the drawer over it.
 import { useLayoutEffect, useState } from 'react';
 import { PanelLeft, PanelRight } from 'lucide-react';
 import { SessionView } from '@/components/conversation/SessionView';

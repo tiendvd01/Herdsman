@@ -442,6 +442,8 @@ export const api = {
   projectRestore: (id: string) => invoke<Project>('project_restore', { id }),
   projectRename: (id: string, name: string) => invoke<Project>('project_rename', { id, name }),
   projectDelete: (id: string, permanent = false) => invoke<void>('project_delete', { id, confirm: true, permanent }),
+  /** The favicon or logo in the folder of the project; empty when it has none. */
+  projectIcon: (projectId: string) => invoke<ArrayBuffer>('project_icon', { projectId }),
 
   worktreeList: (projectId: string) => invoke<Worktree[]>('worktree_list', { projectId }),
   modelCatalog: (projectId: string, engine: Engine) =>

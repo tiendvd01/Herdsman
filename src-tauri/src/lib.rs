@@ -4,6 +4,7 @@ mod branch_name;
 pub mod commands;
 mod project_files;
 mod project_actions;
+mod project_icon;
 mod project_settings;
 mod worktree_cleanup;
 mod project_skills;
@@ -562,6 +563,7 @@ pub fn run() {
             commands::projects::project_restore,
             commands::projects::project_rename,
             commands::projects::project_delete,
+            project_icon::project_icon,
             commands::projects::worktree_list,
             commands::projects::model_catalog,
             project_settings::project_settings_get,

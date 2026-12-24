@@ -114,6 +114,12 @@ export async function reopenSavedProject(qc: QueryClient, id: string) {
   await qc.invalidateQueries({ queryKey: qk.projects });
 }
 
+/** Shows a project, which gets a tab when it has none. */
+export async function openProject(qc: QueryClient, id: string) {
+  if (!qc.getQueryData<Project[]>(qk.projects)?.some((project) => project.id === id)) await reopenSavedProject(qc, id);
+  useUiStore.getState().selectProject(id);
+}
+
 /** Shows a session in its project, which gets a tab when it has none. */
 export async function openSession(qc: QueryClient, session: Session) {
   const projects = qc.getQueryData<Project[]>(qk.projects) ?? [];

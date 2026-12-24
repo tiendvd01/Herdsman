@@ -14,10 +14,9 @@ import { openFindInView } from '@/lib/findInView';
 import { IS_MAC } from '@/lib/platform';
 import { runZoomAction } from '@/lib/zoomShortcuts';
 import { api, errMsg } from '@/lib/api';
-import { cycleTheme, openClaudeConversation, openInNeovim, openInZed, openSession, reopenSavedProject, requestClose, showNewSession } from '@/lib/actions';
+import { cycleTheme, openClaudeConversation, openInNeovim, openInZed, openProject, openSession, requestClose, showNewSession } from '@/lib/actions';
 import { useSavedProjects, useSessionList } from '@/lib/queries';
 import { sessionPlace, sessionTime, sessionTitle, useView } from '@/lib/sessions';
-import type { Project } from '@/lib/types';
 import { readProjectOrder } from '@/lib/useNavigationOrder';
 import { toast } from '@/components/ui/toast';
 import { cn } from '@/lib/utils';
@@ -256,15 +255,6 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
     }
   }
 
-  async function openProject({ id, closed }: Project) {
-    try {
-      if (closed) await reopenSavedProject(qc, id);
-      ui.selectProject(id);
-    } catch (error) {
-      toast(errMsg(error), 'error');
-    }
-  }
-
   const found = new Set<string>();
   if (showsSessions) {
     const listed = (sessionsQuery.data ?? []).filter(({ project_id }) => !scoped || project_id === scoped.id)
@@ -302,7 +292,7 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
       entries.push({
         key: 'p-' + p.id,
         group: 'Projects',
-        run: () => void openProject(p),
+        run: () => void openProject(qc, p.id).catch((error) => toast(errMsg(error), 'error')),
         kbd: position && hotkey(`tab-${position}`),
         node: <><ProjectLetter name={p.name} sort={p.sort} className="size-6.5" />
           <ResultText title={p.name} detail={pathLabel(p.path)} /></>,
