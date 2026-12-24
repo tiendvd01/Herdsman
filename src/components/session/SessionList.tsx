@@ -4,6 +4,7 @@ import { ChevronRight, Plus } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { useDrafts } from '@/components/composer/Composer';
 import type { WorktreePull } from '@/components/layout/PullRequests';
+import { Count } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { StatusDot } from '@/components/ui/status-dot';
 import { showNewSession } from '@/lib/actions';
@@ -89,7 +90,11 @@ export function SessionList({ project, pulls }: { project: Project; pulls?: Proj
           {groups.map(({ session, workers }) => {
             const { id } = session;
             const open = !collapsed[id];
-            const waiting = workers.some((worker) => (statuses[worker.id]?.state ?? worker.status) === 'blocked');
+            const states = workers.map((worker) => statuses[worker.id]?.state ?? worker.status);
+            const waiting = states.includes('blocked');
+            // One that waits for an answer is still in the middle of its task.
+            const active = states.filter((state) => state === 'working' || state === 'blocked').length;
+            const activeLabel = `${active} active worker${active === 1 ? '' : 's'}`;
             return (
               <li key={id}>
                 {row(session, workers.length > 0 && (
@@ -100,6 +105,12 @@ export function SessionList({ project, pulls }: { project: Project; pulls?: Proj
                       <ChevronRight aria-hidden="true" className={cn(open && 'rotate-90')} />
                     </Button>
                     {!open && waiting && <StatusDot status="blocked" label="A worker waits for an answer" />}
+                    {active > 0 && (
+                      <Count title={activeLabel} className="bg-info text-info-foreground">
+                        <span aria-hidden="true">{active}</span>
+                        <span className="sr-only">{activeLabel}</span>
+                      </Count>
+                    )}
                   </>
                 ))}
                 {workers.length > 0 && (
