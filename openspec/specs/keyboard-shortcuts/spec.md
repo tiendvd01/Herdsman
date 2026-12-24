@@ -59,11 +59,11 @@ Cmd/Ctrl+W SHALL close the terminal that has the focus, or else what the drawer 
 - **THEN** nothing closes, and the message of the new session is kept
 
 ### Requirement: One shortcut starts a session
-The shortcut "New Session" SHALL show the new session chat of the selected project. Its default SHALL be Cmd/Ctrl+N. When a shortcut that the user saved earlier uses these keys, that one SHALL keep them, and "New Session" SHALL be unassigned.
+The shortcut "New Session" SHALL open another new session chat of the selected project with a row of its own, as "New session" in the sidebar does. Its default SHALL be Cmd/Ctrl+N. When a shortcut that the user saved earlier uses these keys, that one SHALL keep them, and "New Session" SHALL be unassigned.
 
 #### Scenario: Default
 - **WHEN** the user presses Cmd/Ctrl+N on the Pull Requests screen
-- **THEN** the new session chat of the selected project is shown
+- **THEN** an empty new session chat of the selected project is shown, with its row at the top of the list
 
 #### Scenario: Saved shortcut uses the keys
 - **WHEN** the user had given Cmd/Ctrl+N to another action before the update

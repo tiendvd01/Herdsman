@@ -3,11 +3,11 @@ import { isTauri } from '@tauri-apps/api/core';
 import type { QueryClient } from '@tanstack/react-query';
 import { api, errMsg, type PromptQueueAction } from './api';
 import { qk, sessionListQuery } from './queries';
-import { isLastInWorktree, newSessionKey, sessionFolder } from './sessions';
+import { isLastInWorktree, sessionFolder } from './sessions';
 import type { ClaudeHit, FolderRef, Place, Project, Session } from './types';
 import { useFileStore } from '@/stores/useFileStore';
-import { NEW_SESSION, useUiStore, type Theme } from '@/stores/useUiStore';
-import { clearComposerDraft, moveComposerDraft } from '@/components/composer/Composer';
+import { NEW_SESSION, newSessionChats, useUiStore, type Theme } from '@/stores/useUiStore';
+import { clearComposerDraft, moveComposerDraft, useDrafts } from '@/components/composer/Composer';
 import { isNeovimTerminal } from '@/components/terminal/TerminalPanel';
 import { toast } from '@/components/ui/toast';
 
@@ -35,26 +35,47 @@ export async function createSession(qc: QueryClient, values: Parameters<typeof a
   return session;
 }
 
-/** Shows the new session chat of a project with the focus in its message box. */
+/** Opens a row for a new session and shows its chat with the focus in the message box. */
 export function showNewSession(projectId: string) {
-  useUiStore.getState().showSession(projectId, null);
-  requestAnimationFrame(() => document.getElementById(`composer-${newSessionKey(projectId)}`)?.focus());
+  const ui = useUiStore.getState();
+  const { next } = newSessionChats(ui, projectId);
+  ui.openNewSession(projectId, next);
+  requestAnimationFrame(() => {
+    document.getElementById(`row-${next}`)?.scrollIntoView?.({ block: 'nearest' });
+    document.getElementById(`composer-${next}`)?.focus();
+  });
+}
+
+/** Closes a new session that was not sent. */
+export function closeNewSession(projectId: string, chat: string) {
+  const ui = useUiStore.getState();
+  const chosen = ui.newSessions[chat] ?? NEW_SESSION;
+  ui.removeNewSession(projectId, chat);
+  setTimeout(focusNewSession);
+  // shortcut: the draft stays in memory for Undo, drop it with the message if large attachments pile up.
+  if (useDrafts.getState().has(chat)) {
+    toast('Closed a session that was not sent.', 'info', { label: 'Undo', run: () => {
+      ui.setNewSession(chat, chosen);
+      ui.openNewSession(projectId, chat);
+    } });
+  }
 }
 
 /** Starts the session of a new session chat. This goes on when the user leaves the chat, and then the view does not change. */
-export async function startSession(qc: QueryClient, projectId: string, place: Place, prompt: Extract<PromptQueueAction, { kind: 'enqueue' }>) {
+export async function startSession(qc: QueryClient, projectId: string, chat: string, place: Place, prompt: Extract<PromptQueueAction, { kind: 'enqueue' }>) {
   const ui = useUiStore.getState();
-  const { engine, model, effort, mode, starting } = ui.newSessions[projectId] ?? NEW_SESSION;
-  if (starting) return;
-  ui.setNewSession(projectId, { starting: true, error: '' });
+  const { engine, model, effort, mode, startedAt } = ui.newSessions[chat] ?? NEW_SESSION;
+  if (startedAt) return;
+  ui.openNewSession(projectId, chat);
+  ui.setNewSession(chat, { startedAt: Date.now(), error: '' });
   let session: Session;
   try {
     session = await createSession(qc, { projectId, place, engine, permissionMode: mode || undefined });
   } catch (error) {
-    // The branch can exist by now, and then the next try has to use it instead of creating it.
-    await Promise.all([qk.branches(projectId), qk.remoteBranches(projectId), qk.worktrees(projectId)]
+    // The branch can exist by now, and then the next try has to use it instead of creating it. The list can still have the session.
+    await Promise.all([qk.sessionList, qk.branches(projectId), qk.remoteBranches(projectId), qk.worktrees(projectId)]
       .map((queryKey) => qc.invalidateQueries({ queryKey, refetchType: 'all' })));
-    ui.setNewSession(projectId, { starting: false, error: errMsg(error) });
+    ui.setNewSession(chat, { startedAt: 0, error: errMsg(error) });
     return;
   }
   const { id } = session;
@@ -62,13 +83,15 @@ export async function startSession(qc: QueryClient, projectId: string, place: Pl
     if (model) await api.sessionSetModel(id, model);
     if (effort) await api.sessionSetReasoningEffort(id, effort, model || session.model, session.reasoning_effort ?? null);
     await api.sessionPromptQueue(id, prompt);
-    clearComposerDraft(newSessionKey(projectId));
+    clearComposerDraft(chat);
   } catch (error) {
-    moveComposerDraft(newSessionKey(projectId), id, prompt.message_id);
+    moveComposerDraft(chat, id, prompt.message_id);
     toast(`The session has started, but its first message was not sent. ${errMsg(error)}`, 'error');
   }
-  ui.clearNewSession(projectId);
-  if (useUiStore.getState().sessionByProject[projectId] === null) ui.setSessionOnView(projectId, id);
+  const now = useUiStore.getState();
+  const onView = now.sessionByProject[projectId] === null && newSessionChats(now, projectId).current === chat;
+  ui.removeNewSession(projectId, chat);
+  if (onView) ui.setSessionOnView(projectId, id);
   void qc.invalidateQueries({ queryKey: qk.allSessions });
 }
 

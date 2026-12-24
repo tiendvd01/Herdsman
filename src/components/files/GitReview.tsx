@@ -12,6 +12,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { api, errMsg, type GitIndexArea, type GitIndexStatus } from '@/lib/api';
 import { qk } from '@/lib/queries';
+import { useNewSessionChats } from '@/lib/sessions';
 import type { Folder, Session, SessionStatus } from '@/lib/types';
 import { useSessionStore, type SessionView } from '@/stores/useSessionStore';
 import { useUiStore } from '@/stores/useUiStore';
@@ -37,7 +38,7 @@ function noteLocation({ path, area, side, line }: NoteTarget) {
   return `${path}:${line} (${gitIndexAreaLabel[area]}, ${side} line)`;
 }
 
-// The notes of each session and new session chat stay in memory until sent, since the side panel unmounts the review on a tab switch.
+// The notes of each session, and of the new session chats of a project, stay in memory until sent, since the side panel unmounts the review on a tab switch.
 const emptyNotes = new Map<string, ReviewNote>();
 const useReviewNotes = create<Map<string, Map<string, ReviewNote>>>(() => new Map());
 
@@ -59,7 +60,7 @@ function canOpenAgentDraft(view: Pick<SessionView, 'closed' | 'error'> | undefin
   return !view?.error && (!view?.closed || status === 'done' || status === 'error');
 }
 
-/** `session` is null for the new session chat. */
+/** `session` is null for a new session chat. */
 export function GitReview({ view, folder, session, status }: {
   view: string;
   folder: Folder;
@@ -69,7 +70,8 @@ export function GitReview({ view, folder, session, status }: {
   const [open, setOpen] = useState(false);
   const notes = useReviewNotes((all) => all.get(view) ?? emptyNotes);
   const liveStatus = useUiStore((state) => session ? state.statuses[session.id]?.state : undefined);
-  const starting = useUiStore((state) => !!state.newSessions[folder.projectId]?.starting);
+  const chat = useNewSessionChats(folder.projectId).current;
+  const starting = useUiStore((state) => !!state.newSessions[chat]?.startedAt);
   const agent = useSessionStore(useShallow((state) => {
     const current = session ? state.sessions[session.id] : undefined;
     return current && { closed: current.closed, error: current.error, status: current.status };
@@ -95,7 +97,7 @@ export function GitReview({ view, folder, session, status }: {
     if (!canDraft || !notes.size) return;
     const body = Array.from(notes.values(), (note) =>
       `- ${noteLocation(note)}\n  Code: ${JSON.stringify(note.excerpt)}\n  Note: ${note.comment}`).join('\n\n');
-    appendComposerDraft(view, `Please address these Git review notes:\n\n${body}`);
+    appendComposerDraft(session ? view : chat, `Please address these Git review notes:\n\n${body}`);
     setOpen(false);
     updateNotes(view, () => emptyNotes);
   }

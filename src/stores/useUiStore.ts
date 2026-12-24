@@ -20,7 +20,7 @@ interface LiveStatus {
   completionTs?: number;
 }
 
-/** The new session chat of a project: what the user chose, and how the start goes. Empty text means the default. */
+/** A new session chat: what the user chose in it, and how the start goes. Empty text means the default. */
 export interface NewSession {
   place:
     | { kind: 'project' }
@@ -31,21 +31,42 @@ export interface NewSession {
   model: string;
   effort: string;
   mode: PermissionMode | '';
-  starting: boolean;
+  /** When the start began; 0 while nothing starts. */
+  startedAt: number;
   error: string;
 }
 
 export const NEW_SESSION: NewSession = {
-  place: { kind: 'project' }, engine: 'claude', model: '', effort: '', mode: '', starting: false, error: '',
+  place: { kind: 'project' }, engine: 'claude', model: '', effort: '', mode: '', startedAt: 0, error: '',
 };
+
+/** The new session chats of a project, by their keys. */
+interface NewSessionChats {
+  /** Those with a row in the list, newest first. */
+  rows: string[];
+  /** The one without a row. "New session" gives it one. */
+  next: string;
+  /** The one that shows while no session is on view. */
+  current: string;
+}
+
+/** Names what the new session chats of a project share, and the first of them. */
+export const newSessionKey = (projectId: string) => `new-session:${projectId}`;
+
+export function newSessionChats(state: Pick<UiState, 'newSessionChats'>, projectId: string): NewSessionChats {
+  const key = newSessionKey(projectId);
+  return state.newSessionChats[projectId] ?? { rows: [], next: key, current: key };
+}
 
 interface UiState {
   projectId: string | null;
-  /** On view in each project: a session, null for the new session chat, no entry for the first of the list. */
+  /** On view in each project: a session, null for a new session chat, no entry for the first of the list. */
   sessionByProject: Record<string, string | null>;
+  /** By the key of the chat. */
   newSessions: Record<string, NewSession | undefined>;
+  newSessionChats: Record<string, NewSessionChats | undefined>;
   selectProject: (projectId: string) => void;
-  /** Selects the project too; null shows its new session chat. */
+  /** Selects the project too; null shows its current new session chat. */
   showSession: (projectId: string, sessionId: string | null) => void;
   /** Changes what is on view in a project without going there; undefined for the first of the list. */
   setSessionOnView: (projectId: string, sessionId: string | null | undefined) => void;
@@ -54,8 +75,11 @@ interface UiState {
   closeRequest: Session | null;
   /** Sessions whose agent is being ended. */
   closing: Record<string, boolean>;
-  setNewSession: (projectId: string, values: Partial<NewSession>) => void;
-  clearNewSession: (projectId: string) => void;
+  setNewSession: (chat: string, values: Partial<NewSession>) => void;
+  /** Puts a chat on view, with a row above the others when it has none. */
+  openNewSession: (projectId: string, chat: string) => void;
+  /** Takes a chat away with its row. */
+  removeNewSession: (projectId: string, chat: string) => void;
   collapsed: Record<string, boolean>;
   rightTab: RightTab;
   gitTreeView: boolean;
@@ -134,6 +158,7 @@ export const useUiStore = create<UiState>()(
       projectId: null,
       sessionByProject: {},
       newSessions: {},
+      newSessionChats: {},
       selectProject: (projectId) => set({ projectId, screen: 'projects' }),
       showSession: (projectId, sessionId) => {
         get().selectProject(projectId);
@@ -149,10 +174,29 @@ export const useUiStore = create<UiState>()(
       },
       closeRequest: null,
       closing: {},
-      setNewSession: (projectId, values) => set((s) => ({
-        newSessions: { ...s.newSessions, [projectId]: { ...NEW_SESSION, ...s.newSessions[projectId], ...values } },
+      setNewSession: (chat, values) => set((s) => ({
+        newSessions: { ...s.newSessions, [chat]: { ...NEW_SESSION, ...s.newSessions[chat], ...values } },
       })),
-      clearNewSession: (projectId) => set((s) => ({ newSessions: { ...s.newSessions, [projectId]: undefined } })),
+      openNewSession: (projectId, chat) => {
+        set((s) => {
+          const { rows, next } = newSessionChats(s, projectId);
+          return { newSessionChats: { ...s.newSessionChats, [projectId]: {
+            rows: rows.includes(chat) ? rows : [chat, ...rows],
+            next: chat === next ? `${newSessionKey(projectId)}:${crypto.randomUUID()}` : next,
+            current: chat,
+          } } };
+        });
+        get().showSession(projectId, null);
+      },
+      removeNewSession: (projectId, chat) => set((s) => {
+        const { rows, next, current } = newSessionChats(s, projectId);
+        return {
+          newSessions: { ...s.newSessions, [chat]: undefined },
+          newSessionChats: { ...s.newSessionChats, [projectId]: {
+            rows: rows.filter((row) => row !== chat), next, current: current === chat ? next : current,
+          } },
+        };
+      }),
       collapsed: {},
       rightTab: 'agents',
       agentOutput: null,

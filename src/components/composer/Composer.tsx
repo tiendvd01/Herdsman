@@ -161,7 +161,7 @@ function DraftAttachmentItem({ image, onSelect, onRemove }: {
   );
 }
 
-// Unsent drafts survive switching conversations (in memory). The new session chat of a project has one too.
+// Unsent drafts survive switching conversations (in memory). Each new session chat has one too.
 interface Draft {
   text: string;
   images: DraftAttachment[];
@@ -169,7 +169,7 @@ interface Draft {
 }
 
 const emptyDraft: Draft = { text: '', images: [] };
-const useDrafts = create<Map<string, Draft>>(() => new Map());
+export const useDrafts = create<Map<string, Draft>>(() => new Map());
 
 function updateDraft(sessionId: string, update: (draft: Draft) => Draft) {
   useDrafts.setState((drafts) => {
