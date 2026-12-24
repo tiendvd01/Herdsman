@@ -27,7 +27,7 @@ export const GitHubAccountContext = createContext('');
 /** Whether a text is in a link, which must not hold a button or another link. */
 const InLink = createContext(false);
 
-function useObjectUrl(blob?: Blob) {
+export function useObjectUrl(blob?: Blob | null) {
   const [url, setUrl] = useState<string>();
   useLayoutEffect(() => {
     if (!blob) return;

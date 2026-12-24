@@ -119,7 +119,7 @@ let mockNotes = [
 ];
 
 export function installDevMock() {
-  let projects: (Project & { removed?: boolean })[] = [{ ...P }, { ...P2 }];
+  let projects: (Project & { removed?: boolean })[] = [{ ...P }, { ...P2 }, { ...P, id: 'p3', name: 'docs-site', path: '/Users/dev/docs-site', sort: 3, removed: true }];
   const fileContents = new Map<string, string>();
   const actions: Record<string, ProjectAction[]> = { p1: [
     { id: 'setup', name: 'Worktree setup', command: 'cp "$HERDSMAN_PROJECT_ROOT/.env" .env\npnpm install', on_worktree_create: true },
@@ -193,6 +193,8 @@ export function installDevMock() {
           }
           return null;
         }
+        case 'project_icon':
+          return a.projectId === 'p1' ? fetch('/src/assets/herdsman-mark.svg').then((file) => file.arrayBuffer()) : new ArrayBuffer(0);
         case 'notes_list':
           return [...mockNotes].sort((x, y) => y.noteDate.localeCompare(x.noteDate) || y.updatedAt - x.updatedAt);
         case 'note_remove':

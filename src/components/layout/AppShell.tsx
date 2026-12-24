@@ -27,6 +27,7 @@ import { StatusBar } from './StatusBar';
 import { NavigationRail } from './NavigationRail';
 import { SettingsSidebar, SettingsView, type SettingsSection } from '@/components/settings/SettingsView';
 import { ProjectBar } from '@/components/project/ProjectBar';
+import { ProjectsView } from '@/components/project/ProjectsView';
 import { CloseSessionDialog } from '@/components/session/CloseSessionDialog';
 import { SessionPane } from '@/components/session/SessionPane';
 import { ProjectMcpSection } from '@/components/settings/ProjectMcpSection';
@@ -157,6 +158,7 @@ export function AppShell() {
           {screen === 'issue-mentions' && <IssuesView />}
           {!projectsVisible && !pullRequestsVisible && screen !== 'issue-mentions' && (
             <div className="tile flex min-h-0 flex-1 flex-col">
+              {screen === 'project-list' && <ProjectsView />}
               {screen === 'notes' && <NotesView />}
               {screen === 'hc-terminals' && <HcTerminals />}
               {screen === 'processes' && <ProcessManager />}

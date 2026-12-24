@@ -36,7 +36,7 @@ vi.mock('@/lib/queries', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/queries')>(),
   useAppInfo: () => ({ data: { hc_connected: true, node_path: '/bin/node' } }),
   useSavedProjects: () => ({ data: [
-    { id: 'a', name: 'Project A' }, { id: 'b', name: 'Project B', closed: true }, { id: 'c', name: 'Local Folder' },
+    { id: 'a', name: 'Project A', path: '/a' }, { id: 'b', name: 'Project B', path: '/b', closed: true }, { id: 'c', name: 'Local Folder', path: '/c' },
   ], isSuccess: true }),
   useGitHubProjects: () => ({ data: [
     { id: 'a', name: 'Project A', repository: 'me/a' }, { id: 'b', name: 'Project B', repository: 'me/b', closed: true },
@@ -192,7 +192,7 @@ it('opens a separate PR screen, filters content and routes unread events without
   useUiStore.getState().setScreen('projects');
   useUiStore.getState().showSession('a', 'session-a');
   const pr = { number: 4, isDraft: false, reviewDecision: null, ci: 'FAILURE', mergeStateStatus: 'BEHIND', baseRefName: 'main', headRefName: 'feature/work', updatedAt: '2026-11-25T09:30:00Z' };
-  native.invoke.mockImplementation(async (command) => command === 'pull_requests_refresh' ? {
+  native.invoke.mockImplementation(async (command) => command === 'project_list' ? [{ id: 'a', name: 'Project A', path: '/a', sort: 1 }] : command === 'pull_requests_refresh' ? {
     projects: {
       a: { account: 'developer', repository: 'me/a', pulls: [{ ...pr, role: 'authored', title: 'Own change' }] },
       b: { account: 'developer', repository: 'me/b', pulls: [
@@ -307,7 +307,14 @@ it('opens a separate PR screen, filters content and routes unread events without
   await waitFor(() => expect(screen.getByRole('button', { name: 'Pull Requests' }).textContent).toBe(''));
   fireEvent.click(projects);
   expect(projects.getAttribute('aria-current')).toBe('page');
-  expect(screen.getByRole('navigation', { name: 'Project sidebar' })).toBeTruthy();
+  const saved = within(screen.getByRole('region', { name: 'Projects' })).getByRole('list', { name: 'Saved projects' });
+  expect(within(saved).getAllByRole('button')).toHaveLength(3);
+  expect(screen.queryByRole('navigation', { name: 'Project sidebar' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Session on view' })).toBeNull();
+  fireEvent.click(within(saved).getByRole('button', { name: /Project A/ }));
+  expect(await screen.findByRole('navigation', { name: 'Project sidebar' })).toBeTruthy();
+  expect(projects.getAttribute('aria-current')).toBe('page');
+  expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Project A', selected: true }));
   expect(screen.getByRole('region', { name: 'Session on view' })).toBeTruthy();
   expect(screen.getByRole('complementary', { name: 'Right panel' })).toBeTruthy();
   expect(useUiStore.getState()).toMatchObject({ projectId: 'a', sessionByProject: { a: 'session-a' } });
@@ -364,7 +371,7 @@ it('keeps module headings in main and shows the Settings heading once', () => {
   expect(within(pullRequests).getByRole('button', { name: /Refresh/ })).toBeTruthy();
 
   fireEvent.click(screen.getByRole('button', { name: 'Projects' }));
-  expect(screen.getByRole('region', { name: 'Session on view' })).toBeTruthy();
+  expect(main.contains(screen.getByRole('heading', { name: 'Projects' }))).toBe(true);
 });
 
 it('keeps readable details through an offline refresh and removes them when access is lost', async () => {
@@ -464,7 +471,7 @@ it.each([false, true])('delivers new PR notifications on the Projects screen (ma
   fireEvent.click(navigation.getByRole('button', { name: 'Pull Requests' }));
   await screen.findByRole('tab', { name: /^Inbox.*0/ });
   fireEvent.click(navigation.getByRole('button', { name: 'Projects' }));
-  expect(screen.getByRole('region', { name: 'Session on view' })).toBeTruthy();
+  expect(screen.getByRole('region', { name: 'Projects' })).toBeTruthy();
   hasUpdate = true;
   await act(() => client.invalidateQueries({ queryKey: ['pull-requests'] }));
   if (mac) {

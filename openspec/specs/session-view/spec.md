@@ -2,12 +2,12 @@
 
 ## Purpose
 
-Defines the centre of the Projects screen, which shows one session with its title line and menu, and the drawer over the conversation in which the files, changes, Neovim and log of that session open.
+Defines the centre of the screen of a project, which shows one session with its title line and menu, and the drawer over the conversation in which the files, changes, Neovim and log of that session open.
 
 ## Requirements
 
 ### Requirement: The centre shows one session
-The Projects screen SHALL show one session at a time in its centre, without tabs. A title line SHALL show the title of the session and where it works: the branch of its worktree, or "Project folder".
+The screen of a project SHALL show one session at a time in its centre, without tabs. A title line SHALL show the title of the session and where it works: the branch of its worktree, or "Project folder".
 
 #### Scenario: Another session selected
 - **WHEN** the user selects another session in the list

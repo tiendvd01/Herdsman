@@ -37,8 +37,9 @@ export const qk = {
 /** Installed font families; fetched once per app run. */
 export const useFontFamilies = () => useQuery({ queryKey: ['fontFamilies'], queryFn: api.fontFamilies, staleTime: Infinity, retry: false });
 export const useAppInfo = () => useQuery({ queryKey: qk.appInfo, queryFn: api.appInfo, refetchInterval: 15000 });
-export const useProjects = () => useQuery({ queryKey: qk.projects, queryFn: () => api.projectList() });
-export const savedProjectsQuery = { queryKey: qk.savedProjects, queryFn: () => api.projectList(true) };
+// This machine has the projects, so they are read without a network too.
+export const useProjects = () => useQuery({ queryKey: qk.projects, queryFn: () => api.projectList(), networkMode: 'always' });
+export const savedProjectsQuery = { queryKey: qk.savedProjects, queryFn: () => api.projectList(true), networkMode: 'always' as const };
 export const useSavedProjects = (enabled = true) => useQuery({ ...savedProjectsQuery, enabled });
 export const useGitHubProjects = () => useQuery({
   queryKey: [...qk.projects, 'github'],
