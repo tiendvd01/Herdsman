@@ -59,7 +59,7 @@ export function ProjectsSettingsSection() {
       {!!projects.data?.length && (
         <ul aria-label="Registered projects" className="divide-y divide-border overflow-hidden rounded-lg border-[1.5px] border-edge bg-surface">
           {projects.data.map((project) => (
-            <li key={project.id}>
+            <li key={project.id} className="first:*:rounded-t-md last:*:rounded-b-md">
               <button type="button" className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-accent" onClick={() => setProjectId(project.id)}>
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <TruncatedText className="truncate text-sm font-semibold">{project.name}</TruncatedText>
@@ -109,7 +109,7 @@ function ProjectSettings({ project }: { project: Project }) {
         <div className="flex flex-wrap items-center gap-2">
           <Input id={nameId} className="w-full max-w-sm" value={name} disabled={rename.isPending}
             onChange={(event) => { setDraftName(event.target.value); rename.reset(); }} />
-          <Button type="submit" size="sm" disabled={!canSaveName}>Save name</Button>
+          <Button type="submit" disabled={!canSaveName}>Save name</Button>
         </div>
         {rename.isError && <Alert variant="destructive"><AlertDescription>{errMsg(rename.error)}</AlertDescription></Alert>}
       </form>

@@ -1,6 +1,7 @@
 import type { ComponentProps, ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { TaskBox } from '@/components/ui/checkbox';
 
 function safeUrl(value?: string) {
   if (!value) return;
@@ -21,6 +22,7 @@ const markdownComponents: ComponentProps<typeof ReactMarkdown>['components'] = {
   a: ({ href, children }) => <>{safeUrl(href) ? <GitHubDetailLink url={href}>{children}</GitHubDetailLink> : children}</>,
   img: ({ alt }) => <>{alt}</>,
   table: ({ children }) => <div className="hs-table"><table>{children}</table></div>,
+  input: ({ checked }) => <TaskBox checked={checked} />,
 };
 
 export function GitHubDetailMarkdown({ body }: { body: string }) {

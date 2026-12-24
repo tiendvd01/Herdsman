@@ -4,7 +4,7 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 
 /** A press moves the button onto its shadow. */
-const raised = 'shadow-sm active:translate-[2px] active:shadow-none';
+const raised = 'shadow-sm motion-safe:active:translate-[2px] active:shadow-none';
 const off = 'disabled:border-border disabled:bg-code disabled:text-muted-foreground';
 
 const buttonVariants = cva(
@@ -18,7 +18,7 @@ const buttonVariants = cva(
         secondary: 'border-edge bg-secondary text-secondary-foreground hover:bg-accent hover:text-accent-foreground disabled:opacity-50',
         ghost: 'text-foreground hover:bg-accent hover:text-accent-foreground active:bg-secondary disabled:opacity-50',
         muted: 'text-muted-foreground hover:bg-accent hover:text-foreground active:bg-secondary disabled:opacity-50',
-        destructive: `border-edge bg-failed text-failed-foreground hover:bg-failed/80 ${raised} ${off}`,
+        destructive: `border-edge bg-failed text-failed-foreground hover:bg-failed/90 ${raised} ${off}`,
         warn: `border-edge bg-attention text-attention-foreground hover:bg-attention/80 ${off}`,
       },
       size: {

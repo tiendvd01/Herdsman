@@ -198,7 +198,7 @@ consistent 1.45 to 1.5, and titles sit at 1.2.
 
 ### Grid & Structure
 Full-window desktop shell, no max width. Columns from left to right: navigation
-rail (about 54px), sessions (about 255px), session, side panel (about 340px).
+rail (about 52px), sessions (about 255px), session, side panel (about 340px).
 The session takes the rest, and its conversation stays centered.
 
 ### Whitespace Strategy

@@ -155,13 +155,13 @@ function CodeFontSizePicker() {
         aria-label="Code font size"
         className="flex h-8.5 shrink-0 items-center overflow-hidden rounded-md border-[1.5px] border-edge bg-surface"
       >
-        <Button variant="ghost" size="icon" className="h-full rounded-none border-0 focus-visible:ring-inset focus-visible:ring-offset-0" aria-label="Decrease code font size" disabled={displayedSize <= CODE_FONT_SIZE.min} onClick={() => setSize(displayedSize - 1)}>
+        <Button variant="ghost" size="icon" className="h-full rounded-none rounded-l-sm border-0 focus-visible:ring-inset focus-visible:ring-offset-0" aria-label="Decrease code font size" disabled={displayedSize <= CODE_FONT_SIZE.min} onClick={() => setSize(displayedSize - 1)}>
           <Minus />
         </Button>
         <output aria-label="Current code font size" className="grid h-full w-12 place-items-center border-x-[1.5px] border-edge font-mono text-sm font-semibold tabular-nums">
           {displayedSize}
         </output>
-        <Button variant="ghost" size="icon" className="h-full rounded-none border-0 focus-visible:ring-inset focus-visible:ring-offset-0" aria-label="Increase code font size" disabled={displayedSize >= CODE_FONT_SIZE.max} onClick={() => setSize(displayedSize + 1)}>
+        <Button variant="ghost" size="icon" className="h-full rounded-none rounded-r-sm border-0 focus-visible:ring-inset focus-visible:ring-offset-0" aria-label="Increase code font size" disabled={displayedSize >= CODE_FONT_SIZE.max} onClick={() => setSize(displayedSize + 1)}>
           <Plus />
         </Button>
       </div>

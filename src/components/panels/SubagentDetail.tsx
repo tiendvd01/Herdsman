@@ -116,7 +116,7 @@ export function SubagentDetail({ sessionId, target, toolUseId, terminal, codex, 
             send.mutate(draft.trim());
           }
         }}>
-          <Input className="min-w-0" aria-label="Message to subagent" placeholder="Message to subagent" value={draft} onChange={(event) => setDraft(event.target.value)} />
+          <Input className="h-8 min-w-0" aria-label="Message to subagent" placeholder="Message to subagent" value={draft} onChange={(event) => setDraft(event.target.value)} />
           <Button type="submit" size="sm" disabled={!draft.trim() || send.isPending || relay.isPending}>Send</Button>
         </form>
       )}

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { homeDir, isAbsolute, sep } from '@tauri-apps/api/path';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Dialog, DialogContent, DialogFooter, DialogHeader } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input, Label } from '@/components/ui/input';
@@ -141,7 +142,7 @@ export function AddProjectDialog({ open, onOpenChange, onAdded }: {
               placeholder="Defaults to the folder name"
             />
           </div>
-          {err ? <p className="rounded-lg border-[1.5px] border-edge bg-failed px-3 py-2 text-sm wrap-anywhere text-failed-foreground">{err}</p> : null}
+          {err ? <Alert variant="destructive"><AlertDescription className="wrap-anywhere">{err}</AlertDescription></Alert> : null}
           <DialogFooter>
             <Button variant="outline" onClick={() => onOpenChange(false)}>
               Cancel

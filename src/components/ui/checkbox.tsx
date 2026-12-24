@@ -14,3 +14,8 @@ export const Checkbox = React.forwardRef<HTMLInputElement, Omit<React.InputHTMLA
   <input ref={ref} type="checkbox" className={cn(box, className)} {...props} />
 ));
 Checkbox.displayName = 'Checkbox';
+
+/** The box of a task in Markdown. It only shows its state. */
+export function TaskBox({ checked }: { checked?: boolean }) {
+  return <Checkbox checked={checked} disabled className="inline-grid cursor-default align-text-bottom disabled:opacity-100" />;
+}

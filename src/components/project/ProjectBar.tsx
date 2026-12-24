@@ -163,14 +163,14 @@ function ProjectTab({ project, selected, reorder, sessions, closing, onClose }: 
             {' '}
             <Attention states={sessions.map((session) => shownStatus(session, statuses[session.id], viewed[session.id]))} />
           </button>
-          <Button variant="ghost" size="icon-sm" className="size-5 shrink-0 focus-visible:ring-inset focus-visible:ring-offset-0 [&_svg]:size-3"
+          <Button variant="ghost" size="icon-sm" className="size-6 shrink-0 focus-visible:ring-inset focus-visible:ring-offset-0 [&_svg]:size-3"
             aria-label={`Close project ${project.name}`} tabIndex={selected ? 0 : -1} disabled={closing} onClick={() => onClose(project)}>
             <X />
           </Button>
         </div>
       }>
         <DropdownMenuGroup>
-          <DropdownMenuItem disabled className="font-mono text-xs">{pathLabel(project.path)}</DropdownMenuItem>
+          <DropdownMenuItem disabled className="font-mono text-xs text-muted-foreground data-[disabled]:opacity-100">{pathLabel(project.path)}</DropdownMenuItem>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuGroup>

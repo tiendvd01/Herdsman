@@ -219,9 +219,6 @@ function promptText(text: string, quote?: ConversationQuote) {
 // In a short window an open menu gives its room to the box first, down to its header (1.675rem), p-1 and two h-8 rows.
 const menuFloor = (rows: number) => ({ minHeight: `calc(${2.125 + 1.8 * Math.min(rows, 2)}rem + 3px)` });
 
-// The focus line of the handle would double the outline of the card, so the grip shows the focus.
-const GRIP = 'task-sheet-handle top-0! *:hidden focus-visible:after:outline-2 focus-visible:after:outline-offset-1 focus-visible:after:outline-ring';
-
 /** `@query` right before the caret: the file mention being typed. */
 const MENTION = /(?:^|\s)@([^\s@]*)$/;
 
@@ -782,7 +779,7 @@ export function Composer({
 
   return (
     // Collapsed, it shrinks after the requests and the task roster above, so a short window still shows the toolbar.
-    <div className={cn('flex min-h-0 flex-col gap-1.5', COLUMN, branch ? 'pb-2' : 'pb-6', expanded ? 'shrink' : launch ? 'shrink-0' : 'shrink-[0.0001]')}>
+    <div className={cn('flex min-h-0 flex-col gap-1.5', COLUMN, branch ? 'pb-2' : 'pb-6', expanded ? 'shrink' : 'shrink-[0.0001]')}>
       <Dialog open={sideQuestionOpen} onOpenChange={(open) => {
         if (!open) qc.setQueryData<SideQuestion>(sideQuestionKey, (current) => current && { ...current, hidden: true });
       }}>
@@ -798,7 +795,7 @@ export function Composer({
               }}>
               <ResizeHandle side="left" orientation="horizontal" label="Resize side question"
                 value={sideQuestionHeight ?? sideQuestionSheet.current?.offsetHeight ?? SIDE_QUESTION_MIN} min={SIDE_QUESTION_MIN} max={Math.max(SIDE_QUESTION_MIN, viewportHeight - 80)}
-                onChange={setSideQuestionHeight} onReset={() => setSideQuestionHeight(null)} className={`${GRIP} h-3!`} />
+                onChange={setSideQuestionHeight} onReset={() => setSideQuestionHeight(null)} className="task-sheet-handle h-3!" />
               <div className="flex shrink-0 items-center justify-between gap-2 px-4 pb-2 pt-4">
                 <DialogHeader title="Side question" />
                 <DialogClose asChild>
@@ -934,7 +931,7 @@ export function Composer({
             max={editorMax}
             onChange={setComposerHeight}
             onReset={() => setComposerHeight(COMPOSER.def)}
-            className={GRIP}
+            className="task-sheet-handle"
           />
         ) : null}
         {!launch && <UsageIndicators sessionId={sessionId} contextWindow={contextWindow}

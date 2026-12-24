@@ -1,5 +1,5 @@
 import { Prec } from '@codemirror/state';
-import { closeHoverTooltips, EditorView, hoverTooltip, keymap } from '@codemirror/view';
+import { closeHoverTooltips, EditorView, hoverTooltip, keymap, tooltips } from '@codemirror/view';
 import { api, errMsg } from '@/lib/api';
 import type { FolderRef } from '@/lib/types';
 
@@ -58,6 +58,8 @@ export function editorHover(folder: FolderRef, path: string, text: string,
   return {
     extensions: [
       tooltip,
+      // The drawer clips what leaves the editor, so only the room inside it counts.
+      tooltips({ tooltipSpace: (view) => view.dom.getBoundingClientRect() }),
       EditorView.domEventHandlers({ mouseleave: () => { revision++; }, scroll: (_, view) => { dismiss(view); } }),
       Prec.high(keymap.of([{ key: 'Escape', run: dismiss }])),
     ],

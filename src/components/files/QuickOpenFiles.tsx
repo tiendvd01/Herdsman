@@ -98,7 +98,7 @@ export function QuickOpenFiles({ close }: { close: () => void }) {
           className="h-full min-w-0 flex-1 bg-transparent text-base text-foreground placeholder:text-muted-foreground focus:outline-none"
         />
       </div>
-      <div ref={list} id={listId} role="listbox" aria-label="Files" className="min-h-0 max-h-[420px] overflow-y-auto p-2">
+      <div ref={list} id={listId} role="listbox" aria-label="Files" className="my-2 min-h-0 max-h-[420px] overflow-y-auto px-2">
         {results.map((file, i) => (
           <button key={file.path} id={listId + '-' + i} type="button" role="option" tabIndex={-1}
             aria-selected={i === selected} onMouseMove={() => setIndex(i)} onClick={() => pick(file)}

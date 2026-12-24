@@ -29,6 +29,7 @@
     "diff_del": "#f3dcd3",
     "diff_add_fg": "#166534",
     "diff_del_fg": "#991b1b",
+    "syntax_keyword": "#6f42c1",
     "term_bg": "#09090b",
     "term_fg": "#d4d4d8",
     "scrim": "#2b262080",

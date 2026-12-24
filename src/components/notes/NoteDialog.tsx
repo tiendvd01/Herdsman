@@ -5,6 +5,7 @@ import { ArrowUp } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader } from '@/components/ui/dialog';
+import { NativeSelect } from '@/components/ui/input';
 import { PromptInput, PromptInputFooter, PromptInputTextarea } from '@/components/composer/PromptInput';
 import { Markdown } from '@/components/conversation/Markdown';
 import { api, errMsg, type Note } from '@/lib/api';
@@ -98,10 +99,9 @@ function NotePrompt({ date, note }: { date: string; note?: Note }) {
         <PromptInputFooter className="justify-between px-1">
           <span role="status" className="truncate text-xs text-muted-foreground">{append.isPending ? 'Claude is writing…' : 'Enter to add · Shift+Enter for a new line'}</span>
           <div className="flex shrink-0 items-center gap-2">
-            <select aria-label="Model" value={model} onChange={(e) => setModel(e.target.value)}
-              className="h-7 rounded-md border-[1.5px] border-input bg-surface px-2 text-xs font-medium text-foreground hover:bg-accent">
+            <NativeSelect aria-label="Model" value={model} onChange={(e) => setModel(e.target.value)} className="h-7 w-auto text-xs font-medium">
               {NOTE_MODELS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
-            </select>
+            </NativeSelect>
             <Button type="submit" size="icon" aria-label="Add to note" disabled={!instruction.trim() || append.isPending}>
               <ArrowUp aria-hidden="true" />
             </Button>

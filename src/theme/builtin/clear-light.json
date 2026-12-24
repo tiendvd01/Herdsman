@@ -22,6 +22,7 @@
     "code": "#f4f5f7",
     "blocked": "#b3261e",
     "idle": "#cacbcb",
+    "warn_icon": "#7a5200",
     "term_bg": "#fdfdfc",
     "term_fg": "#16181d"
   }

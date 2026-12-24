@@ -24,6 +24,7 @@
     "error": "#be2b28",
     "done": "#1a7537",
     "idle": "#c8c8c7",
+    "warn_icon": "#805015",
     "term_bg": "#fcfcfa",
     "term_fg": "#111111"
   }

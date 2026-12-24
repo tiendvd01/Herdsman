@@ -302,7 +302,7 @@ function TaskSheet({ task, expectedTurnId, sessionId, open, restoreFocus, onStop
         <ResizeHandle side="left" orientation="horizontal" label="Resize task sheet"
           value={Math.min(height, maxHeight)} min={MIN_SHEET_HEIGHT} max={maxHeight}
           onChange={resize} onReset={() => resize(defaultSheetHeight())}
-          className="task-sheet-handle top-0! h-3! *:hidden focus-visible:after:outline-2 focus-visible:after:outline-offset-1 focus-visible:after:outline-ring" />
+          className="task-sheet-handle h-3!" />
         <div className="flex shrink-0 items-center justify-between gap-2 px-4 pb-2 pt-4">
           <div className="min-w-0">
             <DialogHeader title={<span className="line-clamp-1 break-all">{task.label}</span>} description={stop.isPending ? 'Stopping…' : activityStatusLabel[task.status]} />

@@ -448,8 +448,8 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
         className="grid min-h-0 min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] gap-x-2">
         {/* Each tile has its upper part here and its lower part in the row below. */}
         <header className="contents">
-          <div className="tile flex h-panel-bar items-center justify-center rounded-b-none xl:justify-start xl:px-4">
-            <h1 id="pull-requests-title" className="font-display text-[17px] font-extrabold">
+          <div className="tile rounded-b-none border-b-0">
+            <h1 id="pull-requests-title" className="flex h-panel-bar items-center justify-center border-b-[1.5px] border-edge font-display text-[17px] font-extrabold xl:justify-start xl:px-4">
               <GitPullRequest aria-hidden="true" className="size-4.5 xl:hidden" />
               <span className="sr-only xl:not-sr-only">Pull Requests</span>
             </h1>
@@ -721,7 +721,7 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
                                 </div>
                                 {!event.read && <span className="sr-only">Unread</span>}
                               </div>
-                              <div className="grid shrink-0 items-center @max-[22rem]:col-start-2 @max-[22rem]:justify-self-end @[42rem]:w-28">
+                              <div className="grid shrink-0 items-center @max-[22rem]:col-start-2 @max-[22rem]:justify-self-end @[42rem]:w-32">
                                 {event.at && (
                                   <span className="col-start-1 row-start-1 hidden text-right text-xs tabular-nums text-muted-foreground group-hover:invisible group-focus-within:invisible @[42rem]:block">
                                     <NotificationTime at={event.at} />

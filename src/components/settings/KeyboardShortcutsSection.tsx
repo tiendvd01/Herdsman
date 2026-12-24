@@ -57,7 +57,7 @@ export function KeyboardShortcutsSection() {
   return (
     <div className="flex flex-col gap-3 py-2">
       <div className="flex items-center gap-2">
-        <Input type="search" aria-label="Search shortcuts" placeholder="Search shortcuts" value={query}
+        <Input type="search" className="h-8" aria-label="Search shortcuts" placeholder="Search shortcuts" value={query}
           disabled={!!editing || pending} onChange={(event) => setQuery(event.target.value)} />
         <Button ref={resetAllButton} variant="outline" size="sm" disabled={!!editing || pending} onClick={() => setConfirmReset(true)}>
           Reset all
@@ -84,7 +84,7 @@ export function KeyboardShortcutsSection() {
               </div>
               {editing === id ? (
                 <div data-record-shortcut="" className="flex items-center gap-2">
-                  <Input ref={editor} aria-label={`Record shortcut for ${label}`} placeholder="Press shortcut"
+                  <Input ref={editor} className="h-8" aria-label={`Record shortcut for ${label}`} placeholder="Press shortcut"
                     aria-describedby={rowError ? errorId : undefined}
                     value={candidate ? shortcutLabel(candidate) : ''} readOnly
                     onKeyDown={(event) => {

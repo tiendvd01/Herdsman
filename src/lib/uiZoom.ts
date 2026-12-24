@@ -5,9 +5,9 @@ export const ZOOM_STEPS = [0.8, 0.9, 1, 1.1, 1.2, 1.35, 1.5] as const;
 export const ZOOM_DEFAULT = 1;
 /** 100% now renders at the previous 110% scale. */
 const BASE_UI_SCALE = 1.1;
-/** Content text-size offset in px from the default (13px body / 12px code). */
+/** Content text-size offset in px from the default (14px body / 12px code). */
 export const CONTENT_STEP = { min: -2, max: 4, def: 0 } as const;
-export const CONTENT_BASE_PX = 13;
+export const CONTENT_BASE_PX = 14;
 export const CODE_FONT_SIZE = { min: 10, max: 24, base: 12 } as const;
 
 export function normalizeCodeFontSize(size: unknown): number | null {

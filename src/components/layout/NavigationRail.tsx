@@ -40,29 +40,31 @@ export function NavigationRail({ unread, mentionsUnread = 0 }: { unread: number;
   const toggleLabel = expanded ? 'Collapse navigation' : 'Expand navigation';
   const ToggleIcon = expanded ? PanelLeftClose : PanelLeftOpen;
   return (
+    // The rail scrolls, so the focus ring of its first and last button needs room above and below. That room leaves clicks to the title bar.
     <motion.div
-      className="h-full shrink-0"
-      style={{ width: 'calc(var(--spacing) * var(--rail-size, 15))' }}
+      className="pointer-events-none -my-1.5 shrink-0"
+      style={{ width: 'calc(var(--spacing) * var(--rail-size, 14.5))' }}
       initial={false}
-      animate={{ '--rail-size': expanded ? 48 : 15 }}
+      animate={{ '--rail-size': expanded ? 48 : 14.5 }}
       transition={interfaceTransition(reduced, !expanded)}
     >
-      <nav aria-label="Views" className="flex h-full flex-col gap-1 overflow-y-auto px-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <nav aria-label="Views" className="flex h-full flex-col gap-1 overflow-y-auto px-2 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:pointer-events-auto">
         {RAIL_SCREENS.map(({ id, name, Icon }) => {
           const count = unreadCount[id] ?? 0;
           return (
           <Tooltip key={id} content={count > 0 ? `${name}, unread notifications` : name} side="right">
             <Button ref={id === 'projects' ? projectsButton : undefined}
-              variant="ghost" size="sm" className={cn('h-10.5 min-w-0 shrink-0 hover:bg-background/60 active:bg-background [&_svg]:size-4.5',
-                expanded ? 'justify-start px-3' : 'px-0', screen === id && 'border-edge bg-background hover:bg-background')}
+              variant="ghost" size="sm" className={cn('h-10.5 min-h-7 min-w-0 justify-start gap-0 px-0 hover:bg-background/60 active:bg-background [&_svg]:size-4.5',
+                screen === id && 'border-edge bg-background hover:bg-background')}
               aria-label={count > 0 ? `${name}, ${count} unread` : name} aria-current={screen === id ? 'page' : undefined}
               aria-keyshortcuts={id === 'settings' ? shortcutLabel(settingsKey, true) : undefined}
               onClick={() => setScreen(id)}>
-              <span className="relative inline-flex shrink-0">
+              {/* As wide as the folded button inside its outline, so the icon stays in place while the rail opens and closes. */}
+              <span className="relative flex w-[calc(--spacing(10.5)-2.5px)] shrink-0 justify-center">
                 <Icon aria-hidden="true" />
                 {count > 0 && (
                   <span aria-hidden="true" data-slot="unread-dot"
-                    className="pointer-events-none absolute -top-1 -right-1.5 size-2.5 rounded-full bg-attention border-[1.5px] border-edge" />
+                    className="pointer-events-none absolute -top-1 right-1 size-2.5 rounded-full bg-attention border-[1.5px] border-edge" />
                 )}
               </span>
               {expanded && (
@@ -78,7 +80,7 @@ export function NavigationRail({ unread, mentionsUnread = 0 }: { unread: number;
         })}
         <Tooltip content={toggleLabel} side="right">
           <Button variant="ghost" size="icon" aria-label={toggleLabel} aria-expanded={expanded}
-            className="mt-auto size-10.5 shrink-0 self-end hover:bg-background/60 [&_svg]:size-4.5" onClick={() => setExpanded((value) => !value)}>
+            className="mt-auto size-10.5 min-h-7 self-end hover:bg-background/60 [&_svg]:size-4.5" onClick={() => setExpanded((value) => !value)}>
             <ToggleIcon aria-hidden="true" />
           </Button>
         </Tooltip>

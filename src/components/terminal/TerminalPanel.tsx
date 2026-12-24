@@ -147,7 +147,7 @@ export function TerminalPanel({ folder, visible }: { folder: Folder; visible: bo
             <Chevron aria-hidden="true" />
           </Button>
           {terminals.length > 0 && (
-            <TabsList aria-label="Terminals" className="h-auto min-w-0 gap-1 overflow-x-auto border-0 bg-transparent p-0">
+            <TabsList aria-label="Terminals" className="h-auto min-w-0 gap-1 overflow-x-auto border-0 bg-transparent p-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {terminals.map(({ address }, index) => {
                 const name = names[address] ?? `Terminal ${index + 1}`;
                 return (
@@ -170,7 +170,7 @@ export function TerminalPanel({ folder, visible }: { folder: Folder; visible: bo
                       <span className="truncate">{name}</span>
                     </TabsTrigger>
                     <Button variant="muted" size="icon-sm" data-close-tab aria-label={`Delete ${name}`}
-                      title={`Delete ${name}`} disabled={close.isPending} className="size-5.5 shrink-0 focus-visible:ring-inset focus-visible:ring-offset-0"
+                      title={`Delete ${name}`} disabled={close.isPending} className="size-6 shrink-0 focus-visible:ring-inset focus-visible:ring-offset-0"
                       onClick={() => close.mutate({ folder, address }, {
                         onSuccess: () => {
                           if (terminals.length === 1) requestAnimationFrame(() => add.current?.focus());

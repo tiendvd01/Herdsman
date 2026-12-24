@@ -97,7 +97,7 @@ function HcOutput({ item, sessionId }: { item: HcShellItem; sessionId: string })
           const el = event.currentTarget;
           follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
         }}
-        className="m-0 min-h-24 max-h-[55vh] overflow-auto rounded-md bg-term-bg p-3 font-mono text-content-code leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] text-term-fg"
+        className="m-0 min-h-24 max-h-[55vh] overflow-auto rounded-md border border-border bg-term-bg p-3 font-mono text-content-code leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] text-term-fg"
       >
         {text || placeholder}
       </pre>

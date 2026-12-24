@@ -3,6 +3,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { COLUMN } from '@/components/conversation/MessageList';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { StatusDot } from '@/components/ui/status-dot';
 import { toast } from '@/components/ui/toast';
@@ -80,7 +81,8 @@ export function QuestionCard({ sessionId, requestId, questions, agentName, focus
   }
 
   return (
-    <div ref={cardRef} className={`${COLUMN} min-h-0 shrink overflow-y-auto pb-3`}>
+    // Keeps a card that fills the pane off the header line. A low window needs that room for the text of the request.
+    <div ref={cardRef} className={`${COLUMN} min-h-0 shrink overflow-y-auto pb-3 [@media(min-height:30rem)]:first:pt-2`}>
       <form
         data-slot="questionnaire"
         aria-labelledby={formId}
@@ -113,22 +115,19 @@ export function QuestionCard({ sessionId, requestId, questions, agentName, focus
           )}
           {current && (
             <fieldset key={id} data-slot="questionnaire-item" disabled={busy} className="flex min-w-0 flex-col gap-2 px-3">
-              <legend ref={legendRef} tabIndex={-1} className="mb-2 break-words text-base font-semibold">{question}</legend>
+              <legend ref={legendRef} tabIndex={-1} className="mb-2 text-base font-semibold wrap-anywhere">{question}</legend>
               {options.map(({ label, description }, optionIndex) => (
                 <label key={optionIndex} className="flex cursor-pointer items-start gap-2 rounded-md border-[1.5px] border-edge bg-surface px-3 py-1.5 hover:bg-accent has-[:checked]:bg-muted">
-                  <input
-                    type={multiSelect ? 'checkbox' : 'radio'}
-                    name={`${formId}-${index}`}
-                    checked={selected.includes(label)}
-                    className={cn('relative mt-0.5 grid size-4.5 shrink-0 cursor-pointer appearance-none place-items-center border-[1.5px] border-edge bg-surface checked:bg-primary checked:before:bg-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
-                      multiSelect ? 'rounded-[5px] checked:before:size-full checked:before:[clip-path:polygon(12%_52%,23%_41%,42%_60%,77%_23%,88%_34%,42%_81%)]' : 'rounded-full checked:before:size-1.5 checked:before:rounded-full')}
-                    onChange={(event) => {
-                      const next = multiSelect
-                        ? event.target.checked ? [...selected, label] : selected.filter((value) => value !== label)
-                        : [label];
-                      setDraft(id, { selected: next, text: multiSelect ? text : '' });
-                    }}
-                  />
+                  {multiSelect ? (
+                    <Checkbox name={`${formId}-${index}`} checked={selected.includes(label)} className="mt-0.5"
+                      onChange={(event) => setDraft(id, {
+                        selected: event.target.checked ? [...selected, label] : selected.filter((value) => value !== label), text,
+                      })} />
+                  ) : (
+                    <input type="radio" name={`${formId}-${index}`} checked={selected.includes(label)}
+                      className="mt-0.5 grid size-4.5 shrink-0 cursor-pointer appearance-none place-items-center rounded-full border-[1.5px] border-edge bg-surface checked:bg-primary checked:before:size-1.5 checked:before:rounded-full checked:before:bg-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50 forced-colors:appearance-auto forced-colors:before:hidden"
+                      onChange={() => setDraft(id, { selected: [label], text: '' })} />
+                  )}
                   <span className="min-w-0 break-words text-sm">
                     {label}{' '}
                     {description && <span className="block text-xs text-muted-foreground">{description}</span>}

@@ -46,7 +46,7 @@ export function NotesView() {
             </EmptyDescription>
           </Empty>
         </div>
-      ) : (
+      ) : list.length > 0 && (
         <div className="flex min-h-0 flex-1">
           <nav aria-label="Notes" className="flex w-72 shrink-0 flex-col gap-3 overflow-y-auto border-r border-border p-2">
             <ul className="flex flex-col gap-0.5">

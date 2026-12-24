@@ -55,7 +55,7 @@ export function CodeBlock({ code, lang, plain }: { code: string; lang?: string; 
       <div className="flex h-8 items-center justify-between border-b border-border px-3 text-xs text-muted-foreground">
         <span className="font-mono">{lang ?? 'text'}</span>
         <Button variant="ghost" size="xs"
-          className="opacity-0 group-hover:opacity-100 focus:opacity-100"
+          className="opacity-0 group-hover:opacity-100 focus:opacity-100 focus-visible:ring-inset focus-visible:ring-offset-0"
           onClick={() => void copyCode()} aria-disabled={copyState === 'pending'} aria-label="Copy code">
           {copyState === 'pending' ? <Spinner label="Copying" /> : copyState === 'copied' ? <Check data-icon="inline-start" /> : <Copy data-icon="inline-start" />}
           <span aria-live="polite">{copyState === 'pending' ? 'Copying…' : copyState === 'copied' ? 'Copied' : 'Copy'}</span>

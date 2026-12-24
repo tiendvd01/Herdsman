@@ -25,7 +25,7 @@ export function Switch({ checked, onCheckedChange, className, ...props }: Switch
       <span
         aria-hidden="true"
         className={cn(
-          'pointer-events-none size-3 rounded-full transition-[translate,background-color] motion-reduce:transition-none',
+          'pointer-events-none size-3 rounded-full transition-[translate,background-color] motion-reduce:transition-none forced-colors:bg-[CanvasText]',
           checked ? 'translate-x-[15px] bg-primary-foreground' : 'bg-edge',
         )}
       />

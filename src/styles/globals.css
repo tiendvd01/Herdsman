@@ -189,6 +189,10 @@
   padding: calc(var(--spacing) * .5) var(--spacing);
   border-radius: calc(var(--radius) * 0.5);
 }
+/* The link colour of some themes is too weak on this fill, so only the underline has it. */
+.prose-hs :is(a, [role='link']) > code {
+  color: var(--secondary-foreground);
+}
 .prose-hs .hs-table {
   overflow-x: auto;
   border: 1.5px solid var(--edge);
@@ -274,8 +278,22 @@ body.reordering-navigation * {
 
 @media (prefers-reduced-motion: reduce) {
   .hs-pulse,
-  .hs-caret {
+  .hs-caret,
+  .animate-spin {
     animation: none;
+  }
+}
+
+/* Forced colours drop the fills and shadows that mark the selected element and the focus. */
+@media (forced-colors: active) {
+  :is([aria-selected='true'], [aria-current], [aria-pressed='true'], [aria-checked='true'], [data-highlighted]) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  :focus-visible {
+    outline-style: solid;
+    outline-width: 4px;
   }
 }
 
@@ -334,6 +352,15 @@ body.reordering-navigation * {
   pointer-events: none;
 }
 
+/* The focus line of the handle would double the outline of the card, so the grip shows the focus. */
+.task-sheet-handle {
+  top: 0;
+}
+
+.task-sheet-handle > * {
+  display: none;
+}
+
 .task-sheet-handle::after {
   content: '';
   position: absolute;
@@ -341,6 +368,11 @@ body.reordering-navigation * {
   height: 3px;
   border-radius: 9999px;
   background: var(--muted-foreground);
+}
+
+.task-sheet-handle:focus-visible::after {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
 }
 
 @media (prefers-reduced-motion: no-preference) {

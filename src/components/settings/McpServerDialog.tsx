@@ -28,7 +28,7 @@ function KeyValueRows({ label, keyLabel, rows: list, onChange }: {
     <fieldset className="flex flex-col gap-2">
       <legend className="mb-1 text-sm font-medium">{label}</legend>
       {list.map((row, i) => (
-        <div key={i} className="flex gap-2">
+        <div key={i} className="flex items-center gap-2">
           <Input aria-label={`${keyLabel} ${i + 1} name`} placeholder={keyLabel} value={row.key}
             onChange={(e) => update(i, { key: e.target.value })} className="flex-1 font-mono" />
           <Input aria-label={`${keyLabel} ${i + 1} value`} type="password" autoComplete="off"

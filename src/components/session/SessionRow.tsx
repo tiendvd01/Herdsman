@@ -116,7 +116,7 @@ export function NewSessionRow({ projectId, chat, onView }: { projectId: string; 
   const select = () => showNewSession(projectId, chat);
 
   return (
-    <div className={cn(rowClass(onView), !onView && 'bg-attention/20 hover:bg-attention/35')}
+    <div className={cn(rowClass(onView), !onView && 'bg-attention/20 hover:bg-attention/35 dark:bg-attention/10 dark:hover:bg-attention/15')}
       onClick={(event) => { if (!(event.target as Element).closest('button')) select(); }}>
       <div className={SECOND_LINE}>
         <SquarePen aria-hidden="true" className={cn(ROBOT, 'p-1.5 text-warn-icon')} />

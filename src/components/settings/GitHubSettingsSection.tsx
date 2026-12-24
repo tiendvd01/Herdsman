@@ -25,7 +25,7 @@ export function GitHubSettingsSection() {
         <div className="flex max-w-full flex-wrap items-center gap-2">
           <Select value={selected ?? cliDefault} onValueChange={(value) => selectAccount(value === cliDefault ? null : value)}>
             <SelectTrigger id="github-account" aria-describedby="github-account-hint" className="w-56">
-              <SelectValue />
+              <span className="min-w-0 truncate"><SelectValue /></span>
             </SelectTrigger>
             <SelectContent>
               <SelectGroup>

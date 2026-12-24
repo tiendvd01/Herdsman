@@ -433,7 +433,8 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
           </label>
         )}
       </div>
-      <div ref={listRef} id={resultsId} role="listbox" aria-label="Results" className="flex min-h-0 max-h-[510px] flex-col overflow-y-auto px-2 pb-2">
+      {/* A margin and not a padding: scrollIntoView moves the active row to the very edge of the scroll area. */}
+      <div ref={listRef} id={resultsId} role="listbox" aria-label="Results" className="mb-2 flex min-h-0 max-h-[510px] flex-col overflow-y-auto px-2">
         {/* The footer offer announces an empty scoped search; a second live region here would be read twice. */}
         {entries.length === 0 && !searching && !searchError && !browseError && !browsePending
           ? <p role={offerAllSessions ? undefined : 'status'} className="px-2 py-6 text-center text-xs text-muted-foreground">No results</p> : null}

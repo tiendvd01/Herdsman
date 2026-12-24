@@ -253,7 +253,7 @@ function AgentRow({ node, sessionId, selected, toggle }: {
     <div className={cn('flex flex-col gap-3', elbow)}>
       <Button variant="outline" className={cn(agentCard, 'h-auto w-full [&_svg]:size-6')}
         aria-expanded={selected === node.terminal} onClick={() => toggle(node.terminal)}>
-        <StatusDot status={st} />
+        <StatusDot status={st} label={node.progress != null && st !== 'done' ? undefined : ''} />
         <span className="min-w-16 flex-1">
           <TruncatedText className="block truncate font-semibold">{node.title}</TruncatedText>
           <span className="font-mono font-normal text-muted-foreground">{node.terminal}</span>
@@ -358,7 +358,7 @@ function GitHistoryPanel({ view, folder, open, setOpen, repository }: {
           <Chevron aria-hidden="true" />
         </Button>
       </div>
-      <div id={id} hidden={!open} className="min-h-0 flex-1 overflow-auto px-2 pb-2">
+      <div id={id} hidden={!open} className="min-h-0 flex-1 overflow-auto px-2 pt-1.5 pb-2">
         {!folder || view === undefined ? <Empty>Open a project to view its Git history.</Empty>
           : compare ? <>
             <div className="flex h-7 items-center gap-2 px-2 text-xs text-muted-foreground">

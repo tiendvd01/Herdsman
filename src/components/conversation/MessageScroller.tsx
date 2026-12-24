@@ -31,7 +31,7 @@ export function useMessageScroller() {
 
 export const MessageScroller = forwardRef<HTMLDivElement, ComponentPropsWithoutRef<'div'>>(
   function MessageScroller(props, ref) {
-    return <div ref={ref} data-slot="message-scroller" className="relative flex min-h-0 flex-1 flex-col" {...props} />;
+    return <div ref={ref} data-slot="message-scroller" className="@container-[size] relative flex min-h-0 flex-1 flex-col" {...props} />;
   },
 );
 
@@ -55,7 +55,7 @@ export function MessageScrollerButton({ onClick }: { onClick: () => void }) {
   return (
     <Button
       data-slot="message-scroller-button"
-      className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-sm"
+      className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-sm [@container(max-height:5.5rem)]:hidden"
       variant="outline"
       size="icon"
       aria-label="Jump to latest"
