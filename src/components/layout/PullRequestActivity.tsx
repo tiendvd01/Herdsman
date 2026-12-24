@@ -14,7 +14,8 @@ type Job = Omit<Step, 'number'> & { id: number; steps?: Step[] | null };
 type Workflow = Omit<Job, 'steps'> & { run_attempt: number; html_url: string; jobs: Part<Job[]> };
 type Review = { id: number; body: string; submitted_at?: string; state?: string; user?: { login?: string } | null };
 type Comment = { id: string; body: string; createdAt?: string; author?: { login?: string } | null };
-export type Thread = { id: string; path?: string; line?: number | null; diffSide?: 'LEFT' | 'RIGHT'; originalLine?: number | null; isResolved: boolean; isOutdated: boolean; comments: Comment[] };
+/** `line` is a line of the commit `headSha`. */
+export type Thread = { id: string; headSha?: string; path?: string; line?: number | null; diffSide?: 'LEFT' | 'RIGHT'; originalLine?: number | null; isResolved: boolean; isOutdated: boolean; comments: Comment[] };
 export type PullRequestActivity = {
   headSha: string;
   body: string;
@@ -129,11 +130,11 @@ export function chipFor(status?: string | null, conclusion?: string | null): Chi
   return key ? statuses[key] ?? unknown : unknown;
 }
 
-export function Disclosure({ summary, startsOpen = false, children }: { summary: ReactNode; startsOpen?: boolean; children: ReactNode }) {
+export function Disclosure({ summary, startsOpen = false, onToggle, children }: { summary: ReactNode; startsOpen?: boolean; onToggle?: ComponentProps<'details'>['onToggle']; children: ReactNode }) {
   // From then on only the user opens and closes it.
   const [open] = useState(startsOpen);
   return (
-    <details open={open} className="overflow-hidden rounded-lg border border-border bg-surface">
+    <details open={open} onToggle={onToggle} className="overflow-hidden rounded-lg border border-border bg-surface">
       <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 px-3 py-2 text-xs hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
         <ChevronRight aria-hidden="true" className="size-4 shrink-0 [[open]>summary>&]:rotate-90" />
         {summary}

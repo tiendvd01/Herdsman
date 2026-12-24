@@ -7,10 +7,11 @@ import { parsePatch, type GitPatchLine } from '@/components/files/gitPatch';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { toast } from '@/components/ui/toast';
 import { api, errMsg, type GitHubItemAction, type PullItem, type PullRequestFile } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { GitHubDetailLink, GitHubDetailMarkdown } from './GitHubDetailMarkdown';
-import { textarea, useCommentDraft, type Control } from './GitHubItem';
+import { textarea, useCommentDraft, useCommentDrafts, type Control } from './GitHubItem';
 import { Disclosure, Metadata, type PullRequestActivity, type Thread } from './PullRequestActivity';
 
 const statusCodes: Record<string, string> = { added: 'A', removed: 'D', renamed: 'R', copied: 'C' };
@@ -18,15 +19,18 @@ const statusCodes: Record<string, string> = { added: 'A', removed: 'D', renamed:
 /** For the editor only: this changes at each refresh, and as a prop it would render every file again. */
 const PullControl = createContext<Control<PullItem>>(undefined!);
 
-/** The open editor, in a file of the commit `head`. `at` is a line, such as `RIGHT:12`, or the id of a thread. */
-type Editor = { head: string; path: string; at: string };
+/** The open editor, in a file of the commit `head`. `name` is that of its unsent text: a place, or the id of a thread. */
+type Editor = { head: string; path: string; name: string };
 
 /** Where GitHub puts a comment on a line. The header of a hunk has no place. */
-function placeOf({ kind, oldLine, newLine }: GitPatchLine) {
+function placeOf(path: string, { kind, oldLine, newLine }: GitPatchLine) {
   const side = kind === 'del' ? 'LEFT' as const : 'RIGHT' as const;
   const line = kind === 'del' ? oldLine : newLine;
-  return line === undefined ? undefined : { side, line, at: `${side}:${line}` };
+  return line === undefined ? undefined : { side, line, name: `${path}:${side}:${line}` };
 }
+
+const threadsAt = ({ oldLine, newLine }: GitPatchLine, threads: Thread[] = []) =>
+  threads.filter(({ line, diffSide }) => line && line === (diffSide === 'LEFT' ? oldLine : newLine));
 
 function CommentEditor({ label, name, action, onClose }: {
   label: string;
@@ -44,7 +48,7 @@ function CommentEditor({ label, name, action, onClose }: {
   useEffect(() => {
     editor.current?.focus();
     return () => {
-      if (document.activeElement === document.body && opener.current instanceof HTMLElement) opener.current.focus();
+      if (document.activeElement === document.body && opener.current instanceof HTMLElement) opener.current.focus({ preventScroll: true });
     };
   }, []);
   return (
@@ -63,7 +67,9 @@ function CommentEditor({ label, name, action, onClose }: {
 
 function LineThread({ thread, replying, onReply, onClose }: { thread: Thread; replying: boolean; onReply: () => void; onClose: () => void }) {
   return (
-    <Disclosure startsOpen={!thread.isResolved} summary={
+    <Disclosure startsOpen={!thread.isResolved} onToggle={(event) => {
+      if (!event.currentTarget.open && replying) onClose();
+    }} summary={
       <>
         <Badge variant={thread.isResolved ? 'success' : 'warn'}>{thread.isResolved ? 'Resolved' : 'Unresolved'}</Badge>
         <span className="text-muted-foreground">{thread.comments.length} {thread.comments.length === 1 ? 'comment' : 'comments'}</span>
@@ -86,7 +92,7 @@ const ChangedFile = memo(function ChangedFile({ file, head, startsOpen, threads,
   head: string;
   startsOpen: boolean;
   threads?: Thread[];
-  /** `at` of the open editor when it is in this file. */
+  /** The name of the open editor when it is in this file. */
   editing?: string;
   onEdit: (editor?: Editor) => void;
 }) {
@@ -94,31 +100,30 @@ const ChangedFile = memo(function ChangedFile({ file, head, startsOpen, threads,
   const [open, setOpen] = useState(startsOpen);
   const lines = useMemo(() => parsePatch(patch ?? ''), [patch]);
   const { marker, label, className } = gitStatusPresentation(statusCodes[status] ?? 'M');
-  const edit = useCallback((at: string) => onEdit({ head, path: filename, at }), [head, filename, onEdit]);
+  const edit = useCallback((name: string) => onEdit({ head, path: filename, name }), [head, filename, onEdit]);
   const close = () => onEdit();
   const lineControl = useCallback((index: number) => {
-    const place = placeOf(lines[index]);
+    const place = placeOf(filename, lines[index]);
     if (!place) return <span aria-hidden="true" className="mr-2 inline-block w-[7ch]" />;
-    const name = `Comment on line ${place.line}`;
+    const label = `Comment on line ${place.line}`;
     return (
-      <button type="button" aria-label={name} title={name} onClick={() => edit(place.at)}
+      <button type="button" aria-label={label} title={label} onClick={() => edit(place.name)}
         className="mr-2 inline-flex w-[7ch] cursor-pointer items-center justify-between text-muted-foreground select-none hover:text-foreground focus-visible:outline-ring">
         <MessageSquarePlus aria-hidden="true" className="size-3 shrink-0 opacity-0 [:hover>button>&]:opacity-100 [button:focus-visible>&]:opacity-100" />{place.line}
       </button>
     );
-  }, [lines, edit]);
+  }, [filename, lines, edit]);
 
   function belowLine(index: number) {
-    const { oldLine, newLine } = lines[index];
-    const place = placeOf(lines[index]);
+    const place = placeOf(filename, lines[index]);
     if (!place) return;
-    const here = threads?.filter(({ line, diffSide }) => line && line === (diffSide === 'LEFT' ? oldLine : newLine)) ?? [];
-    const { line, side, at } = place;
-    if (editing !== at && here.length === 0) return;
+    const here = threadsAt(lines[index], threads);
+    const { line, side, name } = place;
+    if (editing !== name && here.length === 0) return;
     return (
       <div className="flex min-w-0 flex-col gap-2">
-        {editing === at && (
-          <CommentEditor label={`Comment on line ${line}`} name={`${filename}:${at}`} onClose={close}
+        {editing === name && (
+          <CommentEditor label={`Comment on line ${line}`} name={name} onClose={close}
             action={(body) => ({ type: 'lineComment', head, path: filename, line, side, body })} />
         )}
         {here.map((thread) => (
@@ -150,6 +155,45 @@ const ChangedFile = memo(function ChangedFile({ file, head, startsOpen, threads,
   );
 });
 
+/** The unsent texts of a pull request without a place in the shown diff, so no editor there opens them. */
+function UnsentComments({ pull, places, threads }: { pull: string; places: Set<string | undefined>; threads?: Thread[] }) {
+  const prefix = `${pull}:`;
+  const unsent = Object.entries(useCommentDrafts()).filter(([key, text]) =>
+    text.trim() && key.startsWith(prefix) && !places.has(key.slice(prefix.length)));
+  if (unsent.length === 0) return null;
+  function origin(name: string) {
+    const [, path, line] = /^(.+):(?:LEFT|RIGHT):(\d+)$/.exec(name) ?? [];
+    if (path) return `${path}:${line}`;
+    const thread = threads?.find(({ id }) => id === name);
+    return `Reply to ${thread?.path ? [thread.path, thread.line ?? thread.originalLine].filter(Boolean).join(':') : 'a review thread'}`;
+  }
+  async function copy(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast('Comment copied.');
+    } catch {
+      toast('Could not copy comment. Try again.', 'error');
+    }
+  }
+  return (
+    <section aria-label="Unsent comments" className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-surface px-3 py-2">
+      <p className="text-xs text-muted-foreground">These comments are not sent, and their place is not in the changes below.</p>
+      <ul className="flex min-w-0 flex-col gap-2">
+        {unsent.map(([key, text]) => (
+          <li key={key} className="flex min-w-0 flex-col gap-1 border-l-2 border-border pl-3">
+            <span className="font-mono text-xs wrap-anywhere">{origin(key.slice(prefix.length))}</span>
+            <p className="text-sm whitespace-pre-wrap wrap-anywhere">{text}</p>
+            <div className="flex gap-1">
+              <Button size="xs" variant="outline" onClick={() => void copy(text)}>Copy</Button>
+              <Button size="xs" variant="ghost" onClick={() => useCommentDrafts.setState({ [key]: '' })}>Discard</Button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** The changes of a pull request, read once for each commit, with the review threads at their lines. */
 export function PullRequestCode({ control, activity }: { control: Control<PullItem>; activity?: PullRequestActivity }) {
   const { account, repository, number, item } = control;
@@ -166,17 +210,24 @@ export function PullRequestCode({ control, activity }: { control: Control<PullIt
     retry: false,
     placeholderData: keepPreviousData,
   });
-  // The lines of the threads are those of the latest commit, so older files keep the threads they had.
+  // Threads can be of another commit than the files, which then keep those they had.
   const fitting = useRef<Thread[]>();
-  if (activity?.threads.data && activity.headSha === data?.head) fitting.current = activity.threads.data;
+  if (activity?.threads.data?.every(({ headSha }) => headSha === data?.head)) fitting.current = activity.threads.data;
   const threads = fitting.current;
   const threadsByPath = useMemo(() => {
     const byPath = new Map<string, Thread[]>();
     for (const thread of threads ?? []) {
-      if (thread.path) byPath.set(thread.path, [...byPath.get(thread.path) ?? [], thread]);
+      if (thread.path && thread.headSha === data?.head) byPath.set(thread.path, [...byPath.get(thread.path) ?? [], thread]);
     }
     return byPath;
-  }, [threads]);
+  }, [threads, data?.head]);
+  /** The names of the texts that the shown diff has an editor for. */
+  const places = useMemo(() => new Set(data?.files.flatMap(({ filename, patch }) =>
+    parsePatch(patch ?? '').flatMap((line) => [
+      placeOf(filename, line)?.name, ...threadsAt(line, threadsByPath.get(filename)).map(({ id }) => id),
+    ]))), [data?.files, threadsByPath]);
+  // Somebody deleted the thread of the open reply.
+  if (editor && data?.head === editor.head && !places.has(editor.name)) setEditor(undefined);
   if (error) {
     return (
       <Alert variant="destructive">
@@ -191,12 +242,13 @@ export function PullRequestCode({ control, activity }: { control: Control<PullIt
   return (
     <section aria-label="Changes" className="flex min-w-0 flex-col gap-2">
       {editor && latest !== editor.head && <p role="status" className="text-xs text-muted-foreground">There is a newer commit. Its changes show when the comment is sent or closed.</p>}
+      <UnsentComments pull={`${repository}#${number}`} places={places} threads={activity?.threads.data} />
       {files.length === 0 && <p className="text-sm text-muted-foreground">This pull request changes no files.</p>}
       {/* A long diff, or many of them, would hold up the window. */}
       <PullControl.Provider value={control}>
         {files.map((file, index) => (
           <ChangedFile key={file.filename} file={file} head={data.head} startsOpen={index < 20 && file.additions + file.deletions <= 400}
-            threads={threadsByPath.get(file.filename)} editing={editor?.path === file.filename ? editor.at : undefined} onEdit={setEditor} />
+            threads={threadsByPath.get(file.filename)} editing={editor?.path === file.filename ? editor.name : undefined} onEdit={setEditor} />
         ))}
       </PullControl.Provider>
       {total !== undefined && total > files.length && (

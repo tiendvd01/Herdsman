@@ -208,7 +208,7 @@ export function PullRequestActions({ isDraft, own, ...props }: PullRequestAction
 }
 
 /** Comments that are not sent yet, by item, line or thread, so that closing the details does not lose them. */
-const useCommentDrafts = create<Record<string, string>>(() => ({}));
+export const useCommentDrafts = create<Record<string, string>>(() => ({}));
 
 /** The unsent text at `key`, the props of its field, and how it goes to GitHub. */
 export function useCommentDraft<Item extends IssueItem | PullItem>(

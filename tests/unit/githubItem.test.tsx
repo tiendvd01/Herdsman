@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createRef, type ReactNode } from 'react';
 import { IssueDetails } from '@/components/layout/IssueDetails';
+import { useCommentDrafts } from '@/components/layout/GitHubItem';
 import type { Thread } from '@/components/layout/PullRequestActivity';
 import { PullRequestDetails, type PullRequest } from '@/components/layout/PullRequestDetails';
 import { Toaster } from '@/components/ui/toast';
@@ -30,9 +31,11 @@ const repository = { viewerPermission: 'WRITE', viewerDefaultMergeMethod: 'SQUAS
 
 /** Why GitHub refuses the next action. */
 let refusal: string | undefined;
-/** The latest commit and the review threads on GitHub. */
+/** The latest commit and the review threads on GitHub, which are of that commit unless they name another. */
 let commit = head;
 let threads: Thread[] = [];
+const savePatch = '@@ -7,2 +7,2 @@\n keep\n-old line\n+new line';
+let patch = savePatch;
 const sent = () => invoke.mock.calls.filter(([command]) => command === 'github_item_action').map(([, args]) => args as { account: string; id: string; action: GitHubItemAction });
 
 function serve(item: IssueItem | PullItem, permission = 'WRITE') {
@@ -44,10 +47,10 @@ function serve(item: IssueItem | PullItem, permission = 'WRITE') {
       assignableUsers: { nodes: [{ id: 'U1', login: 'carol' }, { id: 'U2', login: 'dave' }, { id: 'U3', login: 'frank' }] },
     };
     if (command === 'pull_request_detail') return {
-      headSha: commit, body: 'Keeps drafts.', checks: { data: { state: 'PENDING', items: [] } }, workflows: { data: [] }, reviews: { data: [] }, threads: { data: threads },
+      headSha: commit, body: 'Keeps drafts.', checks: { data: { state: 'PENDING', items: [] } }, workflows: { data: [] }, reviews: { data: [] }, threads: { data: threads.map((thread) => ({ headSha: commit, ...thread })) },
     };
     if (command === 'pull_request_files') return [
-      { filename: 'src/save.ts', previous_filename: 'src/store.ts', status: 'renamed', additions: 1, deletions: 1, patch: '@@ -7,2 +7,2 @@\n keep\n-old line\n+new line' },
+      { filename: 'src/save.ts', previous_filename: 'src/store.ts', status: 'renamed', additions: 1, deletions: 1, patch },
       { filename: 'logo.png', previous_filename: null, status: 'added', additions: 0, deletions: 0, patch: null },
     ];
     if (command === 'issue_mention_context') return { viewer: 'me', title: 'Crash', body: 'It crashes.', comments: [], mentionedComment: null };
@@ -73,6 +76,8 @@ beforeEach(() => {
   refusal = undefined;
   commit = head;
   threads = [];
+  patch = savePatch;
+  useCommentDrafts.setState({}, true);
 });
 afterEach(() => {
   cleanup();
@@ -286,11 +291,12 @@ it('comments on an added and on a deleted line, once, and keeps the text that Gi
   await waitFor(() => expect(sent().pop()).toEqual({ account: 'me', id: 'ITEM', action: { ...added, side: 'LEFT', body: 'Why is this gone?' } }));
 });
 
+const thread = (id: string, line: number | null, side: Thread['diffSide'], isResolved = false): Thread => ({
+  id, path: 'src/save.ts', line, diffSide: side, originalLine: 8, isResolved, isOutdated: line === null,
+  comments: [{ id: `${id}-1`, body: `Text of **${id}**`, createdAt: '2026-12-01T02:15:00Z', author: { login: 'erin' } }],
+});
+
 it('shows a thread at its line, and answers it', async () => {
-  const thread = (id: string, line: number | null, side: Thread['diffSide'], isResolved = false): Thread => ({
-    id, path: 'src/save.ts', line, diffSide: side, isResolved, isOutdated: line === null,
-    comments: [{ id: `${id}-1`, body: `Text of **${id}**`, createdAt: '2026-12-01T02:15:00Z', author: { login: 'erin' } }],
-  });
   threads = [thread('deleted', 8, 'LEFT'), thread('added', 8, 'RIGHT', true), thread('kept', 7, 'RIGHT'), thread('outdated', null, 'RIGHT'), thread('elsewhere', 90, 'RIGHT')];
   serve(pullItem);
   renderPull();
@@ -336,4 +342,77 @@ it('keeps an open editor with its commit when a newer one arrives', async () => 
   await waitFor(() => expect(sent().pop()?.action).toMatchObject({ head, line: 8, body: 'Name this better.' }));
   await waitFor(() => expect(invoke).toHaveBeenCalledWith('pull_request_files', { account: 'me', repository: 'me/app', number: 4, head: commit }));
   expect(screen.queryByText(/There is a newer commit/)).toBeNull();
+});
+
+it('goes on to the newer commit when the thread of the open reply is folded or deleted', async () => {
+  threads = [thread('folded', 8, 'RIGHT'), thread('deleted', 7, 'RIGHT')];
+  serve(pullItem);
+  renderPull();
+  await openCode();
+  const details = (id: string) => screen.getByText(id).closest('details')!;
+  const reply = (id: string) => {
+    fireEvent.click(within(details(id)).getByRole('button', { name: 'Reply' }));
+    fireEvent.change(editor('Reply'), { target: { value: `Answer to ${id}.` } });
+  };
+  const filesRead = () => invoke.mock.calls.filter(([command]) => command === 'pull_request_files').map(([, { head }]) => head[0]);
+
+  reply('folded');
+  fireEvent.click(details('folded').querySelector('summary')!);
+  await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Reply', hidden: true })).toBeNull());
+  commit = 'b'.repeat(40);
+  fireEvent.click(await enabled('Refresh details'));
+  await waitFor(() => expect(filesRead()).toEqual(['a', 'b']));
+  expect(screen.queryByText(/There is a newer commit/)).toBeNull();
+
+  await waitFor(() => expect(details('deleted')).toBeTruthy());
+  reply('deleted');
+  threads = [thread('folded', 8, 'RIGHT')];
+  fireEvent.click(await enabled('Refresh details'));
+  const unsent = await screen.findByRole('region', { name: 'Unsent comments' });
+  expect(unsent.textContent).toContain('Reply to a review threadAnswer to deleted.');
+  expect(unsent.textContent).not.toContain('Answer to folded.');
+  commit = 'c'.repeat(40);
+  fireEvent.click(await enabled('Refresh details'));
+  await waitFor(() => expect(filesRead()).toEqual(['a', 'b', 'c']));
+  fireEvent.click(within(unsent).getByRole('button', { name: 'Discard' }));
+  expect(screen.queryByRole('region', { name: 'Unsent comments' })).toBeNull();
+});
+
+it('lists the unsent texts whose line left the diff', async () => {
+  threads = [thread('answered', 7, 'RIGHT')];
+  serve(pullItem);
+  renderPull();
+  await openCode();
+  fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
+  fireEvent.change(editor('Reply'), { target: { value: 'Because of the lock.' } });
+  fireEvent.click(lineButton(8, 0));
+  fireEvent.change(editor(), { target: { value: 'Keep this line.' } });
+  fireEvent.click(lineButton(8, 1));
+  fireEvent.change(editor(), { target: { value: 'Still in the diff.' } });
+  expect(screen.queryByRole('region', { name: 'Unsent comments' })).toBeNull();
+
+  openTab('Timeline');
+  commit = 'd'.repeat(40);
+  threads = [thread('answered', null, 'RIGHT')];
+  patch = '@@ -7,1 +7,2 @@\n keep\n+new line';
+  fireEvent.click(await enabled('Refresh details'));
+  await screen.findByText('Outdated');
+  openTab('Code');
+  const unsent = await screen.findByRole('region', { name: 'Unsent comments' });
+  expect(within(unsent).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+    'Reply to src/save.ts:8Because of the lock.CopyDiscard',
+    'src/save.ts:8Keep this line.CopyDiscard',
+  ]);
+});
+
+it('does not show a thread at the lines of another commit', async () => {
+  threads = [{ ...thread('older', 8, 'RIGHT'), headSha: 'e'.repeat(40) }];
+  serve(pullItem);
+  renderPull();
+  await openCode();
+  expect(screen.queryByText('older')).toBeNull();
+  threads = [thread('older', 7, 'RIGHT')];
+  fireEvent.click(await enabled('Refresh details'));
+  const shown = await screen.findByText('older');
+  expect(lineButton(7).parentElement!.nextElementSibling!.contains(shown)).toBe(true);
 });
