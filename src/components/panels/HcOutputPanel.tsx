@@ -85,7 +85,7 @@ function HcOutput({ item, sessionId }: { item: HcShellItem; sessionId: string })
     <>
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
         {terminal && <span className="min-w-0 truncate">{terminal.name || terminal.address}</span>}
-        <Badge role="status" variant={permission === 'waiting' ? 'warn' : status.startsWith('Failed') ? 'danger' : 'outline'}>{status}</Badge>
+        <Badge role="status" variant={permission === 'waiting' ? 'warn' : status.startsWith('Failed') ? 'danger' : status === 'Succeeded' ? 'success' : status === 'Running' ? 'info' : 'outline'}>{status}</Badge>
       </div>
       {data && !data.complete && <p className="text-xs text-muted-foreground">Only part of the terminal output is available.</p>}
       {captured && item.shell?.truncated && <p className="text-xs text-muted-foreground">Earlier output omitted.</p>}

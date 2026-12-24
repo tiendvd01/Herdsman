@@ -304,7 +304,7 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
         group: 'Projects',
         run: () => void openProject(p),
         kbd: position && hotkey(`tab-${position}`),
-        node: <><ProjectLetter name={p.name} className="size-6.5" />
+        node: <><ProjectLetter name={p.name} sort={p.sort} className="size-6.5" />
           <ResultText title={p.name} detail={pathLabel(p.path)} /></>,
       });
     }
@@ -454,7 +454,7 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
                 onMouseMove={() => setActiveKey(e.key)}
                 onClick={() => pick(e)}
                 className={cn('flex min-h-8.5 items-center gap-2 rounded-md border-[1.5px] border-transparent px-2 py-1 text-left text-sm font-medium',
-                  i === selectedIndex && 'border-edge bg-muted font-semibold')}
+                  i === selectedIndex && 'border-edge bg-selected font-semibold')}
               >
                 {e.node}
                 {e.kbd ? <Kbd className="shrink-0">{e.kbd}</Kbd> : i === selectedIndex && <Kbd aria-hidden="true" className="shrink-0">↵</Kbd>}

@@ -117,7 +117,7 @@ export function QuestionCard({ sessionId, requestId, questions, agentName, focus
             <fieldset key={id} data-slot="questionnaire-item" disabled={busy} className="flex min-w-0 flex-col gap-2 px-3">
               <legend ref={legendRef} tabIndex={-1} className="mb-2 text-base font-semibold wrap-anywhere">{question}</legend>
               {options.map(({ label, description }, optionIndex) => (
-                <label key={optionIndex} className="flex cursor-pointer items-start gap-2 rounded-md border-[1.5px] border-edge bg-surface px-3 py-1.5 hover:bg-accent has-[:checked]:bg-muted">
+                <label key={optionIndex} className="flex cursor-pointer items-start gap-2 rounded-md border-[1.5px] border-edge bg-surface px-3 py-1.5 hover:bg-accent has-[:checked]:bg-selected">
                   {multiSelect ? (
                     <Checkbox name={`${formId}-${index}`} checked={selected.includes(label)} className="mt-0.5"
                       onChange={(event) => setDraft(id, {

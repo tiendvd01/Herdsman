@@ -73,7 +73,7 @@ export function FloatingTerminalPanel({ terminal, terminals, position, onMove, o
         </div>
         <div role="group" aria-label="Terminal tabs" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-0.5">
           {terminals.map((address, index) => (
-            <div key={address} className={cn('flex shrink-0 items-center rounded-md border-[1.5px] border-transparent', address === terminal && 'border-edge bg-secondary')}>
+            <div key={address} className={cn('flex shrink-0 items-center rounded-md border-[1.5px] border-transparent', address === terminal && 'border-edge bg-selected')}>
               <Button size="xs" className="h-6 border-0 focus-visible:ring-inset focus-visible:ring-offset-0" variant={address === terminal ? 'ghost' : 'muted'}
                 aria-pressed={address === terminal} onClick={() => onSelect(address)}>
                 Terminal {index + 1}

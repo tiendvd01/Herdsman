@@ -163,7 +163,7 @@ export function TerminalPanel({ folder, visible }: { folder: Folder; visible: bo
                     {terminals.map(({ address }, index) => {
                       const name = names[address] ?? `Terminal ${index + 1}`;
                       return (
-                        <div key={address} className="flex h-7 shrink-0 items-center rounded-md border-[1.5px] border-transparent has-[[aria-selected=true]]:border-edge has-[[aria-selected=true]]:bg-secondary">
+                        <div key={address} className="flex h-7 shrink-0 items-center rounded-md border-[1.5px] border-transparent has-[[aria-selected=true]]:border-edge has-[[aria-selected=true]]:bg-selected">
                           <TabsTrigger value={address} className="h-full max-w-40 shrink-0 select-none border-0 px-1.5 whitespace-nowrap focus-visible:ring-inset"
                             title={names[address] ?? address} onClick={() => setOpen(true)}
                             onContextMenu={(event) => {

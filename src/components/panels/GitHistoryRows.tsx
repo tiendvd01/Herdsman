@@ -18,8 +18,10 @@ const COLUMN = 12;
 /** The height of a row, `h-7`. */
 const ROW = 25.2;
 const x = (lane: number) => lane * COLUMN + COLUMN / 2;
-// Ink, with a hint of the hue of each other branch, so that lines can be told apart where they cross.
-const COLORS = ['var(--edge)', ...['blue', 'orange', 'green', 'purple'].map((hue) => `color-mix(in srgb, var(--git-graph-${hue}) 55%, var(--edge))`)];
+const COLORS = ['blue', 'orange', 'green', 'purple', 'red'].map((hue) => `var(--git-graph-${hue})`);
+
+/** A light fill in the hue of a line, for its commits and the names on them. */
+const tint = (color: string) => `color-mix(in srgb, ${color} 25%, var(--background))`;
 
 type Lane = { id: string; color: string };
 
@@ -165,7 +167,7 @@ export function GitHistoryRows({ commits, view, folder, onCompare, repository }:
                 {parents.map((parent) => (
                   <path key={parent.lane} d={`M ${x(lane)} ${ROW / 2} C ${x(lane)} ${ROW * 0.75} ${x(parent.lane)} ${ROW * 0.75} ${x(parent.lane)} ${ROW}`} stroke={parent.color} />
                 ))}
-                <circle cx={x(lane)} cy={ROW / 2} r={4.5} fill={color === COLORS[0] ? 'var(--background)' : 'var(--st-idle)'} stroke={color} />
+                <circle cx={x(lane)} cy={ROW / 2} r={4.5} fill={tint(color)} stroke={color} />
               </svg>
               <code className="shrink-0 text-muted-foreground" title={commit.id}>{commit.short_id}</code>
               <TruncatedText className="min-w-0 flex-1 truncate text-left">{commit.subject || '(No subject)'}</TruncatedText>
@@ -175,7 +177,7 @@ export function GitHistoryRows({ commits, view, folder, onCompare, repository }:
                 tabIndex={(commit.branches?.length ?? 0) + (commit.tags?.length ?? 0) > 1 ? 0 : undefined}
                 className="flex max-w-[55%] min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 {commit.branches?.map(({ name, remote }) => (
-                  <Badge key={`${remote}:${name}`} className="max-w-full" title={name}>
+                  <Badge key={`${remote}:${name}`} className="max-w-full" style={{ background: tint(color) }} title={name}>
                     {remote ? <Cloud aria-hidden="true" /> : <GitBranch aria-hidden="true" />}
                     <span className="truncate">{name}</span>
                   </Badge>

@@ -49,7 +49,7 @@ export function SettingsSidebar({ section, onSelect }: {
         {SECTIONS.map(({ id, label, Icon }) => (
           <Button key={id} variant="ghost" size="sm"
             aria-current={section === id ? 'page' : undefined} onClick={() => onSelect(id)}
-            className="h-8.5 shrink-0 justify-start gap-2 px-2 aria-[current]:border-edge aria-[current]:bg-muted aria-[current]:font-semibold">
+            className="h-8.5 shrink-0 justify-start gap-2 px-2 aria-[current]:border-edge aria-[current]:bg-selected aria-[current]:font-semibold">
             <Icon aria-hidden="true" />
             {label}
           </Button>
@@ -182,8 +182,8 @@ function ThemePreviewGroup({ dark }: { dark: boolean }) {
   const options = catalog.themes.filter((t) => t.appearance === (dark ? 'dark' : 'light'));
   const value = pickTheme(catalog, stored, dark).id; // a missing or wrong-brightness choice shows the default
   const label = dark ? 'Dark' : 'Light';
-  // What an agent looks like when it works, has failed, rests or waits, then the main action.
-  const fills = [dark ? 'bg-foreground' : 'bg-background', 'bg-failed', 'bg-st-idle', 'bg-attention', 'bg-primary'];
+  // An agent that works, is done, waits or has failed, then what is selected.
+  const fills = ['bg-info', 'bg-success', 'bg-attention', 'bg-failed', 'bg-selected'];
   return (
     <div className="flex flex-col gap-1">
       <h3 className="text-sm font-semibold">{label}</h3>
@@ -198,7 +198,7 @@ function ThemePreviewGroup({ dark }: { dark: boolean }) {
             <RadioGroupItem
               value={theme.id}
               aria-label={theme.name}
-              className="group flex min-w-0 cursor-pointer flex-col gap-1.5 rounded-xl p-2 text-left text-foreground hover:bg-accent aria-checked:bg-muted"
+              className="group flex min-w-0 cursor-pointer flex-col gap-1.5 rounded-xl p-2 text-left text-foreground hover:bg-accent aria-checked:bg-selected"
             >
               <span aria-hidden="true" style={cssVars(theme) as CSSProperties}
                 className="flex h-21 w-full gap-1 rounded-lg border-[1.5px] border-edge bg-ground p-1.5">

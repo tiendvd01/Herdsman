@@ -55,7 +55,7 @@ export function NavigationRail({ unread, mentionsUnread = 0 }: { unread: number;
           <Tooltip key={id} content={count > 0 ? `${name}, unread notifications` : name} side="right">
             <Button ref={id === 'projects' ? projectsButton : undefined}
               variant="ghost" size="sm" className={cn('h-10.5 min-h-7 min-w-0 justify-start gap-0 px-0 hover:bg-background/60 active:bg-background [&_svg]:size-4.5',
-                screen === id && 'border-edge bg-background hover:bg-background')}
+                screen === id && 'border-edge bg-selected hover:bg-selected')}
               aria-label={count > 0 ? `${name}, ${count} unread` : name} aria-current={screen === id ? 'page' : undefined}
               aria-keyshortcuts={id === 'settings' ? shortcutLabel(settingsKey, true) : undefined}
               onClick={() => setScreen(id)}>

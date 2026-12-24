@@ -1,5 +1,6 @@
 // Session context usage.
 import { useSessionStore } from '@/stores/useSessionStore';
+import { Meter } from '@/components/ui/meter';
 import { clampPct, levelOf } from '@/lib/usageFormat';
 
 const tokenFormat = new Intl.NumberFormat('en', {
@@ -26,9 +27,7 @@ export function UsageIndicators({ sessionId, contextWindow, onCompact, compactDi
       <span role="status" aria-label={`${label}, ${used} of ${max} tokens`} data-level={level}
         className="inline-flex min-w-0 items-center gap-2">
         <span className="shrink-0 whitespace-nowrap tabular-nums">{used} / {max}</span>
-        <span aria-hidden="true" className="h-2 w-20 shrink-0 overflow-hidden rounded-full border border-edge bg-code">
-          <span className="block h-full bg-foreground" style={{ width: `${ctxPct}%` }} />
-        </span>
+        <Meter pct={ctxPct} className="w-20" />
         <span className="shrink-0 tabular-nums">{ctxPct}%</span>
       </span>
       {onCompact && level !== 'normal' && (

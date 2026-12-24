@@ -18,15 +18,15 @@ import { usePlace } from './PlacePicker';
 import { SessionMenu } from './SessionMenu';
 
 const PULL_STATE = {
-  OPEN: { label: 'Open', icon: GitPullRequest },
-  DRAFT: { label: 'Draft', icon: GitPullRequestDraft },
-  MERGED: { label: 'Merged', icon: GitMerge },
-  CLOSED: { label: 'Closed', icon: GitPullRequestClosed },
+  OPEN: { label: 'Open', icon: GitPullRequest, color: 'text-diff-add-fg' },
+  DRAFT: { label: 'Draft', icon: GitPullRequestDraft, color: '' },
+  MERGED: { label: 'Merged', icon: GitMerge, color: 'text-[color:color-mix(in_srgb,var(--git-graph-purple),var(--foreground)_25%)]' },
+  CLOSED: { label: 'Closed', icon: GitPullRequestClosed, color: 'text-destructive' },
 } as const;
 
 // The first column is the place of the robot. The list sets its width.
 const rowClass = (onView: boolean) => cn('group/row relative grid cursor-pointer select-none grid-cols-[var(--robot)_minmax(0,1fr)] gap-x-2 gap-y-0.5 rounded-md border-[1.5px] border-transparent px-2 py-1.5 transition-colors *:col-start-2 motion-reduce:transition-none hover:bg-muted data-menu-open:bg-accent',
-  onView && 'border-edge bg-muted');
+  onView && 'border-edge bg-selected hover:bg-selected data-menu-open:bg-selected');
 const titleClass = (onView: boolean) => cn('flex h-full min-w-0 flex-1 items-center rounded-sm text-left text-sm focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sidebar-ring',
   onView ? 'font-semibold' : 'font-medium');
 // Stays in the title button, after the title, so that the name of the button ends with the state.
@@ -87,7 +87,7 @@ export function SessionRow({ session, place, pull, onView, toggle }: {
           {pull && pullState && (
             <button type="button" aria-label={`Open pull request #${pull.number} on GitHub · ${pullState.label}`}
               title={`${pullState.label} pull request #${pull.number}`}
-              className="flex shrink-0 cursor-pointer items-center gap-0.5 rounded-sm tabular-nums hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sidebar-ring"
+              className={cn('flex shrink-0 cursor-pointer items-center gap-0.5 rounded-sm tabular-nums hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sidebar-ring', pullState.color)}
               onClick={() => void openOriginal(pull.repository, pull.number)}>
               <pullState.icon aria-hidden="true" className="size-3" />{pull.number}
             </button>

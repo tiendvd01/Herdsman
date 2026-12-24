@@ -20,6 +20,7 @@ import { RIGHT } from '@/lib/layout';
 import { useLayoutWidths } from '@/lib/useLayoutWidths';
 import { ResizeHandle } from '@/components/layout/ResizeHandle';
 import { Button } from '@/components/ui/button';
+import { Meter } from '@/components/ui/meter';
 import { StatusDot } from '@/components/ui/status-dot';
 import { fileIcon, fileRow, gitStatusMarker, gitStatusPresentation, selectedFileRow } from '@/components/files/fileRows';
 import { materialFileIcon } from '@/components/files/materialFileIcons';
@@ -113,7 +114,7 @@ export function RightPanel({ pullRequestsByProject }: { pullRequestsByProject?: 
                   <TabsTrigger
                     value={id}
                     aria-label={label}
-                    className="size-8 shrink-0 justify-center rounded-md p-0 transition-colors hover:bg-accent motion-reduce:transition-none aria-selected:hover:bg-secondary"
+                    className="size-8 shrink-0 justify-center rounded-md p-0 transition-colors hover:bg-accent motion-reduce:transition-none aria-selected:hover:bg-selected"
                   >
                     <Icon aria-hidden="true" />
                   </TabsTrigger>
@@ -262,9 +263,7 @@ function AgentRow({ node, sessionId, selected, toggle }: {
           {node.progress != null && st !== 'done' ? `${node.progress}%` : undefined}
         </AgentStatus>
         {pct != null ? (
-          <span aria-hidden="true" className="mt-1 h-2 w-full overflow-hidden rounded-full border border-edge bg-code">
-            <span className="block h-full bg-primary" style={{ width: `${pct}%` }} />
-          </span>
+          <Meter pct={pct} fill={st === 'done' ? 'bg-success' : 'bg-info'} className="mt-1 w-full" />
         ) : null}
       </Button>
       {selected === node.terminal && (

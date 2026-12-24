@@ -30,8 +30,8 @@ export function StatusBar({ folder, updateVersion, restarting, onRestartToUpdate
       <div className="flex h-9 items-center justify-between gap-3 px-4">
         <div className="flex items-center gap-4">
           <span aria-live="polite" className="inline-flex items-center gap-2">
-            <span aria-hidden="true" className={cn('size-2 rounded-full',
-              isError || (data && !connected) ? 'bg-failed border-[1.5px] border-edge' : connected ? 'bg-foreground' : 'bg-st-idle')} />
+            <span aria-hidden="true" className={cn('size-2.5 rounded-full border-[1.5px] border-edge',
+              isError || (data && !connected) ? 'bg-failed' : connected ? 'bg-success' : 'bg-st-idle')} />
             {label}
           </span>
           {connected && !isError && running > 0 && <span>{running} running</span>}

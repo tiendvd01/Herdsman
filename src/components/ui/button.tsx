@@ -13,9 +13,9 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default: `border-edge bg-primary text-primary-foreground shadow-shade-primary hover:bg-primary/90 ${raised} ${off}`,
-        raised: `border-edge bg-surface text-foreground hover:bg-accent aria-[current]:translate-[2px] aria-[current]:shadow-none ${raised} ${off}`,
+        raised: `border-edge bg-surface text-foreground hover:bg-accent aria-[current]:translate-[2px] aria-[current]:bg-selected aria-[current]:shadow-none ${raised} ${off}`,
         outline: `border-edge bg-surface text-foreground hover:bg-accent active:bg-secondary ${off}`,
-        secondary: 'border-edge bg-secondary text-secondary-foreground hover:bg-accent hover:text-accent-foreground disabled:opacity-50',
+        secondary: 'border-edge bg-selected text-foreground disabled:opacity-50',
         ghost: 'text-foreground hover:bg-accent hover:text-accent-foreground active:bg-secondary disabled:opacity-50',
         muted: 'text-muted-foreground hover:bg-accent hover:text-foreground active:bg-secondary disabled:opacity-50',
         destructive: `border-edge bg-failed text-failed-foreground hover:bg-failed/90 ${raised} ${off}`,

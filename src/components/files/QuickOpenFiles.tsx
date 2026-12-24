@@ -102,7 +102,7 @@ export function QuickOpenFiles({ close }: { close: () => void }) {
         {results.map((file, i) => (
           <button key={file.path} id={listId + '-' + i} type="button" role="option" tabIndex={-1}
             aria-selected={i === selected} onMouseMove={() => setIndex(i)} onClick={() => pick(file)}
-            className={cn('flex min-h-8.5 w-full items-center gap-2 rounded-md border-[1.5px] border-transparent px-2 text-left', i === selected && 'border-edge bg-muted')}>
+            className={cn('flex min-h-8.5 w-full items-center gap-2 rounded-md border-[1.5px] border-transparent px-2 text-left', i === selected && 'border-edge bg-selected')}>
             <img src={materialFileIcon(file.name, false)} alt="" className={fileIcon} />
             <TruncatedText className={cn('max-w-[55%] shrink-0 truncate text-sm font-medium', i === selected && 'font-semibold')}>{file.name}</TruncatedText>
             <TruncatedText className="min-w-0 truncate text-xs text-muted-foreground">

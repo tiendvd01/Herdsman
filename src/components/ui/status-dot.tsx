@@ -1,12 +1,12 @@
-// The state of a session as a robot of the herd in the app's logo: the eyes tell it, and colour marks only what needs the user.
+// The state of a session as a robot of the herd in the app's logo. Its eyes and its colour tell the state.
 import { cn } from '@/lib/utils';
 import type { SessionStatus } from '@/lib/types';
 
-const HEAD: Record<SessionStatus, string> = {
+export const HEAD: Record<SessionStatus, string> = {
   idle: 'fill-st-idle',
-  working: 'fill-background dark:fill-foreground',
+  working: 'fill-info',
   blocked: 'fill-attention',
-  done: 'fill-st-idle',
+  done: 'fill-success',
   error: 'fill-failed',
 };
 

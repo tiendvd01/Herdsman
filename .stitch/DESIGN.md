@@ -37,6 +37,9 @@ colors:
   error-container: '#f8bab3'
   on-error-container: '#1c1c1a'
   success: '#22683a'
+  success-container: '#abe3b5'
+  info: '#254d9e'
+  info-container: '#b3d1fe'
   warning: '#1c1c1a'
   warning-container: '#ffe08a'
 typography:
@@ -107,15 +110,15 @@ spacing:
 Herdsman is a dense desktop workbench for running and supervising AI coding
 agents across projects and git worktrees. Its look is a soft neobrutalism on
 neutral colors: white panels with a dark 1.5px outline float on a light grey
-ground, and the gaps between them divide the window. Corners are round, the
-one hard shadow is only 2px, and almost everything is grey, black or white, so
-the few colored things are the ones that need the user.
+ground, and the gaps between them divide the window. Corners are round and the
+one hard shadow is only 2px. Panels, buttons and text are grey, black or white,
+and small pastel fills tell states, projects and files apart at a glance.
 
 Three rules carry the look:
 
 1. **An outline** marks a panel or something to use. Text, status chips and quiet rows have none.
 2. **The hard shadow** (2px right, 2px down, no blur) marks what to press first (New session, Allow, Send), the card that waits for an answer, and what floats (menus, dialogs, the palette, toasts). Nothing else has a shadow.
-3. **Color** means something: yellow is an agent that waits for the user, soft red has failed, green and red are changes in files.
+3. **Color** tells things apart: blue works, yellow waits for the user, green is done, soft red has failed, and violet is where the user is. Projects, engines and file types have their own colors, in small tiles and icons only.
 
 Spacing follows a compact 3.6px step and type sits at 12 to 13px, so a lot of
 information fits on screen. Light and dark themes are both first-class (plus
@@ -127,7 +130,8 @@ In Dark the outlines are light grey.
 ### Foundation
 - **Ground** (#e5e5e4): the window behind the panels, with the title bar, the navigation rail and the status bar.
 - **Paper** (#fefefd): panels. **White** (#ffffff): cards, controls and floating layers on them.
-- **Tint** (#efefee): the user's messages and selected rows. **Fill** (#e1e1e0): active tabs, chips, key hints.
+- **Tint** (#efefee): hovered rows. **Fill** (#e1e1e0): chips without a state, key hints.
+- **Here Violet** (#e4defe): where the user is, that is the active screen, the selected row and tab, and the user's own messages.
 - **Well** (#f4f4f3): code blocks and the tracks of meters.
 - **Terminal Black** (#161617) with **Terminal Text** (#ececea): the log regions, dark in every theme but Minimal and Clear Light.
 
@@ -140,10 +144,18 @@ In Dark the outlines are light grey.
 - **Quiet Ink** (#5b5b57): descriptions, hints, times, inactive tabs.
 
 ### Functional States
-- **Waiting Yellow** (#ffe08a) with Ink text: an agent waits for the user.
-- **Failed Red** (#f8bab3) with Ink text: something failed, or the button deletes. Error text is #a42e26.
-- **Diffs**: additions #22683a on #e6f3e8, deletions #a42e26 on #fbe7e5.
-- Working, done and idle have no color. The robots tell them apart.
+All four are fills with Ink text, for robots, chips and meters.
+
+- **Working Blue** (#b3d1fe): an agent, a tool or a check runs. Spinners are #254d9e.
+- **Waiting Yellow** (#ffe08a): an agent waits for the user.
+- **Done Green** (#abe3b5): done, passed or connected.
+- **Failed Red** (#f8bab3): something failed, or the button deletes. Error text is #a42e26.
+- An idle agent is grey.
+- **Git**: added #22683a on #e6f3e8, deleted #a42e26 on #fbe7e5, changed #223e76 on #d9e8fe.
+
+### Identity
+- **Projects**: the letter tile is violet #d3bdfe, orange #fbbb87, teal #74e0d9, pink #fdb0d4, lime #bfd58b or sky #8ed5fe, with an Ink letter. A project keeps its color when tabs move or close. The colors are the same in every theme.
+- Engine logos and file icons have their own colors. The lines of the Git graph are blue, orange, green, purple and red, and the names of branches have the tint of their line.
 
 ## 3. Typography Rules
 
@@ -162,7 +174,7 @@ consistent 1.45 to 1.5, and titles that wrap in dialogs sit at 1.25.
 ### Buttons
 - Main action: Ink fill, white label, outline and hard shadow. A press moves it onto its shadow. One per view.
 - New session: the same with a white fill.
-- Others: white with an outline. Quiet ones have neither and get a tint on hover. A pressed toggle has Fill and an outline.
+- Others: white with an outline. Quiet ones have neither and get a tint on hover. A pressed toggle is Here Violet with an outline.
 - Delete: Failed Red with an outline and the shadow. Permission bypass: Waiting Yellow.
 - Radius 8px, 25 to 32px tall, 16px Lucide icons. Focus shows a 2px Ink ring. Reduced motion is respected.
 
@@ -174,24 +186,25 @@ consistent 1.45 to 1.5, and titles that wrap in dialogs sit at 1.25.
 
 ### Navigation
 - The title bar lies on the Ground: the mark, then the open projects as tabs with a letter tile. The selected tab is Paper with an outline. A yellow count says how many sessions wait.
-- The navigation rail lies on the Ground too. The active screen is Paper with an outline.
-- The sidebar lists the sessions of the project: a robot, the title and the time, and below them the branch and the engine. The selected row has Tint and an outline. Workers hang on elbow lines under their coordinator.
+- The navigation rail lies on the Ground too. The active screen is Here Violet with an outline.
+- The sidebar lists the sessions of the project: a robot, the title and the time, and below them the branch and the engine. The selected row is Here Violet with an outline. Workers hang on elbow lines under their coordinator.
 - The side panel has icon tabs (files, agents, Git, history).
 - The status bar lies on the Ground.
 
 ### Inputs & Forms
 - White or Well fill, 1.5px ink outline, 8px radius, a leading search icon, a trailing key hint.
-- Switches and checkboxes follow shadcn/ui shapes with Ink for the checked state. The chosen item of a radio group has Fill and an outline.
+- Switches and checkboxes follow shadcn/ui shapes with Ink for the checked state. The chosen item of a radio group is Here Violet with an outline.
 
 ### Status
-- **Robots** show the state of a session or an agent by their eyes: upright eyes work, round eyes on yellow wait, smiling eyes are done, crossed eyes on red have failed, and flat eyes rest.
+- **Robots** show the state of a session or an agent by their color and their eyes: upright eyes on blue work, round eyes on yellow wait, smiling eyes on green are done, crossed eyes on red have failed, and flat eyes on grey rest.
 - **Chips** are flat fills without an outline, so they do not look like buttons.
 - **Ear tags** (an outlined label with a hole at its round end) name the branch or the file that something works on, in headers and cards.
-- Engine logos are greyscale. Meters are Ink on a Well track. The account limits turn yellow from 80% and red from 95%.
+- Usage meters are green on a Well track, yellow from 80% and red from 95%. The progress of an agent is blue.
+- Charts start with blue, then violet, amber and green.
 
 ### Conversation
-- The user's message is a Tint bubble with an outline and one tight corner (3px) at the bottom right. The agent's answer is plain text on the panel.
-- Tool calls are quiet cards with a chip for their result.
+- The user's message is a Here Violet bubble with an outline and one tight corner (3px) at the bottom right. The agent's answer is plain text on the panel.
+- Tool calls are quiet cards with a chip for their result, in the color of its state.
 - The message box is a white card with an outline. Its Send button is the main action, and Stop looks the same with a square.
 
 ## 5. Layout Principles
@@ -218,16 +231,18 @@ reflow. Pointer-first sizing: 25 to 32px controls.
 ### Language to Use
 "Soft neobrutalism on neutral colors for a dense desktop developer tool; white
 rounded panels with a 1.5px ink outline floating on a grey ground; one small
-hard shadow for the main action; yellow only where an agent waits; Barlow 800
-titles, Geist 13px UI type."
+hard shadow for the main action; small pastel fills for states (blue works,
+yellow waits, green done, red failed) and light violet for the selection;
+Barlow 800 titles, Geist 13px UI type."
 
 ### Color References
 Ground #e5e5e4, Paper #fefefd, Tint #efefee, Fill #e1e1e0, Hairline #dbdbda,
-Ink #1c1c1a, Quiet Ink #5b5b57, Waiting Yellow #ffe08a, Failed Red #f8bab3.
+Ink #1c1c1a, Quiet Ink #5b5b57, Working Blue #b3d1fe, Waiting Yellow #ffe08a,
+Done Green #abe3b5, Failed Red #f8bab3, Here Violet #e4defe.
 
 ### Component Prompts
-- "A navigation rail of Lucide icons on the grey Ground; the active one is a white tile with an ink outline."
-- "A session list in a white outlined panel: robot heads for the state, a title and a time, below them a branch and a greyscale engine logo; the selected row is tinted with an outline."
+- "A navigation rail of Lucide icons on the grey Ground; the active one is a light violet tile with an ink outline."
+- "A session list in a white outlined panel: robot heads in the color of their state, a title and a time, below them a branch and an engine logo; the selected row is light violet with an outline."
 - "A permission card: yellow header band with a robot, a title and an ear tag, a diff on white, an ink Allow button with a 2px hard shadow and an outlined Deny button."
 
 ### Incremental Iteration

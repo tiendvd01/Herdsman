@@ -487,7 +487,7 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
           <TabsList aria-label="Pull request views" className="flex h-auto w-full flex-col items-stretch gap-0.5 border-0 bg-transparent p-0">
             {views.map(({ key, label, Icon }) => (
               <TabsTrigger key={key} value={key} title={label}
-                className="h-auto min-h-8.5 flex-col justify-center gap-0.5 rounded-md px-1 py-1.5 text-left text-foreground hover:bg-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background aria-selected:bg-muted aria-selected:font-semibold xl:flex-row xl:justify-start xl:gap-2 xl:px-2 xl:py-0.5">
+                className="h-auto min-h-8.5 flex-col justify-center gap-0.5 rounded-md px-1 py-1.5 text-left text-foreground hover:bg-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background aria-selected:font-semibold xl:flex-row xl:justify-start xl:gap-2 xl:px-2 xl:py-0.5">
                 <Icon aria-hidden="true" className="shrink-0" />
                 <span className="sr-only xl:not-sr-only xl:flex-1">{label}</span>
                 {counts[key] !== undefined && (
@@ -555,7 +555,7 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
                             {available && view !== 'requested' && (
                               <div role="group" aria-label={`PR status for ${repository}`} className="flex flex-wrap gap-1 border-b border-border bg-code px-3 py-1.5">
                                 {pullStates.map((option) => (
-                                  <Button key={option} size="xs" variant={state === option ? 'outline' : 'ghost'} aria-pressed={state === option}
+                                  <Button key={option} size="xs" variant={state === option ? 'secondary' : 'ghost'} aria-pressed={state === option}
                                     onClick={() => setProjectStates((previous) => ({ ...previous, [filterKey]: option }))}>
                                     {option}
                                   </Button>
