@@ -602,6 +602,7 @@ pub fn run() {
             commands::sessions::session_list_commands,
             commands::sessions::account_usage,
             commands::sessions::session_set_model,
+            commands::sessions::session_set_fast_mode,
             commands::sessions::session_set_reasoning_effort,
             commands::sessions::session_resume,
             commands::sessions::session_kill,

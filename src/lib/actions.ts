@@ -77,7 +77,7 @@ const words = (text: string) => (text.normalize('NFD').replace(/\p{M}/gu, '').re
 /** Starts the session of a new session chat. This goes on when the user leaves the chat, and then the view does not change. */
 export async function startSession(qc: QueryClient, projectId: string, chat: string, place: Place, prompt: Extract<PromptQueueAction, { kind: 'enqueue' }>) {
   const ui = useUiStore.getState();
-  const { engine, model, effort, mode, startedAt } = ui.newSessions[chat] ?? NEW_SESSION;
+  const { engine, model, effort, fast, mode, startedAt } = ui.newSessions[chat] ?? NEW_SESSION;
   if (startedAt) return;
   ui.setNewSession(chat, { startedAt: Date.now(), steps: {}, error: '' });
   if (place.kind === 'named_branch') place = { ...place, message: prompt.text, words: words(prompt.text) };
@@ -95,6 +95,7 @@ export async function startSession(qc: QueryClient, projectId: string, chat: str
   try {
     if (model) await api.sessionSetModel(id, model);
     if (effort) await api.sessionSetReasoningEffort(id, effort, model || session.model, session.reasoning_effort ?? null);
+    if (fast) await api.sessionSetFastMode(id, true);
     await api.sessionPromptQueue(id, prompt);
     clearComposerDraft(chat);
   } catch (error) {

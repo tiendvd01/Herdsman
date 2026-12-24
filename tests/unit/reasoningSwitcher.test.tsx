@@ -58,22 +58,22 @@ function renderComposer(initial: Partial<Session> = {}) {
   return (next: Partial<Session>) => view.rerender(wrapper({ ...session, ...next }));
 }
 
-const openMenu = (level: string) =>
-  fireEvent.keyDown(screen.getByRole('button', { name: `Reasoning: ${level}` }), { key: 'Enter' });
+const findPicker = (label: string) => screen.findByRole('button', { name: `Model: ${label}` });
+const level = (name: RegExp) => screen.getByRole<HTMLButtonElement>('button', { name });
 
-it('offers Default and the effective model’s levels through a keyboard-accessible menu', async () => {
+it('offers Default and the levels of the model in use,', async () => {
   vi.mocked(api.sessionListModels).mockResolvedValue({
     models, current: 'test-model', default_reasoning_effort: 'medium',
   });
   const update = renderComposer({ model: null });
-  await screen.findByRole('button', { name: 'Reasoning: Medium' });
-  openMenu('Medium');
-  const high = await screen.findByRole('menuitemradio', { name: /High/ });
-  expect(screen.getByRole('menuitemradio', { name: 'Default' }).getAttribute('aria-checked')).toBe('true');
-  fireEvent.click(high);
+  fireEvent.click(await findPicker('test-model, Medium effort').catch(() => findPicker('Default, Medium effort')));
+  expect(level(/^Default/).getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(level(/^High$/));
   await waitFor(() => expect(api.sessionSetReasoningEffort).toHaveBeenCalledWith(session.id, 'high', 'test-model', null));
   update({ reasoning_effort: 'high', status: 'blocked' });
-  expect((screen.getByRole('button', { name: 'Reasoning: High' }) as HTMLButtonElement).disabled).toBe(true);
+  expect(level(/^High$/).getAttribute('aria-pressed')).toBe('true');
+  expect(level(/^High$/).disabled).toBe(true);
+  expect(level(/^Default/).disabled).toBe(true);
 });
 
 it('offers Claude effort for the default model before the first message', async () => {
@@ -81,32 +81,31 @@ it('offers Claude effort for the default model before the first message', async 
     models, current: null, default_model: 'test-model', default_reasoning_effort: 'medium',
   });
   renderComposer({ engine: 'claude', model: null });
-  await screen.findByRole('button', { name: 'Reasoning: Medium' });
-  openMenu('Medium');
-  fireEvent.click(await screen.findByRole('menuitemradio', { name: /High/ }));
+  fireEvent.click(await findPicker('Test Model, Medium effort'));
+  fireEvent.click(level(/^High$/));
   await waitFor(() => expect(api.sessionSetReasoningEffort).toHaveBeenCalledWith(session.id, 'high', null, null));
   await waitFor(() => expect(api.sessionListModels).toHaveBeenCalledTimes(2));
 });
 
-it('shows Auto until the default effort for the newly selected model is available', async () => {
+it('shows no level until the default effort for the newly selected model is available', async () => {
   vi.mocked(api.sessionListModels).mockResolvedValue({
     models, current: 'test-model', default_reasoning_effort: 'medium',
   });
   const update = renderComposer();
-  await screen.findByRole('button', { name: 'Reasoning: Medium' });
+  await findPicker('Test Model, Medium effort');
   update({ model: 'limited-model' });
-  expect(screen.getByRole('button', { name: 'Reasoning: Auto' })).toBeTruthy();
+  expect(await findPicker('Limited Model')).toBeTruthy();
 });
 
 it('preserves an effort during a catalog failure and clears it after confirmed incompatibility', async () => {
   vi.mocked(api.sessionListModels).mockRejectedValue({ code: 'unsupported', message: 'Catalog unavailable' });
   const update = renderComposer({ reasoning_effort: 'high' });
-  openMenu('High');
+  fireEvent.click(await findPicker('test-model, High effort'));
   expect(await screen.findByText('Could not load reasoning levels.')).toBeTruthy();
   expect(api.sessionSetReasoningEffort).not.toHaveBeenCalled();
   vi.mocked(api.sessionListModels).mockResolvedValue({ models, current: 'limited-model' });
   update({ model: 'limited-model', reasoning_effort: 'high' });
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Retry' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
   await waitFor(() => expect(api.sessionSetReasoningEffort).toHaveBeenCalledWith(session.id, null, 'limited-model', 'high', true));
 });
 

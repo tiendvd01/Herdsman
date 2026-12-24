@@ -520,6 +520,7 @@ export const api = {
   sessionListCommands: (id: string) => invoke<{ commands: SlashCommandInfo[] }>('session_list_commands', { id }),
   accountUsage: (provider: UsageProvider) => invoke<AccountUsageSnapshot | null>('account_usage', { provider }),
   sessionSetModel: (id: string, model: string) => invoke<void>('session_set_model', { id, model }),
+  sessionSetFastMode: (id: string, enabled: boolean) => invoke<void>('session_set_fast_mode', { id, enabled }),
   sessionSetReasoningEffort: (id: string, effort: string | null, model: string | null, previous: string | null, automatic?: boolean) =>
     invoke<void>('session_set_reasoning_effort', { id, effort, model, previous, automatic }),
   sessionResume: (id: string) => invoke<Session>('session_resume', { id }),

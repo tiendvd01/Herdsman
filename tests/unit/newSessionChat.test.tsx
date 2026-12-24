@@ -25,6 +25,7 @@ vi.mock('@/lib/api', () => ({
     sessionList: vi.fn(),
     sessionSetModel: vi.fn(),
     sessionSetReasoningEffort: vi.fn(),
+    sessionSetFastMode: vi.fn(),
     sessionPromptQueue: vi.fn(),
     sessionCreateCancel: vi.fn(),
     projectSettingsGet: vi.fn(),
@@ -81,6 +82,22 @@ async function choose(name: string, option: string) {
   fireEvent.click(await screen.findByRole('option', { name: option }));
 }
 
+const picker = () => screen.getByRole<HTMLButtonElement>('button', { name: /^Model:/ });
+
+/** Opens the model picker, picks in it and closes it again. */
+async function pick(...names: string[]) {
+  // The message box takes the focus in the next frame, which would close the popover.
+  await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+  fireEvent.click(picker());
+  for (const name of names) {
+    const model = name === 'Advanced';
+    fireEvent.click(await screen.findByRole(model ? 'option' : 'button', { name: model ? /Advanced/ : name }));
+  }
+  fireEvent.click(picker());
+}
+
+const agent = () => within(picker()).getByRole('img', { hidden: true }).getAttribute('aria-label');
+
 async function attachNotes() {
   const attachment = new File(['notes'], 'notes.txt', { type: 'text/plain' });
   Object.defineProperty(attachment, 'arrayBuffer', { value: async () => new Uint8Array([110, 111, 116, 101, 115]).buffer });
@@ -132,7 +149,7 @@ beforeEach(() => {
   vi.mocked(api.projectSettingsGet).mockResolvedValue({ new_worktree: false, branch_instructions: null, default_branch_instructions: 'Short names.', delete_on_close: false, delete_merged: false, delete_after_days: null });
   vi.mocked(api.modelCatalog).mockResolvedValue({
     current: null, default_model: 'baseline', models: [
-      { value: 'advanced', display_name: 'Advanced', description: '', reasoning_efforts: [{ value: 'high' }] },
+      { value: 'advanced', display_name: 'Advanced', description: '', reasoning_efforts: [{ value: 'high' }], fast_tier: 'priority' },
     ],
   });
   vi.mocked(api.settingsGet).mockResolvedValue(null);
@@ -159,9 +176,7 @@ it('opens an empty chat with the focus in the message box and creates nothing', 
 
 it('starts the session with its first message, after the choices are set', async () => {
   openChat();
-  await choose('Agent', 'Codex');
-  await choose('Model', 'Advanced');
-  await choose('Reasoning effort', 'High');
+  await pick('Codex', 'Advanced', 'High', 'Fast');
   await choose('Permission mode', 'Auto');
   writeMessage();
   await attachNotes();
@@ -178,7 +193,8 @@ it('starts the session with its first message, after the choices are set', async
     kind: 'enqueue', text: 'Continue login\nAdd a regression test',
     files: [{ name: 'notes.txt', data_b64: 'bm90ZXM=' }],
   }));
-  const order = [api.sessionSetModel, api.sessionSetReasoningEffort, api.sessionPromptQueue].map((call) => vi.mocked(call).mock.invocationCallOrder[0]);
+  expect(api.sessionSetFastMode).toHaveBeenCalledWith('s1', true);
+  const order = [api.sessionSetModel, api.sessionSetReasoningEffort, api.sessionSetFastMode, api.sessionPromptQueue].map((call) => vi.mocked(call).mock.invocationCallOrder[0]);
   expect(order).toEqual([...order].sort((a, b) => a - b));
   expect(client.getQueryData<Session[]>(qk.sessionList)?.map(({ id }) => id)).toEqual(['other', 's1']);
 });
@@ -188,14 +204,14 @@ describe('an unsent session', () => {
     openChat();
     writeMessage();
     await attachNotes();
-    await choose('Agent', 'Codex');
+    await pick('Codex');
     fireEvent.click(await openPlaces().then(() => screen.getByRole('option', { name: /feature\/import/ })));
     cleanup();
 
     openChat('p2');
     expect(message().value).toBe('');
     expect(placeButton().textContent).toContain('Project folder');
-    expect(screen.getByRole('combobox', { name: 'Agent' }).textContent).toBe('Claude');
+    expect(agent()).toBe('Claude');
     fireEvent.change(message(), { target: { value: 'Other project' } });
     cleanup();
 
@@ -203,7 +219,7 @@ describe('an unsent session', () => {
     expect(message().value).toBe('Continue login\nAdd a regression test');
     expect(screen.getByRole('button', { name: 'Remove notes.txt' })).toBeTruthy();
     expect(placeButton().textContent).toContain('feature/import');
-    expect(screen.getByRole('combobox', { name: 'Agent' }).textContent).toBe('Codex');
+    expect(agent()).toBe('Codex');
     cleanup();
     renderChat('p2');
     expect(message().value).toBe('Other project');
@@ -212,13 +228,13 @@ describe('an unsent session', () => {
   it('stays as a draft when the user starts another session, unless it is empty', async () => {
     openChat();
     writeMessage();
-    await choose('Agent', 'Codex');
+    await pick('Codex');
     const draft = chats().current;
     cleanup();
 
     openChat();
     expect(message().value).toBe('');
-    expect(screen.getByRole('combobox', { name: 'Agent' }).textContent).toBe('Claude');
+    expect(agent()).toBe('Claude');
     expect(chats().chats).toEqual([chats().current, draft]);
     cleanup();
     openChat();
@@ -229,7 +245,7 @@ describe('an unsent session', () => {
     renderChat();
     expect(chats().chats).toEqual([draft]);
     expect(message().value).toBe('Continue login\nAdd a regression test');
-    expect(screen.getByRole('combobox', { name: 'Agent' }).textContent).toBe('Codex');
+    expect(agent()).toBe('Codex');
   });
 
   it('stays with its message when the close shortcut is pressed', async () => {
@@ -245,7 +261,7 @@ describe('an unsent session', () => {
   it('is gone once the message was sent', async () => {
     openChat();
     const chat = chats().current;
-    await choose('Agent', 'Codex');
+    await pick('Codex');
     writeMessage();
     await send();
     await waitFor(() => expect(onView()).toBe('s1'));
@@ -253,7 +269,7 @@ describe('an unsent session', () => {
     cleanup();
     openChat();
     expect(message().value).toBe('');
-    expect(screen.getByRole('combobox', { name: 'Agent' }).textContent).toBe('Claude');
+    expect(agent()).toBe('Claude');
   });
 });
 
@@ -556,7 +572,7 @@ describe('the start', () => {
     openChat();
     writeMessage();
     await attachNotes();
-    await choose('Agent', 'Codex');
+    await pick('Codex');
     await enterBranch('feature/new');
     fireEvent.click(await screen.findByRole('button', { name: 'Use branch' }));
     vi.mocked(api.gitBranches).mockResolvedValue({ ...branchInfo, branches: [...branchInfo.branches, 'feature/new'] });
@@ -564,7 +580,7 @@ describe('the start', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('The agent could not start');
     expect(message().value).toBe('Continue login\nAdd a regression test');
     expect(screen.getByRole('button', { name: 'Remove notes.txt' })).toBeTruthy();
-    expect(screen.getByRole('combobox', { name: 'Agent' }).textContent).toBe('Codex');
+    expect(agent()).toBe('Codex');
     expect(onView()).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(message()));
     fireEvent.keyDown(message(), { key: 'Enter' });
@@ -614,7 +630,7 @@ describe('the start', () => {
   it('does not send the message when a choice was not taken', async () => {
     vi.mocked(api.sessionSetModel).mockRejectedValueOnce(new Error('Unknown model'));
     openChat();
-    await choose('Model', 'Advanced');
+    await pick('Advanced');
     writeMessage();
     await send();
     expect(await screen.findByText('The session has started, but its first message was not sent. Unknown model')).toBeTruthy();
@@ -634,7 +650,7 @@ describe('the controls', () => {
   ])('names the default permission mode of %s with %s saved', async (engine, saved, label) => {
     vi.mocked(api.settingsGet).mockImplementation(async (key) => key === `${engine.toLowerCase()}_permission_mode_preference` ? saved : null);
     openChat();
-    if (engine === 'Codex') await choose('Agent', 'Codex');
+    if (engine === 'Codex') await pick('Codex');
     await waitFor(() => expect(permissionMode().textContent).toBe(label));
   });
 
@@ -656,7 +672,7 @@ describe('the controls', () => {
     ['Codex', ['Default (Ask)', 'Read-only', 'Ask', 'Auto', 'Custom']],
   ])('lists the permission modes of %s in the session menu order, without Bypass', async (engine, modes) => {
     openChat();
-    if (engine === 'Codex') await choose('Agent', 'Codex');
+    if (engine === 'Codex') await pick('Codex');
     await waitFor(() => expect(permissionMode().textContent).toBe(modes[0]));
     fireEvent.keyDown(permissionMode(), { key: 'ArrowDown' });
     expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(modes);
@@ -675,7 +691,9 @@ describe('the controls', () => {
   it.each([[true, ['Claude', 'Codex', 'Echo']], [false, ['Claude', 'Codex']]])('offers the test engine only in development builds (%s)', async (dev, engines) => {
     vi.stubEnv('DEV', dev);
     openChat();
-    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Agent' }), { key: 'ArrowDown' });
-    expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(engines);
+    await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+    fireEvent.click(picker());
+    const agents = await screen.findByRole('group', { name: 'Agent' });
+    expect(within(agents).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(engines);
   });
 });

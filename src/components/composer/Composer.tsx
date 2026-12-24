@@ -34,7 +34,6 @@ import { Badge } from '@/components/ui/badge';
 import { ModeSwitcher } from './ModeSwitcher';
 import { ModelSwitcher, useModelList } from './ModelSwitcher';
 import { findModel } from '@/lib/model';
-import { ReasoningSwitcher } from './ReasoningSwitcher';
 import { PromptQueue } from './PromptQueue';
 import { PromptInput, PromptInputTextarea, PromptInputFooter } from './PromptInput';
 import { UsageIndicators } from './UsageIndicators';
@@ -1091,8 +1090,7 @@ export function Composer({
                 <Slash />
               </Button>
               <ModeSwitcher session={session} mode={mode} />
-              <ModelSwitcher session={session} disabled={disabled || !!onNeedResume} />
-              {(engine === 'codex' || engine === 'claude') && <ReasoningSwitcher session={session} disabled={!!disabled || !!onNeedResume || working || sending} />}
+              <ModelSwitcher session={session} disabled={disabled || !!onNeedResume} busy={working || sending} />
             </> : launch.controls}
           </div>
           {steerable && !!text.trim() && !text.trimStart().startsWith('/') && (

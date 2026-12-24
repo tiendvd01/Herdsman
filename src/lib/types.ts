@@ -219,6 +219,8 @@ export interface ModelOption {
   resolved_model?: string;
   context_window?: number;
   reasoning_efforts?: { value: string; description?: string }[];
+  /** What the engine calls its fast mode. Models without one do not have it. */
+  fast_tier?: string;
 }
 export interface ModelList {
   models: ModelOption[];
@@ -227,6 +229,8 @@ export interface ModelList {
   default_model?: string | null;
   default_reasoning_effort?: string | null;
   context_window?: number | null;
+  /** Whether the user wants fast mode, also while the model has none. Null: the agent is from an app version without it. */
+  fast_mode?: boolean | null;
 }
 
 // ── Slash commands (engine-reported: built-in + skills + custom commands) ──

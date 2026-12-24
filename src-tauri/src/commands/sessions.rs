@@ -754,6 +754,7 @@ pub async fn session_list_models(st: St<'_>, id: String) -> AppResult<Value> {
             "default_model": v.get("default_model").cloned().unwrap_or(Value::Null),
             "default_reasoning_effort": v.get("default_reasoning_effort").cloned().unwrap_or(Value::Null),
             "context_window": v.get("context_window").cloned().unwrap_or(Value::Null),
+            "fast_mode": v.get("fast_mode").cloned().unwrap_or(Value::Null),
         })),
         Err(e) if e.code == "unknown_command" => Err(AppError::new("unsupported", "Restart this session to switch models")),
         Err(e) => Err(e),
@@ -856,6 +857,14 @@ pub async fn session_set_model(st: St<'_>, id: String, model: String) -> AppResu
     }
     agent::command(&st, &id, json!({"cmd": "set_model", "model": model})).await?;
     store::session_confirm_model(&st.db.lock(), &id, &model)
+}
+
+/// The agent keeps this setting with its session, so the database does not have it.
+#[tauri::command]
+pub async fn session_set_fast_mode(st: St<'_>, id: String, enabled: bool) -> AppResult<()> {
+    agent::command(&st, &id, json!({"cmd": "set_fast_mode", "enabled": enabled}))
+        .await.map_err(upgrade_session_command_error)?;
+    Ok(())
 }
 
 #[tauri::command]

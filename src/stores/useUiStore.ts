@@ -42,6 +42,7 @@ export interface NewSession {
   engine: Engine;
   model: string;
   effort: string;
+  fast: boolean;
   mode: PermissionMode | '';
   /** When the start began; 0 while nothing starts. */
   startedAt: number;
@@ -50,7 +51,7 @@ export interface NewSession {
 }
 
 export const NEW_SESSION: NewSession = {
-  engine: 'claude', model: '', effort: '', mode: '', startedAt: 0, steps: {}, error: '',
+  engine: 'claude', model: '', effort: '', fast: false, mode: '', startedAt: 0, steps: {}, error: '',
 };
 
 /** The new session chats of a project, by their keys. Those with a message are drafts, which have a row in the list. */

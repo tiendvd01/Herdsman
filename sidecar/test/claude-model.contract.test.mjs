@@ -352,6 +352,28 @@ test('Claude reads the context window after applying the selected model and effo
   assert.equal(await s.engine.getContextWindow(null), 200_000);
 });
 
+test('Claude starts with the fast mode of the session and switches it while it runs', async (t) => {
+  const applied = [];
+  const controls = {
+    async supportedModels() { return [{ value: 'opus', displayName: 'Opus', supportsFastMode: true }, { value: 'haiku', displayName: 'Haiku' }]; },
+    async applyFlagSettings(settings) { applied.push(settings); },
+  };
+  const s = fixture(t, undefined, () => [result()], controls, { mcpDenied: ['slow'] });
+  assert.equal(s.engine.fastMode, false);
+  // Nothing runs yet, so the setting waits for the start.
+  await s.engine.setFastMode(true);
+  assert.deepEqual(applied, []);
+  assert.deepEqual((await s.engine.listModels()).map(({ fast_tier }) => fast_tier), ['fast', undefined]);
+  assert.deepEqual(s.settings.settings, { deniedMcpServers: [{ serverName: 'slow' }], fastMode: true });
+  await s.engine.setFastMode(false);
+  assert.deepEqual(applied, [{ fastMode: false }]);
+  assert.equal(s.engine.fastMode, false);
+
+  const plain = fixture(t, undefined, () => [result()], controls);
+  await plain.engine.listModels();
+  assert.equal(plain.settings.settings, undefined);
+});
+
 test('Claude discovers model capabilities without submitting or persisting a conversation', async () => {
   let closedPrompt;
   const catalog = await probeClaudeModels('/tmp', ({ prompt, options }) => {

@@ -2,16 +2,16 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Composer } from '@/components/composer/Composer';
+import { ModelPicker } from '@/components/composer/ModelPicker';
 import { modeLabel, modesFor } from '@/components/composer/ModeSwitcher';
 import { COLUMN } from '@/components/conversation/MessageList';
 import { Button } from '@/components/ui/button';
-import { EngineIcon } from '@/components/ui/engine-icon';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { startSession } from '@/lib/actions';
 import { api } from '@/lib/api';
-import { findModel, modelLabel } from '@/lib/model';
+import { findModel } from '@/lib/model';
 import { useNewSessionChats } from '@/lib/sessions';
-import type { Engine, PermissionMode, Project } from '@/lib/types';
+import type { PermissionMode, Project } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { NEW_SESSION, useUiStore, type NewSession } from '@/stores/useUiStore';
 import { HerdDrawing } from './HerdDrawing';
@@ -88,23 +88,14 @@ function Chat({ chat, project, visible = true }: { chat: string; project: Projec
             onChange={(place) => choose({ place })} />
           <BasePicker where={where} disabled={starting || project.missing} open={pickingBase} onOpenChange={setPickingBase}
             onChange={(place) => choose({ place })} />
-          <ToolbarSelect aria-label="Agent" icon={engine} value={engine} disabled={starting}
-            onChange={(value) => choose({ engine: value as Engine, model: '', effort: '', mode: '' })}>
-            <SelectItem value="claude">Claude</SelectItem>
-            <SelectItem value="codex">Codex</SelectItem>
-            {import.meta.env.DEV && <SelectItem value="echo">Echo</SelectItem>}
-          </ToolbarSelect>
+          <ModelPicker engine={engine} list={catalog} disabled={starting}
+            onEngine={(engine) => choose({ engine, model: '', effort: '', fast: false, mode: '' })}
+            model={model || defaultModel || null}
+            // The default stays unset, so that it can still change before the session starts.
+            onModel={(value) => choose({ model: value === (findModel(defaultModel, models)?.value ?? defaultModel) ? '' : value, effort: '' })}
+            efforts={efforts} effort={effort || null} onEffort={(value) => choose({ effort: value ?? '' })}
+            fast={chosen.fast} onFast={(fast) => choose({ fast })} />
           {engine !== 'echo' && <>
-            <ToolbarSelect aria-label="Model" value={model} disabled={starting || !models?.length}
-              onChange={(value) => choose({ model: value, effort: '' })}>
-              <SelectItem value="default">{catalog.isPending ? 'Loading models…' : defaultModel ? modelLabel(defaultModel, models) + (preferredModel ? ' (saved)' : ' (default)') : 'Default model'}</SelectItem>
-              {models?.map((option) => <SelectItem key={option.value} value={option.value}>{option.display_name}</SelectItem>)}
-            </ToolbarSelect>
-            <ToolbarSelect aria-label="Reasoning effort" value={effort} disabled={starting || !efforts.length}
-              onChange={(value) => choose({ effort: value })}>
-              <SelectItem value="default">Default effort</SelectItem>
-              {efforts.map(({ value }) => <SelectItem key={value} value={value}>{value[0].toUpperCase() + value.slice(1)}</SelectItem>)}
-            </ToolbarSelect>
             <ToolbarSelect aria-label="Permission mode" value={mode} disabled={starting}
               onChange={(value) => choose({ mode: value as PermissionMode | '' })}>
               <SelectItem value="default">{defaultMode}</SelectItem>
@@ -118,9 +109,8 @@ function Chat({ chat, project, visible = true }: { chat: string; project: Projec
   );
 }
 
-function ToolbarSelect({ 'aria-label': label, icon, value, disabled, onChange, children }: {
+function ToolbarSelect({ 'aria-label': label, value, disabled, onChange, children }: {
   'aria-label': string;
-  icon?: Engine;
   value: string;
   disabled: boolean;
   onChange: (value: string) => void;
@@ -129,7 +119,6 @@ function ToolbarSelect({ 'aria-label': label, icon, value, disabled, onChange, c
   return (
     <Select value={value || 'default'} disabled={disabled} onValueChange={(next) => onChange(next === 'default' ? '' : next)}>
       <SelectTrigger aria-label={label} className="h-7 min-w-0 max-w-40 justify-start gap-1.5 border-0 bg-transparent px-1.5 text-xs font-medium disabled:opacity-50 [&>span:last-child]:shrink-0">
-        {icon && <span aria-hidden="true" className="flex shrink-0"><EngineIcon engine={icon} tooltip={false} /></span>}
         <span className="min-w-0 truncate"><SelectValue /></span>
       </SelectTrigger>
       <SelectContent side="top" aria-label={label}>{children}</SelectContent>

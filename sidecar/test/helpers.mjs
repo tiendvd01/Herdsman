@@ -57,7 +57,7 @@ export async function startSidecar({ dataDir, sid = 's1', mode = 'ask', engine =
     sock,
     stop: () =>
       new Promise((r) => {
-        if (child.exitCode !== null) return r();
+        if (child.exitCode !== null || child.signalCode !== null) return r();
         child.once('exit', r);
         child.kill('SIGKILL');
       }),
