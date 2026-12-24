@@ -1,5 +1,6 @@
 import { useId, type ReactNode, type Ref } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { GitHubAccountContext } from './GitHubDetailMarkdown';
 
 interface GitHubDetailProps {
   /** The account that the actions use. */
@@ -49,7 +50,7 @@ export function GitHubDetail({ account, repository, number, title, headingRef, s
             className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-4 py-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-6">
             <div className="mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-4">
               {feedback}
-              {content}
+              <GitHubAccountContext.Provider value={account}>{content}</GitHubAccountContext.Provider>
             </div>
           </TabsContent>
         ))}

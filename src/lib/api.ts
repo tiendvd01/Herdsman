@@ -412,6 +412,7 @@ export const api = {
   githubSignIn: (onCode: (code: string) => void) => invoke<string | null>('github_sign_in', { onCode: new Channel(onCode) }),
   githubSignInCancel: () => invoke<void>('github_sign_in_cancel'),
   githubSignOut: (login: string) => invoke<void>('github_sign_out', { login }),
+  githubAttachment: (account: string, url: string) => invoke<ArrayBuffer>('github_attachment', { account, url }),
   fontFamilies: () => invoke<string[]>('font_families'),
   terminalFontData: (family: string) => invoke<ArrayBuffer>('terminal_font_data', { family }),
   themeFiles: () => invoke<ThemeFile[]>('theme_files'),
