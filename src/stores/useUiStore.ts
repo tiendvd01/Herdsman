@@ -313,7 +313,7 @@ export const useUiStore = create<UiState>()(
     }),
     {
       name: 'herdsman-ui',
-      version: 6,
+      version: 7,
       migrate: migrateUi,
       // Saved widths may be stale or corrupt: always clamp them back into range.
       merge: (persisted, current) => {
@@ -386,6 +386,10 @@ export function migrateUi(persisted: unknown, version: number): Partial<UiState>
     // These name sessions that the update deleted.
     delete p.collapsed;
     delete p.viewedCompletions;
+  }
+  if (version < 7 && p.zoom !== ZOOM_DEFAULT) {
+    // 100% became the size of the old 90%: a zoom the user chose keeps its size, the default takes the new one.
+    p.zoom = clampZoom((p.zoom as number) / 0.9);
   }
   return p as Partial<UiState>;
 }

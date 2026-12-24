@@ -70,10 +70,10 @@ it('keeps the new session chats of each project, newest first, with their own ch
 it('keeps theme, fonts and widths of version 5 and drops its workspaces', async () => {
   const kept = {
     projectId: 'p1', theme: 'dark', darkTheme: 'dark', uiFont: 'inter', codeFont: 'menlo', codeFontSize: 14,
-    sidebarWidth: 300, rightWidth: 420, zoom: 1.1, rightTab: 'files',
+    sidebarWidth: 300, rightWidth: 420, zoom: 1.2, rightTab: 'files',
   };
   localStorage.setItem('herdsman-ui', JSON.stringify({ version: 5, state: {
-    ...kept, workspaceId: 'w1', sessionByWorkspace: { w1: 's1' }, recentWorkspaceIds: ['w1'], reopenedWorkspaceIds: ['w1'],
+    ...kept, zoom: 1.1, workspaceId: 'w1', sessionByWorkspace: { w1: 's1' }, recentWorkspaceIds: ['w1'], reopenedWorkspaceIds: ['w1'],
     collapsed: { p1: true }, workspaceTerminalNames: { t1: 'Server' }, viewedCompletions: { s1: 'turn:4' },
   } }));
   await useUiStore.persist.rehydrate();
@@ -81,6 +81,6 @@ it('keeps theme, fonts and widths of version 5 and drops its workspaces', async 
 
   ui().showSession('p1', null);
   const saved = JSON.parse(localStorage.getItem('herdsman-ui')!);
-  expect(saved).toMatchObject({ version: 6, state: { ...kept, sessionByProject: { p1: null } } });
+  expect(saved).toMatchObject({ version: 7, state: { ...kept, sessionByProject: { p1: null } } });
   expect(JSON.stringify(saved)).not.toContain('orkspaceId');
 });

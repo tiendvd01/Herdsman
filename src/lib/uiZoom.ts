@@ -3,8 +3,8 @@
 /** Fixed zoom steps relative to the app's default display scale. */
 export const ZOOM_STEPS = [0.8, 0.9, 1, 1.1, 1.2, 1.35, 1.5] as const;
 export const ZOOM_DEFAULT = 1;
-/** 100% now renders at the previous 110% scale. */
-const BASE_UI_SCALE = 1.1;
+/** Webview scale at 100% zoom. */
+const BASE_UI_SCALE = 0.99;
 /** Content text-size offset in px from the default (14px body / 12px code). */
 export const CONTENT_STEP = { min: -2, max: 4, def: 0 } as const;
 export const CONTENT_BASE_PX = 14;
