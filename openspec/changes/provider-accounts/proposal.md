@@ -11,12 +11,12 @@ Herdsman knows one Claude and one Codex: the login that each CLI has on this Mac
 - Each provider has its CLI, its config folder, extra launch arguments and environment variables. Secret values live in the Keychain.
 - The page shows who is signed in and with which plan, signs in through the CLI in a terminal, and updates the CLI.
 - Each provider has its own list of models: hidden ones, favourites, an order and models that the CLI does not list.
-- The model picker offers providers instead of agents. A session can go on with every other provider, also with another account of the same agent, which gets the conversation so far as a record.
+- The model picker offers providers instead of agents. A session can go on with every other provider, also with another account of the same agent and after its agent has ended. The new one gets the conversation so far as a record.
 - The status bar shows the usage of each provider, History the conversations of each, and a worker runs with the account of its coordinator.
 - **Changed**: the model, effort and permission mode of a new session are those last chosen for its provider, not for its agent. Nothing changes for the two providers that exist from the start.
 - The sidecar is rebuilt around providers: one module for each kind behind one interface, so that the code that runs a session names no agent any more.
 
-Not in this change: other kinds than Claude and Codex, settings of a provider for one project, a Codex home that shares its conversations between accounts, options for own models, usage of proxies, a model for titles and commit messages, checks in the background, and choosing the account of a worker.
+Not in this change: other kinds than Claude and Codex, settings of a provider for one project, a Codex home that shares its conversations between accounts, options for own models, usage of proxies, a model for titles and commit messages, checks in the background, signing out, and choosing the account of a worker.
 
 ## Capabilities
 
@@ -38,9 +38,9 @@ Not in this change: other kinds than Claude and Codex, settings of a provider fo
 ## Impact
 
 - Sidecar: `src/engines/` becomes `src/providers/`, `index.mjs` loses its branches for each agent, one probe replaces `account-usage.mjs`, `model-catalog.mjs` and the command line of `codex.mjs`, and a launch file carries the settings with their secrets.
-- Backend: a migration with a table for providers, a column on `sessions` and `worker_dispatches` and a new key for the threads that a session left; commands to list, save, remove, check, sign in and update providers; every place that runs a CLI or reads its folder takes the provider.
+- Backend: a migration with a table for providers, a column on `sessions` and a rebuilt table for the threads that a session left; commands to list, add, change, remove, check, sign in and update providers; every place that runs a CLI or reads its folder takes the provider.
 - Frontend: the new page, the model picker, the new session chat, usage, History, the marks in rows and conversations; the browser mock.
 - Existing data: sessions, drafts, settings and conversations stay as they are and belong to the two providers from the start. Agents that run during the update go on.
-- Security: secret values are neither in SQLite, in arguments that `hc ls` shows, in logs, nor sent to the window.
+- Security: the app keeps secret values in the Keychain and in memory only, and hands them over in a private file that is deleted at once. An account of its own does not mix with others on this Mac.
 - Network: the page asks the npm registry for the newest version of the two CLIs.
 - No new dependencies.

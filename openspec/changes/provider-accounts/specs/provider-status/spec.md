@@ -41,7 +41,7 @@ The app SHALL check the providers when the user opens the page and when the user
 - **THEN** the other providers already show their state
 
 ### Requirement: The user signs in from the page
-The details of a provider SHALL offer to sign in. The app SHALL run the sign-in of the CLI for exactly this provider in a terminal on the page. When the terminal is closed, the sign-in SHALL end and the state SHALL be checked again.
+The details of a provider with a sign-in of its own SHALL offer to sign in. The app SHALL run the sign-in of the CLI for exactly this provider in a terminal on the page, and SHALL download the CLI first when it is missing. The terminal SHALL close when the provider is signed in. When the user closes it earlier, the sign-in SHALL end.
 
 #### Scenario: Sign in to a second account
 - **WHEN** the user signs in to "Personal" and finishes in the browser
@@ -49,18 +49,27 @@ The details of a provider SHALL offer to sign in. The app SHALL run the sign-in 
 
 #### Scenario: Change the account
 - **WHEN** a provider is signed in and the user signs in again with another account
-- **THEN** the details show the new account
+- **THEN** the page has said before that the sessions of this provider go on with the new account, and that a provider of its own keeps both
+- **AND** the details show the new account
+
+#### Scenario: Provider without its own folder
+- **WHEN** an added Claude provider shares the default folder
+- **THEN** its details say that it uses the sign-in of Claude, and do not offer to sign in
 
 #### Scenario: Give up
 - **WHEN** the user closes the terminal before the sign-in is complete
 - **THEN** nothing of it goes on, and the provider is as it was
 
 ### Requirement: The page shows the version
-The page SHALL show the version of the program that a provider runs, and SHALL say when a newer one exists. Without a connection it SHALL still show the version.
+The page SHALL show the version of the program that a provider runs, and SHALL say when a newer one exists that its installation can get. Without a connection it SHALL still show the version.
 
 #### Scenario: Newer version
 - **WHEN** Codex 0.178.0 is installed and 0.180.0 has been released
 - **THEN** the list marks Codex, and its details name the newer version
+
+#### Scenario: Program that the app downloaded
+- **WHEN** a provider runs the CLI that the app downloaded
+- **THEN** the details say so, that an installation of the user takes its place, and show no newer version
 
 #### Scenario: No connection
 - **WHEN** the newest version cannot be found out

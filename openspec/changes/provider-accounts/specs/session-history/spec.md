@@ -24,7 +24,7 @@ History and the command palette SHALL list a session that has switched providers
 ## ADDED Requirements
 
 ### Requirement: History covers every provider that is on
-History and the search for conversations SHALL cover the conversations that every provider that is on has stored, also when they were held outside Herdsman. A conversation that several providers have in common SHALL be listed once. An entry SHALL say to which provider it belongs when there is more than one of its agent.
+History SHALL cover the conversations that every provider that is on has stored, also when they were held outside Herdsman, and the command palette those of every Claude provider that is on. A conversation that several providers have in common SHALL be listed once. An entry SHALL say to which provider it belongs when there is more than one of its agent.
 
 #### Scenario: Conversation of an added account
 - **WHEN** the user held a conversation in a terminal with the config folder of "Personal"

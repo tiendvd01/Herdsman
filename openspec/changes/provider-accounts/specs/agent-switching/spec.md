@@ -39,7 +39,7 @@ While the picker shows the models of a provider that the session does not use, i
 - **THEN** the picker says that Personal gets the conversation so far
 
 ### Requirement: Switching waits for an idle agent
-The app SHALL only switch while the agent neither works nor waits for the user, no message is queued and no background task runs. Otherwise the picker SHALL give the reason, and nothing SHALL be stopped.
+As long as the agent of a session runs, the app SHALL only switch while it neither works nor waits for the user, no message is queued and no background task runs. Otherwise the picker SHALL give the reason, and nothing SHALL be stopped.
 
 #### Scenario: Agent works
 - **WHEN** the agent works and the user opens the models of the other agent
@@ -54,7 +54,7 @@ The app SHALL only switch while the agent neither works nor waits for the user, 
 - **THEN** the user can switch
 
 ### Requirement: Workers keep their agent
-A session that runs as a worker SHALL keep the provider that it was started with, and its picker SHALL say so. A coordinator SHALL be able to switch, and its workers SHALL go on and report to it.
+A session that runs as a worker SHALL keep the provider that it was started with, and its picker SHALL say so, unless that provider was removed and the agent has ended. A coordinator SHALL be able to switch, and its workers SHALL go on and report to it.
 
 #### Scenario: Picker of a worker
 - **WHEN** the user opens the model picker of a worker
@@ -175,7 +175,7 @@ In a session that has switched providers, only the messages since the last switc
 ## ADDED Requirements
 
 ### Requirement: A provider that is signed out does not get the session
-When the user picks a model of a provider that is known to be signed out, the app SHALL say so before it stops anything, and the session SHALL keep its provider.
+When nobody is signed in to the provider of the picked model, or it cannot be started for another reason that the app can find out before, the app SHALL say so before it stops anything, and the session SHALL keep its provider.
 
 #### Scenario: Signed out account
 - **WHEN** nobody is signed in to "Personal" and the user picks one of its models in a session of "Claude"
@@ -187,7 +187,20 @@ When the agent of a session has ended, the picker SHALL still offer the other pr
 
 #### Scenario: Provider was removed
 - **WHEN** the provider of a session was removed and its agent has ended
-- **THEN** the user can pick a model of another provider and go on, and the new agent knows the conversation
+- **THEN** the picker opens with the models of another provider, and after a pick the user can send a message, which the new agent answers knowing the conversation
+- **AND** the session is in the list
+
+#### Scenario: Conversation that has not run yet
+- **WHEN** the user opens a conversation of Claude Code from History, or forks a session, and picks a model of Codex before any message
+- **THEN** Codex knows the conversation
+
+#### Scenario: Messages in the queue
+- **WHEN** the session ended with messages in its queue and the user picks a model of another provider
+- **THEN** the messages are still in the queue, and wait for the user
+
+#### Scenario: Unfinished edit
+- **WHEN** the agent ended while an edited message was being sent again
+- **THEN** the app asks the user to resume the session once before it switches
 
 #### Scenario: New provider does not start
 - **WHEN** the user picks a model of another provider in a session whose agent has ended, and that provider cannot be started

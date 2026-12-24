@@ -18,11 +18,11 @@ Every new session SHALL take the model, the reasoning effort and the permission 
 - **THEN** the next session of "Personal" starts with it, and the next one of "Claude" does not
 
 ### Requirement: The default permission mode is named
-The permission control of the new session chat SHALL name the mode that "Default permissions" applies for the chosen provider, including Bypass.
+While the user has chosen no permission mode, the model picker of the new session chat SHALL show the mode that a new session of the chosen provider takes, including Bypass, and mark it as the default.
 
 #### Scenario: Saved Bypass
 - **WHEN** the last mode chosen in a Claude session was Bypass
-- **THEN** the chat shows "Default (Bypass)" while Claude is selected
+- **THEN** the chat shows Bypass as the mode while Claude is selected
 
 #### Scenario: Nothing saved
 - **WHEN** no mode was ever chosen for the provider
@@ -54,11 +54,15 @@ The picker of the new session chat SHALL offer only the providers that are on in
 ## ADDED Requirements
 
 ### Requirement: A new session starts with a provider that is on
-The new session chat SHALL start with Claude, or with the first provider that is on when Claude is off. Every other place that starts a session with an agent of the user's choice SHALL offer the same providers. When the chosen provider is turned off or removed before the first message, the chat SHALL say so and SHALL NOT send the message to another one.
+The new session chat SHALL start with Claude, or with the first provider that is on when Claude is off, the other Claude providers before Codex. Every other place that starts a session with an agent of the user's choice SHALL offer the same providers. When the provider of a draft is turned off or removed, the chat SHALL say so and SHALL NOT send the message to another one.
 
 #### Scenario: Claude is off
-- **WHEN** Claude is off, Codex is on, and the user chooses "New session"
-- **THEN** the chat starts with Codex
+- **WHEN** Claude is off, "Personal" and Codex are on, and the user chooses "New session"
+- **THEN** the chat starts with "Personal"
+
+#### Scenario: Claude is turned off while a draft waits
+- **WHEN** the user has written a message for Claude without choosing anything, and turns Claude off
+- **THEN** the draft is still meant for Claude and says that Claude is off
 
 #### Scenario: Provider of a draft was turned off
 - **WHEN** a draft is meant for "Personal" and the user turns "Personal" off
@@ -67,3 +71,11 @@ The new session chat SHALL start with Claude, or with the first provider that is
 #### Scenario: Check a pull request with AI
 - **WHEN** the user lets an agent check a pull request
 - **THEN** the dialog offers every provider that is on by its name
+
+### Requirement: A signed-out account does not use up the first message
+When the app knows that nobody is signed in to the provider of a new session, it SHALL say so and where to sign in, before it makes a worktree or a session, and SHALL keep the message. When this only turns out in the first turn, the conversation SHALL say where to sign in.
+
+#### Scenario: Account that was just added
+- **WHEN** the user has added "Personal", has not signed in, and sends the first message of a new session with it
+- **THEN** the chat names "Personal" and the place to sign in, and still holds the message
+- **AND** there is no session and no worktree

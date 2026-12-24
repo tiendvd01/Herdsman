@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: The summary shows the window closest to its limit
-For each provider that is on and whose usage the app may read, the status bar SHALL show the usage window with the highest percentage used, labelled with the window's length. When no window has a percentage, it SHALL show a dash with the weekly label.
+For each provider that is on and whose usage the app may read, the status bar SHALL show the usage window with the highest percentage used, labelled with the window's length, next to the mark and the colour of the provider. It SHALL name the provider on hover and to assistive technology. When no window has a percentage, it SHALL show a dash with the weekly label.
 
 #### Scenario: Five-hour window is higher
 - **WHEN** Claude has used 83% of its 5-hour window and 12% of its weekly window
@@ -19,7 +19,7 @@ For each provider that is on and whose usage the app may read, the status bar SH
 
 #### Scenario: Two accounts of one agent
 - **WHEN** "Claude" has used 90% of its weekly window and the Claude provider "Personal" 10%
-- **THEN** the status bar shows both, each with its own mark and name
+- **THEN** the status bar shows both, the second one with its colour, and names each on hover
 
 #### Scenario: Provider is off
 - **WHEN** the user turns Codex off

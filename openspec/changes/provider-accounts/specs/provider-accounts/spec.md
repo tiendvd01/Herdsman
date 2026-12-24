@@ -37,7 +37,7 @@ The settings SHALL have a page "Providers" that lists each provider with its nam
 - **THEN** the list and the details are both readable, one below the other if need be
 
 ### Requirement: The user adds a provider
-The user SHALL be able to add more providers of Claude and of Codex. A provider SHALL get a name that no other one has and a config folder for its sign-in, its settings and its conversations. The app SHALL suggest a folder, and create it when it does not exist.
+The user SHALL be able to add more providers of Claude and of Codex. A provider SHALL get a name that no other one in the list has, a colour, and a config folder for its sign-in, its settings and its conversations. The app SHALL suggest a colour and a folder, and create the folder when it does not exist. It SHALL say that the instructions, skills, MCP servers and permissions of the default folder do not apply in a folder of its own.
 
 #### Scenario: Second account
 - **WHEN** the user adds a Claude provider "Personal" with the suggested folder
@@ -57,8 +57,12 @@ The user SHALL be able to add more providers of Claude and of Codex. A provider 
 - **THEN** the app says so and does not add the provider
 
 #### Scenario: Folder belongs to another provider
-- **WHEN** the user enters the default folder of the CLI or that of another provider
+- **WHEN** the user enters the default folder of the CLI or that of another provider in the list
 - **THEN** the app says to whom it belongs and does not add the provider
+
+#### Scenario: Folder of a removed provider
+- **WHEN** the user has removed "Personal" and adds a provider of the same agent with its folder
+- **THEN** the sessions of "Personal" belong to the new provider and go on in their own threads
 
 ### Requirement: A provider keeps its config folder
 The details SHALL show the config folder of a provider. The app MUST NOT let the user change it after the provider was added, because its sign-in and its conversations are stored there.
@@ -98,7 +102,7 @@ The user SHALL be able to turn each provider off and on. The app SHALL NOT offer
 - **THEN** the chat says that a provider has to be turned on, and nothing can be sent
 
 ### Requirement: An added provider can be removed
-The user SHALL be able to remove a provider that they added, after a confirmation that says what stays. Removing SHALL delete its settings and secret values, and MUST NOT delete its config folder or any session. An agent that runs with it SHALL go on until it ends.
+The user SHALL be able to remove a provider that they added. The confirmation SHALL say that its folder stays, with the account signed in, and that its sessions can only go on with another provider. Removing SHALL delete its settings and secret values, and MUST NOT delete its config folder or any session. An agent that runs with it SHALL go on until it ends.
 
 #### Scenario: Remove a provider
 - **WHEN** the user removes "Personal" and confirms
@@ -111,7 +115,7 @@ The user SHALL be able to remove a provider that they added, after a confirmatio
 - **AND** the app says that it can go on with another provider
 
 ### Requirement: A provider can have its own program and arguments
-The user SHALL be able to set the path of the CLI and additional arguments for each provider. The app SHALL then run this program and no other one. The arguments MUST NOT override what the app sets itself, such as the permission mode.
+The user SHALL be able to set the path of the CLI and additional arguments for the agents of each provider. The app SHALL then run this program and no other one. The arguments MUST NOT override what the app sets itself, such as the permission mode. An argument that would do so in every position SHALL be refused with a reason.
 
 #### Scenario: Own path
 - **WHEN** the user sets the path of another installation of Codex
@@ -124,6 +128,10 @@ The user SHALL be able to set the path of the CLI and additional arguments for e
 #### Scenario: Argument that the app sets too
 - **WHEN** the arguments ask for a permission mode and the session is in another one
 - **THEN** the agent runs in the mode of the session
+
+#### Scenario: Argument that turns off all questions
+- **WHEN** the user enters `--dangerously-skip-permissions` for a Claude provider
+- **THEN** the app refuses it and says that Bypass is chosen in a session
 
 #### Scenario: Argument that the CLI does not know
 - **WHEN** the CLI refuses an argument
@@ -145,7 +153,7 @@ The user SHALL be able to set environment variables for each provider. They SHAL
 - **THEN** the page says that the change applies when an agent starts
 
 ### Requirement: Secret values stay secret
-A variable SHALL be secret unless the user says otherwise. The value of a secret variable SHALL be stored in the Keychain. After it was saved, the app MUST NOT show it, and it MUST NOT appear in the database, in a log, in the list of processes or in the arguments of a command.
+A variable SHALL be secret unless the user says otherwise. The app SHALL store the value of a secret variable in the Keychain only. After it was saved, the page MUST NOT show it, and the app MUST NOT write it to the database, to a log or to the arguments of a command.
 
 #### Scenario: Saved secret
 - **WHEN** the user opens the details of a provider with a secret variable
@@ -163,12 +171,20 @@ A variable SHALL be secret unless the user says otherwise. The value of a secret
 - **WHEN** the Keychain does not give the value when an agent is about to start
 - **THEN** the agent does not start, and the app names the variable
 
-### Requirement: An account with its own folder is the only one its agents use
-An agent of a provider with its own config folder SHALL only use the sign-in of that folder and what the user set for the provider. A key, token or address for another account in the environment of the Mac MUST NOT apply to it.
+### Requirement: No other account takes the place of a provider's own one
+A provider with its own config folder SHALL only use the sign-in of that folder. A provider with a key, token or address of its own SHALL only use these. A key, token, profile or address for another account, from the environment of the Mac or from a settings file, MUST NOT apply to either of them.
 
 #### Scenario: Key in the environment
 - **WHEN** the environment holds an API key and "Personal" is signed in with a subscription
 - **THEN** the sessions of "Personal" use the subscription
+
+#### Scenario: Nobody is signed in
+- **WHEN** nobody is signed in to the folder of "Personal" and this Mac has a sign-in to the Claude Console
+- **THEN** "Personal" is signed out
+
+#### Scenario: Address in a settings file
+- **WHEN** a provider has its own address and token, and the settings file of a repository names another address
+- **THEN** the token only goes to the address of the provider
 
 ### Requirement: Claude outside of sessions runs with a provider that is on
 Where the app asks Claude for something without a session, such as an addition to a note or the name of a branch, it SHALL use a Claude provider that is on, with all its settings. The name of a branch SHALL come from the provider of the new session when that is a Claude provider.
