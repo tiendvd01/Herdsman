@@ -108,7 +108,7 @@ const ChangedFile = memo(function ChangedFile({ file, head, startsOpen, threads,
     const label = `Comment on line ${place.line}`;
     return (
       <button type="button" aria-label={label} title={label} onClick={() => edit(place.name)}
-        className="mr-2 inline-flex w-[7ch] cursor-pointer items-center justify-between text-muted-foreground select-none hover:text-foreground focus-visible:outline-ring">
+        className="mr-2 inline-flex w-[7ch] cursor-pointer items-baseline justify-between text-muted-foreground select-none hover:text-foreground focus-visible:outline-ring">
         <MessageSquarePlus aria-hidden="true" className="size-3 shrink-0 opacity-0 [:hover>button>&]:opacity-100 [button:focus-visible>&]:opacity-100" />{place.line}
       </button>
     );

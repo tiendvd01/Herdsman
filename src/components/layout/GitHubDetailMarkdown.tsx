@@ -19,7 +19,7 @@ function safeUrl(value?: string) {
 
 export function GitHubDetailLink({ url, children }: { url?: string; children: ReactNode }) {
   const href = safeUrl(url);
-  return href ? <a href={href} target="_blank" rel="noopener noreferrer" className="wrap-anywhere text-foreground underline underline-offset-2">{children}</a> : null;
+  return href ? <WebLink href={href} className="wrap-anywhere text-foreground underline underline-offset-2">{children}</WebLink> : null;
 }
 
 /** The account that reads the images of the texts. */

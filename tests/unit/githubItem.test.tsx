@@ -237,7 +237,11 @@ it('shows the changes in the Code tab and the conversation in the Timeline', asy
   openTab('Timeline');
   const comments = within(screen.getByRole('region', { name: 'Comments' }));
   expect(comments.getByText('Looks close.')).toBeTruthy();
-  expect(comments.getByRole('link', { name: 'View comment' }).getAttribute('href')).toBe('https://github.com/me/app/pull/4#issuecomment-1');
+  const link = comments.getByRole('link', { name: 'View comment' });
+  expect(link.getAttribute('href')).toBe('https://github.com/me/app/pull/4#issuecomment-1');
+  // The web view of the app opens no new window, so the backend opens the browser.
+  fireEvent.click(link);
+  expect(invoke).toHaveBeenCalledWith('open_web_url', { url: 'https://github.com/me/app/pull/4#issuecomment-1' });
 });
 
 /** Opens the Code tab, which has a deleted line 8 before an added line 8. */

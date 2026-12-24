@@ -7,9 +7,9 @@ export function splitWebLinks(text: string) {
   return text.split(/(\bhttps?:\/\/[^\s<>"'()]+(?:\([^\s<>"'()]*\)[^\s<>"'()]*)*)(?<![.,!?;:])/gi);
 }
 
-export function WebLink({ href, children }: { href?: string; children: ReactNode }) {
+export function WebLink({ href, className, children }: { href?: string; className?: string; children: ReactNode }) {
   return (
-    <a href={href} target="_blank" rel="noreferrer noopener" onClick={(event) => {
+    <a href={href} className={className} target="_blank" rel="noreferrer noopener" onClick={(event) => {
       if (!href || !/^https?:\/\//i.test(href) || !isTauri()) return;
       event.preventDefault();
       void api.openWebUrl(href).catch((error) => toast(errMsg(error), 'error'));

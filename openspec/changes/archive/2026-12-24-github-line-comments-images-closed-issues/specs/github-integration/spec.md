@@ -21,6 +21,10 @@ The user SHALL be able to comment on each added, deleted and unchanged line that
 - **WHEN** a thread belongs to a line that the changes no longer have
 - **THEN** it is in the Timeline and not in the Code tab
 
+#### Scenario: Line gone before the comment was sent
+- **WHEN** the user left a text unsent, and a new commit removes its line from the changes
+- **THEN** the Code tab lists the text with the place it was for, and the user can copy or discard it
+
 #### Scenario: Comment refused
 - **WHEN** GitHub refuses the comment because the user has a pending review
 - **THEN** the reason is shown and the text stays
