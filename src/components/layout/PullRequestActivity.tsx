@@ -25,6 +25,7 @@ export type PullRequestActivity = {
     isDraft: boolean;
     baseRefName?: string | null;
     headRefName?: string | null;
+    fromFork?: boolean;
     updatedAt?: string | null;
   } | null;
   checks: Part<{ state: string | null; items: CheckRun[] }>;

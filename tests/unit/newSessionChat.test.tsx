@@ -492,6 +492,26 @@ describe('a new worktree', () => {
   });
 });
 
+it('works in the worktree of a pull request, and says that the setup runs on its code', async () => {
+  openChat();
+  writeMessage();
+  act(() => { useUiStore.getState().setNewSession(chats().current, { place: { kind: 'pull_request', number: 12, branch: 'fix/login', account: 'me' } }); });
+  expect(placeButton().textContent).toContain('#12 fix/login');
+  expect(screen.getByRole('status').textContent)
+    .toBe('The agent works in a worktree of pull request #12. The actions that prepare new worktrees run on its code.');
+  expect(screen.queryByRole('button', { name: /^Branch starts/ })).toBeNull();
+  // The user looks for a branch, and changes their mind.
+  const input = await openPlaces();
+  fireEvent.change(input, { target: { value: 'fix' } });
+  expect(placeButton().textContent).not.toContain('#12');
+  expect(screen.getByRole('option', { name: /^#12 fix\/login/ })).toBeTruthy();
+  fireEvent.change(input, { target: { value: '' } });
+  expect(placeButton().textContent).toContain('#12 fix/login');
+  fireEvent.keyDown(input, { key: 'Escape' });
+  await send();
+  await waitFor(() => expect(place()).toEqual({ kind: 'pull_request', number: 12, account: 'me' }));
+});
+
 describe('the start', () => {
   it('locks the chat, runs once, and leaves another session on view', async () => {
     let finish!: (session: Session) => void;
