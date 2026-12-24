@@ -20,13 +20,13 @@
 
 The REST answer names the head branch, its commit and its repository. The app fetches the head branch from `origin` or from the remote of the fork, because only a remote branch can be an upstream. When that fails, it fetches `refs/pull/<number>/head` from `origin`, which exists for every pull request, and uses the commit that GitHub named.
 
-The remote of a fork is any remote with the same repository, else a new one named after its owner. Its URL is that of `origin` with the other repository, so that Git uses the same protocol, SSH alias and account. Without a remote, a branch would have no upstream that the app can read, and "Publish branch" would create the branch in the base repository. When the fork cannot be reached, the branch gets `refs/pull/<number>/head` as its merge ref, as GitHub CLI does, and the app then offers no push. The upstream is set each time, because a branch that existed can follow another one, such as `origin/main`.
+The remote of a fork is any remote with the same repository, else a new one named after its owner. Its URL is that of `origin` with the other repository, so that Git uses the same protocol, SSH alias and account. Without a remote, a branch would have no upstream that the app can read, and "Publish branch" would create the branch in the base repository. When the fork cannot be reached, the branch gets `refs/pull/<number>/head` as its merge ref, as GitHub CLI does, and the app then offers no push. The upstream is set each time, because a branch that existed can follow another one, such as `origin/main`. When it cannot be set, the wrong one is removed.
 
 Whether a pull request comes from a fork is read from its two repositories in the answer of GitHub, not from the URL of `origin`, which keeps the old name after a repository was renamed.
 
 ### An existing branch only moves forward
 
-A local branch or worktree that exists is updated with `git merge --ff-only --no-overwrite-ignore`. Git refuses when it has commits of its own or files in the way, also ignored ones such as `.env`. After a force push, a branch whose head was once the head of the remote branch (`git merge-base --fork-point`) has nothing of its own and moves too. Otherwise the session starts all the same, and the app says that the branch was not updated.
+A local branch or worktree that exists is updated with `git merge --ff-only --no-overwrite-ignore`. Git refuses when it has commits of its own or files in the way, also ignored ones such as `.env`. After a force push, a branch whose head was fetched as the head of the remote branch, by the reflog of that branch, has nothing of its own and moves too, and the app names the commit where it was. A head that the user pushed does not count, because the local branch can be the last place that has it. Otherwise the session starts all the same, and the app says that the branch was not updated.
 
 ### Forks and names
 

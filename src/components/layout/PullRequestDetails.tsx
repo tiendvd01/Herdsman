@@ -149,13 +149,15 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
   pull?: PullRequest;
   projectId: string;
   number: number;
+  /** Its branch is known to be in this repository. */
+  ofRepository?: boolean;
   notificationTitle?: string;
   repository: string;
   account: string;
   summaryUpdatedAt: number;
   snapshotWarning?: string;
   onOpen: () => void;
-}>(function PullRequestDetails({ pull, projectId, number, notificationTitle, repository, account, summaryUpdatedAt, snapshotWarning, onOpen }, ref) {
+}>(function PullRequestDetails({ pull, projectId, number, ofRepository, notificationTitle, repository, account, summaryUpdatedAt, snapshotWarning, onOpen }, ref) {
   const { activity, body } = usePullRequestActivity(repository, number, account);
   const current = activity.data?.data;
   const control = useGitHubItem<PullItem>(account, repository, number);
@@ -179,6 +181,10 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
     ...summary, number, ci, reviewDecision: pull?.reviewDecision ?? null,
     mergeStateStatus: pull?.mergeStateStatus ?? 'UNKNOWN', baseRefName: summary.baseRefName ?? '',
   };
+  // The names that the backend gives to the local branches.
+  const localBranch = !summary?.headRefName ? undefined
+    : ofRepository || current?.summary?.fromFork === false ? summary.headRefName
+    : current?.summary?.fromFork ? `pr-${number}-${summary.headRefName}` : undefined;
   const [state, checks, ...progress] = summaryWithProgress ? pullRequestProgress(summaryWithProgress) : [];
   const qc = useQueryClient();
   const [opening, setOpening] = useState(false);
@@ -291,7 +297,8 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
           title={summaryWithProgress.title}
           projectId={projectId}
           account={account}
-          preferredBranch={current?.summary?.fromFork === false ? summaryWithProgress.headRefName : undefined}
+          preferredBranch={localBranch}
+          branchPending={!localBranch && activity.isPending}
           action={action}
           getPrompt={async () => {
             if (action === 'Rebase') {

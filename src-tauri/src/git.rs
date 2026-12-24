@@ -243,6 +243,11 @@ pub async fn branches_with_checkouts(dir: &Path) -> AppResult<(Vec<String>, Vec<
     Ok((branches, checked_out))
 }
 
+/// The commit that is checked out.
+pub async fn head(dir: &Path) -> AppResult<String> {
+    Ok(git(dir, &["rev-parse", "--verify", "HEAD^{commit}"]).await?.trim().to_owned())
+}
+
 pub async fn current_branch(dir: &Path) -> Option<String> {
     let reference = git(dir, &["symbolic-ref", "--quiet", "HEAD"]).await.ok()?;
     reference.trim_end().strip_prefix("refs/heads/").map(str::to_owned)

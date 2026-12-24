@@ -292,17 +292,20 @@ async fn prepare_pull_request(
     let update = |dir: std::path::PathBuf| {
         let (fetched, branch) = (&fetched, &branch);
         async move {
-            let updated = fetched.update(&dir, branch).await;
-            if let Err(error) = &updated {
-                eprintln!("Could not update {branch}: {error}");
-                warn(&format!("{branch} has commits or files of its own, so it does not have the latest state of the pull request."));
+            match fetched.update(&dir, branch).await {
+                Ok(None) => return true,
+                Ok(Some(old)) => warn(&format!("The pull request was rewritten, so {branch} has its latest state now. It was at {} before.", &old[..old.len().min(12)])),
+                Err(error) => {
+                    eprintln!("Could not update {branch}: {error}");
+                    warn(&format!("{branch} has commits or files of its own, so it does not have the latest state of the pull request."));
+                }
             }
-            updated.is_ok()
+            false
         }
     };
     if let Some(worktree) = git::linked_worktrees(repo).await?.into_iter().find(|worktree| worktree.branch.as_ref() == Some(&branch)) {
         let at_work = store::session_all(&st.db.lock())?.iter()
-            .any(|session| session.work_dir == worktree.path && matches!(session.status.as_str(), "working" | "blocked"));
+            .any(|session| Path::new(&session.work_dir).starts_with(&worktree.path) && matches!(session.status.as_str(), "working" | "blocked"));
         let dir = Path::new(&worktree.path);
         // The files must not change under an agent.
         if !at_work {
@@ -317,14 +320,14 @@ async fn prepare_pull_request(
     let exists = git::branches(repo).await?.contains(&branch);
     let path = new_path(&branch)?;
     start.tell("worktree", "running", &branch);
-    let current = if exists {
+    let done = if exists {
         git::worktree_add_existing(repo, &path, &branch).await?;
         update(path.clone()).await
     } else {
         git::worktree_add_from_commit(repo, &path, &branch, &fetched.commit).await?;
         true
     };
-    if current {
+    if done {
         start.tell("worktree", "done", &branch);
     }
     track().await;
@@ -1516,7 +1519,7 @@ mod start_tests {
         let rewritten = push("Rewritten").await;
         assert_eq!(at(&prepare("fix/login").await.unwrap()).await, rewritten);
         assert_eq!(repo.git(&["rev-parse", "--abbrev-ref", "fix/login@{upstream}"]).await, "origin/fix/login\n");
-        assert!(!warned());
+        assert!(warned(), "the user is told where the branch was");
         std::fs::write(other.join(".env"), "theirs").unwrap();
         git::git(&other, &["add", ".env"]).await.unwrap();
         push("With the same file").await;
@@ -1524,6 +1527,23 @@ mod start_tests {
         assert!(warned() && std::fs::read_to_string(&env).unwrap() == "mine");
         git::git(&other, &["reset", "-q", "--hard", "HEAD~"]).await.unwrap();
         push("Without it").await;
+        prepare("fix/login").await.unwrap();
+        // The last commit was taken back, and nothing came in its place.
+        git::git(&other, &["reset", "-q", "--hard", "HEAD~"]).await.unwrap();
+        git::git(&other, &["push", "-qf", "origin", "fix/login"]).await.unwrap();
+        let shorter = git::git(&other, &["rev-parse", "HEAD"]).await.unwrap();
+        assert_eq!(at(&prepare("fix/login").await.unwrap()).await, shorter);
+        assert!(warned());
+        // The user pushed a commit, and someone else removed it from the pull request.
+        git::git(Path::new(&behind.folder.work_dir), &["commit", "-q", "--allow-empty", "-m", "Pushed"]).await.unwrap();
+        git::git(Path::new(&behind.folder.work_dir), &["push", "-q", "origin", "fix/login"]).await.unwrap();
+        let pushed = at(&behind).await;
+        assert_eq!(at(&prepare("fix/login").await.unwrap()).await, pushed);
+        assert!(!warned());
+        push("Over it").await;
+        assert_eq!(at(&prepare("fix/login").await.unwrap()).await, pushed);
+        assert!(warned());
+        git::git(Path::new(&behind.folder.work_dir), &["reset", "-q", "--hard", "origin/fix/login"]).await.unwrap();
         prepare("fix/login").await.unwrap();
         let dir = Path::new(&behind.folder.work_dir);
         git::git(dir, &["commit", "-q", "--allow-empty", "-m", "Mine"]).await.unwrap();

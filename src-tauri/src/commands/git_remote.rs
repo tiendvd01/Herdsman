@@ -167,10 +167,7 @@ async fn counts(dir: &Path, head: &str, upstream: &str) -> AppResult<Option<(u64
 }
 
 async fn head_id(dir: &Path) -> Option<String> {
-    git(dir, &["rev-parse", "--verify", "HEAD^{commit}"])
-        .await
-        .ok()
-        .map(|output| output.trim().to_owned())
+    git::head(dir).await.ok()
 }
 
 async fn push_remote_available(dir: &Path, remote: &str) -> bool {

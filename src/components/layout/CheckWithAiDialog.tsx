@@ -19,7 +19,7 @@ export function promptExcerpt(text: string, limit: number) {
 }
 
 export function CheckWithAiDialog({
-  repository, number, title, projectId, account, preferredBranch, action = 'Check', getPrompt, onClose, onReturnFocus,
+  repository, number, title, projectId, account, preferredBranch, branchPending = false, action = 'Check', getPrompt, onClose, onReturnFocus,
 }: {
   repository: string;
   number: number;
@@ -27,8 +27,10 @@ export function CheckWithAiDialog({
   projectId?: string;
   /** The account that reads the pull request for a new worktree. Without one there is no pull request. */
   account?: string;
-  /** The branch of the pull request, when it is one of this repository. */
+  /** The local branch of the pull request. */
   preferredBranch?: string | null;
+  /** Its branch is known soon. */
+  branchPending?: boolean;
   action?: 'Check' | 'Rebase';
   getPrompt: () => string | Promise<string>;
   onClose: () => void;
@@ -49,13 +51,13 @@ export function CheckWithAiDialog({
     queryFn: () => api.gitBranches({ projectId: project!.id }),
     enabled: !!project && !!preferredBranch,
   });
-  // In another repository, the number is that of another pull request.
-  const canCheckOut = !!account && !!project && isOfRepository(project);
+  const existing = preferredBranch ? worktrees.data?.find(({ branch }) => branch === preferredBranch) : undefined;
   const inProjectFolder = !!preferredBranch && branches.data?.current === preferredBranch;
+  // In another repository, the number is that of another pull request. A branch can only be in one place.
+  const canCheckOut = !!account && !!project && isOfRepository(project) && !existing && !inProjectFolder;
   // The path of a worktree, '' for the project folder, NEW_WORKTREE for one with the pull request, undefined until the user chooses.
   const [chosenPath, setChosenPath] = useState<string>();
-  const path = chosenPath ?? ((preferredBranch && worktrees.data?.find(({ branch }) => branch === preferredBranch)?.path)
-    || (canCheckOut && !inProjectFolder ? NEW_WORKTREE : ''));
+  const path = chosenPath ?? existing?.path ?? (canCheckOut ? NEW_WORKTREE : '');
   const [engine, setEngine] = useState<'claude' | 'codex'>('claude');
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string>();
@@ -84,7 +86,7 @@ export function CheckWithAiDialog({
     }
   }
 
-  const loading = projects.isPending || worktrees.isLoading || branches.isLoading;
+  const loading = branchPending || projects.isPending || worktrees.isLoading || branches.isLoading;
   const loadError = projects.isError ? 'Could not load projects.' : worktrees.isError && 'Could not load worktrees.';
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !inFlight.current) onClose(); }}>

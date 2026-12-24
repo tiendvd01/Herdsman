@@ -3,7 +3,7 @@ use super::{accounts::signed_in_as, api, discover_github_origin, error, is_githu
 use crate::{
     commands::git_remote::{fetch_branch, network_git, resolve_base},
     error::AppResult,
-    git::{git, BaseRef},
+    git::{self, git, BaseRef},
 };
 use serde_json::Value;
 use std::path::Path;
@@ -38,40 +38,66 @@ impl Fetched {
         self.fork.is_some() && self.upstream.is_none()
     }
 
-    /// Makes a push from the local branch update the pull request. For a fork that cannot be reached, it goes nowhere.
+    /// Makes a push from the local branch update the pull request. When that is not possible, it goes nowhere, and not to another branch.
     pub(crate) async fn track(&self, repo: &Path, branch: &str) -> AppResult<()> {
-        let config = |name: &str| format!("branch.{branch}.{name}");
-        if let Some(upstream) = &self.upstream {
+        let key = |name: &str| format!("branch.{branch}.{name}");
+        let set = |name: &str, value: String| { let key = key(name); async move { git(repo, &["config", &key, &value]).await } };
+        let get = |name: &str| { let key = key(name); async move { git(repo, &["config", "--get", &key]).await.unwrap_or_default().trim().to_owned() } };
+        let tracked = match &self.upstream {
             // The full name, because a local branch can be called like the remote one.
-            git(repo, &["branch", "--quiet", &format!("--set-upstream-to=refs/remotes/{upstream}"), "--", branch]).await?;
-            if self.fork.is_some() {
-                // Else `remote.pushDefault` sends a plain `git push` to the base repository.
-                let remote = git(repo, &["config", "--get", &config("remote")]).await?;
-                git(repo, &["config", &config("pushRemote"), remote.trim_end_matches('\n')]).await?;
+            Some(upstream) => Some(git(repo, &["branch", "--quiet", &format!("--set-upstream-to=refs/remotes/{upstream}"), "--", branch]).await),
+            None => None,
+        };
+        match (tracked, self.fork) {
+            (Some(Ok(_)), None) => {}
+            // Else `remote.pushDefault` sends a plain `git push` to the base repository.
+            (Some(Ok(_)), Some(_)) => { set("pushRemote", get("remote").await).await?; }
+            // Without an upstream, the app publishes to the branch of this name on origin, which is the one of the pull request.
+            (_, None) => if (get("remote").await.as_str(), get("merge").await) != ("origin", format!("refs/heads/{branch}")) {
+                let _ = git(repo, &["branch", "--unset-upstream", "--", branch]).await;
+            },
+            (failed, Some(number)) => {
+                // The branch can still follow the fork from when it could be fetched. Else as GitHub CLI does it.
+                if failed.is_some() || get("merge").await.is_empty() {
+                    set("remote", "origin".into()).await?;
+                    set("merge", format!("refs/pull/{number}/head")).await?;
+                }
+                failed.transpose()?;
             }
-        } else if let (Some(number), Err(_)) = (self.fork, git(repo, &["config", "--get", &config("merge")]).await) {
-            // As GitHub CLI does it.
-            git(repo, &["config", &config("remote"), "origin"]).await?;
-            git(repo, &["config", &config("merge"), &format!("refs/pull/{number}/head")]).await?;
         }
         Ok(())
     }
 
     /// Brings a branch that is checked out in this folder to the state of the pull request. Refuses when that loses a commit or a file.
-    pub(crate) async fn update(&self, dir: &Path, branch: &str) -> AppResult<()> {
-        let Err(issue) = git(dir, &["merge", "--quiet", "--ff-only", "--no-overwrite-ignore", &self.commit]).await else { return Ok(()) };
-        // After a force push, a branch that was once the remote one has no commits of its own.
-        let Some(upstream) = &self.upstream else { return Err(issue) };
-        let head = git(dir, &["rev-parse", "HEAD"]).await?;
-        if git(dir, &["merge-base", "--fork-point", &format!("refs/remotes/{upstream}"), "HEAD"]).await.ok().as_ref() != Some(&head) {
-            return Err(issue);
+    /// The commit where the branch was, when the pull request was rewritten.
+    pub(crate) async fn update(&self, dir: &Path, branch: &str) -> AppResult<Option<String>> {
+        // Without the stash, which would come back with conflicts.
+        let merged = git(dir, &["merge", "--quiet", "--ff-only", "--no-autostash", "--no-overwrite-ignore", &self.commit]).await;
+        let head = git::head(dir).await?;
+        if head == self.commit {
+            return Ok(None);
         }
-        git(dir, &["switch", "--quiet", "--no-overwrite-ignore", "--no-track", "-C", branch, &self.commit]).await.map(|_| ())
+        if !self.was_fetched(dir, &head).await {
+            // Either it has commits of its own on top, or both have moved on.
+            return merged.map(|_| None);
+        }
+        git(dir, &["switch", "--quiet", "--no-overwrite-ignore", "--no-track", "-C", branch, &self.commit]).await?;
+        Ok(Some(head))
     }
 
-    /// Whether the folder has every commit of the pull request.
+    /// Whether the branch in this folder has the state of the pull request, with or without commits of its own on top.
     pub(crate) async fn is_in(&self, dir: &Path) -> bool {
-        git(dir, &["merge-base", "--is-ancestor", &self.commit, "HEAD"]).await.is_ok()
+        let Ok(head) = git::head(dir).await else { return false };
+        head == self.commit
+            || git(dir, &["merge-base", "--is-ancestor", &self.commit, "HEAD"]).await.is_ok() && !self.was_fetched(dir, &head).await
+    }
+
+    /// Whether the remote branch once was at this commit, and not because the user pushed it. Then nothing in it is only here.
+    async fn was_fetched(&self, dir: &Path, commit: &str) -> bool {
+        let Some(upstream) = &self.upstream else { return false };
+        let log = git(dir, &["log", "--walk-reflogs", "--format=%H %gs", &format!("refs/remotes/{upstream}"), "--"]).await.unwrap_or_default();
+        let mut reasons = log.lines().filter_map(|line| line.strip_prefix(commit)).peekable();
+        reasons.peek().is_some() && reasons.all(|reason| reason.trim() != "update by push")
     }
 }
 
@@ -283,6 +309,14 @@ mod tests {
         for (name, value) in [("remote", "other"), ("merge", "refs/heads/patch"), ("pushRemote", "other")] {
             assert_eq!(run(&repo, &["config", &format!("branch.pr-12-patch.{name}")]).await, value);
         }
+
+        // The pull request is of the same repository, but its branch cannot be fetched. A push must not go to main.
+        run(&repo, &["branch", "--no-track", "patch", &commit]).await;
+        run(&repo, &["branch", "-q", "--set-upstream-to=origin/main", "patch"]).await;
+        let copy = head(From::SameRepository).fetch(&repo).await.unwrap();
+        assert_eq!(copy.upstream, None);
+        copy.track(&repo, "patch").await.unwrap();
+        assert!(git(&repo, &["config", "branch.patch.merge"]).await.is_err());
 
         // The next time the remote of the fork is found by its URL.
         run(&repo, &["remote", "rename", "other", "friend"]).await;

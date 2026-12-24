@@ -36,7 +36,7 @@ A notification title that opens GitHub in the browser SHALL show that it opens a
 - **THEN** its title carries an external link icon
 
 ### Requirement: Check with AI asks where to run
-"Check with AI" SHALL always start a new session. Its dialog SHALL let the user choose the project folder, one of the project's worktrees or, for a pull request of the project's repository, a new worktree. It SHALL preselect the place that has the pull request's branch, otherwise the new worktree, and the project folder for an issue. The request SHALL wait unsent in the message box of the new session.
+"Check with AI" SHALL always start a new session. Its dialog SHALL let the user choose the project folder, one of the project's worktrees or, for a pull request of the project's repository, a new worktree unless its branch is already in one of these places. It SHALL preselect the place that has the pull request's branch, otherwise the new worktree, and the project folder for an issue. The request SHALL wait unsent in the message box of the new session.
 
 #### Scenario: Pull request with a worktree
 - **WHEN** the user checks a pull request whose branch feature/login is checked out in a worktree of the project
@@ -56,7 +56,7 @@ A notification title that opens GitHub in the browser SHALL show that it opens a
 
 #### Scenario: Pull request from a fork
 - **WHEN** a pull request from a fork has a branch with the same name as a worktree of the project
-- **THEN** that worktree is not preselected
+- **THEN** that worktree is not preselected, but one with the local branch of this pull request is
 
 #### Scenario: Issue mention
 - **WHEN** the user checks an issue mention
@@ -272,8 +272,8 @@ The app SHALL fetch the head of the pull request. A pull request of the same rep
 - **THEN** the worktree has the latest commit of the pull request
 
 #### Scenario: Pull request was rewritten
-- **WHEN** the author force-pushed the pull request and the local branch has no commits of its own
-- **THEN** the worktree has the latest commit of the pull request
+- **WHEN** the author force-pushed the pull request, also to take commits back, and the local branch has nothing that the user committed or pushed
+- **THEN** the worktree has the latest commit of the pull request, and the app says at which commit it was before
 
 #### Scenario: Ignored file in the way
 - **WHEN** the pull request adds a file that is an ignored file of the user in the worktree
