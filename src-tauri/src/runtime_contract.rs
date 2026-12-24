@@ -61,7 +61,7 @@ pub(super) fn safe_integer(value: &Value) -> Option<u64> {
         .map(|n| n as u64)
 }
 
-pub(super) fn proto() -> u64 {
+pub(crate) fn proto() -> u64 {
     CONTRACT["proto"]
         .as_u64()
         .expect("runtime contract version")

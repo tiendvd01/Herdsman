@@ -578,6 +578,50 @@ setInterval(() => {}, 1000);
 }
 
 #[tokio::test]
+async fn a_session_whose_worktree_was_deleted_resumes_in_it() {
+    let tmp = tempfile::Builder::new().prefix("hsd-").tempdir_in("/tmp").unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let repo = make_repo(&root);
+    let data_dir = root.join("data");
+    std::fs::create_dir_all(data_dir.join("sock")).unwrap();
+    let Some(env) = make_state(&data_dir, store::open_memory().unwrap()) else {
+        eprintln!("skipped: hc or node unavailable");
+        return;
+    };
+    let st = env.st;
+    let project = store::project_add(&st.db.lock(), "demo", repo.to_str().unwrap()).unwrap();
+    st.db.lock().execute("INSERT INTO project_actions VALUES ('setup', ?1, 'Setup', 'printf x >> marker', 1, 1)", [&project.id]).unwrap();
+    let place = commands::Place::NewBranch { branch: "feature/login".into(), base_branch: None };
+    let session = commands::create_session(&st, &project.id, place, "echo", Some("ask"), Some("Login"), None).await.unwrap();
+    let worktree = PathBuf::from(&session.work_dir);
+    let marker = || async {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while std::fs::read_to_string(worktree.join("marker")).unwrap_or_default() != "x" {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        }).await.expect("the setup runs in the worktree");
+    };
+    marker().await;
+    // The agent went on with another branch.
+    git(&worktree, &["switch", "-c", "feature/signup"]);
+    let options = commands::CloseOptions { delete_worktree: true, confirm_dirty: true, ..Default::default() };
+    assert_eq!(commands::close_session(&st, &session.id, options).await.unwrap(), None);
+    assert!(!worktree.exists());
+
+    let resumed = commands::resume_session(&st, &session.id).await.unwrap();
+    assert!(resumed.listed && resumed.worktree && !resumed.folder_missing);
+    assert_eq!((resumed.work_dir.as_str(), resumed.branch.as_deref()), (session.work_dir.as_str(), Some("feature/signup")));
+    assert_eq!(git(&worktree, &["branch", "--show-current"]).trim(), "feature/signup");
+    marker().await;
+    let terminal = resumed.hc_terminal.unwrap();
+    assert_eq!(st.hc().unwrap().get(&terminal).await.unwrap().cwd, session.work_dir);
+    commands::close_session(&st, &session.id, Default::default()).await.unwrap();
+    for address in [terminal, session.hc_terminal.unwrap()] {
+        let _ = st.hc().unwrap().rm(&address).await;
+    }
+}
+
+#[tokio::test]
 async fn a_session_whose_worktree_is_gone_resumes_in_the_project_folder() {
     let tmp = tempfile::Builder::new().prefix("hsr-").tempdir_in("/tmp").unwrap();
     let data_dir = tmp.path().to_path_buf();

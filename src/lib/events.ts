@@ -136,6 +136,12 @@ export function useBackendEvents() {
         void api.sessionGet(sessionId).then((session) => openSession(qc, session)).catch(console.error);
       }),
       listen('sessions:changed', refreshSessions),
+      listen<{ branch: string; reason: 'merged' | 'unused' }>('worktree:deleted', ({ payload: { branch, reason } }) => {
+        const text = `Deleted the worktree of ${branch}, because ${reason === 'merged' ? 'its pull request is merged' : 'no session used it for a while'}. The branch stays.`;
+        toast(text);
+        // It is mostly deleted while nobody looks, and the toast goes after some seconds.
+        if (!document.hasFocus()) void notify('Worktree deleted', text).catch(console.error);
+      }),
       listen<{ id: string | null; step: StartStep } & StepState>('session:starting', ({ payload: { id, step, state, detail } }) => {
         const ui = useUiStore.getState();
         const chat = id ? ui.newSessions[id] : undefined;

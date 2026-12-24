@@ -626,11 +626,14 @@ export function Composer({
       if (forking) {
         await forkSession(session, throughSeq === undefined ? sessionId : `${sessionId}:${throughSeq}`, throughSeq);
       } else if (clearCommand && !compact) {
-        const { project_id: projectId, engine, worktree, folder_missing, work_dir: path } = session;
+        // A deleted worktree is made again when its session is continued.
+        const current = session.worktree && session.folder_missing && await api.sessionRestoresWorktree(sessionId)
+          ? await api.sessionResume(sessionId) : session;
+        const { project_id: projectId, engine, worktree, folder_missing, work_dir: path } = current;
         const place = worktree && !folder_missing ? { kind: 'worktree', path } as const : { kind: 'project' } as const;
         const next = await createSession(qc, { projectId, place, engine, title: clearCommand[1] });
         replaceOnView(next.id);
-        if (session.listed) await closeSession(qc, session, { keep_children: true });
+        if (current.listed) await closeSession(qc, current, { keep_children: true });
       } else {
         if (onNeedResume) await onNeedResume();
         const attachments = promptAttachments(compact ? [] : images);

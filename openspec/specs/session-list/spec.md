@@ -113,7 +113,7 @@ The close control of a row SHALL end the session's agent, take the session out o
 - **THEN** the new session chat of the project is shown
 
 ### Requirement: Closing the last session of a worktree offers to delete the worktree
-When the user closes the only listed session of a worktree, the app SHALL offer to delete that worktree and SHALL keep it unless the user chooses to delete it. Before it deletes a worktree, it SHALL list the files with uncommitted changes that would be lost. The branch SHALL stay.
+When the user closes the only listed session of a worktree, the app SHALL offer to delete that worktree. The choice SHALL be to keep it, unless the settings of the project preselect deleting it. Before it deletes a worktree, it SHALL list the files with uncommitted changes that would be lost. The branch SHALL stay.
 
 #### Scenario: Worktree kept
 - **WHEN** the user closes the only session of a worktree without choosing to delete the worktree
@@ -135,6 +135,10 @@ When the user closes the only listed session of a worktree, the app SHALL offer 
 #### Scenario: Deleting fails
 - **WHEN** Git cannot delete the worktree
 - **THEN** the session is closed, the worktree stays, and the app shows the reason
+
+#### Scenario: Deleting is preselected
+- **WHEN** the settings of the project preselect deleting and the user closes the only session of a worktree
+- **THEN** the dialog has the choice to delete the worktree turned on, and the user can turn it off
 
 ### Requirement: Workers are listed under their coordinator
 The session of a worker SHALL be listed below the session that started it, and SHALL move with it in the order of the list. When that session is not in the list, the worker SHALL be listed like any other session.

@@ -2,6 +2,7 @@ use crate::{
     error::{AppError, AppResult},
     state::AppState,
     store,
+    worktree_cleanup::Merged,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -56,8 +57,19 @@ struct PullRequest {
 struct WorktreePull {
     number: u64,
     head_ref_name: String,
+    #[serde(default)]
+    head_ref_oid: String,
     state: String,
     is_draft: bool,
+}
+
+/// The branches that were merged. One with an open pull request is still in use.
+fn merged_branches(pulls: &[WorktreePull]) -> Vec<Merged> {
+    let open = |branch: &str| pulls.iter().any(|pull| pull.state == "OPEN" && pull.head_ref_name == branch);
+    pulls.iter()
+        .filter(|pull| pull.state == "MERGED" && !open(&pull.head_ref_name))
+        .map(|pull| Merged { branch: pull.head_ref_name.clone(), head: pull.head_ref_oid.clone() })
+        .collect()
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -703,6 +715,7 @@ pub async fn pull_requests_refresh(
         });
     }
     let mut notifications = Vec::new();
+    let mut merged = Vec::new();
     while let Some(result) = jobs.join_next().await {
         let (repo, account, projects, snapshot, issue) =
             result.map_err(|_| error("unavailable", "Could not refresh Pull Requests."))??;
@@ -719,6 +732,10 @@ pub async fn pull_requests_refresh(
             .as_ref()
             .map(|state| state.worktree_pulls.as_slice())
             .unwrap_or_default();
+        if issue.is_none() {
+            let branches = merged_branches(worktree_pulls);
+            merged.extend(projects.iter().map(|project| (project.clone(), branches.clone())));
+        }
         for project in &projects {
             results.insert(
                 project.id.clone(),
@@ -737,6 +754,12 @@ pub async fn pull_requests_refresh(
             notifications.push(serde_json::json!({"repository": repo, "account": account, "event": notification, "projects": destinations}));
         }
     }
+    let cleanup = Arc::clone(&st);
+    tokio::spawn(async move {
+        for (project, branches) in merged {
+            crate::worktree_cleanup::clean_up(&cleanup, &project, &branches).await;
+        }
+    });
     notifications.sort_by(|a, b| {
         b["event"]["at"]
             .as_str()
@@ -1270,5 +1293,19 @@ esac
         assert_eq!(complete.worktree_pulls[0].number, 1);
         assert_eq!(complete.worktree_pulls[0].state, "MERGED");
         assert_eq!(complete.notifications.len(), 3);
+    }
+
+    #[test]
+    fn a_branch_is_merged_when_no_pull_request_of_it_is_open() {
+        let pull = |number: u64, branch: &str, state: &str| WorktreePull {
+            number, head_ref_name: branch.into(), head_ref_oid: format!("head-{number}"), state: state.into(), is_draft: false,
+        };
+        let merged = merged_branches(&[
+            pull(1, "done", "MERGED"), pull(2, "again", "MERGED"), pull(3, "again", "OPEN"), pull(4, "dropped", "CLOSED"),
+        ]);
+        assert_eq!(merged, [Merged { branch: "done".into(), head: "head-1".into() }]);
+        // Snapshots of older versions have no head commit, so nothing is deleted because of them.
+        let old: WorktreePull = serde_json::from_value(serde_json::json!({"number": 1, "headRefName": "done", "state": "MERGED", "isDraft": false})).unwrap();
+        assert_eq!(merged_branches(&[old])[0].head, "");
     }
 }

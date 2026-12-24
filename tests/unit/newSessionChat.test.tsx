@@ -129,7 +129,7 @@ beforeEach(() => {
   vi.mocked(api.gitBranches).mockResolvedValue(branchInfo);
   vi.mocked(api.gitRemoteBranches).mockResolvedValue(['origin/main', 'origin/release']);
   vi.mocked(api.worktreeList).mockResolvedValue(worktrees);
-  vi.mocked(api.projectSettingsGet).mockResolvedValue({ new_worktree: false, branch_instructions: null, default_branch_instructions: 'Short names.' });
+  vi.mocked(api.projectSettingsGet).mockResolvedValue({ new_worktree: false, branch_instructions: null, default_branch_instructions: 'Short names.', delete_on_close: false, delete_merged: false, delete_after_days: null });
   vi.mocked(api.modelCatalog).mockResolvedValue({
     current: null, default_model: 'baseline', models: [
       { value: 'advanced', display_name: 'Advanced', description: '', reasoning_efforts: [{ value: 'high' }] },
@@ -426,7 +426,7 @@ describe('a new worktree', () => {
   });
 
   it('is the default place when the project says so, until the user picks another one', async () => {
-    vi.mocked(api.projectSettingsGet).mockResolvedValue({ new_worktree: true, branch_instructions: null, default_branch_instructions: '' });
+    vi.mocked(api.projectSettingsGet).mockResolvedValue({ new_worktree: true, branch_instructions: null, default_branch_instructions: '', delete_on_close: false, delete_merged: false, delete_after_days: null });
     openChat();
     writeMessage();
     await waitFor(() => expect(placeButton().textContent).toContain('New worktree'));
