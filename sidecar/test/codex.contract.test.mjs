@@ -364,10 +364,16 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
         send({ id: 'question-' + turn, method: 'item/tool/requestUserInput', params: {
           threadId: thread.id, turnId: String(turn), itemId, isBlocking: true,
           questions: [
-            { id: 'scope', question: 'Which scope?', options: [{ label: 'Small', description: 'One file' }] },
+            { id: 'scope', header: 'Scope', question: 'Which scope?', options: [{ label: 'Small', description: 'One file' }] },
             { id: 'detail', question: 'Any detail?', options: null, isSecret: true },
           ],
         } });
+      } else if (text === 'ask without waiting') {
+        notify('item/completed', { item: { type: 'agentMessage', id: 'asked', text: 'Which port?\\n- 3000\\n- 4000\\nAny host?', delivery: 'async',
+          questions: [{ title: 'Which port?', options: ['3000', '4000'] }, { title: 'Any host?', options: null }] } });
+        // Codex names these fields in each of its messages.
+        notify('item/completed', { item: { type: 'agentMessage', id: itemId, text: 'Going on', delivery: null, questions: null } });
+        complete('completed');
       } else if (text === 'approve edit') {
         notify('item/started', { item: { type: 'fileChange', id: itemId, changes: [{ path: 'demo.md', diff: '-before\\n+after' }] } });
         send({ id: 'edit', method: 'item/fileChange/requestApproval', params: { threadId: thread.id, itemId } });
@@ -742,6 +748,40 @@ test('A Codex session can be closed while it reconnects', async (t) => {
   assert.deepEqual(await exit, [0, null]);
 });
 
+test('Codex questions that do not wait for an answer reach the app with their options', async (t) => {
+  const dataDir = tmpDataDir();
+  const binary = path.join(dataDir, 'codex-fixture');
+  fs.writeFileSync(binary, `#!/bin/sh\nexec "${process.execPath}" "${binary}.mjs" "$@"\n`, { mode: 0o700 });
+  fs.writeFileSync(binary + '.mjs', fixture.replace("{ type: 'agentMessage', id: 'old-reply', text: 'Old reply' }",
+    "{ type: 'agentMessage', id: 'old-reply', text: 'Old question', delivery: 'async', questions: [{ title: 'Old question', options: null }] }"));
+  const dir = path.join(dataDir, 'sessions', 's1');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ engine_session_id: 'thread-from-cli' }));
+  const sidecar = await startSidecar({ dataDir, codexBinary: binary, engine: 'codex' });
+  t.after(async () => {
+    await sidecar.stop();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+  const client = await Client.connect(sidecar.sock);
+  t.after(() => client.close());
+  await client.hello();
+  await client.subscribe();
+  const message = (id) => client.waitFor((e) => e.type === 'assistant_message' && e.message_id === id);
+  const question = (id, text, ...labels) => ({
+    id, question: text, options: labels.map((label) => ({ label, description: '' })), multiSelect: false, isSecret: false,
+  });
+  assert.deepEqual((await message('old-reply')).questions, [question('0', 'Old question')]);
+
+  client.send({ cmd: 'prompt', text: 'ask without waiting' });
+  const asked = await message('asked');
+  assert.deepEqual(asked.questions, [question('0', 'Which port?', '3000', '4000'), question('1', 'Any host?')]);
+  await client.waitFor((e) => e.type === 'turn_end' && e.seq > asked.seq);
+  assert.ok(!client.events.some((e) => e.type === 'permission_request' || e.state === 'blocked'));
+  assert.ok(!('questions' in client.events.find((e) => e.type === 'assistant_message' && e.blocks[0].text === 'Going on')));
+  // The question of the live turn is reported, the one that was read back is not.
+  assert.deepEqual(client.events.filter((e) => e.kind === 'question').map(({ seq, state }) => [seq > asked.seq, state]), [[true, 'working']]);
+});
+
 test('A late Codex shutdown still closes the sidecar after reporting a timeout', { timeout: 12000 }, async (t) => {
   const dataDir = tmpDataDir();
   const binary = path.join(dataDir, 'codex-fixture');
@@ -822,7 +862,9 @@ test('Codex history, live turns, approval reconnect and interrupt use the existi
 
     client.send({ cmd: 'prompt', text: 'ask questions' });
     const question = await client.waitFor((e) => e.type === 'permission_request' && e.tool === 'UserQuestion');
+    assert.equal(question.input.questions[0].header, 'Scope');
     assert.equal(question.input.questions[1].isSecret, true);
+    assert.equal((await client.waitFor((e) => e.type === 'status' && e.seq > question.seq)).kind, 'question');
     client.close();
     client = await attach();
     const replay = await client.waitFor((e) => e.type === 'permission_request' && e.id === question.id);
@@ -836,6 +878,9 @@ test('Codex history, live turns, approval reconnect and interrupt use the existi
     const answer = await client.waitFor((e) => e.type === 'assistant_message' && e.message_id === 'answers-4');
     await client.waitFor((e) => e.type === 'turn_end' && e.seq > answer.seq);
     assert.deepEqual(JSON.parse(answer.blocks[0].text), { scope: ['Small'], detailMatches: true });
+    const ended = (id) => client.events.find((e) => e.type === 'permission_resolved' && e.id === id);
+    assert.deepEqual(ended(question.id).questions, [{ question: 'Which scope?', answers: ['Small'] }, { question: 'Any detail?' }]);
+    assert.equal(ended(question.id).tool_use_id, question.tool_use_id);
     assert.equal(fs.readFileSync(path.join(dir, 'events.ndjson'), 'utf8').includes('typed answer'), false);
 
     client.send({ cmd: 'prompt', text: 'ask questions' });
@@ -843,6 +888,9 @@ test('Codex history, live turns, approval reconnect and interrupt use the existi
     client.send({ cmd: 'permission_response', id: skipped.id, decision: 'deny' });
     const skippedReply = await client.waitFor((e) => e.type === 'assistant_message' && e.blocks[0].text === 'Skipped questions');
     await client.waitFor((e) => e.type === 'turn_end' && e.seq > skippedReply.seq);
+    const unanswered = [{ question: 'Which scope?' }, { question: 'Any detail?' }];
+    assert.equal(ended(skipped.id).decision, 'deny');
+    assert.deepEqual(ended(skipped.id).questions, unanswered);
 
     client.send({ cmd: 'prompt', text: 'ask questions' });
     const stopped = await client.waitFor((e) => e.type === 'permission_request' && e.tool === 'UserQuestion' &&
@@ -850,6 +898,7 @@ test('Codex history, live turns, approval reconnect and interrupt use the existi
     client.send({ cmd: 'interrupt' });
     await client.waitFor((e) => e.type === 'permission_resolved' && e.id === stopped.id && e.decision === 'cancelled');
     await client.waitFor((e) => e.type === 'turn_end' && e.seq > stopped.seq && e.interrupted);
+    assert.deepEqual(ended(stopped.id).questions, unanswered);
 
     let previousServerPid;
     for (const [mode, expectedPolicy, expectedReviewer, expectedSandbox] of [

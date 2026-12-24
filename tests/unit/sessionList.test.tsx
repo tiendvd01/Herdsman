@@ -212,7 +212,7 @@ describe('rows', () => {
     renderSidebar();
     const marks = async () => (await row('First')).queryAllByRole('img').map((mark) => mark.getAttribute('aria-label')).slice(0, -1);
     await title('First');
-    expect(await marks()).toEqual(['Awaiting approval']);
+    expect(await marks()).toEqual(['Waiting for you']);
     setStatus('s1', { state: 'working' });
     expect(await marks()).toEqual(['Working']);
     setStatus('s1', { state: 'error' });

@@ -7,7 +7,7 @@ Defines how the app tells the user whether the agent of a session is working or 
 ## Requirements
 
 ### Requirement: The message box says when the agent waits for the user
-While a session waits for the user to answer a request, its empty message box SHALL say that the agent is waiting for an answer and that a new message will be queued. While the agent works and nothing waits for the user, it SHALL say that the agent is working and that a new message will be queued.
+While a session waits for the user to answer a request, its empty message box SHALL say that the agent is waiting for an answer and that a new message will be queued. While the message box takes the answer to a question itself, it SHALL invite the user to type an answer instead. While the agent works and nothing waits for the user, it SHALL say that the agent is working and that a new message will be queued.
 
 #### Scenario: Waiting for approval
 - **WHEN** the agent waits for the user to approve an action
@@ -17,6 +17,10 @@ While a session waits for the user to answer a request, its empty message box SH
 #### Scenario: Working
 - **WHEN** the agent works and nothing waits for the user
 - **THEN** the empty message box says that the agent is working and that a message will be queued
+
+#### Scenario: Question at the message box
+- **WHEN** a question of the agent is open at the message box
+- **THEN** the empty message box invites the user to type an answer, and does not say that a message will be queued
 
 ### Requirement: A step that waits for approval says so
 The system SHALL label a conversation step whose action waits for the user's approval as waiting for input. It MUST NOT label that step as having an unknown status while the session is connected.
@@ -39,3 +43,22 @@ The status bar SHALL count the sessions whose agent is working apart from the se
 #### Scenario: Only waiting
 - **WHEN** one session waits for approval and no session is working
 - **THEN** the status bar says that one session is waiting and does not say that a session is running
+
+### Requirement: A question is called a question
+When the agent of a session that is not on view asks the user something, a notification SHALL say that the agent has a question, also when the agent goes on working. A label that covers questions and approvals SHALL NOT call a question an approval.
+
+#### Scenario: Question
+- **WHEN** the agent of a session that is not on view asks a question and waits
+- **THEN** the notification says that the agent has a question
+
+#### Scenario: Question of an agent that goes on
+- **WHEN** Codex asks a question in a session that is not on view and goes on working
+- **THEN** one notification says that the agent has a question
+
+#### Scenario: Approval
+- **WHEN** the agent of a session that is not on view asks to run a command
+- **THEN** the notification says that the agent needs the user's input, and does not speak of a question
+
+#### Scenario: Session list
+- **WHEN** a screen reader reads the row of a session whose agent asks a question
+- **THEN** it says that the session waits for the user, and does not speak of an approval

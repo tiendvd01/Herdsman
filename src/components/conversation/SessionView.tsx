@@ -7,7 +7,7 @@ import { listSession } from '@/lib/actions';
 import { api, errMsg } from '@/lib/api';
 import { interfaceTransition, useReduceInterfaceMotion } from '@/lib/interfaceMotion';
 import { changedAgent, sessionFolder, sessionPlace, useLiveStatus } from '@/lib/sessions';
-import type { OrchestrationWorker, Session } from '@/lib/types';
+import type { OrchestrationWorker, Session, UserQuestion } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { selectSendingPrompt, useSessionStore, type PermissionReq } from '@/stores/useSessionStore';
 import { useUiStore } from '@/stores/useUiStore';
@@ -25,7 +25,8 @@ import { SetupStrip } from './SetupStrip';
 import { CoordinatorBar, WorkerStrip } from './WorkerStrip';
 import { BranchPicker, BranchLabel } from '@/components/composer/BranchPicker';
 import { Composer, setComposerQuote } from '@/components/composer/Composer';
-import { QuestionCard, type UserQuestion } from '@/components/permission/QuestionCard';
+import { isForMessageBox, useOpenQuestions } from '@/components/permission/openQuestion';
+import { QuestionCard } from '@/components/permission/QuestionCard';
 import { PermissionCard } from '@/components/permission/PermissionCard';
 
 /** Reads the transcript here, so SessionView does not render again for every agent event. */
@@ -51,6 +52,7 @@ export function SessionView({ session, visible = true }: { session: Session; vis
       hasStream: !!streaming, syncError };
   }));
   const sending = useSessionStore((s) => !!selectSendingPrompt(s, session.id));
+  const answering = !!useOpenQuestions(session.id)?.length;
   const status = useLiveStatus(session);
   const stoppedByRestart = useUiStore((s) => s.statuses[session.id]?.kind === 'stopped_by_restart');
   const [opening, setOpening] = useState(true);
@@ -198,7 +200,7 @@ export function SessionView({ session, visible = true }: { session: Session; vis
         <EmptySession />
       ) : (
         <MessageList key={session.id} sessionId={session.id} visible={visible} projectId={session.project_id} workDir={session.work_dir} working={working} agentName={agentName}
-          sendCount={sendCount} workers={workers} onQuote={canCompose ? quoteMessage : undefined} jumpToQuoteRef={jumpToQuoteRef}
+          sendCount={sendCount} workers={workers} onQuote={canCompose && !answering ? quoteMessage : undefined} jumpToQuoteRef={jumpToQuoteRef}
           onEditMessage={canEdit ? editMessage : undefined} onFork={canFork ? forkConversation : undefined} />
       )}
       {view?.syncError && !view.error ? (
@@ -226,10 +228,10 @@ export function SessionView({ session, visible = true }: { session: Session; vis
         </div>
       ) : null}
       <SetupStrip session={session} visible={visible} />
-      {!view?.closed && !view?.error && !!view?.pending.length && (
+      {!view?.closed && !view?.error && view?.pending.some((p) => !isForMessageBox(p)) && (
         // Above the pinned prompt, which reaches over the requests when a low window leaves the messages no room.
         <div data-slot="session-requests" className="relative z-10 min-h-0 shrink overflow-y-auto">
-          {view.pending.map((p) =>
+          {view.pending.filter((p) => !isForMessageBox(p)).map((p) =>
             <RequestCard key={`${session.id}:${p.id}`} sessionId={session.id} req={p} agentName={agentName} />)}
         </div>
       )}

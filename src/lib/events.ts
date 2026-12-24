@@ -100,6 +100,8 @@ export function useBackendEvents() {
         const { session_id, project_id, state, kind, completion, completion_seq, completion_ts } = e.payload;
         const ui = useUiStore.getState();
         const prev = ui.statuses[session_id]?.state;
+        // Codex can go on working after a question.
+        const asks = kind === 'question' && ui.statuses[session_id]?.kind !== 'question';
         const seq = completion?.seq ?? completion_seq;
         const ts = completion?.ts ?? completion_ts;
         ui.setStatus(session_id, { state, kind, project_id, completionSeq: seq, completionTs: ts });
@@ -124,9 +126,10 @@ export function useBackendEvents() {
               .then((title) => notify('Agent finished', title, sound, session_id)).catch(console.error);
           }
         }
-        const title = state === 'error' && kind === 'stopped_by_restart' ? 'Agent stopped when hc restarted' : NOTIFY[state];
+        const title = asks ? 'Agent has a question'
+          : state === 'error' && kind === 'stopped_by_restart' ? 'Agent stopped when hc restarted' : NOTIFY[state];
         const viewingSession = ui.screen === 'projects' && !!ui.projectId && ui.sessionByProject[ui.projectId] === session_id;
-        if (title && prev !== state && (!document.hasFocus() || !viewingSession)) {
+        if (title && (asks || prev !== state) && (!document.hasFocus() || !viewingSession)) {
           void sessionTitle().then((body) => notify(title, body, undefined, session_id)).catch(console.error);
         }
       }),

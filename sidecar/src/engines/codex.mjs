@@ -423,7 +423,13 @@ export function createCodexEngine(ctx) {
   function recordMessage(item) {
     if (recordedItems.has(item.id)) return;
     if (item.type === 'agentMessage') {
-      ctx.emit('assistant_message', { message_id: item.id, blocks: [{ kind: 'text', text: item.text }] });
+      // Codex goes on after these questions. The answer is a message of the user.
+      const questions = item.delivery === 'async' && userQuestions(item.questions?.map(({ title, options }, index) => ({
+        id: String(index), question: title, options: options?.map((label) => ({ label })),
+      })));
+      ctx.emit('assistant_message', {
+        message_id: item.id, blocks: [{ kind: 'text', text: item.text }], ...(questions && { questions }),
+      });
     } else if (item.type === 'userMessage') {
       const text = item.content.filter((part) => part.type === 'text').map((part) => part.text).join('\n');
       ctx.emit('user_message', { text, images: [], source: 'terminal', codex_item_id: item.id });
@@ -628,7 +634,11 @@ export function createCodexEngine(ctx) {
     if (method === 'item/completed') {
       if (item.type === 'userMessage') recordedItems.add(item.id);
       else if (item.type === 'contextCompaction') publishContext(null);
-      else recordMessage(item);
+      else {
+        recordMessage(item);
+        // Codex goes on, but the user can be somewhere else and has to hear of it.
+        if (item.delivery === 'async' && item.questions?.length) ctx.onTurnState('working', 'question');
+      }
     }
     if (method === 'turn/completed') {
       if (!turnId && recordedTurns.has(turn.id)) return;

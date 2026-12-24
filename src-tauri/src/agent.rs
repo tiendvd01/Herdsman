@@ -1044,6 +1044,18 @@ pub(crate) fn last_turn_completed_at(log: &Path) -> Option<i64> {
     read_turn_completion(log, None, true).map(|(_, ts)| ts)
 }
 
+/// Whether an agent that goes on working has just asked something. hc leaves out the kind of a working agent.
+fn has_asked(log: &Path) -> bool {
+    read_log_tail(log, |events, _| {
+        for event in events {
+            if event["type"] == "status" {
+                return Some(event["state"] == "working" && event["kind"] == "question");
+            }
+        }
+        None
+    }).unwrap_or(false)
+}
+
 fn completed_turn_before(log: &Path, before_seq: Option<u64>) -> Option<(u64, i64)> {
     read_turn_completion(log, before_seq, false)
 }
@@ -1137,11 +1149,15 @@ fn reconcile(st: &AppState, t: &Terminal) {
                 st.emit("orchestration:changed", json!({}));
             }
             // Each app instance has its own frontend, even when they share the database.
+            let log = st.session_dir(sid).join("events.ndjson");
             let completion = if state == "idle" || kind == Some("turn_complete") {
-                completed_turn(&st.session_dir(sid).join("events.ndjson"))
+                completed_turn(&log)
             } else {
                 None
             };
+            if state == "working" && kind.is_none() && has_asked(&log) {
+                kind = Some("question");
+            }
             if completion.is_some() && kind.is_none() {
                 kind = Some("turn_complete");
             }
@@ -1617,6 +1633,41 @@ mod tests {
             assert_eq!(store::session_get(&st.db.lock(), &session.id).unwrap().status, state);
             let statuses = std::mem::take(&mut *statuses.lock());
             assert_eq!(statuses, [json!({"session_id": session.id, "project_id": project.id, "state": state, "kind": kind})]);
+        }
+    }
+
+    #[test]
+    fn a_working_agent_that_asks_is_reported_with_its_question() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = store::open_memory().unwrap();
+        let project = store::project_add(&db, "Project", "/project").unwrap();
+        let session = store::session_insert(&db, &store::Folder::project(&project), "codex", "ask", None).unwrap();
+        store::session_set_terminal(&db, &session.id, Some("t1")).unwrap();
+        let kinds = Arc::new(parking_lot::Mutex::new(Vec::new()));
+        let emitted = kinds.clone();
+        let st = AppState::new(Box::new(move |event, payload| {
+            if event == "status:changed" {
+                emitted.lock().push(payload["kind"].clone());
+            }
+        }), db, dir.path().into(), None, None, Default::default());
+        let folder = st.session_dir(&session.id);
+        std::fs::create_dir_all(&folder).unwrap();
+        // What hc reports for `state=working:kind=question`.
+        let terminal: Terminal = serde_json::from_value(json!({
+            "address": "t1", "state": "live", "status": {"state": "working"},
+            "labels": {"herdsman.kind": "session", "herdsman.session": session.id},
+        })).unwrap();
+        let status = |state: &str, kind: Value| json!({"type": "status", "state": state, "kind": kind});
+        let step = json!({"type": "tool_use", "tool": "Bash"});
+        for (events, kind) in [
+            (vec![status("working", Value::Null)], Value::Null),
+            (vec![status("working", Value::Null), status("working", json!("question")), step.clone()], json!("question")),
+            (vec![status("working", json!("question")), status("idle", json!("turn_complete")), status("working", Value::Null)], Value::Null),
+            (vec![status("blocked", json!("question")), status("working", Value::Null)], Value::Null),
+        ] {
+            std::fs::write(folder.join("events.ndjson"), events.iter().map(Value::to_string).collect::<Vec<_>>().join("\n")).unwrap();
+            reconcile(&st, &terminal);
+            assert_eq!(std::mem::take(&mut *kinds.lock()), [kind]);
         }
     }
 

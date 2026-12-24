@@ -1,6 +1,6 @@
 // Engine giả lập (không gọi model), dùng cho contract test và demo UI không tốn API.
 // - Trả lời lại prompt dưới dạng markdown, stream từng chữ.
-// - Prompt chứa "edit" → xin quyền Edit; "bash" → xin quyền Bash.
+// - Prompt chứa "edit" → xin quyền Edit; "bash" → xin quyền Bash; "question" → hỏi một câu.
 // - Prompt chứa "slow" → stream chậm (để thử interrupt / tắt app giữa chừng).
 // - Prompt chứa "crash" → báo lỗi engine ngay khi đang chờ quyền (giả lập stream chết giữa chừng).
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -29,6 +29,8 @@ export function createEchoEngine(ctx) {
     for (const [kw, tool, input] of [
       ['edit', 'Edit', { file_path: `${ctx.cwd}/README.md`, old_string: 'old', new_string: 'new' }],
       ['bash', 'Bash', { command: 'ls -la', description: 'List files' }],
+      ['question', 'UserQuestion', { questions: [{ id: 'runner', question: 'Which runner?', multiSelect: false, isSecret: false,
+        options: [{ label: 'Vitest', description: '' }, { label: 'Node', description: '' }] }] }],
     ]) {
       if (!interrupted && new RegExp(kw, 'i').test(text)) {
         const useId = `tu_${turn}_${tool}`;
@@ -44,7 +46,7 @@ export function createEchoEngine(ctx) {
         ctx.emit('tool_result', {
           tool_use_id: useId,
           is_error: res.decision !== 'allow',
-          content: res.decision === 'allow' ? 'OK (simulated)' : 'The user denied this request.',
+          content: res.decision !== 'allow' ? 'The user denied this request.' : res.updated_input?.answers?.runner.join(', ') ?? 'OK (simulated)',
         });
       }
     }

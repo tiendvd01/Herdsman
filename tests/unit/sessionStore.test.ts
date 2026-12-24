@@ -64,6 +64,68 @@ describe('applyEvent', () => {
     expect(tool.kind === 'tool' && tool.result?.content).toBe('ok');
   });
 
+  it('puts an ended question in the place of the tool step, live and from a saved session', () => {
+    const questions = [{ question: 'Which files?', answers: ['Docs'] }, { question: 'Token?' }];
+    const resolved = { type: 'permission_resolved', id: 'p1', decision: 'allow', by: 'user', tool_use_id: 'ask', questions };
+    const log = (request: Record<string, unknown>) => [
+      { type: 'tool_use', tool_use_id: 'ask', tool: 'AskUserQuestion', input: {} }, request, { type: 'tool_use', tool_use_id: 'read', tool: 'Read', input: {} },
+      resolved, { type: 'tool_result', tool_use_id: 'ask', is_error: false, content: 'raw answer' },
+      { type: 'tool_result', tool_use_id: 'read', is_error: false, content: 'ok' },
+      // Codex has no step for its questions.
+      { ...resolved, id: 'p2', tool_use_id: 'item-1', decision: 'deny', questions: [{ question: 'Go on?' }] },
+    ];
+    for (const request of [
+      { type: 'permission_request', id: 'p1', tool: 'UserQuestion', input: { questions: [] }, cwd: '/', tool_use_id: 'ask' },
+      { type: 'history_checkpoint' },
+    ]) {
+      const v = view();
+      log(request).forEach((event, i) => applyEvent(v, ev({ seq: i + 1, ...event })));
+      const items = v.items.filter((item) => item.kind !== 'permission_boundary');
+      expect(items.map((item) => item.kind)).toEqual(['question', 'tool', 'question']);
+      expect(items[0]).toMatchObject({ decision: 'allow', questions });
+      expect(items[1]).toMatchObject({ tool: 'Read', result: { content: 'ok' } });
+      expect(items[2]).toMatchObject({ decision: 'deny', questions: [{ question: 'Go on?' }] });
+      expect(v.pending).toEqual([]);
+    }
+  });
+
+  it('keeps the step of a question whose agent does not record it', () => {
+    const v = view();
+    applyEvent(v, ev({ seq: 1, type: 'tool_use', tool_use_id: 'ask', tool: 'AskUserQuestion', input: {} }));
+    applyEvent(v, ev({ seq: 2, type: 'permission_request', id: 'p1', tool: 'UserQuestion', input: { questions: [] }, cwd: '/', tool_use_id: 'ask' }));
+    applyEvent(v, ev({ seq: 3, type: 'permission_resolved', id: 'p1', decision: 'allow', by: 'user' }));
+    expect(v.items.map((item) => item.kind)).toEqual(['tool', 'permission_boundary']);
+  });
+
+  it('keeps a question that the agent did not wait for until it is answered', () => {
+    const ask = (text: string) => ({ type: 'assistant_message', message_id: text, blocks: [{ kind: 'text', text }],
+      questions: [{ id: '0', question: text, options: [], multiSelect: false, isSecret: false }] });
+    const say = (text: string, source = 'app') => ({ type: 'user_message', text, source });
+    const open = (...events: Record<string, unknown>[]) => {
+      const v = view();
+      events.forEach((event, i) => applyEvent(v, ev({ seq: i + 1, ...event })));
+      return v.asked?.map(({ questions, seq }) => [questions[0].question, seq]) ?? [];
+    };
+    const both = [ask('Port?'), ask('Host?')];
+    expect(open(...both, { type: 'turn_end', interrupted: false })).toEqual([['Port?', 1], ['Host?', 2]]);
+    expect(open(...both, { type: 'turn_end', interrupted: true })).toEqual([]);
+    expect(open(...both, say('Port?\n3000', 'steer'))).toEqual([['Host?', 2]]);
+    expect(open(...both, say('Port?\n3000\n\nHost?\nlocal'))).toEqual([]);
+    // Written before the user saw a question, or not by the user.
+    expect(open(...both, say('Then run the tests'), say('[Herdsman] A worker has ended', 'worker'))).toHaveLength(2);
+    // An answer that was given in the terminal can have any words.
+    expect(open(...both, say('3000, on this machine', 'terminal'))).toEqual([]);
+    expect(open(ask('Port?'), say('Go on'), ask('Host?'), { type: 'history_rewind', before_seq: 2, edit_id: 'edit' })).toEqual([['Port?', 1]]);
+    expect(open(...both, { type: 'agent_switched', from: 'codex', to: 'claude', seen_seq: 0 })).toEqual([]);
+  });
+
+  it('leaves another step alone that has the ID of a question', () => {
+    const v = view();
+    applyEvent(v, ev({ seq: 1, type: 'tool_use', tool_use_id: 'exec-1', tool: 'Bash', input: { command: 'ls' } }));
+    applyEvent(v, ev({ seq: 2, type: 'permission_resolved', id: 'p1', decision: 'allow', by: 'user', tool_use_id: 'exec-1', questions: [{ question: 'Port?', answers: ['3000'] }] }));
+    expect(v.items.map((item) => item.kind)).toEqual(['tool', 'question']);
+  });
+
   it('removes replayed permission requests that are no longer pending in the runtime', () => {
     const v = view();
     applyEvent(v, ev({ seq: 1, type: 'tool_use', tool_use_id: 't1', tool: 'Bash', input: {}, live_shell: true }));

@@ -21,7 +21,7 @@ export const EYES: Record<SessionStatus, { d: string; width: number }> = {
 export const STATUS_LABEL: Record<SessionStatus, string> = {
   idle: 'Idle',
   working: 'Working',
-  blocked: 'Awaiting approval',
+  blocked: 'Waiting for you',
   done: 'Done',
   error: 'Error · can resume',
 };

@@ -126,6 +126,9 @@ interface UiState {
   /** The reset time of the usage window in which the user dismissed each limit warning. */
   dismissedLimits: Record<string, number>;
   dismissLimit: (limit: string, resetsAt: number) => void;
+  /** Up to which event of a session the user has answered or skipped the questions that the agent does not wait for. */
+  skippedQuestions: Record<string, number>;
+  skipQuestions: (sessionId: string, seq: number) => void;
   // Transient UI state (not persisted)
   agentOutput: { sessionId: string; toolKey: string } | null;
   showAgentOutput: (sessionId: string, toolKey: string) => void;
@@ -248,6 +251,8 @@ export const useUiStore = create<UiState>()(
       viewedCompletions: {},
       dismissedLimits: {},
       dismissLimit: (limit, resetsAt) => set((s) => ({ dismissedLimits: { ...s.dismissedLimits, [limit]: resetsAt } })),
+      skippedQuestions: {},
+      skipQuestions: (sessionId, seq) => set((s) => ({ skippedQuestions: { ...s.skippedQuestions, [sessionId]: seq } })),
       cmdOpen: false,
       addProjectOpen: false,
       screen: 'projects',
@@ -349,6 +354,7 @@ export const useUiStore = create<UiState>()(
         notesModel: s.notesModel,
         viewedCompletions: s.viewedCompletions,
         dismissedLimits: s.dismissedLimits,
+        skippedQuestions: s.skippedQuestions,
       }),
     },
   ),

@@ -26,6 +26,7 @@ import { Dialog, DialogClose, DialogHeader } from '@/components/ui/dialog';
 import { Spinner } from '@/components/ui/spinner';
 import { COLUMN, type ConversationQuote } from '@/components/conversation/MessageList';
 import { ResizeHandle } from '@/components/layout/ResizeHandle';
+import { QuestionPanel } from '@/components/permission/QuestionPanel';
 import {
   Attachment, AttachmentAction, AttachmentActions, AttachmentContent, AttachmentDescription,
   AttachmentGroup, AttachmentMedia, AttachmentTitle, AttachmentTrigger,
@@ -36,6 +37,7 @@ import { findModel } from '@/lib/model';
 import { PromptQueue } from './PromptQueue';
 import { PromptInput, PromptInputTextarea, PromptInputFooter } from './PromptInput';
 import { UsageIndicators } from './UsageIndicators';
+import { useBoxQuestion } from './useBoxQuestion';
 
 interface SlashItem {
   /** Full command inserted into the message, e.g. `/herdsman-project:delivery`. */
@@ -61,8 +63,9 @@ const shortName = (c: SlashCommandInfo) => {
   return ns ? c.name.slice(ns.length + 1) : c.name;
 };
 
+const BTW: SlashItem = { cmd: '/btw', desc: 'Ask a side question about this conversation', hint: '<question>' };
 const CLAUDE_COMMANDS: SlashItem[] = [
-  { cmd: '/btw', desc: 'Ask a side question about this conversation', hint: '<question>' },
+  BTW,
   { cmd: '/fork', desc: 'Open a new session with this conversation’s history' },
 ];
 
@@ -313,8 +316,23 @@ export function Composer({
   const contextWindow = currentWindow ?? modelOption?.context_window;
   const qc = useQueryClient();
   const draft = useDrafts((drafts) => drafts.get(sessionId) ?? emptyDraft);
-  const { text, images, quote } = draft;
-  const setText = (text: string) => updateDraft(sessionId, (current) => ({ ...current, text }));
+  const ta = useRef<HTMLTextAreaElement>(null);
+  const typedAt = useRef(0);
+  const questionEndedAt = useRef(0);
+  const sideAnswer = useRef<{ text: string; id: string }>();
+  const asking = useBoxQuestion(sessionId, ta, {
+    canSend: !disabled, typedAt, endedAt: questionEndedAt, sendMessage: sendAnswer, keepText: (text) => appendComposerDraft(sessionId, text),
+  });
+  // An Enter that was meant for the answer must not send the message that has just come back.
+  const justAnswered = () => Date.now() - questionEndedAt.current < 1000;
+  // The box holds either the message or an answer. The message waits unchanged while the user answers.
+  const { text, images, quote } = asking ? { ...emptyDraft, text: asking.text } : draft;
+  const setText = (text: string) => {
+    typedAt.current = Date.now();
+    if (asking) return asking.type(text);
+    questionEndedAt.current = 0;
+    updateDraft(sessionId, (current) => ({ ...current, text }));
+  };
   const removeQuote = () => updateDraft(sessionId, (current) => ({ ...current, quote: undefined }));
   const setImages = (update: (images: DraftAttachment[]) => DraftAttachment[]) =>
     updateDraft(sessionId, (current) => ({ ...current, images: update(current.images) }));
@@ -326,14 +344,14 @@ export function Composer({
   const [slashOpen, setSlashOpen] = useState(false);
   const [slashIdx, setSlashIdx] = useState(0);
   // taller editor for long prompts; UI-only, back to normal on session switch.
-  const [expanded, setExpanded] = useState(false);
+  const [expandedEditor, setExpanded] = useState(false);
+  const expanded = expandedEditor && !asking;
   // saved editor height (default 300px), clamped to what the window allows right now.
   const composerHeight = useUiStore((s) => s.composerHeight);
   const setComposerHeight = useUiStore((s) => s.setComposerHeight);
   const viewportHeight = useViewportHeight();
   const editorHeight = effectiveComposerHeight(composerHeight, viewportHeight);
   const editorMax = effectiveComposerHeight(COMPOSER.max, viewportHeight);
-  const ta = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const working = status === 'working' || status === 'blocked';
   const queue = useSessionStore((state) => state.sessions[sessionId]?.promptQueue);
@@ -357,18 +375,18 @@ export function Composer({
     setPreview(null);
   }, [sessionId]);
   useEffect(() => {
-    if (quote && !ta.current?.closest('[inert]')) ta.current?.focus({ preventScroll: true });
-  }, [quote]);
+    if (draft.quote && !ta.current?.closest('[inert]')) ta.current?.focus({ preventScroll: true });
+  }, [draft.quote]);
   useEffect(() => {
     const submitted = queuedDrafts.get(sessionId);
-    if (sending || !submitted) return;
+    if (sending || asking || !submitted) return;
     if (!queue?.entries.some(({ id }) => id === submitted.id) && outcomes?.[submitted.id]?.status !== 'accepted') return;
     queuedDrafts.delete(sessionId);
     if (promptText(text.trim(), quote) === submitted.text && images === submitted.images) {
       updateDraft(sessionId, (current) => current === draft ? emptyDraft : current);
       setExpanded(false);
     }
-  }, [draft, images, outcomes, queue, quote, sending, sessionId, text]);
+  }, [asking, draft, images, outcomes, queue, quote, sending, sessionId, text]);
   // Engine-reported commands: built-ins plus the project's/user's skills and custom commands.
   const commands = useQuery({
     queryKey: qk.sessionCommands(sessionId),
@@ -379,6 +397,8 @@ export function Composer({
   });
   const engineCommands = commands.data?.commands;
   const sessionCommand = launch ? null : SESSION_COMMAND.exec(text.trim());
+  // The user can want to know more before answering.
+  const asksAside = !!asking && engine === 'claude' && sessionCommand?.[1] === 'btw';
   // Matches send(): /btw, /fork, /clear and a bare /compact run at once instead of joining the queue.
   const queuesOnSubmit = queueOnSend && !sessionCommand && !clearCommand && !(text.trim() === '/compact' && images.length === 0);
   const submitLabel = queuesOnSubmit ? 'Queue message' : 'Send';
@@ -436,7 +456,7 @@ export function Composer({
         CLEAR,
       ]
     : SLASH;
-  const all = engine === 'claude'
+  const all = asking ? (engine === 'claude' ? [BTW] : []) : engine === 'claude'
     ? [...available, ...CLAUDE_COMMANDS.filter(({ cmd }) => cmd !== '/fork' || (!queueOnSend && !!session && !changedAgent(session)))]
     : available;
   const menuShown = typedSlash || typedSkill || slashOpen;
@@ -448,7 +468,7 @@ export function Composer({
   const slash = typedSlash || typedSkill ? all.filter((s) => {
     const prefix = typedSlash && s.cmd.startsWith('$') ? '$' + text.slice(1) : text;
     return s.cmd.startsWith(prefix) || !!s.label?.startsWith(text);
-  }) : slashOpen ? all : [];
+  }) : slashOpen && !asking ? all : [];
   // `@` file mentions: the token before the caret, searched in the folder of the session.
   const [caret, setCaret] = useState<number | null>(null);
   const [mentionIdx, setMentionIdx] = useState(0);
@@ -494,7 +514,7 @@ export function Composer({
     slashListRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' });
   }, [slashIdx, slash.length]);
 
-  async function askSideQuestion(question: string) {
+  async function askSideQuestion(question: string, clear = () => updateDraft(sessionId, (value) => value === draft ? emptyDraft : value)) {
     const current = qc.getQueryData<SideQuestion>(sideQuestionKey);
     const entries = current?.entries ?? [];
     if (entries.some((entry) => entry.pending)) {
@@ -504,7 +524,7 @@ export function Composer({
     if (!question && entries.length && !images.length) {
       // A bare /btw reopens this session's earlier side questions.
       qc.setQueryData<SideQuestion>(sideQuestionKey, { entries });
-      updateDraft(sessionId, (value) => value === draft ? emptyDraft : value);
+      clear();
       return;
     }
     if (!question || images.length) {
@@ -524,7 +544,7 @@ export function Composer({
       if (onNeedResume) await onNeedResume();
       const answer = await api.sessionSideQuestion(sessionId, question);
       patch({ answer, pending: false });
-      updateDraft(sessionId, (value) => value === draft ? emptyDraft : value);
+      clear();
     } catch (error) {
       patch({ error: errMsg(error), pending: false });
     }
@@ -665,8 +685,26 @@ export function Composer({
 
   useImperativeHandle(forkRef, () => (throughSeq) => send(false, throughSeq));
 
+  function submit() {
+    if (asksAside) void askSideQuestion(sessionCommand?.[2] ?? '', () => { if (ta.current?.value === text) asking.type(''); });
+    else if (asking) asking.next();
+    else if (!justAnswered()) void send();
+  }
+
+  /** For a question that the agent does not wait for. The running turn gets the answer when it can take a message. */
+  async function sendAnswer(text: string) {
+    // The same answer keeps its ID, so that trying again cannot deliver it twice.
+    if (sideAnswer.current?.text !== text) sideAnswer.current = { text, id: crypto.randomUUID() };
+    if (onNeedResume) await onNeedResume();
+    const message = { message_id: sideAnswer.current.id, text, images: [] };
+    // A question can start with a path, and the running turn takes no text that starts like a command.
+    await api.sessionPromptQueue(sessionId, steerable && activeTurnId && !text.trimStart().startsWith('/')
+      ? { kind: 'steer', expected_turn_id: activeTurnId, ...message } : { kind: 'enqueue', ...message });
+    onSend?.();
+  }
+
   async function steer() {
-    if (disabled || stopping || sendInFlight.current || readingAttachments) return;
+    if (disabled || stopping || sendInFlight.current || readingAttachments || justAnswered()) return;
     const body = text.trim();
     if (!body) return;
     if (!steerable || body.startsWith('/')) {
@@ -741,6 +779,10 @@ export function Composer({
 
   async function addFiles(files: File[]) {
     if (disabled) return;
+    if (asking) {
+      toast('An answer cannot hold attachments.', 'error');
+      return;
+    }
     setReadingAttachments((count) => count + 1);
     try {
       for (const file of files) {
@@ -772,7 +814,8 @@ export function Composer({
     requestAnimationFrame(() => ta.current?.setSelectionRange(insert.length, insert.length));
   }
 
-  const placeholder = unavailable ?? (launch ? 'Describe the task…' : status === 'blocked'
+  const placeholder = asking ? (asking.question.options.length ? 'Pick an option, or type your own answer…' : 'Type your answer…')
+    : unavailable ?? (launch ? 'Describe the task…' : status === 'blocked'
     ? `${agentName} is waiting for your answer — your message will be queued…`
     : working
       ? `${agentName} is working — your message will be queued…`
@@ -782,7 +825,8 @@ export function Composer({
 
   return (
     // Collapsed, it shrinks after the requests and the task roster above, so a short window still shows the toolbar.
-    <div className={cn('flex min-h-0 flex-col gap-1.5', COLUMN, branch ? 'pb-2' : 'pb-6', expanded ? 'shrink' : 'shrink-[0.0001]')}>
+    // With a question it shares the room with them, because the question can scroll as well.
+    <div className={cn('flex min-h-0 flex-col gap-1.5', COLUMN, branch ? 'pb-2' : 'pb-6', expanded || asking ? 'shrink' : 'shrink-[0.0001]')}>
       <Dialog open={sideQuestionOpen} onOpenChange={(open) => {
         if (!open) qc.setQueryData<SideQuestion>(sideQuestionKey, (current) => current && { ...current, hidden: true });
       }}>
@@ -895,7 +939,8 @@ export function Composer({
       ) : null}
       {usageLimit && <UsageLimitBanner key={JSON.stringify([sessionId, usageLimit.text, usageLimit.blocked, usageLimit.resetsAt])} {...usageLimit} />}
       <PromptInput
-        onSubmit={(event) => { event.preventDefault(); void send(); }}
+        onSubmit={(event) => { event.preventDefault(); submit(); }}
+        top={asking && <QuestionPanel answers={asking} agentName={agentName} keys={visible} className="mx-3 shrink-[100] rounded-t-lg border-b-0" />}
         onDragOver={(event) => {
           if (!event.dataTransfer.types.includes('Files')) return;
           event.preventDefault();
@@ -966,14 +1011,17 @@ export function Composer({
         ) : null}
         <ImagePreview image={preview} onClose={() => setPreview(null)} />
         <label htmlFor={`composer-${sessionId}`} className="sr-only">
-          {launch ? 'First message' : 'Message the agent'}
+          {asking ? 'Your answer' : launch ? 'First message' : 'Message the agent'}
         </label>
+        <p id={`composer-${sessionId}-question`} role="status" className="sr-only">{asking && `${agentName} asks: ${asking.question.question}`}</p>
         <PromptInputTextarea
           id={`composer-${sessionId}`}
           ref={ta}
           rows={2}
           value={text}
-          disabled={disabled}
+          disabled={asking ? false : disabled}
+          readOnly={asking?.sending}
+          aria-describedby={asking && `composer-${sessionId}-question`}
           onChange={(e) => {
             setText(e.target.value);
             setSlashIdx(0);
@@ -990,7 +1038,7 @@ export function Composer({
             }
           }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.nativeEvent.isComposing && working && !launch) {
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.nativeEvent.isComposing && working && !launch && !asking) {
               e.preventDefault();
               void steer();
               return;
@@ -1032,12 +1080,13 @@ export function Composer({
                 e.preventDefault();
                 removeQuote();
               } else if (expanded) setExpanded(false);
-              else if (working) interrupt();
+              // The answers would be lost with the turn that asked for them.
+              else if (working && !asking) interrupt();
               return;
             }
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
-              send();
+              if (!e.repeat) submit();
             }
           }}
           placeholder={placeholder}
@@ -1061,13 +1110,13 @@ export function Composer({
                 e.target.value = '';
               }}
             />
-            <Tooltip content="Attach files, drop files, or paste an image">
+            {!asking && <Tooltip content="Attach files, drop files, or paste an image">
               <Button variant="muted" size="icon-sm" className="shrink-0" aria-label="Attach files" onClick={() => fileRef.current?.click()} disabled={disabled}>
                 <Paperclip />
               </Button>
-            </Tooltip>
+            </Tooltip>}
             {session ? <>
-              <Tooltip content={expanded ? 'Collapse editor (Esc)' : 'Expand editor'}>
+              {!asking && <><Tooltip content={expanded ? 'Collapse editor (Esc)' : 'Expand editor'}>
                 <Button
                   variant={expanded ? 'secondary' : 'muted'}
                   size="icon-sm"
@@ -1089,11 +1138,17 @@ export function Composer({
                 onClick={() => setSlashOpen((o) => !o)}
               >
                 <Slash />
-              </Button>
+              </Button></>}
               <ModelSwitcher session={session} mode={mode} disabled={disabled || !!onNeedResume} busy={working || sending} />
             </> : launch.controls}
           </div>
-          {steerable && !!text.trim() && !text.trimStart().startsWith('/') && (
+          {asking && asking.index > 0 && (
+            <Button size="sm" variant="outline" className="shrink-0" disabled={asking.sending}
+              onMouseDown={(event) => event.preventDefault()} onClick={asking.back}>
+              Back
+            </Button>
+          )}
+          {!asking && steerable && !!text.trim() && !text.trimStart().startsWith('/') && (
             <Button size="sm" type="button" variant="outline" className="shrink-0"
               disabled={disabled || sending || stopping || readingAttachments > 0} onClick={() => void steer()}
               title="Steer the running turn (Cmd/Ctrl+Enter)">
@@ -1101,15 +1156,20 @@ export function Composer({
             </Button>
           )}
           {working && (
-            <Tooltip content="Stop (Esc)">
+            <Tooltip content={asking ? 'Stop' : 'Stop (Esc)'}>
               <Button size="icon" className="shrink-0" type="button"
                 onClick={() => { void interrupt(); ta.current?.focus(); }} disabled={disabled || stopping}
-                aria-label="Stop" aria-keyshortcuts="Escape">
+                aria-label="Stop" aria-keyshortcuts={asking ? undefined : 'Escape'}>
                 <Square aria-hidden="true" fill="currentColor" />
               </Button>
             </Tooltip>
           )}
-          {!showStop && (
+          {asking ? (
+            <Button size="sm" type="submit" className="shrink-0" disabled={!asking.ready || asking.sending}
+              onMouseDown={(event) => event.preventDefault()}>
+              {asksAside ? 'Ask' : asking.action}
+            </Button>
+          ) : !showStop && (
             <Button
               size="icon"
               className="shrink-0"
