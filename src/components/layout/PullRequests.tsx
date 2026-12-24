@@ -4,12 +4,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, CircleCheck, CircleX, ExternalLink, GitPullRequest, GitPullRequestArrow, Inbox, Info, LayoutGrid, Mail, MailOpen, RefreshCw, ScanEye, Trash2, TriangleAlert } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
-import { Badge, Count } from '@/components/ui/badge';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { toast } from '@/components/ui/toast';
 import { api, errCode, errMsg } from '@/lib/api';
 import { IS_MAC } from '@/lib/platform';
@@ -19,6 +18,7 @@ import { cn } from '@/lib/utils';
 import { useUiStore } from '@/stores/useUiStore';
 import { CopyGitHubLinkButton } from './CopyGitHubLinkButton';
 import { GitHubDetailDrawer } from './GitHubDetailDrawer';
+import { GitHubListLayout, listDrawerClass, matchesReadFilter, ReadFilterButtons, type ReadFilter } from './GitHubListLayout';
 import { PullRequestStatusChip, pullRequestDetailKey } from './PullRequestActivity';
 import { PULL_COLOR, PullRequestAuthor, PullRequestDetails, PullRequestUpdated, pullRequestProgress, type PullRequest } from './PullRequestDetails';
 
@@ -28,7 +28,6 @@ interface Notification {
   event: { key: string; title: string; number: number; kind: string; read: boolean; at?: string };
 }
 
-type NotificationFilter = 'Unread' | 'Read' | 'All';
 type NotificationAction = 'read' | 'unread' | 'delete';
 
 function notificationKey({ repository, event }: Notification) {
@@ -373,7 +372,7 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
     if (projectNames.has(name)) duplicateNames.add(name);
     projectNames.add(name);
   }
-  const [notificationFilter, setNotificationFilter] = useState<NotificationFilter>('Unread');
+  const [notificationFilter, setNotificationFilter] = useState<ReadFilter>('Unread');
   const [selection, setSelection] = useState<Set<string>>(new Set());
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const [projectStates, setProjectStates] = useState<Record<string, PullState>>({});
@@ -382,8 +381,7 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
     if (!next.delete(id)) next.add(id);
     return next;
   });
-  const filteredNotifications = notifications.filter(({ event }) =>
-    notificationFilter === 'All' || event.read === (notificationFilter === 'Read'));
+  const filteredNotifications = notifications.filter(({ event }) => matchesReadFilter(notificationFilter, event.read));
   const selectedNotifications = filteredNotifications.filter((item) => selection.has(notificationKey(item)));
   const allSelected = filteredNotifications.length > 0 && selectedNotifications.length === filteredNotifications.length;
 
@@ -443,62 +441,57 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
   }, [choice]);
 
   return (
-    <section aria-labelledby="pull-requests-title" className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <Tabs value={view} orientation="vertical" onValueChange={(value) => tracker.selectView(value as ContentView)}
-        className="grid min-h-0 min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] gap-x-2">
-        {/* Each tile has its upper part here and its lower part in the row below. */}
-        <header className="contents">
-          <div className="tile rounded-b-none border-b-0">
-            <h1 id="pull-requests-title" className="flex h-panel-bar items-center justify-center border-b-[1.5px] border-edge font-display text-[17px] font-extrabold xl:justify-start xl:px-4">
-              <GitPullRequest aria-hidden="true" className="size-4.5 xl:hidden" />
-              <span className="sr-only xl:not-sr-only">Pull Requests</span>
-            </h1>
-          </div>
-          <div className="tile flex min-w-0 items-center gap-2 rounded-b-none px-4">
-            <span aria-hidden="true" className="mr-auto shrink-0 font-display text-[17px] font-extrabold">{viewLabel}</span>
-            {projectOptions.length > 0 && (
-              <Select value={projectId} onValueChange={tracker.selectProject}>
-                <SelectTrigger aria-label="Filter by project" className="w-52 min-w-0">
-                  <span className="truncate"><SelectValue>{projectsById.get(projectId)?.name ?? 'All projects'}</SelectValue></span>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    <SelectItem value={allProjects}>All projects</SelectItem>
-                    {projectOptions.map(({ id, name, path }) => (
-                      <SelectItem key={id} value={id} title={path} className="h-auto min-h-7 py-1">
-                        <span className="min-w-0 wrap-anywhere">
-                          {name}
-                          {duplicateNames.has(name) && <span className="block text-xs text-muted-foreground">{path}</span>}
-                        </span>
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
+    <>
+      <GitHubListLayout kind="Pull request" titleId="pull-requests-title" title="Pull Requests" Icon={GitPullRequest}
+        views={views.map((item) => ({ ...item, count: counts[item.key], attention: item.key === 'requested' }))}
+        view={view} onViewChange={tracker.selectView} scrollRef={scroll}
+        toolbar={<>
+          {projectOptions.length > 0 && (
+            <Select value={projectId} onValueChange={tracker.selectProject}>
+              <SelectTrigger aria-label="Filter by project" className="w-52 min-w-0">
+                <span className="truncate"><SelectValue>{projectsById.get(projectId)?.name ?? 'All projects'}</SelectValue></span>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  <SelectItem value={allProjects}>All projects</SelectItem>
+                  {projectOptions.map(({ id, name, path }) => (
+                    <SelectItem key={id} value={id} title={path} className="h-auto min-h-7 py-1">
+                      <span className="min-w-0 wrap-anywhere">
+                        {name}
+                        {duplicateNames.has(name) && <span className="block text-xs text-muted-foreground">{path}</span>}
+                      </span>
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          )}
+          <Button variant="outline" size="sm" className="shrink-0" disabled={tracker.loading || !desktop} onClick={tracker.refresh}>
+            <RefreshCw aria-hidden="true" data-icon="inline-start" className={tracker.loading ? 'motion-safe:animate-spin' : undefined} />
+            {tracker.loading ? 'Refreshing…' : 'Refresh'}
+          </Button>
+        </>}
+        drawer={
+          <GitHubDetailDrawer kind="Pull request" itemKey={detailKey} headingRef={title}
+            triggerRef={detailTrigger} fallbackFocusRef={listTitle}
+            className={listDrawerClass} onClose={tracker.closeDetail}>
+            {detail && (
+              <PullRequestDetails
+                key={detailKey}
+                ref={title}
+                projectId={detail.projectId}
+                account={detail.account}
+                summaryUpdatedAt={tracker.summaryUpdatedAt}
+                pull={detail.pull}
+                number={detail.number}
+                notificationTitle={detail.notificationTitle}
+                repository={detail.repository}
+                snapshotWarning={detail.error ? messageFor(detail.error, true) : undefined}
+                onOpen={() => void openOriginal(detail.repository, detail.number)}
+              />
             )}
-            <Button variant="outline" size="sm" className="shrink-0" disabled={tracker.loading || !desktop} onClick={tracker.refresh}>
-              <RefreshCw aria-hidden="true" data-icon="inline-start" className={tracker.loading ? 'motion-safe:animate-spin' : undefined} />
-              {tracker.loading ? 'Refreshing…' : 'Refresh'}
-            </Button>
-          </div>
-        </header>
-
-        <aside aria-label="Pull request navigation" className="tile col-start-1 row-start-2 min-h-0 w-14 overflow-y-auto rounded-t-none border-t-0 p-1 xl:w-57 xl:p-2">
-          <TabsList aria-label="Pull request views" className="flex h-auto w-full flex-col items-stretch gap-0.5 border-0 bg-transparent p-0">
-            {views.map(({ key, label, Icon }) => (
-              <TabsTrigger key={key} value={key} title={label}
-                className="h-auto min-h-8.5 flex-col justify-center gap-0.5 rounded-md px-1 py-1.5 text-left text-foreground hover:bg-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background aria-selected:font-semibold xl:flex-row xl:justify-start xl:gap-2 xl:px-2 xl:py-0.5">
-                <Icon aria-hidden="true" className="shrink-0" />
-                <span className="sr-only xl:not-sr-only xl:flex-1">{label}</span>
-                {counts[key] !== undefined && (
-                  <Count attention={key === 'requested' && !!counts[key]}>{counts[key]}</Count>
-                )}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </aside>
-
-        <TabsContent ref={scroll} value={view} className="tile col-start-2 row-start-2 grid min-h-0 min-w-0 grid-cols-[minmax(0,59rem)] content-start justify-center overflow-x-hidden overflow-y-auto rounded-t-none border-t-0 px-4 py-4 sm:px-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+          </GitHubDetailDrawer>
+        }>
           {tracker.error && (
             <Alert variant={tracker.stale ? 'default' : 'destructive'} className="mb-4">
               <AlertDescription>{messageFor(tracker.error, tracker.stale)}</AlertDescription>
@@ -623,20 +616,12 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
                 <section aria-labelledby="pull-request-inbox-title" className="flex min-w-0 flex-col">
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <h3 id="pull-request-inbox-title" className="sr-only">Inbox</h3>
-                    <div role="group" aria-label="Filter notifications" className="flex gap-0.5 rounded-md border-[1.5px] border-edge bg-code p-0.5">
-                      {(['Unread', 'Read', 'All'] as const).map((filter) => (
-                        <Button key={filter} variant={notificationFilter === filter ? 'secondary' : 'ghost'} size="xs" className="h-6.5 rounded-sm"
-                          aria-pressed={notificationFilter === filter}
-                          disabled={tracker.updatingNotifications}
-                          onClick={() => {
-                            if (filter === notificationFilter) return;
-                            setNotificationFilter(filter);
-                            setSelection(new Set());
-                          }}>
-                          {filter}
-                        </Button>
-                      ))}
-                    </div>
+                    <ReadFilterButtons label="Filter notifications" value={notificationFilter} disabled={tracker.updatingNotifications}
+                      onChange={(filter) => {
+                        if (filter === notificationFilter) return;
+                        setNotificationFilter(filter);
+                        setSelection(new Set());
+                      }} />
                   </div>
                   {choice && (
                     <div role="group" aria-label="Choose a project" className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2">
@@ -750,28 +735,7 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
                 </section>
               )}
             </div>
-        </TabsContent>
-
-        <GitHubDetailDrawer kind="Pull request" itemKey={detailKey} headingRef={title}
-          triggerRef={detailTrigger} fallbackFocusRef={listTitle}
-          className="tile relative col-start-2 row-start-2 rounded-t-none border-t-0 bg-transparent" onClose={tracker.closeDetail}>
-          {detail && (
-            <PullRequestDetails
-              key={detailKey}
-              ref={title}
-              projectId={detail.projectId}
-              account={detail.account}
-              summaryUpdatedAt={tracker.summaryUpdatedAt}
-              pull={detail.pull}
-              number={detail.number}
-              notificationTitle={detail.notificationTitle}
-              repository={detail.repository}
-              snapshotWarning={detail.error ? messageFor(detail.error, true) : undefined}
-              onOpen={() => void openOriginal(detail.repository, detail.number)}
-            />
-          )}
-        </GitHubDetailDrawer>
-      </Tabs>
+      </GitHubListLayout>
       <ConfirmDialog
         open={!!deleting}
         onOpenChange={(open) => { if (!open) setDeleting(undefined); }}
@@ -785,6 +749,6 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
         }}
         onConfirm={() => void deleteNotifications()}
       />
-    </section>
+    </>
   );
 }

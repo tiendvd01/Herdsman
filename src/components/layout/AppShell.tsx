@@ -154,9 +154,9 @@ export function AppShell() {
             <SessionPane visible={projectsVisible} />
           </div>
           {screen === 'pull-requests' && <PullRequestsView tracker={pullRequests} />}
-          {!projectsVisible && !pullRequestsVisible && (
+          {screen === 'issue-mentions' && <IssueMentionsView />}
+          {!projectsVisible && !pullRequestsVisible && screen !== 'issue-mentions' && (
             <div className="tile flex min-h-0 flex-1 flex-col">
-              {screen === 'issue-mentions' && <IssueMentionsView />}
               {screen === 'notes' && <NotesView />}
               {screen === 'hc-terminals' && <HcTerminals />}
               {screen === 'processes' && <ProcessManager />}
