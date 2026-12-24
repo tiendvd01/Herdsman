@@ -76,7 +76,7 @@ export function ActivityTrace({ row, statuses, disclosure, children }: {
         <TraceLine status={running ? 'running' : undefined}>
           <TraceIcon><Icon /></TraceIcon>
           <TraceTitle>Activity · {count} {count === 1 ? 'step' : 'steps'}</TraceTitle>
-          {labels.length > 0 && <span className="-ml-1">· {labels.join(' · ')}</span>}
+          {labels.length > 0 && <span className={cn('-ml-1', failed && 'text-destructive')}>· {labels.join(' · ')}</span>}
           <TraceIcon><ChevronDown className={cn(open && 'rotate-180')} /></TraceIcon>
         </TraceLine>
       </button>

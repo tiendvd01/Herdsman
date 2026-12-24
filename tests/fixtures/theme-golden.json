@@ -60,7 +60,7 @@
   "--st-working": "#1d4ed8",
   "--info": "#b3d1fe",
   "--success": "#abe3b5",
-  "--selected": "#dbd2ef",
+  "--selected": "#e0d8f2",
   "--st-blocked": "#9a4a0a",
   "--st-error": "#b91c1c",
   "--st-done": "#166534",

@@ -1,6 +1,6 @@
 /* Soft neobrutalism on neutral colours. White panels with an ink outline float on a grey ground.
    Outline: a panel, or something to use. Hard shadow: what to press first, what waits for the user, what floats.
-   Colour: only what needs the user (attention), what failed, and diffs. */
+   Colour: tells states, the selection, projects, files and branches apart. The rules are in .stitch/DESIGN.md. */
 :root {
   --radius: 10px;
 }

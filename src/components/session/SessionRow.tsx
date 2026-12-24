@@ -2,6 +2,7 @@
 import type { ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Folder, GitBranch, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, SquarePen, X } from 'lucide-react';
+import { PULL_COLOR } from '@/components/layout/PullRequestDetails';
 import { openOriginal, type WorktreePull } from '@/components/layout/PullRequests';
 import { Button } from '@/components/ui/button';
 import { EngineIcon } from '@/components/ui/engine-icon';
@@ -18,10 +19,10 @@ import { usePlace } from './PlacePicker';
 import { SessionMenu } from './SessionMenu';
 
 const PULL_STATE = {
-  OPEN: { label: 'Open', icon: GitPullRequest, color: 'text-diff-add-fg' },
-  DRAFT: { label: 'Draft', icon: GitPullRequestDraft, color: '' },
-  MERGED: { label: 'Merged', icon: GitMerge, color: 'text-[color:color-mix(in_srgb,var(--git-graph-purple),var(--foreground)_25%)]' },
-  CLOSED: { label: 'Closed', icon: GitPullRequestClosed, color: 'text-destructive' },
+  OPEN: { label: 'Open', icon: GitPullRequest },
+  DRAFT: { label: 'Draft', icon: GitPullRequestDraft },
+  MERGED: { label: 'Merged', icon: GitMerge },
+  CLOSED: { label: 'Closed', icon: GitPullRequestClosed },
 } as const;
 
 // The first column is the place of the robot. The list sets its width.
@@ -87,7 +88,7 @@ export function SessionRow({ session, place, pull, onView, toggle }: {
           {pull && pullState && (
             <button type="button" aria-label={`Open pull request #${pull.number} on GitHub · ${pullState.label}`}
               title={`${pullState.label} pull request #${pull.number}`}
-              className={cn('flex shrink-0 cursor-pointer items-center gap-0.5 rounded-sm tabular-nums hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sidebar-ring', pullState.color)}
+              className={cn('flex shrink-0 cursor-pointer items-center gap-0.5 rounded-sm tabular-nums hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sidebar-ring', PULL_COLOR[pullState.label])}
               onClick={() => void openOriginal(pull.repository, pull.number)}>
               <pullState.icon aria-hidden="true" className="size-3" />{pull.number}
             </button>

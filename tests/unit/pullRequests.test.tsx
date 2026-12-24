@@ -509,7 +509,7 @@ it('shows event chips in Inbox and keeps type chips on toasts', async () => {
   const chipColors: Record<string, string> = {
     Warning: 'bg-attention',
     Approved: 'bg-success',
-    Info: 'bg-info',
+    Info: 'bg-secondary',
     Error: 'bg-failed',
   };
   const notifications = cases.map(([kind], index) => ({

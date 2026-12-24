@@ -20,7 +20,7 @@ import { useUiStore } from '@/stores/useUiStore';
 import { CopyGitHubLinkButton } from './CopyGitHubLinkButton';
 import { GitHubDetailDrawer } from './GitHubDetailDrawer';
 import { PullRequestStatusChip, pullRequestDetailKey } from './PullRequestActivity';
-import { PullRequestAuthor, PullRequestDetails, PullRequestUpdated, pullRequestProgress, type PullRequest } from './PullRequestDetails';
+import { PULL_COLOR, PullRequestAuthor, PullRequestDetails, PullRequestUpdated, pullRequestProgress, type PullRequest } from './PullRequestDetails';
 
 interface Notification {
   repository: string;
@@ -38,7 +38,7 @@ function notificationKey({ repository, event }: Notification) {
 const notificationTypes = {
   warning: { label: 'Warning', variant: 'warn', Icon: TriangleAlert },
   approved: { label: 'Approved', variant: 'success', Icon: CircleCheck },
-  info: { label: 'Info', variant: 'info', Icon: Info },
+  info: { label: 'Info', variant: 'outline', Icon: Info },
   error: { label: 'Error', variant: 'danger', Icon: CircleX },
 } as const;
 
@@ -573,7 +573,7 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
                                     const idForRow = rowId(id, repository, pr.number);
                                     const [{ icon: StateIcon, value: state }, ...progress] = pullRequestProgress(pr);
                                     return (
-                                      <tr key={pr.number} className="outline-edge hover:bg-muted has-aria-expanded:bg-muted has-aria-expanded:outline-[1.5px]">
+                                      <tr key={pr.number} className="outline-edge hover:bg-muted has-aria-expanded:bg-selected has-aria-expanded:outline-[1.5px]">
                                         <td className="p-0">
                                           <button type="button" id={idForRow} aria-haspopup="dialog" aria-expanded={detailRowId === idForRow} data-github-detail-trigger
                                             className="flex w-full min-w-0 cursor-pointer items-start gap-2 px-3 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
@@ -581,7 +581,7 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
                                               detailTrigger.current = event.currentTarget;
                                               tracker.openDetail(id, repository, pr.number);
                                             }}>
-                                            <StateIcon aria-hidden="true" className={cn('mt-0.5 size-4 shrink-0', state !== 'Open' && 'text-muted-foreground')} />
+                                            <StateIcon aria-hidden="true" className={cn('mt-0.5 size-4 shrink-0', PULL_COLOR[state])} />
                                             <span className="flex min-w-0 flex-1 flex-col gap-1">
                                               <span className="line-clamp-2 wrap-anywhere text-sm font-semibold">{pr.title}</span>
                                               <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
@@ -685,7 +685,7 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
                         const key = notificationKey(item);
 
                         return (
-                          <li key={key} className="group has-checked:bg-muted">
+                          <li key={key} className="group has-checked:bg-selected">
                             <div className="flex min-w-0 items-center gap-2 px-3 py-2 @max-[22rem]:grid @max-[22rem]:grid-cols-[auto_minmax(0,1fr)] @max-[22rem]:items-start">
                               <Checkbox aria-label={`Select ${event.title} · ${repository}#${event.number}`}
                                 checked={selection.has(key)}

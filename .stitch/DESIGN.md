@@ -118,7 +118,7 @@ Three rules carry the look:
 
 1. **An outline** marks a panel or something to use. Text, status chips and quiet rows have none.
 2. **The hard shadow** (2px right, 2px down, no blur) marks what to press first (New session, Allow, Send), the card that waits for an answer, and what floats (menus, dialogs, the palette, toasts). Nothing else has a shadow.
-3. **Color** tells things apart: blue works, yellow waits for the user, green is done, soft red has failed, and violet is where the user is. Projects, engines and file types have their own colors, in small tiles and icons only.
+3. **Color** tells things apart: blue works, yellow waits for the user, green is done, soft red has failed, and violet is where the user is. Projects, engines, file types, branches and pull requests have their own colors, in small tiles, icons, lines and numbers only.
 
 Spacing follows a compact 3.6px step and type sits at 12 to 13px, so a lot of
 information fits on screen. Light and dark themes are both first-class (plus
@@ -131,7 +131,7 @@ In Dark the outlines are light grey.
 - **Ground** (#e5e5e4): the window behind the panels, with the title bar, the navigation rail and the status bar.
 - **Paper** (#fefefd): panels. **White** (#ffffff): cards, controls and floating layers on them.
 - **Tint** (#efefee): hovered rows. **Fill** (#e1e1e0): chips without a state, key hints.
-- **Here Violet** (#e4defe): where the user is, that is the active screen, the selected row and tab, and the user's own messages.
+- **Here Violet** (#e4defe): where the user is, that is the active screen, the selected row and tab, and the user's own messages. Only the tab of a project is Paper, as the panels below belong to it.
 - **Well** (#f4f4f3): code blocks and the tracks of meters.
 - **Terminal Black** (#161617) with **Terminal Text** (#ececea): the log regions, dark in every theme but Minimal and Clear Light.
 
@@ -147,15 +147,16 @@ In Dark the outlines are light grey.
 All four are fills with Ink text, for robots, chips and meters.
 
 - **Working Blue** (#b3d1fe): an agent, a tool or a check runs. Spinners are #254d9e.
-- **Waiting Yellow** (#ffe08a): an agent waits for the user.
+- **Waiting Yellow** (#ffe08a): an agent or somebody else waits for the user, such as a permission, a requested review or an unread mention.
 - **Done Green** (#abe3b5): done, passed or connected.
 - **Failed Red** (#f8bab3): something failed, or the button deletes. Error text is #a42e26.
 - An idle agent is grey.
 - **Git**: added #22683a on #e6f3e8, deleted #a42e26 on #fbe7e5, changed #223e76 on #d9e8fe.
 
 ### Identity
-- **Projects**: the letter tile is violet #d3bdfe, orange #fbbb87, teal #74e0d9, pink #fdb0d4, lime #bfd58b or sky #8ed5fe, with an Ink letter. A project keeps its color when tabs move or close. The colors are the same in every theme.
+- **Projects**: the letter tile is teal #74e0d9, orange #fbbb87, pink #fdb0d4, lime #bfd58b, sky #8ed5fe or violet #d3bdfe, with an Ink letter. A project keeps its color when tabs move or close. The colors are the same in every theme.
 - Engine logos and file icons have their own colors. The lines of the Git graph are blue, orange, green, purple and red, and the names of branches have the tint of their line.
+- Pull requests: open is green, a draft grey, merged purple and closed red, in lists, session rows and details.
 
 ## 3. Typography Rules
 
@@ -199,7 +200,7 @@ consistent 1.45 to 1.5, and titles that wrap in dialogs sit at 1.25.
 - **Robots** show the state of a session or an agent by their color and their eyes: upright eyes on blue work, round eyes on yellow wait, smiling eyes on green are done, crossed eyes on red have failed, and flat eyes on grey rest.
 - **Chips** are flat fills without an outline, so they do not look like buttons.
 - **Ear tags** (an outlined label with a hole at its round end) name the branch or the file that something works on, in headers and cards.
-- Usage meters are green on a Well track, yellow from 80% and red from 95%. The progress of an agent is blue.
+- Usage meters are green on a Well track, yellow from 80% and red from 95%. The progress of an agent has the color of its state.
 - Charts start with blue, then violet, amber and green.
 
 ### Conversation

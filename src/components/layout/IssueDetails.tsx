@@ -91,7 +91,7 @@ export function IssueDetails({ account, mention, headingRef, actions, onOpen }: 
                       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs">
                         <UserRound aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
                         <span className="min-w-0 font-medium wrap-anywhere">{comment.author?.login ?? 'Unknown author'}</span>
-                        {highlighted && <Badge variant="info">Mentions you</Badge>}
+                        {highlighted && <Badge variant="warn">Mentions you</Badge>}
                         <GitHubDetailLink url={comment.url}>View comment</GitHubDetailLink>
                       </div>
                       <GitHubDetailMarkdown body={comment.body} />

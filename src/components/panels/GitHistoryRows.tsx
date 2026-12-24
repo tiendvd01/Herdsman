@@ -21,7 +21,7 @@ const x = (lane: number) => lane * COLUMN + COLUMN / 2;
 const COLORS = ['blue', 'orange', 'green', 'purple', 'red'].map((hue) => `var(--git-graph-${hue})`);
 
 /** A light fill in the hue of a line, for its commits and the names on them. */
-const tint = (color: string) => `color-mix(in srgb, ${color} 25%, var(--background))`;
+const tint = (color: string) => `color-mix(in srgb, ${color} 15%, var(--background))`;
 
 type Lane = { id: string; color: string };
 

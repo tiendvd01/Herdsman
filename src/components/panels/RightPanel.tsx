@@ -114,7 +114,7 @@ export function RightPanel({ pullRequestsByProject }: { pullRequestsByProject?: 
                   <TabsTrigger
                     value={id}
                     aria-label={label}
-                    className="size-8 shrink-0 justify-center rounded-md p-0 transition-colors hover:bg-accent motion-reduce:transition-none aria-selected:hover:bg-selected"
+                    className="size-8 shrink-0 justify-center rounded-md p-0 transition-colors hover:bg-accent motion-reduce:transition-none"
                   >
                     <Icon aria-hidden="true" />
                   </TabsTrigger>
@@ -242,6 +242,8 @@ const agentBranch = 'ml-6 flex flex-col gap-3 pl-3';
 /** Joins an agent to its parent; the second line leads on to the next agent. */
 const elbow = 'relative before:absolute before:-top-3 before:-left-3 before:h-10 before:w-3 before:rounded-bl-md before:border-b-[1.5px] before:border-l-[1.5px] before:border-edge not-last:after:absolute not-last:after:top-0 not-last:after:-bottom-3 not-last:after:-left-3 not-last:after:border-l-[1.5px] not-last:after:border-edge';
 
+const BAR: Record<SessionStatus, string> = { idle: 'bg-st-idle', working: 'bg-info', blocked: 'bg-attention', done: 'bg-success', error: 'bg-failed' };
+
 function AgentRow({ node, sessionId, selected, toggle }: {
   node: AgentNode;
   sessionId: string;
@@ -263,7 +265,7 @@ function AgentRow({ node, sessionId, selected, toggle }: {
           {node.progress != null && st !== 'done' ? `${node.progress}%` : undefined}
         </AgentStatus>
         {pct != null ? (
-          <Meter pct={pct} fill={st === 'done' ? 'bg-success' : 'bg-info'} className="mt-1 w-full" />
+          <Meter pct={pct} fill={BAR[st]} className="mt-1 w-full" />
         ) : null}
       </Button>
       {selected === node.terminal && (

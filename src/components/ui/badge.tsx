@@ -15,6 +15,7 @@ const badgeVariants = cva('inline-flex h-5 shrink-0 items-center gap-1.5 rounded
       info: 'bg-info text-info-foreground',
       warn: 'bg-attention text-attention-foreground',
       danger: 'bg-failed text-failed-foreground',
+      merged: 'bg-[color-mix(in_srgb,var(--git-graph-purple)_15%,var(--background))] text-foreground',
     },
   },
   defaultVariants: { variant: 'outline' },

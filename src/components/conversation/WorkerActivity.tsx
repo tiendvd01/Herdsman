@@ -23,8 +23,6 @@ export const workerStatusLabel: Record<OrchestrationWorker['state'], string> = {
   stopped: 'Stopped',
 };
 
-const STATE_VARIANT: Partial<Record<OrchestrationWorker['state'], 'info' | 'warn' | 'success' | 'danger'>> = { running: 'info', blocked: 'warn', succeeded: 'success', failed: 'danger' };
-
 export function useOpenWorker(sessionId: string, dispatchId: string) {
   const client = useQueryClient();
   return useMutation({
@@ -42,7 +40,7 @@ export function WorkerRosterRow({ sessionId, worker }: { sessionId: string; work
     <>
       <EngineIcon engine={worker.engine} tooltip={false} />
       <span className="min-w-0 flex-1 truncate text-left" title={worker.title}>{worker.title}</span>
-      <Badge variant={STATE_VARIANT[worker.state]}>
+      <Badge variant={worker.state === 'failed' ? 'danger' : worker.state === 'succeeded' ? 'success' : 'outline'}>
         {workerStatusLabel[worker.state]}
       </Badge>
       {worker.worker_session_id && <ArrowUpRight data-icon="inline-end" aria-hidden="true" />}

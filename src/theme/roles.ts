@@ -57,7 +57,7 @@ export const ROLES: Role[] = [
   { key: 'card_foreground', cssVar: '--card-foreground', tailwind: true, derive: (_b, c) => c('foreground') },
   { key: 'popover', cssVar: '--popover', tailwind: true, derive: (_b, c) => c('surface') },
   { key: 'popover_foreground', cssVar: '--popover-foreground', tailwind: true, derive: (_b, c) => c('foreground') },
-  // Chips and active tabs, which also lie on a selected row (`muted`).
+  // Chips without a state, and key hints.
   { key: 'secondary', cssVar: '--secondary', tailwind: true, derive: (b, c) => mix(c('muted'), b.foreground, 8) },
   { key: 'secondary_foreground', cssVar: '--secondary-foreground', tailwind: true, derive: (_b, c) => c('foreground') },
   { key: 'surface', cssVar: '--surface', tailwind: true, derive: (b) => mix(b.background, b.foreground, 2) },
@@ -104,9 +104,9 @@ export const ROLES: Role[] = [
   { key: 'failed', cssVar: '--failed', tailwind: true, derive: (b, c) => b.dark ? c('error') : '#f8bab3' },
   { key: 'failed_foreground', cssVar: '--failed-foreground', tailwind: true, derive: readableOn('failed') },
   // Where the user is: the selected row, tab or view, and what they wrote.
-  { key: 'selected', cssVar: '--selected', tailwind: true, derive: (b, c) => mix(b.background, c('primary'), 10) },
-  // Tells projects apart.
-  ...['#8ed5fe', '#d3bdfe', '#fbbb87', '#74e0d9', '#fdb0d4', '#bfd58b'].map((color, i): Role => (
+  { key: 'selected', cssVar: '--selected', tailwind: true, derive: (b) => b.dark ? mix(b.background, '#6535ac', 30) : mix(b.background, '#8061ff', 16) },
+  // Tells projects apart. The first project has the second colour, so violet, the hue of what is selected, comes last.
+  ...['#d3bdfe', '#74e0d9', '#fbbb87', '#fdb0d4', '#bfd58b', '#8ed5fe'].map((color, i): Role => (
     { key: `project_${i + 1}`, cssVar: `--project-${i + 1}`, tailwind: false, derive: () => color })),
   { key: 'project_foreground', cssVar: '--project-foreground', tailwind: true, derive: () => '#1c1c1a' },
   { key: 'warn_icon', cssVar: '--warn-icon', tailwind: true, derive: (_b, c) => c('blocked') },
@@ -119,7 +119,7 @@ export const ROLES: Role[] = [
   { key: 'diff_mod_fg', cssVar: '--diff-mod-fg', tailwind: true, derive: (b, c) => mix(c('working'), b.foreground, 30) },
   { key: 'git_ignored_fg', cssVar: '--git-ignored-fg', tailwind: true, derive: ignoredFileForeground },
   { key: 'git_graph_blue', cssVar: '--git-graph-blue', tailwind: false, derive: (b) => b.dark ? '#60a5fa' : '#2563eb' },
-  { key: 'git_graph_orange', cssVar: '--git-graph-orange', tailwind: false, derive: (b) => b.dark ? '#fbbf24' : '#a6530a' },
+  { key: 'git_graph_orange', cssVar: '--git-graph-orange', tailwind: false, derive: (b) => b.dark ? '#fb923c' : '#a6530a' },
   { key: 'git_graph_green', cssVar: '--git-graph-green', tailwind: false, derive: (b) => b.dark ? '#4ade80' : '#15803d' },
   { key: 'git_graph_purple', cssVar: '--git-graph-purple', tailwind: false, derive: (b) => b.dark ? '#c084fc' : '#7e22ce' },
   { key: 'git_graph_red', cssVar: '--git-graph-red', tailwind: false, derive: (b) => b.dark ? '#fb7185' : '#be123c' },

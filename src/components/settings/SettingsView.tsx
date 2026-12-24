@@ -198,7 +198,7 @@ function ThemePreviewGroup({ dark }: { dark: boolean }) {
             <RadioGroupItem
               value={theme.id}
               aria-label={theme.name}
-              className="group flex min-w-0 cursor-pointer flex-col gap-1.5 rounded-xl p-2 text-left text-foreground hover:bg-accent aria-checked:bg-selected"
+              className="group flex min-w-0 cursor-pointer flex-col gap-1.5 rounded-xl p-2 text-left text-foreground hover:bg-accent"
             >
               <span aria-hidden="true" style={cssVars(theme) as CSSProperties}
                 className="flex h-21 w-full gap-1 rounded-lg border-[1.5px] border-edge bg-ground p-1.5">
