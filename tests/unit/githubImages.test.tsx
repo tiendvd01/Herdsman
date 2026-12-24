@@ -39,7 +39,7 @@ it('shows Markdown and pasted images with the account of the item, and keeps oth
     `Before ![Login form](${upload(1)}) after.`,
     `Inline ${pasted(2)} too.`,
     pasted(3),
-    `<p align="center">\n  <b>Hidden</b>\n  <img width="50%" src="${upload(4)}"><img height="40" src="${upload(5)}">\n</p>`,
+    `<p align="center">\n  <b>Hidden</b>\n  <img width="33.3%" src="${upload(4)}"><img height="40" src="${upload(5)}">\n</p>`,
     `<details><summary>More</summary>\n\n- ${pasted(6)}\n\n</details>`,
     `<table><tr><td>${pasted(7)}</td></tr></table>`,
     `<!-- ${pasted(8)} -->`,
@@ -56,10 +56,20 @@ it('shows Markdown and pasted images with the account of the item, and keeps oth
   expect(read()).toEqual([1, 2, 3, 4, 5, 6, 7].map((digit) => ({ account: 'work', url: upload(digit) })));
   const [, inline, , half, low] = images.map((button) => button.querySelector('img')!);
   expect([inline.getAttribute('width'), inline.getAttribute('height')]).toEqual(['1070', '238']);
-  expect(half.parentElement!.style.width).toBe('50%');
+  expect(half.parentElement!.style.width).toBe('33.3%');
   expect(low.style.maxHeight).toBe('40px');
   expect(images[1].closest('p')?.textContent).toBe('Inline  too.');
   expect(screen.queryByText(/Hidden|More/)).toBeNull();
+});
+
+it.each(['\n', '\r\n'])('keeps the words around a pasted image that have no blank line in between (%j)', async (line) => {
+  renderTexts([pasted(1), 'Fish &amp; chips.', '<b>Hidden</b>', pasted(2), 'Last words.', '', '<i>', 'Not shown before.', '', 'End'].join(line));
+  await waitFor(() => expect(screen.getAllByRole('button', { name: 'View Image' })).toHaveLength(2));
+  const [first, second] = [...document.images].map((image) => image.closest('button')!);
+  const order = [...first.closest('p')!.childNodes].map((node) => node === first ? 1 : node === second ? 2 : node.textContent!.trim());
+  expect(order.filter(Boolean)).toEqual([1, 'Fish & chips.', 2, 'Last words.']);
+  expect(screen.getByText('End')).toBeTruthy();
+  expect(screen.queryByText(/Hidden|Not shown/)).toBeNull();
 });
 
 it('enlarges an image and returns to it', async () => {
@@ -136,4 +146,15 @@ it('reads an image once for all its places, and leaves it alone when the details
 
   unmount();
   expect(vi.mocked(URL.revokeObjectURL).mock.calls.flat().sort()).toEqual(sources.sort());
+});
+
+it('waits for the new image when a text gets another one in the same place', async () => {
+  const { update } = renderTexts(`![Old](${upload(1)})`);
+  fireEvent.error((await screen.findByRole('button', { name: 'View Old' })).querySelector('img')!);
+  update(`![Next](${upload(2)})`);
+  expect((await screen.findByRole('button', { name: 'View Next' })).querySelector('img')!.getAttribute('src')).toBe('blob:2');
+  update(`![New](${upload(3)})`);
+  expect(screen.getByRole('status').textContent).toBe('Loading New…');
+  expect(document.images).toHaveLength(0);
+  expect((await screen.findByRole('button', { name: 'View New' })).querySelector('img')!.getAttribute('src')).toBe('blob:3');
 });

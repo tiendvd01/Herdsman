@@ -44,7 +44,7 @@ const publicImage = /^https:\/\/(user-images|raw)\.githubusercontent\.com\//;
 function GitHubImage({ src, alt, width, height }: { src: string } & Pick<ComponentProps<'img'>, 'alt' | 'width' | 'height'>) {
   const account = useContext(GitHubAccountContext);
   const linked = useContext(InLink);
-  const [failedSrc, setFailedSrc] = useState<string>();
+  const [failed, setFailed] = useState(false);
   const [preview, setPreview] = useState<ImageSelection | null>(null);
   // GitHub gives the images of a private repository only to an account that can open it.
   const attachment = src.startsWith('https://github.com/');
@@ -58,7 +58,7 @@ function GitHubImage({ src, alt, width, height }: { src: string } & Pick<Compone
   const objectUrl = useObjectUrl(data);
   const shown = attachment ? objectUrl : src;
   const label = alt?.trim() || 'Image';
-  if (isError || failedSrc === src || !attachment && !publicImage.test(src)) {
+  if (isError || failed || !attachment && !publicImage.test(src)) {
     return linked ? <>{label}</> : <WebLink href={src}>{label}</WebLink>;
   }
   if (!shown) {
@@ -72,7 +72,7 @@ function GitHubImage({ src, alt, width, height }: { src: string } & Pick<Compone
   const share = typeof width === 'string' ? width : undefined;
   const image = (
     <img src={shown} alt={linked ? label : ''} width={share ? '100%' : width} height={height} referrerPolicy="no-referrer"
-      style={{ maxHeight: width ? undefined : height }} className="h-auto max-w-full rounded-md border border-border" onError={() => setFailedSrc(src)} />
+      style={{ maxHeight: width ? undefined : height }} className="h-auto max-w-full rounded-md border border-border" onError={() => setFailed(true)} />
   );
   if (linked) return <span style={{ width: share }} className="inline-block max-w-full align-middle">{image}</span>;
   return (
@@ -94,7 +94,7 @@ const blocks = ['root', 'blockquote', 'listItem', 'footnoteDefinition'];
 
 /** Pixels, or a share of the text such as 50%. */
 function dimension(value: string | null) {
-  const size = /^\d+%?/.exec(value?.trim() ?? '')?.[0];
+  const size = /^\d+(\.\d+)?%?/.exec(value?.trim() ?? '')?.[0];
   return size?.endsWith('%') ? size : size && Number(size);
 }
 
@@ -108,22 +108,27 @@ function htmlImages() {
         return child;
       }
       // The parsed document runs no script and loads nothing.
-      const { images } = new DOMParser().parseFromString(child.value ?? '', 'text/html');
-      const nodes = [...images].flatMap((image, index): MarkdownNode[] => [
+      const { body, images } = new DOMParser().parseFromString(child.value ?? '', 'text/html');
+      if (!images.length) return [];
+      // Markdown counts the lines right below a pasted image as its HTML, so the words outside every element stay.
+      const parts = [...body.childNodes].flatMap((part) => part instanceof Text || part instanceof HTMLImageElement ? part
+        : part instanceof Element ? [...part.querySelectorAll('img')] : []);
+      const nodes = parts.flatMap((part, index): MarkdownNode[] => [
         ...(index ? [{ type: 'text', value: ' ' }] : []),
-        {
-          type: 'image', url: image.getAttribute('src') ?? '', alt: image.alt,
-          data: { hProperties: { width: dimension(image.getAttribute('width')), height: dimension(image.getAttribute('height')) } },
+        part instanceof Text ? { type: 'text', value: part.data } : {
+          type: 'image', url: part.getAttribute('src') ?? '', alt: part.alt,
+          data: { hProperties: { width: dimension(part.getAttribute('width')), height: dimension(part.getAttribute('height')) } },
         },
       ]);
-      return nodes.length && blocks.includes(node.type) ? { type: 'paragraph', children: nodes } : nodes;
+      return blocks.includes(node.type) ? { type: 'paragraph', children: nodes } : nodes;
     });
   };
 }
 
 const markdownComponents: ComponentProps<typeof ReactMarkdown>['components'] = {
   a: ({ href, children }) => <>{safeUrl(href) ? <InLink.Provider value><GitHubDetailLink url={href}>{children}</GitHubDetailLink></InLink.Provider> : children}</>,
-  img: ({ src, alt, width, height }) => <>{src ? <GitHubImage src={src} alt={alt} width={width} height={height} /> : alt}</>,
+  // The key keeps the previous image from showing as the one that takes its place in the text.
+  img: ({ src, alt, width, height }) => <>{src ? <GitHubImage key={src} src={src} alt={alt} width={width} height={height} /> : alt}</>,
   table: ({ children }) => <div className="hs-table"><table>{children}</table></div>,
   input: ({ checked }) => <TaskBox checked={checked} />,
 };
