@@ -1013,7 +1013,7 @@ export function Composer({
         <label htmlFor={`composer-${sessionId}`} className="sr-only">
           {asking ? 'Your answer' : launch ? 'First message' : 'Message the agent'}
         </label>
-        <p id={`composer-${sessionId}-question`} role="status" className="sr-only">{asking && `${agentName} asks: ${asking.question.question}`}</p>
+        {!launch && <p id={`composer-${sessionId}-question`} role="status" className="sr-only">{asking && `${agentName} asks: ${asking.question.question}`}</p>}
         <PromptInputTextarea
           id={`composer-${sessionId}`}
           ref={ta}
