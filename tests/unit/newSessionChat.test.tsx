@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CommandDialog } from '@/components/command/CommandDialog';
-import { Composer, clearComposerDraft } from '@/components/composer/Composer';
+import { Composer, useDrafts } from '@/components/composer/Composer';
 import { NewSessionChat } from '@/components/session/NewSessionChat';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Toaster } from '@/components/ui/toast';
@@ -11,7 +11,7 @@ import { api } from '@/lib/api';
 import { IS_MAC } from '@/lib/platform';
 import { qk } from '@/lib/queries';
 import type { Session } from '@/lib/types';
-import { useUiStore } from '@/stores/useUiStore';
+import { newSessionChats, useUiStore } from '@/stores/useUiStore';
 import { testSession } from './testSession';
 
 vi.mock('@/lib/api', () => ({
@@ -47,6 +47,11 @@ let client: QueryClient;
 
 function openChat(projectId = 'p1', missing = false) {
   showNewSession(projectId);
+  return renderChat(projectId, missing);
+}
+
+/** Renders the chat that is current in the project, as when the user comes back to it. */
+function renderChat(projectId = 'p1', missing = false) {
   return render(
     <QueryClientProvider client={client}>
       <TooltipProvider>
@@ -63,6 +68,7 @@ const writeMessage = () => fireEvent.change(message(), { target: { value: 'Conti
 const placeButton = () => screen.getByRole<HTMLButtonElement>('button', { name: /^Where to run:/ });
 const options = () => within(screen.getByRole('listbox')).getAllByRole('option').map((option) => option.textContent);
 const onView = () => useUiStore.getState().sessionByProject.p1;
+const chats = () => newSessionChats(useUiStore.getState(), 'p1');
 const place = () => vi.mocked(api.sessionCreate).mock.lastCall?.[0].place;
 
 async function choose(name: string, option: string) {
@@ -110,8 +116,8 @@ beforeEach(() => {
   vi.resetAllMocks();
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(qk.sessionList, [other]);
-  for (const key of ['new-session:p1', 'new-session:p2', created.id]) clearComposerDraft(key);
-  useUiStore.setState({ projectId: null, sessionByProject: {}, newSessions: {} });
+  useDrafts.setState(new Map(), true);
+  useUiStore.setState({ projectId: null, sessionByProject: {}, newSessions: {}, newSessionChats: {} });
   vi.mocked(api.gitBranches).mockResolvedValue(branchInfo);
   vi.mocked(api.gitRemoteBranches).mockResolvedValue(['origin/release']);
   vi.mocked(api.worktreeList).mockResolvedValue(worktrees);
@@ -184,14 +190,33 @@ describe('an unsent session', () => {
     fireEvent.change(message(), { target: { value: 'Other project' } });
     cleanup();
 
-    openChat();
+    renderChat();
     expect(message().value).toBe('Continue login\nAdd a regression test');
     expect(screen.getByRole('button', { name: 'Remove notes.txt' })).toBeTruthy();
     expect(placeButton().textContent).toContain('feature/import');
     expect(screen.getByRole('combobox', { name: 'Agent' }).textContent).toBe('Codex');
     cleanup();
-    openChat('p2');
+    renderChat('p2');
     expect(message().value).toBe('Other project');
+  });
+
+  it('keeps its message when the user starts another one', async () => {
+    openChat();
+    writeMessage();
+    await choose('Agent', 'Codex');
+    cleanup();
+
+    openChat();
+    expect(message().value).toBe('');
+    expect(screen.getByRole('combobox', { name: 'Agent' }).textContent).toBe('Claude');
+    const [second, first] = chats().rows;
+    expect(chats().current).toBe(second);
+    cleanup();
+
+    act(() => { useUiStore.getState().openNewSession('p1', first); });
+    renderChat();
+    expect(message().value).toBe('Continue login\nAdd a regression test');
+    expect(screen.getByRole('combobox', { name: 'Agent' }).textContent).toBe('Codex');
   });
 
   it('stays with its message when the close shortcut is pressed', async () => {
@@ -210,6 +235,7 @@ describe('an unsent session', () => {
     writeMessage();
     await send();
     await waitFor(() => expect(onView()).toBe('s1'));
+    expect(chats().rows).toEqual([]);
     cleanup();
     openChat();
     expect(message().value).toBe('');
@@ -364,7 +390,7 @@ describe('the start', () => {
     expect(sendButton().disabled).toBe(true);
     // Still locked when the user comes back to the chat, and then goes to another session.
     cleanup();
-    openChat();
+    renderChat();
     expect(message().disabled).toBe(true);
     cleanup();
     act(() => { useUiStore.getState().showSession('p1', 'other'); });

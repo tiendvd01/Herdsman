@@ -2,14 +2,16 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openOriginal } from '@/components/layout/PullRequests';
+import { setComposerDraft, useDrafts } from '@/components/composer/Composer';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { CloseSessionDialog } from '@/components/session/CloseSessionDialog';
 import { Toaster } from '@/components/ui/toast';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { startSession } from '@/lib/actions';
 import { api } from '@/lib/api';
 import { qk } from '@/lib/queries';
 import type { Session } from '@/lib/types';
-import { useUiStore } from '@/stores/useUiStore';
+import { newSessionChats, useUiStore } from '@/stores/useUiStore';
 import { testSession } from './testSession';
 
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => true }));
@@ -29,6 +31,9 @@ vi.mock('@/lib/api', () => ({
     openInZed: vi.fn(),
     openNeovimInRex: vi.fn(),
     sessionCodegraphStatus: vi.fn(),
+    gitBranches: vi.fn(),
+    sessionCreate: vi.fn(),
+    sessionPromptQueue: vi.fn(),
   },
   errMsg: String,
 }));
@@ -61,9 +66,11 @@ beforeEach(() => {
   vi.mocked(api.openInRex).mockResolvedValue(undefined);
   vi.mocked(api.openInZed).mockResolvedValue(undefined);
   vi.mocked(api.openNeovimInRex).mockResolvedValue(undefined);
+  vi.mocked(api.gitBranches).mockResolvedValue({ is_repo: true, current: 'main', default_branch: 'main', branches: ['main'], checked_out: ['main'] });
+  useDrafts.setState(new Map(), true);
   useUiStore.setState({
     projectId: 'p1', screen: 'projects', sidebarOpen: true, sessionByProject: {}, statuses: {}, viewedCompletions: {},
-    collapsed: {}, closing: {}, closeRequest: null, terminalNames: {},
+    collapsed: {}, closing: {}, closeRequest: null, terminalNames: {}, newSessions: {}, newSessionChats: {},
   });
 });
 afterEach(() => {
@@ -89,7 +96,8 @@ function renderSidebar(pulls?: Pulls) {
   return (next?: Pulls) => rerender(view(next));
 }
 
-const newSession = () => screen.getByRole('button', { name: 'New session' });
+const newSession = () => document.querySelector<HTMLElement>('[data-new-session]')!;
+const nav = () => within(screen.getByRole('navigation', { name: 'Sessions' }));
 const title = (name: string) => screen.findByRole('button', { name: new RegExp(`^${name}`) });
 const row = async (name: string) => within((await title(name)).closest<HTMLElement>('[data-session-id]')!);
 const names = () => Array.from(document.querySelectorAll('[data-session-id]'), (element) => element.getAttribute('data-session-id'));
@@ -110,7 +118,7 @@ describe('rows', () => {
     expect(useUiStore.getState().sessionByProject.p1).toBe('b');
 
     fireEvent.click(newSession());
-    expect(screen.getAllByRole('button', { current: 'page' })).toEqual([newSession()]);
+    expect(screen.getAllByRole('button', { current: 'page' })).toEqual([nav().getByRole('button', { name: 'New session' })]);
 
     // The second line belongs to the row too.
     fireEvent.click((await row('First')).getByText('Project folder'));
@@ -127,7 +135,7 @@ describe('rows', () => {
     expect(await screen.findByText('No sessions yet')).toBeTruthy();
     expect(newSession().getAttribute('aria-current')).toBe('page');
     act(() => useUiStore.setState({ projectId: null }));
-    expect(screen.queryByRole('button', { name: 'New session' })).toBeNull();
+    expect(document.querySelector('[data-new-session]')).toBeNull();
     expect(screen.queryByText('No sessions yet')).toBeNull();
   });
 
@@ -209,6 +217,87 @@ describe('rows', () => {
     expect(await marks()).toEqual(['Done']);
     act(() => useUiStore.getState().acknowledgeCompletion(sessions[0]));
     expect(await marks()).toEqual([]);
+  });
+});
+
+describe('new sessions', () => {
+  const chats = () => newSessionChats(useUiStore.getState(), 'p1');
+  const onView = () => screen.getAllByRole('button', { current: 'page' });
+
+  it('opens a row at the top for each new session, named after its message', async () => {
+    list({ id: 'a', title: 'First' });
+    renderSidebar();
+    await title('First');
+    fireEvent.click(newSession());
+    act(() => setComposerDraft(chats().current, '  Fix the login  '));
+    expect(onView()).toEqual([nav().getByRole('button', { name: 'Fix the login' })]);
+
+    fireEvent.click(newSession());
+    const items = nav().getAllByRole('listitem');
+    expect(within(items[0]).getByRole('button', { name: 'New session' }).getAttribute('aria-current')).toBe('page');
+    expect(within(items[1]).getByRole('button', { name: 'Fix the login' })).toBeTruthy();
+    expect(within(items[2]).getByRole('button', { name: /^First/ })).toBeTruthy();
+    expect(newSession().getAttribute('aria-current')).toBeNull();
+
+    fireEvent.click(await title('First'));
+    expect(useUiStore.getState().sessionByProject.p1).toBe('a');
+    fireEvent.click(nav().getByRole('button', { name: 'Fix the login' }));
+    expect(useUiStore.getState().sessionByProject.p1).toBeNull();
+    expect(onView()).toEqual([nav().getByRole('button', { name: 'Fix the login' })]);
+  });
+
+  it('closes a new session, and brings one with a message back', async () => {
+    list({ id: 'a', title: 'First' });
+    renderSidebar();
+    await title('First');
+    fireEvent.click(newSession());
+    fireEvent.click(nav().getByRole('button', { name: 'Close session New session' }));
+    expect(nav().queryByRole('button', { name: 'New session' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+
+    fireEvent.click(newSession());
+    act(() => setComposerDraft(chats().current, 'Fix the login'));
+    fireEvent.click(nav().getByRole('button', { name: 'Close session Fix the login' }));
+    expect(nav().queryByRole('button', { name: 'Fix the login' })).toBeNull();
+    expect(onView()).toEqual([newSession()]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    expect(onView()).toEqual([nav().getByRole('button', { name: 'Fix the login' })]);
+  });
+
+  it('marks a row whose session could not start', async () => {
+    vi.mocked(api.sessionCreate).mockRejectedValue('The agent could not start');
+    list({ id: 'a', title: 'First' });
+    renderSidebar();
+    await title('First');
+    fireEvent.click(newSession());
+    await act(() => startSession(client, 'p1', chats().current, { kind: 'project' }, { kind: 'enqueue', message_id: 'm1', text: 'Fix', images: [] }));
+    expect(nav().getByRole('img', { name: 'Could not start' })).toBeTruthy();
+    expect(nav().getByRole<HTMLButtonElement>('button', { name: 'Close session New session' }).disabled).toBe(false);
+  });
+
+  it('keeps the row while its session starts, and then shows the session in its place', async () => {
+    let finish!: (session: Session) => void;
+    vi.mocked(api.sessionCreate).mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    list({ id: 'a', title: 'First' });
+    renderSidebar();
+    await title('First');
+    fireEvent.click(newSession());
+    const chat = chats().current;
+    act(() => setComposerDraft(chat, 'Fix the login'));
+    act(() => { void startSession(client, 'p1', chat, { kind: 'project' }, { kind: 'enqueue', message_id: 'm1', text: 'Fix the login', images: [] }); });
+    expect(nav().getByRole('img', { name: 'Starting' })).toBeTruthy();
+    expect(nav().getByRole<HTMLButtonElement>('button', { name: 'Close session Fix the login' }).disabled).toBe(true);
+
+    // The list can have the session before its start is over.
+    const started = testSession({ id: 'b', created_at: Date.now() });
+    sessions = [...sessions, started];
+    await act(() => refresh());
+    expect(names()).toEqual(['a']);
+    await act(async () => { finish(started); });
+    await waitFor(() => expect(names()).toEqual(['b', 'a']));
+    expect(nav().queryByRole('button', { name: 'Fix the login' })).toBeNull();
+    expect(onView()[0].closest('[data-session-id]')?.getAttribute('data-session-id')).toBe('b');
+    expect(api.sessionPromptQueue).toHaveBeenCalledWith('b', expect.objectContaining({ text: 'Fix the login' }));
   });
 });
 

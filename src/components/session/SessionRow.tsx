@@ -8,11 +8,13 @@ import { EngineIcon } from '@/components/ui/engine-icon';
 import { Spinner } from '@/components/ui/spinner';
 import { StatusDot } from '@/components/ui/status-dot';
 import { TruncatedText } from '@/components/ui/truncated-text';
-import { requestClose } from '@/lib/actions';
+import { useDrafts } from '@/components/composer/Composer';
+import { closeNewSession, requestClose } from '@/lib/actions';
 import { sessionTime, sessionTitle } from '@/lib/sessions';
 import type { Session } from '@/lib/types';
 import { cn, timeAgo, timeShort } from '@/lib/utils';
-import { shownStatus, useUiStore } from '@/stores/useUiStore';
+import { NEW_SESSION, shownStatus, useUiStore } from '@/stores/useUiStore';
+import { usePlace } from './PlacePicker';
 import { SessionMenu } from './SessionMenu';
 
 const PULL_STATE = {
@@ -21,6 +23,12 @@ const PULL_STATE = {
   MERGED: { label: 'Merged', icon: GitMerge, color: 'text-[color:color-mix(in_srgb,var(--git-graph-purple),var(--foreground)_25%)]' },
   CLOSED: { label: 'Closed', icon: GitPullRequestClosed, color: 'text-destructive' },
 } as const;
+
+const rowClass = (onView: boolean) => cn('group/row flex cursor-pointer flex-col gap-0.5 rounded-md p-2 transition-colors motion-reduce:transition-none hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground data-menu-open:bg-sidebar-accent',
+  onView && 'bg-sidebar-accent text-sidebar-accent-foreground hover:bg-sidebar-accent');
+const TITLE = 'flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-sm text-left text-sm focus-visible:outline-2 focus-visible:outline-sidebar-ring';
+const CLOSE = 'size-5 opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 focus-visible:ring-inset focus-visible:ring-offset-0 disabled:opacity-0 [&_svg]:size-3';
+const SECOND_LINE = 'flex h-4 items-center gap-1.5 text-xs text-muted-foreground';
 
 export function SessionRow({ session, place, pull, onView, toggle }: {
   session: Session;
@@ -45,13 +53,11 @@ export function SessionRow({ session, place, pull, onView, toggle }: {
   return (
     <SessionMenu session={session} onView={onView} row={
       <div data-session-id={session.id}
-        className={cn('group/row flex cursor-pointer flex-col gap-0.5 rounded-md p-2 transition-colors motion-reduce:transition-none hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground data-menu-open:bg-sidebar-accent',
-          onView && 'bg-sidebar-accent text-sidebar-accent-foreground hover:bg-sidebar-accent')}
+        className={rowClass(onView)}
         onClick={(event) => { if (!(event.target as Element).closest('button')) select(); }}>
         <div className="flex h-5 items-center gap-1.5">
           {toggle}
-          <button type="button" aria-current={onView ? 'page' : undefined} onClick={select}
-            className="flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-sm text-left text-sm focus-visible:outline-2 focus-visible:outline-sidebar-ring">
+          <button type="button" aria-current={onView ? 'page' : undefined} onClick={select} className={TITLE}>
             <TruncatedText className="min-w-0 flex-1 truncate">{title}</TruncatedText>
             {' '}
             {closing ? <Spinner label="Closing session" className="text-muted-foreground" />
@@ -65,13 +71,12 @@ export function SessionRow({ session, place, pull, onView, toggle }: {
               <span className="sr-only">{timeAgo(time)}</span>
             </time>
             <Button data-close-session variant="muted" size="icon-sm" disabled={closing} aria-label={`Close session ${title}`} title="Close session"
-              className="size-5 opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 focus-visible:ring-inset focus-visible:ring-offset-0 disabled:opacity-0 [&_svg]:size-3"
-              onClick={() => requestClose(qc, session)}>
+              className={CLOSE} onClick={() => requestClose(qc, session)}>
               <X />
             </Button>
           </span>
         </div>
-        <div className="flex h-4 items-center gap-1.5 text-xs text-muted-foreground">
+        <div className={SECOND_LINE}>
           <PlaceIcon aria-hidden="true" className="size-3 shrink-0" />
           <TruncatedText className="min-w-0 flex-1 truncate">{place}</TruncatedText>
           {pull && pullState && (
@@ -86,5 +91,37 @@ export function SessionRow({ session, place, pull, onView, toggle }: {
         </div>
       </div>
     } />
+  );
+}
+
+/** The row of a session that has not started yet, named after the message in its chat. */
+export function NewSessionRow({ projectId, chat, onView }: { projectId: string; chat: string; onView: boolean }) {
+  const { engine, place, startedAt, error } = useUiStore((s) => s.newSessions[chat]) ?? NEW_SESSION;
+  const title = useDrafts((drafts) => drafts.get(chat)?.text.trim().slice(0, 80)) || 'New session';
+  const { choice, label } = usePlace(projectId, place, false);
+  const PlaceIcon = choice.kind === 'project' ? Folder : GitBranch;
+  const starting = startedAt > 0;
+  const select = () => useUiStore.getState().openNewSession(projectId, chat);
+
+  return (
+    <div id={`row-${chat}`} className={rowClass(onView)}
+      onClick={(event) => { if (!(event.target as Element).closest('button')) select(); }}>
+      <div className="flex h-5 items-center gap-1.5">
+        <button type="button" aria-current={onView ? 'page' : undefined} onClick={select} className={TITLE}>
+          <TruncatedText className="min-w-0 flex-1 truncate">{title}</TruncatedText>
+          {' '}
+          {starting ? <Spinner label="Starting" /> : error && <StatusDot status="error" label="Could not start" className="size-2" />}
+        </button>
+        <Button variant="muted" size="icon-sm" disabled={starting} aria-label={`Close session ${title}`} title="Close session"
+          className={CLOSE} onClick={() => closeNewSession(projectId, chat)}>
+          <X />
+        </Button>
+      </div>
+      <div className={SECOND_LINE}>
+        <PlaceIcon aria-hidden="true" className="size-3 shrink-0" />
+        <TruncatedText className="min-w-0 flex-1 truncate">{label}</TruncatedText>
+        <EngineIcon engine={engine} className="size-3" />
+      </div>
+    </div>
   );
 }

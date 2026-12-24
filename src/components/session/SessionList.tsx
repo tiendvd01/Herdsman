@@ -7,11 +7,11 @@ import { StatusDot } from '@/components/ui/status-dot';
 import { showNewSession } from '@/lib/actions';
 import { errMsg } from '@/lib/api';
 import { useSessionList, useWorktrees } from '@/lib/queries';
-import { sessionGroups, sessionPlace, sessionTitle, useSessionOnView } from '@/lib/sessions';
+import { sessionGroups, sessionPlace, sessionTitle, useNewSessionChats, useSessionOnView } from '@/lib/sessions';
 import type { Project, Session } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { useUiStore } from '@/stores/useUiStore';
-import { SessionRow } from './SessionRow';
+import { NewSessionRow, SessionRow } from './SessionRow';
 
 export type ProjectPulls = { repository?: string; error?: string; stale?: boolean; worktreePulls?: WorktreePull[] };
 
@@ -19,6 +19,8 @@ export function SessionList({ project, pulls }: { project: Project; pulls?: Proj
   const list = useSessionList();
   const { data: worktrees } = useWorktrees(project.id);
   const onView = useSessionOnView(project.id);
+  const { rows, current } = useNewSessionChats(project.id);
+  const newSessions = useUiStore((s) => s.newSessions);
   const collapsed = useUiStore((s) => s.collapsed);
   const statuses = useUiStore((s) => s.statuses);
   const { setCollapsed } = useUiStore.getState();
@@ -43,12 +45,17 @@ export function SessionList({ project, pulls }: { project: Project; pulls?: Proj
     const place = sessionPlace(session, worktrees);
     return <SessionRow session={session} place={place} pull={pullOf(session, place)} onView={onView?.id === session.id} toggle={toggle} />;
   };
-  const groups = sessionGroups((list.data ?? []).filter(({ project_id }) => project_id === project.id));
+  // The list has a session before its start is over. Until then it has the row of its chat, not one of its own.
+  const startedAt = Math.min(...rows.map((chat) => newSessions[chat]?.startedAt || Infinity));
+  const groups = sessionGroups((list.data ?? []).filter(({ project_id, title, created_at }) =>
+    project_id === project.id && (title || created_at < startedAt)));
+  // The chat that nobody asked for, as after closing a session, has no row.
+  const withoutRow = onView === null && !rows.includes(current);
 
   return (
     <>
-      <Button data-new-session variant="outline" size="sm" className={cn('shrink-0 justify-start', onView === null && 'bg-sidebar-accent text-sidebar-accent-foreground')}
-        aria-current={onView === null ? 'page' : undefined} onClick={() => showNewSession(project.id)}>
+      <Button data-new-session variant="outline" size="sm" className={cn('shrink-0 justify-start', withoutRow && 'bg-sidebar-accent text-sidebar-accent-foreground')}
+        aria-current={withoutRow ? 'page' : undefined} onClick={() => showNewSession(project.id)}>
         <Plus aria-hidden="true" /> New session
       </Button>
       <nav aria-label="Sessions" className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2">
@@ -58,8 +65,11 @@ export function SessionList({ project, pulls }: { project: Project; pulls?: Proj
               {errMsg(list.error)}
               <Button variant="outline" size="xs" onClick={() => void list.refetch()}>Retry</Button>
             </div>
-          ) : groups.length === 0 && <p className="px-2 py-6 text-center text-xs text-muted-foreground">No sessions yet</p>}
+          ) : groups.length + rows.length === 0 && <p className="px-2 py-6 text-center text-xs text-muted-foreground">No sessions yet</p>}
         <ul className="flex flex-col gap-0.5">
+          {rows.map((chat) => (
+            <li key={chat}><NewSessionRow projectId={project.id} chat={chat} onView={onView === null && chat === current} /></li>
+          ))}
           {groups.map(({ session, workers }) => {
             const { id } = session;
             const open = !collapsed[id];

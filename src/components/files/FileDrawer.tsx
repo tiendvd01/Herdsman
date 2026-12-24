@@ -42,7 +42,7 @@ export function FileDrawer({ view, session, folder, visible }: {
     openers.current.delete(view);
     if (document.activeElement !== document.body) return;
     const target = opener?.isConnected && opener !== document.body && !opener.closest('[inert], [hidden]')
-      ? opener : document.getElementById(`composer-${view}`) ?? document.querySelector('main');
+      ? opener : document.querySelector(`[id^="composer-${view}"]`) ?? document.querySelector('main');
     if (target instanceof HTMLElement) target.focus({ preventScroll: true });
   }, [view, item]);
 

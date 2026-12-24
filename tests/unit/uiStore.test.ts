@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from 'vitest';
-import { NEW_SESSION, useUiStore } from '@/stores/useUiStore';
+import { NEW_SESSION, newSessionChats, newSessionKey, useUiStore } from '@/stores/useUiStore';
 import { testSession } from './testSession';
 
 const ui = useUiStore.getState;
@@ -35,17 +35,36 @@ it('shows the new session chat after the session on view closed, and the first o
   expect('p2' in ui().sessionByProject).toBe(false);
 });
 
-it('keeps the choices of the new session chat of each project until they are cleared', () => {
-  ui().setNewSession('p1', { engine: 'codex' });
-  ui().setNewSession('p1', { place: { kind: 'worktree', path: '/tree' }, error: 'No agent' });
-  ui().setNewSession('p2', { starting: true });
+it('opens a row for each new session chat, newest first, with its own choices', () => {
+  const first = newSessionChats(ui(), 'p1').next;
+  ui().showSession('p1', 's1');
+  ui().openNewSession('p1', first);
+  const second = newSessionChats(ui(), 'p1').next;
+  expect(second).not.toBe(first);
+  ui().openNewSession('p1', second);
+  expect(newSessionChats(ui(), 'p1')).toMatchObject({ rows: [second, first], current: second });
+  expect(ui().sessionByProject).toEqual({ p1: null });
+
+  ui().setNewSession(first, { engine: 'codex' });
+  ui().setNewSession(first, { place: { kind: 'worktree', path: '/tree' }, error: 'No agent' });
+  ui().setNewSession(second, { startedAt: 5 });
   expect(ui().newSessions).toEqual({
-    p1: { ...NEW_SESSION, engine: 'codex', place: { kind: 'worktree', path: '/tree' }, error: 'No agent' },
-    p2: { ...NEW_SESSION, starting: true },
+    [first]: { ...NEW_SESSION, engine: 'codex', place: { kind: 'worktree', path: '/tree' }, error: 'No agent' },
+    [second]: { ...NEW_SESSION, startedAt: 5 },
   });
-  ui().clearNewSession('p1');
-  expect(ui().newSessions.p1).toBeUndefined();
-  expect(localStorage.getItem('herdsman-ui')).not.toContain('newSessions');
+
+  // Back to a row: it keeps its place, and the next chat stays the one without a row.
+  const next = newSessionChats(ui(), 'p1').next;
+  ui().openNewSession('p1', first);
+  expect(newSessionChats(ui(), 'p1')).toEqual({ rows: [second, first], next, current: first });
+
+  ui().removeNewSession('p1', first);
+  expect(ui().newSessions[first]).toBeUndefined();
+  expect(newSessionChats(ui(), 'p1')).toEqual({ rows: [second], next, current: next });
+  ui().removeNewSession('p1', second);
+  expect(newSessionChats(ui(), 'p1')).toEqual({ rows: [], next, current: next });
+  expect(newSessionChats(ui(), 'p2')).toEqual({ rows: [], next: newSessionKey('p2'), current: newSessionKey('p2') });
+  expect(localStorage.getItem('herdsman-ui')).not.toMatch(/newSession/);
 });
 
 it('keeps theme, fonts and widths of version 5 and drops its workspaces', async () => {

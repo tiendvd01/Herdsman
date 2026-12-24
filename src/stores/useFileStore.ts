@@ -1,4 +1,4 @@
-// The drawer beside the conversation. Each session and each new session chat (its view) has one item in it.
+// The drawer beside the conversation. Each session has one item in it, and so have the new session chats of a project together (the view).
 import { create } from 'zustand';
 import { toast } from '@/components/ui/toast';
 import { api, errMsg, type GitIndexArea, type ProjectFileDocument } from '@/lib/api';

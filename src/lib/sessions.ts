@@ -1,6 +1,6 @@
 // The sessions of a project as the UI shows them: their names, their order, and which one is on view.
 import { useQuery } from '@tanstack/react-query';
-import { useUiStore } from '@/stores/useUiStore';
+import { newSessionChats, newSessionKey, useUiStore } from '@/stores/useUiStore';
 import { api } from './api';
 import { qk, useProjects, useSessionList } from './queries';
 import type { Folder, Session, SessionStatus, Worktree } from './types';
@@ -17,8 +17,8 @@ export function sessionPlace({ work_dir, worktree, branch }: Session, worktrees:
   return (tree ? tree.branch : branch) ?? folderName(work_dir);
 }
 
-/** Names the new session chat of a project where a session has its ID: for drafts, review notes and the drawer. */
-export const newSessionKey = (projectId: string) => `new-session:${projectId}`;
+export const useNewSessionChats = (projectId: string) =>
+  newSessionChats({ newSessionChats: useUiStore((s) => s.newSessionChats) }, projectId);
 
 export const sessionFolder = ({ id, project_id, work_dir }: Session): Folder => ({ projectId: project_id, sessionId: id, path: work_dir });
 
@@ -38,7 +38,7 @@ export function sessionGroups(sessions: Session[]) {
     .map((session) => ({ session, workers: newestFirst.filter(({ coordinator_id }) => coordinator_id === session.id) }));
 }
 
-/** What is on view in a project: a session, null for the new session chat, undefined while that is not known. */
+/** What is on view in a project: a session, null for a new session chat, undefined while that is not known. */
 export function useSessionOnView(projectId: string | null): Session | null | undefined {
   const entry = useUiStore((s) => projectId ? s.sessionByProject[projectId] : undefined);
   const { data: sessions } = useSessionList();
@@ -62,7 +62,7 @@ export function useView() {
   const session = useSessionOnView(project?.id ?? null);
   const folder: Folder | null = session ? sessionFolder(session)
     : project && session === null ? { projectId: project.id, path: project.path } : null;
-  /** Names what is on view, for its message box, review notes and drawer; '' without a project, undefined while unknown. */
+  /** Names what is on view, for its review notes and drawer, which the new session chats share; '' without a project, undefined while unknown. */
   const view = session?.id ?? (project && session === null ? newSessionKey(project.id) : projects && !project ? '' : undefined);
   return { project, session, folder, view };
 }

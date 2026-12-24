@@ -10,19 +10,25 @@ import { Spinner } from '@/components/ui/spinner';
 import { startSession } from '@/lib/actions';
 import { api } from '@/lib/api';
 import { findModel, modelLabel } from '@/lib/model';
-import { newSessionKey } from '@/lib/sessions';
+import { useNewSessionChats } from '@/lib/sessions';
 import type { Engine, PermissionMode, Project } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { NEW_SESSION, useUiStore, type NewSession } from '@/stores/useUiStore';
 import { PlacePicker, usePlace } from './PlacePicker';
 
-export function NewSessionChat({ project, visible = true }: { project: Project; visible?: boolean }) {
+export function NewSessionChat(props: { project: Project; visible?: boolean }) {
+  const { current } = useNewSessionChats(props.project.id);
+  return <Chat key={current} chat={current} {...props} />;
+}
+
+function Chat({ chat, project, visible = true }: { chat: string; project: Project; visible?: boolean }) {
   const qc = useQueryClient();
-  const chosen = useUiStore((s) => s.newSessions[project.id]) ?? NEW_SESSION;
-  const { engine, model, effort, mode, starting, error } = chosen;
+  const chosen = useUiStore((s) => s.newSessions[chat]) ?? NEW_SESSION;
+  const { engine, model, effort, mode, error } = chosen;
+  const starting = chosen.startedAt > 0;
   const [picking, setPicking] = useState(false);
   const where = usePlace(project.id, chosen.place, picking);
-  const choose = (values: Partial<NewSession>) => useUiStore.getState().setNewSession(project.id, { ...values, error: '' });
+  const choose = (values: Partial<NewSession>) => useUiStore.getState().setNewSession(chat, { ...values, error: '' });
   const catalog = useQuery({
     queryKey: ['model-catalog', project.id, engine],
     queryFn: () => api.modelCatalog(project.id, engine),
@@ -69,9 +75,9 @@ export function NewSessionChat({ project, visible = true }: { project: Project; 
             <p role="status" className={cn('break-words', where.problem ? 'text-destructive' : 'text-muted-foreground')}>{where.hint}</p>
           )}
       </div>
-      <Composer key={project.id} visible={visible} disabled={starting} launch={{
-        draftKey: newSessionKey(project.id),
-        onSend: place && !project.missing ? (prompt) => void startSession(qc, project.id, place, prompt) : undefined,
+      <Composer visible={visible} disabled={starting} launch={{
+        draftKey: chat,
+        onSend: place && !project.missing ? (prompt) => void startSession(qc, project.id, chat, place, prompt) : undefined,
         controls: <>
           <PlacePicker where={where} disabled={starting || project.missing} open={picking} onOpenChange={setPicking}
             onChange={(place) => choose({ place })} />
