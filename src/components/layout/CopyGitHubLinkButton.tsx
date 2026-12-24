@@ -15,7 +15,7 @@ export function CopyGitHubLinkButton({ url, label, className }: { url: string; l
 
   return (
     <Tooltip content="Copy link">
-      <Button type="button" variant="ghost" size="icon-sm" className={className}
+      <Button type="button" variant="muted" size="icon-sm" className={className}
         aria-label={`Copy link for ${label}`} onClick={() => void copyLink()}>
         <Copy aria-hidden="true" />
       </Button>

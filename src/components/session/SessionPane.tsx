@@ -89,7 +89,7 @@ function SidebarToggle() {
   return (
     <Tooltip content={<ShortcutHint label={open ? 'Collapse sidebar' : 'Expand sidebar'} kbd={shortcutLabel(binding)} />}>
       <Button
-        variant="ghost"
+        variant="muted"
         size="icon-sm"
         aria-label={open ? 'Collapse sidebar' : 'Expand sidebar'}
         aria-keyshortcuts={shortcutLabel(binding, true)}
@@ -107,7 +107,7 @@ function RightPanelToggle() {
   return (
     <Tooltip content={<ShortcutHint label={rightOpen ? 'Hide side panel' : 'Show side panel'} kbd={shortcutLabel(binding)} />}>
       <Button
-        variant="ghost"
+        variant="muted"
         size="icon-sm"
         aria-label={rightOpen ? 'Hide side panel' : 'Show side panel'}
         aria-keyshortcuts={shortcutLabel(binding, true)}

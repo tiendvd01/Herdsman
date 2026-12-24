@@ -23,9 +23,9 @@ const usageQuery = (engine: UsageProvider) => queryOptions({
 });
 
 const fill: Record<UsageLevel, string> = {
-  normal: 'bg-primary',
-  warn: 'bg-st-blocked',
-  danger: 'bg-destructive',
+  normal: 'bg-foreground',
+  warn: 'border-r border-edge bg-attention',
+  danger: 'border-r border-edge bg-failed',
 };
 
 export function AccountUsage() {
@@ -70,7 +70,7 @@ export function AccountUsage() {
         onOpenChange={(open) => {
           if (open && desktop) void client.fetchQuery(usageQuery(engine)).catch(() => {});
         }}
-        contentClassName="w-64 rounded-lg border border-border bg-popover p-3 text-sm text-popover-foreground"
+        contentClassName="w-64 rounded-lg border-[1.5px] border-edge bg-popover p-3 text-sm text-popover-foreground shadow-sm"
         content={
           <div className="flex flex-col gap-3">
             <div className="flex items-center gap-2 font-medium"><EngineIcon engine={engine} tooltip={false} />{name}</div>
@@ -81,8 +81,8 @@ export function AccountUsage() {
                   <span>{label}</span>
                   <span className="tabular-nums text-muted-foreground">{view.text}</span>
                 </div>
-                <div aria-hidden="true" className="h-1.5 overflow-hidden rounded-full bg-muted">
-                  <div className={`h-full rounded-full ${fill[view.level]}`}
+                <div aria-hidden="true" className="h-2 overflow-hidden rounded-full border border-edge bg-code">
+                  <div className={`h-full ${fill[view.level]}`}
                     style={{ width: view.text === '—' ? '0%' : view.text.replace('~', '') }} />
                 </div>
                 {view.resetText && <span className="text-xs text-muted-foreground">Resets in {view.resetText}</span>}
@@ -90,7 +90,7 @@ export function AccountUsage() {
             ))}
           </div>
         }>
-        <Button variant="muted" size="xs" aria-label={`${name} usage ${summary}`}>
+        <Button variant="ghost" size="xs" className="font-normal hover:bg-background/60" aria-label={`${name} usage ${summary}`}>
           <EngineIcon engine={engine} tooltip={false} />
           <span className="tabular-nums">{summary}</span>
         </Button>

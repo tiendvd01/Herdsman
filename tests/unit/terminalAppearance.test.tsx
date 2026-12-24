@@ -179,7 +179,7 @@ it('updates the open terminal when the active theme changes without reconnecting
 
     act(() => useUiStore.getState().setTheme('dark'));
     expect(options?.theme).toMatchObject({
-      background: '#232635', foreground: '#edf0fc', cursor: '#edf0fc', selectionBackground: '#edf0fc26', red: '#ffa2b2', brightBlue: '#60a5fa',
+      background: '#1c1c1d', foreground: '#f2f2ef', cursor: '#f2f2ef', selectionBackground: '#f2f2ef26', red: '#f6aca4', brightBlue: '#60a5fa',
     });
     expect(checks.instances).toHaveLength(instanceIndex + 1);
     expect(checks.attach).toHaveBeenCalledTimes(attachCount);
@@ -205,7 +205,7 @@ it('updates a standalone terminal when the main window saves a new theme', () =>
       localStorage.setItem(name, JSON.stringify({ state: { theme: 'dark', darkTheme: 'dark' }, version }));
       window.dispatchEvent(new StorageEvent('storage', { key: name }));
     });
-    expect(options?.theme?.background).toBe('#232635');
+    expect(options?.theme?.background).toBe('#1c1c1d');
     expect(checks.attach).toHaveBeenCalledTimes(attachCount);
   } finally {
     view.unmount();

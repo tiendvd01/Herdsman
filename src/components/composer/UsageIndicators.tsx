@@ -1,18 +1,11 @@
 // Session context usage.
 import { useSessionStore } from '@/stores/useSessionStore';
-import { clampPct, levelOf, type UsageLevel } from '@/lib/usageFormat';
-import { cn } from '@/lib/utils';
+import { clampPct, levelOf } from '@/lib/usageFormat';
 
 const tokenFormat = new Intl.NumberFormat('en', {
   notation: 'compact',
   maximumFractionDigits: 2,
 });
-
-const TONE: Record<UsageLevel, string> = {
-  normal: 'text-primary',
-  warn: 'text-warn-fg',
-  danger: 'text-destructive',
-};
 
 export function UsageIndicators({ sessionId, contextWindow, onCompact, compactDisabled }: {
   sessionId: string;
@@ -29,19 +22,18 @@ export function UsageIndicators({ sessionId, contextWindow, onCompact, compactDi
   const label = `Context used ${ctxPct}%`;
   const level = levelOf(ctxPct);
   return (
-    <div className="flex items-center gap-2 px-1 text-[9px] leading-5 text-muted-foreground">
+    <div className="flex items-center gap-2 px-1 text-[11px] leading-5 text-muted-foreground">
       <span role="status" aria-label={`${label}, ${used} of ${max} tokens`} data-level={level}
         className="inline-flex min-w-0 items-center gap-2">
         <span className="shrink-0 whitespace-nowrap tabular-nums">{used} / {max}</span>
-        <span aria-hidden="true" className="h-1 w-16 shrink-0 overflow-hidden rounded-full bg-border">
-          <span className={cn('block h-full rounded-full bg-current', TONE[level])}
-            style={{ width: `${ctxPct}%` }} />
+        <span aria-hidden="true" className="h-2 w-20 shrink-0 overflow-hidden rounded-full border border-edge bg-code">
+          <span className="block h-full bg-foreground" style={{ width: `${ctxPct}%` }} />
         </span>
         <span className="shrink-0 tabular-nums">{ctxPct}%</span>
       </span>
       {onCompact && level !== 'normal' && (
         <button type="button" aria-label="Compact" title="Compact context"
-          className="shrink-0 rounded-sm border px-1.5 leading-4 hover:bg-accent disabled:opacity-50"
+          className="shrink-0 rounded-sm border-[1.5px] border-edge px-1.5 leading-4 font-medium text-foreground hover:bg-accent disabled:opacity-50"
           disabled={compactDisabled} onClick={onCompact}>
           Compact
         </button>

@@ -54,7 +54,7 @@ export function Chart({ code }: { code: string }) {
     );
   }
   return (
-    <div ref={wrapRef} className="my-2 rounded-xl border border-border bg-card text-card-foreground p-4" data-testid="chart">
+    <div ref={wrapRef} className="my-2 rounded-lg border border-border p-4" data-testid="chart">
       <div ref={target} className="w-full" />
     </div>
   );

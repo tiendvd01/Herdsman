@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Plus, RefreshCw } from 'lucide-react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -55,9 +56,9 @@ export function ProjectMcpSection({ projectId }: { projectId: string }) {
   const error = failed ? errMsg(failed.error) : '';
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex gap-2">
-        <Input aria-label="Search MCP servers" placeholder="Search MCP servers" value={search} onChange={(e) => setSearch(e.target.value)} />
+    <div className="mx-auto flex w-full max-w-[60rem] flex-col gap-3">
+      <div className="flex flex-wrap gap-2">
+        <Input className="min-w-44 flex-1" aria-label="Search MCP servers" placeholder="Search MCP servers" value={search} onChange={(e) => setSearch(e.target.value)} />
         <Button variant="outline" disabled={catalog.isFetching} onClick={() => void catalog.refetch()}>
           <RefreshCw data-icon="inline-start" /> Refresh
         </Button>
@@ -66,8 +67,8 @@ export function ProjectMcpSection({ projectId }: { projectId: string }) {
         </Button>
       </div>
       {catalog.isPending && <p role="status" className="text-sm text-muted-foreground">Loading MCP servers…</p>}
-      {catalog.isError && <p role="alert" className="text-sm text-destructive">Could not load MCP servers. {errMsg(catalog.error)}</p>}
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {catalog.isError && <Alert variant="destructive"><AlertDescription>Could not load MCP servers. {errMsg(catalog.error)}</AlertDescription></Alert>}
+      {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
       {catalog.data && (
         <>
           <p className="text-xs text-muted-foreground">Servers you add and enable apply to new Claude sessions in this project.</p>
@@ -77,18 +78,18 @@ export function ProjectMcpSection({ projectId }: { projectId: string }) {
           <ul aria-label="Herdsman MCP servers" className="divide-y divide-border">
             {showBuiltIn && (
               <li className="flex flex-col gap-1 py-3">
-                <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                <span className="flex flex-wrap items-center gap-2 text-sm font-semibold">
                   <span className="break-words font-mono">{BUILT_IN_NAME}</span>
-                  <Badge variant="muted">Built in</Badge>
+                  <Badge variant="outline">Built in</Badge>
                 </span>
                 <span className="text-xs text-muted-foreground">{BUILT_IN_DESCRIPTION}</span>
               </li>
             )}
             {servers?.map((server) => (
-              <li key={server.id} className="flex items-start justify-between gap-4 py-3">
-                <div className="flex min-w-0 flex-col gap-1">
-                  <span className="flex items-center gap-2 text-sm font-medium">
-                    <span className="break-words font-mono">{server.name}</span>
+              <li key={server.id} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-3">
+                <div className="flex min-w-40 flex-1 flex-col gap-1">
+                  <span className="flex items-center gap-2 text-sm font-semibold">
+                    <span className="min-w-0 break-words font-mono">{server.name}</span>
                     <Badge variant="muted">{server.transport}</Badge>
                   </span>
                   <span className="break-all font-mono text-xs text-muted-foreground">{target(server)}</span>
@@ -98,8 +99,8 @@ export function ProjectMcpSection({ projectId }: { projectId: string }) {
                     </span>
                   )}
                   {server.conflict && (
-                    <span className="flex items-center gap-1.5 text-xs text-warn-fg">
-                      <AlertTriangle aria-hidden="true" className="size-3.5 text-warn-icon" /> {server.conflict}
+                    <span className="flex items-center gap-1.5 text-xs">
+                      <AlertTriangle aria-hidden="true" className="size-3.5 shrink-0" /> {server.conflict}
                     </span>
                   )}
                 </div>
@@ -114,15 +115,15 @@ export function ProjectMcpSection({ projectId }: { projectId: string }) {
             ))}
           </ul>
           <section aria-labelledby="mcp-native-title" className="flex flex-col gap-2 border-t border-border pt-4">
-            <h3 id="mcp-native-title" className="text-sm font-medium">Loaded by Claude</h3>
+            <h3 id="mcp-native-title" className="font-display text-[15px] font-extrabold">Loaded by Claude</h3>
             <p className="text-xs text-muted-foreground">Turn a server off to keep it out of new Claude sessions in this project. Claude's config files stay unchanged.</p>
             {!term && native?.length === 0 && <p className="text-xs text-muted-foreground">Claude loads no MCP servers of its own for this project.</p>}
             <ul className="divide-y divide-border">
               {native?.map((server) => (
                 <li key={`${server.scope}:${server.name}`} className="flex items-start justify-between gap-4 py-2">
                   <div className="flex min-w-0 flex-col gap-0.5">
-                    <span className="flex items-center gap-2 text-sm">
-                      <span className="break-words font-mono">{server.name}</span>
+                    <span className="flex items-center gap-2 text-sm font-semibold">
+                      <span className="min-w-0 break-words font-mono">{server.name}</span>
                       <Badge variant="outline">{SCOPE[server.scope] ?? server.scope}</Badge>
                     </span>
                     <span className="break-all text-xs text-muted-foreground">{server.transport} · {server.source}</span>

@@ -138,9 +138,7 @@
 .prose-hs > * + * {
   margin-top: 0.75em;
 }
-.prose-hs h1,
-.prose-hs h2,
-.prose-hs h3 {
+.prose-hs :is(h1, h2, h3, h4, h5, h6) {
   font-weight: 600;
   line-height: 1.3;
   margin-top: 1.1em;
@@ -169,50 +167,52 @@
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+.prose-hs a:focus-visible {
+  outline-offset: 1px;
+}
 .prose-hs blockquote {
-  border-left: 2px solid var(--border);
+  border-left: 1.5px solid var(--edge);
   padding-left: 0.9em;
-  color: var(--muted-foreground);
 }
 .prose-hs :not(pre) > code {
   font-family: var(--font-mono);
   font-size: var(--code-content-size);
-  background: var(--muted);
+  font-weight: 500;
+  background: var(--secondary);
   padding: calc(var(--spacing) * .5) var(--spacing);
   border-radius: calc(var(--radius) * 0.5);
 }
 .prose-hs .hs-table {
   overflow-x: auto;
-  border: 1px solid var(--border);
+  border: 1.5px solid var(--edge);
   border-radius: var(--radius);
 }
 .prose-hs table {
   width: 100%;
   overflow-wrap: normal;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   font-size: 1em;
 }
 .prose-hs th {
-  height: 2.6em;
-  padding: 0 0.85em;
+  padding: 0.4em 0.85em;
   text-align: left;
-  font-weight: 500;
-  color: var(--muted-foreground);
-  border-bottom: 1px solid var(--border);
+  font-weight: 600;
+  background: var(--code);
 }
 .prose-hs td {
-  padding: 0.55em 0.85em;
+  padding: 0.35em 0.85em;
   text-align: left;
-  border-bottom: 1px solid var(--border);
+  border-top: 1px solid var(--border);
 }
-.prose-hs tbody tr:last-child td {
-  border-bottom: 0;
+.prose-hs tbody tr:first-child td {
+  border-top: 1.5px solid var(--edge);
 }
 .prose-hs td:first-child {
   font-weight: 500;
 }
 .prose-hs hr {
-  border-top: 1px solid var(--border);
+  border-top: 1.5px solid var(--edge);
 }
 /* Editor (CodeMirror) token colours: the theme's syntax_* roles (src/theme/roles.ts, src/lib/codeTheme.ts). Shiki tokens carry the same variables inline. */
 .syntax-keyword { color: var(--syntax-keyword); }
@@ -259,7 +259,7 @@ body.reordering-navigation * {
 
 /* Content text follows --content-step. An explicit code size overrides it for code. */
 .text-content {
-  font-size: calc(var(--text-sm) + var(--content-step));
+  font-size: calc(var(--text-base) + var(--content-step));
 }
 .text-content-code {
   font-size: var(--code-content-size);
@@ -334,7 +334,6 @@ body.reordering-navigation * {
   height: 3px;
   border-radius: 9999px;
   background: var(--muted-foreground);
-  opacity: 0.5;
 }
 
 @media (prefers-reduced-motion: no-preference) {

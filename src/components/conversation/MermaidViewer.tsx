@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import * as D from '@radix-ui/react-dialog';
 import { Minus, Plus, RotateCcw, X } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { MAX_SCALE, MIN_SCALE, ZOOM_FACTOR, centerOffset, fitScale, zoomAt, type View } from './mermaidZoom';
 
@@ -14,8 +15,6 @@ function svgSize(host: HTMLElement): { w: number; h: number } {
   const h = parseFloat(svg.getAttribute('height') ?? '') || svg.getBoundingClientRect().height;
   return { w, h };
 }
-
-const btn = 'flex size-8 items-center justify-center rounded-md text-foreground hover:bg-accent disabled:opacity-40 disabled:hover:bg-transparent';
 
 function Stage({ svg, onClose }: { svg: string; onClose: () => void }) {
   const box = useRef<HTMLDivElement>(null);
@@ -115,24 +114,24 @@ function Stage({ svg, onClose }: { svg: string; onClose: () => void }) {
   const px = dims.current.fit * view.scale;
   return (
     <>
-      <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2" onKeyDown={onKeyDown}>
-        <D.Title className="text-sm font-medium">Mermaid diagram</D.Title>
+      <div className="flex items-center justify-between gap-2 border-b-[1.5px] border-edge px-3 py-2" onKeyDown={onKeyDown}>
+        <D.Title className="font-display text-lg font-extrabold">Mermaid diagram</D.Title>
         <div className="flex items-center gap-1">
-          <button type="button" className={btn} aria-label="Zoom out" disabled={view.scale <= MIN_SCALE} onClick={() => zoom(1 / ZOOM_FACTOR)}>
-            <Minus className="size-4" />
-          </button>
+          <Button variant="ghost" size="icon" aria-label="Zoom out" disabled={view.scale <= MIN_SCALE} onClick={() => zoom(1 / ZOOM_FACTOR)}>
+            <Minus />
+          </Button>
           <span className="w-12 text-center text-xs tabular-nums text-muted-foreground" data-testid="mermaid-zoom-level">
             {Math.round(view.scale * 100)}%
           </span>
-          <button type="button" className={btn} aria-label="Zoom in" disabled={view.scale >= MAX_SCALE} onClick={() => zoom(ZOOM_FACTOR)}>
-            <Plus className="size-4" />
-          </button>
-          <button type="button" className={btn} aria-label="Reset zoom" onClick={reset}>
-            <RotateCcw className="size-4" />
-          </button>
-          <button type="button" className={btn} aria-label="Close" onClick={onClose}>
-            <X className="size-4" />
-          </button>
+          <Button variant="ghost" size="icon" aria-label="Zoom in" disabled={view.scale >= MAX_SCALE} onClick={() => zoom(ZOOM_FACTOR)}>
+            <Plus />
+          </Button>
+          <Button variant="ghost" size="icon" aria-label="Reset zoom" onClick={reset}>
+            <RotateCcw />
+          </Button>
+          <Button variant="ghost" size="icon" aria-label="Close" onClick={onClose}>
+            <X />
+          </Button>
         </div>
       </div>
       <div
@@ -180,7 +179,7 @@ export function MermaidViewer({ svg, open, onOpenChange }: { svg: string; open: 
         <D.Content
           data-testid="mermaid-viewer"
           aria-describedby={undefined}
-          className="fixed inset-y-4 left-1/2 z-50 flex w-4/5 -translate-x-1/2 flex-col overflow-hidden rounded-xl border border-border bg-surface focus:outline-none"
+          className="fixed inset-y-4 left-1/2 z-50 flex w-4/5 -translate-x-1/2 flex-col overflow-hidden rounded-xl border-[1.5px] border-edge bg-popover shadow-sm focus:outline-none"
         >
           <Stage svg={svg} onClose={() => onOpenChange(false)} />
         </D.Content>

@@ -27,11 +27,13 @@ export function useDrawerWidth(label: string, visible: boolean) {
   return {
     area,
     width: width || undefined,
+    /** The drawer hides all that is under it. */
+    covers: width >= areaWidth,
     expanded,
     setExpanded,
     resizeHandle: !expanded && min < areaWidth && (
       <ResizeHandle side="right" label={`Resize ${label}`} value={width} min={min} max={areaWidth}
-        onChange={setChosen} onReset={() => setChosen(undefined)} />
+        className="left-0 justify-start [&>span]:w-1" onChange={setChosen} onReset={() => setChosen(undefined)} />
     ),
     expandButton: (expanded || width < areaWidth) && (
       <Button variant="ghost" size="icon-sm" aria-label={`${expanded ? 'Restore' : 'Expand'} ${label}`}

@@ -39,7 +39,7 @@ export function Sidebar({ pullRequestsByProject }: { pullRequestsByProject?: Rec
           type="button"
           onClick={() => ui().setCmdOpen(true)}
           aria-keyshortcuts={shortcutLabel(paletteKey, true)}
-          className="flex h-9 items-center gap-2 shrink-0 rounded-md border-[1.5px] border-input bg-code px-2 text-left text-muted-foreground hover:bg-accent"
+          className="flex h-8.5 items-center gap-2 shrink-0 rounded-md border-[1.5px] border-input bg-code px-2 text-left text-muted-foreground hover:bg-accent"
         >
           <Search className="size-4 shrink-0" />
           <TruncatedText className="flex-1 truncate text-xs">Search conversations, commands…</TruncatedText>

@@ -1,9 +1,10 @@
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Channel, invoke } from '@tauri-apps/api/core';
-import { Check, ChevronRight, CircleAlert, CircleHelp, Clock, FileText, MessageSquareText, Minus, X, type LucideIcon } from 'lucide-react';
+import { Check, ChevronRight, CircleAlert, CircleHelp, Clock, FileText, LoaderCircle, MessageSquareText, MessageSquareWarning, Minus, X, type LucideIcon } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { errCode, errMsg, type ApiError } from '@/lib/api';
+import { cn } from '@/lib/utils';
 import { useUiStore } from '@/stores/useUiStore';
 import type { ComponentProps, ReactNode } from 'react';
 import { GitHubDetailLink, GitHubDetailMarkdown } from './GitHubDetailMarkdown';
@@ -98,7 +99,7 @@ export type ActivityQuery = ReturnType<typeof usePullRequestActivity>['activity'
 
 export function PullRequestStatusChip({ value, variant, icon: Icon }: { value: string; variant: ComponentProps<typeof Badge>['variant']; icon: LucideIcon }) {
   return (
-    <Badge variant={variant} className="h-auto min-h-5 min-w-0 max-w-full shrink rounded-full font-sans font-medium whitespace-normal">
+    <Badge variant={variant} className="h-auto min-h-5 min-w-0 max-w-full shrink font-sans font-medium whitespace-normal">
       <Icon aria-hidden="true" />
       <span className="min-w-0 wrap-anywhere">{value}</span>
     </Badge>
@@ -109,7 +110,7 @@ type Chip = ComponentProps<typeof PullRequestStatusChip>;
 const statuses: Record<string, Chip> = {
   success: { value: 'Passed', variant: 'success', icon: Check },
   failure: { value: 'Failed', variant: 'danger', icon: X },
-  in_progress: { value: 'Running', variant: 'info', icon: Clock },
+  in_progress: { value: 'Running', variant: 'info', icon: LoaderCircle },
   queued: { value: 'Queued', variant: 'info', icon: Clock },
   pending: { value: 'Pending', variant: 'muted', icon: Clock },
   waiting: { value: 'Waiting', variant: 'warn', icon: Clock },
@@ -119,7 +120,7 @@ const statuses: Record<string, Chip> = {
   timed_out: { value: 'Timed out', variant: 'danger', icon: CircleAlert },
   action_required: { value: 'Action required', variant: 'warn', icon: CircleAlert },
   approved: { value: 'Approved', variant: 'success', icon: Check },
-  changes_requested: { value: 'Changes requested', variant: 'warn', icon: CircleAlert },
+  changes_requested: { value: 'Changes requested', variant: 'danger', icon: MessageSquareWarning },
   commented: { value: 'Commented', variant: 'info', icon: Minus },
   dismissed: { value: 'Dismissed', variant: 'muted', icon: Minus },
 };
@@ -133,9 +134,9 @@ function chipFor(status?: string | null, conclusion?: string | null): Chip {
 
 function Disclosure({ summary, children }: { summary: ReactNode; children: ReactNode }) {
   return (
-    <details className="rounded-md border border-border bg-background">
-      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 rounded-md px-3 py-2 text-xs hover:bg-st-working/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-        <ChevronRight aria-hidden="true" className="size-4 shrink-0 [[open]>&]:rotate-90" />
+    <details className="overflow-hidden rounded-lg border border-border bg-surface">
+      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 px-3 py-2 text-xs hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+        <ChevronRight aria-hidden="true" className="size-4 shrink-0 [[open]>summary>&]:rotate-90" />
         {summary}
       </summary>
       <div className="flex min-w-0 flex-col gap-2 border-t border-border px-3 py-2">{children}</div>
@@ -182,10 +183,10 @@ function JobProgress({ job }: { job: Job }) {
       </>
     }>
       {steps.length === 0 && <p className="text-xs text-muted-foreground">Step details have not been reported.</p>}
-      <ol className="flex flex-col gap-1">
+      <ol className="flex flex-col divide-y divide-border">
         {steps.map((step) => (
-          <li key={step.number} className="flex min-w-0 flex-wrap items-center gap-2 text-xs" aria-current={step.status === 'in_progress' ? 'step' : undefined}>
-            <span className="min-w-0 wrap-anywhere">{step.name}</span>
+          <li key={step.number} className="flex min-w-0 flex-wrap items-center gap-2 py-1.5 text-xs first:pt-0 last:pb-0" aria-current={step.status === 'in_progress' ? 'step' : undefined}>
+            <span className="min-w-0 flex-1 wrap-anywhere">{step.name}</span>
             <PullRequestStatusChip {...chipFor(step.status, step.conclusion)} />
           </li>
         ))}
@@ -200,7 +201,7 @@ export function PullRequestCi({ query, previousCommit }: { query: ActivityQuery;
   const workflows = activity?.workflows.data ?? [];
   return (
     <SectionMessage query={query}>
-      {previousCommit && <p className="text-sm text-warn-fg">The CI details below are for a previous commit.</p>}
+      {previousCommit && <p className="text-sm">The CI details below are for a previous commit.</p>}
       {activity?.checks.error && <PartMessage error={activity.checks.error} />}
       {activity?.workflows.error && <PartMessage error={activity.workflows.error} />}
       {(activity?.checks.error && checks.length > 0 || activity?.workflows.error && workflows.length > 0) && (
@@ -214,7 +215,7 @@ export function PullRequestCi({ query, previousCommit }: { query: ActivityQuery;
         <Disclosure key={`${activity?.headSha}:${run.id}:${run.run_attempt}`} summary={
           <>
             <span className="min-w-0 wrap-anywhere font-medium">{run.name}</span>
-            <Badge variant="muted">Attempt {run.run_attempt}</Badge>
+            <Badge>Attempt {run.run_attempt}</Badge>
             <PullRequestStatusChip {...chipFor(run.status, run.conclusion)} />
           </>
         }>
@@ -228,8 +229,8 @@ export function PullRequestCi({ query, previousCommit }: { query: ActivityQuery;
       {checks.length > 0 && (
         <Disclosure summary={<span>Checks ({checks.length})</span>}>
           {checks.map((check) => (
-            <div key={check.id} className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="min-w-0 wrap-anywhere">{check.name || check.context || 'Unnamed check'}</span>
+            <div key={check.id} className="flex flex-wrap items-center gap-2 border-b border-border pb-2 text-xs last:border-b-0 last:pb-0">
+              <span className="min-w-0 flex-1 wrap-anywhere">{check.name || check.context || 'Unnamed check'}</span>
               <PullRequestStatusChip {...chipFor(check.status || check.state, check.conclusion)} />
               <GitHubDetailLink url={check.detailsUrl || check.targetUrl}>Open check</GitHubDetailLink>
             </div>
@@ -255,7 +256,7 @@ export function PullRequestReview({ query }: { query: ActivityQuery }) {
   const reviews = activity?.reviews.data ?? [];
   return (
     <section aria-labelledby="pr-review-title" className="flex min-w-0 flex-col gap-3">
-      <h3 id="pr-review-title" className="flex items-center gap-2 text-sm font-semibold"><MessageSquareText aria-hidden="true" className="size-4 text-warn-fg" />Review Comments</h3>
+      <h3 id="pr-review-title" className="flex items-center gap-2 font-display text-[15px] font-extrabold"><MessageSquareText aria-hidden="true" className="size-4" />Review Comments</h3>
       <SectionMessage query={query}>
         {activity?.threads.error && <PartMessage error={activity.threads.error} />}
         {activity?.reviews.error && <PartMessage error={activity.reviews.error} />}
@@ -270,15 +271,15 @@ export function PullRequestReview({ query }: { query: ActivityQuery }) {
           return (
             <Disclosure key={thread.id} summary={
               <>
-                <span className="min-w-0 wrap-anywhere font-medium">{thread.path || 'Review thread'}{line ? `:${line}` : ''}</span>
+                <span className={cn('min-w-0 wrap-anywhere font-medium', thread.path && 'font-mono')}>{thread.path || 'Review thread'}{line ? `:${line}` : ''}</span>
                 <Badge variant={thread.isResolved ? 'success' : 'warn'}>{thread.isResolved ? 'Resolved' : 'Unresolved'}</Badge>
-                {thread.isOutdated && <Badge variant="muted">Outdated</Badge>}
+                {thread.isOutdated && <Badge>Outdated</Badge>}
                 <span className="text-muted-foreground">{thread.comments.length} {thread.comments.length === 1 ? 'comment' : 'comments'}</span>
               </>
             }>
               {thread.comments.length === 0 && <p className="text-xs text-muted-foreground">No comments are available for this thread.</p>}
               {thread.comments.map((comment) => (
-                <article key={comment.id} className="flex min-w-0 flex-col gap-1 border-l-2 border-st-working/30 pl-3">
+                <article key={comment.id} className="flex min-w-0 flex-col gap-1 border-l-2 border-border pl-3">
                   <Metadata author={comment.author?.login} date={comment.createdAt} />
                   <GitHubDetailMarkdown body={comment.body} />
                 </article>
@@ -288,7 +289,7 @@ export function PullRequestReview({ query }: { query: ActivityQuery }) {
         })}
         {reviews.length > 0 && <h4 className="text-xs font-semibold text-muted-foreground">Review summaries</h4>}
         {reviews.map((review) => (
-          <article key={review.id} className="flex min-w-0 flex-col gap-2 rounded-md border border-border bg-background p-3">
+          <article key={review.id} className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-surface p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <Metadata author={review.user?.login} date={review.submitted_at} />
               {review.state && <PullRequestStatusChip {...chipFor(review.state)} />}
@@ -304,7 +305,7 @@ export function PullRequestReview({ query }: { query: ActivityQuery }) {
 export function PullRequestDescription({ query, body }: { query: ActivityQuery; body?: string }) {
   return (
     <section aria-labelledby="pr-description-title" className="flex min-w-0 flex-col gap-3">
-      <h3 id="pr-description-title" className="flex items-center gap-2 text-sm font-semibold"><FileText aria-hidden="true" className="size-4 text-git-rename-fg" />Description</h3>
+      <h3 id="pr-description-title" className="flex items-center gap-2 font-display text-[15px] font-extrabold"><FileText aria-hidden="true" className="size-4" />Description</h3>
       <SectionMessage query={query} loading={query.isPending && body === undefined}>
         {body !== undefined && (body.trim()
           ? <GitHubDetailMarkdown body={body} />

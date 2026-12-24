@@ -1,4 +1,4 @@
-import { fileRow, gitStatusMarker, gitStatusPresentation, selectedFileRow } from './fileRows';
+import { fileIcon, fileRow, gitStatusMarker, gitStatusPresentation, selectedFileRow } from './fileRows';
 import { materialFileIcon } from './materialFileIcons';
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from '@/components/ui/empty';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -184,7 +184,7 @@ export function FileTree({ folder, view }: { folder: Folder; view: string }) {
   const root = queries[0];
   return (
     <>
-      <div className="mb-2 flex shrink-0 items-center gap-1">
+      <div className="mb-2 flex shrink-0 items-center gap-1 px-2">
         <Input ref={searchInput} className="min-w-0" aria-label="Search files" placeholder="Search files…" value={searchText}
           onChange={(event) => {
             setSearchText(event.target.value);
@@ -258,11 +258,11 @@ export function FileTree({ folder, view }: { folder: Folder; view: string }) {
                   style={{ top: start, height: size - 2, paddingLeft: 8 + row.depth * 14 }}
                   className={cn('absolute inset-x-0', fileRow,
                     selected && selectedFileRow,
-                    focusIndex === index && 'group-focus-visible/tree:border-ring')}>
+                    focusIndex === index && 'group-focus-visible/tree:border-ring group-focus-visible/tree:ring-2 group-focus-visible/tree:ring-ring group-focus-visible/tree:ring-inset')}>
                   {row.directory ? <ChevronRight className={cn('shrink-0 text-muted-foreground', open && 'rotate-90')} /> : !searching && <span className="size-4 shrink-0" />}
-                  <img src={materialFileIcon(row.name, row.directory)} alt="" data-icon="inline-start" className="size-4 shrink-0" />
-                  <span className={cn('min-w-0 truncate text-left', directoryPath ? 'max-w-[55%]' : 'flex-1', ignored && 'text-git-ignored-fg', change?.className)}>{row.name}</span>
-                  {directoryPath && <span className="min-w-0 flex-1 truncate text-left text-muted-foreground">{directoryPath}</span>}
+                  <img src={materialFileIcon(row.name, row.directory)} alt="" data-icon="inline-start" className={fileIcon} />
+                  <span className={cn('min-w-0 truncate text-left', directoryPath ? 'max-w-[55%]' : 'flex-1', ignored && 'text-git-ignored-fg')}>{row.name}</span>
+                  {directoryPath && <span className="min-w-0 flex-1 truncate text-left font-normal text-muted-foreground">{directoryPath}</span>}
                   {change ? <span aria-hidden="true" className={cn(gitStatusMarker, change.className)}>{change.marker}</span> : null}
                   {query?.isPending ? <Spinner label="Loading folder" className="text-muted-foreground" /> : null}
                   {query?.error ? <span role="img" aria-label={errMsg(query.error)} className="text-destructive">!</span> : null}

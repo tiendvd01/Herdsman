@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowUp } from 'lucide-react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader } from '@/components/ui/dialog';
 import { PromptInput, PromptInputFooter, PromptInputTextarea } from '@/components/composer/PromptInput';
@@ -81,7 +82,7 @@ function NotePrompt({ date, note }: { date: string; note?: Note }) {
         {note?.body.trim() ? <Markdown text={note.body} /> : <p className="text-muted-foreground">Nothing noted yet.</p>}
         <div ref={noteEnd} />
       </div>
-      {append.isError && <p role="alert" className="text-xs text-destructive">{errMsg(append.error)}</p>}
+      {append.isError && <Alert variant="destructive"><AlertDescription>{errMsg(append.error)}</AlertDescription></Alert>}
       <PromptInput onSubmit={(e) => { e.preventDefault(); send(); }}>
         <PromptInputTextarea aria-label="Instruction for Claude" rows={4} autoFocus value={instruction} disabled={append.isPending}
           wrap="soft"
@@ -98,7 +99,7 @@ function NotePrompt({ date, note }: { date: string; note?: Note }) {
           <span role="status" className="truncate text-xs text-muted-foreground">{append.isPending ? 'Claude is writing…' : 'Enter to add · Shift+Enter for a new line'}</span>
           <div className="flex shrink-0 items-center gap-2">
             <select aria-label="Model" value={model} onChange={(e) => setModel(e.target.value)}
-              className="rounded-md border border-input bg-code px-2 py-1 text-xs text-foreground">
+              className="h-7 rounded-md border-[1.5px] border-input bg-surface px-2 text-xs font-medium text-foreground hover:bg-accent">
               {NOTE_MODELS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
             </select>
             <Button type="submit" size="icon" aria-label="Add to note" disabled={!instruction.trim() || append.isPending}>

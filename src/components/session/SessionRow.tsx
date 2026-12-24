@@ -1,4 +1,4 @@
-// A session in the sidebar: its title, state and time, and below them where it works.
+// A session in the sidebar: a robot that tells its state, its title over where it works, and its time.
 import type { ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Folder, GitBranch, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, SquarePen, X } from 'lucide-react';
@@ -18,15 +18,20 @@ import { usePlace } from './PlacePicker';
 import { SessionMenu } from './SessionMenu';
 
 const PULL_STATE = {
-  OPEN: { label: 'Open', icon: GitPullRequest, color: 'text-diff-add-fg' },
-  DRAFT: { label: 'Draft', icon: GitPullRequestDraft, color: '' },
-  MERGED: { label: 'Merged', icon: GitMerge, color: 'text-[color:color-mix(in_srgb,var(--git-graph-purple),var(--foreground)_25%)]' },
-  CLOSED: { label: 'Closed', icon: GitPullRequestClosed, color: 'text-destructive' },
+  OPEN: { label: 'Open', icon: GitPullRequest },
+  DRAFT: { label: 'Draft', icon: GitPullRequestDraft },
+  MERGED: { label: 'Merged', icon: GitMerge },
+  CLOSED: { label: 'Closed', icon: GitPullRequestClosed },
 } as const;
 
-const rowClass = (onView: boolean) => cn('group/row flex cursor-pointer flex-col gap-0.5 rounded-md p-2 transition-colors motion-reduce:transition-none hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground data-menu-open:bg-sidebar-accent',
-  onView && 'bg-sidebar-accent text-sidebar-accent-foreground hover:bg-sidebar-accent');
-const TITLE = 'flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-sm text-left text-sm focus-visible:outline-2 focus-visible:outline-sidebar-ring';
+// The first column is the place of the robot. The list sets its width.
+const rowClass = (onView: boolean) => cn('group/row relative grid cursor-pointer grid-cols-[var(--robot)_minmax(0,1fr)] gap-x-2 gap-y-0.5 rounded-md border-[1.5px] border-transparent px-2 py-1.5 transition-colors *:col-start-2 motion-reduce:transition-none hover:bg-muted data-menu-open:bg-accent',
+  onView && 'border-edge bg-muted');
+const titleClass = (onView: boolean) => cn('order-first flex h-full min-w-0 flex-1 items-center rounded-sm text-left text-sm focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sidebar-ring',
+  onView ? 'font-semibold' : 'font-medium');
+// Stays in the title button, after the title, so that the name of the button ends with the state.
+const ROBOT = 'absolute top-1/2 left-2 size-(--robot) -translate-y-1/2';
+const BUSY = cn(ROBOT, 'p-1.5 text-muted-foreground');
 const CLOSE = 'size-5 opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 focus-visible:ring-inset focus-visible:ring-offset-0 disabled:opacity-0 [&_svg]:size-3';
 const SECOND_LINE = 'flex h-4 items-center gap-1.5 text-xs text-muted-foreground';
 
@@ -55,13 +60,13 @@ export function SessionRow({ session, place, pull, onView, toggle }: {
       <div data-session-id={session.id}
         className={rowClass(onView)}
         onClick={(event) => { if (!(event.target as Element).closest('button')) select(); }}>
-        <div className="flex h-5 items-center gap-1.5">
+        <div className="flex h-5 items-center gap-1">
           {toggle}
-          <button type="button" aria-current={onView ? 'page' : undefined} onClick={select} className={TITLE}>
+          <button type="button" aria-current={onView ? 'page' : undefined} onClick={select} className={titleClass(onView)}>
             <TruncatedText className="min-w-0 flex-1 truncate">{title}</TruncatedText>
             {' '}
-            {closing ? <Spinner label="Closing session" className="text-muted-foreground" />
-              : state !== 'idle' && <StatusDot status={state} />}
+            {closing ? <Spinner label="Closing session" className={BUSY} />
+              : <StatusDot status={state} label={state === 'idle' ? '' : undefined} className={ROBOT} />}
           </button>
           <span className="grid shrink-0 items-center justify-items-end *:col-start-1 *:row-start-1">
             {/* A transparent element still lies over the button, so the time must let the clicks through. */}
@@ -82,7 +87,7 @@ export function SessionRow({ session, place, pull, onView, toggle }: {
           {pull && pullState && (
             <button type="button" aria-label={`Open pull request #${pull.number} on GitHub · ${pullState.label}`}
               title={`${pullState.label} pull request #${pull.number}`}
-              className={cn('flex shrink-0 cursor-pointer items-center gap-0.5 rounded-sm tabular-nums hover:underline focus-visible:outline-2 focus-visible:outline-sidebar-ring', pullState.color)}
+              className="flex shrink-0 cursor-pointer items-center gap-0.5 rounded-sm tabular-nums hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sidebar-ring"
               onClick={() => void openOriginal(pull.repository, pull.number)}>
               <pullState.icon aria-hidden="true" className="size-3" />{pull.number}
             </button>
@@ -111,10 +116,10 @@ export function NewSessionRow({ projectId, chat, onView }: { projectId: string; 
   const select = () => showNewSession(projectId, chat);
 
   return (
-    <div className={cn(rowClass(onView), !onView && 'bg-warn-icon/5 hover:bg-warn-icon/10')}
+    <div className={cn(rowClass(onView), !onView && 'bg-attention/20 hover:bg-attention/35')}
       onClick={(event) => { if (!(event.target as Element).closest('button')) select(); }}>
       <div className={SECOND_LINE}>
-        <SquarePen aria-hidden="true" className="size-3 shrink-0 text-warn-icon" />
+        <SquarePen aria-hidden="true" className={cn(ROBOT, 'p-1.5 text-warn-icon')} />
         <PlaceIcon aria-hidden="true" className="size-3 shrink-0" />
         <TruncatedText className="min-w-0 flex-1 truncate">{label}</TruncatedText>
         <EngineIcon engine={engine} className="size-3" />
@@ -124,10 +129,10 @@ export function NewSessionRow({ projectId, chat, onView }: { projectId: string; 
         </Button>
       </div>
       <div className="flex h-5 items-center">
-        <button type="button" aria-current={onView ? 'page' : undefined} onClick={select} className={TITLE}>
+        <button type="button" aria-current={onView ? 'page' : undefined} onClick={select} className={titleClass(onView)}>
           <TruncatedText className="min-w-0 flex-1 truncate">{title}</TruncatedText>
           <span className="sr-only">, unsent draft</span>
-          {starting ? <Spinner label="Starting" /> : error && <StatusDot status="error" label="Could not start" className="size-2" />}
+          {starting ? <Spinner label="Starting" /> : error && <StatusDot status="error" label="Could not start" />}
         </button>
       </div>
     </div>

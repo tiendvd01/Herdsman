@@ -147,12 +147,12 @@ function ProjectTab({ project, selected, reorder, sessions, closing, onClose }: 
           'flex h-8 min-w-28 max-w-60 shrink items-center rounded-md border-[1.5px] border-transparent pr-0.5 transition-colors motion-reduce:transition-none hover:bg-background/60 data-menu-open:bg-background/60',
           selected && 'sticky inset-x-0 z-10 border-edge bg-background hover:bg-background data-menu-open:bg-background')}>
           <button type="button" role="tab" aria-selected={selected} tabIndex={selected ? 0 : -1} {...reorder.item(project.id)}
-            className={cn('flex h-full min-w-0 flex-1 touch-none items-center gap-1.5 rounded-md pl-1.5 text-left text-xs focus-visible:outline-2 focus-visible:outline-sidebar-ring focus-visible:-outline-offset-2',
+            className={cn('flex h-full min-w-0 flex-1 touch-none items-center gap-1.5 rounded-md pr-0.5 pl-1.5 text-left text-xs focus-visible:outline-2 focus-visible:outline-sidebar-ring focus-visible:-outline-offset-2',
               selected ? 'font-semibold' : 'font-medium')}
             onClick={() => selectProject(project.id)}>
             {project.missing ? (
               <Tooltip content="The project folder no longer exists">
-                <AlertTriangle role="img" aria-label="The project folder no longer exists" className="size-4 shrink-0 text-st-blocked" />
+                <AlertTriangle role="img" aria-label="The project folder no longer exists" className="size-4 shrink-0 text-destructive" />
               </Tooltip>
             ) : (
               <span aria-hidden="true" className="grid size-5 shrink-0 place-items-center rounded-[5px] bg-foreground font-display text-[11px] leading-none font-extrabold text-background">
@@ -163,7 +163,7 @@ function ProjectTab({ project, selected, reorder, sessions, closing, onClose }: 
             {' '}
             <Attention states={sessions.map((session) => shownStatus(session, statuses[session.id], viewed[session.id]))} />
           </button>
-          <Button variant="muted" size="icon-sm" className="size-5 shrink-0 focus-visible:ring-inset focus-visible:ring-offset-0 [&_svg]:size-3"
+          <Button variant="ghost" size="icon-sm" className="size-5 shrink-0 focus-visible:ring-inset focus-visible:ring-offset-0 [&_svg]:size-3"
             aria-label={`Close project ${project.name}`} tabIndex={selected ? 0 : -1} disabled={closing} onClick={() => onClose(project)}>
             <X />
           </Button>
@@ -231,7 +231,7 @@ function ClosedProjects({ projects }: { projects: Project[] }) {
   return (
     <Popover open={open} onOpenChange={(next) => { setOpen(next); if (next) setSearch(''); }}>
       <PopoverTrigger asChild>
-        <Button variant="muted" size="icon-sm" className="shrink-0" aria-label="Add or reopen a project" title="Add or reopen a project">
+        <Button variant="ghost" size="icon-sm" className="shrink-0 hover:bg-background/60" aria-label="Add or reopen a project" title="Add or reopen a project">
           <Plus />
         </Button>
       </PopoverTrigger>

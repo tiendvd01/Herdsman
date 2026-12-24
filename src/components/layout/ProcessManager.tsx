@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Activity, Bot, Cpu, MemoryStick, RefreshCw, TriangleAlert } from 'lucide-react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -12,19 +13,15 @@ import { openSession } from '@/lib/actions';
 import { api, errMsg, type ManagedProcess, type ProcessUsage } from '@/lib/api';
 import { qk } from '@/lib/queries';
 import { sessionPlace } from '@/lib/sessions';
-import { cn } from '@/lib/utils';
 import { ModuleHeader } from './ModuleHeader';
 
 const processKey = ['managed-processes'] as const;
 const groups = [
-  { title: 'Agent sessions', Icon: Bot, tone: 'info', matches: (p: ManagedProcess) => !p.leftover },
-  { title: 'Leftover agent processes', Icon: TriangleAlert, tone: 'warn', matches: (p: ManagedProcess) => p.leftover },
+  { title: 'Agent sessions', Icon: Bot, matches: (p: ManagedProcess) => !p.leftover },
+  { title: 'Leftover agent processes', Icon: TriangleAlert, matches: (p: ManagedProcess) => p.leftover },
 ] as const;
 
-const metrics = {
-  CPU: { Icon: Cpu, text: 'text-git-rename-fg', fill: 'bg-st-working', surface: 'border-st-working/30 bg-st-working/10' },
-  Memory: { Icon: MemoryStick, text: 'text-diff-add-fg', fill: 'bg-st-done', surface: 'border-st-done/30 bg-diff-add' },
-};
+const metrics = { CPU: Cpu, Memory: MemoryStick };
 
 function sumUsage(usage: ProcessUsage[]) {
   return usage.reduce((total, process) => ({
@@ -59,15 +56,15 @@ function UsageSummary({ rows, logicalCpus, totalMemory }: {
 
   return (
     <section aria-label="Total resource usage" className="flex flex-col gap-2 rounded-lg border border-border bg-surface p-3">
-      <h2 className="text-sm font-medium">Total resource usage</h2>
-      <div className="grid grid-cols-2 gap-3">
+      <h2 className="font-display text-[15px] font-extrabold">Total resource usage</h2>
+      <div className="grid grid-cols-2 gap-6">
         <UsageMeter label="CPU" value={cpu}
           detail={logicalCpus > 0 ? `of total CPU · ${logicalCpus} logical CPUs` : 'CPU capacity unavailable'} />
         <UsageMeter label="Memory" value={memoryShare}
           detail={memory != null && totalMemory > 0 ? `${formatMemory(memory)} / ${formatMemory(totalMemory)}` : 'Memory usage unavailable'} />
       </div>
       {(measured < rows.length || total.cpuSamples < usage.length) && (
-        <p className="text-xs text-warn-fg">
+        <p className="text-xs text-muted-foreground">
           Partial measurements · {measured} of {rows.length} sessions sampled
           {total.cpuSamples < usage.length && ` · CPU available for ${total.cpuSamples} of ${usage.length} processes`}
         </p>
@@ -77,15 +74,15 @@ function UsageSummary({ rows, logicalCpus, totalMemory }: {
 }
 
 function UsageMeter({ label, value, detail }: { label: keyof typeof metrics; value: number | null; detail: string }) {
-  const { Icon, text, fill, surface } = metrics[label];
+  const Icon = metrics[label];
   return (
-    <div className={cn('flex min-w-0 flex-col gap-2 rounded-md border p-2', surface)}>
-      <div className={cn('flex flex-wrap items-center justify-between gap-x-2 text-xs', text)}>
-        <span className="inline-flex items-center gap-1.5 font-medium"><Icon className="size-4" aria-hidden="true" />{label}</span>
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 text-xs">
+        <span className="inline-flex items-center gap-1.5 font-semibold"><Icon className="size-4" aria-hidden="true" />{label}</span>
         <span className="font-mono text-sm font-semibold tabular-nums">{formatPercent(value)}</span>
       </div>
-      <div aria-hidden="true" className="h-1.5 overflow-hidden rounded-full bg-background/75">
-        <div className={cn('h-full rounded-full', fill)} style={{ width: `${Math.min(100, Math.max(0, value ?? 0))}%` }} />
+      <div aria-hidden="true" className="h-2 overflow-hidden rounded-full border border-edge bg-code">
+        <div className="h-full bg-foreground" style={{ width: `${Math.min(100, Math.max(0, value ?? 0))}%` }} />
       </div>
       <p className="text-xs text-muted-foreground">{detail}</p>
     </div>
@@ -103,8 +100,8 @@ function RuntimeUsage({ usage, pid, launchCommand }: {
   return (
     <div className="flex basis-full flex-col gap-2">
       <div className="flex flex-wrap gap-2">
-        <Badge variant="info"><Cpu aria-hidden="true" />CPU <span className="font-mono tabular-nums">{formatPercent(total.cpuSamples ? total.cpu : null)}</span></Badge>
-        <Badge variant="success"><MemoryStick aria-hidden="true" />Memory <span className="font-mono tabular-nums">{usage.length ? formatMemory(total.memory) : '—'}</span></Badge>
+        <Badge><Cpu aria-hidden="true" />CPU <span className="font-mono tabular-nums">{formatPercent(total.cpuSamples ? total.cpu : null)}</span></Badge>
+        <Badge><MemoryStick aria-hidden="true" />Memory <span className="font-mono tabular-nums">{usage.length ? formatMemory(total.memory) : '—'}</span></Badge>
       </div>
       {!root?.command && launchCommand && <span className="text-xs text-muted-foreground">Launch command</span>}
       <ProcessCommand command={root?.command ?? launchCommand} />
@@ -115,8 +112,8 @@ function RuntimeUsage({ usage, pid, launchCommand }: {
             {usage.map((process) => (
               <li key={process.pid} className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 <span className="min-w-0 flex-1 break-all text-foreground">{process.name} · PID {process.pid}</span>
-                <span className={cn("font-mono tabular-nums", metrics.CPU.text)}>CPU {formatPercent(process.cpu_percent)}</span>
-                <span className={cn("font-mono tabular-nums", metrics.Memory.text)}>Memory {formatMemory(process.memory_bytes)}</span>
+                <span className="font-mono tabular-nums">CPU {formatPercent(process.cpu_percent)}</span>
+                <span className="font-mono tabular-nums">Memory {formatMemory(process.memory_bytes)}</span>
                 {process.pid !== pid && <ProcessCommand command={process.command} />}
               </li>
             ))}
@@ -172,17 +169,17 @@ export function ProcessManager() {
   return (
     <section aria-labelledby="process-manager-title" className="flex min-h-0 flex-1 flex-col">
       <ModuleHeader id="process-manager-title" title="Process Manager" />
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-3">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-code px-4 py-2">
         <Input ref={searchInput} aria-label="Search processes" placeholder="Search processes…" value={search}
-          className="min-w-36 max-w-sm flex-1" onChange={(event) => setSearch(event.target.value)} />
-        <Button variant="outline" size="icon-sm" aria-label="Refresh processes" title="Refresh processes"
+          className="h-8 min-w-36 max-w-sm flex-1 bg-surface" onChange={(event) => setSearch(event.target.value)} />
+        <Button variant="outline" size="icon" aria-label="Refresh processes" title="Refresh processes"
           disabled={processes.isFetching} onClick={() => void processes.refetch()}>
           <RefreshCw aria-hidden="true" />
         </Button>
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
         {processes.isPending && <Spinner label="Loading processes" className="text-muted-foreground" />}
-        {processes.isError && <p role="alert" className="mb-3 text-sm text-destructive">{errMsg(processes.error)}</p>}
+        {processes.isError && <Alert variant="destructive"><AlertDescription>{errMsg(processes.error)}</AlertDescription></Alert>}
         {processes.data && (
           <UsageSummary rows={allRows} logicalCpus={processes.data.logical_cpus} totalMemory={processes.data.total_memory_bytes} />
         )}
@@ -195,20 +192,20 @@ export function ProcessManager() {
           </Empty>
         )}
         <div className="flex flex-col gap-4">
-          {groups.map(({ title, Icon, tone, matches }) => {
+          {groups.map(({ title, Icon, matches }) => {
             const entries = rows.filter(matches);
             if (!entries.length) return null;
             return (
-              <section key={title} aria-label={title} className="flex flex-col gap-2">
-                <h2 className="flex items-center gap-2 text-sm font-medium">
-                  <Badge variant={tone}><Icon aria-hidden="true" />{entries.length}</Badge>
+              <section key={title} aria-label={title} className="overflow-hidden rounded-lg border-[1.5px] border-edge bg-surface">
+                <h2 className="flex items-center gap-2 border-b border-border bg-code px-3 py-2 font-display text-[15px] font-extrabold">
+                  <Badge className="font-extrabold"><Icon aria-hidden="true" />{entries.length}</Badge>
                   {title}
                 </h2>
-                <ul className="divide-y divide-border rounded-lg border border-border bg-surface">
+                <ul className="divide-y divide-border">
                   {entries.map((p) => (
-                    <li key={`${p.address}:${p.created_ms}`} className="flex flex-wrap items-center gap-3 px-3 py-2 even:bg-muted/30">
-                      <div className="flex min-w-40 flex-1 flex-col gap-1">
-                        <span className="break-all text-sm font-medium">{p.name}</span>
+                    <li key={`${p.address}:${p.created_ms}`} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-3">
+                      <div className="flex min-w-40 flex-1 flex-col gap-0.5">
+                        <span className="break-all text-sm font-semibold">{p.name}</span>
                         <p className="truncate text-xs text-muted-foreground" title={p.cwd}>
                           {[p.project, p.session && sessionPlace(p.session), p.cwd].filter(Boolean).join(' · ')}
                         </p>

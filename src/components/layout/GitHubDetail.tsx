@@ -17,21 +17,22 @@ interface GitHubDetailProps {
 export function GitHubDetail({ repository, number, title, headingRef, status, metadata, actions, tabAccessory, feedback, tabs }: GitHubDetailProps) {
   const titleId = useId();
   return (
-    <article aria-labelledby={titleId} className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <header className="shrink-0 border-b border-border bg-surface px-4 pt-2 pb-4 sm:px-6">
+    // A short window (a high zoom) has no room for the text under a fixed header, so there all of it scrolls.
+    <article aria-labelledby={titleId} className="flex min-h-0 min-w-0 flex-1 flex-col [@media(max-height:30rem)]:block [@media(max-height:30rem)]:overflow-y-auto">
+      <header className="shrink-0 px-4 pt-3 pb-2 sm:px-6">
         <div className="mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <span className="min-w-0 font-mono text-xs wrap-anywhere text-muted-foreground">{repository} <span className="text-foreground">#{number}</span></span>
             {status}
           </div>
           <h2 id={titleId} ref={headingRef} tabIndex={-1} title={title}
-            className="line-clamp-3 wrap-anywhere text-lg leading-snug font-semibold outline-none">{title}</h2>
+            className="line-clamp-3 wrap-anywhere font-display text-[17px] leading-snug font-extrabold outline-none">{title}</h2>
           {metadata && <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">{metadata}</div>}
           <div className="mt-0.5 flex flex-wrap items-center gap-2">{actions}</div>
         </div>
       </header>
       <Tabs defaultValue="summary" className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <div className="shrink-0 border-b border-border bg-background px-4 sm:px-6">
+        <div className="shrink-0 border-b border-border px-4 sm:px-6">
           <div className="mx-auto flex w-full max-w-4xl min-w-0 flex-wrap items-center justify-between gap-x-3">
             <TabsList variant="line" aria-label="Detail sections">
               {tabs.map(({ id, label }) => <TabsTrigger key={id} value={id}>{label}</TabsTrigger>)}

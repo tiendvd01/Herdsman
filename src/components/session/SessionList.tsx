@@ -15,6 +15,10 @@ import { cn } from '@/lib/utils';
 import { useUiStore } from '@/stores/useUiStore';
 import { NewSessionRow, SessionRow } from './SessionRow';
 
+/** The line from the robot of a coordinator to the one of a worker. The last worker ends it. */
+const ELBOW = `relative before:absolute before:-top-1 before:-left-1.25 before:h-7 before:w-2.5 before:rounded-bl-md before:border-b-[1.5px] before:border-l-[1.5px] before:border-edge
+  not-last:after:absolute not-last:after:-top-1 not-last:after:bottom-0 not-last:after:-left-1.25 not-last:after:border-l-[1.5px] not-last:after:border-edge`;
+
 export type ProjectPulls = { repository?: string; error?: string; stale?: boolean; worktreePulls?: WorktreePull[] };
 
 export function SessionList({ project, pulls }: { project: Project; pulls?: ProjectPulls }) {
@@ -61,11 +65,11 @@ export function SessionList({ project, pulls }: { project: Project; pulls?: Proj
 
   return (
     <>
-      <Button data-new-session variant="outline" size="sm" className={cn('shrink-0 justify-start', withoutRow && 'bg-sidebar-accent text-sidebar-accent-foreground')}
+      <Button data-new-session variant="raised" size="sm" className="h-8.5 shrink-0 justify-start px-2"
         aria-current={withoutRow ? 'page' : undefined} onClick={() => showNewSession(project.id)}>
         <Plus aria-hidden="true" /> New session
       </Button>
-      <nav aria-label="Sessions" className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2">
+      <nav aria-label="Sessions" className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2 pb-2 [--robot:--spacing(7)]">
         {list.isPending ? <p role="status" className="p-2 text-xs text-muted-foreground">Loading sessions…</p>
           : !list.data ? (
             <div role="alert" className="flex flex-col items-start gap-2 p-2 text-xs text-destructive">
@@ -86,7 +90,7 @@ export function SessionList({ project, pulls }: { project: Project; pulls?: Proj
               <li key={id}>
                 {row(session, workers.length > 0 && (
                   <>
-                    <Button variant="muted" size="icon-sm" className="size-5 shrink-0 [&_svg]:size-3.5"
+                    <Button variant="muted" size="icon-sm" className="size-5 shrink-0 focus-visible:ring-inset focus-visible:ring-offset-0 [&_svg]:size-3.5"
                       aria-label={`${open ? 'Collapse' : 'Expand'} workers of ${sessionTitle(session)}`}
                       aria-expanded={open} aria-controls={`workers-${id}`} onClick={() => setCollapsed(id, open)}>
                       <ChevronRight aria-hidden="true" className={cn(open && 'rotate-90')} />
@@ -96,8 +100,8 @@ export function SessionList({ project, pulls }: { project: Project; pulls?: Proj
                 ))}
                 {workers.length > 0 && (
                   <ul id={`workers-${id}`} hidden={!open} aria-label={`Workers of ${sessionTitle(session)}`}
-                    className="ml-4 flex flex-col gap-0.5 border-l border-sidebar-border pl-1">
-                    {workers.map((worker) => <li key={worker.id}>{row(worker)}</li>)}
+                    className="my-0.5 ml-6 flex flex-col gap-0.5 pl-1 [--robot:--spacing(6)]">
+                    {workers.map((worker) => <li key={worker.id} className={ELBOW}>{row(worker)}</li>)}
                   </ul>
                 )}
               </li>

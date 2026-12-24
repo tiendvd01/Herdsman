@@ -31,10 +31,10 @@ type NotificationFilter = 'Unread' | 'Read' | 'All';
 type NotificationAction = 'read' | 'unread' | 'delete';
 
 const inboxCheckboxClass = [
-  'grid size-4 shrink-0 appearance-none place-items-center rounded-[2px] border border-input bg-muted text-primary',
-  'hover:border-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50',
-  'checked:border-primary/60 checked:bg-primary/15 checked:before:h-1.5 checked:before:w-2.5 checked:before:-translate-y-px checked:before:-rotate-45 checked:before:border-b-2 checked:before:border-l-2 checked:before:border-current checked:before:content-[""]',
-  'indeterminate:border-primary/60 indeterminate:bg-primary/15 indeterminate:before:h-0.5 indeterminate:before:w-2.5 indeterminate:before:bg-current indeterminate:before:content-[""]',
+  'grid size-4.5 shrink-0 cursor-pointer appearance-none place-items-center rounded-[5px] border-[1.5px] border-edge bg-surface text-primary-foreground',
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50',
+  'checked:bg-primary checked:before:h-1.5 checked:before:w-2.5 checked:before:-translate-y-px checked:before:-rotate-45 checked:before:border-b-2 checked:before:border-l-2 checked:before:border-current checked:before:content-[""]',
+  'indeterminate:bg-primary indeterminate:before:h-0.5 indeterminate:before:w-2.5 indeterminate:before:bg-current indeterminate:before:content-[""]',
   'forced-colors:appearance-auto forced-colors:before:hidden',
 ].join(' ');
 
@@ -94,10 +94,10 @@ interface Snapshot {
 const queryKey = ['pull-requests'] as const;
 export const allProjects = 'all';
 const views = [
-  { key: 'overview', label: 'Overview', countVariant: 'muted', Icon: LayoutGrid },
-  { key: 'authored', label: 'Authored by Me', countVariant: 'success', Icon: GitPullRequestArrow },
-  { key: 'requested', label: 'Review Requested', countVariant: 'info', Icon: ScanEye },
-  { key: 'notifications', label: 'Inbox', countVariant: 'warn', Icon: Inbox },
+  { key: 'overview', label: 'Overview', Icon: LayoutGrid },
+  { key: 'authored', label: 'Authored by Me', Icon: GitPullRequestArrow },
+  { key: 'requested', label: 'Review Requested', Icon: ScanEye },
+  { key: 'notifications', label: 'Inbox', Icon: Inbox },
 ] as const;
 type ContentView = typeof views[number]['key'];
 type Target = { projectId: string; repository: string; number: number; account: string; notificationTitle?: string };
@@ -371,6 +371,7 @@ function messageFor(error: string, stale?: boolean) {
 
 export function PullRequestsView({ tracker }: { tracker: Tracker }) {
   const { detail, projects, projectLists, projectId, notifications, choice, view } = tracker;
+  const viewLabel = views.find(({ key }) => key === view)?.label;
   const projectsById = new Map(projects.map((project) => [project.id, project]));
   const projectOptions = readProjectOrder([...projectsById.keys()]).map((id) => projectsById.get(id)!);
   const projectNames = new Set<string>();
@@ -451,67 +452,68 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
   return (
     <section aria-labelledby="pull-requests-title" className="flex min-h-0 min-w-0 flex-1 flex-col">
       <Tabs value={view} orientation="vertical" onValueChange={(value) => tracker.selectView(value as ContentView)}
-        className="grid min-h-0 min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)]">
-        <header className="col-span-full flex min-h-14 items-center border-b border-border bg-surface">
-          <div className="w-full px-4">
-            <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-2">
-              <h1 id="pull-requests-title" className="flex items-center gap-2 text-sm font-semibold">
-                <GitPullRequest aria-hidden="true" className="size-4 shrink-0 text-git-rename-fg" />
-                Pull Requests
-              </h1>
-              <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
-                {projectOptions.length > 0 && (
-                  <Select value={projectId} onValueChange={tracker.selectProject}>
-                    <SelectTrigger aria-label="Filter by project" className="min-w-0 max-w-full sm:w-52">
-                      <span className="truncate"><SelectValue>{projectsById.get(projectId)?.name ?? 'All projects'}</SelectValue></span>
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectGroup>
-                        <SelectItem value={allProjects}>All projects</SelectItem>
-                        {projectOptions.map(({ id, name, path }) => (
-                          <SelectItem key={id} value={id} title={path} className="h-auto min-h-7 py-1">
-                            <span className="min-w-0 wrap-anywhere">
-                              {name}
-                              {duplicateNames.has(name) && <span className="block text-xs text-muted-foreground">{path}</span>}
-                            </span>
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
-                )}
-                <Button variant="outline" size="sm" disabled={tracker.loading || !desktop} onClick={tracker.refresh}>
-                  <RefreshCw aria-hidden="true" data-icon="inline-start" className={tracker.loading ? 'motion-safe:animate-spin' : undefined} />
-                  {tracker.loading ? 'Refreshing…' : 'Refresh'}
-                </Button>
-              </div>
-            </div>
+        className="grid min-h-0 min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] gap-x-2">
+        {/* Each tile has its upper part here and its lower part in the row below. */}
+        <header className="contents">
+          <div className="tile flex h-panel-bar items-center justify-center rounded-b-none xl:justify-start xl:px-4">
+            <h1 id="pull-requests-title" className="font-display text-[17px] font-extrabold">
+              <GitPullRequest aria-hidden="true" className="size-4.5 xl:hidden" />
+              <span className="sr-only xl:not-sr-only">Pull Requests</span>
+            </h1>
+          </div>
+          <div className="tile flex min-w-0 items-center gap-2 rounded-b-none px-4">
+            <span aria-hidden="true" className="mr-auto shrink-0 font-display text-[17px] font-extrabold">{viewLabel}</span>
+            {projectOptions.length > 0 && (
+              <Select value={projectId} onValueChange={tracker.selectProject}>
+                <SelectTrigger aria-label="Filter by project" className="w-52 min-w-0">
+                  <span className="truncate"><SelectValue>{projectsById.get(projectId)?.name ?? 'All projects'}</SelectValue></span>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectItem value={allProjects}>All projects</SelectItem>
+                    {projectOptions.map(({ id, name, path }) => (
+                      <SelectItem key={id} value={id} title={path} className="h-auto min-h-7 py-1">
+                        <span className="min-w-0 wrap-anywhere">
+                          {name}
+                          {duplicateNames.has(name) && <span className="block text-xs text-muted-foreground">{path}</span>}
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            )}
+            <Button variant="outline" size="sm" className="shrink-0" disabled={tracker.loading || !desktop} onClick={tracker.refresh}>
+              <RefreshCw aria-hidden="true" data-icon="inline-start" className={tracker.loading ? 'motion-safe:animate-spin' : undefined} />
+              {tracker.loading ? 'Refreshing…' : 'Refresh'}
+            </Button>
           </div>
         </header>
 
-        <aside aria-label="Pull request navigation" className="col-start-1 row-start-2 min-h-0 w-14 overflow-y-auto border-r border-border bg-surface px-1 py-3 xl:w-52 xl:px-2">
-          <TabsList aria-label="Pull request views" className="flex h-auto w-full flex-col items-stretch gap-1 bg-transparent p-0">
-            {views.map(({ key, label, countVariant, Icon }) => (
+        <aside aria-label="Pull request navigation" className="tile col-start-1 row-start-2 min-h-0 w-14 overflow-y-auto rounded-t-none border-t-0 p-1 xl:w-57 xl:p-2">
+          <TabsList aria-label="Pull request views" className="flex h-auto w-full flex-col items-stretch gap-0.5 border-0 bg-transparent p-0">
+            {views.map(({ key, label, Icon }) => (
               <TabsTrigger key={key} value={key} title={label}
-                className="h-auto min-h-9 flex-col justify-center gap-0.5 px-1 py-1.5 text-left hover:bg-accent focus-visible:ring-inset aria-selected:bg-accent xl:flex-row xl:justify-start xl:gap-2 xl:px-2">
+                className="h-auto min-h-8.5 flex-col justify-center gap-0.5 rounded-md px-1 py-1.5 text-left text-foreground hover:bg-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background aria-selected:bg-muted aria-selected:font-semibold xl:flex-row xl:justify-start xl:gap-2 xl:px-2 xl:py-0.5">
                 <Icon aria-hidden="true" className="shrink-0" />
                 <span className="sr-only xl:not-sr-only xl:flex-1">{label}</span>
                 {counts[key] !== undefined && (
-                  <Badge variant={counts[key] ? countVariant : 'muted'} className="h-auto rounded-full px-1 tabular-nums">{counts[key]}</Badge>
+                  <span className={cn('grid h-5 min-w-5 shrink-0 place-items-center rounded-[7px] border-[1.5px] border-edge px-1 font-display text-xs leading-none font-extrabold tabular-nums',
+                    key === 'requested' && counts[key] ? 'bg-attention text-attention-foreground' : 'bg-secondary text-secondary-foreground')}>{counts[key]}</span>
                 )}
               </TabsTrigger>
             ))}
           </TabsList>
         </aside>
 
-        <TabsContent ref={scroll} value={view} className="col-start-2 row-start-2 grid min-h-0 min-w-0 grid-cols-[minmax(0,69rem)] content-start justify-center overflow-x-hidden overflow-y-auto px-4 py-6 sm:px-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+        <TabsContent ref={scroll} value={view} className="tile col-start-2 row-start-2 grid min-h-0 min-w-0 grid-cols-[minmax(0,59rem)] content-start justify-center overflow-x-hidden overflow-y-auto rounded-t-none border-t-0 px-4 py-4 sm:px-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
           {tracker.error && (
             <Alert variant={tracker.stale ? 'default' : 'destructive'} className="mb-4">
               <AlertDescription>{messageFor(tracker.error, tracker.stale)}</AlertDescription>
             </Alert>
           )}
             <div className="flex min-w-0 flex-col gap-4">
-              <h2 ref={listTitle} tabIndex={-1} className="sr-only">{views.find(({ key }) => key === view)?.label} list</h2>
+              <h2 ref={listTitle} tabIndex={-1} className="sr-only">{viewLabel} list</h2>
               {tracker.projectQuery.isError && (
                 <Alert variant="destructive">
                   <AlertDescription className="flex flex-wrap items-center gap-2">
@@ -542,27 +544,26 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
                     const available = repository && current && (!current.error || current.stale);
                     return (
                       <section key={id} aria-labelledby={headingId} className={cn('min-w-0', expanded && 'mb-4 last:mb-0')}>
-                        <h3>
+                        <h3 className="mb-1">
                           <button type="button" aria-expanded={expanded} aria-controls={panelId} aria-labelledby={headingId}
                             onClick={() => toggleProject(id)}
-                            className={cn('group flex w-full min-w-0 cursor-pointer items-center gap-3 px-3 text-left text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
-                              expanded ? 'py-2' : 'h-8')}>
-                            <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground motion-safe:transition-transform group-aria-expanded:rotate-90" />
+                            className="group flex h-8 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-3 text-left hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+                            <ChevronRight aria-hidden="true" className="size-4 shrink-0 motion-safe:transition-transform group-aria-expanded:rotate-90" />
                             <span id={headingId} title={name} className="truncate text-sm font-semibold">{repository ?? name}</span>
                           </button>
                         </h3>
-                        <div id={panelId} hidden={!expanded} className="overflow-hidden rounded-lg border border-border bg-card">
+                        <div id={panelId} hidden={!expanded} className="overflow-hidden rounded-lg border-[1.5px] border-edge bg-surface">
                           {expanded && <>
                             {current?.error && (
-                              <Alert variant={current.stale ? 'default' : 'destructive'} className="m-3">
+                              <Alert variant={current.stale ? 'default' : 'destructive'} className="m-3 w-auto">
                                 <AlertDescription>{messageFor(current.error, current.stale)}</AlertDescription>
                               </Alert>
                             )}
                             {!current && <p role="status" className="px-3 py-3 text-sm text-muted-foreground">Loading pull requests…</p>}
                             {available && view !== 'requested' && (
-                              <div role="group" aria-label={`PR status for ${repository}`} className="flex flex-wrap gap-1 border-b border-border bg-surface px-3 py-1.5">
+                              <div role="group" aria-label={`PR status for ${repository}`} className="flex flex-wrap gap-1 border-b border-border bg-code px-3 py-1.5">
                                 {pullStates.map((option) => (
-                                  <Button key={option} size="xs" variant={state === option ? 'secondary' : 'ghost'} aria-pressed={state === option}
+                                  <Button key={option} size="xs" variant={state === option ? 'outline' : 'ghost'} aria-pressed={state === option}
                                     onClick={() => setProjectStates((previous) => ({ ...previous, [filterKey]: option }))}>
                                     {option}
                                   </Button>
@@ -580,15 +581,15 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
                                     const idForRow = rowId(id, repository, pr.number);
                                     const [{ icon: StateIcon, value: state }, ...progress] = pullRequestProgress(pr);
                                     return (
-                                      <tr key={pr.number} className="hover:bg-muted">
+                                      <tr key={pr.number} className="outline-edge hover:bg-muted has-aria-expanded:bg-muted has-aria-expanded:outline-[1.5px]">
                                         <td className="p-0">
                                           <button type="button" id={idForRow} aria-haspopup="dialog" aria-expanded={detailRowId === idForRow} data-github-detail-trigger
-                                            className="flex w-full min-w-0 cursor-pointer items-start gap-2 px-3 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-expanded:bg-primary/8"
+                                            className="flex w-full min-w-0 cursor-pointer items-start gap-2 px-3 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                                             onClick={(event) => {
                                               detailTrigger.current = event.currentTarget;
                                               tracker.openDetail(id, repository, pr.number);
                                             }}>
-                                            <StateIcon aria-hidden="true" className={cn('mt-0.5 size-4 shrink-0', state === 'Open' ? 'text-diff-add-fg' : 'text-muted-foreground')} />
+                                            <StateIcon aria-hidden="true" className={cn('mt-0.5 size-4 shrink-0', state !== 'Open' && 'text-muted-foreground')} />
                                             <span className="flex min-w-0 flex-1 flex-col gap-1">
                                               <span className="line-clamp-2 wrap-anywhere text-sm font-semibold">{pr.title}</span>
                                               <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
@@ -627,15 +628,12 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
                 </Alert>
               ))}
               {showNotifications && (
-                <section aria-labelledby="pull-request-inbox-title" className="flex min-w-0 flex-col gap-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
-                    <h3 id="pull-request-inbox-title" className="flex items-center gap-2 text-sm font-semibold">
-                      <Inbox aria-hidden="true" className="size-4 text-muted-foreground" />
-                      Inbox
-                    </h3>
-                    <div role="group" aria-label="Filter notifications" className="flex gap-1 rounded-md bg-muted p-1">
+                <section aria-labelledby="pull-request-inbox-title" className="flex min-w-0 flex-col">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <h3 id="pull-request-inbox-title" className="sr-only">Inbox</h3>
+                    <div role="group" aria-label="Filter notifications" className="flex gap-0.5 rounded-md border-[1.5px] border-edge bg-code p-0.5">
                       {(['Unread', 'Read', 'All'] as const).map((filter) => (
-                        <Button key={filter} variant={notificationFilter === filter ? 'outline' : 'ghost'} size="xs"
+                        <Button key={filter} variant={notificationFilter === filter ? 'secondary' : 'ghost'} size="xs" className="h-6.5 rounded-sm"
                           aria-pressed={notificationFilter === filter}
                           disabled={tracker.updatingNotifications}
                           onClick={() => {
@@ -649,7 +647,7 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
                     </div>
                   </div>
                   {choice && (
-                    <div role="group" aria-label="Choose a project" className="flex flex-wrap items-center gap-2 rounded-md border border-border px-3 py-2">
+                    <div role="group" aria-label="Choose a project" className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2">
                       <span className="text-xs text-muted-foreground">{choice.event.title}</span>
                       {choice.projects.map((project, i) => (
                         <Button key={project.id} ref={i === 0 ? destination : undefined} variant="outline" size="xs"
@@ -660,7 +658,7 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
                     </div>
                   )}
                   {filteredNotifications.length > 0 && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 px-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-t-lg border-[1.5px] border-b border-edge border-b-border bg-code px-3 py-1.5">
                       <label className="flex min-h-7 cursor-pointer items-center gap-2 text-xs text-muted-foreground">
                         <input type="checkbox" className={inboxCheckboxClass}
                           aria-label="Select all visible notifications"
@@ -676,7 +674,7 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
                             onClick={() => void updateSelection('read')}>Mark as read</Button>
                           <Button variant="ghost" size="xs" disabled={tracker.updatingNotifications || selectedNotifications.every(({ event }) => !event.read)}
                             onClick={() => void updateSelection('unread')}>Mark as unread</Button>
-                          <Button variant="ghost" size="xs" className="text-destructive" disabled={tracker.updatingNotifications}
+                          <Button variant="ghost" size="xs" disabled={tracker.updatingNotifications}
                             onClick={({ currentTarget }) => confirmDelete(currentTarget, selectedNotifications, true)}>Delete</Button>
                         </div>
                       )}
@@ -689,14 +687,14 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
                     </Empty>
                   )}
                   {filteredNotifications.length > 0 && (
-                    <ul className="@container min-w-0 divide-y divide-border overflow-hidden rounded-lg border bg-card">
+                    <ul className="@container min-w-0 divide-y divide-border overflow-hidden rounded-b-lg border-[1.5px] border-t-0 border-edge bg-surface">
                       {filteredNotifications.map((item) => {
                         const { event, repository } = item;
                         const { variant, Icon } = getNotificationType(event.kind);
                         const key = notificationKey(item);
 
                         return (
-                          <li key={key} className={`group ${event.read ? '' : 'bg-primary/5'}`}>
+                          <li key={key} className="group has-checked:bg-muted">
                             <div className="flex min-w-0 items-center gap-2 px-3 py-2 @max-[22rem]:grid @max-[22rem]:grid-cols-[auto_minmax(0,1fr)] @max-[22rem]:items-start">
                               <input type="checkbox" className={inboxCheckboxClass}
                                 aria-label={`Select ${event.title} · ${repository}#${event.number}`}
@@ -714,7 +712,7 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
                               <div className="flex min-w-0 flex-1 flex-col items-start gap-1 @[42rem]:flex-row @[42rem]:items-center @[42rem]:gap-3">
                                 <button type="button"
                                   aria-label={`${event.title} · #${event.number} · Open on GitHub${event.read ? '' : ' (Unread)'}`}
-                                  className={`inline-flex min-h-6 min-w-0 max-w-full cursor-pointer items-center gap-1 rounded-sm text-left text-sm hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring @[42rem]:flex-1 ${event.read ? 'font-normal' : 'font-semibold'}`}
+                                  className={`inline-flex min-h-6 min-w-0 max-w-full cursor-pointer items-center gap-1 rounded-sm text-left text-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring @[42rem]:flex-1 ${event.read ? 'font-normal' : 'font-semibold'}`}
                                   title={event.title}
                                   onClick={() => void tracker.openNotificationOnGitHub(item)}>
                                   <span className="min-w-0 truncate @max-[22rem]:line-clamp-2 @max-[22rem]:wrap-anywhere @max-[22rem]:whitespace-normal">{event.title}</span>
@@ -741,12 +739,12 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
                                 )}
                                 <div role="group" aria-label="Notification actions"
                                   className="pointer-events-none col-start-1 row-start-1 flex items-center justify-end gap-0.5 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 @max-[22rem]:pointer-events-auto @max-[22rem]:opacity-100">
-                                  <Button variant="ghost" size="icon-sm" disabled={tracker.updatingNotifications}
+                                  <Button variant="muted" size="icon-sm" disabled={tracker.updatingNotifications}
                                     aria-label={`${event.read ? 'Mark as unread' : 'Mark as read'}: ${event.title}`} title={event.read ? 'Mark as unread' : 'Mark as read'}
                                     onClick={() => void tracker.updateNotifications([item], event.read ? 'unread' : 'read')}>
                                     {event.read ? <Mail /> : <MailOpen />}
                                   </Button>
-                                  <Button variant="ghost" size="icon-sm" className="text-destructive" disabled={tracker.updatingNotifications}
+                                  <Button variant="muted" size="icon-sm" disabled={tracker.updatingNotifications}
                                     aria-label={`Delete: ${event.title}`} title="Delete"
                                     onClick={({ currentTarget }) => confirmDelete(currentTarget, [item], false)}>
                                     <Trash2 />
@@ -766,7 +764,7 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
 
         <GitHubDetailDrawer kind="Pull request" itemKey={detailKey} headingRef={title}
           triggerRef={detailTrigger} fallbackFocusRef={listTitle}
-          className="relative col-start-2 row-start-2" onClose={tracker.closeDetail}>
+          className="tile relative col-start-2 row-start-2 rounded-t-none border-t-0 bg-transparent" onClose={tracker.closeDetail}>
           {detail && (
             <PullRequestDetails
               key={detailKey}

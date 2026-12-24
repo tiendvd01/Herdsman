@@ -11,6 +11,12 @@ import { isLastInWorktree, sessionFolder, sessionPlace, sessionTitle } from '@/l
 import type { Session } from '@/lib/types';
 import { useUiStore } from '@/stores/useUiStore';
 
+// The check mark is drawn, because the one of the system is blue.
+const CHECKBOX = `grid size-4.5 shrink-0 cursor-pointer appearance-none place-items-center rounded-[5px] border-[1.5px] border-edge bg-surface text-primary-foreground
+  focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50
+  checked:bg-primary checked:before:h-1.5 checked:before:w-2.5 checked:before:-translate-y-px checked:before:-rotate-45 checked:before:border-b-2 checked:before:border-l-2 checked:before:border-current checked:before:content-[""]
+  forced-colors:appearance-auto forced-colors:before:hidden`;
+
 export function CloseSessionDialog() {
   const session = useUiStore((s) => s.closeRequest);
   return session && <Question key={session.id} session={session} />;
@@ -72,13 +78,13 @@ function Question({ session }: { session: Session }) {
       {last && (
         <div className="flex flex-col gap-2 text-xs">
           <label className="flex items-center gap-2">
-            <input type="checkbox" checked={checked} disabled={close.isPending} onChange={(event) => setChecked(event.target.checked)} />
-            <span>Also delete the worktree of <span className="font-mono">{sessionPlace(session, worktrees)}</span>. The branch stays.</span>
+            <input type="checkbox" className={CHECKBOX} checked={checked} disabled={close.isPending} onChange={(event) => setChecked(event.target.checked)} />
+            <span className="min-w-0 wrap-anywhere">Also delete the worktree of <span className="font-mono">{sessionPlace(session, worktrees)}</span>. The branch stays.</span>
           </label>
           {deleteWorktree && dirty.isError && <p role="alert" className="text-destructive">{errMsg(dirty.error)}</p>}
           {deleteWorktree && !!dirty.data?.length && (
-            <div role="alert" className="rounded-md border border-warn-border bg-warn-bg p-3 text-warn-fg">
-              <p className="mb-1 font-medium">
+            <div role="alert" className="rounded-lg border border-border bg-code p-3">
+              <p className="mb-1 font-medium text-destructive">
                 {dirty.data.length === 1 ? 'This file has uncommitted changes that will be lost:' : `These ${dirty.data.length} files have uncommitted changes that will be lost:`}
               </p>
               <ul className="max-h-28 overflow-y-auto font-mono">

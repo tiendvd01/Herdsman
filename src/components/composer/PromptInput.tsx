@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils';
 export function PromptInput({ children, ...props }: ComponentPropsWithoutRef<'form'>) {
   return (
     <form data-slot="prompt-input" className="flex min-h-0 flex-col" {...props}>
-      <div data-slot="input-group" className="relative flex min-h-0 flex-col gap-1 rounded-xl border border-input bg-surface p-2 focus-within:ring-2 focus-within:ring-ring">
+      <div data-slot="input-group" className="relative flex min-h-0 flex-col gap-1 rounded-lg border-[1.5px] border-edge bg-surface p-2 has-[textarea:focus]:ring-1 has-[textarea:focus]:ring-ring">
         {children}
       </div>
     </form>
@@ -19,5 +19,5 @@ export const PromptInputTextarea = forwardRef<HTMLTextAreaElement, ComponentProp
 );
 
 export function PromptInputFooter({ className, ...props }: ComponentPropsWithoutRef<'div'>) {
-  return <div data-slot="input-group-addon" data-align="block-end" className={cn('@container/composer flex min-w-0 items-center gap-1', className)} {...props} />;
+  return <div data-slot="input-group-addon" data-align="block-end" className={cn('@container/composer flex min-w-0 items-center gap-1.5', className)} {...props} />;
 }

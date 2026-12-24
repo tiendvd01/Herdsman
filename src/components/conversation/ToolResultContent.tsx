@@ -10,7 +10,7 @@ const MAX_BYTES = 8 * 1024 * 1024;
 function Parts({ parts, renderText }: { parts: ToolResultPart[]; renderText: (text: string) => ReactNode }) {
   return parts.map((part, index) => {
     if (part?.kind === 'image' && IMAGE_TYPES.has(part.media_type) && typeof part.data_b64 === 'string') {
-      return <img key={index} src={`data:${part.media_type};base64,${part.data_b64}`} alt="Tool result image" decoding="async" className="m-3 max-h-96 max-w-[calc(100%_-_1.5rem)] rounded object-contain" />;
+      return <img key={index} src={`data:${part.media_type};base64,${part.data_b64}`} alt="Tool result image" decoding="async" className="m-3 max-h-96 max-w-[calc(100%_-_1.5rem)] rounded-md object-contain" />;
     }
     if ((part?.kind === 'text' && typeof part.text === 'string') || part?.kind === 'json') {
       return <pre key={index} className="m-0 max-h-64 overflow-auto whitespace-pre-wrap break-words px-3 py-2 font-mono text-content-code">

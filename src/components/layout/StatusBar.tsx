@@ -38,7 +38,7 @@ export function StatusBar({ folder, updateVersion, restarting, onRestartToUpdate
           {connected && !isError && waiting > 0 && <span>{waiting} waiting</span>}
           {data && !data.node_path && (
             <Tooltip content="Node.js not found — agents cannot run">
-              <AlertTriangle className="size-3.5 text-st-blocked" aria-label="Node.js not found" />
+              <AlertTriangle className="size-3.5 text-destructive" aria-label="Node.js not found" />
             </Tooltip>
           )}
         </div>

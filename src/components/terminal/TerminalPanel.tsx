@@ -129,30 +129,30 @@ export function TerminalPanel({ folder, visible }: { folder: Folder; visible: bo
   const Chevron = open ? ChevronDown : ChevronUp;
   return (
     <section ref={panel} data-terminal-panel="" aria-label="Terminal panel"
-      className="relative flex min-w-0 shrink-0 flex-col border-t border-border"
+      className="relative flex min-w-0 shrink-0 flex-col border-t-[1.5px] border-edge"
       style={{ height: open ? height : undefined }}>
       {open && (
         <ResizeHandle side="right" orientation="horizontal" label="Resize terminal panel"
           value={height} min={minHeight} max={maxHeight} onChange={setPreferredHeight}
           onReset={() => setPreferredHeight(undefined)}
-          className="[&>span]:h-0.5 [&>span]:w-8 [&>span]:rounded-full [&>span]:bg-muted-foreground/40" />
+          className="[&>span]:h-1 hover:[&>span]:bg-ring" />
       )}
       <Tabs value={active ?? ''} onValueChange={(address) => {
         setSelected(address);
         setOpen(true);
       }} activationMode="manual" className="flex min-h-0 flex-1 flex-col">
-        <header className="flex h-9 shrink-0 items-center gap-1 bg-surface px-2">
-          <Button variant="ghost" size="icon-sm" aria-label="Terminal" aria-expanded={open} aria-controls={id}
+        <header className="flex h-9 shrink-0 items-center gap-1 px-2">
+          <Button variant="muted" size="icon-sm" aria-label="Terminal" aria-expanded={open} aria-controls={id}
             className="shrink-0" onClick={() => setOpen(!open)}>
             <Chevron aria-hidden="true" />
           </Button>
           {terminals.length > 0 && (
-            <TabsList variant="line" aria-label="Terminals" className="min-w-0 overflow-x-auto">
+            <TabsList aria-label="Terminals" className="h-auto min-w-0 gap-1 overflow-x-auto border-0 bg-transparent p-0">
               {terminals.map(({ address }, index) => {
                 const name = names[address] ?? `Terminal ${index + 1}`;
                 return (
-                  <div key={address} className="flex h-full shrink-0 items-center">
-                    <TabsTrigger value={address} className="max-w-40 shrink-0 whitespace-nowrap"
+                  <div key={address} className="flex h-7 shrink-0 items-center rounded-md border-[1.5px] border-transparent has-[[aria-selected=true]]:border-edge has-[[aria-selected=true]]:bg-secondary">
+                    <TabsTrigger value={address} className="h-full max-w-40 shrink-0 border-0 px-1.5 whitespace-nowrap focus-visible:ring-inset"
                       title={names[address] ?? address} onClick={() => setOpen(true)}
                       onContextMenu={(event) => {
                         event.preventDefault();
@@ -169,8 +169,8 @@ export function TerminalPanel({ folder, visible }: { folder: Folder; visible: bo
                       <SquareTerminal className="shrink-0" aria-hidden="true" />
                       <span className="truncate">{name}</span>
                     </TabsTrigger>
-                    <Button variant="ghost" size="icon-sm" data-close-tab aria-label={`Delete ${name}`}
-                      title={`Delete ${name}`} disabled={close.isPending} className="size-6 shrink-0"
+                    <Button variant="muted" size="icon-sm" data-close-tab aria-label={`Delete ${name}`}
+                      title={`Delete ${name}`} disabled={close.isPending} className="size-5.5 shrink-0 focus-visible:ring-inset focus-visible:ring-offset-0"
                       onClick={() => close.mutate({ folder, address }, {
                         onSuccess: () => {
                           if (terminals.length === 1) requestAnimationFrame(() => add.current?.focus());
@@ -183,7 +183,7 @@ export function TerminalPanel({ folder, visible }: { folder: Folder; visible: bo
               })}
             </TabsList>
           )}
-          <Button ref={add} variant="ghost" size="icon-sm" aria-label={open || active ? 'New terminal' : 'Create terminal'}
+          <Button ref={add} variant="muted" size="icon-sm" aria-label={open || active ? 'New terminal' : 'Create terminal'}
             title="Create terminal" className="shrink-0" disabled={creating || (!active && loadingTerminals)}
             onClick={createTerminal}>
             <Plus aria-hidden="true" />

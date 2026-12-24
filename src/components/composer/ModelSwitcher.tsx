@@ -71,14 +71,14 @@ export function ModelSwitcher({ session, disabled }: { session: Session; disable
     <Button
       variant="ghost"
       size="xs"
-      className="min-w-16 max-w-[180px] justify-start gap-1 font-normal [&_svg]:size-[15px]"
+      className="min-w-16 max-w-[180px] justify-start gap-1"
       aria-label={`Model: ${label}`}
       title={label}
       disabled={disabled || !!unsupported || change.isPending}
     >
       {change.isPending ? <Loader2 className="size-3.5 animate-spin" /> : null}
       <TruncatedText className="truncate">{label}</TruncatedText>
-      <ChevronDown aria-hidden="true" className="ml-auto text-muted-foreground" />
+      <ChevronDown aria-hidden="true" className="ml-auto size-3.5!" />
     </Button>
   );
 

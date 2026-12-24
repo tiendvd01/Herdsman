@@ -14,18 +14,18 @@ function safeUrl(value?: string) {
 
 export function GitHubDetailLink({ url, children }: { url?: string; children: ReactNode }) {
   const href = safeUrl(url);
-  return href ? <a href={href} target="_blank" rel="noopener noreferrer" className="wrap-anywhere text-git-rename-fg underline">{children}</a> : null;
+  return href ? <a href={href} target="_blank" rel="noopener noreferrer" className="wrap-anywhere text-foreground underline underline-offset-2">{children}</a> : null;
 }
 
 const markdownComponents: ComponentProps<typeof ReactMarkdown>['components'] = {
   a: ({ href, children }) => <>{safeUrl(href) ? <GitHubDetailLink url={href}>{children}</GitHubDetailLink> : children}</>,
   img: ({ alt }) => <>{alt}</>,
-  table: ({ children }) => <div className="overflow-x-auto"><table>{children}</table></div>,
+  table: ({ children }) => <div className="hs-table"><table>{children}</table></div>,
 };
 
 export function GitHubDetailMarkdown({ body }: { body: string }) {
   return (
-    <div className="prose-hs min-w-0 wrap-anywhere [&_pre]:overflow-x-auto">
+    <div className="prose-hs min-w-0 wrap-anywhere [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:border [&_pre]:border-border [&_pre]:bg-code [&_pre]:px-3 [&_pre]:py-2 [&_pre]:text-xs [&>:first-child]:mt-0!">
       <ReactMarkdown skipHtml remarkPlugins={[remarkGfm]} urlTransform={(url) => safeUrl(url) ?? ''} components={markdownComponents}>
         {body}
       </ReactMarkdown>

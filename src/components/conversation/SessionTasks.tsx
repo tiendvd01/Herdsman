@@ -6,15 +6,16 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogHeader } from '@/components/ui/dialog';
 import { ResizeHandle } from '@/components/layout/ResizeHandle';
 import { Spinner } from '@/components/ui/spinner';
+import { StatusDot } from '@/components/ui/status-dot';
 import { SubagentDetail } from '@/components/panels/SubagentDetail';
-import { hcSubagentStatus } from '@/components/panels/SubagentTrace';
+import { AgentStatus, hcSubagentStatus } from '@/components/panels/SubagentTrace';
 import { api, errMsg } from '@/lib/api';
 import { qk } from '@/lib/queries';
 import { currentZoomFactor } from '@/lib/uiZoom';
 import { cn } from '@/lib/utils';
 import type { ActivityStatus, AgentNode, OrchestrationWorker, Session } from '@/lib/types';
 import { useSessionStore, type Item } from '@/stores/useSessionStore';
-import { activityStatusLabel, stepStatus } from './ActivityTrace';
+import { activityRobot, activityStatusLabel, stepStatus } from './ActivityTrace';
 import { COLUMN } from './MessageList';
 import { ToolCard } from './ToolCard';
 import { WorkerRosterRow } from './WorkerActivity';
@@ -167,20 +168,21 @@ export function SessionTasks({ session, items, workers = [] }: {
             toggleRoster();
           }
         }}>
-          <Button ref={summary} type="button" variant="secondary" size="xs" className="shrink-0 rounded-full"
+          <Button ref={summary} type="button" variant="outline" size="xs" className="shrink-0 rounded-full px-3"
             aria-expanded={expanded} aria-controls={expanded ? rosterId : undefined} onClick={toggleRoster}>
             <span aria-hidden="true">
-              {active.some((entry) => entry.status === 'running') ? <Spinner /> : active.some(isSubagent) ? <Bot /> : <Terminal />}
+              {active.some((entry) => entry.status === 'running' && isSubagent(entry)) ? <StatusDot status="working" label="" className="size-5!" />
+                : active.some((entry) => entry.status === 'running') ? <Spinner /> : active.some(isSubagent) ? <Bot /> : <Terminal />}
             </span>
             {counts.length ? counts.join(' · ') : 'Recent tasks'}
             {expanded ? <ChevronDown /> : <ChevronUp />}
           </Button>
           {expanded && (
             <div id={rosterId} role="region" aria-label="Session tasks"
-              className="mb-1.5 max-h-[min(14rem,32dvh)] w-full max-w-xl overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-1.5 text-popover-foreground">
+              className="mb-1.5 max-h-[min(14rem,32dvh)] w-full max-w-xl overflow-y-auto overscroll-contain rounded-lg border-[1.5px] border-edge bg-code p-1.5">
               {finishedWorkers.length > 0 && (
                 <div>
-                  <div className="px-2 py-1 text-xs font-medium text-muted-foreground">Workers</div>
+                  <div className="px-2 py-1 font-display text-[15px] font-extrabold">Workers</div>
                   <ul aria-label="Workers">
                     {finishedWorkers.map((worker) => <WorkerRosterRow key={worker.id} sessionId={session.id} worker={worker} />)}
                   </ul>
@@ -188,7 +190,7 @@ export function SessionTasks({ session, items, workers = [] }: {
               )}
               {groups.map(({ label, Icon, entries }) => entries.length > 0 && (
                 <div key={label} className="not-first:mt-1 not-first:border-t not-first:border-border not-first:pt-1">
-                  <div className="px-2 py-1 text-xs font-medium text-muted-foreground">{label}</div>
+                  <div className="px-2 py-1 font-display text-[15px] font-extrabold">{label}</div>
                   <ul aria-label={label}>
                     {entries.map((entry) => (
                       <li key={entry.key}>
@@ -198,13 +200,13 @@ export function SessionTasks({ session, items, workers = [] }: {
                             setSelected(entry);
                             setOpen(true);
                           }}>
-                          <span aria-hidden="true"><Icon /></span>
+                          <span aria-hidden="true">
+                            {isSubagent(entry) ? <StatusDot status={activityRobot[entry.status] ?? 'idle'} label="" className="size-5!" /> : <Icon />}
+                          </span>
                           <span className={cn('min-w-0 flex-1 truncate text-left', !isSubagent(entry) && 'font-mono text-xs')}
                             title={entry.label}>{entry.label}</span>
                           {' '}
-                          <span className={cn('shrink-0 text-xs', entry.status === 'failed' ? 'text-destructive' : 'text-muted-foreground')}>
-                            {activityStatusLabel[entry.status]}
-                          </span>
+                          <AgentStatus status={entry.status} />
                         </Button>
                       </li>
                     ))}
@@ -280,7 +282,7 @@ function TaskSheet({ task, expectedTurnId, sessionId, open, restoreFocus, onStop
   return (
     <div className="pointer-events-none absolute inset-0 z-30 overflow-clip">
       <DialogContent ref={content}
-        className="task-sheet pointer-events-auto absolute inset-x-4 bottom-2 flex max-h-[calc(100%-1rem)] flex-col rounded-xl border border-border bg-popover text-popover-foreground shadow-lg outline-none"
+        className="task-sheet pointer-events-auto absolute inset-x-4 bottom-2 flex max-h-[calc(100%-1rem)] flex-col rounded-lg border-[1.5px] border-edge bg-popover text-popover-foreground outline-none"
         style={{ height: Math.min(height, maxHeight) }}
         onInteractOutside={(event) => {
           const { originalEvent } = event.detail;
@@ -323,7 +325,7 @@ function TaskSheet({ task, expectedTurnId, sessionId, open, restoreFocus, onStop
             ) : <BackgroundOutput task={task} sessionId={sessionId} />}
             {stop.error && <p role="alert" className="break-words text-xs text-destructive">{errMsg(stop.error)}</p>}
             {isActive(task) && (
-              <Button type="button" className="self-end" variant="destructive" size="sm"
+              <Button type="button" className="self-end" variant="outline" size="sm"
                 disabled={stop.isPending || stop.isSuccess || turnChanged || waitingForTurn} onClick={() => stop.mutate()}>
                 {stop.isPending ? <Spinner /> : <Square />}
                 {stop.isPending ? 'Stopping…' : turnChanged ? 'Reopen task to stop' : waitingForTurn ? 'Waiting for turn…' : stop.isSuccess ? 'Stop requested' : 'Stop'}
@@ -347,6 +349,9 @@ function BackgroundOutput({ task, sessionId }: { task: Task; sessionId: string }
     steps: 0, ts: 0,
   } : undefined;
 
-  return command ? <ToolCard item={command} sessionId={sessionId} liveDetails disconnected={task.status === 'unknown'} />
-    : task.agent?.detail && <p className="whitespace-pre-wrap break-words text-sm">{task.agent.detail}</p>;
+  return command ? (
+    <div className="overflow-hidden rounded-lg border border-border">
+      <ToolCard item={command} sessionId={sessionId} liveDetails disconnected={task.status === 'unknown'} />
+    </div>
+  ) : task.agent?.detail && <p className="whitespace-pre-wrap break-words text-sm">{task.agent.detail}</p>;
 }

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Button, Kbd } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -62,7 +63,7 @@ export function KeyboardShortcutsSection() {
           Reset all
         </Button>
       </div>
-      {error && !error.id && <p role="alert" className="text-sm text-destructive">{error.message}</p>}
+      {error && !error.id && <Alert variant="destructive"><AlertDescription>{error.message}</AlertDescription></Alert>}
       <ConfirmDialog open={confirmReset} onOpenChange={(open) => { if (!pending) setConfirmReset(open); }}
         title="Reset all shortcuts?" description="Every shortcut goes back to its default." confirmLabel="Reset all"
         busy={pending} onConfirm={() => void save().finally(() => setConfirmReset(false))}
@@ -76,9 +77,9 @@ export function KeyboardShortcutsSection() {
           const rowError = error?.id === id ? error.message : undefined;
           const errorId = `shortcut-error-${id}`;
           return (
-            <li key={id} className="flex flex-wrap items-center justify-between gap-2 border-b border-border py-2">
+            <li key={id} className="flex flex-wrap items-center justify-between gap-2 border-t border-border py-2">
               <div>
-                <div className="text-sm font-medium">{label}</div>
+                <div className="text-sm font-semibold">{label}</div>
                 <div className="text-xs text-muted-foreground">Default {shortcutLabel(defaultKey)}</div>
               </div>
               {editing === id ? (
@@ -118,7 +119,7 @@ export function KeyboardShortcutsSection() {
                     disabled={binding === defaultKey || !!editing || pending} onClick={() => void save(id)}>Reset</Button>
                 </div>
               )}
-              {rowError && <p id={errorId} role="alert" className="basis-full text-sm text-destructive">{rowError}</p>}
+              {rowError && <Alert id={errorId} variant="destructive" className="basis-full"><AlertDescription>{rowError}</AlertDescription></Alert>}
             </li>
           );
         })}

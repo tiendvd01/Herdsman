@@ -58,10 +58,10 @@ export function GitRemoteControls({ folder, status, pullRequestsByProject }: {
   }
 
   return (
-    <section aria-label="Git remote" className="shrink-0 border-t border-border px-3 py-2">
+    <section aria-label="Git remote" className="shrink-0 border-t border-border px-4 py-2">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <div className="min-w-0 flex-1 text-xs" title={upstream ?? remote ?? undefined}>
-          <div className="truncate font-medium">{branch ?? (head ? 'Detached HEAD' : 'No commits')}</div>
+          <div className="truncate font-semibold">{branch ?? (head ? 'Detached HEAD' : 'No commits')}</div>
           {upstream ? <div className="truncate text-muted-foreground">
             {upstream}{ahead !== null && behind !== null && ` · ${ahead} ahead · ${behind} behind`}
           </div> : branch && remote && <div className="truncate text-muted-foreground">No upstream on {remote}</div>}

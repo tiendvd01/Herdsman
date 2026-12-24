@@ -8,12 +8,14 @@ import { api, errMsg } from '@/lib/api';
 import { interfaceTransition, useReduceInterfaceMotion } from '@/lib/interfaceMotion';
 import { sessionFolder, sessionPlace, useLiveStatus } from '@/lib/sessions';
 import type { OrchestrationWorker, Session } from '@/lib/types';
+import { cn } from '@/lib/utils';
 import { selectSendingPrompt, useSessionStore, type PermissionReq } from '@/stores/useSessionStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { qk, useProjects, useWorktrees } from '@/lib/queries';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader } from '@/components/ui/dialog';
+import { StatusDot } from '@/components/ui/status-dot';
 import { toast } from '@/components/ui/toast';
 import { ENGINE_LABEL } from '@/components/ui/engine-icon';
 import { COLUMN, MessageList, type ConversationQuote } from './MessageList';
@@ -112,14 +114,14 @@ export function SessionView({ session, visible = true }: { session: Session; vis
   const moves = !opening && !view?.closed && folderGone && !busy;
   const needsResume = (stopped || moves) && !cannotContinue;
   const notice = view?.error ? {
-    title: session.listed ? 'Could not connect to the agent' : 'Could not load the whole conversation', text: view.error,
+    title: session.listed ? 'Could not connect to the agent' : 'Could not load the whole conversation', text: view.error, failed: true,
   } : folderGone ? {
     title: 'The folder of this session no longer exists',
     text: cannotContinue ? 'The session cannot continue without the project folder.' : 'The session continues in the project folder.',
   } : stopped ? {
     title: stoppedByRestart ? 'The agent stopped when hc restarted'
       : status === 'error' ? 'The agent stopped unexpectedly' : 'The agent is stopped',
-    text: 'Resume to continue the conversation.',
+    text: 'Resume to continue the conversation.', failed: status === 'error' && !stoppedByRestart,
   } : undefined;
 
   async function resumeAgent() {
@@ -188,16 +190,20 @@ export function SessionView({ session, visible = true }: { session: Session; vis
           onEditMessage={canEdit ? editMessage : undefined} onFork={canFork ? forkConversation : undefined} />
       )}
       {view?.syncError && !view.error ? (
-        <div role="status" className={`${COLUMN} pb-2 text-sm text-muted-foreground`}>
-          Conversation synchronization is incomplete. {view.syncError}
+        <div className={`${COLUMN} pb-2`}>
+          <div role="status" className="rounded-lg border border-border px-3 py-2 text-xs break-words text-muted-foreground">
+            Conversation synchronization is incomplete. {view.syncError}
+          </div>
         </div>
       ) : null}
       {notice ? (
         <div className={`${COLUMN} pb-2`}>
-          <div role="status" className="flex items-start gap-3 rounded-lg border border-border bg-background py-3 pl-4 pr-2">
+          <div role="status" className={cn('flex items-center gap-2 rounded-lg px-3 py-2',
+            notice.failed ? 'border-[1.5px] border-edge bg-failed text-failed-foreground *:[--edge:var(--failed-foreground)]' : 'border border-border bg-surface')}>
+            {notice.failed && <StatusDot status="error" label="" className="size-6 self-start" />}
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="text-sm font-medium">{notice.title}</span>
-              <span className="text-xs text-muted-foreground">{notice.text}</span>
+              <span className="text-sm font-semibold">{notice.title}</span>
+              <span className={cn('text-xs break-words', !notice.failed && 'text-muted-foreground')}>{notice.text}</span>
             </div>
             {(view?.error || needsResume) && (
               <Button size="sm" variant="outline" onClick={resume} disabled={resuming}>
@@ -208,14 +214,15 @@ export function SessionView({ session, visible = true }: { session: Session; vis
         </div>
       ) : null}
       {!view?.closed && !view?.error && !!view?.pending.length && (
-        <div data-slot="session-requests" className="min-h-0 shrink overflow-y-auto">
+        // Above the pinned prompt, which reaches over the requests when a low window leaves the messages no room.
+        <div data-slot="session-requests" className="relative z-10 min-h-0 shrink overflow-y-auto">
           {view.pending.map((p) =>
             <RequestCard key={`${session.id}:${p.id}`} sessionId={session.id} req={p} agentName={agentName} />)}
         </div>
       )}
       {!!workers?.length && (
         // One scroll area, so a low window can still reach both the requests and the controls.
-        <div className="min-h-0 shrink overflow-y-auto">
+        <div className="relative z-10 min-h-0 shrink overflow-y-auto">
           {workers.flatMap(({ title, worker_session_id: workerSession, pending }) => workerSession ? pending.map((p) =>
             <RequestCard key={`${workerSession}:${p.id}`} sessionId={workerSession} req={p} agentName={`Worker “${title}”`}
               focusSessionId={session.id} />) : [])}
@@ -235,7 +242,7 @@ export function SessionView({ session, visible = true }: { session: Session; vis
           }}>
             <textarea
               aria-label="Message"
-              className="min-h-24 resize-y rounded-md border border-input bg-background p-3 text-sm"
+              className="min-h-24 resize-y rounded-md border-[1.5px] border-input bg-code p-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               disabled={resending}
               value={edited?.text ?? ''}
               onChange={(event) => setEdited((current) => current && { ...current, text: event.target.value })}

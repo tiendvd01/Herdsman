@@ -2,7 +2,7 @@ import { TruncatedText } from '@/components/ui/truncated-text';
 // Message box: send, paste/attach images, slash commands, interrupt a turn; permission mode.
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Content as DialogContent } from '@radix-ui/react-dialog';
-import { ArrowUp, FileIcon, FolderIcon, Gauge, GitFork, ImageIcon, Maximize2, Minimize2, Paperclip, Square, X } from 'lucide-react';
+import { ArrowUp, FileIcon, FolderIcon, Gauge, GitFork, ImageIcon, Maximize2, Minimize2, Paperclip, Slash, Square, X } from 'lucide-react';
 import { create } from 'zustand';
 import { skipToken, useIsMutating, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, errCode, errMsg, type PromptQueueAction } from '@/lib/api';
@@ -217,7 +217,10 @@ function promptText(text: string, quote?: ConversationQuote) {
 }
 
 // In a short window an open menu gives its room to the box first, down to its header (1.675rem), p-1 and two h-8 rows.
-const menuFloor = (rows: number) => ({ minHeight: `calc(${2.125 + 1.8 * Math.min(rows, 2)}rem + 2px)` });
+const menuFloor = (rows: number) => ({ minHeight: `calc(${2.125 + 1.8 * Math.min(rows, 2)}rem + 3px)` });
+
+// The focus line of the handle would double the outline of the card, so the grip shows the focus.
+const GRIP = 'task-sheet-handle top-0! *:hidden focus-visible:after:outline-2 focus-visible:after:outline-offset-1 focus-visible:after:outline-ring';
 
 /** `@query` right before the caret: the file mention being typed. */
 const MENTION = /(?:^|\s)@([^\s@]*)$/;
@@ -237,11 +240,12 @@ function UsageLimitBanner({ text, blocked, resetsAt }: { text: string; blocked: 
 
   if (hidden || (resetsAt != null && resetsAt <= Date.now())) return null;
   return (
-    <div className={cn('flex shrink-0 items-center gap-2 rounded-lg border px-3 py-1.5 text-xs',
-      blocked ? 'border-destructive/40 bg-danger-bg text-destructive' : 'border-warn-border bg-warn-bg text-warn-fg')}>
+    <div className={cn('flex shrink-0 items-center gap-2 rounded-lg px-3 py-1.5 text-xs',
+      blocked ? 'border-[1.5px] border-edge bg-failed text-failed-foreground' : 'border border-border bg-surface')}>
       <Gauge aria-hidden="true" className="size-4 shrink-0" />
       <span role={blocked ? 'alert' : 'status'} className="min-w-0 flex-1 break-words">{text}</span>
-      <Button size="icon-sm" variant="ghost" aria-label="Dismiss usage limit warning" onClick={() => setHidden(true)}>
+      <Button size="icon-sm" variant="ghost" className="text-current hover:bg-current/10 hover:text-current active:bg-current/20 focus-visible:ring-current focus-visible:ring-offset-0"
+        aria-label="Dismiss usage limit warning" onClick={() => setHidden(true)}>
         <X />
       </Button>
     </div>
@@ -787,18 +791,18 @@ export function Composer({
             <DialogContent
               ref={sideQuestionSheet}
               style={sideQuestionHeight === null ? undefined : { height: sideQuestionHeight }}
-              className="task-sheet pointer-events-auto absolute inset-x-4 bottom-2 flex h-1/2 max-h-[calc(100%-1rem)] flex-col rounded-xl border border-border bg-popover text-popover-foreground shadow-lg outline-none"
+              className="task-sheet pointer-events-auto absolute inset-x-4 bottom-2 flex h-1/2 max-h-[calc(100%-1rem)] flex-col rounded-lg border-[1.5px] border-edge bg-popover text-popover-foreground outline-none"
               onCloseAutoFocus={(event) => {
                 event.preventDefault();
                 if (!ta.current?.closest('[inert]')) ta.current?.focus();
               }}>
               <ResizeHandle side="left" orientation="horizontal" label="Resize side question"
                 value={sideQuestionHeight ?? sideQuestionSheet.current?.offsetHeight ?? SIDE_QUESTION_MIN} min={SIDE_QUESTION_MIN} max={Math.max(SIDE_QUESTION_MIN, viewportHeight - 80)}
-                onChange={setSideQuestionHeight} onReset={() => setSideQuestionHeight(null)} />
+                onChange={setSideQuestionHeight} onReset={() => setSideQuestionHeight(null)} className={`${GRIP} h-3!`} />
               <div className="flex shrink-0 items-center justify-between gap-2 px-4 pb-2 pt-4">
                 <DialogHeader title="Side question" />
                 <DialogClose asChild>
-                  <Button variant="ghost" size="icon-sm" aria-label="Close"><X /></Button>
+                  <Button variant="muted" size="icon-sm" aria-label="Close"><X /></Button>
                 </DialogClose>
               </div>
               <div ref={sideQuestionScroll} role="region" aria-label="Side question response" tabIndex={0}
@@ -840,7 +844,7 @@ export function Composer({
           updateQueue={updateQueue} onSelect={setPreview} />
       )}
       {slash.length ? (
-        <div className="flex max-h-72 shrink-[100] flex-col rounded-lg border border-border bg-surface p-1" style={menuFloor(slash.length)}>
+        <div className="flex max-h-72 shrink-[100] flex-col rounded-lg border-[1.5px] border-edge bg-popover p-1 shadow-sm" style={menuFloor(slash.length)}>
           <span className="shrink-0 px-2 py-1.5 text-xs font-medium text-muted-foreground">Commands</span>
           <div ref={slashListRef} role="listbox" aria-label="Slash commands" className="flex min-h-0 flex-col overflow-y-auto">
             {slash.map((s, i) => (
@@ -850,7 +854,7 @@ export function Composer({
                 aria-selected={i === slashIdx}
                 key={s.cmd}
                 title={s.label ? `${s.cmd}\n${s.desc}` : s.desc}
-                className={cn('flex h-8 shrink-0 items-center gap-3 rounded px-2 text-left', i === slashIdx ? 'bg-accent' : 'hover:bg-accent')}
+                className={cn('flex h-8 shrink-0 items-center gap-3 rounded-sm border-[1.5px] border-transparent px-2 text-left hover:bg-accent', i === slashIdx && 'border-edge bg-accent')}
                 onMouseMove={() => setSlashIdx(i)}
                 onClick={() => pickSlash(s.cmd)}
               >
@@ -858,7 +862,7 @@ export function Composer({
                   {s.label ?? s.cmd}
                   {s.hint ? <span className="ml-1.5 text-muted-foreground">{s.hint}</span> : null}
                 </span>
-                {s.source ? <Badge variant="outline" className="shrink-0 px-1.5 py-0">{s.source}</Badge> : null}
+                {s.source ? <Badge className="px-1.5">{s.source}</Badge> : null}
                 <TruncatedText className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{s.desc}</TruncatedText>
               </button>
             ))}
@@ -866,7 +870,7 @@ export function Composer({
         </div>
       ) : null}
       {mentions.length ? (
-        <div className="flex max-h-72 shrink-[100] flex-col rounded-lg border border-border bg-surface p-1" style={menuFloor(mentions.length)}>
+        <div className="flex max-h-72 shrink-[100] flex-col rounded-lg border-[1.5px] border-edge bg-popover p-1 shadow-sm" style={menuFloor(mentions.length)}>
           <span className="shrink-0 px-2 py-1.5 text-xs font-medium text-muted-foreground">Files</span>
           <div ref={mentionListRef} role="listbox" aria-label="File mentions" className="flex min-h-0 flex-col overflow-y-auto">
             {mentions.map((f, i) => (
@@ -876,7 +880,7 @@ export function Composer({
                 aria-selected={i === mentionIdx}
                 key={f.path}
                 title={f.path}
-                className={cn('flex h-8 shrink-0 items-center gap-2 rounded px-2 text-left', i === mentionIdx ? 'bg-accent' : 'hover:bg-accent')}
+                className={cn('flex h-8 shrink-0 items-center gap-2 rounded-sm border-[1.5px] border-transparent px-2 text-left hover:bg-accent', i === mentionIdx && 'border-edge bg-accent')}
                 onMouseMove={() => setMentionIdx(i)}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => pickMention(f.path, f.directory)}
@@ -930,6 +934,7 @@ export function Composer({
             max={editorMax}
             onChange={setComposerHeight}
             onReset={() => setComposerHeight(COMPOSER.def)}
+            className={GRIP}
           />
         ) : null}
         {!launch && <UsageIndicators sessionId={sessionId} contextWindow={contextWindow}
@@ -1037,7 +1042,7 @@ export function Composer({
           }}
           placeholder={placeholder}
           className={cn(
-            'block min-h-[40px] w-full resize-none overflow-x-hidden overflow-y-auto bg-transparent px-0.5 text-content placeholder:text-muted-foreground focus:outline-none',
+            'block min-h-[40px] w-full resize-none overflow-x-hidden overflow-y-auto bg-transparent px-1 text-content placeholder:text-muted-foreground focus:outline-none',
             // Expanded: saved height, but shrink when the pane is short so the toolbar stays on screen.
             expanded ? 'shrink' : 'max-h-60 field-sizing-content',
           )}
@@ -1057,14 +1062,14 @@ export function Composer({
               }}
             />
             <Tooltip content="Attach files, drop files, or paste an image">
-              <Button variant="ghost" size="icon-sm" className="shrink-0" aria-label="Attach files" onClick={() => fileRef.current?.click()} disabled={disabled}>
+              <Button variant="muted" size="icon-sm" className="shrink-0" aria-label="Attach files" onClick={() => fileRef.current?.click()} disabled={disabled}>
                 <Paperclip />
               </Button>
             </Tooltip>
             {session ? <>
               <Tooltip content={expanded ? 'Collapse editor (Esc)' : 'Expand editor'}>
                 <Button
-                  variant="ghost"
+                  variant={expanded ? 'secondary' : 'muted'}
                   size="icon-sm"
                   className="shrink-0"
                   aria-label={expanded ? 'Collapse editor' : 'Expand editor'}
@@ -1076,16 +1081,15 @@ export function Composer({
                 </Button>
               </Tooltip>
               <Button
-                variant="ghost"
+                variant={slashOpen ? 'secondary' : 'muted'}
                 size="icon-sm"
                 aria-label="Slash commands"
                 aria-expanded={slash.length > 0}
-                className={cn('shrink-0 font-mono text-sm font-normal', slashOpen && 'bg-accent')}
+                className="shrink-0"
                 onClick={() => setSlashOpen((o) => !o)}
               >
-                /
+                <Slash />
               </Button>
-              <span aria-hidden="true" className="mx-0.5 h-3.5 w-px shrink-0 bg-border @max-[34rem]/composer:hidden" />
               <ModeSwitcher session={session} mode={mode} />
               <ModelSwitcher session={session} disabled={disabled || !!onNeedResume} />
               {(engine === 'codex' || engine === 'claude') && <ReasoningSwitcher session={session} disabled={!!disabled || !!onNeedResume || working || sending} />}
@@ -1100,7 +1104,7 @@ export function Composer({
           )}
           {working && (
             <Tooltip content="Stop (Esc)">
-              <Button size="icon-sm" className="shrink-0" variant="destructive" type="button"
+              <Button size="icon" className="shrink-0" type="button"
                 onClick={() => { void interrupt(); ta.current?.focus(); }} disabled={disabled || stopping}
                 aria-label="Stop" aria-keyshortcuts="Escape">
                 <Square aria-hidden="true" fill="currentColor" />
@@ -1109,7 +1113,7 @@ export function Composer({
           )}
           {!showStop && (
             <Button
-              size="icon-sm"
+              size="icon"
               className="shrink-0"
               type="submit"
               disabled={disabled || (launch && !launch.onSend) || !text.trim() || sending || changingReasoning || readingAttachments > 0}

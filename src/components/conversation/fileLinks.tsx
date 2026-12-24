@@ -46,7 +46,7 @@ export function FileLink({ sessionId, path, position, open, children }: {
       path={target}
       open={open}
       position={position}
-      className="max-w-full cursor-pointer wrap-anywhere text-left text-primary underline underline-offset-2 focus-visible:outline-ring"
+      className="max-w-full cursor-pointer wrap-anywhere text-left text-primary underline underline-offset-2 focus-visible:outline-offset-1"
     >
       {label}
     </FileLinkButton>

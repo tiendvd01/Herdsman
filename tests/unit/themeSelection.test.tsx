@@ -51,14 +51,14 @@ describe('resolveThemeId', () => {
 describe('theme on <html>', () => {
   it('writes the colours and the dark class for the theme in effect', () => {
     renderHook(() => useThemeEffect(), { wrapper });
-    expect(html().style.getPropertyValue('--background')).toBe('#e7e9f2');
+    expect(html().style.getPropertyValue('--background')).toBe('#fefefd');
     const lightIgnored = html().style.getPropertyValue('--git-ignored-fg');
     expect(lightIgnored).toMatch(/^#[\da-f]{6}$/i);
     expect(html().classList.contains('dark')).toBe(false);
     act(() => useUiStore.setState({ lightTheme: 'paper' }));
     expect(html().style.getPropertyValue('--background')).toBe('#f6f1e7');
     act(() => useUiStore.setState({ theme: 'dark' }));
-    expect(html().style.getPropertyValue('--background')).toBe('#232635');
+    expect(html().style.getPropertyValue('--background')).toBe('#1c1c1d');
     expect(html().classList.contains('dark')).toBe(true);
     const darkIgnored = html().style.getPropertyValue('--git-ignored-fg');
     expect(darkIgnored).toMatch(/^#[\da-f]{6}$/i);
@@ -104,7 +104,7 @@ describe('theme on <html>', () => {
       colors: { background: '#ffffff', foreground: '#09090b' },
     } }));
     bootTheme();
-    expect(html().style.getPropertyValue('--background')).toBe('#e7e9f2');
+    expect(html().style.getPropertyValue('--background')).toBe('#fefefd');
   });
 
   it('derives the ignored foreground when restoring an older cached custom theme', () => {

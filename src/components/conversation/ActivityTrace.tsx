@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from 'react';
 import { Activity, ChevronDown, CircleAlert, CircleStop } from 'lucide-react';
 import { Trace, TraceIcon, TraceLine, TraceTitle } from '@/components/ui/trace';
-import type { ActivityStatus } from '@/lib/types';
+import type { ActivityStatus, SessionStatus } from '@/lib/types';
 import type { Item } from '@/stores/useSessionStore';
 import { cn } from '@/lib/utils';
 import type { ActivityRow } from './conversationRows';
@@ -18,6 +18,9 @@ export const activityStatusLabel: Record<ActivityStatus, string> = {
   stopped: 'Stopped',
   unknown: 'Status unknown',
 };
+
+/** The robot of an agent in each state; the idle one where there is none. */
+export const activityRobot: Partial<Record<ActivityStatus, SessionStatus>> = { running: 'working', blocked: 'blocked', completed: 'done', failed: 'error' };
 
 export function stepStatus(item: Item, active: boolean, ended: boolean, waiting?: ReadonlySet<string>): ActivityStatus {
   const unresolved = ended || !active ? 'unknown' : 'running';
@@ -67,18 +70,18 @@ export function ActivityTrace({ row, statuses, disclosure, children }: {
   const count = row.steps.length;
   const labels = [running && 'In progress', failed && 'Failed', stopped && 'Stopped'].filter(Boolean);
   return (
-    <Trace>
+    <Trace className="gap-0">
       <button type="button" className="cursor-pointer py-1.5" aria-expanded={open} aria-controls={id}
         onClick={() => disclosure.onOpenChange(!open)}>
-        <TraceLine status={failed ? 'error' : running ? 'running' : undefined}>
+        <TraceLine status={running ? 'running' : undefined}>
           <TraceIcon><Icon /></TraceIcon>
           <TraceTitle>Activity · {count} {count === 1 ? 'step' : 'steps'}</TraceTitle>
-          {labels.length > 0 && <span>· {labels.join(' · ')}</span>}
+          {labels.length > 0 && <span className="-ml-1">· {labels.join(' · ')}</span>}
           <TraceIcon><ChevronDown className={cn(open && 'rotate-180')} /></TraceIcon>
         </TraceLine>
       </button>
       <div id={id} hidden={!open}>
-        {open && <ol aria-label="Activity steps" className="ml-2 flex flex-col gap-2 border-l border-border pl-3">{children}</ol>}
+        {open && <ol aria-label="Activity steps" className="divide-y divide-border overflow-hidden rounded-lg border border-border">{children}</ol>}
       </div>
     </Trace>
   );

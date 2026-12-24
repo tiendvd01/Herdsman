@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { open } from '@tauri-apps/plugin-dialog';
 import { RefreshCw } from 'lucide-react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -42,27 +43,27 @@ export function ProjectSkillsSection({ projectId }: { projectId: string }) {
   };
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex gap-2">
-        <Input aria-label="Search skills" placeholder="Search skills" value={search} onChange={(event) => setSearch(event.target.value)} />
+    <div className="mx-auto flex w-full max-w-[60rem] flex-col gap-3">
+      <div className="flex flex-wrap gap-2">
+        <Input className="min-w-44 flex-1" aria-label="Search skills" placeholder="Search skills" value={search} onChange={(event) => setSearch(event.target.value)} />
         <Button variant="outline" disabled={catalog.isFetching} onClick={() => void catalog.refetch()}>
           <RefreshCw data-icon="inline-start" /> Refresh
         </Button>
       </div>
       {catalog.isPending && <p role="status" className="text-sm text-muted-foreground">Loading skills…</p>}
-      {catalog.isError && <p role="alert" className="text-sm text-destructive">Could not load skills. {errMsg(catalog.error)}</p>}
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {catalog.isError && <Alert variant="destructive"><AlertDescription>Could not load skills. {errMsg(catalog.error)}</AlertDescription></Alert>}
+      {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
       {catalog.data && (
         <>
           <p className="text-xs text-muted-foreground">Enabled skills apply to new Claude sessions in this project.</p>
           {rows?.length === 0 && <p className="text-sm text-muted-foreground">{term ? 'No matching skills.' : 'No skills found. Add a folder containing skill directories.'}</p>}
           <ul className="divide-y divide-border">
             {rows?.map((skill) => (
-              <li key={JSON.stringify([skill.source_id, skill.directory])} className="flex items-start justify-between gap-4 py-3">
-                <div className="flex min-w-0 flex-col gap-1">
-                  <span className="break-words text-sm font-medium">{skill.name}</span>
+              <li key={JSON.stringify([skill.source_id, skill.directory])} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-3">
+                <div className="flex min-w-40 flex-1 flex-col gap-0.5">
+                  <span className="break-words text-sm font-semibold">{skill.name}</span>
                   {skill.description && <span className="text-xs text-muted-foreground">{skill.description}</span>}
-                  <span className="break-all text-xs text-muted-foreground">{pathLabel(skill.path)}</span>
+                  <span className="font-mono text-xs break-all text-muted-foreground">{pathLabel(skill.path)}</span>
                   {skill.reason && <span className="text-xs text-muted-foreground">{skill.reason}</span>}
                 </div>
                 {skill.native ? <Badge variant="outline">{skill.global ? 'Claude global' : 'Claude project'} · Read only</Badge> : (
@@ -79,7 +80,7 @@ export function ProjectSkillsSection({ projectId }: { projectId: string }) {
             ))}
           </ul>
           <section className="flex flex-col gap-2 border-t border-border pt-4">
-            <h3 className="text-sm font-medium">Skill sources</h3>
+            <h3 className="font-display text-[15px] font-extrabold">Skill sources</h3>
             <form className="flex flex-wrap gap-2" onSubmit={(event) => {
               event.preventDefault();
               setPickerError('');
@@ -91,8 +92,8 @@ export function ProjectSkillsSection({ projectId }: { projectId: string }) {
             </form>
             {catalog.data.sources.map((source) => (
               <div key={source.id} className="flex items-center justify-between gap-3 py-1">
-                <div className="min-w-0 break-all text-xs text-muted-foreground">
-                  {source.id === 'shared' && <span className="mr-2 font-medium text-foreground">Shared library</span>}
+                <div className="min-w-0 font-mono text-xs break-all text-muted-foreground">
+                  {source.id === 'shared' && <span className="mr-2 font-sans font-semibold text-foreground">Shared library</span>}
                   {pathLabel(source.path)} {!source.available && <Badge variant="outline">Unavailable</Badge>}
                 </div>
                 {source.id !== 'shared' && <Button variant="outline" size="sm" disabled={change.isPending} onClick={() => {

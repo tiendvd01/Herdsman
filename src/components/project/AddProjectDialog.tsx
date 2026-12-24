@@ -90,9 +90,9 @@ export function AddProjectDialog({ open, onOpenChange, onAdded }: {
           )}
           {saved.isSuccess && saved.data.length === 0 && <p className="text-sm text-muted-foreground">No closed projects.</p>}
           {saved.data && saved.data.length > 0 && (
-            <ul className="flex max-h-48 flex-col gap-2 overflow-y-auto">
+            <ul className="-mr-2 max-h-48 divide-y divide-border overflow-y-auto pr-2">
               {saved.data.map((project) => (
-                <li key={project.id} className="flex items-center gap-2 py-1">
+                <li key={project.id} className="flex items-center gap-2 py-1.5">
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium" title={project.name}>{project.name}</p>
                     <p className="truncate text-xs text-muted-foreground" title={project.path}>{project.path}</p>
@@ -141,7 +141,7 @@ export function AddProjectDialog({ open, onOpenChange, onAdded }: {
               placeholder="Defaults to the folder name"
             />
           </div>
-          {err ? <p className="rounded-md border border-destructive/40 bg-danger-bg px-3 py-2 text-xs text-destructive">{err}</p> : null}
+          {err ? <p className="rounded-lg border-[1.5px] border-edge bg-failed px-3 py-2 text-sm wrap-anywhere text-failed-foreground">{err}</p> : null}
           <DialogFooter>
             <Button variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
