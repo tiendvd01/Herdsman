@@ -205,7 +205,10 @@ export type GitHubItemAction =
   | { type: 'markReady' }
   | { type: 'close' | 'reopen'; pull: boolean }
   | { type: 'label' | 'assignee'; id: string; on: boolean }
-  | { type: 'reviewer'; id: string };
+  | { type: 'reviewer'; id: string }
+  /** `head` is the commit that `line` belongs to. The left side has the deleted lines. */
+  | { type: 'lineComment'; head: string; path: string; line: number; side: 'LEFT' | 'RIGHT'; body: string }
+  | { type: 'reply'; thread: string; body: string };
 
 export interface PullRequestFile {
   filename: string;
@@ -396,8 +399,9 @@ export const api = {
     invoke<{ labels: Nodes<GitHubLabel>; assignableUsers: Nodes<GitHubPerson> }>('github_item_options', { account, repository, search }),
   githubItemAction: (account: string, id: string, action: GitHubItemAction) =>
     invoke<void>('github_item_action', { account, id, action }),
-  pullRequestFiles: (account: string, repository: string, number: number) =>
-    invoke<PullRequestFile[]>('pull_request_files', { account, repository, number }),
+  /** Fails when `head` is not the latest commit. */
+  pullRequestFiles: (account: string, repository: string, number: number, head: string) =>
+    invoke<PullRequestFile[]>('pull_request_files', { account, repository, number, head }),
   notesList: () => invoke<Note[]>('notes_list'),
   noteRemove: (id: string) => invoke<void>('note_remove', { id }),
   /** Claude writes what `instruction` asks for as bullets and adds them to the end of that day's note. */

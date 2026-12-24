@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CircleDot, CircleX, Clock, GitMerge, GitPullRequest, Plus, UserRoundCheck } from 'lucide-react';
 import { create } from 'zustand';
@@ -55,9 +55,9 @@ export function useGitHubItem<Item extends IssueItem | PullItem>(account: string
   return { account, repository, number, data, item: data?.item, error, busy, act };
 }
 
-type Control<Item extends IssueItem | PullItem> = ReturnType<typeof useGitHubItem<Item>>;
+export type Control<Item extends IssueItem | PullItem> = ReturnType<typeof useGitHubItem<Item>>;
 
-const textarea = 'w-full min-w-0 rounded-md border-[1.5px] border-input bg-code px-3 py-1.5 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
+export const textarea = 'w-full min-w-0 rounded-md border-[1.5px] border-input bg-code px-3 py-1.5 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
 
 const mergeMethods = [
   { method: 'SQUASH', label: 'Squash and merge', allowed: 'squashMergeAllowed' },
@@ -207,26 +207,47 @@ export function PullRequestActions({ isDraft, own, ...props }: PullRequestAction
   );
 }
 
-/** Comments that are not sent yet, by item, so that closing the details does not lose them. */
+/** Comments that are not sent yet, by item, line or thread, so that closing the details does not lose them. */
 const useCommentDrafts = create<Record<string, string>>(() => ({}));
 
-/** The comment field of an item, with the button that closes or reopens it. */
-export function ItemFooter<Item extends IssueItem | PullItem>({ control, pull }: { control: Control<Item>; pull: boolean }) {
-  const { account, repository, number, item, error, busy, act } = control;
-  const key = `${repository}#${number}`;
+/** The unsent text at `key`, the props of its field, and how it goes to GitHub. */
+export function useCommentDraft<Item extends IssueItem | PullItem>(
+  { account, item, busy, act }: Control<Item>, key: string, action: (body: string) => GitHubItemAction, onSent?: () => void,
+) {
   const draft = useCommentDrafts((drafts) => drafts[key] ?? '');
   const write = (text: string) => useCommentDrafts.setState({ [key]: text });
-  const noun = pull ? 'PR' : 'issue';
-  const change = item?.state === 'OPEN' ? item.viewerCanClose && 'close' : item?.state === 'CLOSED' && item.viewerCanReopen && 'reopen';
 
   async function send() {
     if (!item || busy || !draft.trim()) return;
     // Taken out first, so that it cannot be sent twice.
     write('');
-    const reason = await act({ type: 'comment', body: draft });
+    const reason = await act(action(draft));
     if (reason) write([draft, useCommentDrafts.getState()[key]].filter(Boolean).join('\n\n'));
     toast(reason ?? 'Comment posted.', reason ? 'error' : 'info');
+    if (!reason) onSent?.();
   }
+
+  const field = {
+    placeholder: `Comment as @${account}`,
+    value: draft,
+    readOnly: busy,
+    onChange: (event: ChangeEvent<HTMLTextAreaElement>) => write(event.target.value),
+    onKeyDown: (event: KeyboardEvent) => {
+      if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || event.nativeEvent.isComposing) return;
+      event.preventDefault();
+      void send();
+    },
+  };
+  return { draft, field, send };
+}
+
+/** The comment field of an item, with the button that closes or reopens it. */
+export function ItemFooter<Item extends IssueItem | PullItem>({ control, pull }: { control: Control<Item>; pull: boolean }) {
+  const { repository, number, item, error, busy, act } = control;
+  const { draft, field, send } = useCommentDraft(control, `${repository}#${number}`, (body) => ({ type: 'comment', body }));
+  const noun = pull ? 'PR' : 'issue';
+  const change = item?.state === 'OPEN' ? item.viewerCanClose && 'close' : item?.state === 'CLOSED' && item.viewerCanReopen && 'reopen';
+
   async function setOpen(type: 'close' | 'reopen') {
     const reason = await act({ type, pull }, () => ({ state: type === 'close' ? 'CLOSED' : 'OPEN' }) as Partial<Item>);
     toast(reason ?? `${type === 'close' ? 'Closed' : 'Reopened'} ${noun} #${number}.`, reason ? 'error' : 'info');
@@ -239,13 +260,7 @@ export function ItemFooter<Item extends IssueItem | PullItem>({ control, pull }:
     }}>
       <div className="mx-auto flex w-full max-w-4xl min-w-0 items-end gap-2">
         {error && !item ? <p className="min-w-0 flex-1 text-xs wrap-anywhere text-muted-foreground">Actions are unavailable. {errMsg(error)}</p> : <>
-          <textarea aria-label="Comment" rows={4} className={cn(textarea, 'flex-1 resize-none', !draft && 'h-8 py-1')} placeholder={`Comment as @${account}`}
-            value={draft} disabled={!item} readOnly={busy} onChange={(event) => write(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || event.nativeEvent.isComposing) return;
-              event.preventDefault();
-              void send();
-            }} />
+          <textarea aria-label="Comment" rows={4} className={cn(textarea, 'flex-1 resize-none', !draft && 'h-8 py-1')} disabled={!item} {...field} />
           <Button type="submit" variant="outline" size="sm" disabled={!item || busy || !draft.trim()}>Comment</Button>
           {change && (
             <Button variant="outline" size="sm" disabled={busy} onClick={() => void setOpen(change)}>

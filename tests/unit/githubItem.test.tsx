@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createRef, type ReactNode } from 'react';
 import { IssueDetails } from '@/components/layout/IssueDetails';
+import type { Thread } from '@/components/layout/PullRequestActivity';
 import { PullRequestDetails, type PullRequest } from '@/components/layout/PullRequestDetails';
 import { Toaster } from '@/components/ui/toast';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -29,6 +30,9 @@ const repository = { viewerPermission: 'WRITE', viewerDefaultMergeMethod: 'SQUAS
 
 /** Why GitHub refuses the next action. */
 let refusal: string | undefined;
+/** The latest commit and the review threads on GitHub. */
+let commit = head;
+let threads: Thread[] = [];
 const sent = () => invoke.mock.calls.filter(([command]) => command === 'github_item_action').map(([, args]) => args as { account: string; id: string; action: GitHubItemAction });
 
 function serve(item: IssueItem | PullItem, permission = 'WRITE') {
@@ -40,7 +44,7 @@ function serve(item: IssueItem | PullItem, permission = 'WRITE') {
       assignableUsers: { nodes: [{ id: 'U1', login: 'carol' }, { id: 'U2', login: 'dave' }, { id: 'U3', login: 'frank' }] },
     };
     if (command === 'pull_request_detail') return {
-      headSha: head, body: 'Keeps drafts.', checks: { data: { state: 'PENDING', items: [] } }, workflows: { data: [] }, reviews: { data: [] }, threads: { data: [] },
+      headSha: commit, body: 'Keeps drafts.', checks: { data: { state: 'PENDING', items: [] } }, workflows: { data: [] }, reviews: { data: [] }, threads: { data: threads },
     };
     if (command === 'pull_request_files') return [
       { filename: 'src/save.ts', previous_filename: 'src/store.ts', status: 'renamed', additions: 1, deletions: 1, patch: '@@ -7,2 +7,2 @@\n keep\n-old line\n+new line' },
@@ -65,7 +69,11 @@ const enabled = async (name: string) => {
 };
 const openTab = (name: string) => fireEvent.mouseDown(screen.getByRole('tab', { name }), { button: 0, ctrlKey: false });
 
-beforeEach(() => { refusal = undefined; });
+beforeEach(() => {
+  refusal = undefined;
+  commit = head;
+  threads = [];
+});
 afterEach(() => {
   cleanup();
   invoke.mockReset();
@@ -225,4 +233,107 @@ it('shows the changes in the Code tab and the conversation in the Timeline', asy
   const comments = within(screen.getByRole('region', { name: 'Comments' }));
   expect(comments.getByText('Looks close.')).toBeTruthy();
   expect(comments.getByRole('link', { name: 'View comment' }).getAttribute('href')).toBe('https://github.com/me/app/pull/4#issuecomment-1');
+});
+
+/** Opens the Code tab, which has a deleted line 8 before an added line 8. */
+async function openCode() {
+  await enabled('Merge');
+  openTab('Code');
+  await screen.findByRole('region', { name: 'Changes' });
+}
+const lineButton = (line: number, index = 0) => screen.getAllByRole('button', { name: `Comment on line ${line}` })[index];
+const editor = (name = 'Comment on line 8') => screen.getByRole<HTMLTextAreaElement>('textbox', { name });
+const post = (name?: string) => fireEvent.click(within(editor(name).closest('form')!).getByRole('button', { name: 'Comment' }));
+
+it('comments on an added and on a deleted line, once, and keeps the text that GitHub refuses', async () => {
+  serve(pullItem);
+  const { unmount } = renderPull();
+  await openCode();
+  // The header of the hunk has no line.
+  expect(screen.getAllByRole('button', { name: /^Comment on line/ })).toHaveLength(3);
+  fireEvent.click(lineButton(8, 1));
+  expect(document.activeElement).toBe(editor());
+  expect(editor().placeholder).toBe('Comment as @me');
+  // Below the added line, and not below the deleted one.
+  expect(lineButton(8, 1).parentElement!.nextElementSibling!.contains(editor())).toBe(true);
+  fireEvent.change(editor(), { target: { value: 'Name this better.' } });
+
+  refusal = 'The conversation is locked.';
+  post();
+  expect(await screen.findByText(refusal)).toBeTruthy();
+  expect(editor().value).toBe('Name this better.');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(screen.queryByRole('textbox', { name: 'Comment on line 8' })).toBeNull();
+  unmount();
+  refusal = undefined;
+  renderPull();
+  await openCode();
+  fireEvent.click(lineButton(8, 0));
+  expect(editor().value).toBe('');
+  fireEvent.click(lineButton(8, 1));
+  expect(editor().value).toBe('Name this better.');
+
+  fireEvent.keyDown(editor(), { key: 'Enter', metaKey: true });
+  fireEvent.keyDown(editor(), { key: 'Enter', metaKey: true });
+  await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Comment on line 8' })).toBeNull());
+  const added = { type: 'lineComment', head, path: 'src/save.ts', line: 8, side: 'RIGHT', body: 'Name this better.' };
+  expect(sent().map(({ action }) => action)).toEqual([added, added]);
+
+  fireEvent.click(lineButton(8, 0));
+  fireEvent.change(editor(), { target: { value: 'Why is this gone?' } });
+  post();
+  await waitFor(() => expect(sent().pop()).toEqual({ account: 'me', id: 'ITEM', action: { ...added, side: 'LEFT', body: 'Why is this gone?' } }));
+});
+
+it('shows a thread at its line, and answers it', async () => {
+  const thread = (id: string, line: number | null, side: Thread['diffSide'], isResolved = false): Thread => ({
+    id, path: 'src/save.ts', line, diffSide: side, isResolved, isOutdated: line === null,
+    comments: [{ id: `${id}-1`, body: `Text of **${id}**`, createdAt: '2026-12-01T02:15:00Z', author: { login: 'erin' } }],
+  });
+  threads = [thread('deleted', 8, 'LEFT'), thread('added', 8, 'RIGHT', true), thread('kept', 7, 'RIGHT'), thread('outdated', null, 'RIGHT'), thread('elsewhere', 90, 'RIGHT')];
+  serve(pullItem);
+  renderPull();
+  await openCode();
+  const below = (line: number, index = 0) => lineButton(line, index).parentElement!.nextElementSibling as HTMLElement;
+  const details = (id: string) => screen.getByText(id).closest('details')!;
+  expect(below(7).contains(details('kept'))).toBe(true);
+  expect(below(8, 0).contains(details('deleted'))).toBe(true);
+  expect(below(8, 1).contains(details('added'))).toBe(true);
+  expect(within(details('deleted')).getByText('erin')).toBeTruthy();
+  expect(details('deleted').open).toBe(true);
+  expect(details('added').open).toBe(false);
+  expect(within(details('added')).getByText('Resolved')).toBeTruthy();
+  for (const id of ['outdated', 'elsewhere']) expect(screen.queryByText(id)).toBeNull();
+
+  const reply = within(details('deleted')).getByRole('button', { name: 'Reply' });
+  act(() => reply.focus());
+  fireEvent.click(reply);
+  expect(document.activeElement).toBe(editor('Reply'));
+  fireEvent.change(editor('Reply'), { target: { value: 'Moved to the store.' } });
+  post('Reply');
+  await waitFor(() => expect(sent().pop()?.action).toEqual({ type: 'reply', thread: 'deleted', body: 'Moved to the store.' }));
+  await waitFor(() => expect(document.activeElement).toBe(reply));
+
+  openTab('Timeline');
+  expect(screen.getByText('outdated')).toBeTruthy();
+});
+
+it('keeps an open editor with its commit when a newer one arrives', async () => {
+  serve(pullItem);
+  renderPull();
+  await openCode();
+  fireEvent.click(lineButton(8, 1));
+  fireEvent.change(editor(), { target: { value: 'Name this better.' } });
+  const field = editor();
+
+  commit = 'b'.repeat(40);
+  fireEvent.click(await enabled('Refresh details'));
+  expect(await screen.findByText(/There is a newer commit/)).toBeTruthy();
+  expect(editor()).toBe(field);
+  expect(document.activeElement).toBe(field);
+  post();
+  await waitFor(() => expect(sent().pop()?.action).toMatchObject({ head, line: 8, body: 'Name this better.' }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith('pull_request_files', { account: 'me', repository: 'me/app', number: 4, head: commit }));
+  expect(screen.queryByText(/There is a newer commit/)).toBeNull();
 });

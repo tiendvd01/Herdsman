@@ -157,7 +157,7 @@ query($owner:String!, $name:String!, $number:Int!, $endCursor:String) {
       reviewThreads(first:100,after:$endCursor) {
         pageInfo { endCursor hasNextPage }
         nodes {
-          id path line originalLine isResolved isOutdated
+          id path line diffSide originalLine isResolved isOutdated
           comments(first:100) {
             totalCount
             nodes { id body createdAt author { login } }

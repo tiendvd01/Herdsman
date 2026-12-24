@@ -253,7 +253,7 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
             {item && <PullRequestComments comments={item.comments.nodes} />}
           </> },
           { id: 'code', label: 'Code', content: (
-            <PullRequestCode account={account} repository={repository} number={number} head={current?.headSha ?? item?.headRefOid} total={item?.changedFiles} />
+            <PullRequestCode control={control} activity={current} />
           ) },
           { id: 'checks', label: 'Checks', content: (
             <section aria-labelledby="pr-checks-title" className="flex min-w-0 flex-col gap-3">
