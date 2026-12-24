@@ -52,8 +52,10 @@ function historyRows(stored: StoredHistoryEntry[], claude: ClaudeHit[], codex: C
   const storedKey = ({ session }: StoredHistoryEntry) =>
     session.engine !== 'echo' && session.engine_session_id ? `${session.engine}:${session.engine_session_id}` : session.id;
   for (const entry of stored) {
-    const { engine, engine_session_id: id } = entry.session;
-    if (engine === 'codex' && id) byCodexId.set(id, preferStored(byCodexId.get(id), entry));
+    // The conversations of the agents that a session left lead to the same row.
+    for (const { engine, engine_session_id: id } of [entry.session, ...entry.session.earlier_threads]) {
+      if (engine === 'codex' && id) byCodexId.set(id, preferStored(byCodexId.get(id), entry));
+    }
   }
   for (const entry of matches) {
     const key = storedKey(entry);
@@ -62,22 +64,24 @@ function historyRows(stored: StoredHistoryEntry[], claude: ClaudeHit[], codex: C
     rows.set(key, { stored: preferred, time: sessionTime(preferred.session) });
   }
   for (const hit of claude) {
-    const key = `claude:${hit.claude_session_id}`;
+    const owner = hit.session_id ? byId.get(hit.session_id) : undefined;
+    const key = owner ? storedKey(owner) : `claude:${hit.claude_session_id}`;
     const previous = rows.get(key);
     if (previous?.claude) continue;
-    const entry = (hit.session_id ? byId.get(hit.session_id) : undefined) ?? previous?.stored;
+    const entry = owner ?? previous?.stored;
     const stored = entry && { ...entry, snippet: previous?.stored?.snippet ?? entry.snippet };
     rows.set(key, { stored, claude: hit, time: linkedTime(stored, hit.updated_at) });
   }
   const search = query.toLowerCase();
   for (const hit of codex) {
-    const key = `codex:${hit.id}`;
+    const owner = byCodexId.get(hit.id);
+    const key = owner ? storedKey(owner) : `codex:${hit.id}`;
     const previous = rows.get(key);
     if (previous?.codex) continue;
     if (!previous && !hit.name.toLowerCase().includes(search) && !hit.preview.toLowerCase().includes(search)) continue;
-    const linked = byCodexId.get(hit.id) ?? previous?.stored;
+    const linked = owner ?? previous?.stored;
     const stored = linked && { ...linked, snippet: previous?.stored?.snippet ?? linked.snippet };
-    rows.set(key, { stored, codex: hit, time: linkedTime(stored, hit.updated_at) });
+    rows.set(key, { ...previous, stored, codex: hit, time: linkedTime(stored, hit.updated_at) });
   }
   return [...rows.entries()].sort(([idA, a], [idB, b]) => b.time - a.time || idA.localeCompare(idB));
 }

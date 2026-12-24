@@ -1,22 +1,35 @@
 // One button for the agent, its model, the reasoning level and the speed. The panel has the agents on the left,
 // their models next to them, the reasoning levels on the right and the speed at the bottom.
 import { useEffect, useId, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react';
-import type { UseQueryResult } from '@tanstack/react-query';
+import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { Check, ChevronDown, Search, Zap } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { EngineIcon, ENGINE_LABEL } from '@/components/ui/engine-icon';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Spinner } from '@/components/ui/spinner';
 import { Tooltip } from '@/components/ui/tooltip';
-import { errMsg } from '@/lib/api';
+import { api, errMsg } from '@/lib/api';
 import { findModel, modelLabel } from '@/lib/model';
 import type { Engine, ModelList, ModelOption } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
+/** The models of an agent that no session has to run. */
+export function useModelCatalog(projectId: string, engine: Engine, enabled = true) {
+  return useQuery({
+    queryKey: ['model-catalog', projectId, engine],
+    queryFn: () => api.modelCatalog(projectId, engine),
+    enabled: enabled && engine !== 'echo',
+    staleTime: 60_000,
+    retry: false,
+  });
+}
+
 interface ModelPickerProps {
   engine: Engine;
-  /** Missing where the agent cannot change, as in a session. */
+  /** Missing where the agent cannot be chosen at once. */
   onEngine?: (engine: Engine) => void;
+  /** For a session that runs: the models of the other agent come on view first, and only a pick changes the agent. */
+  onSwitch?: { projectId: string; pick: (engine: Engine, model: string) => void; hint: (agent: string) => string; locked?: string };
   list: UseQueryResult<ModelList>;
   /** The model in use, also when it is the default. Null while it is not known. */
   model: string | null;
@@ -43,9 +56,12 @@ const HINT = 'px-2 py-1 text-xs text-muted-foreground';
 const CHOICE = 'cursor-pointer rounded-sm border-[1.5px] border-transparent text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-edge aria-pressed:bg-selected disabled:cursor-not-allowed disabled:opacity-50';
 
 export function ModelPicker({
-  engine, onEngine, list, model, onModel, efforts, effort, defaultEffort, onEffort, effortLocked, fast, onFast, disabled, pending,
+  engine, onEngine, onSwitch, list, model, onModel, efforts, effort, defaultEffort, onEffort, effortLocked, fast, onFast, disabled, pending,
 }: ModelPickerProps) {
   const [open, setOpen] = useState(false);
+  const [browsed, setBrowsed] = useState(engine);
+  const other = onSwitch && browsed !== engine ? { ...onSwitch, engine: browsed } : undefined;
+  const catalog = useModelCatalog(onSwitch?.projectId ?? '', browsed, open && !!other);
   const models = list.isError ? undefined : list.data?.models;
   const current = findModel(model, models);
   const label = modelLabel(model, models);
@@ -57,6 +73,7 @@ export function ModelPicker({
 
   function onOpenChange(next: boolean) {
     setOpen(next);
+    setBrowsed(engine);
     if (next && engine !== 'echo' && !list.isFetching && (!models || Date.now() - list.dataUpdatedAt > 30_000)) void list.refetch();
   }
 
@@ -75,14 +92,17 @@ export function ModelPicker({
       </PopoverTrigger>
       <PopoverContent side="top" align="start" aria-label="Model" className="flex flex-col overflow-hidden p-0">
         <div className="flex h-86 min-h-0">
-          <Agents engine={engine} onEngine={onEngine} />
-          <Models key={engine} engine={engine} list={list} models={models} model={model} disabled={!!pending} onModel={onModel} />
+          <Agents engine={other?.engine ?? engine} onEngine={onSwitch ? setBrowsed : onEngine} />
+          {other
+            ? <Models key={other.engine} engine={other.engine} list={catalog} models={catalog.isError ? undefined : catalog.data?.models} model={null}
+                disabled={!!pending || !!other.locked} onModel={(value) => { onOpenChange(false); other.pick(other.engine, value); }} />
+            : <Models key={engine} engine={engine} list={list} models={models} model={model} disabled={!!pending} onModel={onModel} />}
           <div className="flex w-46 shrink-0 flex-col border-l border-border">
             <div className={HEADER}>
               <span className="text-muted-foreground">Effort</span>
-              <span className="ml-auto min-w-0 truncate text-xs text-muted-foreground">{label}</span>
+              {!other && <span className="ml-auto min-w-0 truncate text-xs text-muted-foreground">{label}</span>}
             </div>
-            <div role="group" aria-label="Reasoning level" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain p-1.5">
+            {other ? <p className={cn(HINT, 'p-3')}>Effort and speed can change once {ENGINE_LABEL[other.engine]} runs here.</p> : <div role="group" aria-label="Reasoning level" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain p-1.5">
               <Level selected={effort === null} disabled={!!effortLocked || pending} note={defaultEffort && effortLabel(defaultEffort)}
                 onClick={() => onEffort(null)}>Default</Level>
               {efforts?.map(({ value, description }) => (
@@ -92,10 +112,14 @@ export function ModelPicker({
               {effortLocked ? <p className={HINT}>{effortLocked}</p>
                 : list.isError ? <p role="status" className={HINT}>Could not load reasoning levels.</p>
                 : efforts?.length === 0 && !list.isLoading ? <p role="status" className={HINT}>This model has no adjustable reasoning levels.</p> : null}
-            </div>
+            </div>}
           </div>
         </div>
-        {engine !== 'echo' && (
+        {other ? (
+          <p role="status" className="flex min-h-11.5 shrink-0 items-center border-t border-border px-3 py-2 text-xs text-muted-foreground">
+            {other.locked ?? other.hint(ENGINE_LABEL[other.engine])}
+          </p>
+        ) : engine !== 'echo' && (
           <div className="flex shrink-0 items-center gap-3 border-t border-border px-3 py-2">
             <div role="group" aria-label="Speed" className="flex shrink-0 rounded-md bg-code p-0.5">
               {[false, true].map((value) => (
@@ -123,7 +147,7 @@ function Agents({ engine, onEngine }: Pick<ModelPickerProps, 'engine' | 'onEngin
         const name = ENGINE_LABEL[value];
         const locked = !onEngine && value !== engine;
         return (
-          <Tooltip key={value} side="left" content={locked ? `Start a new session to use ${name}.` : name}>
+          <Tooltip key={value} side="left" content={locked ? 'A worker keeps its agent.' : name}>
             {/* aria-disabled: a disabled button gets no pointer events, and then the tooltip does not show. */}
             <button type="button" aria-label={name} aria-pressed={value === engine} aria-disabled={locked || undefined}
               onClick={() => { if (!locked && value !== engine) onEngine?.(value); }}
@@ -183,9 +207,9 @@ function Models({ engine, list, models, model, disabled, onModel }: Pick<ModelPi
       </div>
       <ul id={id} role="listbox" aria-label="Models" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain p-1.5">
         {shown.map((option, index) => (
-          <li key={option.value} id={`${id}-${index}`} role="option" aria-selected={option.value === selected} title={option.description || undefined}
+          <li key={option.value} id={`${id}-${index}`} role="option" aria-selected={option.value === selected} aria-disabled={disabled || undefined} title={option.description || undefined}
             onMouseDown={(event) => event.preventDefault()} onClick={() => pick(option)}
-            className={cn('flex min-h-8 shrink-0 cursor-pointer items-center gap-2 rounded-sm border-[1.5px] border-transparent px-2 text-sm hover:bg-accent aria-selected:border-edge aria-selected:bg-selected',
+            className={cn('flex min-h-8 shrink-0 cursor-pointer items-center gap-2 rounded-sm border-[1.5px] border-transparent px-2 text-sm hover:bg-accent aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-selected:border-edge aria-selected:bg-selected',
               index === at && option.value !== selected && 'bg-accent')}>
             <span aria-hidden="true" className="flex shrink-0"><EngineIcon engine={engine} tooltip={false} className="size-4" /></span>
             <span className="min-w-0 truncate">{option.display_name}</span>

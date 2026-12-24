@@ -2,7 +2,7 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Composer } from '@/components/composer/Composer';
-import { ModelPicker } from '@/components/composer/ModelPicker';
+import { ModelPicker, useModelCatalog } from '@/components/composer/ModelPicker';
 import { modeLabel, modesFor } from '@/components/composer/ModeSwitcher';
 import { COLUMN } from '@/components/conversation/MessageList';
 import { Button } from '@/components/ui/button';
@@ -32,13 +32,7 @@ function Chat({ chat, project, visible = true }: { chat: string; project: Projec
   const [pickingBase, setPickingBase] = useState(false);
   const where = usePlace(project.id, chosen.place, pickingBase);
   const choose = (values: Partial<NewSession>) => useUiStore.getState().setNewSession(chat, { ...values, error: '' });
-  const catalog = useQuery({
-    queryKey: ['model-catalog', project.id, engine],
-    queryFn: () => api.modelCatalog(project.id, engine),
-    enabled: engine !== 'echo',
-    staleTime: 60_000,
-    retry: false,
-  });
+  const catalog = useModelCatalog(project.id, engine);
   const modeSetting = `${engine}_permission_mode_preference`;
   const savedMode = useQuery({
     queryKey: ['settings', modeSetting],

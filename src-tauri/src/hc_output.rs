@@ -214,7 +214,7 @@ async fn resolve_invocation(
     agent_launch: bool,
 ) -> AppResult<Terminal> {
     let session = store::session_get(&st.db.lock(), session_id)?;
-    if session.engine != "claude" && !(agent_launch && session.engine == "codex") {
+    if !session.had_agent("claude") && !(agent_launch && session.had_agent("codex")) {
         return Err(unavailable());
     }
     let file = tokio::fs::File::open(st.session_dir(session_id).join("events.ndjson")).await?;

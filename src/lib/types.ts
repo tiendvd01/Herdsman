@@ -103,6 +103,8 @@ export interface Session {
   model: string | null;
   reasoning_effort?: string | null;
   engine_session_id: string | null;
+  /** The conversations of the agents that the session left. */
+  earlier_threads: { engine: Engine; engine_session_id: string | null }[];
   last_seen_seq: number;
   completion_seq?: number;
   /** In the session list; false once the user closed it. */
@@ -323,7 +325,8 @@ export interface ToolResult {
 export type AgentEvent = Base &
   (
     | { type: 'history_checkpoint' }
-    | { type: 'session_started'; engine: string; model: string | null; cwd: string; permission_mode: PermissionMode; resumed: boolean }
+    | { type: 'session_started'; engine: Engine; model: string | null; cwd: string; permission_mode: PermissionMode; resumed: boolean }
+    | { type: 'agent_switched'; from: Engine; to: Engine; model?: string | null; seen_seq: number }
     | { type: 'engine_session'; engine_session_id?: string; model?: string | null }
     | { type: 'history_rewind'; before_seq: number; edit_id: string }
     | { type: 'user_message'; text: string; images?: ChatAttachment[]; files?: ChatAttachment[]; source: 'app' | 'hc_send' | 'steer' | 'worker'; submission_id?: string; transcript_uuid?: string; codex_turn_id?: string; agent_turn_id?: string }

@@ -19,6 +19,7 @@ import { createCodexEngine } from './engines/codex.mjs';
 import { createEchoEngine } from './engines/echo.mjs';
 import { prepareToolResult } from './tool-result.mjs';
 import { CONDUCTOR_PROMPT } from './conductor.mjs';
+import { conversationRecord, eventsByAgent, isCommand } from './handoff.mjs';
 
 const { values: args } = parseArgs({
   options: {
@@ -135,6 +136,16 @@ let shellRunning = false;
 const pending = new Map();
 
 let server;
+// The last switch to this agent, and its messages since then. The first of them told it what happened before.
+let lastSwitch;
+let told = [];
+function trackSwitch(event) {
+  if (event.type === 'agent_switched') {
+    lastSwitch = event;
+    told = [];
+  } else if (event.type === 'history_rewind') told = told.filter((seq) => seq < event.before_seq);
+  else if (event.type === 'user_message' && event.source !== 'steer' && !isCommand(event.text, args.engine)) told.push(event.seq);
+}
 
 function emit(type, fields = {}, { live = false } = {}) {
   const payload = type === 'tool_result' && !live ? prepareToolResult(sessionDir, fields) : fields;
@@ -147,6 +158,7 @@ function emit(type, fields = {}, { live = false } = {}) {
     }
     throw error;
   }
+  if (!live) trackSwitch(event);
   server?.broadcast(event);
   if (!live) printEvent(event, args.engine);
   return event;
@@ -302,6 +314,22 @@ if (meta.pending_claude_rewind && args.engine === 'claude') {
 }
 
 const resumeId = meta.engine_session_id;
+// The last message that another agent got. This agent cannot take back what came before it.
+let foreignSeq = 0;
+{
+  let agent;
+  let seen = 0;
+  for (const [event, by] of eventsByAgent(log)) {
+    agent = by;
+    trackSwitch(event);
+    if (by === args.engine) seen = !lastSwitch || told.length ? event.seq : lastSwitch.seen_seq;
+    else if (event.type === 'user_message') foreignSeq = event.seq;
+  }
+  if (agent && agent !== args.engine) {
+    // A new thread knows nothing, also when this agent was here before.
+    emit('agent_switched', { from: agent, to: args.engine, model: meta.model ?? null, seen_seq: resumeId ? seen : 0 });
+  }
+}
 // A stored null means the session has already fallen back to Claude's default.
 let currentModel = Object.hasOwn(meta, 'model') ? meta.model : (args.model ?? null);
 const inheritedModel = !!currentModel && (meta.inherited_model ?? (!meta.engine && args['inherited-model']));
@@ -376,7 +404,8 @@ let startedCodexThread = false;
 let usedCodexThread = false;
 let recordedClaudeTodos;
 if (args.engine === 'codex' || (args.engine === 'claude' && resumeId)) {
-  for (const event of log.readFrom()) {
+  for (const [event, by] of eventsByAgent(log)) {
+    if (by && by !== args.engine) continue;
     if (args.engine === 'codex') {
       if (event.type === 'activity_status' && event.agent_id && event.activity_id === `codex-agent:${event.agent_id}`) {
         const previous = recordedCodexSubagents.get(event.agent_id);
@@ -487,6 +516,14 @@ function promptText(text, files) {
     : text;
 }
 
+/** What the agent gets for a message. The first one after a switch also tells it about the conversation before. */
+function engineMessage(text, files, before = Infinity) {
+  const message = promptText(text, files);
+  if (!lastSwitch || isCommand(text, args.engine) || told.some((seq) => seq < before)) return message;
+  const record = conversationRecord(log, { after: lastSwitch.seen_seq, before: lastSwitch.seq, attachmentPath });
+  return record ? `${record}\n\n${message}` : message;
+}
+
 function submitPrompt(text, images = [], source = 'app', reasoning, queued, existingAttachments) {
   if (metadataFailure) throw metadataFailure;
   const savedAttachments = existingAttachments ?? queued?.attachments;
@@ -498,7 +535,7 @@ function submitPrompt(text, images = [], source = 'app', reasoning, queued, exis
     text, images: attachments.filter(({ kind }) => kind !== 'file'), source,
     ...(files.length && { files }),
   };
-  const engineText = promptText(text, files);
+  const engineText = engineMessage(text, files, reasoning?.before);
   if (reasoning || (queued && args.engine === 'claude')) {
     const { id, effort } = reasoning ?? queued;
     if (!pending.size) setStatus('working');
@@ -817,6 +854,7 @@ async function onCommand(cmd) {
         }
       }
       if (!target) throw new Error('This message is no longer in the conversation.');
+      if (target.seq <= foreignSeq) throw new Error('This message went to another agent. Only messages since the last switch can be edited.');
       if (target.source === 'steer') throw new Error('Edit the opening message to redo a steered turn.');
       const attachments = [...(target.images ?? []), ...(target.files ?? [])];
       const images = [];
@@ -831,7 +869,8 @@ async function onCommand(cmd) {
       rewinding = true;
       try {
         if (!alreadyRewound) {
-          const history = prompts.map((prompt) => ({ ...prompt, engineText: promptText(prompt.text, prompt.files ?? []) }));
+          const history = prompts.filter(({ seq }) => seq > foreignSeq)
+            .map((prompt) => ({ ...prompt, engineText: engineMessage(prompt.text, prompt.files ?? [], prompt.seq) }));
           const sessionId = await engine.rewindBefore(target, (turnId) => {
             saveMeta({ pending_codex_rewind: { before_seq: target.seq, edit_id: id, turn_id: turnId } });
           }, history);
@@ -849,6 +888,7 @@ async function onCommand(cmd) {
           submitPrompt(text, images, 'app', {
             id,
             effort: cmd.reasoning_effort,
+            before: target.seq,
             beforeAccept: args.engine === 'claude' ? markRewound : undefined,
             onAccepted: () => {
               if (meta.pending_claude_rewind) saveMeta({ pending_claude_rewind: null });
@@ -1196,6 +1236,23 @@ async function onCommand(cmd) {
       await engine.setFastMode(cmd.enabled);
       saveMeta({ fast_mode: cmd.enabled });
       return;
+    case 'shutdown_if_idle': {
+      // Reading the context window also holds prompts back, but only for a moment.
+      for (let i = 0; i < 60 && preparingClaude; i++) await new Promise((r) => setTimeout(r, 50));
+      const requireIdle = () => {
+        if (shouldQueuePrompt() || dispatchingPrompt || sideQuestionPending || pending.size) {
+          throw Object.assign(new Error('Wait for the agent and its message queue to finish.'), { code: 'agent_busy' });
+        }
+      };
+      requireIdle();
+      // An agent that lost its connection has no tasks to ask for.
+      const tasks = await Promise.resolve(engine.listBackgroundTasks?.()).catch(() => []);
+      if (tasks?.length) throw Object.assign(new Error('A background task of the agent still runs. Stop it or wait for it first.'), { code: 'background_tasks' });
+      // A message can have come in meanwhile. From here on, the shutdown refuses it.
+      requireIdle();
+      await shutdown(0, true);
+      return;
+    }
     case 'shutdown':
       await shutdown(0, cmd.drain === true);
       return;

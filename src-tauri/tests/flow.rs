@@ -68,7 +68,8 @@ async fn wait_for(data_dir: &PathBuf, sid: &str, pred: impl Fn(&Value) -> bool, 
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    panic!("không thấy event mong đợi trong {secs}s");
+    let log = read_log(data_dir, sid);
+    panic!("không thấy event mong đợi trong {secs}s: {:#?}", &log[log.len().saturating_sub(4)..]);
 }
 
 #[tokio::test]
@@ -705,4 +706,169 @@ async fn metadata_recovery_restarts_the_same_agent_session() {
     assert_eq!(recovered["engine_session_id"], original["engine_session_id"]);
     let saved: Value = serde_json::from_slice(&std::fs::read(&metadata).unwrap()).unwrap();
     assert_eq!(saved["engine_session_id"], original["engine_session_id"]);
+}
+
+/// The conversation as a view that stays open gets it.
+fn viewed(env: &Env, sid: &str) -> Vec<Value> {
+    env.events.lock().iter()
+        .filter(|(name, payload)| name == "session:events" && payload["session_id"] == sid)
+        .flat_map(|(_, payload)| {
+            assert_ne!(payload["closed"], true, "the view must go on with the next agent");
+            payload["events"].as_array().cloned().unwrap()
+        })
+        .collect()
+}
+
+/// Sends a message and returns what the agent answers.
+async fn say(env: &Env, sid: &str, text: &str) -> String {
+    let before = read_log(&env.data_dir, sid).last().unwrap()["seq"].as_u64();
+    agent::command(&env.st, sid, json!({"cmd": "prompt", "text": text})).await.unwrap();
+    let after = |event: &Value, kind: &str| event["type"] == kind && event["seq"].as_u64() > before;
+    let answer = wait_for(&env.data_dir, sid, |event| after(event, "assistant_message"), 10).await;
+    wait_for(&env.data_dir, sid, |event| after(event, "turn_end"), 10).await;
+    answer["blocks"][0]["text"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn a_session_goes_on_with_another_agent_and_returns() {
+    let tmp = tempfile::Builder::new().prefix("hsa-").tempdir_in("/tmp").unwrap();
+    let data_dir = tmp.path().canonicalize().unwrap();
+    let Some(env) = make_state(&data_dir, store::open(&data_dir.join("test.db")).unwrap()) else {
+        eprintln!("skipped: hc or node unavailable");
+        return;
+    };
+    let st = env.st.clone();
+    let hcc = st.hc().unwrap().clone();
+    let codex = data_dir.join("codex");
+    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../sidecar/test/fixtures/fake-codex.mjs");
+    std::fs::copy(fixture, data_dir.join("codex.mjs")).unwrap();
+    std::fs::write(&codex, format!("#!/bin/sh\nexec '{}' '{}.mjs' \"$@\"\n", node().unwrap().display(), codex.display())).unwrap();
+    std::fs::set_permissions(&codex, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+    std::env::set_var("HERDSMAN_CODEX", &codex);
+
+    let work = tempfile::tempdir().unwrap();
+    let project = store::project_add(&st.db.lock(), "switch", work.path().to_str().unwrap()).unwrap();
+    let folder = store::Folder::project(&project);
+    let session = store::session_insert(&st.db.lock(), &folder, "echo", "auto", Some("Plum")).unwrap();
+    let id = session.id.as_str();
+    agent::spawn_new_sidecar(&st, &session).await.unwrap();
+    wait_for(&data_dir, id, |event| event["type"] == "session_started", 10).await;
+    agent::open_view(st.clone(), id.to_owned());
+    say(&env, id, "remember the word plum").await;
+    let get = || store::session_get(&st.db.lock(), id).unwrap();
+    let echo_thread = wait_for(&data_dir, id, |event| event["type"] == "engine_session", 10).await["engine_session_id"].clone();
+
+    assert_eq!(commands::switch_agent(&st, id, "echo", None).await.unwrap_err().code, "same_agent");
+
+    let there = commands::switch_agent(&st, id, "codex", Some("test-model")).await.unwrap();
+    assert_eq!((there.engine.as_str(), there.status.as_str(), there.permission_mode.as_str()), ("codex", "idle", "accept_edits"));
+    assert_eq!(json!(there.earlier_threads), json!([{"engine": "echo", "engine_session_id": echo_thread}]));
+    assert_eq!(store::setting_get(&st.db.lock(), "codex_model_preference").unwrap().as_deref(), Some("test-model"));
+    let answer = say(&env, id, "which word?").await;
+    assert!(answer.contains("User: remember the word plum") && answer.ends_with("which word?"), "{answer}");
+    let codex_thread = wait_for(&data_dir, id, |event| event["type"] == "engine_session" && event["model"] == "test-model", 10)
+        .await["engine_session_id"].clone();
+
+    let back = commands::switch_agent(&st, id, "echo", None).await.unwrap();
+    assert_eq!((back.engine.as_str(), back.permission_mode.as_str()), ("echo", "auto"));
+    assert_eq!(json!(back.engine_session_id), echo_thread);
+    assert_eq!(json!(back.earlier_threads), json!([{"engine": "codex", "engine_session_id": codex_thread}]));
+    assert!(say(&env, id, "go on").await.contains("User: which word?"));
+
+    // Codex does not start, so the session keeps its agent.
+    std::fs::write(data_dir.join("codex.mjs.broken"), "").unwrap();
+    let error = commands::switch_agent(&st, id, "codex", None).await.unwrap_err();
+    assert_eq!(error.code, "agent_switch_failed", "{error}");
+    let kept = get();
+    assert_eq!((kept.engine.as_str(), kept.status.as_str(), json!(kept.engine_session_id)), ("echo", "idle", echo_thread));
+    say(&env, id, "still here?").await;
+    std::fs::remove_file(data_dir.join("codex.mjs.broken")).unwrap();
+
+    agent::command(&st, id, json!({"cmd": "prompt", "text": "slow answer"})).await.unwrap();
+    assert_eq!(commands::switch_agent(&st, id, "codex", None).await.unwrap_err().code, "agent_busy");
+    assert_eq!(hcc.get(&get().hc_terminal.unwrap()).await.unwrap().state, "live");
+    agent::command(&st, id, json!({"cmd": "interrupt"})).await.unwrap();
+    wait_for(&data_dir, id, |event| event["type"] == "turn_end" && event["interrupted"] == true, 10).await;
+
+    let log = read_log(&data_dir, id);
+    for _ in 0..50 {
+        if viewed(&env, id).last().is_some_and(|event| event["seq"].as_u64() >= log.last().unwrap()["seq"].as_u64()) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let seqs: Vec<_> = viewed(&env, id).iter().filter_map(|event| event["seq"].as_u64()).collect();
+    assert!(seqs.windows(2).all(|pair| pair[1] == pair[0] + 1), "{seqs:?}");
+    assert_eq!(viewed(&env, id).iter().filter(|event| event["type"] == "agent_switched").count(),
+        log.iter().filter(|event| event["type"] == "agent_switched").count());
+
+    // The app ended after the change in the database, so the new agent starts with the next resume.
+    let kept = get();
+    agent::close_view(&st, id);
+    hcc.kill(kept.hc_terminal.as_deref().unwrap()).await.unwrap();
+    let last = read_log(&data_dir, id).last().unwrap()["seq"].as_i64().unwrap();
+    store::session_switch_agent(&st.db.lock(), &kept, "codex", codex_thread.as_str(), None, last).unwrap();
+    let resumed = commands::resume_session(&st, id).await.unwrap();
+    assert_eq!((resumed.engine.as_str(), json!(resumed.engine_session_id)), ("codex", codex_thread));
+    assert!(say(&env, id, "and now?").await.contains("User: still here?"));
+
+    let live = agent::session_terminals(&st, &get()).await.unwrap().into_iter().filter(|terminal| terminal.state == "live").count();
+    assert_eq!(live, 1);
+
+    st.db.lock().execute(
+        "INSERT INTO worker_dispatches (id, coordinator_session_id, request_id, worker_session_id, title, spec, engine, branch, state, created_at)
+         VALUES ('worker', ?1, 'request', ?1, 'Task', 'Task', 'codex', 'task', 'running', 0)", [id],
+    ).unwrap();
+    assert_eq!(commands::switch_agent(&st, id, "echo", None).await.unwrap_err().code, "worker_agent");
+    let address = get().hc_terminal.unwrap();
+    commands::close_session(&st, id, Default::default()).await.unwrap();
+    hcc.rm(&address).await.unwrap();
+    assert_eq!(commands::switch_agent(&st, id, "echo", None).await.unwrap_err().code, "worker_agent");
+    st.db.lock().execute("DELETE FROM worker_dispatches", []).unwrap();
+    assert_eq!(commands::switch_agent(&st, id, "echo", None).await.unwrap_err().code, "agent_stopped");
+}
+
+#[tokio::test]
+async fn an_agent_of_an_earlier_version_asks_for_a_restart() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let tmp = tempfile::Builder::new().prefix("hsa-").tempdir_in("/tmp").unwrap();
+    let data_dir = tmp.path().to_path_buf();
+    let Some(env) = make_state(&data_dir, store::open(&data_dir.join("test.db")).unwrap()) else {
+        eprintln!("skipped: hc or node unavailable");
+        return;
+    };
+    let st = env.st;
+    let session = {
+        let db = st.db.lock();
+        let project = store::project_add(&db, "old", data_dir.to_str().unwrap()).unwrap();
+        store::session_insert(&db, &store::Folder::project(&project), "claude", "ask", None).unwrap()
+    };
+    let labels = [("herdsman.app", "1".into()), ("herdsman.kind", "session".into()), ("herdsman.session", session.id.clone())];
+    let terminal = st.hc().unwrap().run(&["sleep".into(), "60".into()], &session.work_dir, &labels).await.unwrap();
+    let socket = st.sock_path(&session.id);
+    std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
+    let listener = tokio::net::UnixListener::bind(socket).unwrap();
+    let id = session.id.clone();
+    let agent = tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            let (read, mut write) = stream.into_split();
+            let mut commands = BufReader::new(read).lines();
+            while let Ok(Some(command)) = commands.next_line().await {
+                let command: Value = serde_json::from_str(&command).unwrap();
+                let reply = if command["cmd"] == "hello" {
+                    json!({"type": "hello", "proto": command["proto"], "req": 0, "last_seq": 0, "session_id": id})
+                } else {
+                    json!({"type": "error", "req": command["req"], "code": "unknown_command", "message": "unknown command"})
+                };
+                write.write_all(format!("{reply}\n").as_bytes()).await.unwrap();
+            }
+        }
+    });
+    let error = commands::switch_agent(&st, &session.id, "echo", None).await.unwrap_err();
+    assert_eq!((error.code.as_str(), error.message.as_str()), ("unsupported", "Restart this session to change its agent."));
+    assert_eq!(st.hc().unwrap().get(&terminal.address).await.unwrap().state, "live");
+    assert_eq!(store::session_get(&st.db.lock(), &session.id).unwrap().engine, "claude");
+    agent.abort();
+    st.hc().unwrap().kill(&terminal.address).await.unwrap();
+    st.hc().unwrap().rm(&terminal.address).await.unwrap();
 }

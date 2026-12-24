@@ -2,12 +2,13 @@
 import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
 import { subscribeWithSelector } from 'zustand/middleware';
-import type { AccountUsageSnapshot, ActivityKind, ActivityStatus, ActivityStep, AgentEvent, ChatAttachment, ContextTokens, LimitWindow, UsageLimits, UsageProvider, PromptQueue, PermissionMode, SessionStatus, ShellUpdate, ToolResult } from '@/lib/types';
+import type { AccountUsageSnapshot, ActivityKind, ActivityStatus, ActivityStep, AgentEvent, ChatAttachment, ContextTokens, Engine, LimitWindow, UsageLimits, UsageProvider, PromptQueue, PermissionMode, SessionStatus, ShellUpdate, ToolResult } from '@/lib/types';
 import { modelLabel } from '@/lib/model';
+import { ENGINE_LABEL } from '@/components/ui/engine-icon';
 
 export type Item =
-  | { kind: 'user'; key: string; submissionId?: string; seq?: number; text: string; images: ChatAttachment[]; source: string; ts: number }
-  | { kind: 'assistant'; key: string; seq?: number; blocks: { kind: 'text' | 'thinking'; text: string }[]; ts: number }
+  | { kind: 'user'; key: string; submissionId?: string; seq?: number; engine?: Engine; text: string; images: ChatAttachment[]; source: string; ts: number }
+  | { kind: 'assistant'; key: string; seq?: number; engine?: Engine; blocks: { kind: 'text' | 'thinking'; text: string }[]; ts: number }
   | { kind: 'activity'; key: string; activity: ActivityKind; sections: string[]; steps?: ActivityStep[]; complete?: boolean; ts: number }
   | { kind: 'activity_status'; key: string; activityId?: string; label: string; status: ActivityStatus; detail?: string; background?: boolean; agentId?: string; agentTurnId?: string; agentToolUseId?: string; taskToolUseId?: string; subagent?: boolean; codex?: boolean; prompt?: string; model?: string; durationMs?: number; ts: number }
   | {
@@ -25,7 +26,7 @@ export type Item =
     }
   | { kind: 'permission_boundary'; key: string; ts: number }
   | { kind: 'turn_end'; key: string; interrupted: boolean; failed?: boolean; durationMs?: number; ts: number }
-  | { kind: 'notice'; key: string; tone: NonNullable<Extract<AgentEvent, { type: 'session_notice' }>['tone']>; text: string; ts: number };
+  | { kind: 'notice'; key: string; tone: NonNullable<Extract<AgentEvent, { type: 'session_notice' }>['tone']>; text: string; switchedFrom?: Engine; ts: number };
 
 export interface PermissionReq {
   tool_use_id?: string;
@@ -52,6 +53,11 @@ export interface SessionView {
   turnWorkedMs?: number;
   turnOutputTokens?: number;
   lastSeq: number;
+  /** The agent at this point of the conversation. */
+  engine?: Engine;
+  switchSeq?: number;
+  /** The last message that another agent got. The present one cannot take back anything up to here. */
+  lockedSeq?: number;
   ctxPct: number | null;
   contextTokens?: ContextTokens | null;
   model: string | null | undefined;
@@ -121,6 +127,12 @@ function applyLimits(state: State, provider: UsageProvider, { ts, limits }: Acco
   }
 }
 
+/** An imported conversation begins before the first start, so its messages get the first agent that is named. */
+function setEngine(v: SessionView, engine: Engine, before: Engine) {
+  if (!v.engine) for (const item of v.items) if (item.kind === 'user' || item.kind === 'assistant') item.engine = before;
+  v.engine = engine;
+}
+
 /** Áp một event vào view (thuần, dễ test). */
 export function applyEvent(v: SessionView, ev: AgentEvent) {
   if (ev.seq != null) {
@@ -156,6 +168,7 @@ export function applyEvent(v: SessionView, ev: AgentEvent) {
       delete v.activeTurnId;
       v.mode = ev.permission_mode;
       if (ev.model) v.model = ev.model;
+      setEngine(v, ev.engine, ev.engine);
       if (ev.resumed) {
         delete v.turnOutputTokens;
         v.turnStartedAt = null;
@@ -170,8 +183,26 @@ export function applyEvent(v: SessionView, ev: AgentEvent) {
           }
         }
       }
-      if (ev.resumed && v.items.length) v.items.push({ kind: 'notice', key, tone: 'info', text: 'Agent resumed — the conversation continues.', ts: ev.ts });
+      if (ev.resumed && v.items.length && (v.switchSeq == null || v.switchSeq !== v.lastSeq)) v.items.push({ kind: 'notice', key, tone: 'info', text: 'Agent resumed — the conversation continues.', ts: ev.ts });
       break;
+    case 'agent_switched': {
+      setEngine(v, ev.to, ev.from);
+      v.switchSeq = ev.seq ?? undefined;
+      delete v.lockedSeq;
+      for (const item of v.items) if (item.kind === 'user' && item.engine !== ev.to) v.lockedSeq = item.seq;
+      v.model = ev.model ?? null;
+      v.ctxPct = null;
+      v.contextTokens = null;
+      delete v.usageLimit;
+      // An agent that left without a message, as after a failed switch, needs no line.
+      const last = v.items[v.items.length - 1];
+      const from = (last?.kind === 'notice' && last.switchedFrom) || ev.from;
+      if (last?.kind === 'notice' && last.switchedFrom) v.items.pop();
+      if (from !== ev.to) {
+        v.items.push({ kind: 'notice', key, tone: 'info', text: `Switched from ${ENGINE_LABEL[from]} to ${ENGINE_LABEL[ev.to]}`, switchedFrom: from, ts: ev.ts });
+      }
+      break;
+    }
     case 'engine_session':
       if (ev.model) v.model = ev.model;
       break;
@@ -214,7 +245,7 @@ export function applyEvent(v: SessionView, ev: AgentEvent) {
         v.promptQueue.entries = v.promptQueue.entries.filter(({ id }) => id !== ev.submission_id);
         delete v.promptQueue.immediate_id;
       }
-      v.items.push({ kind: 'user', key, submissionId: ev.submission_id ?? undefined, seq: ev.seq ?? undefined, text: ev.text, images: ev.files?.length ? [...(ev.images ?? []), ...ev.files] : ev.images ?? [], source: ev.source, ts: ev.ts });
+      v.items.push({ kind: 'user', key, submissionId: ev.submission_id ?? undefined, seq: ev.seq ?? undefined, engine: v.engine, text: ev.text, images: ev.files?.length ? [...(ev.images ?? []), ...ev.files] : ev.images ?? [], source: ev.source, ts: ev.ts });
       if (ev.submission_id) v.submissions[ev.submission_id] = { status: 'accepted' };
       break;
     }
@@ -232,7 +263,7 @@ export function applyEvent(v: SessionView, ev: AgentEvent) {
       if (last?.kind === 'assistant' && ev.message_id && last.key.endsWith(`#${ev.message_id}`)) {
         last.blocks.push(...ev.blocks);
         last.seq = ev.seq ?? last.seq;
-      } else v.items.push({ kind: 'assistant', key: `${key}#${ev.message_id ?? ''}`, seq: ev.seq ?? undefined, blocks: ev.blocks, ts: ev.ts });
+      } else v.items.push({ kind: 'assistant', key: `${key}#${ev.message_id ?? ''}`, seq: ev.seq ?? undefined, engine: v.engine, blocks: ev.blocks, ts: ev.ts });
       break;
     }
     case 'activity_text': {

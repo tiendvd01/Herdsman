@@ -1,4 +1,5 @@
 use crate::error::{AppError, AppResult};
+use crate::store::Session;
 use serde_json::{json, Value};
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
@@ -58,7 +59,7 @@ pub fn write(dir: &Path, value: &Value) -> AppResult<()> {
     save().map_err(|_| AppError::new("metadata_write", WRITE_ERROR))
 }
 
-fn evidence(dir: &Path) -> AppResult<(bool, std::collections::BTreeSet<String>)> {
+fn evidence(dir: &Path, since_seq: i64) -> AppResult<(bool, std::collections::BTreeSet<String>)> {
     let path = dir.join("events.ndjson");
     let file = match fs::File::open(path) {
         Ok(file) => file,
@@ -78,6 +79,9 @@ fn evidence(dir: &Path) -> AppResult<(bool, std::collections::BTreeSet<String>)>
             used = true;
             continue;
         };
+        if event["seq"].as_i64().is_some_and(|seq| seq <= since_seq) {
+            continue;
+        }
         match event["type"].as_str() {
             Some("engine_session") => {
                 used = true;
@@ -101,7 +105,36 @@ fn evidence(dir: &Path) -> AppResult<(bool, std::collections::BTreeSet<String>)>
     Ok((used, ids))
 }
 
-pub fn prepare(dir: &Path, engine: &str, db_id: Option<&str>, fresh: bool) -> AppResult<bool> {
+/// Writes metadata for the agent of the database when the stored one is of an agent that the session left.
+pub fn follow_switch(dir: &Path, session: &Session) -> AppResult<()> {
+    let Some(stored) = stored(dir)? else { return Ok(()) };
+    let left = |engine: &str| engine != session.engine && session.earlier_threads.iter().any(|thread| thread.engine == engine);
+    if !stored["engine"].as_str().is_some_and(left) {
+        return Ok(());
+    }
+    let mut value = json!({
+        "engine": session.engine, "cwd": session.work_dir, "permission_mode": session.permission_mode, "model": session.model,
+    });
+    if let Some(id) = &session.engine_session_id {
+        value["engine_session_id"] = json!(id);
+    }
+    // Without a title the agent would name the session after the record of the conversation.
+    if let Some(title) = &session.title {
+        value["session_title"] = json!(title);
+    }
+    write(dir, &value)
+}
+
+/// The stored metadata, unless it is missing or damaged.
+pub fn stored(dir: &Path) -> AppResult<Option<Value>> {
+    Ok(match read(dir)? {
+        Metadata::Valid(value) => Some(value),
+        _ => None,
+    })
+}
+
+/// `since_seq` is the last event of an earlier agent, whose IDs must not be used.
+pub fn prepare(dir: &Path, engine: &str, db_id: Option<&str>, since_seq: i64, fresh: bool) -> AppResult<bool> {
     let stored = read(dir)?;
     let missing = matches!(stored, Metadata::Missing);
     if let Metadata::Valid(value) = &stored {
@@ -119,7 +152,7 @@ pub fn prepare(dir: &Path, engine: &str, db_id: Option<&str>, fresh: bool) -> Ap
         return Ok(false);
     }
 
-    let (used, mut ids) = evidence(dir)?;
+    let (used, mut ids) = evidence(dir, since_seq)?;
     if let Metadata::Valid(value) = &stored {
         if let Some(id) = value["engine_session_id"].as_str() {
             ids.insert(id.to_owned());
@@ -170,6 +203,7 @@ pub fn prepare(dir: &Path, engine: &str, db_id: Option<&str>, fresh: bool) -> Ap
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store;
 
     #[test]
     fn shared_legacy_fixtures() {
@@ -196,7 +230,7 @@ mod tests {
             b"{\"type\":\"engine_session\",\"engine_session_id\":\"thread-1\"}\n",
         )
         .unwrap();
-        assert!(prepare(dir, "codex", Some("thread-1"), false).unwrap());
+        assert!(prepare(dir, "codex", Some("thread-1"), 0, false).unwrap());
         let Metadata::Valid(value) = read(dir).unwrap() else {
             panic!("missing repaired metadata")
         };
@@ -216,8 +250,8 @@ mod tests {
     fn missing_conflicting_and_unreadable_metadata_are_distinct() {
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path();
-        assert!(!prepare(dir, "claude", None, true).unwrap());
-        assert!(prepare(dir, "claude", None, false)
+        assert!(!prepare(dir, "claude", None, 0, true).unwrap());
+        assert!(prepare(dir, "claude", None, 0, false)
             .unwrap_err()
             .message
             .contains("missing"));
@@ -227,14 +261,14 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            prepare(dir, "claude", Some("expected"), false)
+            prepare(dir, "claude", Some("expected"), 0, false)
                 .unwrap_err()
                 .code,
             "metadata_recovery"
         );
         fs::create_dir(dir.join("meta.json")).unwrap();
         assert_eq!(
-            prepare(dir, "claude", Some("expected"), false)
+            prepare(dir, "claude", Some("expected"), 0, false)
                 .unwrap_err()
                 .code,
             "metadata_read"
@@ -246,6 +280,46 @@ mod tests {
     }
 
     #[test]
+    fn metadata_follows_the_agent_of_the_database() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let db = store::open_memory().unwrap();
+        let project = store::project_add(&db, "demo", dir.to_str().unwrap()).unwrap();
+        let claude = store::session_insert(&db, &store::Folder::project(&project), "claude", "accept_edits", Some("Login")).unwrap();
+        let start = |session: &Session| {
+            follow_switch(dir, session)?;
+            prepare(dir, &session.engine, session.engine_session_id.as_deref(), session.engine_since_seq, false)?;
+            Ok::<_, AppError>(stored(dir)?.unwrap())
+        };
+        let left = json!({"engine": "claude", "engine_session_id": "claude-1", "model": "opus", "permission_mode": "accept_edits", "fast_mode": true});
+        write(dir, &left).unwrap();
+        fs::write(dir.join("events.ndjson"), b"{\"seq\":3,\"type\":\"engine_session\",\"engine_session_id\":\"claude-1\"}\n").unwrap();
+        // The app ended before the change in the database, so the session still has its agent.
+        assert_eq!(start(&claude).unwrap(), left);
+
+        // The app ended after it.
+        let before = Session { engine_session_id: Some("claude-1".into()), ..claude.clone() };
+        let codex = store::session_switch_agent(&db, &before, "codex", None, Some("gpt"), 3).unwrap();
+        let expected = json!({"engine": "codex", "cwd": codex.work_dir, "model": "gpt", "permission_mode": "auto", "session_title": "Login"});
+        assert_eq!(start(&codex).unwrap(), expected);
+        assert_eq!(start(&codex).unwrap(), expected);
+
+        // Damaged metadata is not repaired with the ID of the earlier agent.
+        fs::write(dir.join("meta.json"), b"{").unwrap();
+        assert_eq!(start(&codex).unwrap_err().code, "metadata_recovery");
+        let log = "{\"seq\":3,\"type\":\"engine_session\",\"engine_session_id\":\"claude-1\"}\n{\"seq\":5,\"type\":\"engine_session\",\"engine_session_id\":\"codex-1\"}\n";
+        fs::write(dir.join("events.ndjson"), log).unwrap();
+        let repaired = start(&codex).unwrap();
+        assert_eq!((repaired["engine"].as_str(), repaired["engine_session_id"].as_str()), (Some("codex"), Some("codex-1")));
+
+        let undone = store::session_undo_switch(&db, &before, "codex", 5).unwrap();
+        let back = start(&undone).unwrap();
+        assert_eq!((back["engine"].as_str(), back["engine_session_id"].as_str()), (Some("claude"), Some("claude-1")));
+        write(dir, &json!({"engine": "echo", "engine_session_id": "echo-1"})).unwrap();
+        assert_eq!(start(&undone).unwrap_err().code, "metadata_identity");
+    }
+
+    #[test]
     fn unfinished_identity_assignment_blocks_a_new_thread() {
         let temp = tempfile::tempdir().unwrap();
         write(
@@ -254,7 +328,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            prepare(temp.path(), "codex", None, false).unwrap_err().code,
+            prepare(temp.path(), "codex", None, 0, false).unwrap_err().code,
             "metadata_recovery"
         );
     }

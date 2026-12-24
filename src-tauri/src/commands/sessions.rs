@@ -402,29 +402,30 @@ async fn start_session(
     if !Path::new(&folder.work_dir).is_dir() {
         return Err(AppError::new("work_dir_missing", "The folder for this session no longer exists"));
     }
-    let (session, effort) = {
-        let db = st.db.lock();
-        let effort = store::reasoning_effort_preference(&db, engine)?;
-        (store::new_conversation_insert(&db, folder, engine, permission_mode, title)?, effort)
-    };
+    let session = store::new_conversation_insert(&st.db.lock(), folder, engine, permission_mode, title)?;
     let ready = async {
         agent::spawn_new_sidecar(st, &session).await?;
         agent::wait_for_sidecar(st, &session.id).await?;
-        if let Some(effort) = effort {
-            // The model of this session may not have the saved level.
-            let check = json!({"cmd": "check_reasoning", "effort": effort});
-            if agent::command(st, &session.id, check).await.is_ok() {
-                let db = st.db.lock();
-                let model = store::session_get(&db, &session.id)?.model;
-                store::session_set_reasoning_effort(&db, &session.id, Some(&effort), model.as_deref(), None, false)?;
-            }
-        }
+        apply_saved_effort(st, &session).await?;
         store::session_get(&st.db.lock(), &session.id)
     }.await;
     if ready.is_err() {
         discard_session(st, &session).await;
     }
     ready
+}
+
+async fn apply_saved_effort(st: &AppState, session: &Session) -> AppResult<()> {
+    let saved = store::reasoning_effort_preference(&st.db.lock(), &session.engine)?;
+    let Some(effort) = saved else { return Ok(()) };
+    // The model of this session may not have the saved level.
+    let check = json!({"cmd": "check_reasoning", "effort": effort});
+    if agent::command(st, &session.id, check).await.is_ok() {
+        let db = st.db.lock();
+        let model = store::session_get(&db, &session.id)?.model;
+        store::session_set_reasoning_effort(&db, &session.id, Some(&effort), model.as_deref(), None, false)?;
+    }
+    Ok(())
 }
 
 /// Removes every trace of a session that never held a conversation.
@@ -780,6 +781,17 @@ pub async fn session_edit_prompt(st: St<'_>, id: String, before_seq: u64, text: 
     Ok(())
 }
 
+fn require_forkable(session: &Session) -> AppResult<()> {
+    if session.engine != "claude" {
+        return Err(AppError::new("unsupported", "Fork is only available for Claude."));
+    }
+    if session.earlier_threads.iter().any(|thread| thread.engine_session_id.is_some()) {
+        // The fork would only have the part of the conversation that Claude held.
+        return Err(AppError::new("unsupported", "A session that changed its agent cannot be forked."));
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn session_fork(st: St<'_>, id: String, request_id: String, through_seq: Option<u64>) -> AppResult<Session> {
     let compact_id = request_id.replace('-', "");
@@ -794,9 +806,7 @@ pub async fn session_fork(st: St<'_>, id: String, request_id: String, through_se
     let source = {
         let db = st.db.lock();
         let source = store::session_get(&db, &id)?;
-        if source.engine != "claude" {
-            return Err(AppError::new("unsupported", "Fork is only available for Claude."));
-        }
+        require_forkable(&source)?;
         match store::session_get(&db, &fork_id) {
             Ok(fork) if fork.folder() == source.folder() && fork.engine == "claude" && fork.id != source.id => return Ok(with_completion(&st, fork)),
             Ok(_) => return Err(AppError::new("bad_request_id", "That fork request ID is already in use.")),
@@ -938,6 +948,126 @@ pub async fn resume_session(st: &AppState, id: &str) -> AppResult<Session> {
     };
     st.emit("sessions:changed", json!({"project_id": session.project_id}));
     Ok(with_completion(st, session))
+}
+
+/// Gives a session to another agent, which goes on in its own conversation when it was here before.
+#[tauri::command]
+pub async fn session_switch_agent(st: St<'_>, id: String, engine: String, model: Option<String>) -> AppResult<Session> {
+    let model = model.as_deref().map(str::trim).filter(|model| !model.is_empty());
+    switch_agent(&st, &id, &engine, model).await
+}
+
+pub async fn switch_agent(st: &AppState, id: &str, engine: &str, model: Option<&str>) -> AppResult<Session> {
+    check_engine(engine)?;
+    // This can take a download, so it comes before the locks.
+    match engine {
+        "codex" => { Runtime::Codex.ensure(st).await?; }
+        "claude" if cfg!(target_os = "macos") => { Runtime::Claude.ensure(st).await?; }
+        _ => {}
+    }
+    let _lifecycle = crate::folder_terminal::LIFECYCLE.lock().await;
+    let mut before = store::session_get(&st.db.lock(), id)?;
+    let _session_lock = agent::lock_session_lifecycle(st, &before)?;
+    if before.engine == engine {
+        return Err(AppError::new("same_agent", "The session already has this agent."));
+    }
+    if crate::orchestration::is_worker(&st.db.lock(), id, before.branch.as_deref())? {
+        return Err(AppError::new("worker_agent", "A worker keeps the agent with which it was started."));
+    }
+    let projects = crate::claude_history::claude_dir().map(|dir| dir.join("projects"));
+    let thread = earlier_thread(st, &before, engine, projects.as_deref()).await;
+    match stop_runtime_with(st, &before, None, false, "shutdown_if_idle").await {
+        Ok(Some(_)) => {}
+        Ok(None) => return Err(AppError::new("agent_stopped", "Resume the session before you change its agent.")),
+        // Its terminal is gone, and it had no background task.
+        Err(error) if error.code == "shutdown_unconfirmed" => {}
+        Err(error) if error.code == "unknown_command" => {
+            return Err(AppError::new("unsupported", "Restart this session to change its agent."));
+        }
+        Err(error) => return Err(error),
+    }
+
+    let (dir, log) = (st.session_dir(id), st.session_dir(id).join("events.ndjson"));
+    // Whatever goes wrong from here on, the session gets its agent back.
+    let metadata = crate::session_metadata::stored(&dir).unwrap_or_default();
+    if let Some(thread) = metadata.as_ref().and_then(|metadata| metadata["engine_session_id"].as_str()) {
+        // The last word of the agent may not have reached the database.
+        before.engine_session_id = Some(thread.to_owned());
+    }
+    let switched: AppResult<()> = async {
+        let after = store::session_switch_agent(&st.db.lock(), &before, engine, thread.as_deref(), model, agent::last_seq(&log))?;
+        start_other_agent(st, &after).await?;
+        if let Err(error) = apply_saved_effort(st, &after).await {
+            eprintln!("Could not set the effort of session {id}: {error}");
+        }
+        Ok(())
+    }.await;
+    if let Err(error) = switched {
+        eprintln!("Could not change the agent of session {id}: {error}");
+        let failed = store::session_get(&st.db.lock(), id)?;
+        let _ = stop_session_runtime(st, &failed, None).await;
+        let restored = store::session_undo_switch(&st.db.lock(), &before, engine, agent::last_seq(&log))?;
+        if let Some(metadata) = metadata {
+            // Has more than the database, such as the speed.
+            let _ = crate::session_metadata::write(&dir, &metadata);
+        }
+        let started = start_other_agent(st, &restored).await;
+        set_running(st, &restored, started.is_ok())?;
+        return Err(AppError::new("agent_switch_failed", match started {
+            Ok(()) => format!("The agent did not start, so the session keeps the one it had. {}", error.message),
+            Err(_) => format!("The agent did not start. Resume the session to go on with the one it had. {}", error.message),
+        }));
+    }
+    if let Some(model) = model {
+        store::session_confirm_model(&st.db.lock(), id, model)?;
+    }
+    let session = store::session_get(&st.db.lock(), id)?;
+    set_running(st, &session, true)?;
+    let session = store::session_get(&st.db.lock(), id)?;
+    Ok(with_completion(st, session))
+}
+
+fn set_running(st: &AppState, session: &Session, running: bool) -> AppResult<()> {
+    if running {
+        store::session_set_status(&st.db.lock(), &session.id, "idle")?;
+        st.emit("status:changed", json!({"session_id": session.id, "project_id": session.project_id, "state": "idle"}));
+    }
+    st.emit("sessions:changed", json!({"project_id": session.project_id}));
+    Ok(())
+}
+
+/// The conversation that this agent held in the session, when it still exists.
+async fn earlier_thread(st: &AppState, session: &Session, engine: &str, claude_projects: Option<&Path>) -> Option<String> {
+    let id = session.earlier_threads.iter().find(|thread| thread.engine == engine)?.engine_session_id.clone()?;
+    let exists = match engine {
+        // The session can have moved to another folder since then.
+        "claude" => claude_projects.is_some_and(|projects| {
+            crate::claude_history::copy_to_folder(projects, &id, &session.work_dir).is_ok()
+                && crate::claude_history::session_path(projects, &id).is_some()
+        }),
+        "codex" => agent::codex_probe(st, &session.work_dir, &["read", &id]).await.is_ok(),
+        _ => true,
+    };
+    exists.then_some(id)
+}
+
+/// Starts the agent of a session after another one, and makes sure that it can work.
+async fn start_other_agent(st: &AppState, session: &Session) -> AppResult<()> {
+    if let Some(address) = &session.hc_terminal {
+        let _ = st.hc()?.rm(address).await;
+    }
+    agent::spawn_sidecar(st, session).await?;
+    agent::wait_for_sidecar(st, &session.id).await?;
+    let first = match session.engine.as_str() {
+        "claude" => "list_models",
+        "codex" => "list_background_tasks",
+        _ => return Ok(()),
+    };
+    match agent::command(st, &session.id, json!({"cmd": first})).await {
+        Err(error) if error.code != "timeout" => Err(error),
+        // An agent that is slow to start is not broken.
+        _ => Ok(()),
+    }
 }
 
 /// The project and the branch from which the deleted worktree of a session can be made again.
@@ -1118,6 +1248,16 @@ pub(crate) async fn stop_runtime(
     expected: Option<(&str, Option<u64>)>,
     stop_children: bool,
 ) -> AppResult<Option<String>> {
+    stop_runtime_with(st, session, expected, stop_children, "shutdown").await
+}
+
+async fn stop_runtime_with(
+    st: &AppState,
+    session: &Session,
+    expected: Option<(&str, Option<u64>)>,
+    stop_children: bool,
+    command: &str,
+) -> AppResult<Option<String>> {
     if st.hc.is_none() && session.hc_terminal.is_none() {
         return Ok(None);
     }
@@ -1130,7 +1270,14 @@ pub(crate) async fn stop_runtime(
     }
     let children = stop_children.then(|| TerminalChildren::capture(owner));
     let dispatch = crate::orchestration::active_dispatch(&st.db.lock(), &session.id)?;
-    let shutdown = agent::command(st, &session.id, json!({"cmd": "shutdown", "drain": true})).await;
+    let mut shutdown = json!({"cmd": command});
+    if command == "shutdown" {
+        shutdown["drain"] = json!(true);
+    }
+    let shutdown = agent::command(st, &session.id, shutdown).await;
+    if command == "shutdown_if_idle" && shutdown.as_ref().is_err_and(|error| error.code != "shutdown_unconfirmed") {
+        return shutdown.map(|_| None);
+    }
     let graceful = shutdown.is_ok() || shutdown.as_ref().is_err_and(|error| error.code == "shutdown_unconfirmed");
     for forced in [false, true] {
         if forced || graceful {
@@ -1229,6 +1376,38 @@ mod tests {
         let named = session(Some("Review"));
         assert_eq!(prompt(&named, "Look at the diff"), "Review");
         assert_eq!(agent_title(&named), "Review");
+    }
+
+    #[test]
+    fn the_claude_thread_that_a_session_left_follows_it_to_another_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let st = AppState::new(Box::new(|_, _| {}), store::open_memory().unwrap(), root.path().join("data"), None, None, Default::default());
+        let project = store::project_add(&st.db.lock(), "demo", root.path().to_str().unwrap()).unwrap();
+        let transcripts = root.path().join("projects");
+        let id = "01234567-89ab-cdef-0123-456789abcdef";
+        let session = {
+            let db = st.db.lock();
+            let session = store::session_insert(&db, &Folder::project(&project), "claude", "ask", Some("Login")).unwrap();
+            assert!(require_forkable(&session).is_ok());
+            store::session_set_field(&db, &session.id, "engine_session_id", Some(id)).unwrap();
+            let session = store::session_get(&db, &session.id).unwrap();
+            store::session_switch_agent(&db, &session, "codex", None, None, 4).unwrap()
+        };
+        let find = || tauri::async_runtime::block_on(earlier_thread(&st, &session, "claude", Some(&transcripts)));
+        assert_eq!(find(), None, "the transcript is gone");
+
+        let old = transcripts.join("-deleted-worktree");
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join(format!("{id}.jsonl")), "conversation").unwrap();
+        assert_eq!(find().as_deref(), Some(id));
+        let moved = transcripts.join(crate::claude_history::directory_name(&session.work_dir)).join(format!("{id}.jsonl"));
+        assert_eq!(std::fs::read_to_string(moved).unwrap(), "conversation");
+        assert_eq!(tauri::async_runtime::block_on(earlier_thread(&st, &session, "echo", None)), None);
+
+        store::session_set_field(&st.db.lock(), &session.id, "engine_session_id", Some("codex-thread")).unwrap();
+        let there = store::session_get(&st.db.lock(), &session.id).unwrap();
+        let back = store::session_switch_agent(&st.db.lock(), &there, "claude", Some(id), None, 9).unwrap();
+        assert!(require_forkable(&back).unwrap_err().message.contains("changed its agent"));
     }
 
     #[test]

@@ -45,8 +45,12 @@ impl Conversations {
         let mut sessions = HashMap::new();
         for session in all_sessions {
             folders.entry(PathBuf::from(&session.work_dir)).or_insert_with(|| session.folder());
-            if let Some(id) = session.engine_session_id.clone() {
-                sessions.insert((session.engine.clone(), id), session);
+            let current = (session.engine.clone(), session.engine_session_id.clone());
+            let earlier = session.earlier_threads.iter().map(|thread| (thread.engine.clone(), thread.engine_session_id.clone()));
+            for (engine, id) in earlier.chain([current]).collect::<Vec<_>>() {
+                if let Some(id) = id {
+                    sessions.insert((engine, id), session.clone());
+                }
             }
         }
         for (project_id, worktrees) in worktrees {
@@ -434,6 +438,14 @@ mod retained_session_tests {
             let session = store::session_insert(&st.db.lock(), &folder, "claude", "ask", None).unwrap();
             store::session_set_field(&st.db.lock(), &session.id, "engine_session_id", Some(id)).unwrap();
         }
+        // This one changed its agent, so it has a conversation of both.
+        let switched = {
+            let db = st.db.lock();
+            let session = store::session_insert(&db, &Folder::project(&foreign), "claude", "ask", None).unwrap();
+            store::session_set_field(&db, &session.id, "engine_session_id", Some("before")).unwrap();
+            let session = store::session_get(&db, &session.id).unwrap();
+            store::session_switch_agent(&db, &session, "codex", Some("now"), None, 3).unwrap().id
+        };
 
         let conversations = Conversations::load(&st, None).await.unwrap();
         let owner = |engine: &str, id: &str, dir: &Path| {
@@ -451,6 +463,12 @@ mod retained_session_tests {
         assert_eq!(conversations.project_of("claude", "cli", None).map(|project| &project.id), None);
         assert_eq!(owner("claude", "known", &repo), Some("other"));
         assert_eq!(owner("codex", "known", &repo), Some("repo"));
+        for (engine, id) in [("claude", "before"), ("codex", "now")] {
+            assert_eq!(conversations.session(engine, id).map(|session| &session.id), Some(&switched));
+            assert_eq!(owner(engine, id, &repo), Some("other"));
+        }
+        assert!(conversations.session("claude", "now").is_none());
+        assert_eq!(import_claude(&st, &conversations, "before", None).unwrap().id, switched);
 
         let folder = |dir: &Path| conversations.folder(dir.to_str().unwrap()).unwrap();
         assert_eq!(folder(&alias), Folder::project(&project));

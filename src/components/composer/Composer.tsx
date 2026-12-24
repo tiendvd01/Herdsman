@@ -8,7 +8,7 @@ import { skipToken, useIsMutating, useQuery, useQueryClient } from '@tanstack/re
 import { api, errCode, errMsg, type PromptQueueAction } from '@/lib/api';
 import { closeSession, createSession, listSession } from '@/lib/actions';
 import { qk } from '@/lib/queries';
-import { sessionFolder } from '@/lib/sessions';
+import { changedAgent, sessionFolder } from '@/lib/sessions';
 import { COMPOSER, effectiveComposerHeight } from '@/lib/layout';
 import { useViewportHeight } from '@/lib/useLayoutWidths';
 import { isDirty, useFileStore } from '@/stores/useFileStore';
@@ -99,8 +99,6 @@ const SLASH: SlashItem[] = [
   { cmd: '/review', desc: 'Review current changes' },
   { cmd: '/init', desc: 'Create CLAUDE.md for the project' },
 ];
-
-export const commandsKey = (sessionId: string) => ['commands', sessionId] as const;
 
 const MIB = 1024 * 1024;
 const NATIVE_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
@@ -374,7 +372,7 @@ export function Composer({
   }, [draft, images, outcomes, queue, quote, sending, sessionId, text]);
   // Engine-reported commands: built-ins plus the project's/user's skills and custom commands.
   const commands = useQuery({
-    queryKey: commandsKey(sessionId),
+    queryKey: qk.sessionCommands(sessionId),
     queryFn: () => api.sessionListCommands(sessionId),
     enabled: !!session,
     staleTime: 30_000,
@@ -440,7 +438,7 @@ export function Composer({
       ]
     : SLASH;
   const all = engine === 'claude'
-    ? [...available, ...CLAUDE_COMMANDS.filter(({ cmd }) => cmd !== '/fork' || !queueOnSend)]
+    ? [...available, ...CLAUDE_COMMANDS.filter(({ cmd }) => cmd !== '/fork' || (!queueOnSend && !!session && !changedAgent(session)))]
     : available;
   const menuShown = typedSlash || typedSkill || slashOpen;
   const { refetch: refetchCommands } = commands;

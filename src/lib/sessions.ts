@@ -20,6 +20,9 @@ export function sessionPlace({ work_dir, worktree, branch }: Session, worktrees:
 export const useNewSessionChats = (projectId: string) =>
   newSessionChats({ newSessionChats: useUiStore((s) => s.newSessionChats) }, projectId);
 
+/** Whether another agent held a part of the conversation. */
+export const changedAgent = ({ earlier_threads }: Session) => earlier_threads.some((thread) => !!thread.engine_session_id);
+
 export const sessionFolder = ({ id, project_id, work_dir }: Session): Folder => ({ projectId: project_id, sessionId: id, path: work_dir });
 
 /** Whether the terminals of a worktree end with this session, and the worktree can be deleted with it. */

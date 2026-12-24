@@ -2,10 +2,11 @@
 // The list comes from the agent of the session; the label only changes once the agent has acked.
 import { useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { listSession } from '@/lib/actions';
 import { api, errCode, errMsg } from '@/lib/api';
 import { findModel } from '@/lib/model';
 import { qk } from '@/lib/queries';
-import type { ModelList, Session } from '@/lib/types';
+import type { Engine, ModelList, Session } from '@/lib/types';
 import { useSessionStore } from '@/stores/useSessionStore';
 import { toast } from '@/components/ui/toast';
 import { ModelPicker } from './ModelPicker';
@@ -26,6 +27,7 @@ export function useModelList(sessionId: string, enabled = true) {
 export function ModelSwitcher({ session, disabled, busy }: { session: Session; disabled?: boolean; busy?: boolean }) {
   const qc = useQueryClient();
   const reported = useSessionStore((s) => s.sessions[session.id]?.model);
+  const hasMessages = useSessionStore((s) => !!s.sessions[session.id]?.items.some(({ kind }) => kind === 'user'));
   const list = useModelList(session.id);
   // No model set means the engine default; show which model that actually is.
   const inUse = (reported === undefined ? session.model : reported) ?? list.data?.default_model ?? null;
@@ -42,6 +44,18 @@ export function ModelSwitcher({ session, disabled, busy }: { session: Session; d
   const changeSpeed = useMutation({
     mutationFn: (enabled: boolean) => api.sessionSetFastMode(session.id, enabled),
     onSuccess: (_, fast_mode) => qc.setQueryData<ModelList>(modelsKey(session.id), (data) => data && { ...data, fast_mode }),
+    onError: (e) => toast(errMsg(e), 'error'),
+  });
+
+  const switchAgent = useMutation({
+    mutationKey: qk.switchAgent(session.id),
+    mutationFn: ({ engine, model }: { engine: Engine; model: string }) => api.sessionSwitchAgent(session.id, engine, model),
+    onSuccess: async (switched) => {
+      // These come from the agent, so nothing of the earlier one may stay on view.
+      void qc.resetQueries({ queryKey: modelsKey(session.id) });
+      void qc.resetQueries({ queryKey: qk.sessionCommands(session.id) });
+      await listSession(qc, switched);
+    },
     onError: (e) => toast(errMsg(e), 'error'),
   });
 
@@ -84,7 +98,12 @@ export function ModelSwitcher({ session, disabled, busy }: { session: Session; d
 
   return (
     <ModelPicker engine={session.engine} list={list} disabled={disabled}
-      pending={changeModel.isPending || changeSpeed.isPending || changingEffort}
+      pending={changeModel.isPending || changeSpeed.isPending || changingEffort || switchAgent.isPending}
+      onSwitch={session.coordinator_id ? undefined : {
+        projectId: session.project_id, pick: (engine, model) => switchAgent.mutate({ engine, model }),
+        hint: (agent) => hasMessages ? `${agent} gets the conversation so far.` : `Pick a model to go on with ${agent}.`,
+        locked: busy ? 'The agent can change after this turn.' : undefined,
+      }}
       model={inUse} onModel={changeModel.mutate}
       efforts={efforts} effort={effort} defaultEffort={defaultEffort} onEffort={(value) => { if (value !== effort) changeEffort({ effort: value }); }}
       effortLocked={busy ? 'The level can change after this turn.' : undefined}

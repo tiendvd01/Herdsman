@@ -9,13 +9,20 @@ vi.mock('@/lib/api', () => ({
     sessionListModels: vi.fn(),
     sessionSetModel: vi.fn(async () => undefined),
     sessionSetFastMode: vi.fn(async () => undefined),
+    sessionSwitchAgent: vi.fn(),
+    modelCatalog: vi.fn(),
   },
   errMsg: (e: unknown) => (e && typeof e === 'object' && 'message' in e ? String((e as { message: string }).message) : String(e)),
   errCode: (e: unknown) => (e && typeof e === 'object' && 'code' in e ? String((e as { code: string }).code) : undefined),
 }));
 
+vi.mock('@/components/ui/toast', () => ({ toast: vi.fn() }));
+
 import { api } from '@/lib/api';
 import { ModelSwitcher } from '@/components/composer/ModelSwitcher';
+import { toast } from '@/components/ui/toast';
+import type { Session } from '@/lib/types';
+import { useSessionStore } from '@/stores/useSessionStore';
 import { testSession } from './testSession';
 
 beforeAll(() => {
@@ -33,14 +40,14 @@ const MODELS = [
   { value: 'claude-sonnet-5-5', display_name: 'Sonnet 5.5', description: 'Everyday tasks' },
 ];
 
-const session = (model: string | null) => testSession({ model });
+const CODEX_MODELS = [{ value: 'gpt-luna', display_name: 'Luna', description: 'Small' }];
 
-function renderPicker(model: string | null = 'claude-opus-5-5', disabled = false) {
+function renderPicker(model: string | null = 'claude-opus-5-5', disabled = false, values: Partial<Session> = {}, busy = false) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
       <TooltipProvider>
-        <ModelSwitcher session={session(model)} disabled={disabled} />
+        <ModelSwitcher session={testSession({ model, ...values })} disabled={disabled} busy={busy} />
       </TooltipProvider>
     </QueryClientProvider>,
   );
@@ -58,6 +65,9 @@ beforeEach(() => {
   vi.mocked(api.sessionListModels).mockReset().mockResolvedValue({ models: MODELS, current: 'claude-opus-5-5', fast_mode: false });
   vi.mocked(api.sessionSetModel).mockClear();
   vi.mocked(api.sessionSetFastMode).mockReset().mockResolvedValue(undefined);
+  vi.mocked(api.modelCatalog).mockReset().mockResolvedValue({ models: CODEX_MODELS, current: null, fast_mode: null });
+  vi.mocked(api.sessionSwitchAgent).mockReset().mockResolvedValue(testSession({ engine: 'codex', model: 'gpt-luna' }));
+  useSessionStore.getState().release('s1');
 });
 
 describe('ModelSwitcher', () => {
@@ -107,11 +117,78 @@ describe('ModelSwitcher', () => {
     expect(options[0].textContent).toContain('Opus 4.1');
   });
 
-  it('keeps the agent of the session', async () => {
-    renderPicker();
-    await openPicker('Opus 5.5');
-    expect(screen.getByRole('button', { name: 'Claude' }).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByRole('button', { name: 'Codex' }).getAttribute('aria-disabled')).toBe('true');
+  describe('with the models of the other agent', () => {
+    const agent = (name: string) => screen.getByRole('button', { name });
+    async function browse() {
+      await openPicker('Opus 5.5');
+      fireEvent.click(agent('Codex'));
+      return screen.findByRole('option', { name: /Luna/ });
+    }
+
+    it('shows them without a change of the agent', async () => {
+      renderPicker();
+      const option = await browse();
+      expect(api.modelCatalog).toHaveBeenCalledWith('p1', 'codex');
+      expect(option.getAttribute('aria-selected')).toBe('false');
+      expect(screen.getByText('Pick a model to go on with Codex.')).toBeTruthy();
+      expect(screen.queryByRole('group', { name: 'Speed' })).toBeNull();
+      fireEvent.keyDown(screen.getByRole('combobox', { name: 'Search models' }), { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(api.sessionSwitchAgent).not.toHaveBeenCalled();
+      await openPicker('Opus 5.5');
+      expect(agent('Claude').getAttribute('aria-pressed')).toBe('true');
+    });
+
+    it('changes the agent on a pick', async () => {
+      useSessionStore.getState().applyEvents('s1', [{ type: 'user_message', seq: 1, ts: 1, text: 'Plan it', source: 'app' }]);
+      renderPicker();
+      const option = await browse();
+      expect(screen.getByText('Codex gets the conversation so far.')).toBeTruthy();
+      fireEvent.click(option);
+      await waitFor(() => expect(api.sessionSwitchAgent).toHaveBeenCalledExactlyOnceWith('s1', 'codex', 'gpt-luna'));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      await waitFor(() => expect(api.sessionListModels).toHaveBeenCalledTimes(2));
+      expect(api.sessionSetModel).not.toHaveBeenCalled();
+    });
+
+    it('says why the change failed and stays with the agent', async () => {
+      vi.mocked(api.sessionSwitchAgent).mockRejectedValue({ code: 'agent_switch_failed', message: 'Sign in to Codex.' });
+      renderPicker();
+      fireEvent.click(await browse());
+      await waitFor(() => expect(toast).toHaveBeenCalledWith('Sign in to Codex.', 'error'));
+      expect(button('Opus 5.5')).toBeTruthy();
+      expect(api.sessionListModels).toHaveBeenCalledTimes(1);
+    });
+
+    it('waits for the turn to end', async () => {
+      renderPicker('claude-opus-5-5', false, {}, true);
+      const option = await browse();
+      expect(screen.getByText('The agent can change after this turn.')).toBeTruthy();
+      expect(option.getAttribute('aria-disabled')).toBe('true');
+      fireEvent.click(option);
+      expect(api.sessionSwitchAgent).not.toHaveBeenCalled();
+    });
+
+    it('offers to try again when they cannot be loaded', async () => {
+      vi.mocked(api.modelCatalog).mockRejectedValueOnce({ message: 'Codex is not installed' });
+      renderPicker();
+      await openPicker('Opus 5.5');
+      fireEvent.click(agent('Codex'));
+      expect((await screen.findByRole('alert')).textContent).toContain('Codex is not installed');
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      expect(await screen.findByRole('option', { name: /Luna/ })).toBeTruthy();
+      expect(api.sessionSwitchAgent).not.toHaveBeenCalled();
+    });
+
+    it('leaves a worker with its agent', async () => {
+      renderPicker('claude-opus-5-5', false, { coordinator_id: 's0' });
+      await openPicker('Opus 5.5');
+      expect(agent('Codex').getAttribute('aria-disabled')).toBe('true');
+      fireEvent.click(agent('Codex'));
+      expect(api.modelCatalog).not.toHaveBeenCalled();
+      fireEvent.focus(agent('Codex'));
+      expect((await screen.findByRole('tooltip')).textContent).toBe('A worker keeps its agent.');
+    });
   });
 
   it('turns fast mode on once the agent has confirmed it, and off again', async () => {
