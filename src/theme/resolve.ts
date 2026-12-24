@@ -43,7 +43,7 @@ export function cssVars(r: ResolvedTheme): Record<string, string> {
 }
 
 const PAIRS: [string, string[]][] = [
-  ['foreground', ['background', 'surface', 'muted']],
+  ['foreground', ['background', 'surface', 'muted', 'ground']],
   ['muted_foreground', ['background', 'surface', 'muted']],
   ['working', ['background', 'surface', 'muted']],
   ['blocked', ['background', 'surface', 'muted']],
@@ -51,7 +51,8 @@ const PAIRS: [string, string[]][] = [
   ['done', ['background', 'surface', 'muted']],
   ['primary_foreground', ['primary']],
   ['destructive_foreground', ['destructive']],
-  ['warn_fg', ['warn_bg']],
+  ['attention_foreground', ['attention']],
+  ['failed_foreground', ['failed']],
   ['diff_add_fg', ['diff_add']],
   ['diff_del_fg', ['diff_del']],
 ];

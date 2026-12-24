@@ -2,7 +2,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { create } from 'zustand';
 import { X } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { Button } from './button';
+import { StatusDot } from './status-dot';
 
 interface Toast {
   id: number;
@@ -39,22 +40,20 @@ function ToastItem({ t }: { t: Toast }) {
       onPointerLeave={() => setHovered(false)}
       onFocus={() => setFocused(true)}
       onBlur={(e) => setFocused(e.currentTarget.contains(e.relatedTarget))}
-      className={cn(
-        'flex max-w-[380px] items-start gap-2 rounded-lg border bg-popover text-popover-foreground px-4 py-3 text-xs',
-        t.tone === 'error' ? 'border-destructive/40 text-destructive' : 'border-border',
-      )}
+      className="flex max-w-[380px] items-center gap-3 border-[1.5px] border-edge rounded-lg bg-popover py-2 pr-2 pl-3 text-xs text-popover-foreground shadow-sm"
     >
+      {t.tone === 'error' && <StatusDot status="error" label="" className="size-6 self-start" />}
       <span className="flex min-w-0 flex-1 flex-col items-start gap-1">
         {t.badge}
         <span className="wrap-anywhere">{t.text}</span>
       </span>
-      {t.action && <button type="button" className="shrink-0 font-medium underline" onClick={() => {
+      {t.action && <Button variant="outline" size="xs" onClick={() => {
         t.action?.run();
         drop(t.id);
-      }}>{t.action.label}</button>}
-      <button onClick={() => drop(t.id)} aria-label="Dismiss" className="text-muted-foreground">
-        <X className="size-3.5" />
-      </button>
+      }}>{t.action.label}</Button>}
+      <Button variant="muted" size="icon-sm" onClick={() => drop(t.id)} aria-label="Dismiss">
+        <X />
+      </Button>
     </div>
   );
 }

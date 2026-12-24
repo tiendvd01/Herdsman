@@ -52,8 +52,8 @@ export function IssueDetails({ account, mention, headingRef, actions, onOpen }: 
       title={context?.title ?? mention.title}
       headingRef={headingRef}
       status={reason === 'assign'
-        ? <Badge variant="muted" className="rounded-full"><UserRoundCheck aria-hidden="true" />Assigned</Badge>
-        : <Badge variant="info" className="rounded-full"><AtSign aria-hidden="true" />Mentioned</Badge>}
+        ? <Badge><UserRoundCheck aria-hidden="true" />Assigned</Badge>
+        : <Badge><AtSign aria-hidden="true" />Mentioned</Badge>}
       metadata={Number.isFinite(date.getTime()) && <time dateTime={updatedAt}>Updated {dateFormat.format(date)}</time>}
       actions={<>
         {actions}
@@ -73,19 +73,19 @@ export function IssueDetails({ account, mention, headingRef, actions, onOpen }: 
       tabs={[
         { id: 'summary', label: 'Summary', content: context && (
           <section aria-labelledby={descriptionId} className="flex min-w-0 flex-col gap-3">
-            <h3 id={descriptionId} className="flex items-center gap-2 text-sm font-semibold"><FileText aria-hidden="true" className="size-4 text-git-rename-fg" />Description</h3>
+            <h3 id={descriptionId} className="flex items-center gap-2 font-display text-[15px] font-extrabold"><FileText aria-hidden="true" className="size-4" />Description</h3>
             {context.body.trim() ? <GitHubDetailMarkdown body={context.body} /> : <p className="text-sm text-muted-foreground">This issue has no description.</p>}
           </section>
         ) },
         { id: 'timeline', label: 'Timeline', content: context && (
           <section aria-labelledby={commentsId} className="flex min-w-0 flex-col gap-3">
-            <h3 id={commentsId} className="flex items-center gap-2 text-sm font-semibold"><MessageSquareText aria-hidden="true" className="size-4 text-warn-fg" />Recent comments</h3>
+            <h3 id={commentsId} className="flex items-center gap-2 font-display text-[15px] font-extrabold"><MessageSquareText aria-hidden="true" className="size-4" />Recent comments</h3>
             {comments.length === 0 ? <p className="text-sm text-muted-foreground">No comments yet.</p> : (
               <ol className="flex min-w-0 flex-col gap-3 border-l border-border pl-3">
                 {comments.map((comment, index) => {
                   const highlighted = mentioned && sameComment(comment, mentioned);
                   return (
-                    <li key={comment.databaseId ?? comment.url ?? `comment-${index}`} className="relative flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-surface p-3 data-[mentioned]:border-primary/30 data-[mentioned]:bg-primary/5"
+                    <li key={comment.databaseId ?? comment.url ?? `comment-${index}`} className="relative flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-surface p-3 data-[mentioned]:bg-muted"
                       data-mentioned={highlighted ? '' : undefined}>
                       <span aria-hidden="true" className="absolute top-4 -left-4 size-1.5 rounded-full bg-muted-foreground ring-2 ring-background" />
                       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs">

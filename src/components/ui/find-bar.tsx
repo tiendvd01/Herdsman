@@ -19,7 +19,7 @@ export function FindBar({ input, label, query, status, canNavigate, onChange, on
   }, [input]);
 
   return (
-    <div role="search" aria-label={label} className="flex shrink-0 flex-wrap items-center gap-1 border-b border-border bg-surface p-2"
+    <div role="search" aria-label={label} className="flex shrink-0 flex-wrap items-center gap-1 border-b-[1.5px] border-edge bg-background p-2"
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing) return;
         if (event.key === 'Escape') {

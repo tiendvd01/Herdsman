@@ -26,7 +26,7 @@ export function FileDrawer({ view, session, folder, visible }: {
 }) {
   const item = useFileStore((s) => view === undefined ? undefined : s.items[view]);
   const opened = useFileStore((s) => s.opened);
-  const { area, width, resizeHandle, expandButton } = useDrawerWidth('file panel', !!item);
+  const { area, width, covers, resizeHandle, expandButton } = useDrawerWidth('file panel', !!item);
   const panel = useRef<HTMLElement>(null);
   const openers = useRef(new Map<string, Element | null>());
   const taken = useRef(opened);
@@ -80,9 +80,11 @@ export function FileDrawer({ view, session, folder, visible }: {
     </>
   );
   return (
-    <div ref={area} className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
+    // Lies on the lines around it, so that the outline of the drawer does not double them.
+    <div ref={area} className="pointer-events-none absolute -inset-[1.5px] z-10 overflow-hidden">
       <section ref={panel} data-drawer="" tabIndex={-1} aria-label={name} style={{ width }}
-        className="pointer-events-auto absolute inset-y-0 right-0 flex w-full min-w-0 flex-col border-l border-border bg-background shadow-xl outline-none motion-safe:animate-[github-detail-enter_220ms_ease-out_both]">
+        className={cn('pointer-events-auto absolute inset-y-0 right-0 flex w-full min-w-0 flex-col overflow-clip border-[1.5px] border-edge bg-background outline-none motion-safe:animate-[github-detail-enter_220ms_ease-out_both]',
+          !covers && 'rounded-l-xl')}>
         {resizeHandle}
         {item.kind === 'file' ? <FileEditor key={item.id} view={view} file={item} folder={folder} controls={controls} />
           : item.kind === 'changes' ? <FileChanges key={item.id} item={item} controls={controls} />
@@ -100,9 +102,9 @@ export function FileDrawer({ view, session, folder, visible }: {
 
 function Header({ icon, name, controls }: { icon: ReactNode; name: string; controls: ReactNode }) {
   return (
-    <header className={cn(filePanelHeader, 'bg-surface text-xs [&>svg]:size-4 [&>svg]:text-muted-foreground')}>
+    <header className={cn(filePanelHeader, '[&>svg]:size-4 [&>svg]:text-muted-foreground')}>
       {icon}
-      <h2 className="min-w-0 flex-1 truncate font-medium">{name}</h2>
+      <h2 className="min-w-0 flex-1 truncate font-display text-[15px] font-extrabold">{name}</h2>
       {controls}
     </header>
   );

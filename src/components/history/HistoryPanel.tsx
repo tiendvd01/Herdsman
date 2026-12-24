@@ -1,10 +1,11 @@
 import { usePathLabel } from '@/lib/homePath';
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Folder, History, RefreshCw, Search } from 'lucide-react';
+import { History, RefreshCw, Search } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { EarTag } from '@/components/ui/ear-tag';
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from '@/components/ui/empty';
 import { EngineIcon } from '@/components/ui/engine-icon';
 import { Input } from '@/components/ui/input';
@@ -17,7 +18,7 @@ import { api, errMsg } from '@/lib/api';
 import { qk } from '@/lib/queries';
 import { sessionPlace, sessionTime } from '@/lib/sessions';
 import type { ClaudeHit, CodexHistoryEntry, Engine, StoredHistoryEntry } from '@/lib/types';
-import { timeAgo } from '@/lib/utils';
+import { cn, timeAgo } from '@/lib/utils';
 import { useUiStore } from '@/stores/useUiStore';
 
 function codexHistoryTitle(entry: CodexHistoryEntry) {
@@ -182,9 +183,9 @@ export function HistoryPanel({ selectedProjectId, selectedSessionId, active }: {
 
   return (
     <section aria-label="Session history" className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 flex-col gap-2 border-b border-border px-3 pb-3 pt-2">
+      <div className="flex shrink-0 flex-col gap-2 border-b-[1.5px] border-edge px-4 pb-3 pt-2">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-sm font-medium">Session History</h2>
+          <h2 className="font-display text-[15px] font-extrabold">Session History</h2>
           <Button variant="muted" size="icon-sm" aria-label="Refresh session history" title="Refresh session history"
             disabled={!active || !ready || refreshing} aria-busy={refreshing} onClick={refresh}>
             {refreshing ? <Spinner /> : <RefreshCw />}
@@ -217,11 +218,11 @@ export function HistoryPanel({ selectedProjectId, selectedSessionId, active }: {
         </div>
       </div>
       {!loading && (!failed || visibleRows.length > 0) && (
-        <div className="shrink-0 border-b border-border bg-muted/40 px-3 py-1.5 text-xs tabular-nums text-muted-foreground" aria-live="polite">
+        <div className="shrink-0 px-4 pt-2 text-xs tabular-nums text-muted-foreground" aria-live="polite">
           {visibleRows.length} {query ? (visibleRows.length === 1 ? 'result' : 'results') : (visibleRows.length === 1 ? 'session' : 'sessions')}
         </div>
       )}
-      <div className="min-h-0 flex-1 overflow-y-auto p-2">
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pt-1 pb-2">
         {loading && <div role="status" className="flex items-center gap-2 p-2 text-xs text-muted-foreground"><Spinner /> Loading sessions…</div>}
         {failed && ready && (
           <Alert variant="destructive" className="mb-2">
@@ -234,7 +235,7 @@ export function HistoryPanel({ selectedProjectId, selectedSessionId, active }: {
         )}
         {openError && <Alert variant="destructive" className="mb-2"><AlertDescription>{openError}</AlertDescription></Alert>}
         {ready && visibleRows.length > 0 && (
-          <ul aria-label="Sessions" className="flex flex-col divide-y divide-border/60">
+          <ul aria-label="Sessions" className="-mx-2 flex flex-col divide-y divide-border">
             {visibleRows.map(([id, row]) => {
               const { stored, claude, codex, time } = row;
               const engine = rowEngine(row);
@@ -253,11 +254,11 @@ export function HistoryPanel({ selectedProjectId, selectedSessionId, active }: {
               const running = (session && statuses[session.id]?.state === 'working') ||
                 (claudeId && runningClaudeIds.has(claudeId));
               return (
-                <li key={id} className="min-w-0 py-1">
-                  <Button type="button" variant={current ? 'secondary' : 'ghost'} aria-current={current || undefined}
+                <li key={id} className="min-w-0 px-2 py-1">
+                  <Button type="button" variant="ghost" aria-current={current || undefined}
                     aria-disabled={opening || (!!codex && !stored && scopedStoredPending)} onClick={() => void open(row)}
-                    className="h-auto w-full min-w-0 flex-col items-start gap-1 whitespace-normal px-2 py-2 text-left">
-                    <TruncatedText className="block w-full truncate text-sm font-medium">{title}</TruncatedText>
+                    className={cn('h-auto w-full min-w-0 flex-col items-start gap-1 whitespace-normal px-2 py-1.5 text-left', current && 'border-edge bg-muted hover:bg-muted')}>
+                    <TruncatedText className="block w-full truncate text-sm font-semibold">{title}</TruncatedText>
                     {snippet && <TruncatedText className="line-clamp-2 w-full break-words text-xs font-normal text-muted-foreground">{snippet}</TruncatedText>}
                     <span className="flex w-full min-w-0 items-center gap-1.5 text-xs font-normal text-muted-foreground">
                       <span aria-hidden="true" className="inline-flex"><EngineIcon engine={engine} tooltip={false} /></span>
@@ -266,14 +267,11 @@ export function HistoryPanel({ selectedProjectId, selectedSessionId, active }: {
                     </span>
                     {(session?.model || running) && (
                       <span className="flex w-full items-center gap-2">
-                        {session?.model && <TruncatedText className="min-w-0 flex-1 truncate text-xs font-normal text-muted-foreground">{session.model}</TruncatedText>}
+                        {session?.model && <TruncatedText className="min-w-0 flex-1 truncate font-mono text-xs font-normal text-muted-foreground">{session.model}</TruncatedText>}
                         {running && <Badge variant="info">Running</Badge>}
                       </span>
                     )}
-                    <span className="inline-flex max-w-full items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
-                      <Folder aria-hidden="true" />
-                      <TruncatedText className="min-w-0 truncate">{context}</TruncatedText>
-                    </span>
+                    <EarTag className="max-w-full">{context}</EarTag>
                   </Button>
                 </li>
               );

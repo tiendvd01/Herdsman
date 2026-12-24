@@ -8,7 +8,7 @@ import { conversationRows, type ActivityRow, type ItemPosition } from './convers
 import { skipToken, useQuery } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { saveSessionScroll, sessionScroll } from '@/lib/sessionScroll';
-import { AlertCircle, ArrowUp, Bot, Check, ChevronRight, Copy, FileIcon, GitFork, Info, Pencil, Quote, Reply, Terminal, TriangleAlert } from 'lucide-react';
+import { Activity, AlertCircle, ArrowUp, Bot, Check, ChevronDown, ChevronRight, Copy, FileIcon, GitFork, Info, Pencil, Quote, Reply, SquareTerminal, Terminal, TriangleAlert } from 'lucide-react';
 import { selectSendingPrompt, useSessionStore, type Item, type SessionView } from '@/stores/useSessionStore';
 import { api, errMsg } from '@/lib/api';
 import { formatElapsed, useElapsed } from '@/lib/elapsed';
@@ -21,6 +21,7 @@ import { MessageQuote } from './MessageQuote';
 import { MessageScroller, MessageScrollerButton, MessageScrollerViewport, useMessageScroller } from './MessageScroller';
 import { Reasoning } from './Reasoning';
 import { Spinner } from '@/components/ui/spinner';
+import { StatusDot } from '@/components/ui/status-dot';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipProvider } from '@/components/ui/tooltip';
 import { FindBar } from '@/components/ui/find-bar';
@@ -37,9 +38,11 @@ import { FileLink, fileParts, fileReference, type OpenFile } from './fileLinks';
 import { ToolCard } from './ToolCard';
 import { WorkerActivity } from './WorkerActivity';
 import { TurnChanges } from './TurnChanges';
-import { hcSubagentStatus, SubagentTrace } from '@/components/panels/SubagentTrace';
+import { AgentStatus, hcSubagentStatus, SubagentTrace } from '@/components/panels/SubagentTrace';
 
 export const COLUMN = 'mx-auto w-full max-w-[1368px] px-6';
+/** COLUMN less the scrollbar gutters of the viewport, so that messages line up with the cards below them. */
+const ROW_COLUMN = 'mx-auto w-full max-w-[1352px] px-4';
 function attachmentCountLabel(attachments: ChatAttachment[]) {
   const name = attachments.some(({ kind }) => kind === 'file') ? 'attachment' : 'image';
   return `${attachments.length} ${name}${attachments.length === 1 ? '' : 's'}`;
@@ -447,11 +450,11 @@ export function MessageList({ sessionId, visible = true, projectId, workDir, wor
           onClose={() => { setFinding(false); parentRef.current?.focus({ preventScroll: true }); }} />
       )}
       {!finding && pinnedMessage?.kind === 'user' && hiddenMessageIndex !== null && (
-        <div className={`${COLUMN} pointer-events-none absolute inset-x-0 top-0 z-10 py-1.5`}>
+        <div className={`${COLUMN} pointer-events-none absolute inset-x-0 top-0 z-10 bg-background pt-1.5 [@container(max-height:2.5rem)]:hidden`}>
           <Button
             variant="outline"
             size="sm"
-            className="pointer-events-auto w-full justify-start"
+            className="pointer-events-auto w-full justify-start font-normal"
             title="Jump to user message"
             onClick={() => {
               releaseReadingAnchor();
@@ -464,7 +467,7 @@ export function MessageList({ sessionId, visible = true, projectId, workDir, wor
               v.scrollToIndex(hiddenMessageIndex, { align: 'start' });
             }}
           >
-            <ArrowUp aria-hidden="true" data-icon="inline-start" />
+            <ArrowUp aria-hidden="true" data-icon="inline-start" className="text-muted-foreground" />
             <span className="sr-only">Jump to user message:</span>
             <span className="truncate">{pinnedMessage.text.trim() || (pinnedMessage.images.length
               ? attachmentCountLabel(pinnedMessage.images)
@@ -501,7 +504,7 @@ export function MessageList({ sessionId, visible = true, projectId, workDir, wor
                 style={{ position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${row.start}px)` }}
               >
                 <motion.div
-                  className={COLUMN}
+                  className={ROW_COLUMN}
                   initial={animateIn ? { opacity: 0.65, y: 4 } : false}
                   animate={{ opacity: 1, y: 0 }}
                   transition={interfaceTransition(reducedMotion)}
@@ -581,7 +584,7 @@ function TurnSummary({ end, collapsible, open, onToggle }: {
   const duration = end.durationMs == null ? undefined : `Worked for ${formatElapsed(Math.round(end.durationMs / 1000))}`;
   return (
     <button type="button" aria-expanded={open} onClick={onToggle}
-      className="mt-3 inline-flex cursor-pointer items-center gap-1 rounded py-1 text-sm text-muted-foreground tabular-nums hover:text-foreground focus-visible:outline-ring">
+      className="mt-3 inline-flex cursor-pointer items-center gap-1 rounded py-1 text-sm text-muted-foreground tabular-nums hover:text-foreground focus-visible:outline-offset-2">
       {duration ?? 'Activity'}{status && ` · ${status.toLowerCase()}`}
       <ChevronRight aria-hidden="true" className={`size-4 transition-transform motion-reduce:transition-none ${open ? 'rotate-90' : ''}`} />
     </button>
@@ -668,22 +671,22 @@ function MessageActions({ text, ts, onEdit, onFork, onReply }: {
 
   return (
     <TooltipProvider delayDuration={300}>
-      <MessageFooter className="gap-1 px-0">
+      <MessageFooter className="-mt-1 gap-0.5 px-0 group-data-[align=start]/message:-ml-1.5">
         {text.trim() && <Tooltip content={copied ? 'Copied' : 'Copy message'}>
-          <Button type="button" variant="ghost" size="icon-sm" aria-label={copied ? 'Copied' : 'Copy message'} onClick={copy}>
+          <Button type="button" variant="muted" size="icon-sm" aria-label={copied ? 'Copied' : 'Copy message'} onClick={copy}>
             {copied ? <Check /> : <Copy />}
           </Button>
         </Tooltip>}
         {onReply && (
           <Tooltip content="Reply">
-            <Button type="button" variant="ghost" size="icon-sm" aria-label="Reply to message" onClick={onReply}>
+            <Button type="button" variant="muted" size="icon-sm" aria-label="Reply to message" onClick={onReply}>
               <Reply />
             </Button>
           </Tooltip>
         )}
         {onFork && (
           <Tooltip content="Fork conversation">
-            <Button type="button" variant="ghost" size="icon-sm" aria-label="Fork conversation" disabled={forking} onClick={async () => {
+            <Button type="button" variant="muted" size="icon-sm" aria-label="Fork conversation" disabled={forking} onClick={async () => {
               setForking(true);
               try {
                 await onFork();
@@ -697,13 +700,13 @@ function MessageActions({ text, ts, onEdit, onFork, onReply }: {
         )}
         {onEdit && (
           <Tooltip content="Edit and resend">
-            <Button type="button" variant="ghost" size="icon-sm" aria-label="Edit message" onClick={onEdit}>
+            <Button type="button" variant="muted" size="icon-sm" aria-label="Edit message" onClick={onEdit}>
               <Pencil />
             </Button>
           </Tooltip>
         )}
         {hasTimestamp && (
-          <time className="tabular-nums" dateTime={sent.toISOString()} title={sent.toLocaleString()}>
+          <time className="pl-1 tabular-nums" dateTime={sent.toISOString()} title={sent.toLocaleString()}>
             {clockTime(ts)}
           </time>
         )}
@@ -778,9 +781,11 @@ function HcLaunchTrace({ sessionId, item }: {
   if (!terminal) return null;
   const status = hcSubagentStatus({ ...terminal, status: terminal.status?.state });
   return (
-    <SubagentTrace sessionId={sessionId} terminal
-      agent={{ kind: 'activity_status', key: item.key, ts: item.ts, label: terminal.name || terminal.title || terminal.address,
-        agentId: terminal.address, status }} />
+    <div className="border-t border-border px-3 py-1">
+      <SubagentTrace sessionId={sessionId} terminal
+        agent={{ kind: 'activity_status', key: item.key, ts: item.ts, label: terminal.name || terminal.title || terminal.address,
+          agentId: terminal.address, status }} />
+    </div>
   );
 }
 
@@ -841,7 +846,7 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
       return (
         <Bubble align="end" className="items-end gap-2 pt-4">
           {item.images.length > 0 && (
-            <div className="flex flex-wrap justify-end gap-2">
+            <div className="flex flex-wrap items-end justify-end gap-2">
               {item.images.map((image, index) => sending && !image.attachment_id ? (
                 <Attachment key={index} size="xs" className="max-w-64">
                   <AttachmentMedia variant="icon"><FileIcon aria-hidden="true" /></AttachmentMedia>
@@ -885,10 +890,10 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
     }
     case 'assistant':
       return (
-        <div className="flex flex-col gap-4 pt-2">
+        <div className={cn('flex flex-col gap-4', !status && 'pt-2')}>
           {item.blocks.slice(blockStart, blockEnd).map((b, i) =>
             b.kind === 'thinking' ? (
-              <Reasoning key={i} title="Thinking" defaultOpen disclosure={disclosure} status={status && activityStatusLabel[status]}>
+              <Reasoning key={i} title="Thinking" defaultOpen disclosure={disclosure} status={status}>
                 <p className="whitespace-pre-wrap text-xs text-muted-foreground">{b.text}</p>
               </Reasoning>
             ) : (
@@ -902,10 +907,10 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
       if (item.activity === 'checklist') {
         if (!text && !item.steps?.length) return null;
         return (
-          <Reasoning title="Plan progress" disclosure={disclosure} status={status && activityStatusLabel[status]}>
-            <section aria-label="Plan progress" className="rounded-lg border border-border bg-surface p-3 text-sm">
-              {text && <div className="mt-2"><Markdown sessionId={sessionId} text={text} openFile={openFile} /></div>}
-              <ul className="mt-2 flex flex-col gap-1">
+          <Reasoning title="Plan progress" disclosure={disclosure} status={status}>
+            <section aria-label="Plan progress" className="text-content">
+              {text && <div className="mb-2"><Markdown sessionId={sessionId} text={text} openFile={openFile} /></div>}
+              <ul className="flex flex-col gap-1">
                 {item.steps?.map(({ step, status }, index) => (
                   <li key={index} className="flex flex-wrap items-baseline justify-between gap-x-3">
                     <span>{step}</span>
@@ -921,62 +926,62 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
       }
       const thinking = item.activity === 'thinking';
       return (
-        <div className="pt-2">
-          <Reasoning title={thinking ? 'Thinking' : 'Proposed plan'} defaultOpen={thinking} disclosure={disclosure} status={status && activityStatusLabel[status]}>
-            <Markdown sessionId={sessionId} text={text} openFile={openFile} />
-          </Reasoning>
-        </div>
+        <Reasoning title={thinking ? 'Thinking' : 'Proposed plan'} defaultOpen={thinking} disclosure={disclosure} status={status}>
+          <Markdown sessionId={sessionId} text={text} openFile={openFile} />
+        </Reasoning>
       );
     }
     case 'activity_status': {
       if (item.subagent || item.agentId) return <SubagentTrace sessionId={sessionId} agent={item} disclosure={disclosure} />;
-      const statusView = (
-        <span className={(status ?? item.status) === 'failed' ? 'text-destructive' : 'text-muted-foreground'}>
-          {item.background && 'Background · '}{activityStatusLabel[status ?? item.status]}
-        </span>
+      const Icon = item.background ? SquareTerminal : Activity;
+      const heading = (
+        <>
+          <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+          <span className="min-w-0 flex-1 break-words font-semibold">{item.label}</span>{' '}
+          <AgentStatus status={status ?? item.status}>
+            {item.background && 'Background · '}{activityStatusLabel[status ?? item.status]}
+          </AgentStatus>
+          <ChevronDown aria-hidden="true" className={cn('size-3.5 shrink-0 text-muted-foreground group-open/status:rotate-180', !item.detail && 'invisible')} />
+        </>
       );
       return (
-        <div className="pt-2 text-xs">
+        <div>
           {item.detail ? (
-            <details className="rounded-lg border border-border bg-surface" open={disclosure?.open}>
-              <summary className="cursor-pointer break-words rounded-lg px-3 py-2 focus-visible:outline-ring"
+            <details className="group/status" open={disclosure?.open}>
+              <summary className="flex min-h-9.5 cursor-pointer list-none items-center gap-2 px-3 py-1.5 hover:bg-accent/50"
                 onClick={disclosure && ((event) => {
                   event.preventDefault();
                   disclosure.onOpenChange(!disclosure.open);
                 })}>
-                <span className="font-medium">{item.label}</span>{' · '}{statusView}
+                {heading}
               </summary>
-              <p className="whitespace-pre-wrap break-words px-3 pb-2 text-muted-foreground">{item.detail}</p>
+              <p className="whitespace-pre-wrap break-words px-3 pb-2 text-xs text-muted-foreground">{item.detail}</p>
             </details>
           ) : (
-            <p className="break-words rounded-lg border border-border bg-surface px-3 py-2">
-              <span className="font-medium">{item.label}</span>{' · '}{statusView}
-            </p>
+            <p className="flex min-h-9.5 items-center gap-2 px-3 py-1.5">{heading}</p>
           )}
         </div>
       );
     }
     case 'tool':
       return (
-        <div className="pt-2">
-          <SessionToolCard item={item} sessionId={sessionId} openFile={openFile} disclosure={disclosure}
-            status={status === 'unknown' || status === 'running' || status === 'blocked' ? activityStatusLabel[status] : undefined} />
-        </div>
+        <SessionToolCard item={item} sessionId={sessionId} openFile={openFile} disclosure={disclosure}
+          status={status === 'unknown' || status === 'running' || status === 'blocked' ? activityStatusLabel[status] : undefined} />
       );
     case 'permission_boundary':
     case 'turn_end':
       return null;
     case 'notice': {
       const { Icon, style } = {
-        info: { Icon: Info, style: 'border-border bg-background' },
-        warning: { Icon: TriangleAlert, style: 'border-warn-border bg-warn-bg text-warn-fg' },
-        error: { Icon: AlertCircle, style: 'border-destructive/40 bg-danger-bg text-destructive' },
+        info: { Icon: Info, style: 'border border-border' },
+        warning: { Icon: TriangleAlert, style: 'border border-border' },
+        error: { Icon: AlertCircle, style: 'border-[1.5px] border-edge bg-failed text-failed-foreground' },
       }[item.tone];
       return (
         <div className="pt-4">
           <div
             role={item.tone === 'error' ? 'alert' : 'status'}
-            className={`flex items-start gap-3 rounded-lg border px-4 py-3 text-xs ${style}`}
+            className={`flex items-start gap-2 rounded-lg px-3 py-2 text-xs ${style}`}
           >
             <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
             <span className="whitespace-pre-wrap break-words">{item.text}</span>
@@ -1035,7 +1040,7 @@ function StreamRow({ transcript, sessionId, visible, show, working, agentName, o
         )}
         {working && (
           <div className="flex items-center gap-2 font-sans text-sm tabular-nums text-muted-foreground">
-            <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-current" />
+            <StatusDot status={blocked ? 'blocked' : 'working'} label="" className="size-5" />
             <span>
               {blocked ? 'Waiting for input' : 'Working'}
               {(startedAt != null || workedMs != null) && (
@@ -1098,7 +1103,7 @@ export function HistoryImage({ sessionId, image, label, onSelect }: {
   if (!query.data) return <UnavailableImage label={label} />;
   return (
     <div className="flex max-w-32 flex-col items-start gap-1">
-      <ImageThumbnail src={`data:${mediaType};base64,${query.data}`} label={label} className="size-16 hover:outline-foreground" onSelect={onSelect} />
+      <ImageThumbnail src={`data:${mediaType};base64,${query.data}`} label={label} className="size-16" onSelect={onSelect} />
       {image.name && <span className="max-w-full truncate text-xs text-muted-foreground">{image.name}</span>}
     </div>
   );

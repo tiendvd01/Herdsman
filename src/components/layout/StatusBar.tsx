@@ -26,19 +26,19 @@ export function StatusBar({ folder, updateVersion, restarting, onRestartToUpdate
     : 'hc not installed';
 
   return (
-    <footer aria-label="App status" className="shrink-0 border-t border-border bg-surface text-xs text-muted-foreground">
-      <div className="flex h-8 items-center justify-between gap-3 px-3">
-        <div className="flex items-center gap-2">
+    <footer aria-label="App status" className="shrink-0 text-xs text-foreground">
+      <div className="flex h-9 items-center justify-between gap-3 px-4">
+        <div className="flex items-center gap-4">
           <span aria-live="polite" className="inline-flex items-center gap-2">
-            <span aria-hidden="true" className={cn('size-1.5 rounded-full',
-              isError || (data && !connected) ? 'bg-st-error' : connected ? 'bg-st-done' : 'bg-muted-foreground')} />
+            <span aria-hidden="true" className={cn('size-2 rounded-full',
+              isError || (data && !connected) ? 'bg-failed border-[1.5px] border-edge' : connected ? 'bg-foreground' : 'bg-st-idle')} />
             {label}
           </span>
-          {connected && !isError && running > 0 && <span className="border-l border-border pl-2">{running} running</span>}
-          {connected && !isError && waiting > 0 && <span className="border-l border-border pl-2">{waiting} waiting</span>}
+          {connected && !isError && running > 0 && <span>{running} running</span>}
+          {connected && !isError && waiting > 0 && <span>{waiting} waiting</span>}
           {data && !data.node_path && (
             <Tooltip content="Node.js not found — agents cannot run">
-              <AlertTriangle className="size-3.5 text-st-blocked" aria-label="Node.js not found" />
+              <AlertTriangle className="size-3.5 text-destructive" aria-label="Node.js not found" />
             </Tooltip>
           )}
         </div>
@@ -46,13 +46,13 @@ export function StatusBar({ folder, updateVersion, restarting, onRestartToUpdate
           <span className="tabular-nums">v{version}</span>
           {updateVersion && (
             <Tooltip content={`Herdsman v${updateVersion} is ready to install`}>
-              <Button variant="muted" size="xs" disabled={restarting} onClick={onRestartToUpdate}>
+              <Button variant="ghost" size="xs" className="hover:bg-background/60" disabled={restarting} onClick={onRestartToUpdate}>
                 {restarting ? 'Restarting…' : 'Restart to Update'}
               </Button>
             </Tooltip>
           )}
           <AccountUsage />
-          <Button variant="muted" size="xs" onClick={() => openInRex(folder)}>
+          <Button variant="ghost" size="xs" className="hover:bg-background/60" onClick={() => openInRex(folder)}>
             <SquareTerminal data-icon="inline-start" aria-hidden="true" />
             Terminal
           </Button>

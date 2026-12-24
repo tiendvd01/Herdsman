@@ -53,13 +53,13 @@ export function ModeSwitcher({ session, mode }: { session: Session; mode: Permis
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant={mode === 'bypass' ? 'warn' : 'ghost'} size="xs"
-            className="shrink-0 gap-1 font-normal [&_svg]:size-[15px] @max-[34rem]/composer:w-7 @max-[34rem]/composer:px-0"
+            className="ml-1 shrink-0 gap-1 [&_svg]:size-[15px] @max-[34rem]/composer:w-7 @max-[34rem]/composer:px-0"
             aria-label={`Permission mode: ${label}`} title={label}>
             {mode === 'bypass'
               ? <ShieldAlert aria-hidden="true" />
               : <Shield aria-hidden="true" className="hidden @max-[34rem]/composer:block" />}
             <span className="@max-[34rem]/composer:hidden">{label}</span>
-            <ChevronDown aria-hidden="true" className="text-muted-foreground @max-[34rem]/composer:hidden" />
+            <ChevronDown aria-hidden="true" className="size-3.5! @max-[34rem]/composer:hidden" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent side="top" className="w-80">

@@ -48,7 +48,7 @@ function Question({ file, view, then }: { file: FileItem; view: string; then: ()
         <DialogHeader title={`Save changes to ${file.name}?`} description="Save your changes before closing, or discard them." />
         {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : null}
         <DialogFooter>
-          <Button variant="ghost" disabled={busy} onClick={cancel}>Cancel</Button>
+          <Button variant="outline" disabled={busy} onClick={cancel}>Cancel</Button>
           <Button variant="outline" disabled={busy} onClick={() => {
             useFileStore.getState().edit(view, file.document!.text);
             goOn();

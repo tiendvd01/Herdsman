@@ -29,6 +29,10 @@ export interface Role {
 
 const status = (idx: number, dark: string, light: string) => (b: Base) => b.ansi?.[idx] ?? (b.dark ? dark : light);
 
+/** The theme's foreground or background, whichever reads better on the fill of `key`. */
+const readableOn = (key: string): Role['derive'] => (b, c) =>
+  contrast(b.foreground, c(key)) >= contrast(b.background, c(key)) ? b.foreground : b.background;
+
 function ignoredFileForeground(_base: Base, color: (key: string) => string): string {
   const background = color('background');
   const foreground = color('foreground');
@@ -44,11 +48,17 @@ function ignoredFileForeground(_base: Base, color: (key: string) => string): str
 export const ROLES: Role[] = [
   { key: 'background', cssVar: '--background', tailwind: true, derive: (b) => b.background },
   { key: 'foreground', cssVar: '--foreground', tailwind: true, derive: (b) => b.foreground },
+  // The window behind the panels, the outline of panels and controls, and the hard shadow of what is raised.
+  { key: 'ground', cssVar: '--ground', tailwind: true, derive: (b) => mix(b.background, b.foreground, b.dark ? 7 : 11) },
+  { key: 'edge', cssVar: '--edge', tailwind: true, derive: (b, c) => b.dark ? c('input') : b.foreground },
+  { key: 'shade', cssVar: '--shade', tailwind: true, derive: (b, c) => b.dark ? c('shade_primary') : c('edge') },
+  { key: 'shade_primary', cssVar: '--shade-primary', tailwind: true, derive: (b) => mix(b.background, b.foreground, 38) },
   { key: 'card', cssVar: '--card', tailwind: true, derive: (_b, c) => c('surface') },
   { key: 'card_foreground', cssVar: '--card-foreground', tailwind: true, derive: (_b, c) => c('foreground') },
   { key: 'popover', cssVar: '--popover', tailwind: true, derive: (_b, c) => c('surface') },
   { key: 'popover_foreground', cssVar: '--popover-foreground', tailwind: true, derive: (_b, c) => c('foreground') },
-  { key: 'secondary', cssVar: '--secondary', tailwind: true, derive: (_b, c) => c('muted') },
+  // Chips and active tabs, which also lie on a selected row (`muted`).
+  { key: 'secondary', cssVar: '--secondary', tailwind: true, derive: (b, c) => mix(c('muted'), b.foreground, 8) },
   { key: 'secondary_foreground', cssVar: '--secondary-foreground', tailwind: true, derive: (_b, c) => c('foreground') },
   { key: 'surface', cssVar: '--surface', tailwind: true, derive: (b) => mix(b.background, b.foreground, 2) },
   { key: 'muted', cssVar: '--muted', tailwind: true, derive: (b) => mix(b.background, b.foreground, 5) },
@@ -69,7 +79,7 @@ export const ROLES: Role[] = [
   { key: 'chart_2', cssVar: '--chart-2', tailwind: true, derive: (_b, c) => c('working') },
   { key: 'chart_3', cssVar: '--chart-3', tailwind: true, derive: (_b, c) => c('blocked') },
   { key: 'chart_4', cssVar: '--chart-4', tailwind: true, derive: (_b, c) => c('done') },
-  { key: 'chart_5', cssVar: '--chart-5', tailwind: true, derive: (_b, c) => c('idle') },
+  { key: 'chart_5', cssVar: '--chart-5', tailwind: true, derive: (_b, c) => c('muted_foreground') },
   { key: 'sidebar', cssVar: '--sidebar', tailwind: true, derive: (_b, c) => c('surface') },
   { key: 'sidebar_foreground', cssVar: '--sidebar-foreground', tailwind: true, derive: (_b, c) => c('foreground') },
   { key: 'sidebar_primary', cssVar: '--sidebar-primary', tailwind: true, derive: (_b, c) => c('primary') },
@@ -83,17 +93,18 @@ export const ROLES: Role[] = [
   { key: 'blocked', cssVar: '--st-blocked', tailwind: true, derive: status(3, '#fbbf24', '#d97706') },
   { key: 'error', cssVar: '--st-error', tailwind: true, derive: status(1, '#f87171', '#dc2626') },
   { key: 'done', cssVar: '--st-done', tailwind: true, derive: status(2, '#4ade80', '#16a34a') },
-  { key: 'idle', cssVar: '--st-idle', tailwind: true, derive: (b, c) => b.ansi?.[8] ?? c('muted_foreground') },
-  { key: 'warn_bg', cssVar: '--warn-bg', tailwind: true, derive: (b, c) => mix(b.background, c('blocked'), 10) },
-  { key: 'warn_fg', cssVar: '--warn-fg', tailwind: true, derive: (b, c) => mix(c('blocked'), b.foreground, 45) },
-  { key: 'warn_border', cssVar: '--warn-border', tailwind: true, derive: (b, c) => mix(b.background, c('blocked'), 45) },
+  { key: 'idle', cssVar: '--st-idle', tailwind: true, derive: (b) => b.ansi?.[8] ?? mix(b.background, b.foreground, b.dark ? 50 : 22) },
+  // Fills for what waits for the user and for what failed. `blocked` and `error` are the text colours.
+  { key: 'attention', cssVar: '--attention', tailwind: true, derive: (b, c) => b.dark ? c('blocked') : '#ffe08a' },
+  { key: 'attention_foreground', cssVar: '--attention-foreground', tailwind: true, derive: readableOn('attention') },
+  { key: 'failed', cssVar: '--failed', tailwind: true, derive: (b, c) => b.dark ? c('error') : '#f8bab3' },
+  { key: 'failed_foreground', cssVar: '--failed-foreground', tailwind: true, derive: readableOn('failed') },
   { key: 'warn_icon', cssVar: '--warn-icon', tailwind: true, derive: (_b, c) => c('blocked') },
   { key: 'danger_bg', cssVar: '--danger-bg', tailwind: true, derive: (b, c) => mix(b.background, c('error'), 10) },
   { key: 'diff_add', cssVar: '--diff-add', tailwind: true, derive: (b, c) => mix(b.background, c('done'), 12) },
   { key: 'diff_del', cssVar: '--diff-del', tailwind: true, derive: (b, c) => mix(b.background, c('error'), 12) },
   { key: 'diff_add_fg', cssVar: '--diff-add-fg', tailwind: true, derive: (b, c) => mix(c('done'), b.foreground, 30) },
   { key: 'diff_del_fg', cssVar: '--diff-del-fg', tailwind: true, derive: (b, c) => mix(c('error'), b.foreground, 30) },
-  { key: 'git_rename_fg', cssVar: '--git-rename-fg', tailwind: true, derive: (b, c) => mix(c('working'), b.foreground, 30) },
   { key: 'git_ignored_fg', cssVar: '--git-ignored-fg', tailwind: true, derive: ignoredFileForeground },
   { key: 'git_graph_blue', cssVar: '--git-graph-blue', tailwind: false, derive: (b) => b.dark ? '#60a5fa' : '#2563eb' },
   { key: 'git_graph_orange', cssVar: '--git-graph-orange', tailwind: false, derive: (b) => b.dark ? '#fbbf24' : '#a6530a' },

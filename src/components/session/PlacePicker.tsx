@@ -77,11 +77,11 @@ export function PlacePicker({ where, disabled, open, onOpenChange, onChange }: {
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="xs" className="h-7 min-w-0 max-w-56 px-1.5 font-normal" disabled={disabled}>
+        <Button variant="ghost" size="xs" className="min-w-0 max-w-56 px-1.5" disabled={disabled}>
           <Icon aria-hidden="true" />
           <span className="sr-only">Where to run: </span>
           <span className="truncate">{where.label}</span>
-          <ChevronDown aria-hidden="true" className="text-muted-foreground" />
+          <ChevronDown aria-hidden="true" className="size-3.5! text-muted-foreground" />
         </Button>
       </PopoverTrigger>
       <PopoverContent side="top" align="start" aria-label="Where to run" className="flex w-80 flex-col gap-2 p-3">
@@ -151,18 +151,18 @@ function Choices({ where, onChange, onDone }: {
         </div>
       )}
       <Label htmlFor={`${id}-input`}>Folder or branch</Label>
-      <Input id={`${id}-input`} role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0}
+      <Input id={`${id}-input`} className="shrink-0" role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0}
         aria-controls={options.length > 0 ? id : undefined} aria-activedescendant={activeId}
         aria-describedby={`${id}-hint`} aria-invalid={where.problem && !where.startsNew} autoComplete="off" autoFocus
         placeholder="Select or enter a branch" value={search ?? (choice.kind === 'project' ? '' : where.label)}
         onChange={(event) => type(event.target.value)} onKeyDown={onKeyDown} />
       {options.length > 0 && (
         <ul id={id} role="listbox" aria-label="Folders and branches"
-          className="max-h-40 shrink-0 overflow-y-auto overscroll-contain rounded-lg border border-border bg-code p-1">
+          className="max-h-40 shrink-0 overflow-y-auto overscroll-contain rounded-md border border-border bg-code p-1">
           {options.map(({ label, note, choice }, index) => (
             <li key={choice.kind === 'worktree' ? choice.path : label} id={`${id}-${index}`} role="option" aria-selected={index === active} title={label}
               onMouseDown={(event) => event.preventDefault()} onClick={() => pick(choice)}
-              className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent aria-selected:bg-accent">
+              className="flex cursor-pointer items-center gap-2 rounded-sm border-[1.5px] border-transparent px-2 py-1 text-sm hover:bg-accent aria-selected:border-edge aria-selected:bg-accent">
               {choice.kind === 'project' ? <Folder aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
                 : <GitBranch aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />}
               <span className="min-w-0 flex-1 truncate">{label}</span>
@@ -173,7 +173,7 @@ function Choices({ where, onChange, onDone }: {
       )}
       {where.startsNew && choice.kind === 'branch' && <>
         <Label htmlFor={`${id}-base`}>Branch from</Label>
-        <Input id={`${id}-base`} list={remotes.data?.length ? `${id}-remote` : undefined} autoComplete="off"
+        <Input id={`${id}-base`} className="shrink-0" list={remotes.data?.length ? `${id}-remote` : undefined} autoComplete="off"
           placeholder={info?.default_branch || 'Remote branch or full commit SHA'} value={choice.base}
           aria-invalid={where.problem} aria-describedby={`${id}-hint`}
           onChange={(event) => onChange({ ...choice, base: event.target.value })} />

@@ -25,6 +25,7 @@ export function Sidebar({ pullRequestsByProject }: { pullRequestsByProject?: Rec
     <PanelReveal width={open ? width : 0} side="left" splitter={
       <ResizeHandle
         side="left"
+        className="right-0"
         label="Resize sidebar"
         value={width}
         min={LEFT.min}
@@ -33,12 +34,12 @@ export function Sidebar({ pullRequestsByProject }: { pullRequestsByProject?: Rec
         onReset={() => ui().setSidebarWidth(LEFT.def)}
       />
     }>
-      <SidebarLayout aria-label="Sidebar" style={{ width }} className="gap-2 py-2">
+      <SidebarLayout aria-label="Sidebar" className="w-full gap-2 pt-2">
         <button
           type="button"
           onClick={() => ui().setCmdOpen(true)}
           aria-keyshortcuts={shortcutLabel(paletteKey, true)}
-          className="flex h-9 items-center gap-2 rounded-lg border border-input bg-surface px-2 text-left text-muted-foreground hover:bg-accent"
+          className="flex h-8.5 items-center gap-2 shrink-0 rounded-md border-[1.5px] border-input bg-code px-2 text-left text-muted-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Search className="size-4 shrink-0" />
           <TruncatedText className="flex-1 truncate text-xs">Search conversations, commands…</TruncatedText>

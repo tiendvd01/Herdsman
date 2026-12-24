@@ -1,7 +1,7 @@
 export function ModuleHeader({ id, title }: { id: string; title: string }) {
   return (
-    <header className="flex h-14 shrink-0 items-center border-b border-border px-4">
-      <h1 id={id} className="text-sm font-semibold">{title}</h1>
+    <header className="flex h-panel-bar shrink-0 items-center px-4 border-b-[1.5px] border-edge">
+      <h1 id={id} className="font-display text-[17px] font-extrabold">{title}</h1>
     </header>
   );
 }

@@ -5,6 +5,7 @@ import { AddProjectDialog } from '@/components/project/AddProjectDialog';
 import { DeleteProjectDialog } from '@/components/project/DeleteProjectDialog';
 import { ProjectCodegraphControls } from '@/components/project/ProjectCodegraphDialog';
 import { WorktreePostscriptSettings } from '@/components/project/WorktreePostscriptDialog';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input, Label } from '@/components/ui/input';
 import { TruncatedText } from '@/components/ui/truncated-text';
@@ -42,9 +43,9 @@ export function ProjectsSettingsSection() {
 
   return (
     <div className="flex flex-col gap-3">
-      <h2 className="text-sm font-semibold">Projects</h2>
+      <h2 className="font-display text-[15px] font-extrabold">Projects</h2>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-muted-foreground">Manage project folders and their settings.</p>
+        <p className="text-xs text-muted-foreground">Manage project folders and their settings.</p>
         <Button size="sm" onClick={() => setAdding(true)}><Plus data-icon="inline-start" /> Add or reopen project</Button>
       </div>
       {projects.isPending && <p role="status" className="text-sm text-muted-foreground">Loading projects…</p>}
@@ -56,12 +57,12 @@ export function ProjectsSettingsSection() {
       )}
       {projects.isSuccess && projects.data.length === 0 && <p className="text-sm text-muted-foreground">No projects yet.</p>}
       {!!projects.data?.length && (
-        <ul aria-label="Registered projects" className="divide-y divide-border rounded-lg border border-border">
+        <ul aria-label="Registered projects" className="divide-y divide-border overflow-hidden rounded-lg border-[1.5px] border-edge bg-surface">
           {projects.data.map((project) => (
-            <li key={project.id}>
-              <button type="button" className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring" onClick={() => setProjectId(project.id)}>
+            <li key={project.id} className="first:*:rounded-t-md last:*:rounded-b-md">
+              <button type="button" className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-accent" onClick={() => setProjectId(project.id)}>
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <TruncatedText className="truncate text-sm font-medium">{project.name}</TruncatedText>
+                  <TruncatedText className="truncate text-sm font-semibold">{project.name}</TruncatedText>
                   <TruncatedText className="truncate font-mono text-xs text-muted-foreground">{project.path}</TruncatedText>
                   {project.missing && <span className="text-xs text-muted-foreground">Folder missing</span>}
                 </span>
@@ -95,7 +96,7 @@ function ProjectSettings({ project }: { project: Project }) {
   return (
     <div className="divide-y divide-border">
       <div className="flex min-w-0 flex-col gap-1 pb-4">
-        <h2 className="wrap-anywhere text-base font-semibold">{project.name}</h2>
+        <h2 className="font-display text-[17px] font-extrabold wrap-anywhere">{project.name}</h2>
         <p className="wrap-anywhere font-mono text-xs text-muted-foreground">{project.path}</p>
         {project.missing && <p className="text-xs text-muted-foreground">Folder missing</p>}
         {project.closed && <p className="text-xs text-muted-foreground">Closed</p>}
@@ -104,29 +105,29 @@ function ProjectSettings({ project }: { project: Project }) {
         event.preventDefault();
         if (canSaveName) rename.mutate(name.trim());
       }}>
-        <Label htmlFor={nameId}>Project name</Label>
+        <Label htmlFor={nameId} className="font-semibold">Project name</Label>
         <div className="flex flex-wrap items-center gap-2">
           <Input id={nameId} className="w-full max-w-sm" value={name} disabled={rename.isPending}
             onChange={(event) => { setDraftName(event.target.value); rename.reset(); }} />
-          <Button type="submit" size="sm" disabled={!canSaveName}>Save name</Button>
+          <Button type="submit" disabled={!canSaveName}>Save name</Button>
         </div>
-        {rename.isError && <p role="alert" className="text-sm text-destructive">{errMsg(rename.error)}</p>}
+        {rename.isError && <Alert variant="destructive"><AlertDescription>{errMsg(rename.error)}</AlertDescription></Alert>}
       </form>
       <section className="flex flex-col gap-2 py-4">
-        <h3 className="text-sm font-medium">CodeGraph Index</h3>
+        <h3 className="font-display text-[15px] font-extrabold">CodeGraph Index</h3>
         {project.missing
           ? <p className="text-xs text-muted-foreground">The project folder is needed to check or update the index.</p>
           : <div className="max-w-2xl"><ProjectCodegraphControls project={project} /></div>}
       </section>
       <section className="flex flex-col gap-2 py-4">
-        <h3 className="text-sm font-medium">Worktree Postscript</h3>
+        <h3 className="font-display text-[15px] font-extrabold">Worktree Postscript</h3>
         {project.missing
           ? <p className="text-xs text-muted-foreground">The project folder is needed to edit the worktree command.</p>
           : <WorktreePostscriptSettings projectId={project.id} />}
       </section>
       {!project.closed && (
         <section className="flex flex-col items-start gap-2 py-4">
-          <h3 className="text-sm font-medium">Close project</h3>
+          <h3 className="font-display text-[15px] font-extrabold">Close project</h3>
           <p className="text-xs text-muted-foreground">You can reopen it from Closed projects.</p>
           <Button size="sm" variant="outline" onClick={() => setClosing(true)}>Close project</Button>
           {closing && <DeleteProjectDialog open project={project} onOpenChange={setClosing} />}

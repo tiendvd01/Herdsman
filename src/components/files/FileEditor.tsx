@@ -22,7 +22,6 @@ import { api, errMsg } from '@/lib/api';
 import type { FolderRef } from '@/lib/types';
 import { isDirty, useFileStore, type FileItem } from '@/stores/useFileStore';
 import { useQueryClient } from '@tanstack/react-query';
-import { cn } from '@/lib/utils';
 import { editorHover } from './editorHover';
 import { filePanelHeader } from './fileRows';
 
@@ -138,11 +137,21 @@ export function FileEditor({ view, file, folder, controls }: { view: string; fil
           '.cm-activeLine, .cm-activeLineGutter': { background: 'var(--muted)' },
           '.cm-content': { padding: '8px 0', caretColor: 'var(--foreground)' },
           '.cm-line': { padding: '0 12px' },
-          '.cm-panels': { background: 'var(--surface)', color: 'var(--foreground)' },
+          '.cm-panels': { background: 'var(--background)', color: 'var(--foreground)' },
           '.cm-panels-top': { borderBottomColor: 'var(--border)' },
           '.cm-panel.cm-search .cm-button, .cm-panel.cm-search .cm-textfield': {
-            color: 'var(--foreground)', background: 'var(--background)', borderColor: 'var(--border)',
+            color: 'var(--foreground)', background: 'var(--surface)', border: '1.5px solid var(--edge)', borderRadius: 'calc(var(--radius) * 0.6)',
           },
+          '.cm-panel.cm-search .cm-textfield': { background: 'var(--code)' },
+          '.cm-panel.cm-search .cm-textfield::placeholder': { color: 'var(--muted-foreground)' },
+          '.cm-panel.cm-search .cm-button:hover': { background: 'var(--accent)' },
+          '.cm-panel.cm-search input[type=checkbox]': { accentColor: 'var(--primary)', verticalAlign: 'middle' },
+          '.cm-searchMatch, .cm-searchMatch *': { background: 'var(--secondary)', color: 'var(--secondary-foreground)' },
+          '.cm-searchMatch': { outline: '1px solid var(--edge)' },
+          '.cm-searchMatch-selected, .cm-searchMatch-selected *': { background: 'var(--primary)', color: 'var(--primary-foreground)' },
+          '.cm-tooltip': { border: '0', background: 'none' },
+          // CodeMirror limits the height of this box, and the card in it follows.
+          '.cm-tooltip-hover': { display: 'flex', flexDirection: 'column' },
           '.cm-cursor': { borderLeftColor: 'var(--foreground)' },
           '&.cm-focused': { outline: 'none' },
         }),
@@ -181,9 +190,9 @@ export function FileEditor({ view, file, folder, controls }: { view: string; fil
 
   return (
     <section ref={findScope} data-find-in-view={ready ? '' : undefined} className="flex min-h-0 flex-1 flex-col">
-      <header className={cn(filePanelHeader, 'bg-surface text-xs')}>
+      <header className={filePanelHeader}>
         <FileText className="size-4 shrink-0 text-muted-foreground" />
-        <h2 className="min-w-0 font-medium"><TruncatedText className="block truncate">{file.name}</TruncatedText></h2>
+        <h2 className="min-w-0 font-display text-[15px] font-extrabold"><TruncatedText className="block truncate">{file.name}</TruncatedText></h2>
         <TruncatedText className="min-w-0 flex-1 truncate text-muted-foreground">
           {pathLabel(file.path.slice(0, file.path.lastIndexOf('/') + 1))}
         </TruncatedText>

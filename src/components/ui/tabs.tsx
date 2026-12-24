@@ -11,7 +11,7 @@ export function TabsList({ className, variant = 'default', ...props }: Component
       data-variant={variant}
       className={cn(
         'group/tabs-list inline-flex h-9 items-center gap-0.5',
-        variant === 'line' ? 'gap-1' : 'rounded-lg bg-muted p-0.5',
+        variant === 'line' ? 'gap-1' : 'border-[1.5px] border-edge rounded-md bg-code p-0.5',
         className,
       )}
       {...props}
@@ -27,7 +27,7 @@ export const TabsTrigger = forwardRef<
     <TabsPrimitive.Trigger
       ref={ref}
       className={cn(
-        'inline-flex h-7 items-center gap-1.5 rounded-md border border-transparent px-2 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-selected:border-border aria-selected:bg-surface aria-selected:text-foreground [&_svg]:size-4',
+        'inline-flex h-6.5 items-center gap-1.5 rounded-sm border-[1.5px] border-transparent px-2 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-selected:border-edge aria-selected:bg-secondary aria-selected:text-secondary-foreground [&_svg]:size-4',
         'group-data-[variant=line]/tabs-list:h-full group-data-[variant=line]/tabs-list:rounded-none group-data-[variant=line]/tabs-list:border-x-0 group-data-[variant=line]/tabs-list:border-t-0 group-data-[variant=line]/tabs-list:border-b-2 group-data-[variant=line]/tabs-list:px-3 group-data-[variant=line]/tabs-list:focus-visible:ring-inset group-data-[variant=line]/tabs-list:aria-selected:border-primary group-data-[variant=line]/tabs-list:aria-selected:bg-transparent',
         className,
       )}

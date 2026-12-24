@@ -88,10 +88,10 @@ export function BranchPicker({ folder, label, current }: { folder: Folder; label
     <>
       <DropdownMenu open={open} onOpenChange={setOpen}>
         <DropdownMenuTrigger asChild>
-          <Button ref={trigger} variant="muted" size="xs" className="max-w-full font-normal"
+          <Button ref={trigger} variant="muted" size="xs" className="-ml-1 h-6 max-w-full px-1"
             aria-label={switching ? 'Switching branch' : `Switch branch (${label})`} disabled={switching}>
             <BranchLabel label={label} />
-            <ChevronDown aria-hidden="true" className="shrink-0" />
+            <ChevronDown aria-hidden="true" className="size-3.5!" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent side="top" aria-label="Local branches">

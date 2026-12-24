@@ -119,7 +119,7 @@ export function ResizeHandle({ side, label, orientation = 'vertical', value, min
       <span
         aria-hidden="true"
         className={cn(
-          horizontal ? 'h-px w-full' : 'h-full w-px',
+          horizontal ? 'h-px w-full' : 'h-full w-0.5 rounded-full',
           'bg-transparent transition-colors group-focus-visible/resize:bg-ring',
           // the composer's row splitter shows no line on hover/drag (cursor alone signals it); sidebars keep theirs.
           !horizontal && 'group-hover/resize:bg-ring group-data-[dragging]/resize:bg-ring',

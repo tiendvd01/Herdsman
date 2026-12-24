@@ -8,9 +8,9 @@ import { api, errMsg } from '@/lib/api';
 
 const statuses = {
   connected: { label: 'Connected', variant: 'success' },
-  disconnected: { label: 'Disconnected', variant: 'warn' },
+  disconnected: { label: 'Disconnected', variant: 'danger' },
   detected: { label: 'Detected', variant: 'outline' },
-  missing: { label: 'Not found', variant: 'muted' },
+  missing: { label: 'Not found', variant: 'outline' },
 } as const;
 
 export function IntegrationsSettingsSection() {
@@ -21,7 +21,7 @@ export function IntegrationsSettingsSection() {
   });
 
   return (
-    <div className="flex flex-col gap-3 py-4">
+    <div className="flex flex-col gap-3 py-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-muted-foreground">Local tools available to Herdsman.</p>
         <Button variant="outline" size="sm" disabled={integrations.isFetching} onClick={() => void integrations.refetch()}>
@@ -34,12 +34,12 @@ export function IntegrationsSettingsSection() {
         <AlertDescription>{errMsg(integrations.error)}</AlertDescription>
       </Alert>}
       {integrations.data && (
-        <ul aria-label="Binary integrations" className="divide-y divide-border">
+        <ul aria-label="Binary integrations" className="divide-y divide-border border-t border-border">
           {integrations.data.map(({ name, path, status, version }) => (
             <li key={name} className="flex items-start justify-between gap-3 py-3">
-              <div className="flex min-w-0 flex-col gap-1">
-                <span className="text-sm font-medium">{name}</span>
-                {path && <code className="break-all text-xs text-muted-foreground">{path}</code>}
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <span className="text-sm font-semibold">{name}</span>
+                {path && <code className="font-mono text-xs break-all text-muted-foreground">{path}</code>}
                 {version && <span className="text-xs text-muted-foreground">{version}</span>}
               </div>
               <Badge variant={statuses[status].variant}>{statuses[status].label}</Badge>

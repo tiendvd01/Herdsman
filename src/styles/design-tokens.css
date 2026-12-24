@@ -1,6 +1,8 @@
-/* Compact desktop scale from the Herdsman Stitch design. */
+/* Soft neobrutalism on neutral colours. White panels with an ink outline float on a grey ground.
+   Outline: a panel, or something to use. Hard shadow: what to press first, what waits for the user, what floats.
+   Colour: only what needs the user (attention), what failed, and diffs. */
 :root {
-  --radius: 4px;
+  --radius: 10px;
 }
 
 @theme {
@@ -17,6 +19,10 @@
   --text-xl--line-height: 1.5;
   --font-sans: 'Geist', system-ui, sans-serif;
   --font-mono: 'Geist Mono', ui-monospace, monospace;
+  /* Titles of screens, sessions and panel sections, and counts. Use it with font-extrabold, its only weight. */
+  --font-display: 'Barlow', 'Arial Narrow', system-ui, sans-serif;
+  /* The only shadow of the app. */
+  --shadow-sm: 2px 2px 0 var(--shade);
   --default-transition-duration: 150ms;
 }
 
@@ -29,4 +35,14 @@
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
   --spacing-shell-bar: calc(var(--spacing) * 11);
+  --spacing-panel-bar: calc(var(--spacing) * 12);
+}
+
+/* A panel on the ground. */
+@utility tile {
+  border-width: 1.5px;
+  border-color: var(--edge);
+  border-radius: calc(var(--radius) * 1.4);
+  background-color: var(--background);
+  overflow: clip;
 }

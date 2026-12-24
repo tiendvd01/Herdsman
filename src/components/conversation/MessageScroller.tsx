@@ -31,12 +31,13 @@ export function useMessageScroller() {
 
 export const MessageScroller = forwardRef<HTMLDivElement, ComponentPropsWithoutRef<'div'>>(
   function MessageScroller(props, ref) {
-    return <div ref={ref} data-slot="message-scroller" className="relative flex min-h-0 flex-1 flex-col" {...props} />;
+    return <div ref={ref} data-slot="message-scroller" className="@container-[size] relative flex min-h-0 flex-1 flex-col" {...props} />;
   },
 );
 
 export const MessageScrollerViewport = forwardRef<HTMLDivElement, ComponentPropsWithoutRef<'div'>>(
   function MessageScrollerViewport(props, ref) {
+    // Always with a scroll bar: without one WebKit reserves gutters of another width, so messages that fit would lie off the column.
     return (
       <div
         ref={ref}
@@ -44,7 +45,7 @@ export const MessageScrollerViewport = forwardRef<HTMLDivElement, ComponentProps
         role="region"
         aria-label="Conversation"
         tabIndex={-1}
-        className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none] [scrollbar-gutter:stable_both-edges]"
+        className="min-h-0 flex-1 overflow-y-scroll [overflow-anchor:none] [scrollbar-gutter:stable_both-edges]"
         {...props}
       />
     );
@@ -55,7 +56,7 @@ export function MessageScrollerButton({ onClick }: { onClick: () => void }) {
   return (
     <Button
       data-slot="message-scroller-button"
-      className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full"
+      className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-sm [@container(max-height:5.5rem)]:hidden"
       variant="outline"
       size="icon"
       aria-label="Jump to latest"

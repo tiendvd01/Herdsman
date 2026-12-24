@@ -2,7 +2,6 @@ import { useContext, useEffect, useId, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Search } from 'lucide-react';
 import { fileReference } from '@/components/conversation/fileLinks';
-import { Input } from '@/components/ui/input';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { api, errMsg } from '@/lib/api';
 import { HomeDirectory, usePathLabel } from '@/lib/homePath';
@@ -11,6 +10,7 @@ import { useView } from '@/lib/sessions';
 import { cn } from '@/lib/utils';
 import { useFileStore } from '@/stores/useFileStore';
 import { useUiStore } from '@/stores/useUiStore';
+import { fileIcon } from './fileRows';
 import { materialFileIcon } from './materialFileIcons';
 
 export function quickOpenNavigation(event: KeyboardEvent) {
@@ -69,9 +69,9 @@ export function QuickOpenFiles({ close }: { close: () => void }) {
 
   return (
     <>
-      <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
-        <Search aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-        <Input
+      <div className="flex h-13 shrink-0 items-center gap-2 border-b-[1.5px] border-border pr-3 pl-4 has-[input:focus]:border-edge">
+        <Search aria-hidden="true" className="size-4.5 shrink-0" />
+        <input
           type="text"
           role="combobox"
           aria-label="Quick Open File"
@@ -95,15 +95,16 @@ export function QuickOpenFiles({ close }: { close: () => void }) {
               pick(results[selected]);
             }
           }}
+          className="h-full min-w-0 flex-1 bg-transparent text-base text-foreground placeholder:text-muted-foreground focus:outline-none"
         />
       </div>
-      <div ref={list} id={listId} role="listbox" aria-label="Files" className="min-h-0 max-h-[420px] overflow-y-auto p-1">
+      <div ref={list} id={listId} role="listbox" aria-label="Files" className="my-2 min-h-0 max-h-[420px] overflow-y-auto px-2">
         {results.map((file, i) => (
           <button key={file.path} id={listId + '-' + i} type="button" role="option" tabIndex={-1}
             aria-selected={i === selected} onMouseMove={() => setIndex(i)} onClick={() => pick(file)}
-            className={cn('flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left', i === selected && 'bg-accent')}>
-            <img src={materialFileIcon(file.name, false)} alt="" className="size-4 shrink-0" />
-            <TruncatedText className="shrink-0 max-w-[55%] truncate text-sm">{file.name}</TruncatedText>
+            className={cn('flex min-h-8.5 w-full items-center gap-2 rounded-md border-[1.5px] border-transparent px-2 text-left', i === selected && 'border-edge bg-muted')}>
+            <img src={materialFileIcon(file.name, false)} alt="" className={fileIcon} />
+            <TruncatedText className={cn('max-w-[55%] shrink-0 truncate text-sm font-medium', i === selected && 'font-semibold')}>{file.name}</TruncatedText>
             <TruncatedText className="min-w-0 truncate text-xs text-muted-foreground">
               {pathLabel(file.path.slice(0, file.path.lastIndexOf('/') + 1))}
             </TruncatedText>
@@ -111,7 +112,7 @@ export function QuickOpenFiles({ close }: { close: () => void }) {
         ))}
       </div>
       {!results.length && (
-        <p role={enabled && search.isError ? 'alert' : 'status'} className="px-3 pb-3 text-xs text-muted-foreground">
+        <p role={enabled && search.isError ? 'alert' : 'status'} className="px-4 pb-4 text-xs text-muted-foreground">
           {pending ? 'Searching files…' : enabled && search.isError ? errMsg(search.error)
             : !folder || !query ? 'Use an absolute path or ~/ to find files outside the project.'
             : 'No matching files.'}

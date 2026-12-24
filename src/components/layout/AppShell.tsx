@@ -130,10 +130,10 @@ export function AppShell() {
   }, []);
   return (
     <div
-      className="flex h-full min-h-0 flex-col bg-background text-foreground"
+      className="flex h-full min-h-0 flex-col bg-ground text-foreground"
     >
       <ProjectBar />
-      <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 pr-2">
         <NavigationRail unread={pullRequests.unread} mentionsUnread={mentionsUnread} />
         <div hidden={!projectsVisible} className={!projectsVisible ? undefined : 'contents'}><Sidebar pullRequestsByProject={pullRequests.worktreePullsByProject} /></div>
         {projectSettingsVisible && (
@@ -150,38 +150,42 @@ export function AppShell() {
           <div className="relative flex min-h-0 flex-1 flex-col">
           {/* Keep the chat laid out (not display:none) so its virtualized list keeps measurements and scroll when switching screens. */}
           <div aria-hidden={!projectsVisible || undefined} {...(!projectsVisible && { inert: '' })}
-            className={cn('absolute inset-0 flex min-h-0 flex-col', !projectsVisible && 'invisible')}>
+            className={cn('tile absolute inset-0 flex min-h-0 flex-col', !projectsVisible && 'invisible')}>
             <SessionPane visible={projectsVisible} />
           </div>
           {screen === 'pull-requests' && <PullRequestsView tracker={pullRequests} />}
-          {screen === 'issue-mentions' && <IssueMentionsView />}
-          {screen === 'notes' && <NotesView />}
-          {screen === 'hc-terminals' && <HcTerminals />}
-          {screen === 'processes' && <ProcessManager />}
-          {screen === 'settings' && <SettingsView section={settingsSection} />}
-          {skillsVisible && (
-            <section aria-labelledby="skills-title" className="flex min-h-0 flex-1 flex-col">
-              <ModuleHeader id="skills-title" title="Skills" />
-              <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
-                {skillsProjectId ? (
-                  <ProjectSkillsSection key={skillsProjectId} projectId={skillsProjectId} />
-                ) : !projectQuery.isPending && !projectQuery.isError && (
-                  <p className="text-sm text-muted-foreground">Add a project in Projects to manage its skills.</p>
-                )}
-              </div>
-            </section>
-          )}
-          {mcpVisible && (
-            <section aria-labelledby="mcp-title" className="flex min-h-0 flex-1 flex-col">
-              <ModuleHeader id="mcp-title" title="MCP" />
-              <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
-                {skillsProjectId ? (
-                  <ProjectMcpSection key={skillsProjectId} projectId={skillsProjectId} />
-                ) : !projectQuery.isPending && !projectQuery.isError && (
-                  <p className="text-sm text-muted-foreground">Add a project in Projects to manage its MCP servers.</p>
-                )}
-              </div>
-            </section>
+          {!projectsVisible && !pullRequestsVisible && (
+            <div className="tile flex min-h-0 flex-1 flex-col">
+              {screen === 'issue-mentions' && <IssueMentionsView />}
+              {screen === 'notes' && <NotesView />}
+              {screen === 'hc-terminals' && <HcTerminals />}
+              {screen === 'processes' && <ProcessManager />}
+              {screen === 'settings' && <SettingsView section={settingsSection} />}
+              {skillsVisible && (
+                <section aria-labelledby="skills-title" className="flex min-h-0 flex-1 flex-col">
+                  <ModuleHeader id="skills-title" title="Skills" />
+                  <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+                    {skillsProjectId ? (
+                      <ProjectSkillsSection key={skillsProjectId} projectId={skillsProjectId} />
+                    ) : !projectQuery.isPending && !projectQuery.isError && (
+                      <p className="text-sm text-muted-foreground">Add a project in Projects to manage its skills.</p>
+                    )}
+                  </div>
+                </section>
+              )}
+              {mcpVisible && (
+                <section aria-labelledby="mcp-title" className="flex min-h-0 flex-1 flex-col">
+                  <ModuleHeader id="mcp-title" title="MCP" />
+                  <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+                    {skillsProjectId ? (
+                      <ProjectMcpSection key={skillsProjectId} projectId={skillsProjectId} />
+                    ) : !projectQuery.isPending && !projectQuery.isError && (
+                      <p className="text-sm text-muted-foreground">Add a project in Projects to manage its MCP servers.</p>
+                    )}
+                  </div>
+                </section>
+              )}
+            </div>
           )}
           </div>
         </main>

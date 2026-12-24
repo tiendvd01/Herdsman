@@ -9,7 +9,6 @@ import { Spinner } from '@/components/ui/spinner';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { filePanelHeader } from './fileRows';
 import { api, errMsg } from '@/lib/api';
-import { cn } from '@/lib/utils';
 import { qk } from '@/lib/queries';
 import type { ChangesItem } from '@/stores/useFileStore';
 import { gitIndexAreaLabel, parsePatch } from './gitPatch';
@@ -29,9 +28,9 @@ export function FileChanges({ item, controls }: { item: ChangesItem; controls: R
   const directory = item.path.slice(0, item.path.lastIndexOf('/') + 1);
   return (
     <section aria-label="File changes" className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <header className={cn(filePanelHeader, 'bg-surface')} title={pathLabel(item.path)}>
+      <header className={filePanelHeader} title={pathLabel(item.path)}>
         <FileDiff className="size-4 shrink-0 text-muted-foreground" />
-        <h2 className="min-w-0 text-xs font-medium"><TruncatedText className="block truncate">{item.name}</TruncatedText></h2>
+        <h2 className="min-w-0 font-display text-[15px] font-extrabold"><TruncatedText className="block truncate">{item.name}</TruncatedText></h2>
         {directory ? <TruncatedText className="min-w-0 truncate text-xs text-muted-foreground">{pathLabel(directory)}</TruncatedText> : null}
         {item.commit && <code className="shrink-0 text-xs text-muted-foreground" title={item.commit.id}>{item.commit.shortId}</code>}
         {item.base && <code className="shrink-0 text-xs text-muted-foreground" title={`Compared with ${item.base.ref}`}>vs {item.base.label}</code>}

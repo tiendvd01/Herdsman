@@ -1,57 +1,57 @@
 ---
 name: Herdsman
 colors:
-  background: '#e7e9f2'
-  on-background: '#22273a'
-  surface: '#ebedf5'
-  surface-dim: '#dce0ec'
-  surface-bright: '#ebedf5'
+  background: '#e5e5e4'
+  on-background: '#1c1c1a'
+  surface: '#fefefd'
+  surface-dim: '#e1e1e0'
+  surface-bright: '#ffffff'
   surface-container-lowest: '#ffffff'
-  surface-container-low: '#ebedf5'
-  surface-container: '#e7e9f2'
-  surface-container-high: '#e0e3ef'
-  surface-container-highest: '#dce0ec'
-  surface-variant: '#dce0ec'
-  on-surface: '#22273a'
-  on-surface-variant: '#505972'
-  inverse-surface: '#09090b'
-  inverse-on-surface: '#d4d4d8'
-  outline: '#737a93'
-  outline-variant: '#c6cadb'
-  surface-tint: '#4b438f'
-  primary: '#4b438f'
+  surface-container-low: '#fefefd'
+  surface-container: '#f4f4f3'
+  surface-container-high: '#efefee'
+  surface-container-highest: '#e1e1e0'
+  surface-variant: '#efefee'
+  on-surface: '#1c1c1a'
+  on-surface-variant: '#5b5b57'
+  inverse-surface: '#161617'
+  inverse-on-surface: '#ececea'
+  outline: '#1c1c1a'
+  outline-variant: '#dbdbda'
+  surface-tint: '#1c1c1a'
+  primary: '#1c1c1a'
   on-primary: '#ffffff'
-  primary-container: '#d8dcf0'
-  on-primary-container: '#282650'
-  inverse-primary: '#c6bfff'
-  secondary: '#505972'
+  primary-container: '#e1e1e0'
+  on-primary-container: '#1c1c1a'
+  inverse-primary: '#f2f2ef'
+  secondary: '#5b5b57'
   on-secondary: '#ffffff'
-  secondary-container: '#dce0ec'
-  on-secondary-container: '#22273a'
-  tertiary: '#254d9e'
-  on-tertiary: '#ffffff'
-  tertiary-container: '#d8dcf0'
-  on-tertiary-container: '#254d9e'
-  error: '#a72442'
+  secondary-container: '#e1e1e0'
+  on-secondary-container: '#1c1c1a'
+  tertiary: '#ffe08a'
+  on-tertiary: '#1c1c1a'
+  tertiary-container: '#ffe08a'
+  on-tertiary-container: '#1c1c1a'
+  error: '#a42e26'
   on-error: '#ffffff'
-  error-container: '#fef2f2'
-  on-error-container: '#a72442'
-  success: '#206044'
-  warning: '#805015'
-  warning-container: '#fffbeb'
+  error-container: '#f8bab3'
+  on-error-container: '#1c1c1a'
+  success: '#22683a'
+  warning: '#1c1c1a'
+  warning-container: '#ffe08a'
 typography:
   headline-lg:
-    fontFamily: Geist
-    fontSize: 18px
-    fontWeight: '600'
-    lineHeight: 27px
-    letterSpacing: -0.025em
+    fontFamily: Barlow
+    fontSize: 17px
+    fontWeight: '800'
+    lineHeight: 25.5px
+    letterSpacing: '0'
   headline-md:
-    fontFamily: Geist
-    fontSize: 16px
-    fontWeight: '600'
-    lineHeight: 24px
-    letterSpacing: -0.01em
+    fontFamily: Barlow
+    fontSize: 15px
+    fontWeight: '800'
+    lineHeight: 22.5px
+    letterSpacing: '0'
   headline-sm:
     fontFamily: Geist
     fontSize: 13px
@@ -83,11 +83,11 @@ typography:
     lineHeight: 17.4px
     letterSpacing: '0'
 rounded:
-  sm: 2.4px
-  DEFAULT: 4px
-  md: 3.2px
-  lg: 4px
-  xl: 5.6px
+  sm: 6px
+  DEFAULT: 8px
+  md: 8px
+  lg: 10px
+  xl: 14px
   full: 9999px
 spacing:
   unit: 3.6px
@@ -97,149 +97,154 @@ spacing:
   lg: 21.6px
   xl: 28.8px
   gutter: 7.2px
-  margin-desktop: 14.4px
+  margin-desktop: 7.2px
 ---
 
 # Design System: Herdsman
 
 ## 1. Visual Theme & Atmosphere
 
-Herdsman is a dense, calm desktop workbench for running and supervising AI coding
-agents across projects and git worktrees. The canvas is a cool, lavender-tinted
-grey (#e7e9f2) with panels a half-step lighter (#ebedf5); hierarchy comes from
-hairline borders and small tonal steps rather than shadows. The mood is quiet
-and tool-like, closer to an IDE than a marketing site: nothing floats, nothing
-glows, and the only saturated color is a deep indigo reserved for primary
-actions and focus.
+Herdsman is a dense desktop workbench for running and supervising AI coding
+agents across projects and git worktrees. Its look is a soft neobrutalism on
+neutral colors: white panels with a dark 1.5px outline float on a light grey
+ground, and the gaps between them divide the window. Corners are round, the
+one hard shadow is only 2px, and almost everything is grey, black or white, so
+the few colored things are the ones that need the user.
 
-The layout is a multi-pane desktop shell: a narrow navigation rail, a project
-and workspace tree, a central workspace with session tabs, and a collapsible
-right inspector panel, all closed off by a slim status bar. Spacing follows a
-compact 3.6px step and type sits at 12 to 13px, so a lot of information fits
-on screen without feeling crowded. Light and dark themes are both first-class
-(plus several bundled themes); this document describes the default Light theme.
+Three rules carry the look:
+
+1. **An outline** marks a panel or something to use. Text, status chips and quiet rows have none.
+2. **The hard shadow** (2px right, 2px down, no blur) marks what to press first (New session, Allow, Send), the card that waits for an answer, and what floats (menus, dialogs, the palette, toasts). Nothing else has a shadow.
+3. **Color** means something: yellow is an agent that waits for the user, soft red has failed, green and red are changes in files.
+
+Spacing follows a compact 3.6px step and type sits at 12 to 13px, so a lot of
+information fits on screen. Light and dark themes are both first-class (plus
+five more bundled themes); this document describes the default Light theme.
+In Dark the outlines are light grey.
 
 ## 2. Color Palette & Roles
 
-### Primary Foundation
-- **Lavender Mist Canvas** (#e7e9f2): app background and the central workspace area.
-- **Soft Panel Grey** (#ebedf5): sidebars, top bars, cards, popovers.
-- **Muted Slate Wash** (#dce0ec): selected nav item, hover fills, chips, secondary buttons.
-- **Code Tint** (#e0e3ef): inline code and code blocks.
-- **Terminal Black** (#09090b) with **Zinc Text** (#d4d4d8): the embedded terminal and log regions, dark in every theme.
+### Foundation
+- **Ground** (#e5e5e4): the window behind the panels, with the title bar, the navigation rail and the status bar.
+- **Paper** (#fefefd): panels. **White** (#ffffff): cards, controls and floating layers on them.
+- **Tint** (#efefee): the user's messages and selected rows. **Fill** (#e1e1e0): active tabs, chips, key hints.
+- **Well** (#f4f4f3): code blocks and the tracks of meters.
+- **Terminal Black** (#161617) with **Terminal Text** (#ececea): the log regions, dark in every theme but Minimal and Clear Light.
 
-### Accent & Interactive
-- **Deep Indigo** (#4b438f): primary buttons, focus rings, active highlights, search-match highlight. White text on top.
-- **Pale Periwinkle** (#d8dcf0) with **Midnight Indigo** text (#282650): accent fills such as hovered menu items.
-- **Steel Outline** (#737a93): input outlines. **Hairline Border** (#c6cadb): every pane divider and card edge.
+### Lines
+- **Ink Outline** (#1c1c1a): 1.5px around panels, controls and the selected row, and under panel headers.
+- **Hairline** (#dbdbda): 1px between rows and around quiet cards.
 
-### Typography & Text Hierarchy
-- **Ink Navy** (#22273a): primary text and headings.
-- **Slate Secondary** (#505972): descriptions, hints, inactive labels, idle status.
+### Text
+- **Ink** (#1c1c1a): text, titles, icons, the fill of the main action, focus rings.
+- **Quiet Ink** (#5b5b57): descriptions, hints, times, inactive tabs.
 
 ### Functional States
-- **Working Blue** (#254d9e): an agent session is running.
-- **Done Green** (#206044): finished session; diff additions use #15803d on #f0fdf4.
-- **Blocked Amber** (#805015): waiting for input; warning banners use #92400e text on #fffbeb with a #ae8043 border.
-- **Error Crimson** (#a72442): errors and destructive actions; danger banners sit on #fef2f2; diff deletions use #b91c1c on #fef2f2.
+- **Waiting Yellow** (#ffe08a) with Ink text: an agent waits for the user.
+- **Failed Red** (#f8bab3) with Ink text: something failed, or the button deletes. Error text is #a42e26.
+- **Diffs**: additions #22683a on #e6f3e8, deletions #a42e26 on #fbe7e5.
+- Working, done and idle have no color. The robots tell them apart.
 
 ## 3. Typography Rules
 
 ### Hierarchy & Weights
-- Family: **Geist** for all UI text, a clean neo-grotesk with a technical, precise feel; **Geist Mono** for code, paths, terminal and keyboard hints. Both are bundled locally.
-- Empty-state and page titles: 18px, semibold 600, tight tracking (-0.025em).
-- Section headings: 13px semibold.
-- Body / default UI: 13px regular, 1.5 line height.
-- Secondary text, badges, status bar: 12px regular.
-- Buttons and nav labels: 13px medium 500.
+- **Barlow** 800 for the titles of screens, sessions and panel sections, and for counts. It has no other weight in the app.
+- **Geist** for all other UI text and **Geist Mono** for code, paths, branches, the terminal and key hints. All are bundled.
+- Titles of screens and sessions: 17px. Sections of a panel: 15px.
+- Conversation text: 14px. Body and controls: 13px, regular for text and medium 500 for controls. Secondary text, chips and the status bar: 12px.
 
 ### Spacing Principles
-Text sizes jump in small steps (12 / 13 / 14 / 16 / 18px). Headings tighten
-letter spacing slightly; body text keeps default tracking. Line height is a
-consistent 1.45 to 1.5.
+Text sizes jump in small steps (12 / 13 / 14 / 16 / 18px). Line height is a
+consistent 1.45 to 1.5, and titles that wrap in dialogs sit at 1.25.
 
 ## 4. Component Stylings
 
 ### Buttons
-- Primary: Deep Indigo fill, white 13px medium label, about 32px tall, 14px horizontal padding, subtly squared 3 to 4px corners, optional leading 16px Lucide icon.
-- Secondary: Muted Slate Wash fill with Ink Navy text. Ghost: transparent, fills with Muted Slate Wash on hover.
-- Icon buttons: 28 to 32px square, ghost style, thin-stroke Lucide icons in Slate Secondary.
-- Transitions are 150ms color changes only; reduced-motion is respected. Focus shows a 2px Deep Indigo outline.
+- Main action: Ink fill, white label, outline and hard shadow. A press moves it onto its shadow. One per view.
+- New session: the same with a white fill.
+- Others: white with an outline. Quiet ones have neither and get a tint on hover. A pressed toggle has Fill and an outline.
+- Delete: Failed Red with an outline and the shadow. Permission bypass: Waiting Yellow.
+- Radius 8px, 25 to 32px tall, 16px Lucide icons. Focus shows a 2px Ink ring. Reduced motion is respected.
 
 ### Cards & Panels
-- Flat Soft Panel Grey surfaces, 1px Hairline Border, 4px corners, no drop shadows.
-- Empty/placeholder boxes use a dashed hairline border with centered Slate Secondary text.
+- A panel is Paper with an ink outline and a 14px radius. Panels lie next to each other on the Ground with 7px gaps, never inside each other. The gap is also the handle to resize them.
+- A header is 43px tall and ends in an ink line.
+- A quiet card has a 1px hairline and a 10px radius.
+- The card that waits for an answer has a Waiting Yellow band with the title, a white body, an ink outline and the hard shadow.
 
 ### Navigation
-- Left navigation rail (about 170px): vertical list of icon + label items (Projects, Pull Requests, Issue Mentions, Notes, Skills, MCP, Process Manager, Settings). The active item gets a Muted Slate Wash rounded fill.
-- Project tree column: search field at the top with a ⌘K hint chip, "Projects" header with a + action, collapsible project rows with nested workspace rows (branch icon or checkbox).
-- Workspace header: 44px top bar with sidebar toggles; session tabs are small rounded pills with a close button.
-- Right inspector panel: icon tab strip (tree, agents, branch, history) plus an expand button.
-- Status bar: 32px strip at the bottom with connection dot, version, usage indicators, and a Terminal toggle.
+- The title bar lies on the Ground: the mark, then the open projects as tabs with a letter tile. The selected tab is Paper with an outline. A yellow count says how many sessions wait.
+- The navigation rail lies on the Ground too. The active screen is Paper with an outline.
+- The sidebar lists the sessions of the project: a robot, the title and the time, and below them the branch and the engine. The selected row has Tint and an outline. Workers hang on elbow lines under their coordinator.
+- The side panel has icon tabs (files, agents, Git, history).
+- The status bar lies on the Ground.
 
 ### Inputs & Forms
-- Search/text inputs: 1px Hairline Border, 4px corners, transparent fill, leading search icon, trailing keyboard-shortcut chip in Geist Mono.
-- Switches, radio groups and selects follow shadcn/ui shapes with Deep Indigo for the checked state.
+- White or Well fill, 1.5px ink outline, 8px radius, a leading search icon, a trailing key hint.
+- Switches and checkboxes follow shadcn/ui shapes with Ink for the checked state. The chosen item of a radio group has Fill and an outline.
 
-### Agent Session Components
-- Session tabs and tree rows carry a small status dot/color (Working Blue, Blocked Amber, Done Green, Error Crimson).
-- The composer sits at the bottom of a session: multi-line input with mode and model switchers as compact ghost dropdowns.
+### Status
+- **Robots** show the state of a session or an agent by their eyes: upright eyes work, round eyes on yellow wait, smiling eyes are done, crossed eyes on red have failed, and flat eyes rest.
+- **Chips** are flat fills without an outline, so they do not look like buttons.
+- **Ear tags** (an outlined label with a hole at its round end) name the branch or the file that something works on, in headers and cards.
+- Engine logos are greyscale. Meters are Ink on a Well track. The account limits turn yellow from 80% and red from 95%.
+
+### Conversation
+- The user's message is a Tint bubble with an outline and one tight corner (3px) at the bottom right. The agent's answer is plain text on the panel.
+- Tool calls are quiet cards with a chip for their result.
+- The message box is a white card with an outline. Its Send button is the main action, and Stop looks the same with a square.
 
 ## 5. Layout Principles
 
 ### Grid & Structure
 Full-window desktop shell, no max width. Columns from left to right: navigation
-rail, project tree (about 255px), flexible workspace, right inspector (about
-340px). Every column divides with a single hairline border.
+rail (52px), sessions (232px), session, side panel (308px).
+The session takes the rest, and its conversation stays centered.
 
 ### Whitespace Strategy
 Base step 3.6px (Tailwind spacing set to 0.225rem). Common paddings are 7px,
-11px and 14px; panel edges use about 14 to 16px. Dense but even.
+11px and 14px. Dense but even.
 
 ### Alignment & Visual Balance
-Lists and controls are left-aligned; empty states are centered both ways with
-a title, a short description and one primary button.
+Lists and controls are left-aligned; empty states are centered with a title, a
+short description and one main action.
 
 ### Responsive Behavior & Touch
-Desktop-only (Tauri app, about 1280px and wider). Side panels collapse rather
-than reflow. Pointer-first sizing: 28 to 32px controls.
+Desktop-only (Tauri app, at least 960×600). Side panels collapse rather than
+reflow. Pointer-first sizing: 25 to 32px controls.
 
 ## 6. Design System Notes for Stitch Generation
 
 ### Language to Use
-"Calm, dense desktop developer tool; cool lavender-grey surfaces; hairline
-borders instead of shadows; one deep indigo accent; Geist 13px UI type; IDE-like
-multi-pane layout."
+"Soft neobrutalism on neutral colors for a dense desktop developer tool; white
+rounded panels with a 1.5px ink outline floating on a grey ground; one small
+hard shadow for the main action; yellow only where an agent waits; Barlow 800
+titles, Geist 13px UI type."
 
 ### Color References
-Lavender Mist Canvas #e7e9f2, Soft Panel Grey #ebedf5, Muted Slate Wash #dce0ec,
-Hairline Border #c6cadb, Ink Navy #22273a, Slate Secondary #505972, Deep Indigo
-#4b438f, Error Crimson #a72442.
+Ground #e5e5e4, Paper #fefefd, Tint #efefee, Fill #e1e1e0, Hairline #dbdbda,
+Ink #1c1c1a, Quiet Ink #5b5b57, Waiting Yellow #ffe08a, Failed Red #f8bab3.
 
 ### Component Prompts
-- "A left navigation rail on Soft Panel Grey with Lucide icons and 13px Geist labels; the active item has a Muted Slate Wash rounded background."
-- "A centered empty state on Lavender Mist Canvas: 18px semibold Ink Navy title, 13px Slate Secondary description, and a Deep Indigo button with a plus icon."
-- "An agent session view: pill-shaped session tabs with status dots, a chat transcript, and a bottom composer with mode and model dropdowns."
+- "A navigation rail of Lucide icons on the grey Ground; the active one is a white tile with an ink outline."
+- "A session list in a white outlined panel: robot heads for the state, a title and a time, below them a branch and a greyscale engine logo; the selected row is tinted with an outline."
+- "A permission card: yellow header band with a robot, a title and an ear tag, a diff on white, an ink Allow button with a 2px hard shadow and an outlined Deny button."
 
 ### Incremental Iteration
-Keep the flat, bordered look and the single accent color. Change one pane at a
-time and keep the 3.6px spacing step and 12 to 13px type.
+Change one panel at a time. Before you add an outline, a shadow or a color,
+check the three rules in section 1.
 
-## 7. Implementing the Workspace in Herdsman
-
-Use the original Workspace screen (`13111888643399130028`) as the reference
-for the app's current layout.
+## 7. Implementing the Look in Herdsman
 
 | To change | Edit |
 | --- | --- |
-| Shared spacing, type scale, corner radii, and toolbar height | `src/styles/design-tokens.css`. The `shell-bar` token aligns the workspace toolbar, window drag regions, and inspector. |
-| Palette for Light or another built-in theme | The corresponding file in `src/theme/builtin/`. Semantic roles are declared in `src/theme/roles.ts`. |
-| Workspace toolbar in empty and populated views | `src/components/workspace/WorkspaceToolbar.tsx`. |
-| Session, file, and diff tabs | `src/components/workspace/WorkspaceTab.tsx`. The frame, selected state, trigger, and close button are shared. |
-| Workspace rows in the project tree | `src/components/workspace/WorkspaceTreeItem.tsx`. The selected row uses a sidebar accent fill and a leading primary marker. Pull request badges align under the workspace name. |
-| Buttons, input fields, badges, or empty states | Their shared primitives in `src/components/ui/`. |
+| Spacing, type scale, radii, the shadow, the `tile` frame of a panel, bar heights | `src/styles/design-tokens.css` |
+| Palette for Light or another built-in theme | The file in `src/theme/builtin/`. Roles, and how a theme that does not set one gets it, are in `src/theme/roles.ts`. Run `pnpm theme:gen` afterwards. |
+| Buttons, inputs, chips, robots, ear tags, menus, dialogs | The primitives in `src/components/ui/` |
+| Title bar, navigation rail, status bar, panel frames | `src/components/project/ProjectBar.tsx` and `src/components/layout/` |
+| Session rows and the session header | `src/components/session/` |
 
-Use semantic color utilities such as `bg-surface`, `border-border` and
-`text-muted-foreground` so that components follow the active theme. When a
-style changes in Stitch, apply it to the corresponding token or component above
-and check the affected Workspace states in Light and Dark.
+Use the utilities of the roles, such as `bg-ground`, `border-edge`,
+`border-border`, `bg-attention` and `text-muted-foreground`, so that components
+follow the active theme. Check a change in Light, Dark and one of the other
+themes.

@@ -8,6 +8,7 @@ import '@xterm/xterm/css/xterm.css';
 import { api, errMsg } from '@/lib/api';
 import type { Folder } from '@/lib/types';
 import { fontOption, fontStack, isFontAvailable } from '@/lib/fonts';
+import { useReduceInterfaceMotion } from '@/lib/interfaceMotion';
 import { useThemeColors } from '@/lib/theme';
 import { CODE_FONT_SIZE } from '@/lib/uiZoom';
 import { withAlpha } from '@/theme/color';
@@ -32,6 +33,7 @@ export default function TerminalView({ folder, address, live, visible = true, on
   const container = useRef<HTMLDivElement>(null);
   const renderer = useRef<{ terminal: Terminal; fit: FitAddon; search: SearchAddon }>();
   const theme = useThemeColors();
+  const reducedMotion = useReduceInterfaceMotion();
   const codeFont = useUiStore((s) => s.codeFont);
   const codeFontSize = useUiStore((s) => s.codeFontSize);
   const contentStep = useUiStore((s) => s.contentStep);
@@ -78,7 +80,7 @@ export default function TerminalView({ folder, address, live, visible = true, on
       fontFamily: style.fontFamily,
       fontSize: Number.parseFloat(style.fontSize),
       scrollback: 1000,
-      cursorBlink: true,
+      cursorBlink: !reducedMotion,
       macOptionClickForcesSelection: true,
     });
     const fit = new FitAddon();

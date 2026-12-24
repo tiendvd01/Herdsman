@@ -22,17 +22,21 @@ async function renderMermaid(code: string, theme: ResolvedTheme) {
   const mermaid = await mermaidP;
   const themeKey = `${fingerprint}\0${font}`;
   if (themeKey !== lastTheme) {
-    // Zinc palette matching the app tokens; compact sizes like the design.
+    // The app's colours; compact sizes like the design.
     const k = theme.colors;
-    const c = { bg: k.background, node: k.surface, border: k.border, text: k.foreground, muted: k.muted_foreground, line: k.muted_foreground, note: k.muted };
+    const c = { bg: k.background, node: k.surface, border: k.edge, text: k.foreground, line: k.edge, note: k.muted };
     mermaid.initialize({
       startOnLoad: false,
       securityLevel: 'strict',
       theme: 'base',
+      look: 'classic', // the default look draws gradients and blurred shadows
+      themeCSS: '.actor-line { stroke-width: 1px }',
       fontFamily: font,
       fontSize: 12,
       themeVariables: {
+        darkMode: theme.appearance === 'dark',
         fontSize: '12px',
+        strokeWidth: 1.5,
         background: c.bg,
         primaryColor: c.node,
         primaryBorderColor: c.border,
@@ -44,7 +48,8 @@ async function renderMermaid(code: string, theme: ResolvedTheme) {
         actorBkg: c.node,
         actorBorder: c.border,
         actorTextColor: c.text,
-        actorLineColor: c.border,
+        actorLineColor: k.muted_foreground,
+        activationBorderColor: c.border,
         signalColor: c.line,
         signalTextColor: c.text,
         labelBoxBkgColor: c.note,
@@ -55,6 +60,11 @@ async function renderMermaid(code: string, theme: ResolvedTheme) {
         edgeLabelBackground: c.bg,
         clusterBkg: c.note,
         clusterBorder: c.border,
+        branchLabelColor: c.text,
+        doneTaskBkgColor: c.note,
+        doneTaskBorderColor: c.border,
+        pieStrokeColor: c.border,
+        pieOuterStrokeColor: c.border,
       },
       sequence: { width: 110, height: 34, actorMargin: 40, boxMargin: 6, messageMargin: 28, mirrorActors: false, actorFontSize: 13, messageFontSize: 12, noteFontSize: 12 },
       flowchart: { padding: 10, nodeSpacing: 30, rankSpacing: 36 },
@@ -94,11 +104,11 @@ export function Mermaid({ code }: { code: string }) {
   }
   const kind = code.trim().split(/\s/)[0] ?? '';
   return (
-    <figure ref={ref} className="my-2 overflow-hidden rounded-xl border border-border" data-testid="mermaid">
+    <figure ref={ref} className="my-2 overflow-hidden rounded-lg border border-border" data-testid="mermaid">
       <div className="flex min-h-[80px] justify-center overflow-x-auto px-4 pb-4 pt-4">
         {svg ? <div className="w-full [&_svg]:mx-auto [&_svg]:h-auto [&_svg]:max-w-full" dangerouslySetInnerHTML={{ __html: svg }} /> : <span className="self-center text-xs text-muted-foreground">Rendering diagram…</span>}
       </div>
-      <figcaption className="flex items-center justify-between gap-2 border-t border-border bg-surface py-1 pl-3 pr-1.5 text-xs text-muted-foreground">
+      <figcaption className="flex items-center justify-between gap-2 border-t border-border py-1 pl-3 pr-1.5 text-xs text-muted-foreground">
         <span className="font-mono">mermaid · {kind}</span>
         <span className="flex items-center gap-1">
           {svg ? (

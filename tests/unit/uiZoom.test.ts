@@ -1,6 +1,8 @@
 // zoom steps, content text size, shortcut matching and the v1 → v2 migration.
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { applyZoom, clampContentStep, clampZoom, currentZoomFactor, formatZoom, nextZoom, zoomAtLimit, ZOOM_STEPS } from '@/lib/uiZoom';
+import { applyZoom, clampContentStep, clampZoom, contentPx, currentZoomFactor, formatZoom, nextZoom, zoomAtLimit, ZOOM_STEPS } from '@/lib/uiZoom';
 import { matchShortcut } from '@/lib/keyboardShortcuts';
 import { IS_MAC } from '@/lib/platform';
 import { migrateUi, useUiStore } from '@/stores/useUiStore';
@@ -79,6 +81,11 @@ describe('clampContentStep', () => {
     expect(clampContentStep(9)).toBe(4);
     expect(clampContentStep(-5)).toBe(-2);
     expect(clampContentStep(null)).toBe(0);
+  });
+  it('counts from the size that the stylesheet gives to content text', () => {
+    const css = ['globals', 'design-tokens'].map((name) => readFileSync(resolve(__dirname, `../../src/styles/${name}.css`), 'utf8')).join('\n');
+    const token = /\.text-content \{\s*font-size: calc\(var\((--[\w-]+)\)/.exec(css)?.[1];
+    expect(css).toContain(`${token}: ${contentPx(0)}px;`);
   });
 });
 

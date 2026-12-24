@@ -525,7 +525,7 @@ export function installDevMock() {
   );
   // The status bar asks for account usage only in the desktop app, so hand it Claude's usage here.
   useSessionStore.getState().applyLimits('claude', claudeUsage());
-  // initial statuses for the sidebar (amber dot)
+  // initial statuses for the sidebar
   setTimeout(() => {
     for (const s of SESSIONS) emit('status:changed', { session_id: s.id, project_id: s.project_id, state: s.status, completion_seq: s.completion_seq });
   }, 100);

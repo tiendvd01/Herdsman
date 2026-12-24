@@ -5,6 +5,7 @@ import { Composer } from '@/components/composer/Composer';
 import { modeLabel, modesFor } from '@/components/composer/ModeSwitcher';
 import { COLUMN } from '@/components/conversation/MessageList';
 import { Button } from '@/components/ui/button';
+import { EngineIcon } from '@/components/ui/engine-icon';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { startSession } from '@/lib/actions';
@@ -14,6 +15,7 @@ import { useNewSessionChats } from '@/lib/sessions';
 import type { Engine, PermissionMode, Project } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { NEW_SESSION, useUiStore, type NewSession } from '@/stores/useUiStore';
+import { HerdDrawing } from './HerdDrawing';
 import { PlacePicker, usePlace } from './PlacePicker';
 
 export function NewSessionChat(props: { project: Project; visible?: boolean }) {
@@ -54,12 +56,14 @@ function Chat({ chat, project, visible = true }: { chat: string; project: Projec
 
   return (
     <div data-slot="chat" className="flex min-h-0 flex-1 flex-col">
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 overflow-y-auto p-6 text-center">
+      {/* In a low window the drawing shrinks, and then it goes, so that the text and the message box keep their place. */}
+      <div className="@container-[size] flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-6 py-4 text-center">
         {starting
           ? <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner /> Starting the session…</p>
           : <>
-            <h2 className="text-lg font-semibold">What do you want to work on?</h2>
-            <p className="max-w-full truncate text-sm text-muted-foreground">{project.name}</p>
+            <HerdDrawing className="mb-4 hidden min-h-0 w-130 max-w-full [@container(min-height:13rem)]:block" />
+            <h2 className="font-display text-xl leading-tight font-extrabold text-balance [@container(min-height:13rem)]:text-[29px]">What do you want to work on?</h2>
+            <p className="mt-1 max-w-full truncate text-sm text-muted-foreground">{project.name}</p>
           </>}
       </div>
       <div className={cn(COLUMN, 'flex shrink-0 flex-col gap-1 pb-2 text-xs empty:hidden')}>
@@ -81,7 +85,7 @@ function Chat({ chat, project, visible = true }: { chat: string; project: Projec
         controls: <>
           <PlacePicker where={where} disabled={starting || project.missing} open={picking} onOpenChange={setPicking}
             onChange={(place) => choose({ place })} />
-          <ToolbarSelect aria-label="Agent" value={engine} disabled={starting}
+          <ToolbarSelect aria-label="Agent" icon={engine} value={engine} disabled={starting}
             onChange={(value) => choose({ engine: value as Engine, model: '', effort: '', mode: '' })}>
             <SelectItem value="claude">Claude</SelectItem>
             <SelectItem value="codex">Codex</SelectItem>
@@ -111,8 +115,9 @@ function Chat({ chat, project, visible = true }: { chat: string; project: Projec
   );
 }
 
-function ToolbarSelect({ 'aria-label': label, value, disabled, onChange, children }: {
+function ToolbarSelect({ 'aria-label': label, icon, value, disabled, onChange, children }: {
   'aria-label': string;
+  icon?: Engine;
   value: string;
   disabled: boolean;
   onChange: (value: string) => void;
@@ -120,7 +125,8 @@ function ToolbarSelect({ 'aria-label': label, value, disabled, onChange, childre
 }) {
   return (
     <Select value={value || 'default'} disabled={disabled} onValueChange={(next) => onChange(next === 'default' ? '' : next)}>
-      <SelectTrigger aria-label={label} className="h-7 min-w-0 max-w-40 justify-start gap-1.5 border-0 bg-transparent px-1.5 text-xs disabled:opacity-50 [&>span:last-child]:shrink-0">
+      <SelectTrigger aria-label={label} className="h-7 min-w-0 max-w-40 justify-start gap-1.5 border-0 bg-transparent px-1.5 text-xs font-medium disabled:opacity-50 [&>span:last-child]:shrink-0">
+        {icon && <span aria-hidden="true" className="flex shrink-0"><EngineIcon engine={icon} tooltip={false} /></span>}
         <span className="min-w-0 truncate"><SelectValue /></span>
       </SelectTrigger>
       <SelectContent side="top" aria-label={label}>{children}</SelectContent>

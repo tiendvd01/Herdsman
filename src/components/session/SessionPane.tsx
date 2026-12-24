@@ -4,6 +4,7 @@ import { PanelLeft, PanelRight } from 'lucide-react';
 import { SessionView } from '@/components/conversation/SessionView';
 import { FileDrawer } from '@/components/files/FileDrawer';
 import { Button, Kbd } from '@/components/ui/button';
+import { EarTag } from '@/components/ui/ear-tag';
 import { Tooltip } from '@/components/ui/tooltip';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { effectiveShortcut, shortcutLabel, useShortcutBindings } from '@/lib/keyboardShortcuts';
@@ -22,15 +23,15 @@ export function SessionPane({ visible = true }: { visible?: boolean }) {
 
   return (
     <>
-      <header className="flex h-shell-bar shrink-0 items-center gap-2 border-b border-border bg-surface px-4">
+      <header className="flex h-panel-bar shrink-0 items-center gap-2 border-b-[1.5px] border-edge px-3">
         <SidebarToggle />
         {session !== undefined && (
-          <h1 className="min-w-0 text-sm font-semibold">
+          <h1 className="min-w-0 font-display text-[17px] font-extrabold">
             <TruncatedText className="block truncate">{session ? sessionTitle(session) : 'New session'}</TruncatedText>
           </h1>
         )}
         {session && <>
-          <TruncatedText className="min-w-0 max-w-[40%] shrink-0 truncate text-xs text-muted-foreground">{sessionPlace(session, worktrees)}</TruncatedText>
+          <EarTag className="max-w-[40%] shrink-0">{sessionPlace(session, worktrees)}</EarTag>
           <SessionMenu key={session.id} session={session} onView />
         </>}
         <span className="flex-1" />
@@ -41,7 +42,7 @@ export function SessionPane({ visible = true }: { visible?: boolean }) {
         {project && session === null && <NewSessionChat project={project} visible={visible} />}
         {view === '' && (
           <div className="flex flex-1 flex-col items-center justify-center gap-1 p-8 text-center">
-            <h2 className="text-lg font-semibold">Open a project</h2>
+            <h2 className="font-display text-2xl font-extrabold">Open a project</h2>
             <p className="text-sm text-muted-foreground">Use + on the bar above. Agents work in the folder of a project.</p>
           </div>
         )}
@@ -88,7 +89,7 @@ function SidebarToggle() {
   return (
     <Tooltip content={<ShortcutHint label={open ? 'Collapse sidebar' : 'Expand sidebar'} kbd={shortcutLabel(binding)} />}>
       <Button
-        variant="ghost"
+        variant="muted"
         size="icon-sm"
         aria-label={open ? 'Collapse sidebar' : 'Expand sidebar'}
         aria-keyshortcuts={shortcutLabel(binding, true)}
@@ -106,7 +107,7 @@ function RightPanelToggle() {
   return (
     <Tooltip content={<ShortcutHint label={rightOpen ? 'Hide side panel' : 'Show side panel'} kbd={shortcutLabel(binding)} />}>
       <Button
-        variant="ghost"
+        variant="muted"
         size="icon-sm"
         aria-label={rightOpen ? 'Hide side panel' : 'Show side panel'}
         aria-keyshortcuts={shortcutLabel(binding, true)}
@@ -123,7 +124,7 @@ function ShortcutHint({ label, kbd }: { label: string; kbd: string }) {
   return (
     <span className="flex items-center gap-2">
       {label}
-      <Kbd className="border-primary-foreground/25 bg-transparent text-primary-foreground/80">{kbd}</Kbd>
+      <Kbd className="bg-primary-foreground/15 text-primary-foreground">{kbd}</Kbd>
     </span>
   );
 }

@@ -21,13 +21,12 @@ import { useLayoutWidths } from '@/lib/useLayoutWidths';
 import { ResizeHandle } from '@/components/layout/ResizeHandle';
 import { Button } from '@/components/ui/button';
 import { StatusDot } from '@/components/ui/status-dot';
-import { filePanelHeader, fileRow, gitStatusMarker, gitStatusPresentation, selectedFileRow } from '@/components/files/fileRows';
+import { fileIcon, fileRow, gitStatusMarker, gitStatusPresentation, selectedFileRow } from '@/components/files/fileRows';
 import { materialFileIcon } from '@/components/files/materialFileIcons';
 import { useFileStore } from '@/stores/useFileStore';
 import { useSessionStore } from '@/stores/useSessionStore';
 import { SubagentDetail } from './SubagentDetail';
-import { activityStatusLabel } from '@/components/conversation/ActivityTrace';
-import { hcSubagentStatus, SubagentTrace } from './SubagentTrace';
+import { AgentStatus, hcSubagentStatus, SubagentTrace } from './SubagentTrace';
 import { TerminalPanel } from '@/components/terminal/TerminalPanel';
 import { HcOutputPanel } from './HcOutputPanel';
 import { ChangedDirectoryRows, changedFileRow, groupChangedFiles, navigateChangedFiles } from './ChangedDirectoryRows';
@@ -44,7 +43,8 @@ const TABS: { id: RightTab; label: string; Icon: typeof Bot }[] = [
 import { BranchFiles, GitHistoryRows, type CompareTarget } from './GitHistoryRows';
 import { GitRemoteControls, useGitRemoteStatus, type WorktreePullsByProject } from './GitRemoteControls';
 
-const rightPanelHeader = cn(filePanelHeader, 'box-content h-9');
+const sectionHeader = 'flex h-11 shrink-0 items-center gap-1 pr-2 pl-4';
+const sectionTitle = 'font-display text-[15px] font-extrabold';
 
 export function RightPanel({ pullRequestsByProject }: { pullRequestsByProject?: WorktreePullsByProject }) {
   const [graphRatio, setGraphRatio] = useState(0.5);
@@ -62,17 +62,16 @@ export function RightPanel({ pullRequestsByProject }: { pullRequestsByProject?: 
     <section aria-label="Files" className="flex min-h-0 flex-1 flex-col">
       {project ? (
         <>
-          <div className={rightPanelHeader}>
-            <FolderTree className="size-4 shrink-0 text-muted-foreground" />
-            <h2 className="flex min-w-0 text-xs font-medium" title={folder?.path}>
+          <div className={sectionHeader}>
+            <h2 className={cn('flex min-w-0 items-baseline', sectionTitle)} title={folder?.path}>
               <TruncatedText className="min-w-0 truncate">{project.name}</TruncatedText>
               {session?.worktree && <>
-                <span className="shrink-0 whitespace-pre text-muted-foreground"> · </span>
-                <TruncatedText className="min-w-0 truncate">{sessionPlace(session, worktrees)}</TruncatedText>
+                <span className="shrink-0 whitespace-pre font-sans text-xs font-normal text-muted-foreground"> · </span>
+                <TruncatedText className="min-w-0 truncate font-sans text-xs font-normal text-muted-foreground">{sessionPlace(session, worktrees)}</TruncatedText>
               </>}
             </h2>
           </div>
-          <div className="flex min-h-0 flex-1 flex-col px-2 py-2">
+          <div className="flex min-h-0 flex-1 flex-col px-2 pb-2">
             {folder && view !== undefined
               ? <FileTree key={folder.path} folder={folder} view={view} />
               : <p role="status" className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground">
@@ -95,6 +94,7 @@ export function RightPanel({ pullRequestsByProject }: { pullRequestsByProject?: 
     <PanelReveal width={open ? width : 0} side="right" splitter={
       <ResizeHandle
         side="right"
+        className="left-0"
         label="Resize side panel"
         value={width}
         min={RIGHT.min}
@@ -103,21 +103,17 @@ export function RightPanel({ pullRequestsByProject }: { pullRequestsByProject?: 
         onReset={() => useUiStore.getState().setRightWidth(RIGHT.def)}
       />
     }>
-      <aside style={{ width }} className="flex h-full shrink-0 flex-col border-l border-border bg-surface" aria-label="Side panel">
+      <aside className="tile flex h-full w-full flex-col bg-sidebar" aria-label="Side panel">
         <Tabs value={tab} onValueChange={(value) => useUiStore.getState().setRightTab(value as RightTab)}
           activationMode="manual" className="flex min-h-0 flex-1 flex-col">
-          <div className="flex h-shell-bar shrink-0 items-center justify-between gap-2 border-b border-border px-3">
-            <TabsList aria-label="Side panel content" className="h-auto gap-1 bg-transparent p-0">
+          <div className="flex h-panel-bar shrink-0 items-center justify-between gap-2 border-b-[1.5px] border-edge px-3">
+            <TabsList aria-label="Side panel content" className="h-auto gap-1 border-0 bg-transparent p-0">
               {TABS.map(({ id, label, Icon }) => (
                 <Tooltip key={id} content={label}>
                   <TabsTrigger
                     value={id}
                     aria-label={label}
-                    className={cn(
-                      'size-8 shrink-0 justify-center border-0 p-0 transition-colors motion-reduce:transition-none',
-                      'hover:bg-accent active:bg-accent aria-selected:bg-secondary aria-selected:text-secondary-foreground',
-                      'aria-selected:hover:bg-accent aria-selected:hover:text-accent-foreground',
-                    )}
+                    className="size-8 shrink-0 justify-center rounded-md p-0 transition-colors hover:bg-accent motion-reduce:transition-none aria-selected:hover:bg-secondary"
                   >
                     <Icon aria-hidden="true" />
                   </TabsTrigger>
@@ -125,7 +121,7 @@ export function RightPanel({ pullRequestsByProject }: { pullRequestsByProject?: 
               ))}
             </TabsList>
             <Button
-              variant="ghost"
+              variant="muted"
               size="icon"
               onClick={() => useUiStore.getState().setRightWidth(wide ? RIGHT.def : RIGHT.wide)}
               aria-label={wide ? 'Narrow side panel' : 'Widen side panel'}
@@ -157,7 +153,7 @@ function SectionHead({ title, desc }: { title: string; desc: React.ReactNode }) 
   return (
     <div className="flex items-center justify-between gap-2">
       <div className="flex min-w-0 flex-col gap-0.5">
-        <h2 className="text-sm font-semibold">{title}</h2>
+        <h2 className={cn(sectionTitle, 'leading-tight')}>{title}</h2>
         <span className="text-xs text-muted-foreground">{desc}</span>
       </div>
     </div>
@@ -192,7 +188,7 @@ function AgentsPanel({ session }: { session?: Session | null }) {
   const toggle = (id: string) => setSelected((value) => value === id ? undefined : id);
 
   return (
-    <section aria-label="Agents" className="flex min-w-0 flex-col gap-3 p-4">
+    <section aria-label="Agents" className="flex min-w-0 flex-col gap-3 px-4 pt-3 pb-4">
       <SectionHead title="Agents" desc="Main session and the sub-agents it delegates to" />
       {sessionId && subagents?.map((agent) => (
         <SubagentTrace key={agent.key} sessionId={sessionId} agent={agent}
@@ -208,13 +204,15 @@ function AgentsPanel({ session }: { session?: Session | null }) {
         subagents?.length ? null : <Empty>No subagents yet.</Empty>
       ) : (
         <>
-          <div className="flex items-center gap-2 text-xs">
-            <StatusDot status={agentStatus(data)} />
-            <TruncatedText className="min-w-0 flex-1 truncate font-medium">{sessionTitle(session!)}</TruncatedText>
-            <span className="font-mono text-xs text-muted-foreground">{data.terminal}</span>
+          <div className={agentCard}>
+            <StatusDot status={agentStatus(data)} className="size-6" />
+            <span className="min-w-16 flex-1">
+              <TruncatedText className="block truncate font-semibold">{sessionTitle(session!)}</TruncatedText>
+              <span className="font-mono text-muted-foreground">{data.terminal}</span>
+            </span>
           </div>
           {data.children.length ? (
-            <div className="ml-0.5 flex flex-col gap-3 border-l border-border pl-3">
+            <div className={agentBranch}>
               {data.children.map((c) => (
                 <AgentRow key={c.terminal} node={c} sessionId={sessionId} selected={selected} toggle={toggle} />
               ))}
@@ -238,6 +236,11 @@ function agentStatus(n: AgentNode): SessionStatus {
   return (['working', 'blocked', 'error', 'done'].includes(n.status ?? '') ? n.status : 'idle') as SessionStatus;
 }
 
+const agentCard = 'flex flex-wrap items-center justify-normal gap-x-2 gap-y-1 rounded-md border-[1.5px] border-edge bg-surface px-3 py-2 text-left text-xs';
+const agentBranch = 'ml-6 flex flex-col gap-3 pl-3';
+/** Joins an agent to its parent; the second line leads on to the next agent. */
+const elbow = 'relative before:absolute before:-top-3 before:-left-3 before:h-10 before:w-3 before:rounded-bl-md before:border-b-[1.5px] before:border-l-[1.5px] before:border-edge not-last:after:absolute not-last:after:top-0 not-last:after:-bottom-3 not-last:after:-left-3 not-last:after:border-l-[1.5px] not-last:after:border-edge';
+
 function AgentRow({ node, sessionId, selected, toggle }: {
   node: AgentNode;
   sessionId: string;
@@ -245,27 +248,30 @@ function AgentRow({ node, sessionId, selected, toggle }: {
   toggle: (id: string) => void;
 }) {
   const st = agentStatus(node);
-  const label = activityStatusLabel[hcSubagentStatus(node)];
   const pct = node.progress ?? (st === 'done' ? 100 : null);
   return (
-    <div className="flex flex-col gap-1.5">
-      <Button size="sm" variant="ghost" className="justify-start gap-2"
+    <div className={cn('flex flex-col gap-3', elbow)}>
+      <Button variant="outline" className={cn(agentCard, 'h-auto w-full [&_svg]:size-6')}
         aria-expanded={selected === node.terminal} onClick={() => toggle(node.terminal)}>
-        <StatusDot status={st} />
-        <TruncatedText className="min-w-0 flex-1 truncate font-mono">{node.title}</TruncatedText>
-        <span className="shrink-0 text-xs text-muted-foreground">{node.progress != null && st !== 'done' ? `${node.progress}%` : label}</span>
+        <StatusDot status={st} label={node.progress != null && st !== 'done' ? undefined : ''} />
+        <span className="min-w-16 flex-1">
+          <TruncatedText className="block truncate font-semibold">{node.title}</TruncatedText>
+          <span className="font-mono font-normal text-muted-foreground">{node.terminal}</span>
+        </span>
+        <AgentStatus className="ml-auto" status={hcSubagentStatus(node)}>
+          {node.progress != null && st !== 'done' ? `${node.progress}%` : undefined}
+        </AgentStatus>
+        {pct != null ? (
+          <span aria-hidden="true" className="mt-1 h-2 w-full overflow-hidden rounded-full border border-edge bg-code">
+            <span className="block h-full bg-primary" style={{ width: `${pct}%` }} />
+          </span>
+        ) : null}
       </Button>
       {selected === node.terminal && (
         <SubagentDetail sessionId={sessionId} target={node.terminal} terminal running={node.state === 'live'} />
       )}
-      {pct != null ? (
-        <div aria-hidden="true" className="h-1.5 overflow-hidden rounded-full bg-muted">
-          <div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
-        </div>
-      ) : null}
-      <span className="font-mono text-xs text-muted-foreground">{node.terminal}</span>
       {node.children.length ? (
-        <div className="ml-0.5 mt-1 flex flex-col gap-3 border-l border-border pl-3">
+        <div className={agentBranch}>
           {node.children.map((c) => (
             <AgentRow key={c.terminal} node={c} sessionId={sessionId} selected={selected} toggle={toggle} />
           ))}
@@ -309,11 +315,11 @@ function GitPanel({ view, folder, session, graphRatio, setGraphRatio, graphOpen,
       {folder && remoteStatus &&
         <GitRemoteControls key={`remote:${folder.path}`} folder={folder}
           status={remoteStatus} pullRequestsByProject={pullRequestsByProject} />}
-      <div className="relative min-h-0 shrink-0 border-t border-border"
+      <div className="relative min-h-0 border-t-[1.5px] border-edge"
         style={{ height: graphOpen ? (height ? graphHeight : '50%') : undefined }}>
         {graphOpen && (
           <ResizeHandle side="right" orientation="horizontal" label="Resize Git Graph"
-            value={graphHeight} min={min} max={max}
+            value={graphHeight} min={min} max={max} className="[&>span]:h-1 hover:[&>span]:bg-ring"
             onChange={(px) => { if (height) setGraphRatio(px / height); }}
             onReset={() => setGraphRatio(0.5)}
           />
@@ -345,26 +351,25 @@ function GitHistoryPanel({ view, folder, open, setOpen, repository }: {
   });
   return (
     <section aria-label="Git Graph" className="flex h-full min-h-0 flex-col">
-      <div className={rightPanelHeader}>
-        <GitBranch className="size-4 shrink-0 text-muted-foreground" />
-        <h2 className="min-w-0 flex-1 text-xs font-medium">Git Graph</h2>
-        <Button variant="ghost" size="icon-sm" aria-label="Git Graph" aria-expanded={open} aria-controls={id}
+      <div className={sectionHeader}>
+        <h2 className={cn('min-w-0 flex-1', sectionTitle)}>Git Graph</h2>
+        <Button variant="muted" size="icon-sm" aria-label="Git Graph" aria-expanded={open} aria-controls={id}
           title={open ? 'Collapse Git Graph' : 'Expand Git Graph'} onClick={() => setOpen(!open)}>
           <Chevron aria-hidden="true" />
         </Button>
       </div>
-      <div id={id} hidden={!open} className="min-h-0 flex-1 overflow-auto px-2 py-2">
+      <div id={id} hidden={!open} className="min-h-0 flex-1 overflow-auto px-2 pt-1.5 pb-2">
         {!folder || view === undefined ? <Empty>Open a project to view its Git history.</Empty>
           : compare ? <>
             <div className="flex h-7 items-center gap-2 px-2 text-xs text-muted-foreground">
               <GitCompare className="size-3.5 shrink-0" aria-hidden="true" />
               <TruncatedText className="min-w-0 flex-1 truncate" title={compare.ref}>Changes since {compare.label}</TruncatedText>
-              <Button variant={compareTreeView ? 'secondary' : 'ghost'} size="icon-sm" aria-label="Compare tree view"
+              <Button variant={compareTreeView ? 'secondary' : 'muted'} size="icon-sm" aria-label="Compare tree view"
                 aria-pressed={compareTreeView} title={compareTreeView ? 'Show as list' : 'Show as tree'}
                 onClick={toggleCompareTreeView}>
                 <FolderTree aria-hidden="true" />
               </Button>
-              <Button variant="ghost" size="icon-sm" aria-label="Back to history" title="Back to history" onClick={() => setCompare(null)}>
+              <Button variant="muted" size="icon-sm" aria-label="Back to history" title="Back to history" onClick={() => setCompare(null)}>
                 <X aria-hidden="true" />
               </Button>
             </div>
@@ -419,8 +424,8 @@ function ChangesPanel({ view, folder, session }: { view: string | undefined; fol
           aria-current={selected || undefined}
           onClick={() => { if (folder && view !== undefined) useFileStore.getState().openChanges(view, folder, path, { area }); }}
           className={cn(changedFileRow, fileRow, selected && selectedFileRow)}>
-          <img src={materialFileIcon(name, false)} alt="" data-icon="inline-start" className="size-4 shrink-0" />
-          <TruncatedText className={cn('min-w-0 flex-1 truncate text-left', change.className)}>{treeView ? name : path}</TruncatedText>
+          <img src={materialFileIcon(name, false)} alt="" data-icon="inline-start" className={fileIcon} />
+          <TruncatedText className="min-w-0 flex-1 truncate text-left">{treeView ? name : path}</TruncatedText>
           <span aria-hidden="true" className={cn(gitStatusMarker, change.className)}>{change.marker}</span>
         </Button>
       </li>
@@ -428,23 +433,24 @@ function ChangesPanel({ view, folder, session }: { view: string | undefined; fol
   }
 
   return (
-    <section aria-label="Git changes" className="flex min-h-0 flex-1 flex-col">
-      <div className={rightPanelHeader}>
-        <GitBranch className="size-4 shrink-0 text-muted-foreground" />
-        <h2 className="min-w-0 flex-1 text-xs font-medium">Changes{count != null ? ` (${count})` : ''}</h2>
+    <section aria-label="Git changes" className="flex min-h-11 flex-1 flex-col">
+      <div className={sectionHeader}>
+        <h2 className={cn('min-w-0 flex-1', sectionTitle)}>
+          Changes <span className="font-sans text-xs font-normal text-muted-foreground">{count != null && `(${count})`}</span>
+        </h2>
         {folder && view !== undefined && status && <GitReview view={view} folder={folder} session={session} status={status} />}
-        <Button variant={treeView ? 'secondary' : 'ghost'} size="icon-sm" aria-label="Tree view"
+        <Button variant={treeView ? 'secondary' : 'muted'} size="icon-sm" aria-label="Tree view"
           aria-pressed={treeView} title={treeView ? 'Show as list' : 'Show as tree'} onClick={toggleTreeView}>
           <FolderTree data-icon="inline-start" />
         </Button>
         {folder ? (
-          <Button variant="ghost" size="icon-sm" aria-label="Refresh Git changes" disabled={isFetching}
+          <Button variant="muted" size="icon-sm" aria-label="Refresh Git changes" disabled={isFetching}
             onClick={() => { void refetch(); void refreshRelated(); }}>
             <RefreshCw className={cn(isFetching && 'animate-spin')} />
           </Button>
         ) : null}
       </div>
-      <div className="min-h-0 flex-1 overflow-auto px-2 py-2">
+      <div className="min-h-0 flex-1 overflow-auto px-2 pb-2">
         {!folder ? <Empty>Open a project to view its changes.</Empty>
           : isPending ? <Loading />
           : error ? <LoadError error={error} />

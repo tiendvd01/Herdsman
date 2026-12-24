@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isNeovimTerminal } from '@/components/terminal/TerminalPanel';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
+import { Checkbox } from '@/components/ui/checkbox';
 import { toast } from '@/components/ui/toast';
 import { closeSession, focusNewSession } from '@/lib/actions';
 import { api, errMsg } from '@/lib/api';
@@ -72,13 +73,13 @@ function Question({ session }: { session: Session }) {
       {last && (
         <div className="flex flex-col gap-2 text-xs">
           <label className="flex items-center gap-2">
-            <input type="checkbox" checked={checked} disabled={close.isPending} onChange={(event) => setChecked(event.target.checked)} />
-            <span>Also delete the worktree of <span className="font-mono">{sessionPlace(session, worktrees)}</span>. The branch stays.</span>
+            <Checkbox checked={checked} disabled={close.isPending} onChange={(event) => setChecked(event.target.checked)} />
+            <span className="min-w-0 wrap-anywhere">Also delete the worktree of <span className="font-mono">{sessionPlace(session, worktrees)}</span>. The branch stays.</span>
           </label>
           {deleteWorktree && dirty.isError && <p role="alert" className="text-destructive">{errMsg(dirty.error)}</p>}
           {deleteWorktree && !!dirty.data?.length && (
-            <div role="alert" className="rounded-md border border-warn-border bg-warn-bg p-3 text-warn-fg">
-              <p className="mb-1 font-medium">
+            <div role="alert" className="rounded-lg border border-border bg-code p-3">
+              <p className="mb-1 font-medium text-destructive">
                 {dirty.data.length === 1 ? 'This file has uncommitted changes that will be lost:' : `These ${dirty.data.length} files have uncommitted changes that will be lost:`}
               </p>
               <ul className="max-h-28 overflow-y-auto font-mono">

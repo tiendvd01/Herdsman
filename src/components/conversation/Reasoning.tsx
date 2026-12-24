@@ -2,32 +2,34 @@
 import type { ReactNode } from 'react';
 import type { Disclosure } from './ActivityTrace';
 import { Brain, ChevronDown } from 'lucide-react';
+import { AgentStatus } from '@/components/panels/SubagentTrace';
 import { Trace, TraceIcon, TraceLine, TraceTitle } from '@/components/ui/trace';
+import type { ActivityStatus } from '@/lib/types';
 
 export function Reasoning({ title, children, disclosure, status, defaultOpen = false }: {
   title: string;
   children: ReactNode;
   disclosure?: Disclosure;
-  status?: string;
+  status?: ActivityStatus;
   defaultOpen?: boolean;
 }) {
   const open = disclosure?.open ?? defaultOpen;
   return (
     <Trace>
       <details className="group/reasoning" data-slot="trace-collapsible" open={open}>
-        <summary className="w-fit cursor-pointer list-none rounded-md focus-visible:ring-2 focus-visible:ring-ring"
+        <summary className="flex h-9.5 cursor-pointer list-none items-center px-3 hover:bg-accent/50"
           onClick={disclosure && ((event) => {
             event.preventDefault();
             disclosure.onOpenChange(!open);
           })}>
-          <TraceLine>
+          <TraceLine className="w-full">
             <TraceIcon><Brain /></TraceIcon>
-            <TraceTitle>{title}</TraceTitle>
-            {status && <span>{status}</span>}
-            <TraceIcon><ChevronDown className="group-open/reasoning:rotate-180" /></TraceIcon>
+            <TraceTitle className="flex-1 font-semibold text-foreground">{title}</TraceTitle>
+            {status && <AgentStatus status={status} />}
+            <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 group-open/reasoning:rotate-180" />
           </TraceLine>
         </summary>
-        <div className="mt-2 break-words border-l border-border pl-3">{children}</div>
+        <div className="break-words px-3 pb-3">{children}</div>
       </details>
     </Trace>
   );

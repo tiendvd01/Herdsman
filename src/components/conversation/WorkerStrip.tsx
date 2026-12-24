@@ -37,12 +37,12 @@ export function WorkerStrip({ sessionId, workers }: { sessionId: string; workers
   if (!active.length) return null;
   return (
     <section aria-label="Active workers" className={`${COLUMN} pb-2`}>
-      <div className="rounded-xl border border-border bg-surface">
-        <div className="flex justify-between px-3 pt-2 text-xs text-muted-foreground">
-          <span className="font-medium">Workers</span>
-          <span>{active.length} / {WORKER_LIMIT} active</span>
+      <div className="rounded-lg border-[1.5px] border-edge bg-code">
+        <div className="flex h-9 items-center justify-between px-3">
+          <span className="font-display text-[15px] font-extrabold">Workers</span>
+          <span className="text-xs text-muted-foreground">{active.length} / {WORKER_LIMIT} active</span>
         </div>
-        <ul className="@container divide-y divide-border">
+        <ul className="@container divide-y divide-border border-t border-border">
           {active.map((worker) => <ActiveWorker key={worker.id} sessionId={sessionId} worker={worker} />)}
         </ul>
       </div>
@@ -84,14 +84,14 @@ function ActiveWorker({ sessionId, worker }: { sessionId: string; worker: Orches
   const started = state !== 'starting';
 
   return (
-    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
-      <div className="relative min-w-40 flex-1 pl-3">
-        <span aria-hidden="true" className="absolute left-0 top-[7px] flex"><StatusDot status={dot[state] ?? 'working'} /></span>
+    <li className="flex flex-wrap items-center gap-x-2 gap-y-1 py-1.5 pr-2 pl-3">
+      <StatusDot status={dot[state] ?? 'working'} label="" className="size-6" />
+      <div className="min-w-40 flex-1">
         <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
-          <span className="max-w-full truncate font-medium" title={title}>{title}</span>
+          <span className="max-w-full truncate font-semibold" title={title}>{title}</span>
           <span className="text-xs text-muted-foreground">
             {ENGINE_LABEL[worker.engine]}{worker.model && ` · ${formatModel(worker.model)}`}{' · '}
-            <span className={cn(needsUser && 'font-medium text-warn-fg')}>{workerStatusLabel[state]}</span>
+            <span className={cn(needsUser && 'font-semibold text-foreground')}>{workerStatusLabel[state]}</span>
             {worker.started_at !== null && <Elapsed since={worker.started_at} />}
           </span>
         </div>
@@ -115,7 +115,7 @@ function ActiveWorker({ sessionId, worker }: { sessionId: string; worker: Orches
         )}
         {started && (
           <Tooltip content="Stop worker">
-            <Button size="xs" variant="ghost" className="text-destructive hover:text-destructive" aria-label={`Stop ${title}`}
+            <Button size="xs" variant="ghost" aria-label={`Stop ${title}`}
               disabled={stop.isPending} onClick={() => setConfirming(true)}>
               <Square aria-hidden="true" /> <span className={actionLabel}>{stop.isPending ? 'Stopping…' : 'Stop'}</span>
             </Button>

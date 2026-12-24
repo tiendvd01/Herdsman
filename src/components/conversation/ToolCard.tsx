@@ -4,12 +4,13 @@ import { usePathLabel } from '@/lib/homePath';
 import { TruncatedText } from '@/components/ui/truncated-text';
 // A tool call as a collapsible card; Edit/Write show their diff.
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Bot, ChevronDown, FileText, Globe, Pencil, Search, SquareTerminal, Wrench } from 'lucide-react';
+import { Bot, Check, ChevronDown, Clock, FileText, Globe, Pencil, Search, SquareTerminal, Wrench, X } from 'lucide-react';
 import type { Item } from '@/stores/useSessionStore';
 import { cn } from '@/lib/utils';
 import { Diff, DiffStat, diffStats } from './Diff';
 import { toolDiff } from './lineDiff';
 import { Badge } from '@/components/ui/badge';
+import { Spinner } from '@/components/ui/spinner';
 import { WebLink } from './WebLink';
 import type { Disclosure } from './ActivityTrace';
 import { ToolResultContent } from './ToolResultContent';
@@ -167,35 +168,38 @@ export function ToolCard({ item, disconnected = false, action, openFile, session
   const renderText = item.tool === 'Grep' || item.tool === 'Glob' || (item.tool === 'Bash' && error)
     ? linkedOutput
     : (text: string) => text;
+  const shown = status ?? label;
+  const waits = shown === 'Waiting for input' || shown === 'Awaiting approval';
+  const bad = !waits && (error || shown === 'Denied');
   const toolLabel = (
     <>
       <TraceIcon><Icon /></TraceIcon>
-      <TraceTitle className="shrink-0 text-xs font-medium">
+      <TraceTitle className="shrink-0 text-sm font-semibold text-foreground">
         {item.tool}
         {agentName ? ` · ${agentName}` : ''}
       </TraceTitle>
     </>
   );
   return (
-    <Trace className={cn('gap-0 overflow-hidden rounded-lg border bg-surface', error ? 'border-destructive/40' : 'border-border')}>
-      <div className="flex items-center">
+    <Trace className="gap-0">
+      <div className={cn('flex items-center', hasDetails && 'hover:bg-accent/50')}>
         {linkPath && openFile ? (
-          <div className="flex min-w-0 flex-1 items-center gap-2 pl-3">
+          <div className="flex min-w-0 flex-1 items-center gap-2 pl-3 text-muted-foreground">
             {toolLabel}
             <FileLinkButton sessionId={sessionId} path={target} open={openFile}
-              className="min-w-0 cursor-pointer text-left font-mono text-xs text-primary underline underline-offset-2 focus-visible:outline-ring">
+              className="min-w-0 cursor-pointer rounded-sm text-left font-mono text-xs underline underline-offset-2 hover:text-foreground focus-visible:outline-offset-1">
               <TruncatedText className="block truncate">{summary}</TruncatedText>
             </FileLinkButton>
           </div>
         ) : null}
         <Trigger
           type={hasDetails ? 'button' : undefined}
-          className={cn('flex h-10 min-w-0 items-center gap-2 px-3 text-left', linkPath ? 'shrink-0' : 'flex-1')}
+          className={cn('flex h-9.5 min-w-0 items-center gap-2 px-3 text-left', linkPath ? 'shrink-0' : 'flex-1')}
           onClick={hasDetails ? () => (disclosure?.onOpenChange ?? setExpanded)(!open) : undefined}
           aria-expanded={hasDetails ? open : undefined}
           aria-label={linkPath ? `${open ? 'Collapse' : 'Expand'} ${item.tool} details` : undefined}
         >
-          <TraceLine className="w-full" status={error ? 'error' : pending ? 'running' : undefined}>
+          <TraceLine className="w-full" status={pending ? 'running' : undefined}>
             {linkPath ? null : (
               <>
                 {toolLabel}
@@ -208,11 +212,11 @@ export function ToolCard({ item, disconnected = false, action, openFile, session
             )}
             {diff ? <DiffStat {...diffStats(diff.lines)} /> : null}
             {item.steps ? <span className="shrink-0 font-mono text-xs text-muted-foreground">{item.steps} steps</span> : null}
-            <span
-              className={cn('size-1.5 shrink-0 rounded-full', pending ? 'bg-st-working hs-pulse' : error ? 'bg-st-error' : shell && label !== 'Succeeded' ? 'bg-muted-foreground' : 'bg-st-done')}
-              aria-hidden="true"
-            />
-            <span className="shrink-0 text-xs text-muted-foreground">{status ?? label}</span>
+            <Badge variant={waits ? 'warn' : bad ? 'danger' : 'outline'}>
+              {waits ? <Clock aria-hidden="true" /> : bad ? <X aria-hidden="true" /> : shown === 'Succeeded' ? <Check aria-hidden="true" />
+                : shown === 'Running' || shown === 'In progress' ? <span aria-hidden="true"><Spinner /></span> : null}
+              {shown}
+            </Badge>
             {hasDetails && <ChevronDown aria-hidden="true" className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform duration-150', open && 'rotate-180')} />}
           </TraceLine>
         </Trigger>
@@ -223,7 +227,7 @@ export function ToolCard({ item, disconnected = false, action, openFile, session
       ) : null}
       {item.progress && (!item.result || open) ? <p className="break-words px-3 pb-2 text-xs text-muted-foreground">{item.progress}</p> : null}
       {open ? (
-        <div className="border-t border-border">
+        <div className="border-t border-border bg-code">
           {sources.length > 0 && (
             <ul aria-label="Search sources" className="flex flex-wrap gap-2 px-3 py-2">
               {sources.map((url) => (
@@ -249,7 +253,7 @@ export function ToolCard({ item, disconnected = false, action, openFile, session
               tabIndex={command ? 0 : undefined}
               aria-label={command ? 'Shell command' : undefined}
               className={cn(
-                'm-0 max-h-48 overflow-auto whitespace-pre-wrap bg-code px-3 py-2 font-mono text-content-code',
+                'm-0 max-h-48 overflow-auto whitespace-pre-wrap px-3 py-2 font-mono text-content-code',
                 command ? 'break-words text-foreground' : 'text-muted-foreground',
               )}
             >
@@ -277,7 +281,7 @@ export function ToolCard({ item, disconnected = false, action, openFile, session
                 <pre
                   tabIndex={0}
                   aria-label="Shell output"
-                  className={cn('m-0 max-h-64 overflow-auto whitespace-pre-wrap break-words px-3 py-2 font-mono text-content-code', error && 'bg-danger-bg text-destructive')}
+                  className={cn('m-0 max-h-64 overflow-auto whitespace-pre-wrap break-words px-3 py-2 font-mono text-content-code', error && 'bg-danger-bg')}
                 >
                   {error && finalOutput ? linkedOutput(finalOutput) : finalOutput || emptyOutput}
                 </pre>
@@ -287,7 +291,7 @@ export function ToolCard({ item, disconnected = false, action, openFile, session
             <pre
               className={cn(
                 'm-0 max-h-64 overflow-auto border-t border-border px-3 py-2 font-mono text-content-code whitespace-pre-wrap',
-                error ? 'bg-danger-bg text-destructive' : 'text-muted-foreground',
+                error ? 'bg-danger-bg' : 'text-muted-foreground',
               )}
             >
               {renderText(resultText)}

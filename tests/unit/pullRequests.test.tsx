@@ -507,10 +507,10 @@ it('shows event chips in Inbox and keeps type chips on toasts', async () => {
     ['CI failed', 'Error'],
   ];
   const chipColors: Record<string, string> = {
-    Warning: 'bg-warn-bg',
-    Approved: 'bg-diff-add',
-    Info: 'bg-st-working/10',
-    Error: 'bg-danger-bg',
+    Warning: 'bg-attention',
+    Approved: 'bg-secondary',
+    Info: 'bg-secondary',
+    Error: 'bg-failed',
   };
   const notifications = cases.map(([kind], index) => ({
     repository: 'me/a',

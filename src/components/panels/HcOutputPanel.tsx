@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 import { skipToken, useQuery } from '@tanstack/react-query';
+import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { api } from '@/lib/api';
 import { isHcShell, type HcShellItem } from '@/lib/hcShell';
@@ -18,7 +19,7 @@ export function HcOutputPanel({ sessionId }: { sessionId: string }) {
 
   return (
     <section aria-label="Shell output" className="flex min-w-0 flex-col gap-2 border-t border-border pt-3">
-      <h3 className="text-sm font-semibold">Shell output</h3>
+      <h3 className="font-display text-[15px] font-extrabold">Shell output</h3>
       <Select value={selected.key} onValueChange={(key) => useUiStore.getState().showAgentOutput(sessionId, key)}>
         <SelectTrigger aria-label="Shell command" className="w-full min-w-0">
           <span className="min-w-0 truncate text-left font-mono text-xs"><SelectValue /></span>
@@ -84,7 +85,7 @@ function HcOutput({ item, sessionId }: { item: HcShellItem; sessionId: string })
     <>
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
         {terminal && <span className="min-w-0 truncate">{terminal.name || terminal.address}</span>}
-        <span role="status">{status}</span>
+        <Badge role="status" variant={permission === 'waiting' ? 'warn' : status.startsWith('Failed') ? 'danger' : 'outline'}>{status}</Badge>
       </div>
       {data && !data.complete && <p className="text-xs text-muted-foreground">Only part of the terminal output is available.</p>}
       {captured && item.shell?.truncated && <p className="text-xs text-muted-foreground">Earlier output omitted.</p>}

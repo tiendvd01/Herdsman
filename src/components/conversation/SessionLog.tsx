@@ -30,7 +30,7 @@ export function SessionLog({ sessionId, terminal }: { sessionId: string; termina
         <>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs text-muted-foreground">Terminal in hc, for debugging only</span>
-            <code className="rounded-md border border-border px-2 font-mono text-xs leading-5">hc attach {terminal}</code>
+            <code className="rounded-sm bg-secondary px-2 font-mono text-xs leading-5">hc attach {terminal}</code>
           </div>
           <TerminalView key={terminal} terminal={terminal} />
         </>

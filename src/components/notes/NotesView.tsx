@@ -27,17 +27,17 @@ export function NotesView() {
   return (
     <section aria-labelledby="notes-title" className="flex min-h-0 min-w-0 flex-1 flex-col">
       <ModuleHeader id="notes-title" title="Notes" />
-      <div className="flex shrink-0 flex-wrap items-center gap-2 px-6 pt-4">
-        <Input aria-label="Search notes" placeholder="Search notes…" className="max-w-xs" value={query} onChange={(e) => setQuery(e.target.value)} />
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-code px-4 py-2">
+        <Input aria-label="Search notes" placeholder="Search notes…" className="max-w-xs bg-surface" value={query} onChange={(e) => setQuery(e.target.value)} />
         <Button onClick={() => openDialog({})}>
           <Plus aria-hidden="true" data-icon="inline-start" />{hasToday ? 'Open today’s note' : 'Write today’s note'}
         </Button>
       </div>
       {notes.isError && (
-        <div className="px-6 pt-2"><Alert variant="destructive"><AlertDescription>{errMsg(notes.error)}</AlertDescription></Alert></div>
+        <div className="px-4 pt-4"><Alert variant="destructive"><AlertDescription>{errMsg(notes.error)}</AlertDescription></Alert></div>
       )}
       {notes.isSuccess && list.length === 0 ? (
-        <div className="px-6 py-4">
+        <div className="p-4">
           <Empty>
             <EmptyMedia><NotebookPen aria-hidden="true" /></EmptyMedia>
             <EmptyDescription>
@@ -46,17 +46,17 @@ export function NotesView() {
             </EmptyDescription>
           </Empty>
         </div>
-      ) : (
-        <div className="flex min-h-0 flex-1 gap-4 px-6 py-4">
-          <nav aria-label="Notes" className="flex w-72 shrink-0 flex-col gap-3 overflow-y-auto">
-            <ul className="flex flex-col gap-1">
+      ) : list.length > 0 && (
+        <div className="flex min-h-0 flex-1">
+          <nav aria-label="Notes" className="flex w-72 shrink-0 flex-col gap-3 overflow-y-auto border-r border-border p-2">
+            <ul className="flex flex-col gap-0.5">
               {list.map((n) => (
                 <li key={n.id}>
                   <button type="button" aria-current={n.id === selected?.id ? 'true' : undefined} onClick={() => setSelectedId(n.id)}
-                    className={cn('w-full cursor-pointer rounded-md px-3 py-2 text-left text-sm hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                      n.id === selected?.id && 'bg-muted')}>
+                    className={cn('w-full cursor-pointer rounded-md border-[1.5px] border-transparent px-2 py-1.5 text-left text-sm font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      n.id === selected?.id && 'border-edge bg-muted font-semibold hover:bg-muted')}>
                     <span className="block truncate">{dayLabel(n.noteDate)}</span>
-                    <span className="line-clamp-1 text-xs text-muted-foreground wrap-anywhere">{n.body.replace(/[#*`>-]/g, '').trim() || 'Empty'}</span>
+                    <span className="line-clamp-1 text-xs font-normal text-muted-foreground wrap-anywhere">{n.body.replace(/[#*`>-]/g, '').trim() || 'Empty'}</span>
                   </button>
                 </li>
               ))}
@@ -84,10 +84,10 @@ function NoteDetail({ note, onRemoved }: { note: Note; onRemoved: () => void }) 
     }
   }
   return (
-    <article aria-labelledby="note-detail-title" className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
-      <div className="flex flex-wrap items-start justify-between gap-2">
+    <article aria-labelledby="note-detail-title" className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 pt-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-6">
         <div className="min-w-0 flex-1">
-          <h2 id="note-detail-title" className="wrap-anywhere text-base font-semibold">{dayLabel(note.noteDate)}</h2>
+          <h2 id="note-detail-title" className="font-display text-[17px] font-extrabold wrap-anywhere">{dayLabel(note.noteDate)}</h2>
         </div>
         <div className="flex gap-2">
           <Button variant="outline" size="sm" onClick={() => openDialog({ date: note.noteDate })}>
@@ -98,7 +98,7 @@ function NoteDetail({ note, onRemoved }: { note: Note; onRemoved: () => void }) 
           </Button>
         </div>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto text-sm">
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-4 text-sm">
         {note.body.trim() ? <Markdown text={note.body} /> : <p className="text-muted-foreground">This note is empty.</p>}
       </div>
       <ConfirmDialog

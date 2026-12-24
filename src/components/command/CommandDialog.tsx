@@ -4,7 +4,7 @@ import { TruncatedText } from '@/components/ui/truncated-text';
 import { useEffect, useId, useRef, useState } from 'react';
 import * as D from '@radix-ui/react-dialog';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ALargeSmall, Folders, FolderPlus, Moon, NotebookPen, Paintbrush, PanelLeft, PanelRight, Plus, Search, Settings, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { ALargeSmall, Folder, FolderPlus, GitBranch, History, Moon, NotebookPen, Paintbrush, PanelLeft, PanelRight, Plus, Search, Settings, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { contentPx, formatZoom } from '@/lib/uiZoom';
 import { isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -25,24 +25,29 @@ import { useUiStore } from '@/stores/useUiStore';
 import { isDialogOpen, toggleSidebar } from '@/lib/sidebarShortcuts';
 import { QuickOpenFiles, quickOpenNavigation } from '@/components/files/QuickOpenFiles';
 import { RAIL_SCREENS } from '@/components/layout/NavigationRail';
-import { Button } from '@/components/ui/button';
+import { ProjectLetter } from '@/components/layout/ProjectPickerSidebar';
+import { Button, Kbd } from '@/components/ui/button';
+import { NativeSelect } from '@/components/ui/input';
 import { StatusDot } from '@/components/ui/status-dot';
 
 const CATEGORIES = ['All', 'Sessions', 'Projects', 'Actions', 'Settings'] as const;
 type Category = (typeof CATEGORIES)[number];
-type Entry = { key: string; group: string; run: () => void; node: React.ReactNode };
+type Entry = { key: string; group: string; run: () => void; node: React.ReactNode; kbd?: string };
+// As wide as the robot of a session.
+const icon = 'mx-1 size-4.5 shrink-0 text-muted-foreground';
 
-function ResultText({ title, detail }: { title: string; detail?: string }) {
+function ResultText({ title, detail, Icon }: { title: string; detail?: string; Icon?: typeof Plus }) {
   return (
-    <span className="flex min-w-0 flex-1 flex-col py-1 leading-snug">
-      <TruncatedText className="truncate text-sm">{title}</TruncatedText>
-      {detail && <TruncatedText className="truncate text-xs text-muted-foreground">{detail}</TruncatedText>}
+    <span className="flex min-w-0 flex-1 flex-col leading-snug">
+      <TruncatedText className="truncate">{title}</TruncatedText>
+      {detail && (
+        <span className="flex min-w-0 items-center gap-1.5 text-xs font-normal text-muted-foreground">
+          {Icon && <Icon aria-hidden="true" className="size-3.5 shrink-0" />}
+          <TruncatedText className="truncate">{detail}</TruncatedText>
+        </span>
+      )}
     </span>
   );
-}
-
-function Hotkey({ children }: { children?: string }) {
-  return children ? <kbd className="font-mono text-xs text-muted-foreground">{children}</kbd> : null;
 }
 
 export function CommandDialog() {
@@ -169,7 +174,7 @@ export function CommandDialog() {
               : document.querySelector<HTMLElement>('main');
             destination?.focus({ preventScroll: true });
           }}
-          className="command-palette fixed left-1/2 top-[min(12%,120px)] z-50 flex max-h-[82%] w-[min(600px,calc(100%-32px))] -translate-x-1/2 flex-col overflow-hidden rounded-xl border border-border bg-surface focus:outline-none"
+          className="command-palette fixed left-1/2 top-[min(12%,120px)] z-50 flex max-h-[82%] w-[min(600px,calc(100%-32px))] -translate-x-1/2 flex-col overflow-hidden rounded-xl border-[1.5px] border-edge bg-surface shadow-sm focus:outline-none"
         >
           <D.Title className="sr-only">{fileMode ? 'Quick Open File' : 'Command menu'}</D.Title>
           {fileMode
@@ -271,8 +276,8 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
         key: 's-' + session.id,
         group: 'Sessions',
         run: () => ui.showSession(session.project_id, session.id),
-        node: <><StatusDot status={statuses[session.id]?.state ?? session.status} />
-          <ResultText title={sessionTitle(session)}
+        node: <><StatusDot status={statuses[session.id]?.state ?? session.status} className="size-6.5" />
+          <ResultText title={sessionTitle(session)} Icon={session.worktree ? GitBranch : Folder}
             detail={[projects.find(({ id }) => id === session.project_id)?.name, sessionPlace(session)].filter(Boolean).join(' › ')} /></>,
       });
     }
@@ -283,7 +288,8 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
         key: 's-' + hit.session_id,
         group: 'Sessions',
         run: () => void openFoundSession(hit.session_id),
-        node: <ResultText title={hit.session_title ?? 'New session'} detail={[hit.project_name, hit.snippet].filter(Boolean).join(' · ')} />,
+        node: <><History aria-hidden="true" className={icon} />
+          <ResultText title={hit.session_title ?? 'New session'} detail={[hit.project_name, hit.snippet].filter(Boolean).join(' · ')} /></>,
       });
     }
   }
@@ -297,9 +303,9 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
         key: 'p-' + p.id,
         group: 'Projects',
         run: () => void openProject(p),
-        node: <><Folders className="size-4 shrink-0 text-muted-foreground" />
-          <ResultText title={p.name} detail={pathLabel(p.path)} />
-          {position && <Hotkey>{hotkey(`tab-${position}`)}</Hotkey>}</>,
+        kbd: position && hotkey(`tab-${position}`),
+        node: <><ProjectLetter name={p.name} className="size-6.5" />
+          <ResultText title={p.name} detail={pathLabel(p.path)} /></>,
       });
     }
   }
@@ -311,8 +317,9 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
       key: 'h-' + hit.claude_session_id,
       group: 'Claude conversations',
       run: () => void (sessionId ? openFoundSession(sessionId) : openClaudeConversation(qc, hit)),
-      node: <ResultText title={hit.title ?? 'Conversation'}
-        detail={[hit.project_name ?? pathLabel(hit.cwd ?? ''), hit.snippet].filter(Boolean).join(' · ')} />,
+      node: <><History aria-hidden="true" className={icon} />
+        <ResultText title={hit.title ?? 'Conversation'}
+          detail={[hit.project_name ?? pathLabel(hit.cwd ?? ''), hit.snippet].filter(Boolean).join(' · ')} /></>,
     });
   }
 
@@ -347,13 +354,8 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
       key: `c-${c.label}`,
       group,
       run: c.run,
-      node: (
-        <>
-          <c.Icon className="size-4 shrink-0 text-muted-foreground" />
-          <span className="flex-1 text-sm">{c.label}</span>
-          <Hotkey>{c.kbd}</Hotkey>
-        </>
-      ),
+      kbd: c.kbd,
+      node: <><c.Icon className={icon} /><span className="min-w-0 flex-1 truncate">{c.label}</span></>,
     });
   }
   const searching = showsSessions && !!query && (!searchEnabled || managed.isPending || legacy.isPending);
@@ -378,72 +380,70 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
   let lastGroup = '';
   return (
     <>
-      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3 text-muted-foreground">
-        <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md border border-input bg-code px-2 has-[:focus-visible]:inset-ring-2 has-[:focus-visible]:inset-ring-ring">
-          <Search aria-hidden="true" className="size-4 shrink-0" />
-          <input
-            ref={inputRef}
-            type="search"
-            role="combobox"
-            aria-autocomplete="list"
-            aria-expanded={entries.length > 0}
-            aria-controls={resultsId}
-            aria-activedescendant={selectedEntry ? optionId(selectedEntry.key) : undefined}
-            aria-label="Search sessions, projects or commands"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing) return;
-              if (e.key === 'ArrowDown') {
-                e.preventDefault();
-                setActiveKey(entries[Math.min(entries.length - 1, selectedIndex + 1)]?.key);
-              } else if (e.key === 'ArrowUp') {
-                e.preventDefault();
-                setActiveKey(entries[Math.max(0, selectedIndex - 1)]?.key);
-              } else if (e.key === 'Enter' && selectedEntry) {
-                e.preventDefault();
-                pick(selectedEntry);
-              }
-            }}
-            placeholder="Type a command or search…"
-            className="min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
-          />
+      {/* The ink line shows that the field has the focus. */}
+      <div className="flex h-13 shrink-0 items-center gap-2 border-b-[1.5px] border-border pr-3 pl-4 has-[input:focus]:border-edge">
+        <Search aria-hidden="true" className="size-4.5 shrink-0" />
+        <input
+          ref={inputRef}
+          type="search"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={entries.length > 0}
+          aria-controls={resultsId}
+          aria-activedescendant={selectedEntry ? optionId(selectedEntry.key) : undefined}
+          aria-label="Search sessions, projects or commands"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
+            if (e.key === 'ArrowDown') {
+              e.preventDefault();
+              setActiveKey(entries[Math.min(entries.length - 1, selectedIndex + 1)]?.key);
+            } else if (e.key === 'ArrowUp') {
+              e.preventDefault();
+              setActiveKey(entries[Math.max(0, selectedIndex - 1)]?.key);
+            } else if (e.key === 'Enter' && selectedEntry) {
+              e.preventDefault();
+              pick(selectedEntry);
+            }
+          }}
+          placeholder="Type a command or search…"
+          className="h-full min-w-0 flex-1 bg-transparent text-base text-foreground placeholder:text-muted-foreground focus:outline-none"
+        />
+        <Button variant="ghost" size="xs" className="shrink-0 px-1" onClick={close}><Kbd>Esc</Kbd></Button>
+      </div>
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-code px-3 py-2">
+        <div role="group" aria-label="Result category" className="flex max-w-full gap-0.5 overflow-x-auto rounded-md border-[1.5px] border-edge p-0.5">
+          {CATEGORIES.map((item) => (
+            <Button key={item} variant={category === item ? 'secondary' : 'ghost'} size="xs" aria-pressed={category === item}
+              onClick={() => { setCategory(item); setActiveKey(undefined); }}
+              className={cn('h-6.5 rounded-sm px-3 focus-visible:ring-inset focus-visible:ring-offset-0', category === item && 'font-semibold')}>
+              {item}
+            </Button>
+          ))}
         </div>
-        <button type="button" onClick={close} className="h-[24px] shrink-0 rounded border border-border bg-muted px-1.5 font-mono text-xs text-muted-foreground">
-          Esc
-        </button>
+        {showsSessions && (
+          <label className="flex max-w-full">
+            <span className="sr-only">Session scope</span>
+            <NativeSelect value={scoped ? 'project' : 'all'} onChange={(e) => setEverywhere(e.target.value === 'all')}
+              className="h-8 w-auto max-w-full text-xs font-medium">
+              <option value="all">All sessions</option>
+              <option value="project" disabled={!project}>{project ? `Current project — ${project.name}` : 'Current project — none selected'}</option>
+            </NativeSelect>
+          </label>
+        )}
       </div>
-      <div role="group" aria-label="Result category" className="flex shrink-0 gap-1 overflow-x-auto border-b border-border px-3 py-2">
-        {CATEGORIES.map((item) => (
-          <button key={item} type="button" aria-pressed={category === item}
-            onClick={() => { setCategory(item); setActiveKey(undefined); }}
-            className={cn('rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:bg-accent', category === item && 'bg-accent text-foreground')}>
-            {item}
-          </button>
-        ))}
-      </div>
-      {showsSessions && (
-        <label className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-2 text-xs text-muted-foreground">
-          Session scope
-          <select value={scoped ? 'project' : 'all'} onChange={(e) => setEverywhere(e.target.value === 'all')}
-            className="min-w-0 rounded border border-border bg-background px-2 py-1 text-foreground">
-            <option value="all">All sessions</option>
-            <option value="project" disabled={!project}>{project ? `Current project — ${project.name}` : 'Current project — none selected'}</option>
-          </select>
-        </label>
-      )}
-      <div ref={listRef} id={resultsId} role="listbox" aria-label="Results" className="flex min-h-0 max-h-[420px] flex-col overflow-y-auto p-1">
+      {/* A margin and not a padding: scrollIntoView moves the active row to the very edge of the scroll area. */}
+      <div ref={listRef} id={resultsId} role="listbox" aria-label="Results" className="mb-2 flex min-h-0 max-h-[510px] flex-col overflow-y-auto px-2">
         {/* The footer offer announces an empty scoped search; a second live region here would be read twice. */}
         {entries.length === 0 && !searching && !searchError && !browseError && !browsePending
           ? <p role={offerAllSessions ? undefined : 'status'} className="px-2 py-6 text-center text-xs text-muted-foreground">No results</p> : null}
         {entries.map((e, i) => {
           const header = e.group !== lastGroup;
-          const divider = header && lastGroup !== '';
           lastGroup = e.group;
           return (
             <div key={e.key} role="presentation" className="flex flex-col">
-              {divider ? <div aria-hidden="true" className="-mx-1 my-1 h-px bg-border" /> : null}
-              {header ? <span aria-hidden="true" className="px-2 py-1.5 text-xs font-medium text-muted-foreground">{e.group}</span> : null}
+              {header ? <span aria-hidden="true" className="border-x-[1.5px] border-transparent px-2 pt-3 pb-1 text-xs font-semibold text-muted-foreground">{e.group}</span> : null}
               <button
                 type="button"
                 role="option"
@@ -453,18 +453,20 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
                 data-active={i === selectedIndex}
                 onMouseMove={() => setActiveKey(e.key)}
                 onClick={() => pick(e)}
-                className={cn('flex min-h-9 items-center gap-2 rounded-md px-2 text-left', i === selectedIndex && 'bg-accent')}
+                className={cn('flex min-h-8.5 items-center gap-2 rounded-md border-[1.5px] border-transparent px-2 py-1 text-left text-sm font-medium',
+                  i === selectedIndex && 'border-edge bg-muted font-semibold')}
               >
                 {e.node}
+                {e.kbd ? <Kbd className="shrink-0">{e.kbd}</Kbd> : i === selectedIndex && <Kbd aria-hidden="true" className="shrink-0">↵</Kbd>}
               </button>
             </div>
           );
         })}
       </div>
-      {searching && <p role="status" className="border-t border-border px-3 py-2 text-xs text-muted-foreground">Searching sessions…</p>}
-      {(searchError || browseError) && <p role="alert" className="border-t border-border px-3 py-2 text-xs">Some results could not be loaded.</p>}
+      {searching && <p role="status" className="border-t border-border px-4 py-2 text-xs text-muted-foreground">Searching sessions…</p>}
+      {(searchError || browseError) && <p role="alert" className="border-t border-border bg-failed px-4 py-2 text-xs text-failed-foreground">Some results could not be loaded.</p>}
       {offerAllSessions && (
-        <div className="flex shrink-0 items-center gap-2 border-t border-border px-3 py-1.5 text-xs">
+        <div className="flex shrink-0 items-center gap-2 border-t border-border px-4 py-1.5 text-xs">
           <p role="status" className="min-w-0 flex-1">No sessions in this project.</p>
           <Button variant="outline" size="xs" onClick={() => { setEverywhere(true); inputRef.current?.focus(); }}>
             Search all sessions

@@ -84,16 +84,16 @@ export function TurnChanges({ sessionId, transcript, workDir, start, end, disclo
   }
 
   return (
-    <details className="group/turn-changes mt-3 rounded-lg border border-border bg-surface text-sm"
+    <details className="group/turn-changes mt-3 overflow-hidden rounded-lg border border-border text-sm"
       open={open}>
       <summary
-        className="flex cursor-pointer list-none items-center gap-2 rounded-lg px-3 py-2 focus-visible:outline-ring"
+        className="flex h-9.5 cursor-pointer list-none items-center gap-2 px-3 hover:bg-accent/50"
         onClick={(event) => {
           event.preventDefault();
           disclosure.onOpenChange(!open);
         }}>
         <Files aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-        <span className="flex-1">{files.size} {files.size === 1 ? 'file' : 'files'} changed</span>
+        <span className="flex-1 font-semibold">{files.size} {files.size === 1 ? 'file' : 'files'} changed</span>
         <DiffStat add={add} del={del} />
         <ChevronDown aria-hidden="true" className="size-3.5 text-muted-foreground group-open/turn-changes:rotate-180" />
       </summary>
@@ -104,7 +104,7 @@ export function TurnChanges({ sessionId, transcript, workDir, start, end, disclo
               {file.patches.length ? (
                 <details className="group/turn-file" open={openedFiles.has(path)}>
                   <summary
-                    className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 focus-visible:outline-ring"
+                    className="flex h-9.5 cursor-pointer list-none items-center gap-2 px-3 hover:bg-accent/50"
                     onClick={(event) => {
                       event.preventDefault();
                       if (!openedFiles.has(path)) onFileOpen();
@@ -121,7 +121,7 @@ export function TurnChanges({ sessionId, transcript, workDir, start, end, disclo
                   )}
                 </details>
               ) : (
-                <div className="flex items-center gap-2 px-3 py-2 pr-8">
+                <div className="flex h-9.5 items-center gap-2 pr-8 pl-3">
                   <TruncatedText className="min-w-0 flex-1 truncate font-mono text-xs">{pathLabel(path)}</TruncatedText>
                   <DiffStat add={file.add} del={file.del} />
                 </div>

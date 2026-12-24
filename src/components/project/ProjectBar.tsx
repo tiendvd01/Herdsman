@@ -2,19 +2,19 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Plus, X } from 'lucide-react';
-import lightIconUrl from '@/assets/herdsman_lightmode.png';
-import darkIconUrl from '@/assets/herdsman_darkmode.png';
+import { ProjectLetter } from '@/components/layout/ProjectPickerSidebar';
 import { SidebarContextMenu } from '@/components/layout/SidebarContextMenu';
 import { AddProjectDialog } from '@/components/project/AddProjectDialog';
 import { ProjectCodegraphDialog } from '@/components/project/ProjectCodegraphDialog';
 import { RenameDialog } from '@/components/project/RenameDialog';
 import { WorktreePostscriptDialog } from '@/components/project/WorktreePostscriptDialog';
+import { Count } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
+import { HerdsmanMark } from '@/components/ui/herdsman-mark';
 import { Input } from '@/components/ui/input';
 import { OverlayScrollbarX } from '@/components/ui/overlay-scrollbar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Spinner } from '@/components/ui/spinner';
 import { StatusDot } from '@/components/ui/status-dot';
 import { toast } from '@/components/ui/toast';
 import { Tooltip } from '@/components/ui/tooltip';
@@ -25,7 +25,6 @@ import { usePathLabel } from '@/lib/homePath';
 import { IS_MAC, TRAFFIC_LIGHTS_PAD } from '@/lib/platform';
 import { qk, useProjects, useSessionList } from '@/lib/queries';
 import { useSessionOnView } from '@/lib/sessions';
-import { useThemeColors } from '@/lib/theme';
 import type { Project, Session, SessionStatus } from '@/lib/types';
 import { readProjectOrder, useNavigationOrder } from '@/lib/useNavigationOrder';
 import { cn } from '@/lib/utils';
@@ -35,7 +34,6 @@ const selectProject = (id: string) => useUiStore.getState().selectProject(id);
 
 export function ProjectBar() {
   const qc = useQueryClient();
-  const { appearance } = useThemeColors();
   const { data: projects = [], isSuccess } = useProjects();
   const { data: sessions = [] } = useSessionList();
   const closing = useUiStore((s) => s.closing);
@@ -102,10 +100,9 @@ export function ProjectBar() {
 
   return (
     <header ref={bar} data-tauri-drag-region
-      className={cn('flex h-shell-bar shrink-0 select-none items-center gap-1 border-b border-sidebar-border bg-sidebar pr-16 text-sidebar-foreground',
+      className={cn('flex h-shell-bar shrink-0 select-none items-center gap-1 pr-16',
         IS_MAC ? TRAFFIC_LIGHTS_PAD : 'pl-2')}>
-      <img src={appearance === 'dark' ? darkIconUrl : lightIconUrl} alt="Herdsman"
-        className="pointer-events-none mr-1 size-6 shrink-0 rounded-sm" />
+      <HerdsmanMark className="pointer-events-none mr-1 size-8" />
       {projects.length > 0 && (
         <div className="group/scroller relative min-w-0">
           {/* The selected tab sticks to the edges, so the scroll padding keeps it off a tab that gets the focus. */}
@@ -149,33 +146,31 @@ function ProjectTab({ project, selected, reorder, sessions, closing, onClose }: 
     <>
       <SidebarContextMenu label={`Options for project ${project.name}`} row={
         <div {...reorder.row(project.id)} className={cn(reorder.indicator,
-          'flex h-7 min-w-28 max-w-60 shrink items-center rounded-md border border-transparent pr-0.5 transition-colors motion-reduce:transition-none hover:bg-muted data-menu-open:bg-muted',
-          selected && 'sticky inset-x-0 z-10 border-border bg-muted')}>
+          'flex h-8 min-w-28 max-w-60 shrink items-center rounded-md border-[1.5px] border-transparent pr-0.5 transition-colors motion-reduce:transition-none hover:bg-background/60 data-menu-open:bg-background/60',
+          selected && 'sticky inset-x-0 z-10 border-edge bg-background hover:bg-background data-menu-open:bg-background')}>
           <button type="button" role="tab" aria-selected={selected} tabIndex={selected ? 0 : -1} {...reorder.item(project.id)}
-            className={cn('flex h-full min-w-0 flex-1 touch-none items-center gap-1.5 rounded-md pl-1.5 text-left text-xs focus-visible:outline-2 focus-visible:outline-sidebar-ring focus-visible:-outline-offset-2',
-              selected ? 'font-semibold' : 'text-muted-foreground')}
+            className={cn('flex h-full min-w-0 flex-1 touch-none items-center gap-1.5 rounded-md pr-0.5 pl-1.5 text-left text-xs focus-visible:outline-2 focus-visible:outline-sidebar-ring focus-visible:-outline-offset-2',
+              selected ? 'font-semibold' : 'font-medium')}
             onClick={() => selectProject(project.id)}>
             {project.missing ? (
               <Tooltip content="The project folder no longer exists">
-                <AlertTriangle role="img" aria-label="The project folder no longer exists" className="size-4 shrink-0 text-st-blocked" />
+                <AlertTriangle role="img" aria-label="The project folder no longer exists" className="size-4 shrink-0 text-destructive" />
               </Tooltip>
             ) : (
-              <span aria-hidden="true" className="grid size-4 shrink-0 place-items-center rounded-sm bg-foreground/15 text-[9px] font-bold text-foreground">
-                {(project.name.match(/\p{L}/u)?.[0] ?? project.name[0])?.toUpperCase()}
-              </span>
+              <ProjectLetter name={project.name} />
             )}
             <TruncatedText className="min-w-0 truncate">{project.name}</TruncatedText>
             {' '}
             <Attention states={sessions.map((session) => shownStatus(session, statuses[session.id], viewed[session.id]))} />
           </button>
-          <Button variant="muted" size="icon-sm" className="size-5 shrink-0 focus-visible:ring-inset focus-visible:ring-offset-0 [&_svg]:size-3"
+          <Button variant="ghost" size="icon-sm" className="size-6 shrink-0 focus-visible:ring-inset focus-visible:ring-offset-0 [&_svg]:size-3"
             aria-label={`Close project ${project.name}`} tabIndex={selected ? 0 : -1} disabled={closing} onClick={() => onClose(project)}>
             <X />
           </Button>
         </div>
       }>
         <DropdownMenuGroup>
-          <DropdownMenuItem disabled className="font-mono text-xs">{pathLabel(project.path)}</DropdownMenuItem>
+          <DropdownMenuItem disabled className="font-mono text-xs text-muted-foreground data-[disabled]:opacity-100">{pathLabel(project.path)}</DropdownMenuItem>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
@@ -204,13 +199,13 @@ function Attention({ states }: { states: SessionStatus[] }) {
   const waiting = states.filter((state) => state === 'blocked').length;
   if (waiting) {
     return (
-      <span className="shrink-0 rounded-full bg-st-blocked px-1 text-[10px] leading-4 font-bold text-background tabular-nums">
+      <Count attention>
         <span aria-hidden="true">{waiting}</span>
         <span className="sr-only">{waiting === 1 ? '1 session waits for an answer' : `${waiting} sessions wait for an answer`}</span>
-      </span>
+      </Count>
     );
   }
-  if (states.includes('working')) return <Spinner label="A session is working" />;
+  if (states.includes('working')) return <StatusDot status="working" label="A session is working" />;
   if (states.includes('error')) return <StatusDot status="error" label="A session has failed" />;
   if (states.includes('done')) return <StatusDot status="done" label="A session has finished" />;
   return null;
@@ -236,7 +231,7 @@ function ClosedProjects({ projects }: { projects: Project[] }) {
   return (
     <Popover open={open} onOpenChange={(next) => { setOpen(next); if (next) setSearch(''); }}>
       <PopoverTrigger asChild>
-        <Button variant="muted" size="icon-sm" className="shrink-0" aria-label="Add or reopen a project" title="Add or reopen a project">
+        <Button variant="ghost" size="icon-sm" className="shrink-0 hover:bg-background/60" aria-label="Add or reopen a project" title="Add or reopen a project">
           <Plus />
         </Button>
       </PopoverTrigger>

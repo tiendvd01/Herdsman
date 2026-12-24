@@ -87,14 +87,14 @@ export function SubagentDetail({ sessionId, target, toolUseId, terminal, codex, 
     if (log.current && follow.current) log.current.scrollTop = log.current.scrollHeight;
   }, [text]);
   return (
-    <div className={cn("flex min-w-0 flex-col gap-2 rounded-md border border-border p-2", fill && "min-h-0 flex-1")}>
+    <div className={cn("flex min-w-0 flex-col gap-2 rounded-lg border border-border p-2", fill && "min-h-0 flex-1")}>
       {modelName && <Badge className="self-start" variant="muted">{modelName}</Badge>}
       {terminal ? (
         <>
           {task && <p className="whitespace-pre-wrap break-words text-xs">{task}</p>}
           {detail && !text?.includes(detail) && <p className="whitespace-pre-wrap break-words text-xs">{detail}</p>}
           <div ref={log} tabIndex={0} aria-label="Subagent output"
-            className="max-h-72 overflow-auto whitespace-pre-wrap break-words font-mono text-xs"
+            className="max-h-72 overflow-auto rounded-md bg-code p-2 whitespace-pre-wrap break-words font-mono text-xs"
             onScroll={(event) => {
               const el = event.currentTarget;
               follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
@@ -116,7 +116,7 @@ export function SubagentDetail({ sessionId, target, toolUseId, terminal, codex, 
             send.mutate(draft.trim());
           }
         }}>
-          <Input className="min-w-0" aria-label="Message to subagent" placeholder="Message to subagent" value={draft} onChange={(event) => setDraft(event.target.value)} />
+          <Input className="h-8 min-w-0" aria-label="Message to subagent" placeholder="Message to subagent" value={draft} onChange={(event) => setDraft(event.target.value)} />
           <Button type="submit" size="sm" disabled={!draft.trim() || send.isPending || relay.isPending}>Send</Button>
         </form>
       )}

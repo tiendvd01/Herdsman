@@ -18,7 +18,7 @@ export function MessageQuote({ attribution, children, className, onJump, onRemov
   );
 
   return (
-    <blockquote className={cn('flex min-w-0 shrink-0 items-center gap-1 border-l-2 border-border bg-muted/40 px-2 py-1 text-xs', className)}>
+    <blockquote className={cn('flex min-w-0 shrink-0 items-center gap-1 rounded-r-sm border-l-[1.5px] border-edge bg-muted px-2 py-1 text-xs', className)}>
       <Quote aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
       {onJump ? (
         <Button type="button" variant="ghost" size="sm" aria-label="Jump to quoted message"

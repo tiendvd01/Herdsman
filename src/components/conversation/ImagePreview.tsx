@@ -47,10 +47,10 @@ export function ImageThumbnail({ src, label, caption, className, onSelect }: {
     <button
       type="button"
       aria-label={`View ${label}`}
-      className={cn('inline-flex shrink-0 cursor-pointer overflow-hidden rounded outline outline-1 outline-transparent focus-visible:outline-2 focus-visible:outline-foreground', className)}
+      className={cn('inline-flex shrink-0 cursor-pointer overflow-hidden rounded-md border-[1.5px] border-edge focus-visible:outline-offset-1', className)}
       onClick={(event) => onSelect({ src, label, trigger: event.currentTarget })}
     >
-      <img src={src} alt="" className={cn('object-cover', caption ? 'size-5 rounded' : 'size-full')} onError={() => setFailedSrc(src)} />
+      <img src={src} alt="" className={cn('object-cover', caption ? 'size-5 rounded-sm' : 'size-full')} onError={() => setFailedSrc(src)} />
       {caption && <TruncatedText className="max-w-[160px] truncate font-mono">{caption}</TruncatedText>}
     </button>
   );
@@ -58,7 +58,7 @@ export function ImageThumbnail({ src, label, caption, className, onSelect }: {
 
 export function UnavailableImage({ label }: { label: string }) {
   return (
-    <span className="inline-flex items-center gap-1 rounded border border-border px-2 py-1 text-xs text-muted-foreground">
+    <span className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs text-muted-foreground">
       <ImageIcon aria-hidden="true" className="size-4" /> {label}: Image unavailable
     </span>
   );

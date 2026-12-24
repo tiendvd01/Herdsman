@@ -14,7 +14,7 @@ import { codeHighlightStyle, languageForFile } from '@/lib/highlightCode';
 const shellEditorLanguage = new Compartment();
 const shellEditorReadOnly = new Compartment();
 const shellEditorTheme = EditorView.theme({
-  '&': { color: 'var(--foreground)', background: 'var(--background)' },
+  '&': { color: 'var(--foreground)', background: 'var(--code)' },
   '.cm-scroller': {
     minHeight: '8rem',
     maxHeight: 'min(16rem, 40vh)',
@@ -22,7 +22,7 @@ const shellEditorTheme = EditorView.theme({
     fontFamily: 'var(--font-mono)',
     fontSize: 'var(--code-content-size)',
   },
-  '.cm-gutters': { color: 'var(--muted-foreground)', background: 'var(--surface)', borderColor: 'var(--border)' },
+  '.cm-gutters': { color: 'var(--muted-foreground)', background: 'none', border: '0' },
   '.cm-content': { caretColor: 'var(--foreground)' },
   '.cm-line': { paddingInline: '0.5rem' },
   '.cm-cursor': { borderLeftColor: 'var(--foreground)' },
@@ -75,8 +75,8 @@ function ShellCommandEditor({ initialCommand, editor, disabled, autoFocus }: {
 
   return (
     <div className="flex flex-col gap-2 text-sm">
-      <span id={`${fieldId}-label`}>Shell command</span>
-      <div ref={host} className="min-w-0 overflow-hidden rounded-md border border-input focus-within:ring-2 focus-within:ring-ring" />
+      <span id={`${fieldId}-label`} className="font-medium">Shell command</span>
+      <div ref={host} className="min-w-0 overflow-hidden rounded-md border-[1.5px] border-input focus-within:ring-2 focus-within:ring-ring" />
       <span id={`${fieldId}-help`} className="text-xs text-muted-foreground">
         Runs in each new worktree after creation. Save an empty command to turn it off.
       </span>

@@ -1,4 +1,4 @@
-import { ArrowUpRight, GitBranch } from 'lucide-react';
+import { ArrowUpRight, ChevronRight, GitBranch } from 'lucide-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { EngineIcon } from '@/components/ui/engine-icon';
 import { Badge } from '@/components/ui/badge';
@@ -74,14 +74,13 @@ export function WorkerActivity({ sessionId, worker, phase, ts }: {
   return (
     <Message>
       <MessageContent>
-        <details className="my-1 rounded-lg border border-border bg-card text-sm" open={started ? undefined : true}>
-          <summary className="cursor-pointer px-3 py-2">
-            <span className="inline-flex max-w-[calc(100%-1rem)] items-center gap-2 align-middle">
-              <EngineIcon engine={worker.engine} tooltip={false} />
-              <span className="shrink-0 text-muted-foreground">{heading}</span>
-              <span className="min-w-0 truncate font-medium" title={worker.title}>{worker.title}</span>
-              <time className="shrink-0 text-xs text-muted-foreground" dateTime={new Date(ts).toISOString()}>{clockTime(ts)}</time>
-            </span>
+        <details className="group/worker my-1 overflow-hidden rounded-lg border border-border text-sm" open={started ? undefined : true}>
+          <summary className="flex h-10 cursor-pointer list-none items-center gap-2 px-3 hover:bg-accent/50">
+            <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground group-open/worker:rotate-90" />
+            <EngineIcon engine={worker.engine} tooltip={false} />
+            <span className="shrink-0 text-muted-foreground">{heading}</span>
+            <span className="min-w-0 flex-1 truncate font-semibold" title={worker.title}>{worker.title}</span>
+            <time className="shrink-0 text-xs text-muted-foreground" dateTime={new Date(ts).toISOString()}>{clockTime(ts)}</time>
           </summary>
           <div className="flex flex-col gap-2 px-3 pb-3">
             <p className="whitespace-pre-wrap break-words">{started ? worker.spec : worker.result}</p>

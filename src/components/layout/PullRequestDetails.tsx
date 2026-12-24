@@ -1,7 +1,8 @@
 import { forwardRef, useRef, useState, type ComponentProps } from 'react';
-import { Activity, ArrowDownToLine, GitBranch, Check, CircleAlert, CircleHelp, Clock, ExternalLink, GitPullRequest, GitPullRequestDraft, GitPullRequestClosed, GitMerge, GitPullRequestArrow, RefreshCw, Sparkles, UserRound, X } from 'lucide-react';
+import { Activity, ArrowDownToLine, Check, CircleHelp, Clock, ExternalLink, Eye, GitMerge, GitMergeConflict, GitPullRequest, GitPullRequestArrow, GitPullRequestClosed, GitPullRequestDraft, LoaderCircle, MessageSquareWarning, RefreshCw, Sparkles, UserRound, X } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { EarTag } from '@/components/ui/ear-tag';
 import { CheckWithAiDialog, promptExcerpt } from './CheckWithAiDialog';
 import { CopyGitHubLinkButton } from './CopyGitHubLinkButton';
 import { GitHubDetail } from './GitHubDetail';
@@ -31,31 +32,33 @@ const ciStatus: Record<string, Status> = {
   SUCCESS: { value: 'Passed', variant: 'success', icon: Check },
   FAILURE: failed,
   ERROR: failed,
-  PENDING: { value: 'Running', variant: 'info', icon: Clock },
+  PENDING: { value: 'Running', variant: 'info', icon: LoaderCircle },
   EXPECTED: { value: 'Pending', variant: 'info', icon: Clock },
 };
 
 const reviewStatus: Record<string, Status> = {
   APPROVED: { value: 'Approved', variant: 'success', icon: Check },
-  CHANGES_REQUESTED: { value: 'Changes requested', variant: 'warn', icon: CircleAlert },
-  REVIEW_REQUIRED: { value: 'Review required', variant: 'info', icon: Clock },
+  CHANGES_REQUESTED: { value: 'Changes requested', variant: 'danger', icon: MessageSquareWarning },
+  REVIEW_REQUIRED: { value: 'Review required', variant: 'info', icon: Eye },
 };
 
-export function pullRequestProgress(pr: Omit<PullRequest, 'role'>) {
+/** Yellow only for what waits for this user: a requested review, or the own branch that is behind. */
+export function pullRequestProgress(pr: Omit<PullRequest, 'role'> & { role?: PullRequest['role'] }) {
   const status = pr.state?.toLowerCase();
   const state: Status = status === 'merged' ? { value: 'Merged', variant: 'info', icon: GitMerge }
     : status === 'closed' ? { value: 'Closed', variant: 'muted', icon: GitPullRequestClosed }
     : pr.isDraft ? { value: 'Draft', variant: 'muted', icon: GitPullRequestDraft }
     : { value: 'Open', variant: 'success', icon: GitPullRequest };
   const base: Status = pr.mergeStateStatus === 'BEHIND'
-    ? { value: `Update from ${pr.baseRefName || 'base branch'}`, variant: 'warn', icon: ArrowDownToLine }
+    ? { value: `Update from ${pr.baseRefName || 'base branch'}`, variant: pr.role === 'authored' ? 'warn' : 'info', icon: ArrowDownToLine }
     : pr.mergeStateStatus === 'DIRTY'
-      ? { value: 'Merge conflict', variant: 'danger', icon: CircleAlert }
+      ? { value: 'Merge conflict', variant: 'danger', icon: GitMergeConflict }
       : pr.mergeStateStatus === 'UNKNOWN' ? unknown : { value: 'No update reported', variant: 'muted', icon: Check };
   return [
     { label: 'Status', ...state },
     { label: 'CI', ...(ciStatus[pr.ci ?? ''] ?? unknown) },
-    { label: 'Review', ...(reviewStatus[pr.reviewDecision ?? ''] ?? unknown) },
+    { label: 'Review', ...(reviewStatus[pr.reviewDecision ?? ''] ?? unknown),
+      ...(pr.role === 'requested' && pr.reviewDecision === 'REVIEW_REQUIRED' && { variant: 'warn' as const }) },
     { label: 'Base branch', ...base },
   ];
 }
@@ -172,9 +175,7 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
           <PullRequestAuthor author={pull?.author} />
           <PullRequestUpdated updatedAt={summary.updatedAt} />
           {Boolean(summary.headRefName || summary.baseRefName) && (
-            <span className="inline-flex min-w-0 items-start gap-1.5 rounded-md bg-muted px-2 py-1 font-mono wrap-anywhere text-foreground">
-              <GitBranch aria-hidden="true" className="size-3.5 shrink-0" />{summary.headRefName || 'Unknown'} → {summary.baseRefName || 'Unknown'}
-            </span>
+            <EarTag>{`${summary.headRefName || 'Unknown'} → ${summary.baseRefName || 'Unknown'}`}</EarTag>
           )}
         </>}
         actions={<>
@@ -226,7 +227,7 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
           { id: 'timeline', label: 'Timeline', content: <PullRequestReview query={activity} /> },
           { id: 'checks', label: 'Checks', content: (
             <section aria-labelledby="pr-checks-title" className="flex min-w-0 flex-col gap-3">
-              <h3 id="pr-checks-title" className="flex items-center gap-2 text-sm font-semibold"><Activity aria-hidden="true" className="size-4 text-git-rename-fg" />CI checks</h3>
+              <h3 id="pr-checks-title" className="flex items-center gap-2 font-display text-[15px] font-extrabold"><Activity aria-hidden="true" className="size-4" />CI checks</h3>
               <PullRequestCi query={activity} previousCommit={previousCommit} />
             </section>
           ) },

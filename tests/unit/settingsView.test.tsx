@@ -336,10 +336,8 @@ describe('SettingsView', () => {
       const paper = light.getByRole('radio', { name: /paper/i });
       const frappeBackground = getBackground('catppuccin-frappe');
       const preview = frappe.firstElementChild as HTMLElement;
-      const expected = document.createElement('span');
-      expected.style.backgroundColor = frappeBackground;
-      expect(preview.style.backgroundColor).toBe(expected.style.backgroundColor);
-      expect(preview.lastElementChild?.children).toHaveLength(5);
+      expect(preview.style.getPropertyValue('--background')).toBe(frappeBackground);
+      expect(preview.lastElementChild?.lastElementChild?.children).toHaveLength(5);
 
       fireEvent.click(mode.getByRole('radio', { name: 'Dark' }));
       fireEvent.click(frappe);

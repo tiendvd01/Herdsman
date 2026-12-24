@@ -605,7 +605,7 @@ it('draws merge edges, switches history with the session, and resizes in both di
     expect(mergeEdges).toHaveLength(2);
     expect(mainColor).not.toBe(topicColor);
     const topic = screen.getByText('Topic work').closest('li')!;
-    expect(topic.querySelector('svg circle')?.getAttribute('fill')).toBe(topicColor);
+    expect(topic.querySelector('svg circle')?.getAttribute('stroke')).toBe(topicColor);
     expect([...topic.querySelectorAll('svg path')].map((path) => path.getAttribute('stroke')))
       .toEqual([mainColor, topicColor, mainColor]);
     const splitter = screen.getByRole('separator', { name: 'Resize Git Graph' });
@@ -638,7 +638,7 @@ it('uses all five graph colors before repeating and retains them on active paths
   ];
   const { container, rerender } = render(<GitHistoryRows commits={commits} view="s1" folder={folder} />, { wrapper: TooltipProvider });
   const colors = [...container.querySelectorAll('li:first-child svg path')].map((path) => path.getAttribute('stroke'));
-  const dots = () => [...container.querySelectorAll('li:not(:first-child) svg circle')].map((dot) => dot.getAttribute('fill'));
+  const dots = () => [...container.querySelectorAll('li:not(:first-child) svg circle')].map((dot) => dot.getAttribute('stroke'));
   expect(colors).toHaveLength(6);
   expect(new Set(colors.slice(0, 5)).size).toBe(5);
   expect(new Set(colors).size).toBe(5);

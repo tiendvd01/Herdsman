@@ -1,13 +1,13 @@
 // Confirmation composition adapted from shadcn/ui AI Elements (MIT).
 import { usePathLabel } from '@/lib/homePath';
-import { TruncatedText } from '@/components/ui/truncated-text';
 // Allow/Deny card: diff for Edit/Write, the full command for Bash. Never expires on its own.
 import { useMemo, useRef, useState } from 'react';
-import { ShieldAlert } from 'lucide-react';
 import { api, errMsg } from '@/lib/api';
 import type { PermissionReq } from '@/stores/useSessionStore';
 import { ItemActions, ItemContent, ItemTitle } from '@/components/ui/item';
 import { Button } from '@/components/ui/button';
+import { EarTag } from '@/components/ui/ear-tag';
+import { StatusDot } from '@/components/ui/status-dot';
 import { toast } from '@/components/ui/toast';
 import { Diff } from '@/components/conversation/Diff';
 import { toolDiff } from '@/components/conversation/lineDiff';
@@ -51,33 +51,38 @@ export function PermissionCard({ sessionId, req, agentName = 'Agent', focusSessi
   }
 
   return (
-    <div ref={cardRef} className={`${COLUMN} pb-3`} role="alertdialog" aria-label={askTitle(agentName, req.tool)}>
-      <div data-slot="confirmation" className="flex flex-col gap-3 rounded-xl border border-warn-border bg-warn-bg p-4">
-        <ItemContent className="flex-row flex-wrap items-center gap-2">
-          <ShieldAlert className="size-4 shrink-0 text-warn-icon" />
-          <ItemTitle className="flex-1 basis-64 text-sm">{askTitle(agentName, req.tool)}</ItemTitle>
-          <TruncatedText className="max-w-full truncate font-mono text-xs text-muted-foreground">{where}</TruncatedText>
+    // Keeps a card that fills the pane off the header line. A low window needs that room for the text of the request.
+    <div ref={cardRef} className={`${COLUMN} pb-3 [@media(min-height:30rem)]:first:pt-2`} role="alertdialog" aria-label={askTitle(agentName, req.tool)}>
+      {/* Clip, not hidden: hidden would make this the scroll box of the sticky buttons. */}
+      <div data-slot="confirmation" className="overflow-clip rounded-lg border-[1.5px] border-edge bg-background shadow-sm">
+        <ItemContent className="flex-row flex-wrap items-center gap-x-2 gap-y-1 border-b-[1.5px] border-edge bg-attention px-3 py-1.5 text-attention-foreground [--edge:var(--attention-foreground)] [--ground:var(--attention)]">
+          <ItemTitle className="line-clamp-none flex min-w-0 flex-auto text-base font-semibold">
+            <StatusDot status="blocked" label="" className="size-6" />
+            <span className="min-w-0 break-words">{askTitle(agentName, req.tool)}</span>
+          </ItemTitle>
+          {/* A long path takes its own line under the title, so that the name of the file stays in view. */}
+          {where && <EarTag className="ml-8">{where}</EarTag>}
         </ItemContent>
         {diff ? (
-          <div className="overflow-hidden rounded-md border border-border bg-background">
+          <div className="[--code:var(--background)]">
             <Diff file={diff.file} lines={diff.lines} maxHeight={280} bare />
           </div>
         ) : command ? (
-          <div className="flex flex-col gap-1">
-            <pre className="m-0 overflow-x-auto rounded-md border border-border bg-background px-3 py-2 font-mono text-content-code leading-[1.7] whitespace-pre-wrap">$ {command}</pre>
-            {typeof req.input.description === 'string' ? <p className="text-xs text-muted-foreground">{req.input.description}</p> : null}
+          <div className="flex flex-col gap-1.5 p-3 [@media(max-height:30rem)]:py-1.5">
+            <pre className="m-0 rounded-md border border-border bg-term-bg px-3 py-2 font-mono text-content-code leading-[1.7] whitespace-pre-wrap wrap-anywhere text-term-fg first-letter:text-term-fg/80">$ {command}</pre>
+            {typeof req.input.description === 'string' ? <p className="text-sm text-muted-foreground">{req.input.description}</p> : null}
           </div>
         ) : (
-          <pre className="m-0 max-h-48 overflow-auto rounded-md border border-border bg-background px-3 py-2 font-mono text-content-code whitespace-pre-wrap">
+          <pre className="m-0 max-h-48 overflow-auto px-3 py-2 font-mono text-content-code whitespace-pre-wrap">
             {JSON.stringify(req.input, null, 2)}
           </pre>
         )}
-        {/* Keeps the answer in reach when a low window makes a worker's card scroll. */}
-        <ItemActions className="sticky bottom-0 -my-2 flex-wrap bg-warn-bg py-2">
+        {/* Keeps the answer in reach when a low window makes a worker's card scroll. At 0, rounding leaves a line of the command below it. */}
+        <ItemActions className="sticky -bottom-px flex-wrap border-t border-border bg-background p-3 [@media(max-height:30rem)]:py-1.5">
           <Button onClick={() => decide('allow')} disabled={!!busy}>
             {busy === 'allow' ? 'Allowing…' : 'Allow'}
           </Button>
-          <Button variant="ghost" onClick={() => decide('deny')} disabled={!!busy}>
+          <Button variant="outline" onClick={() => decide('deny')} disabled={!!busy}>
             {busy === 'deny' ? 'Denying…' : 'Deny'}
           </Button>
         </ItemActions>

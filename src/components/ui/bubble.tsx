@@ -17,7 +17,7 @@ export function BubbleContent({ className, ...props }: ComponentProps<'div'>) {
   return (
     <div
       data-slot="bubble-content"
-      className={cn('w-fit min-w-0 max-w-full rounded-xl bg-muted px-3 py-2 text-sm leading-relaxed wrap-break-word', className)}
+      className={cn('w-fit min-w-0 max-w-full border-[1.5px] border-edge rounded-lg bg-muted px-3 py-2 group-data-[align=end]/bubble:rounded-br-[3px] text-sm leading-relaxed wrap-break-word', className)}
       {...props}
     />
   );

@@ -7,6 +7,7 @@ import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 import rehypeKatex from 'rehype-katex';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
+import { TaskBox } from '@/components/ui/checkbox';
 import { CodeBlock } from './CodeBlock';
 import { Mermaid } from './Mermaid';
 import { Chart } from './Chart';
@@ -49,6 +50,7 @@ function makeComponents(streaming: boolean, sessionId?: string, openFile?: OpenF
         <table>{children}</table>
       </div>
     ),
+    input: ({ checked }) => <TaskBox checked={checked} />,
   };
 }
 

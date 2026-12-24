@@ -3,7 +3,7 @@ import { isTauri } from '@tauri-apps/api/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AtSign, ChevronDown, ExternalLink, Mail, MailOpen, RefreshCw, Sparkles } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
+import { Badge, Count } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty';
 import { Input, NativeSelect } from '@/components/ui/input';
@@ -16,7 +16,6 @@ import { CheckWithAiDialog } from './CheckWithAiDialog';
 import { CopyGitHubLinkButton } from './CopyGitHubLinkButton';
 import { GitHubDetailDrawer } from './GitHubDetailDrawer';
 import { IssueDetails, issueDetailOptions } from './IssueDetails';
-import { ModuleHeader } from './ModuleHeader';
 
 // GitHub has no API to mark a notification unread, so "Mark as unread" is kept locally (thread ids).
 const UNREAD_KEY = 'herdsman-issue-mentions-unread';
@@ -90,7 +89,7 @@ function IssueReadButton({ mention, onClick }: { mention: IssueMention; onClick:
   const Icon = unread ? MailOpen : Mail;
   return (
     <Tooltip content={unread ? 'Mark as read' : 'Mark as unread'}>
-      <Button variant="ghost" size="icon-sm" className={unread ? 'text-st-done hover:text-st-done' : 'text-st-working hover:text-st-working'}
+      <Button variant="muted" size="icon-sm"
         aria-label={`Mark ${repository} #${number} as ${unread ? 'read' : 'unread'}`} onClick={onClick}>
         <Icon aria-hidden="true" />
       </Button>
@@ -167,22 +166,22 @@ export function IssueMentionsView() {
 
   return (
     <TooltipProvider delayDuration={300}>
-    <section aria-labelledby="issue-mentions-title" className="grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)]">
-      <ModuleHeader id="issue-mentions-title" title="Issue Mentions" />
-      {desktop && (
-        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-6 pt-4 pb-2">
-          <Input ref={searchInput} aria-label="Search issue mentions" type="search" placeholder="Search issue mentions…" className="max-w-xs" value={search} onChange={(event) => setSearch(event.target.value)} />
-          <NativeSelect aria-label="Read status" className="w-auto" value={unreadOnly ? 'unread' : 'all'} onChange={(event) => setUnreadOnly(event.target.value === 'unread')}>
+    <section aria-labelledby="issue-mentions-title" className="grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)]">
+      <header className="flex h-panel-bar items-center gap-2 border-b-[1.5px] border-edge px-4">
+        <h1 id="issue-mentions-title" className="mr-auto shrink-0 font-display text-[17px] font-extrabold">Issue Mentions</h1>
+        {desktop && <>
+          <Input ref={searchInput} aria-label="Search issue mentions" type="search" placeholder="Search issue mentions…" className="h-8 w-64 min-w-0" value={search} onChange={(event) => setSearch(event.target.value)} />
+          <NativeSelect aria-label="Read status" className="h-8 w-auto shrink-0" value={unreadOnly ? 'unread' : 'all'} onChange={(event) => setUnreadOnly(event.target.value === 'unread')}>
             <option value="unread">Unread</option>
             <option value="all">All mentions</option>
           </NativeSelect>
-          <Button className="ml-auto" variant="outline" size="sm" disabled={query.isFetching} onClick={() => void query.refetch()}>
+          <Button className="shrink-0" variant="outline" size="sm" disabled={query.isFetching} onClick={() => void query.refetch()}>
             <RefreshCw aria-hidden="true" data-icon="inline-start" className={query.isFetching ? 'motion-safe:animate-spin' : undefined} />
             {query.isFetching ? 'Refreshing…' : 'Refresh'}
           </Button>
-        </div>
-      )}
-      <div className="col-start-1 row-start-3 flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto px-6 py-4">
+        </>}
+      </header>
+      <div className="col-start-1 row-start-2 grid min-h-0 min-w-0 grid-cols-[minmax(0,59rem)] content-start justify-center gap-3 overflow-y-auto px-6 py-4">
         {query.isError && (
           <Alert variant={query.data ? 'default' : 'destructive'}><AlertDescription>{errMsg(query.error)}</AlertDescription></Alert>
         )}
@@ -197,54 +196,54 @@ export function IssueMentionsView() {
           </Empty>
         )}
         {[...mentions.reduce((groups, mention) => groups.set(mention.repository, [...(groups.get(mention.repository) ?? []), mention]), new Map<string, IssueMention[]>())].map(([repository, items]) => (
-          <section key={repository} aria-labelledby={`issue-mentions-${repository}`} className="flex flex-col gap-2">
-            <h2 id={`issue-mentions-${repository}`} className="text-xs font-semibold text-muted-foreground">
+          <section key={repository} aria-labelledby={`issue-mentions-${repository}`} className="flex flex-col gap-1">
+            <h2 id={`issue-mentions-${repository}`} className="text-sm font-semibold">
               <button type="button" aria-expanded={!collapsed.has(repository)} onClick={() => toggleRepository(repository)}
-                className="flex min-w-0 cursor-pointer items-center gap-2 rounded-sm text-left hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                className="flex min-h-8 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-3 text-left hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
                 <ChevronDown aria-hidden="true" className={`size-4 shrink-0 transition-transform ${collapsed.has(repository) ? '-rotate-90' : ''}`} />
                 <span className="wrap-anywhere">{repository}</span>
-                <Badge variant="muted">{items.length}</Badge>
+                <Count>{items.length}</Count>
               </button>
             </h2>
-          {!collapsed.has(repository) && <ul aria-label={`Issue mentions in ${repository}`} className="flex flex-col gap-2">
+          {!collapsed.has(repository) && <ul aria-label={`Issue mentions in ${repository}`} className="flex flex-col divide-y divide-border overflow-hidden rounded-lg border-[1.5px] border-edge bg-surface">
             {items.map((mention) => {
               const { threadId, repository, number, title, reason, unread, updatedAt } = mention;
               const date = new Date(updatedAt);
               return (
-                <li key={threadId} className="relative flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface p-3">
+                <li key={threadId} className="relative flex min-w-0 items-center justify-between gap-3 p-3 outline-edge hover:bg-muted has-aria-expanded:z-10 has-aria-expanded:bg-muted has-aria-expanded:outline-[1.5px]">
                   <button
                     type="button"
                     aria-label={`${title} · ${repository} #${number} · View issue details`}
                     aria-haspopup="dialog"
                     aria-expanded={activeIssue?.threadId === threadId}
                     data-github-detail-trigger
-                    className="peer absolute inset-0 cursor-pointer rounded-lg hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-primary/8"
+                    className="absolute inset-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                     onClick={(event) => {
                       detailTrigger.current = event.currentTarget;
                       setSelected({ account, mention });
                     }}
                   />
-                  <div className="min-w-0 peer-hover:[&_h3]:text-primary peer-hover:[&_h3]:underline peer-focus-visible:[&_h3]:text-primary peer-focus-visible:[&_h3]:underline">
+                  <div className="flex min-w-0 flex-col gap-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="wrap-anywhere text-sm font-medium underline-offset-2">{title}</h3>
-                      {reason === 'assign' && <Badge variant="muted">Assigned</Badge>}
+                      <h3 className="wrap-anywhere text-sm font-semibold">{title}</h3>
+                      {reason === 'assign' && <Badge>Assigned</Badge>}
                       {unread && <Badge variant="info">Unread</Badge>}
                     </div>
                     <div className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
-                      <span className="wrap-anywhere">{repository} #{number}</span>
+                      <span className="font-mono wrap-anywhere">{repository} #{number}</span>
                       {Number.isFinite(date.getTime()) && <time dateTime={updatedAt}>{dateFormat.format(date)}</time>}
                     </div>
                   </div>
-                  <div className="relative flex gap-1">
+                  <div className="relative flex shrink-0 gap-1">
                     <IssueReadButton mention={mention} onClick={() => toggleRead(mention)} />
                     <Tooltip content="Check with AI">
-                      <Button variant="ghost" size="icon-sm" className="text-primary hover:text-primary" aria-label={`Check with AI for ${repository} #${number}`} onClick={(event) => checkIssue(mention, event.currentTarget)}>
+                      <Button variant="muted" size="icon-sm" aria-label={`Check with AI for ${repository} #${number}`} onClick={(event) => checkIssue(mention, event.currentTarget)}>
                         <Sparkles aria-hidden="true" />
                       </Button>
                     </Tooltip>
                     <CopyGitHubLinkButton url={`https://github.com/${repository}/issues/${number}`} label={`${repository} #${number}`} />
                     <Tooltip content="Open on GitHub">
-                      <Button variant="ghost" size="icon-sm" aria-label={`Open ${repository} #${number} on GitHub`} onClick={() => void openOnGitHub(mention)}>
+                      <Button variant="muted" size="icon-sm" aria-label={`Open ${repository} #${number} on GitHub`} onClick={() => void openOnGitHub(mention)}>
                         <ExternalLink aria-hidden="true" />
                       </Button>
                     </Tooltip>
@@ -257,7 +256,7 @@ export function IssueMentionsView() {
         ))}
       </div>
       <GitHubDetailDrawer key={account} kind="Issue" itemKey={activeIssue?.threadId} headingRef={detailTitle}
-        triggerRef={detailTrigger} fallbackFocusRef={searchInput} className="relative col-start-1 row-start-3"
+        triggerRef={detailTrigger} fallbackFocusRef={searchInput} className="relative col-start-1 row-start-2"
         onClose={() => setSelected(undefined)}>
         {activeIssue && (
           <IssueDetails key={activeIssue.threadId} account={account} mention={activeIssue} headingRef={detailTitle}
