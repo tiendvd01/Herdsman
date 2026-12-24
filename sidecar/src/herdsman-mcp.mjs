@@ -28,7 +28,7 @@ const tools = [
       type: 'object',
       properties: {
         branch: { type: 'string', description: 'The Git branch to create or check out, for example fix/import-amount-columns.' },
-        base_branch: { type: 'string', description: 'Local base branch for a new branch. Omit to use the project default.' },
+        base_branch: { type: 'string', description: 'Local branch from which a new branch starts. Omit it to start from the latest commit of the default branch on the remote (default_base in project_context). Name the local default branch to include commits that are not pushed.' },
         title: { type: 'string', description: 'Title of the new session. Omit it unless the user asks for one: the session is named after its first message.' },
         existing: { type: 'boolean', description: 'Set true to check out an existing local branch. The branch must not already be checked out. Omit base_branch.' },
       },

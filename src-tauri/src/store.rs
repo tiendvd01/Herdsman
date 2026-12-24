@@ -182,6 +182,7 @@ pub fn project_purge(c: &mut Connection, id: &str) -> AppResult<()> {
     project_require_removed(&tx, id)?;
     tx.execute("DELETE FROM projects WHERE id = ?1", [id])?;
     tx.execute("DELETE FROM message_fts WHERE project_id = ?1", [id])?;
+    tx.execute("DELETE FROM settings WHERE key = ?1", [project_settings_key(id)])?;
     tx.commit()?;
     Ok(())
 }
@@ -287,6 +288,11 @@ fn canonical(work_dir: &str) -> String {
         .ok()
         .and_then(|path| path.to_str().map(str::to_owned))
         .unwrap_or_else(|| work_dir.to_owned())
+}
+
+/// Whether a session worked in this folder, which can be gone by now.
+pub fn work_dir_known(c: &Connection, work_dir: &str) -> AppResult<bool> {
+    Ok(c.query_row("SELECT EXISTS (SELECT 1 FROM sessions WHERE work_dir = ?1)", [work_dir], |row| row.get(0))?)
 }
 
 pub fn session_insert(c: &Connection, folder: &Folder, engine: &str, mode: &str, title: Option<&str>) -> AppResult<Session> {
@@ -555,6 +561,10 @@ pub fn search(c: &Connection, query: &str, project_id: Option<&str>, limit: i64)
 }
 
 // ───────────────────────────── Settings ─────────────────────────────
+
+pub fn project_settings_key(project_id: &str) -> String {
+    format!("project:{project_id}")
+}
 
 pub fn setting_get(c: &Connection, key: &str) -> AppResult<Option<String>> {
     Ok(c.query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0)).optional()?)

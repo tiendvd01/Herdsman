@@ -35,6 +35,11 @@ impl Runtime {
     }
 
     pub(crate) fn installed(self, st: &AppState) -> Option<PathBuf> {
+        self.found(st).or_else(|| crate::hc::which_in_login_shell(self.name()))
+    }
+
+    /// Like `installed`, but without starting a shell, which takes time and blocks.
+    pub(crate) fn found(self, st: &AppState) -> Option<PathBuf> {
         let override_var = match self {
             Self::Claude => "HERDSMAN_CLAUDE_PATH",
             Self::Codex => "HERDSMAN_CODEX",
@@ -53,7 +58,6 @@ impl Runtime {
                 let cached = self.cached(st);
                 executable(&cached).then_some(cached)
             })
-            .or_else(|| crate::hc::which_in_login_shell(self.name()))
     }
 
     pub(crate) async fn ensure(self, st: &AppState) -> AppResult<PathBuf> {

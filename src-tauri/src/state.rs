@@ -28,6 +28,8 @@ pub struct AppState {
     pub secrets: Arc<dyn crate::secrets::SecretStore>,
     /// Notified when a coordinator may have to be told that a worker has ended.
     pub wake: tokio::sync::Notify,
+    /// Cancels a session that is being started, by the ID that the frontend gave the start.
+    pub starts: Mutex<HashMap<String, tokio::sync::watch::Sender<bool>>>,
 }
 
 impl AppState {
@@ -53,6 +55,7 @@ impl AppState {
             hc_version: Mutex::new(None),
             secrets: Arc::new(crate::secrets::MemorySecrets::default()),
             wake: tokio::sync::Notify::new(),
+            starts: Mutex::new(HashMap::new()),
         }
     }
 

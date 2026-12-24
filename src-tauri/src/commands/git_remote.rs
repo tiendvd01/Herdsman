@@ -1,52 +1,52 @@
 use super::{files::file_root, git_index::writable_worktree};
 use crate::{
     error::{AppError, AppResult},
-    git::{self, git},
+    git::{self, git, BaseRef},
     pull_requests::discover_github_origin,
     state::AppState,
     store,
 };
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::{path::Path, sync::Arc, time::Duration};
 use tauri::State;
 use tokio::process::Command;
 
 type St<'a> = State<'a, Arc<AppState>>;
 
-#[derive(Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum WorktreeBaseRef {
-    Remote { name: String },
-    Commit { sha: String },
+/// Gets the latest commit of a remote branch, which is named with its remote.
+pub(super) async fn fetch_branch(dir: &Path, name: &str) -> AppResult<()> {
+    /// Two fetches of the same branch at the same time fail, because one finds the ref changed.
+    static FETCHING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _fetching = FETCHING.lock().await;
+    let remotes = git(dir, &["remote"]).await?;
+    let (remote, branch) = git::split_remote(&remotes, name)
+        .ok_or_else(|| AppError::new("git_remote", "The remote of this branch is not configured."))?;
+    let refspec = format!("+refs/heads/{branch}:refs/remotes/{name}");
+    network_git(dir, &["fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--", remote, &refspec]).await?;
+    Ok(())
 }
 
-impl WorktreeBaseRef {
-    pub(super) async fn resolve(&self, dir: &Path) -> AppResult<String> {
-        let unavailable =
-            || AppError::new("base_not_found", "The selected start point is unavailable.");
-        let reference = match self {
-            Self::Remote { name } => {
-                if !remote_branches(dir).await?.contains(name) {
-                    return Err(unavailable());
-                }
-                format!("refs/remotes/{name}")
+/// The commit from which a branch starts, as the repository has it now.
+pub(super) async fn resolve_base(dir: &Path, base: &BaseRef) -> AppResult<String> {
+    let unavailable = || AppError::new("base_not_found", format!("The start point '{}' is unavailable.", base.label()));
+    let reference = match base {
+        BaseRef::Local { name } => format!("refs/heads/{name}"),
+        BaseRef::Remote { name } => {
+            if !remote_branches(dir).await?.contains(name) {
+                return Err(unavailable());
             }
-            Self::Commit { sha } if is_oid(sha) => sha.to_owned(),
-            Self::Commit { .. } => return Err(unavailable()),
-        };
-        let revision = format!("{reference}^{{commit}}");
-        let commit = git(
-            dir,
-            &["rev-parse", "--verify", "--end-of-options", &revision],
-        )
-        .await
-        .map_err(|_| unavailable())?;
-        let commit = commit.trim();
-        if matches!(self, Self::Commit { .. }) && !commit.eq_ignore_ascii_case(&reference) {
-            return Err(unavailable());
+            format!("refs/remotes/{name}")
         }
-        Ok(commit.to_owned())
+        BaseRef::Commit { sha } if is_oid(sha) => sha.to_owned(),
+        BaseRef::Commit { .. } => return Err(unavailable()),
+    };
+    let revision = format!("{reference}^{{commit}}");
+    let commit = git(dir, &["rev-parse", "--verify", "--end-of-options", &revision]).await.map_err(|_| unavailable())?;
+    let commit = commit.trim();
+    if matches!(base, BaseRef::Commit { .. }) && !commit.eq_ignore_ascii_case(&reference) {
+        return Err(unavailable());
     }
+    Ok(commit.to_owned())
 }
 
 fn is_oid(value: &str) -> bool {
@@ -439,10 +439,7 @@ mod tests {
         assert_ne!(remote_head, local_head);
         assert_eq!(remote_branches(&repo).await.unwrap(), ["origin/main"]);
 
-        let remote = WorktreeBaseRef::Remote {
-            name: "origin/main".into(),
-        };
-        let resolved = remote.resolve(&repo).await.unwrap();
+        let resolved = resolve_base(&repo, &BaseRef::Remote { name: "origin/main".into() }).await.unwrap();
         assert_eq!(resolved, remote_head);
         let worktree = temp.path().join("new-worktree");
         git::worktree_add_from_commit(&repo, &worktree, "from-remote", &resolved)
@@ -457,28 +454,59 @@ mod tests {
             Some("from-remote")
         );
 
-        assert_eq!(
-            WorktreeBaseRef::Commit { sha: local_head }
-                .resolve(&repo)
-                .await
-                .unwrap(),
-            head_id(&repo).await.unwrap()
-        );
-        assert!(WorktreeBaseRef::Remote {
-            name: "origin/HEAD".into()
+        let resolve = |base| {
+            let repo = repo.clone();
+            async move { resolve_base(&repo, &base).await }
+        };
+        for base in [BaseRef::Commit { sha: local_head.clone() }, BaseRef::Local { name: "main".into() }] {
+            assert_eq!(resolve(base).await.unwrap(), local_head);
         }
-        .resolve(&repo)
-        .await
-        .is_err());
-        assert!(WorktreeBaseRef::Commit { sha: "HEAD".into() }
-            .resolve(&repo)
-            .await
-            .is_err());
         run(&repo, &["tag", "-a", "tag-object", "-m", "tag"]).await;
         let tag = run(&repo, &["rev-parse", "refs/tags/tag-object"]).await;
-        assert!(WorktreeBaseRef::Commit { sha: tag }
-            .resolve(&repo)
-            .await
-            .is_err());
+        for base in [
+            BaseRef::Remote { name: "origin/HEAD".into() },
+            BaseRef::Local { name: "tag-object".into() },
+            BaseRef::Commit { sha: "HEAD".into() },
+            BaseRef::Commit { sha: tag },
+        ] {
+            assert_eq!(resolve(base).await.unwrap_err().code, "base_not_found");
+        }
+    }
+
+    #[tokio::test]
+    async fn fetches_the_latest_commit_of_a_remote_branch_and_keeps_the_last_known_one() {
+        let temp = TempDir::new().unwrap();
+        let (repo, origin) = repo_with_origin(temp.path()).await;
+        let main = BaseRef::Remote { name: "origin/main".into() };
+        let known = head_id(&repo).await.unwrap();
+        assert_eq!(git::default_base(&repo).await.unwrap(), Some(main.clone()));
+
+        let other = temp.path().join("other");
+        run(temp.path(), &["clone", origin.to_str().unwrap(), other.to_str().unwrap()]).await;
+        run(&other, &["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "newer"]).await;
+        run(&other, &["push"]).await;
+        let newer = head_id(&other).await.unwrap();
+
+        assert_eq!(resolve_base(&repo, &main).await.unwrap(), known);
+        fetch_branch(&repo, "origin/main").await.unwrap();
+        assert_eq!(resolve_base(&repo, &main).await.unwrap(), newer);
+        assert_eq!(head_id(&repo).await.unwrap(), known, "the local branch stays");
+
+        // Another start of a session can fetch at the same time.
+        run(&other, &["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "newest"]).await;
+        run(&other, &["push"]).await;
+        let (one, two) = tokio::join!(fetch_branch(&repo, "origin/main"), fetch_branch(&repo, "origin/main"));
+        one.and(two).unwrap();
+        let newer = head_id(&other).await.unwrap();
+
+        for gone in ["origin/missing", "elsewhere/main"] {
+            assert!(fetch_branch(&repo, gone).await.is_err());
+        }
+        std::fs::rename(&origin, temp.path().join("offline")).unwrap();
+        assert!(fetch_branch(&repo, "origin/main").await.is_err());
+        assert_eq!(resolve_base(&repo, &main).await.unwrap(), newer);
+
+        run(&repo, &["remote", "remove", "origin"]).await;
+        assert_eq!(git::default_base(&repo).await.unwrap(), Some(BaseRef::Local { name: "main".into() }));
     }
 }

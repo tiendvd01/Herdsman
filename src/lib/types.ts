@@ -58,11 +58,24 @@ export interface ProjectAction {
   on_worktree_create: boolean;
 }
 
+/** Where a new branch starts. A remote branch is named with its remote and fetched first. */
+export type BaseRef = { kind: 'local' | 'remote'; name: string } | { kind: 'commit'; sha: string };
+
+/** What the user sets for one project. */
+export interface ProjectSettings {
+  /** New sessions start in a new worktree instead of the project folder. */
+  new_worktree: boolean;
+  /** What Haiku follows when it names a branch; null for the default instructions. */
+  branch_instructions: string | null;
+}
+
 /** Where a new session runs. */
 export type Place =
   | { kind: 'project' }
   | { kind: 'new_branch'; branch: string; base_branch?: string }
-  | { kind: 'new_branch_from_ref'; branch: string; base_ref: { kind: 'remote'; name: string } | { kind: 'commit'; sha: string } }
+  | { kind: 'new_branch_from_ref'; branch: string; base_ref: BaseRef }
+  /** A new branch that is named after the first message; `words` are for its name when Haiku has none. */
+  | { kind: 'named_branch'; message: string; words: string; base_ref?: BaseRef }
   | { kind: 'branch'; branch: string }
   | { kind: 'worktree'; path: string };
 
@@ -185,6 +198,8 @@ export interface BranchInfo {
   branches: string[];
   checked_out: string[];
   default_branch: string | null;
+  /** Where a new branch starts unless the user says otherwise, for example "origin/main". */
+  default_base: string | null;
   current: string | null;
 }
 

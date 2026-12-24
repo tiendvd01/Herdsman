@@ -426,15 +426,11 @@ await import({});
     }
 }
 
-/// A repository whose new worktrees get no CodeGraph index, because nobody would remove its terminal.
 fn make_repo(root: &std::path::Path) -> PathBuf {
     let repo = root.join("repo");
-    std::fs::create_dir_all(repo.join(".codegraph")).unwrap();
-    // CodeGraph skips a folder that Git tracks.
-    std::fs::write(repo.join(".codegraph/tracked"), "").unwrap();
+    std::fs::create_dir_all(&repo).unwrap();
     git(&repo, &["init", "-b", "main"]);
-    git(&repo, &["add", "-f", ".codegraph"]);
-    git(&repo, &["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "Initial"]);
+    git(&repo, &["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "Initial"]);
     repo
 }
 
@@ -459,10 +455,8 @@ async fn closing_the_last_session_of_a_worktree_can_delete_it() {
     let st = env.st;
     let hcc = st.hc().unwrap().clone();
     let project = store::project_add(&st.db.lock(), "demo", repo.to_str().unwrap()).unwrap();
-    st.db.lock().execute(
-        "INSERT INTO project_postscripts (project_id, command) VALUES (?1, 'while [ ! -e ready ]; do sleep 0.1; done')", [&project.id],
-    ).unwrap();
-    let create = |place, title| commands::create_session(&st, &project.id, place, "echo", Some("ask"), Some(title));
+    st.db.lock().execute("INSERT INTO project_actions VALUES ('setup', ?1, 'Setup', 'sleep 60', 1, 1)", [&project.id]).unwrap();
+    let create = |place, title| commands::create_session(&st, &project.id, place, "echo", Some("ask"), Some(title), None);
     let first = create(commands::Place::NewBranch { branch: "feature/login".into(), base_branch: None }, "First").await.unwrap();
     let worktree = PathBuf::from(&first.work_dir);
     let existing = || commands::Place::Worktree { path: first.work_dir.clone() };
@@ -494,18 +488,11 @@ async fn closing_the_last_session_of_a_worktree_can_delete_it() {
     assert_eq!(listed(), ["Second", "Main"]);
     assert!(store::session_get(&st.db.lock(), &first.id).is_ok(), "a closed session stays in History");
 
-    // Refused: the worktree is not set up yet, then it has a file that is not committed.
-    assert_eq!(commands::close_session(&st, &second.id, delete(false)).await.unwrap_err().code, "postscript_running");
+    // Refused: the worktree has a file that is not committed.
+    let setup = hcc.list(&[("herdsman.folder", &first.work_dir), ("herdsman.setup", "1")], true).await.unwrap().remove(0).address;
+    assert!(is_live(&setup).await);
     std::fs::write(worktree.join("ready"), "").unwrap();
-    let error = tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            let error = commands::close_session(&st, &second.id, delete(false)).await.unwrap_err();
-            if error.code != "postscript_running" {
-                break error;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    }).await.unwrap();
+    let error = commands::close_session(&st, &second.id, delete(false)).await.unwrap_err();
     assert_eq!(error.code, "dirty_confirm_required");
     assert!(is_live(&agent_of(&second)).await && is_live(&in_worktree).await && worktree.join("ready").exists());
 
@@ -515,6 +502,7 @@ async fn closing_the_last_session_of_a_worktree_can_delete_it() {
     assert!(reason.is_some_and(|reason| reason.contains("lock")));
     assert_eq!(listed(), ["Main"]);
     assert!(!is_live(&agent_of(&second)).await && !is_live(&in_worktree).await && worktree.join("ready").exists());
+    assert!(!is_live(&setup).await, "the setup ends with the terminals of the worktree");
 
     git(&repo, &["worktree", "unlock", worktree.to_str().unwrap()]);
     let third = create(existing(), "Third").await.unwrap();
@@ -531,9 +519,9 @@ async fn closing_the_last_session_of_a_worktree_can_delete_it() {
     }
 }
 
-/// A start that fails leaves only the new branch, and a session answers as soon as it is created.
+/// A start that fails leaves nothing, and a session answers as soon as it is created.
 #[tokio::test]
-async fn new_session_answers_at_once_or_leaves_only_its_branch() {
+async fn new_session_answers_at_once_or_leaves_nothing() {
     let tmp = tempfile::Builder::new().prefix("hsn-").tempdir_in("/tmp").unwrap();
     let root = tmp.path().canonicalize().unwrap();
     let repo = make_repo(&root);
@@ -555,7 +543,7 @@ setInterval(() => {}, 1000);
     ));
     let project = store::project_add(&broken.db.lock(), "demo", repo.to_str().unwrap()).unwrap();
     let place = commands::Place::NewBranch { branch: "feature/login".into(), base_branch: None };
-    let error = commands::create_session(&broken, &project.id, place, "echo", Some("ask"), None).await.unwrap_err();
+    let error = commands::create_session(&broken, &project.id, place, "echo", Some("ask"), None, None).await.unwrap_err();
     assert_eq!(error.code, "sidecar_unreachable");
     assert!(store::session_all(&broken.db.lock()).unwrap().is_empty());
     assert_eq!(std::fs::read_dir(broken_dir.join("sessions")).unwrap().count(), 0);
@@ -564,18 +552,17 @@ setInterval(() => {}, 1000);
     assert_eq!(git(&repo, &["worktree", "list"]).lines().count(), 1);
     let worktree = root.join(".herdsman-worktrees/repo/feature-login");
     assert!(!worktree.exists());
-    assert!(!git(&repo, &["branch", "--list", "feature/login"]).is_empty());
+    assert!(git(&repo, &["branch", "--list", "feature/login"]).is_empty());
 
     let data_dir = root.join("data");
     std::fs::create_dir_all(data_dir.join("sock")).unwrap();
     let env = make_state(&data_dir, store::open_memory().unwrap()).unwrap();
     let st = env.st;
     let project = store::project_add(&st.db.lock(), "demo", repo.to_str().unwrap()).unwrap();
-    st.db.lock().execute(
-        "INSERT INTO project_postscripts (project_id, command) VALUES (?1, 'printf ready > marker')", [&project.id],
-    ).unwrap();
+    st.db.lock().execute("INSERT INTO project_actions VALUES ('setup', ?1, 'Setup', 'printf ready > marker', 1, 1)", [&project.id]).unwrap();
+    git(&repo, &["branch", "feature/login"]);
     let place = commands::Place::Branch { branch: "feature/login".into() };
-    let session = commands::create_session(&st, &project.id, place, "echo", Some("ask"), Some(" Login ")).await.unwrap();
+    let session = commands::create_session(&st, &project.id, place, "echo", Some("ask"), Some(" Login "), None).await.unwrap();
     let models = agent::command(&st, &session.id, json!({"cmd": "list_models"})).await.unwrap();
     assert!(!models["models"].as_array().unwrap().is_empty());
     assert_eq!(session.title.as_deref(), Some("Login"));
@@ -585,7 +572,7 @@ setInterval(() => {}, 1000);
         while std::fs::read_to_string(worktree.join("marker")).unwrap_or_default() != "ready" {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-    }).await.expect("the postscript runs in the new worktree");
+    }).await.expect("the setup runs in the new worktree");
     commands::close_session(&st, &session.id, Default::default()).await.unwrap();
     st.hc().unwrap().rm(session.hc_terminal.as_deref().unwrap()).await.unwrap();
 }

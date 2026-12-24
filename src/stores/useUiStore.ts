@@ -20,10 +20,20 @@ interface LiveStatus {
   completionTs?: number;
 }
 
+/** A step of a start, with its result or with what went wrong. */
+export type StartStep = 'name' | 'fetch' | 'worktree' | 'agent';
+export interface StepState {
+  state: 'running' | 'done' | 'warning';
+  detail: string;
+}
+
 /** A new session chat: what the user chose in it, and how the start goes. Empty text means the default. */
 export interface NewSession {
-  place:
+  /** Undefined while the settings of the project decide. */
+  place?:
     | { kind: 'project' }
+    /** A new worktree whose branch is named after the message. An empty `base` means the default one. */
+    | { kind: 'new'; base: string }
     | { kind: 'worktree'; path: string }
     /** `existing`: the user picked a branch that Git had, so it must not become a new one when it is gone. */
     | { kind: 'branch'; branch: string; base: string; existing: boolean };
@@ -33,11 +43,12 @@ export interface NewSession {
   mode: PermissionMode | '';
   /** When the start began; 0 while nothing starts. */
   startedAt: number;
+  steps: Partial<Record<StartStep, StepState>>;
   error: string;
 }
 
 export const NEW_SESSION: NewSession = {
-  place: { kind: 'project' }, engine: 'claude', model: '', effort: '', mode: '', startedAt: 0, error: '',
+  engine: 'claude', model: '', effort: '', mode: '', startedAt: 0, steps: {}, error: '',
 };
 
 /** The new session chats of a project, by their keys. Those with a message are drafts, which have a row in the list. */

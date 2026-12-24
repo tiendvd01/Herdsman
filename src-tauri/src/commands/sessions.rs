@@ -1,5 +1,7 @@
 use super::St;
 use crate::agent;
+use crate::agent_runtime::Runtime;
+use crate::branch_name;
 use crate::error::{AppError, AppResult};
 use crate::git;
 use crate::hc::TerminalChildren;
@@ -53,78 +55,231 @@ pub(super) fn with_completion(st: &AppState, mut session: Session) -> Session {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Place {
     Project,
-    /// A new worktree for a new branch, which starts from the default branch unless another one is named.
+    /// A new worktree for a new branch, which starts from the default branch of the remote unless a local one is named.
     NewBranch { branch: String, base_branch: Option<String> },
-    NewBranchFromRef { branch: String, base_ref: super::git_remote::WorktreeBaseRef },
+    NewBranchFromRef { branch: String, base_ref: git::BaseRef },
+    /// A new worktree for a new branch, which is named after the first message of the session.
+    NamedBranch {
+        message: String,
+        /// Words of the message for the name when Haiku has none.
+        words: String,
+        base_ref: Option<git::BaseRef>,
+    },
     /// A new worktree for a branch that exists.
     Branch { branch: String },
     /// A worktree that exists.
     Worktree { path: String },
 }
 
-/// The folder for a new session, and whether its worktree was made just now.
-async fn prepare_folder(st: &AppState, project: &Project, place: Place) -> AppResult<(Folder, bool)> {
+/// The start of a session for which a chat waits. The user can cancel it until the agent starts.
+struct Start<'a> {
+    st: &'a AppState,
+    id: Option<String>,
+    cancelled: tokio::sync::watch::Receiver<bool>,
+}
+
+fn cancelled() -> AppError {
+    AppError::new("cancelled", "The start was cancelled.")
+}
+
+impl<'a> Start<'a> {
+    fn new(st: &'a AppState, id: Option<String>) -> Self {
+        let (cancel, cancelled) = tokio::sync::watch::channel(false);
+        if let Some(id) = &id {
+            st.starts.lock().insert(id.clone(), cancel);
+        }
+        Self { st, id, cancelled }
+    }
+
+    /// Tells the chat about a step: "running", "done" with its result, or "warning" with what went wrong.
+    /// The user learns of a warning also when an agent starts the session.
+    fn tell(&self, step: &str, state: &str, detail: &str) {
+        if self.id.is_some() || state == "warning" {
+            self.st.emit("session:starting", json!({"id": self.id, "step": step, "state": state, "detail": detail}));
+        }
+    }
+
+    /// Ends the work when the user cancels.
+    async fn unless_cancelled<T>(&self, work: impl std::future::Future<Output = T>) -> AppResult<T> {
+        let mut signal = self.cancelled.clone();
+        tokio::select! {
+            result = work => Ok(result),
+            Ok(_) = signal.wait_for(|cancelled| *cancelled) => Err(cancelled()),
+        }
+    }
+
+    /// From here on the start cannot be cancelled.
+    fn finish(&self) -> AppResult<()> {
+        if let Some(id) = &self.id {
+            self.st.starts.lock().remove(id);
+        }
+        if *self.cancelled.borrow() { Err(cancelled()) } else { Ok(()) }
+    }
+}
+
+impl Drop for Start<'_> {
+    fn drop(&mut self) {
+        let _ = self.finish();
+    }
+}
+
+/// Cancels a start. False when its agent is starting already.
+#[tauri::command]
+pub fn session_create_cancel(st: St<'_>, start_id: String) -> bool {
+    st.starts.lock().get(&start_id).is_some_and(|cancel| cancel.send(true).is_ok())
+}
+
+/// The folder for a new session.
+#[derive(Debug, PartialEq)]
+struct Prepared {
+    folder: Folder,
+    /// Made just now, so it goes away again when the session does not start.
+    new_worktree: bool,
+    new_branch: bool,
+}
+
+/// The commit from which a new branch starts: the latest one of the remote when it can be reached.
+async fn start_point(repo: &Path, base: &git::BaseRef, start: &Start<'_>) -> AppResult<String> {
+    if let git::BaseRef::Remote { name } = base {
+        start.tell("fetch", "running", name);
+        match start.unless_cancelled(super::git_remote::fetch_branch(repo, name)).await? {
+            Ok(()) => start.tell("fetch", "done", name),
+            Err(error) => {
+                eprintln!("Could not fetch {name}: {error}");
+                start.tell("fetch", "warning", &format!("Could not fetch {name}, so the branch starts from its last known commit."));
+            }
+        }
+    }
+    super::git_remote::resolve_base(repo, base).await
+}
+
+/// A name for the branch, and why Haiku did not make it.
+async fn name_branch(st: &AppState, project: &Project, message: &str, words: &str, start: &Start<'_>) -> AppResult<(String, Option<String>)> {
+    start.tell("name", "running", "");
+    let instructions = crate::project_settings::get(&st.db.lock(), &project.id)?.branch_instructions;
+    let instructions = instructions.as_deref().unwrap_or(branch_name::DEFAULT_INSTRUCTIONS);
+    let suggested = async {
+        if message.trim().is_empty() {
+            return Err(AppError::new("branch_name", "The message has no text."));
+        }
+        let cli = Runtime::Claude.found(st)
+            .ok_or_else(|| AppError::new("branch_name", "Claude Code is not installed."))?;
+        branch_name::suggest(&cli, &st.data_dir, instructions, message).await
+    };
+    let problem = match start.unless_cancelled(suggested).await? {
+        Ok(name) => return Ok((name, None)),
+        Err(error) => error.message,
+    };
+    Ok((branch_name::fallback(&st.data_dir, words).await, Some(problem)))
+}
+
+async fn prepare_folder(st: &AppState, project: &Project, place: Place, start: &Start<'_>) -> AppResult<Prepared> {
+    /// Two starts at the same time must not find the same name free.
+    static NAMING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let repo = Path::new(&project.path);
     if !matches!(place, Place::Project) && !git::is_repo(repo).await {
         return Err(AppError::new("not_a_repo", "The project is not a Git repository, so it cannot have worktrees."));
     }
-    let new_path = |branch: &str| {
+    let new_path = |branch: &str| -> AppResult<std::path::PathBuf> {
         let slug = git::slug(branch);
         let fallback = st.data_dir.join("worktrees");
         let path = git::worktree_path(repo, &slug, &fallback);
-        // Different branches can have the same slug, or none.
-        if slug.is_empty() || path.exists() {
+        // Different branches can have the same slug, or none. A session of a deleted worktree would continue in this one.
+        let stored = path.parent().and_then(|root| root.canonicalize().ok()).map(|root| root.join(&slug));
+        let known = match stored.as_deref().and_then(Path::to_str) {
+            Some(path) => store::work_dir_known(&st.db.lock(), path)?,
+            None => false,
+        };
+        Ok(if slug.is_empty() || path.exists() || known {
             git::worktree_path(repo, &format!("{slug}-{}", store::new_id()), &fallback)
         } else {
             path
-        }
+        })
     };
-    let (path, branch) = match place {
-        Place::Project => return Ok((Folder::project(project), false)),
+    let default_base = || async {
+        git::default_base(repo).await?.ok_or_else(|| AppError::new("base_not_found", "No default branch is available"))
+    };
+    let mut _naming = None;
+    let (branch, commit) = match place {
+        Place::Project => return Ok(Prepared { folder: Folder::project(project), new_worktree: false, new_branch: false }),
         Place::Worktree { path } => {
             let real = tokio::fs::canonicalize(&path).await.ok();
             let worktree = git::linked_worktrees(repo).await?.into_iter()
                 .find(|worktree| Some(Path::new(&worktree.path)) == real.as_deref())
                 .ok_or_else(|| AppError::new("worktree_unavailable", "This folder is not a worktree of the project."))?;
             let folder = Folder { project_id: project.id.clone(), work_dir: worktree.path, worktree: true, branch: worktree.branch };
-            return Ok((folder, false));
+            return Ok(Prepared { folder, new_worktree: false, new_branch: false });
         }
+        Place::Branch { branch } => (branch, None),
         Place::NewBranch { branch, base_branch } => {
             let base = match base_branch {
-                Some(base) => base,
-                None => git::default_branch(repo, &git::branches(repo).await?).await
-                    .ok_or_else(|| AppError::new("base_not_found", "No default branch is available"))?,
+                Some(name) => git::BaseRef::Local { name },
+                None => default_base().await?,
             };
-            let path = new_path(&branch);
-            git::worktree_add(repo, &path, &branch, &base).await?;
-            (path, branch)
+            (branch, Some(start_point(repo, &base, start).await?))
         }
-        Place::NewBranchFromRef { branch, base_ref } => {
-            let commit = base_ref.resolve(repo).await?;
-            let path = new_path(&branch);
-            git::worktree_add_from_commit(repo, &path, &branch, &commit).await?;
-            (path, branch)
-        }
-        Place::Branch { branch } => {
-            let path = new_path(&branch);
-            git::worktree_add_existing(repo, &path, &branch).await?;
-            (path, branch)
+        Place::NewBranchFromRef { branch, base_ref } => (branch, Some(start_point(repo, &base_ref, start).await?)),
+        Place::NamedBranch { message, words, base_ref } => {
+            let base = match base_ref {
+                Some(base) => base,
+                None => default_base().await?,
+            };
+            let ((name, problem), commit) = tokio::try_join!(
+                name_branch(st, project, &message, &words, start),
+                start_point(repo, &base, start),
+            )?;
+            _naming = Some(start.unless_cancelled(NAMING.lock()).await?);
+            let branch = branch_name::free(repo, &name).await?;
+            match problem {
+                None => start.tell("name", "done", &branch),
+                Some(problem) => start.tell("name", "warning", &format!("Haiku could not name the branch, so it is called {branch}. {problem}")),
+            }
+            (branch, Some(commit))
         }
     };
+    let path = new_path(&branch)?;
+    start.tell("worktree", "running", &branch);
+    match &commit {
+        Some(commit) => git::worktree_add_from_commit(repo, &path, &branch, commit).await?,
+        None => git::worktree_add_existing(repo, &path, &branch).await?,
+    }
+    start.tell("worktree", "done", &branch);
     let work_dir = std::fs::canonicalize(&path)?.to_string_lossy().into_owned();
-    Ok((Folder { project_id: project.id.clone(), work_dir, worktree: true, branch: Some(branch) }, true))
+    Ok(Prepared {
+        folder: Folder { project_id: project.id.clone(), work_dir, worktree: true, branch: Some(branch) },
+        new_worktree: true,
+        new_branch: commit.is_some(),
+    })
+}
+
+/// Takes back what was made for a session that did not start. The branch has no commits of its own yet.
+async fn discard_folder(project: &Project, Prepared { folder, new_worktree, new_branch }: &Prepared) {
+    let repo = Path::new(&project.path);
+    if !new_worktree {
+        return;
+    }
+    if let Err(error) = git::worktree_remove(repo, Path::new(&folder.work_dir), true).await {
+        eprintln!("Could not remove worktree {}: {error}", folder.work_dir);
+    } else if let (true, Some(branch)) = (new_branch, &folder.branch) {
+        if let Err(error) = git::git(repo, &["branch", "-D", "--", branch]).await {
+            eprintln!("Could not delete branch {branch}: {error}");
+        }
+    }
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn session_create(
     st: St<'_>, project_id: String, place: Place, engine: String, permission_mode: Option<String>, title: Option<String>,
+    start_id: Option<String>,
 ) -> AppResult<Session> {
-    create_session(st.inner(), &project_id, place, &engine, permission_mode.as_deref(), title.as_deref()).await
+    create_session(st.inner(), &project_id, place, &engine, permission_mode.as_deref(), title.as_deref(), start_id).await
 }
 
-/// Starts a session, or leaves nothing behind but the new branch.
+/// Starts a session, or leaves nothing behind. `start_id` names the start for the chat that waits for it.
 pub async fn create_session(
     st: &Arc<AppState>, project_id: &str, place: Place, engine: &str, permission_mode: Option<&str>, title: Option<&str>,
+    start_id: Option<String>,
 ) -> AppResult<Session> {
     check_engine(engine)?;
     if let Some(mode) = permission_mode {
@@ -139,15 +294,20 @@ pub async fn create_session(
     if project.missing {
         return Err(AppError::new("project_missing", "The project folder no longer exists"));
     }
-    let (folder, new_worktree) = prepare_folder(st, &project, place).await?;
+    let start = Start::new(st, start_id);
+    let prepared = prepare_folder(st, &project, place, &start).await?;
     let _lifecycle = crate::folder_terminal::LIFECYCLE.lock().await;
-    let started = start_session(st, &folder, engine, permission_mode, title).await;
-    if new_worktree && started.is_err() {
-        if let Err(error) = git::worktree_remove(Path::new(&project.path), Path::new(&folder.work_dir), true).await {
-            eprintln!("Could not remove worktree {}: {error}", folder.work_dir);
+    let started = match start.finish() {
+        Ok(()) => {
+            start.tell("agent", "running", "");
+            start_session(st, &prepared.folder, engine, permission_mode, title).await
         }
-    } else if new_worktree {
-        crate::project_actions::prepare_worktree(st, &project, &folder).await;
+        Err(cancelled) => Err(cancelled),
+    };
+    if started.is_err() {
+        discard_folder(&project, &prepared).await;
+    } else if prepared.new_worktree {
+        crate::project_actions::prepare_worktree(st, &project, &prepared.folder).await;
     }
     let session = started?;
     st.emit("sessions:changed", json!({"project_id": project_id}));
@@ -866,7 +1026,7 @@ pub fn session_get(st: St<'_>, id: String) -> AppResult<Session> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::commands::git_remote::WorktreeBaseRef;
+    use crate::git::BaseRef;
 
     #[test]
     fn a_message_lists_a_closed_session_again() {
@@ -984,34 +1144,38 @@ mod tests {
 
         let st = AppState::new(Box::new(|_, _| {}), store::open_memory().unwrap(), root.join("data"), None, None, Default::default());
         let project = store::project_add(&st.db.lock(), "repo", repo.to_str().unwrap()).unwrap();
-        let prepare = |place| prepare_folder(&st, &project, place);
+        let start = Start::new(&st, None);
+        let prepare = |place| prepare_folder(&st, &project, place, &start);
         let head = |folder: &Folder| {
             let dir = folder.work_dir.clone();
             async move { git::git(Path::new(&dir), &["rev-parse", "HEAD"]).await.unwrap().trim().to_owned() }
         };
 
-        assert_eq!(prepare(Place::Project).await.unwrap(), (Folder::project(&project), false));
+        let kept = |folder| Prepared { folder, new_worktree: false, new_branch: false };
+        assert_eq!(prepare(Place::Project).await.unwrap(), kept(Folder::project(&project)));
         let new = |branch: &str, base: Option<&str>| Place::NewBranch { branch: branch.into(), base_branch: base.map(str::to_owned) };
         let from = |branch: &str, base_ref| Place::NewBranchFromRef { branch: branch.into(), base_ref };
-        for (place, branch, start) in [
+        for (place, branch, commit) in [
             (new("feature/login", None), "feature/login", &main),
             (new("feature/topic", Some("topic")), "feature/topic", &topic),
-            (from("feature/release", WorktreeBaseRef::Remote { name: "origin/release".into() }), "feature/release", &release),
-            (from("feature/commit", WorktreeBaseRef::Commit { sha: topic.clone() }), "feature/commit", &topic),
+            (from("feature/release", BaseRef::Remote { name: "origin/release".into() }), "feature/release", &release),
+            (from("feature/commit", BaseRef::Commit { sha: topic.clone() }), "feature/commit", &topic),
             // The slug of the first branch is taken, and this one has none.
             (new("feature-login", None), "feature-login", &main),
             (new("λ", None), "λ", &main),
             (Place::Branch { branch: "topic".into() }, "topic", &topic),
         ] {
-            let (folder, is_new) = prepare(place).await.unwrap();
-            assert!(is_new && folder.worktree, "{branch}");
+            let existing = matches!(place, Place::Branch { .. });
+            let Prepared { folder, new_worktree, new_branch } = prepare(place).await.unwrap();
+            assert!(new_worktree && folder.worktree, "{branch}");
+            assert_eq!(new_branch, !existing, "{branch}");
             assert_eq!(folder.branch.as_deref(), Some(branch));
-            assert_eq!(&head(&folder).await, start, "{branch}");
+            assert_eq!(&head(&folder).await, commit, "{branch}");
             assert_eq!(std::fs::canonicalize(&folder.work_dir).unwrap().to_str(), Some(folder.work_dir.as_str()));
             // The worktree exists now, so another session can use it.
-            assert_eq!(prepare(Place::Worktree { path: folder.work_dir.clone() }).await.unwrap(), (folder, false));
+            assert_eq!(prepare(Place::Worktree { path: folder.work_dir.clone() }).await.unwrap(), kept(folder));
         }
-        let (folder, _) = prepare(Place::Worktree { path: detached.to_str().unwrap().into() }).await.unwrap();
+        let Prepared { folder, .. } = prepare(Place::Worktree { path: detached.to_str().unwrap().into() }).await.unwrap();
         assert_eq!((folder.work_dir.as_str(), folder.branch), (detached.to_str().unwrap(), None));
 
         let outside = root.join("outside");
@@ -1028,9 +1192,149 @@ mod tests {
         ] {
             assert_eq!(prepare(place).await.unwrap_err().code, code);
         }
+        // A session of a worktree that is gone keeps its path.
+        let gone = root.join(".herdsman-worktrees/repo/fix-old").to_str().unwrap().to_owned();
+        let stored = Folder { project_id: project.id.clone(), work_dir: gone.clone(), worktree: true, branch: None };
+        store::session_insert(&st.db.lock(), &stored, "echo", "ask", None).unwrap();
+        assert_ne!(prepare(new("fix/old", None)).await.unwrap().folder.work_dir, gone);
         let plain = store::project_add(&st.db.lock(), "plain", outside.to_str().unwrap()).unwrap();
-        assert_eq!(prepare_folder(&st, &plain, new("feature", None)).await.unwrap_err().code, "not_a_repo");
-        assert!(prepare_folder(&st, &plain, Place::Project).await.is_ok());
+        assert_eq!(prepare_folder(&st, &plain, new("feature", None), &start).await.unwrap_err().code, "not_a_repo");
+        assert!(prepare_folder(&st, &plain, Place::Project, &start).await.is_ok());
+    }
+}
+
+#[cfg(test)]
+mod start_tests {
+    use super::*;
+    use std::time::Duration;
+
+    struct Repo {
+        _root: tempfile::TempDir,
+        st: Arc<AppState>,
+        project: Project,
+        told: Arc<parking_lot::Mutex<Vec<String>>>,
+    }
+
+    impl Repo {
+        async fn new() -> Self {
+            let root = tempfile::tempdir().unwrap();
+            let dir = root.path().canonicalize().unwrap();
+            std::fs::create_dir(dir.join("repo")).unwrap();
+            let told = Arc::<parking_lot::Mutex<Vec<String>>>::default();
+            let log = told.clone();
+            let st = Arc::new(AppState::new(
+                Box::new(move |event, payload| if event == "session:starting" {
+                    assert_eq!(payload["id"], "chat");
+                    log.lock().push(["step", "state", "detail"].map(|key| payload[key].as_str().unwrap()).join(" "));
+                }),
+                store::open_memory().unwrap(), dir.join("data"), None, None, Default::default(),
+            ));
+            std::fs::create_dir(dir.join("data")).unwrap();
+            let project = store::project_add(&st.db.lock(), "repo", dir.join("repo").to_str().unwrap()).unwrap();
+            let repo = Self { _root: root, st, project, told };
+            for args in [
+                &["init", "-qb", "main"][..], &["config", "user.name", "Test"], &["config", "user.email", "test@example.com"],
+                &["commit", "-q", "--allow-empty", "-m", "Initial"], &["update-ref", "refs/remotes/origin/main", "HEAD"],
+            ] {
+                repo.git(args).await;
+            }
+            repo
+        }
+
+        async fn git(&self, args: &[&str]) -> String {
+            git::git(Path::new(&self.project.path), args).await.unwrap()
+        }
+
+        async fn create(&self, words: &str) -> AppResult<Session> {
+            // Without text there is nothing to ask Haiku.
+            let place = Place::NamedBranch { message: " ".into(), words: words.into(), base_ref: None };
+            create_session(&self.st, &self.project.id, place, "echo", None, None, Some("chat".into())).await
+        }
+
+        async fn assert_nothing_left(&self) {
+            assert_eq!(self.git(&["worktree", "list"]).await.lines().count(), 1);
+            assert_eq!(self.git(&["branch", "--format=%(refname:short)"]).await, "main\n");
+            assert!(store::session_all(&self.st.db.lock()).unwrap().is_empty());
+            assert!(self.st.starts.lock().is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_start_tells_its_steps_and_leaves_nothing_behind_when_it_fails() {
+        let repo = Repo::new().await;
+        repo.git(&["remote", "add", "origin", "/missing"]).await;
+        // hc is missing, so the agent cannot start.
+        assert_eq!(repo.create("sua loi").await.unwrap_err().code, "hc_missing");
+        let mut told = std::mem::take(&mut *repo.told.lock());
+        // The name and the fetch run at the same time.
+        told[..4].sort();
+        assert_eq!(told, [
+            "fetch running origin/main",
+            "fetch warning Could not fetch origin/main, so the branch starts from its last known commit.",
+            "name running ",
+            "name warning Haiku could not name the branch, so it is called sua-loi. The message has no text.",
+            "worktree running sua-loi", "worktree done sua-loi", "agent running ",
+        ]);
+        repo.assert_nothing_left().await;
+    }
+
+    #[tokio::test]
+    async fn a_worktree_that_git_cannot_finish_leaves_nothing_behind() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let repo = Repo::new().await;
+        repo.git(&["update-ref", "-d", "refs/remotes/origin/main"]).await;
+        let hook = Path::new(&repo.project.path).join(".git/hooks/post-checkout");
+        std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+        std::fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(repo.create("sua loi").await.unwrap_err().code, "worktree_failed");
+        repo.assert_nothing_left().await;
+
+        // An existing branch stays, also when the disk does not tell the names apart.
+        repo.git(&["branch", "topic"]).await;
+        for place in [
+            Place::Branch { branch: "topic".into() },
+            Place::NewBranch { branch: "Topic".into(), base_branch: None },
+        ] {
+            assert!(create_session(&repo.st, &repo.project.id, place, "echo", None, None, None).await.is_err());
+            assert_eq!(repo.git(&["worktree", "list"]).await.lines().count(), 1);
+            assert_eq!(repo.git(&["branch", "--format=%(refname:short)"]).await, "main\ntopic\n");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_user_can_cancel_a_start_until_its_agent_starts() {
+        let repo = Repo::new().await;
+        // A remote that never answers.
+        repo.git(&["remote", "add", "origin", "ext::sleep 60"]).await;
+        repo.git(&["config", "protocol.ext.allow", "always"]).await;
+        let started = std::time::Instant::now();
+        let (created, ()) = tokio::join!(repo.create("sua loi"), async {
+            while repo.told.lock().iter().all(|step| !step.starts_with("fetch")) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            assert!(repo.st.starts.lock()["chat"].send(true).is_ok());
+        });
+        assert_eq!(created.unwrap_err().code, "cancelled");
+        assert!(started.elapsed() < Duration::from_secs(10));
+        repo.assert_nothing_left().await;
+
+        // Cancelled after the worktree was made, while another start holds the lock.
+        repo.git(&["remote", "remove", "origin"]).await;
+        repo.git(&["update-ref", "-d", "refs/remotes/origin/main"]).await;
+        repo.told.lock().clear();
+        let lifecycle = crate::folder_terminal::LIFECYCLE.lock().await;
+        let (created, ()) = tokio::join!(repo.create("sua loi"), async {
+            while !repo.told.lock().iter().any(|step| step == "worktree done sua-loi") {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            assert!(repo.st.starts.lock()["chat"].send(true).is_ok());
+            drop(lifecycle);
+        });
+        assert_eq!(created.unwrap_err().code, "cancelled");
+        assert!(repo.told.lock().iter().all(|step| !step.starts_with("agent") && !step.starts_with("fetch")));
+        repo.assert_nothing_left().await;
     }
 }
 

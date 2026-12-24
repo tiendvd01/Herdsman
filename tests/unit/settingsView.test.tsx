@@ -9,6 +9,8 @@ vi.mock('@/lib/api', () => ({
     projectList: vi.fn(async () => [{ id: 'alpha', name: 'Alpha', path: '/projects/alpha' }, { id: 'beta', name: 'Beta', path: '/projects/beta', missing: true }]),
     projectRename: vi.fn(),
     projectActionList: vi.fn(),
+    projectSettingsGet: vi.fn(),
+    projectSettingsSet: vi.fn(),
     projectActionSave: vi.fn(),
     removedProjects: vi.fn(async () => []),
     sessionList: vi.fn(async () => []),
@@ -150,6 +152,9 @@ describe('SettingsView', () => {
   it('shows project settings inline, saves edits, and returns through the breadcrumb', async () => {
     vi.mocked(api.projectActionList).mockImplementation(async (id) => id === 'alpha'
       ? [{ id: 'setup', name: 'Worktree setup', command: 'pnpm install', on_worktree_create: true }] : []);
+    const defaults = { new_worktree: false, branch_instructions: null, default_branch_instructions: 'Short names.' };
+    vi.mocked(api.projectSettingsGet).mockResolvedValue(defaults);
+    vi.mocked(api.projectSettingsSet).mockImplementation(async (_, settings) => ({ ...defaults, ...settings }));
     vi.mocked(api.projectActionSave).mockImplementation(async (_, action) => ({ id: 'setup', ...action }));
     render(<SettingsView section="projects" />);
     const list = await screen.findByRole('list', { name: 'Registered projects' });
@@ -158,10 +163,25 @@ describe('SettingsView', () => {
     expect(screen.getByRole('heading', { name: 'Alpha' })).toBeTruthy();
     expect(screen.queryByRole('list', { name: 'Registered projects' })).toBeNull();
     expect(screen.getAllByRole('heading', { level: 3 }).map((item) => item.textContent)).toEqual([
-      'Actions', 'Close project',
+      'Worktrees', 'Actions', 'Close project',
     ]);
     const name = screen.getByRole<HTMLInputElement>('textbox', { name: 'Project name' });
     expect(name.value).toBe('Alpha');
+    const names = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Instructions for branch names' });
+    await waitFor(() => expect(names.value).toBe('Short names.'));
+    const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
+    expect(button('Reset to default').disabled).toBe(true);
+    fireEvent.change(screen.getByRole('combobox', { name: 'New sessions start in' }), { target: { value: 'worktree' } });
+    await waitFor(() => expect(api.projectSettingsSet).toHaveBeenLastCalledWith('alpha', { new_worktree: true, branch_instructions: null }));
+    fireEvent.change(names, { target: { value: 'Use team/' } });
+    fireEvent.click(button('Save instructions'));
+    await waitFor(() => expect(api.projectSettingsSet).toHaveBeenLastCalledWith('alpha', { new_worktree: true, branch_instructions: 'Use team/' }));
+    await waitFor(() => expect(button('Save instructions').disabled).toBe(true));
+    expect(names.value).toBe('Use team/');
+    fireEvent.click(button('Reset to default'));
+    await waitFor(() => expect(api.projectSettingsSet).toHaveBeenLastCalledWith('alpha', { new_worktree: true, branch_instructions: null }));
+    await waitFor(() => expect(names.value).toBe('Short names.'));
+
     const action = within(await screen.findByRole('list', { name: 'Actions' })).getByRole('button', { name: 'Edit Worktree setup' });
     expect(action.textContent).toContain('pnpm install');
     expect(action.textContent).toContain('New worktrees');

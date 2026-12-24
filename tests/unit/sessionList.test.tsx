@@ -35,6 +35,7 @@ vi.mock('@/lib/api', () => ({
     sessionPromptQueue: vi.fn(),
   },
   errMsg: String,
+  errCode: () => undefined,
 }));
 
 const MINUTE = 60_000;
@@ -65,7 +66,7 @@ beforeEach(() => {
   vi.mocked(api.openInRex).mockResolvedValue(undefined);
   vi.mocked(api.openInZed).mockResolvedValue(undefined);
   vi.mocked(api.openNeovimInRex).mockResolvedValue(undefined);
-  vi.mocked(api.gitBranches).mockResolvedValue({ is_repo: true, current: 'main', default_branch: 'main', branches: ['main'], checked_out: ['main'] });
+  vi.mocked(api.gitBranches).mockResolvedValue({ is_repo: true, current: 'main', default_branch: 'main', default_base: 'main', branches: ['main'], checked_out: ['main'] });
   useDrafts.setState(new Map(), true);
   useUiStore.setState({
     projectId: 'p1', screen: 'projects', sidebarOpen: true, sessionByProject: {}, statuses: {}, viewedCompletions: {},
@@ -308,8 +309,14 @@ describe('drafts', () => {
 
     // The list can have the session before its start is over.
     const started = testSession({ id: 'b', created_at: Date.now() });
-    sessions = [...sessions, started];
+    // Another session without a title is no part of this start, which does not have a session before its agent starts.
+    sessions = [...sessions, testSession({ id: 'cleared', created_at: Date.now() })];
     await act(() => refresh());
+    await waitFor(() => expect(names()).toEqual(['cleared', 'a']));
+    sessions = [sessions[0], started];
+    act(() => { useUiStore.getState().setNewSession(chat, { steps: { agent: { state: 'running', detail: '' } } }); });
+    await act(() => refresh());
+    await waitFor(() => expect(client.getQueryData<Session[]>(qk.sessionList)).toContainEqual(started));
     expect(names()).toEqual(['a']);
     await act(async () => { finish(started); });
     await waitFor(() => expect(names()).toEqual(['b', 'a']));

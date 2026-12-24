@@ -8,11 +8,12 @@ import { actionIcon } from '@/components/project/ProjectActions';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Input, Label } from '@/components/ui/input';
+import { Input, Label, NativeSelect } from '@/components/ui/input';
+import { toast } from '@/components/ui/toast';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { api, errMsg } from '@/lib/api';
-import { qk, useProjectActions, useSavedProjects } from '@/lib/queries';
-import type { Project, ProjectAction } from '@/lib/types';
+import { qk, useProjectActions, useProjectSettings, useSavedProjects } from '@/lib/queries';
+import type { Project, ProjectAction, ProjectSettings } from '@/lib/types';
 import { useUiStore } from '@/stores/useUiStore';
 
 export function ProjectsSettingsSection() {
@@ -114,6 +115,7 @@ function ProjectSettings({ project }: { project: Project }) {
         </div>
         {rename.isError && <Alert variant="destructive"><AlertDescription>{errMsg(rename.error)}</AlertDescription></Alert>}
       </form>
+      <Worktrees projectId={project.id} />
       <Actions projectId={project.id} />
       {!project.closed && (
         <section className="flex flex-col items-start gap-2 py-4">
@@ -124,6 +126,74 @@ function ProjectSettings({ project }: { project: Project }) {
         </section>
       )}
     </div>
+  );
+}
+
+function Worktrees({ projectId }: { projectId: string }) {
+  const id = useId();
+  const qc = useQueryClient();
+  const query = useProjectSettings(projectId);
+  const [draft, setDraft] = useState<string>();
+  const save = useMutation({
+    mutationFn: (change: Partial<ProjectSettings>) => {
+      const { new_worktree, branch_instructions } = query.data!;
+      return api.projectSettingsSet(projectId, { new_worktree, branch_instructions, ...change });
+    },
+    onSuccess: (saved, change) => {
+      qc.setQueryData(qk.projectSettings(projectId), saved);
+      if ('branch_instructions' in change) {
+        setDraft(undefined);
+        toast(saved.branch_instructions ? 'Saved the instructions for branch names.' : 'Branch names follow the default instructions.');
+      }
+    },
+    onError: (error) => toast(errMsg(error), 'error'),
+  });
+  const settings = query.data;
+  const saved = settings?.branch_instructions ?? settings?.default_branch_instructions ?? '';
+  const instructions = draft ?? saved;
+  const busy = !settings || save.isPending;
+
+  return (
+    <section className="flex flex-col gap-4 py-4">
+      <h3 className="font-display text-[15px] font-extrabold">Worktrees</h3>
+      {query.isError && (
+        <div className="flex items-center gap-2">
+          <p role="alert" className="text-sm">Could not load the settings of this project.</p>
+          <Button size="sm" variant="outline" onClick={() => void query.refetch()}>Retry</Button>
+        </div>
+      )}
+      <div className="flex max-w-2xl flex-wrap items-center justify-between gap-x-6 gap-y-2">
+        <div className="flex min-w-40 flex-1 flex-col gap-0.5">
+          <Label htmlFor={`${id}-place`} className="font-semibold">New sessions start in</Label>
+          <p id={`${id}-place-hint`} className="text-xs text-muted-foreground">You can choose another place in each new session.</p>
+        </div>
+        <NativeSelect id={`${id}-place`} aria-describedby={`${id}-place-hint`} className="h-8.5 w-48" disabled={busy}
+          value={settings?.new_worktree ? 'worktree' : 'project'} onChange={(event) => save.mutate({ new_worktree: event.target.value === 'worktree' })}>
+          <option value="project">Project folder</option>
+          <option value="worktree">New worktree</option>
+        </NativeSelect>
+      </div>
+      <form className="flex max-w-2xl flex-col gap-2" onSubmit={(event) => {
+        event.preventDefault();
+        if (!busy) save.mutate({ branch_instructions: instructions });
+      }}>
+        <Label htmlFor={`${id}-names`} className="font-semibold">Instructions for branch names</Label>
+        <p id={`${id}-names-hint`} className="text-xs text-muted-foreground">
+          Haiku follows them when it names the branch of a new worktree after your first message. The app adds that it must answer with the name only.
+        </p>
+        <textarea id={`${id}-names`} aria-describedby={`${id}-names-hint`} rows={8} spellCheck={false} disabled={busy} value={instructions}
+          className="w-full resize-y rounded-md border-[1.5px] border-input bg-code p-3 font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+          onChange={(event) => setDraft(event.target.value)} />
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" size="sm" disabled={busy || instructions === saved}>Save instructions</Button>
+          <Button size="sm" variant="outline" disabled={busy || instructions === settings?.default_branch_instructions}
+            onClick={() => {
+              if (settings?.branch_instructions) save.mutate({ branch_instructions: null });
+              else setDraft(undefined);
+            }}>Reset to default</Button>
+        </div>
+      </form>
+    </section>
   );
 }
 

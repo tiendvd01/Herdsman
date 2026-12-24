@@ -58,7 +58,11 @@ export function SessionList({ project, pulls }: { project: Project; pulls?: Proj
     return <SessionRow session={session} place={place} pull={pullOf(session, place)} onView={onView?.id === session.id} toggle={toggle} />;
   };
   // The list has a session before its start is over. Until then it shows as its chat, not as a row of its own.
-  const startedAt = Math.min(...chats.map((chat) => newSessions[chat]?.startedAt || Infinity));
+  const startedAt = Math.min(...chats.map((chat) => {
+    const start = newSessions[chat];
+    // Its session exists only once the agent starts. Naming the branch and fetching can take a while before that.
+    return (start?.steps.agent && start.startedAt) || Infinity;
+  }));
   const groups = sessionGroups((list.data ?? []).filter(({ project_id, title, created_at }) =>
     project_id === project.id && (title || created_at < startedAt)));
   const withoutRow = onView === null && !rows.includes(current);

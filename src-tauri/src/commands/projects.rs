@@ -132,6 +132,8 @@ pub struct BranchInfo {
     branches: Vec<String>,
     checked_out: Vec<String>,
     default_branch: Option<String>,
+    /// Where a new branch starts unless the user says otherwise, for example "origin/main".
+    default_base: Option<String>,
     current: Option<String>,
 }
 
@@ -159,9 +161,10 @@ pub(crate) async fn project_branches(project: &Project) -> AppResult<BranchInfo>
 
 async fn branches_in(dir: &Path) -> AppResult<BranchInfo> {
     if !git::is_repo(dir).await {
-        return Ok(BranchInfo { is_repo: false, branches: vec![], checked_out: vec![], default_branch: None, current: None });
+        return Ok(BranchInfo { is_repo: false, branches: vec![], checked_out: vec![], default_branch: None, default_base: None, current: None });
     }
     let (branches, checked_out) = git::branches_with_checkouts(dir).await?;
     let default_branch = git::default_branch(dir, &branches).await;
-    Ok(BranchInfo { is_repo: true, branches, checked_out, default_branch, current: git::current_branch(dir).await })
+    let default_base = git::default_base(dir).await?.map(|base| base.label().to_owned());
+    Ok(BranchInfo { is_repo: true, branches, checked_out, default_branch, default_base, current: git::current_branch(dir).await })
 }
