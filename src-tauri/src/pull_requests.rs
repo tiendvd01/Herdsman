@@ -18,6 +18,7 @@ use tokio::process::Command;
 use accounts::{Accounts, Signed};
 
 pub mod accounts;
+pub mod attachments;
 pub mod detail;
 pub mod items;
 pub mod mentions;

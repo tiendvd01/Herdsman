@@ -171,6 +171,83 @@ it('lists the open issues of every account and acts on one as the account of its
   expect(titles()).toEqual(['Work for me']);
 });
 
+it('lists the latest closed issues on demand and keeps the numbers of the open ones', async () => {
+  const issue = (number: number, title: string, stateReason: string | null = null) => ({
+    number, title, stateReason, updatedAt: '2026-12-01T02:15:00Z', labels: { nodes: [] }, comments: { totalCount: 0 },
+    assignees: { nodes: [{ login: 'me' }] }, author: { login: 'carol' },
+  });
+  let open = [issue(1, 'Open bug')];
+  let done = [issue(4, 'Fixed bug', 'COMPLETED'), issue(3, 'Odd idea', 'NOT_PLANNED'), issue(2, 'Same bug', 'DUPLICATE')];
+  let offline = false;
+  invoke.mockImplementation(async (command, args) => {
+    if (command === 'issue_mentions') return [
+      { threadId: '1', account: 'me', repository: 'me/app', number: 9, title: 'Ping', reason: 'mention', unread: true, updatedAt: '2026-12-01T02:15:00Z' },
+    ];
+    if (command === 'issue_list') return [
+      { repository: 'me/app', account: 'me', issues: args.closed && offline ? { error: { code: 'offline', message: 'No answer.' } } : { data: args.closed ? done : open } },
+    ];
+    if (command === 'issue_mention_context') return { viewer: 'me', title: 'Open bug', body: 'Fix it', comments: [], mentionedComment: null };
+    if (command === 'github_item') return { viewerPermission: 'WRITE', item: {
+      id: 'I_1', state: 'OPEN', viewerCanClose: true, viewerCanReopen: true, viewerCanLabel: true, viewerCanAssign: true, labels: { nodes: [] }, assignees: { nodes: [] },
+    } };
+    if (command === 'github_item_action') {
+      done = [issue(1, 'Open bug', 'COMPLETED'), ...done];
+      open = [];
+    }
+  });
+  const titles = () => screen.queryAllByRole('listitem').map((item) => within(item).getByRole('heading', { level: 3 }).textContent);
+  const reads = (closed: boolean) => invoke.mock.calls.filter(([command, args]) => command === 'issue_list' && args.closed === closed).length;
+  const choose = (name: string) => fireEvent.click(within(screen.getByRole('group', { name: 'Issue state' })).getByRole('button', { name }));
+  const hint = () => screen.queryByText('Only the latest closed issues, not all of them.');
+
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { staleTime: 2000 } } })}><IssuesView /></QueryClientProvider>);
+  expect(await screen.findByRole('heading', { name: 'Open bug' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Open', pressed: true })).toBeTruthy();
+  expect(hint()).toBeNull();
+  expect(reads(true)).toBe(0);
+
+  choose('Closed');
+  expect(screen.getByRole('status').textContent).toBe('Loading closed issues…');
+  expect(await screen.findByRole('heading', { name: 'Fixed bug' })).toBeTruthy();
+  expect(titles()).toEqual(['Fixed bug', 'Odd idea', 'Same bug']);
+  expect(screen.getAllByRole('listitem').map((item) => within(item).queryByText(/^(Completed|Not planned|Duplicate)$/)?.textContent)).toEqual([undefined, 'Not planned', 'Duplicate']);
+  expect(hint()).toBeTruthy();
+  expect(screen.getByRole('tab', { name: /^Assigned to Me.*1$/, selected: true })).toBeTruthy();
+
+  await openView(/^Created by Me.*0$/);
+  expect(screen.getByText('No closed issues created by you.')).toBeTruthy();
+  expect(hint()).toBeNull();
+  await openView(/^Inbox.*1$/);
+  expect(titles()).toEqual(['Ping']);
+  expect(screen.queryByRole('group', { name: 'Issue state' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Unread', pressed: true })).toBeTruthy();
+  await openView(/^Overview/);
+  expect(titles()).toEqual(['Fixed bug', 'Odd idea', 'Same bug']);
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'nothing' } });
+  expect(screen.getByText('No closed issues match your filters.')).toBeTruthy();
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } });
+  expect(reads(true)).toBe(1);
+
+  offline = true;
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  expect(await screen.findByText('me/app · Showing last known data. No answer.')).toBeTruthy();
+  expect(titles()).toEqual(['Fixed bug', 'Odd idea', 'Same bug']);
+  offline = false;
+
+  // A closed issue goes to the other list and its details stay.
+  choose('Open');
+  fireEvent.click(screen.getByRole('button', { name: /^Open bug.*View issue details/ }));
+  const detail = within(screen.getByRole('dialog', { name: 'Issue details' }));
+  fireEvent.click(await detail.findByRole('button', { name: 'Close issue' }));
+  expect(await screen.findByRole('tab', { name: /^Assigned to Me.*0$/ }, { timeout: 3000 })).toBeTruthy();
+  expect(titles()).toEqual([]);
+  expect(detail.getByRole('heading', { name: 'Open bug' })).toBeTruthy();
+  choose('Closed');
+  expect(await screen.findByRole('button', { name: /^Open bug.*View issue details/, expanded: true })).toBeTruthy();
+  expect(titles()).toEqual(['Open bug', 'Fixed bug', 'Odd idea', 'Same bug']);
+  expect(screen.getByRole('dialog', { name: 'Issue details' })).toBeTruthy();
+});
+
 it('copies the issue link and keeps the mention unread', async () => {
   invoke.mockImplementation(async (command) => command === 'issue_mentions' ? [{
     threadId: '1', account: 'alice', repository: 'org/app', number: 42, title: 'New issue', reason: 'mention',

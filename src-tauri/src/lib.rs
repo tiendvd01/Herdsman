@@ -505,6 +505,7 @@ pub fn run() {
             pull_requests::accounts::github_sign_in,
             pull_requests::accounts::github_sign_in_cancel,
             pull_requests::accounts::github_sign_out,
+            pull_requests::attachments::github_attachment,
             pull_requests::mentions::issue_mentions,
             pull_requests::mentions::issue_mention_open,
             pull_requests::mentions::issue_mention_mark_read,

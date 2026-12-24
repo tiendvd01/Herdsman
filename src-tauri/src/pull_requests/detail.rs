@@ -154,10 +154,11 @@ query($owner:String!, $name:String!, $number:Int!, $endCursor:String) {
   viewer { login }
   repository(owner:$owner,name:$name) {
     pullRequest(number:$number) {
+      headRefOid
       reviewThreads(first:100,after:$endCursor) {
         pageInfo { endCursor hasNextPage }
         nodes {
-          id path line originalLine isResolved isOutdated
+          id path line diffSide originalLine isResolved isOutdated
           comments(first:100) {
             totalCount
             nodes { id body createdAt author { login } }
@@ -186,9 +187,11 @@ async fn threads(gh: &GitHubCli, repo: &str, number: u64, account: &str) -> AppR
     let mut result = Vec::new();
     for page in graphql(gh, repo, THREADS_QUERY, &["-F", &field]).await? {
         verify_viewer(&page, account)?;
-        let nodes = &page["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"];
-        for thread in array(nodes)? {
+        let pull = &page["data"]["repository"]["pullRequest"];
+        for thread in array(&pull["reviewThreads"]["nodes"])? {
             let mut thread = thread.clone();
+            // The commit of its line, which can differ from the one that the other requests read.
+            thread["headSha"] = pull["headRefOid"].clone();
             let mut comments = array(&thread["comments"]["nodes"])?.clone();
             if thread["comments"]["totalCount"].as_u64().unwrap_or(0) > comments.len() as u64 {
                 let query = format!("query={REPLIES_QUERY}");
@@ -362,7 +365,7 @@ esac
         );
         write(
             "threads",
-            json!([{"data":{"viewer":{"login":"dev"},"repository":{"pullRequest":{"reviewThreads":{"nodes":[
+            json!([{"data":{"viewer":{"login":"dev"},"repository":{"pullRequest":{"headRefOid":HEAD,"reviewThreads":{"nodes":[
                 {"id":"resolved","isResolved":true,"comments":{"totalCount":0,"nodes":[]}},
                 {"id":"open","isResolved":false,"comments":{"totalCount":2,"nodes":[{"id":"first","createdAt":"2026-11-26T02:03:00Z"}]}}
             ]}}}}}]),
@@ -408,6 +411,7 @@ esac
         assert_eq!(jobs[1]["steps"][0]["name"], "Integration tests");
         assert_eq!(detail["threads"]["data"][0]["comments"][1]["id"], "second");
         assert_eq!(detail["threads"]["data"][1]["id"], "resolved");
+        assert_eq!(detail["threads"]["data"][1]["headSha"], HEAD);
         assert_eq!(detail["reviews"]["data"].as_array().unwrap().len(), 1);
     }
 }

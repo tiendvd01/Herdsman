@@ -71,10 +71,22 @@ export function matchesReadFilter(filter: ReadFilter, read: boolean) {
   return filter === 'All' || read === (filter === 'Read');
 }
 
-export function ReadFilterButtons({ label, value, disabled, onChange }: { label: string; value: ReadFilter; disabled?: boolean; onChange: (value: ReadFilter) => void }) {
+interface FilterButtonsProps<Filter extends string> {
+  label: string;
+  filters: readonly Filter[];
+  value: Filter;
+  disabled?: boolean;
+  onChange: (value: Filter) => void;
+}
+
+export function ReadFilterButtons(props: Omit<FilterButtonsProps<ReadFilter>, 'filters'>) {
+  return <FilterButtons filters={readFilters} {...props} />;
+}
+
+export function FilterButtons<Filter extends string>({ label, filters, value, disabled, onChange }: FilterButtonsProps<Filter>) {
   return (
     <div role="group" aria-label={label} className="flex gap-0.5 rounded-md border-[1.5px] border-edge bg-code p-0.5">
-      {readFilters.map((filter) => (
+      {filters.map((filter) => (
         <Button key={filter} variant={value === filter ? 'secondary' : 'ghost'} size="xs" className="h-6.5 rounded-sm"
           aria-pressed={value === filter} disabled={disabled} onClick={() => onChange(filter)}>
           {filter}

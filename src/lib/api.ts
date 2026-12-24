@@ -205,7 +205,10 @@ export type GitHubItemAction =
   | { type: 'markReady' }
   | { type: 'close' | 'reopen'; pull: boolean }
   | { type: 'label' | 'assignee'; id: string; on: boolean }
-  | { type: 'reviewer'; id: string };
+  | { type: 'reviewer'; id: string }
+  /** `head` is the commit that `line` belongs to. The left side has the deleted lines. */
+  | { type: 'lineComment'; head: string; path: string; line: number; side: 'LEFT' | 'RIGHT'; body: string }
+  | { type: 'reply'; thread: string; body: string };
 
 export interface PullRequestFile {
   filename: string;
@@ -217,11 +220,12 @@ export interface PullRequestFile {
   patch: string | null;
 }
 
-/** An open issue of a repository. */
+/** An issue of a repository. */
 export interface GitHubIssue {
   number: number;
   title: string;
   updatedAt: string;
+  stateReason: 'COMPLETED' | 'NOT_PLANNED' | 'DUPLICATE' | 'REOPENED' | null;
   author: { login: string } | null;
   assignees: Nodes<{ login: string }>;
   labels: Nodes<Omit<GitHubLabel, 'id'>>;
@@ -389,15 +393,16 @@ export const api = {
     invoke<void>('issue_mention_mark_read', { account, threadId }),
   issueMentionOpen: (repository: string, number: number, commentId?: number | null) =>
     invoke<void>('issue_mention_open', { repository, number, commentId: commentId ?? null }),
-  issueList: (githubAccount: string | null) => invoke<RepositoryIssues[]>('issue_list', { githubAccount }),
+  issueList: (githubAccount: string | null, closed: boolean) => invoke<RepositoryIssues[]>('issue_list', { githubAccount, closed }),
   githubItem: <Item extends IssueItem | PullItem>(account: string, repository: string, number: number) =>
     invoke<GitHubItem<Item>>('github_item', { account, repository, number }),
   githubItemOptions: (account: string, repository: string, search: string) =>
     invoke<{ labels: Nodes<GitHubLabel>; assignableUsers: Nodes<GitHubPerson> }>('github_item_options', { account, repository, search }),
   githubItemAction: (account: string, id: string, action: GitHubItemAction) =>
     invoke<void>('github_item_action', { account, id, action }),
-  pullRequestFiles: (account: string, repository: string, number: number) =>
-    invoke<PullRequestFile[]>('pull_request_files', { account, repository, number }),
+  /** Fails when `head` is not the latest commit. */
+  pullRequestFiles: (account: string, repository: string, number: number, head: string) =>
+    invoke<PullRequestFile[]>('pull_request_files', { account, repository, number, head }),
   notesList: () => invoke<Note[]>('notes_list'),
   noteRemove: (id: string) => invoke<void>('note_remove', { id }),
   /** Claude writes what `instruction` asks for as bullets and adds them to the end of that day's note. */
@@ -408,6 +413,7 @@ export const api = {
   githubSignIn: (onCode: (code: string) => void) => invoke<string | null>('github_sign_in', { onCode: new Channel(onCode) }),
   githubSignInCancel: () => invoke<void>('github_sign_in_cancel'),
   githubSignOut: (login: string) => invoke<void>('github_sign_out', { login }),
+  githubAttachment: (account: string, url: string) => invoke<ArrayBuffer>('github_attachment', { account, url }),
   fontFamilies: () => invoke<string[]>('font_families'),
   terminalFontData: (family: string) => invoke<ArrayBuffer>('terminal_font_data', { family }),
   themeFiles: () => invoke<ThemeFile[]>('theme_files'),

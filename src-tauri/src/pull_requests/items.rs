@@ -1,4 +1,4 @@
-//! What the user can do on a pull request or an issue, and the open issues of the projects.
+//! What the user can do on a pull request or an issue, and the issues of the projects.
 use super::{
     accounts::{signed_in_as, Accounts, Signed},
     api, command,
@@ -13,7 +13,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 use tauri::State;
 
 const ITEM_QUERY: &str = r#"
@@ -86,17 +86,28 @@ pub async fn github_item_options(
     Ok(page["data"]["repository"].clone())
 }
 
-/// The first 100 changed files of a pull request with their patches.
+async fn read_files(gh: &GitHubCli, repo: &str, number: u64, head: &str) -> AppResult<Value> {
+    let pull = format!("repos/{repo}/pulls/{number}");
+    let endpoint = format!("{pull}/files?per_page=100");
+    let fields = "[.[] | {filename, previous_filename, status, additions, deletions, patch}]";
+    let files = api(gh, &[&endpoint, "--jq", fields]).await?;
+    // GitHub gives the files of its latest commit, and a comment needs the commit of its line.
+    if api(gh, &[&pull]).await?["head"]["sha"].as_str() != Some(head) {
+        return Err(error("changed", "The pull request changed while its files loaded. Try again shortly."));
+    }
+    Ok(files)
+}
+
+/// The first 100 changed files of a pull request with their patches, as of the commit `head`.
 #[tauri::command]
 pub async fn pull_request_files(
     account: String,
     repository: String,
     number: u64,
+    head: String,
 ) -> AppResult<Value> {
     let repo = issue_repository(&repository, number)?;
-    let endpoint = format!("repos/{repo}/pulls/{number}/files?per_page=100");
-    let fields = "[.[] | {filename, previous_filename, status, additions, deletions, patch}]";
-    api(&signed_in_as(&account).await?, &[&endpoint, "--jq", fields]).await
+    read_files(&signed_in_as(&account).await?, &repo, number, &head).await
 }
 
 #[derive(Deserialize)]
@@ -113,12 +124,18 @@ pub enum ItemAction {
     Label { id: String, on: bool },
     Assignee { id: String, on: bool },
     Reviewer { id: String },
+    /// Comments at once on a line of the commit `head`.
+    LineComment { head: String, path: String, line: u32, side: String, body: String },
+    Reply { thread: String, body: String },
 }
 
 /// The mutation of an action, and its variables besides the id of the item.
 fn mutation(action: ItemAction) -> AppResult<(&'static str, Vec<(&'static str, String)>)> {
     Ok(match action {
-        ItemAction::Comment { body } | ItemAction::Review { approve: false, body }
+        ItemAction::Comment { body }
+        | ItemAction::Review { approve: false, body }
+        | ItemAction::LineComment { body, .. }
+        | ItemAction::Reply { body, .. }
             if body.trim().is_empty() =>
         {
             return Err(error("text", "Write something first."));
@@ -183,6 +200,14 @@ fn mutation(action: ItemAction) -> AppResult<(&'static str, Vec<(&'static str, S
             "mutation($id:ID!,$user:ID!){requestReviews(input:{pullRequestId:$id,userIds:[$user],union:true}){pullRequest{reviewRequests(first:100){nodes{requestedReviewer{... on User{id}}}}}}}",
             vec![("user", id)],
         ),
+        ItemAction::LineComment { head, path, line, side, body } => (
+            "mutation($id:ID!,$head:GitObjectID!,$path:String!,$line:Int!,$side:DiffSide!,$body:String!){addPullRequestReview(input:{pullRequestId:$id,event:COMMENT,commitOID:$head,threads:[{path:$path,line:$line,side:$side,body:$body}]}){clientMutationId}}",
+            vec![("head", head), ("path", path), ("line", line.to_string()), ("side", side), ("body", body)],
+        ),
+        ItemAction::Reply { thread, body } => (
+            "mutation($thread:ID!,$body:String!){addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$thread,body:$body}){clientMutationId}}",
+            vec![("thread", thread), ("body", body)],
+        ),
     })
 }
 
@@ -196,7 +221,9 @@ async fn act(gh: &GitHubCli, id: &str, action: ItemAction) -> AppResult<()> {
     cmd.args(["api", "--hostname", "github.com", "graphql"])
         .args(["-f", &format!("query={query}"), "-f", &format!("id={id}")]);
     for (name, value) in variables {
-        cmd.args(["-f", &format!("{name}={value}")]);
+        // -F sends a number, but it also reads a file when a text starts with @.
+        let flag = if name == "line" { "-F" } else { "-f" };
+        cmd.args([flag, &format!("{name}={value}")]);
     }
     let unanswered = |issue: AppError| match issue.code.as_str() {
         "offline" => error("offline", "GitHub did not answer, so this may have gone through. Check on GitHub before you try again."),
@@ -233,23 +260,49 @@ query($owner:String!, $name:String!, $endCursor:String) {
   repository(owner:$owner,name:$name) {
     issues(states:OPEN,first:100,after:$endCursor,orderBy:{field:UPDATED_AT,direction:DESC}) {
       pageInfo { endCursor hasNextPage }
-      nodes {
-        number title updatedAt author { login }
-        assignees(first:20) { nodes { login } }
-        labels(first:10) { nodes { name color } }
-        comments { totalCount }
-      }
+      nodes { ...fields }
     }
   }
 }"#;
 
-async fn open_issues(gh: &GitHubCli, repo: &str, account: &str) -> AppResult<Vec<Value>> {
+// The latest of a busy repository can miss those of the user. Without `pageInfo` only one page is read.
+const CLOSED_ISSUES_QUERY: &str = r#"
+query($owner:String!, $name:String!, $login:String!) {
+  viewer { login }
+  repository(owner:$owner,name:$name) {
+    issues(states:CLOSED,first:100,orderBy:{field:UPDATED_AT,direction:DESC}) { nodes { ...fields } }
+    assigned: issues(states:CLOSED,first:100,filterBy:{assignee:$login},orderBy:{field:UPDATED_AT,direction:DESC}) { nodes { ...fields } }
+    created: issues(states:CLOSED,first:100,filterBy:{createdBy:$login},orderBy:{field:UPDATED_AT,direction:DESC}) { nodes { ...fields } }
+  }
+}"#;
+
+const ISSUE_FIELDS: &str = r#"
+fragment fields on Issue {
+  number title updatedAt stateReason author { login }
+  assignees(first:20) { nodes { login } }
+  labels(first:10) { nodes { name color } }
+  comments { totalCount }
+}"#;
+
+/// All open issues of a repository, or the latest closed ones, newest first.
+async fn read_issues(gh: &GitHubCli, repo: &str, account: &str, closed: bool) -> AppResult<Vec<Value>> {
+    let login = format!("login={account}");
+    let (query, variables) = if closed {
+        (CLOSED_ISSUES_QUERY, vec!["-f", login.as_str()])
+    } else {
+        (ISSUES_QUERY, Vec::new())
+    };
     let mut issues = Vec::new();
-    for page in graphql(gh, repo, ISSUES_QUERY, &[]).await? {
+    for page in graphql(gh, repo, &format!("{query}{ISSUE_FIELDS}"), &variables).await? {
         verify_viewer(&page, account)?;
-        let nodes = page["data"]["repository"]["issues"]["nodes"].as_array();
-        issues.extend(nodes.into_iter().flatten().cloned());
+        for list in ["issues", "assigned", "created"] {
+            let nodes = page["data"]["repository"][list]["nodes"].as_array();
+            issues.extend(nodes.into_iter().flatten().cloned());
+        }
     }
+    let mut seen = HashSet::new();
+    issues.retain(|issue| seen.insert(issue["number"].as_u64()));
+    issues.sort_by(|a, b| b["updatedAt"].as_str().cmp(&a["updatedAt"].as_str()));
     Ok(issues)
 }
 
@@ -260,12 +313,13 @@ pub struct RepositoryIssues {
     issues: Part<Vec<Value>>,
 }
 
-/// The open issues of each repository of the projects.
+/// The open issues of each repository of the projects, or the latest closed ones.
 #[tauri::command]
 pub async fn issue_list(
     st: State<'_, Arc<AppState>>,
     accounts: State<'_, Accounts>,
     github_account: Option<String>,
+    closed: bool,
 ) -> AppResult<Vec<RepositoryIssues>> {
     let repositories = project_repositories(&st).await?;
     if repositories.is_empty() {
@@ -275,7 +329,7 @@ pub async fn issue_list(
     let mut jobs = tokio::task::JoinSet::new();
     for (repository, Signed { login, gh }) in signed {
         jobs.spawn(async move {
-            let issues = open_issues(&gh, &repository, &login).await.into();
+            let issues = read_issues(&gh, &repository, &login, closed).await.into();
             RepositoryIssues { repository, account: login, issues }
         });
     }
@@ -332,6 +386,11 @@ cat reply; cat stderr >&2; exit "$(cat status)"
         let args = fs::read_to_string(dir.path().join("args")).unwrap();
         assert!(args.contains("expectedHeadOid:$head") && args.contains(&format!("head={head}")));
 
+        let on_line = json!({ "type": "lineComment", "head": head, "path": "@a.rs", "line": 12, "side": "LEFT", "body": body });
+        act(&gh, "PR_1", action(on_line)).await.unwrap();
+        let args = fs::read_to_string(dir.path().join("args")).unwrap();
+        assert!(args.ends_with(&format!("-f\nhead={head}\n-f\npath=@a.rs\n-F\nline=12\n-f\nside=LEFT\n-f\nbody={body}\n")));
+
         let refused = json!({ "data": null, "errors": [{ "message": "At least 1 approving review is required." }] });
         answer(refused, "gh: At least 1 approving review is required.", "1");
         let approve = || action(json!({ "type": "review", "approve": true, "body": "" }));
@@ -343,8 +402,10 @@ cat reply; cat stderr >&2; exit "$(cat status)"
         assert!(issue.code == "offline" && issue.message.contains("may have gone through"));
 
         fs::remove_file(dir.path().join("args")).unwrap();
-        for kind in ["comment", "review"] {
-            let empty = action(json!({ "type": kind, "approve": false, "body": " \n" }));
+        for kind in ["comment", "review", "lineComment", "reply"] {
+            let empty = action(json!({
+                "type": kind, "approve": false, "head": head, "path": "a.rs", "line": 1, "side": "RIGHT", "thread": "T", "body": " \n"
+            }));
             assert_eq!(act(&gh, "PR_1", empty).await.unwrap_err().code, "text");
         }
         assert!(!dir.path().join("args").exists());
@@ -368,6 +429,8 @@ cat reply; cat stderr >&2; exit "$(cat status)"
             (json!({ "type": "assignee", "id": "U", "on": true }), "addAssigneesToAssignable", "user"),
             (json!({ "type": "assignee", "id": "U", "on": false }), "removeAssigneesFromAssignable", "user"),
             (json!({ "type": "reviewer", "id": "U" }), "requestReviews", "user"),
+            (json!({ "type": "lineComment", "head": "a", "path": "a.rs", "line": 1, "side": "LEFT", "body": "Hi" }), "addPullRequestReview", "head path line side body"),
+            (json!({ "type": "reply", "thread": "T", "body": "Hi" }), "addPullRequestReviewThreadReply", "thread body"),
         ] {
             let (query, given) = mutation(action(sent)).unwrap();
             assert!(query.contains(&format!("{{{name}(input:")), "{name}: {query}");
@@ -376,6 +439,17 @@ cat reply; cat stderr >&2; exit "$(cat status)"
                 assert!(query.contains(&format!("${variable}:")), "{name}: {variable}");
             }
         }
+    }
+
+    #[tokio::test]
+    async fn files_of_another_commit_are_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let gh = fake_gh(dir.path());
+        for (file, text) in [("reply", r#"{"head":{"sha":"new"}}"#), ("stderr", ""), ("status", "0")] {
+            fs::write(dir.path().join(file), text).unwrap();
+        }
+        read_files(&gh, "acme/api", 4, "new").await.unwrap();
+        assert_eq!(read_files(&gh, "acme/api", 4, "old").await.unwrap_err().code, "changed");
     }
 
     #[tokio::test]
@@ -402,12 +476,34 @@ cat reply; cat stderr >&2; exit "$(cat status)"
         for (file, text) in [("reply", json!([page(2), page(1)]).to_string()), ("stderr", String::new()), ("status", "0".into())] {
             fs::write(dir.path().join(file), text).unwrap();
         }
-        assert_eq!(open_issues(&gh, "me/app", "me").await.unwrap(), [json!({ "number": 2 }), json!({ "number": 1 })]);
-        assert_eq!(open_issues(&gh, "me/app", "work").await.unwrap_err().code, "access");
+        assert_eq!(read_issues(&gh, "me/app", "me", false).await.unwrap(), [json!({ "number": 2 }), json!({ "number": 1 })]);
+        let args = fs::read_to_string(dir.path().join("args")).unwrap();
+        assert!(args.contains("--paginate") && args.contains("states:OPEN,first:100,after:$endCursor") && args.contains("hasNextPage"));
+        assert_eq!(read_issues(&gh, "me/app", "work", false).await.unwrap_err().code, "access");
 
         fs::write(dir.path().join("status"), "1").unwrap();
         fs::write(dir.path().join("stderr"), "gh: Could not resolve to a Repository").unwrap();
-        let list = RepositoryIssues { repository: "me/app".into(), account: "me".into(), issues: open_issues(&gh, "me/app", "me").await.into() };
+        let list = RepositoryIssues { repository: "me/app".into(), account: "me".into(), issues: read_issues(&gh, "me/app", "me", false).await.into() };
         assert_eq!(json!(list)["issues"]["error"]["code"], "access");
+    }
+
+    #[tokio::test]
+    async fn closed_issues_are_listed_once_and_newest_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let gh = fake_gh(dir.path());
+        let nodes = |days: &[u64]| {
+            let nodes: Vec<Value> = days.iter().map(|day| json!({ "number": day, "updatedAt": format!("2026-12-{day:02}T02:15:00Z") })).collect();
+            json!({ "nodes": nodes })
+        };
+        let repository = json!({ "issues": nodes(&[9, 8]), "assigned": nodes(&[8, 2]), "created": nodes(&[9, 5, 2]) });
+        let reply = json!([{ "data": { "viewer": { "login": "Me" }, "repository": repository } }]);
+        for (file, text) in [("reply", reply.to_string().as_str()), ("stderr", ""), ("status", "0")] {
+            fs::write(dir.path().join(file), text).unwrap();
+        }
+        let issues = read_issues(&gh, "me/app", "me", true).await.unwrap();
+        assert_eq!(issues.iter().map(|issue| issue["number"].as_u64().unwrap()).collect::<Vec<_>>(), [9, 8, 5, 2]);
+        let args = fs::read_to_string(dir.path().join("args")).unwrap();
+        assert!(args.ends_with("-f\nlogin=me\n") && args.contains("states:CLOSED"));
+        assert!(!args.contains("states:OPEN") && !args.contains("pageInfo"));
     }
 }

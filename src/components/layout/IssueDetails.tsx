@@ -15,7 +15,7 @@ const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', tim
 /** An issue in a list. In the lists of notifications it comes with the one about it. */
 export type ListedIssue = Omit<IssueMention, 'threadId' | 'reason' | 'unread'>
   & Partial<Pick<IssueMention, 'threadId' | 'reason' | 'unread'>>
-  & Partial<Pick<GitHubIssue, 'author' | 'labels' | 'comments'>>;
+  & Partial<Pick<GitHubIssue, 'author' | 'labels' | 'comments' | 'stateReason'>>;
 
 export function issueDetailOptions({ account, repository, number }: ListedIssue) {
   return queryOptions({

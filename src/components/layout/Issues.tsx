@@ -16,7 +16,7 @@ import { CheckWithAiDialog } from './CheckWithAiDialog';
 import { CopyGitHubLinkButton } from './CopyGitHubLinkButton';
 import { GitHubDetailDrawer } from './GitHubDetailDrawer';
 import { LabelChip } from './GitHubItem';
-import { GitHubListLayout, listDrawerClass, matchesReadFilter, ReadFilterButtons, type ReadFilter } from './GitHubListLayout';
+import { FilterButtons, GitHubListLayout, listDrawerClass, matchesReadFilter, ReadFilterButtons, type ReadFilter } from './GitHubListLayout';
 import { IssueDetails, issueDetailOptions, type ListedIssue } from './IssueDetails';
 import { keepWhileOffline } from './PullRequestActivity';
 
@@ -104,24 +104,25 @@ function IssueReadButton({ issue, onClick }: { issue: ListedIssue; onClick: () =
   );
 }
 
-/** The open issues of the repositories of the projects. */
-function useIssueLists() {
+/** The open issues of the repositories of the projects, or the latest closed ones. */
+function useIssueLists(closed: boolean, shown = true) {
   const account = useUiStore((state) => state.githubAccount);
   const client = useQueryClient();
-  const queryKey = ['issues', account];
+  const queryKey = ['issues', account, closed];
   return useQuery({
     queryKey,
     queryFn: async () => {
-      const lists = await api.issueList(account);
+      const lists = await api.issueList(account, closed);
       const old = client.getQueryData<RepositoryIssues[]>(queryKey);
       return lists.map((list) => ({
         ...list,
         issues: keepWhileOffline(list.issues, old?.find(({ account, repository }) => account === list.account && repository === list.repository)?.issues),
       }));
     },
-    enabled: isTauri(),
+    enabled: isTauri() && shown,
     retry: false,
-    refetchInterval: 60_000,
+    // Up to 300 closed issues of each repository every minute could reach the hourly rate limit of GitHub.
+    refetchInterval: closed ? 5 * 60_000 : 60_000,
   });
 }
 
@@ -136,6 +137,11 @@ type View = typeof views[number]['key'];
 
 /** The views that list what GitHub notified the user about, with its read state. */
 const isNotified = (view: View) => view === 'mentioned' || view === 'inbox';
+
+const issueStates = ['Open', 'Closed'] as const;
+
+/** Why an issue was closed, when it was not completed. */
+const closedReasons: Record<string, string> = { NOT_PLANNED: 'Not planned', DUPLICATE: 'Duplicate' };
 
 function issueKey({ threadId, repository, number }: ListedIssue) {
   return threadId ?? `${repository}#${number}`;
@@ -154,6 +160,7 @@ export function IssuesView() {
   const checkTrigger = useRef<HTMLButtonElement | null>(null);
   const [view, setView] = useState<View>('assigned');
   const [readFilter, setReadFilter] = useState<ReadFilter>('Unread');
+  const [issueState, setIssueState] = useState<typeof issueStates[number]>('Open');
   const scroll = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (scroll.current) scroll.current.scrollTop = 0;
@@ -165,9 +172,13 @@ export function IssuesView() {
     return next;
   });
   const mentions = useIssueMentions();
-  const lists = useIssueLists();
   const notified = isNotified(view);
+  const closed = !notified && issueState === 'Closed';
+  const openLists = useIssueLists(false);
+  const closedLists = useIssueLists(true, closed);
+  const lists = closed ? closedLists : openLists;
   const query = notified ? mentions : lists;
+  const noun = closed ? 'closed issues' : 'issues';
   const [localUnread, setLocalUnread] = useState(readLocalUnread);
   useEffect(() => setSelected(undefined), [githubAccount]);
 
@@ -211,7 +222,7 @@ export function IssuesView() {
   }
   const term = search.trim().toLowerCase();
   const allMentions = (mentions.data ?? []).map((m) => (localUnread.has(m.threadId) ? { ...m, unread: true } : m));
-  function issuesOf(key: View): ListedIssue[] {
+  function issuesOf(key: View, lists = openLists): ListedIssue[] {
     if (isNotified(key)) return allMentions.filter(({ reason }) => key === 'inbox' || reason === 'mention');
     return (lists.data ?? []).flatMap(({ account, repository, issues }) => {
       const isMe = (person: { login: string } | null) => person?.login.toLowerCase() === account.toLowerCase();
@@ -222,9 +233,9 @@ export function IssuesView() {
   }
   function countOf(key: View) {
     if (isNotified(key)) return mentions.data && issuesOf(key).filter(({ unread }) => unread).length;
-    return key === 'overview' ? undefined : lists.data && issuesOf(key).length;
+    return key === 'overview' ? undefined : openLists.data && issuesOf(key).length;
   }
-  const issues = issuesOf(view).filter(({ unread, repository, number, title }) =>
+  const issues = issuesOf(view, lists).filter(({ unread, repository, number, title }) =>
     (!notified || matchesReadFilter(readFilter, !unread)) && `${repository} #${number} ${title}`.toLowerCase().includes(term),
   );
   const failures = notified ? [] : lists.data?.filter(({ issues }) => issues.error) ?? [];
@@ -264,7 +275,14 @@ export function IssuesView() {
         </GitHubDetailDrawer>
       }>
       <div className="flex min-w-0 flex-col gap-3">
-        {desktop && notified && <div className="flex"><ReadFilterButtons label="Read status" value={readFilter} onChange={setReadFilter} /></div>}
+        {desktop && (
+          <div className="flex flex-wrap items-center gap-2">
+            {notified
+              ? <ReadFilterButtons label="Read status" value={readFilter} onChange={setReadFilter} />
+              : <FilterButtons label="Issue state" filters={issueStates} value={issueState} onChange={setIssueState} />}
+            {closed && (issues.length > 0 || term) && <p className="text-xs text-muted-foreground">Only the latest closed issues, not all of them.</p>}
+          </div>
+        )}
         {query.isError && (
           <Alert variant={query.data ? 'default' : 'destructive'}><AlertDescription>{errMsg(query.error)}</AlertDescription></Alert>
         )}
@@ -273,13 +291,14 @@ export function IssuesView() {
             <AlertDescription>{repository} · {issues.data && 'Showing last known data. '}{issues.error?.message}</AlertDescription>
           </Alert>
         ))}
-        {desktop && query.isPending && <p role="status" className="text-sm text-muted-foreground">Loading issues…</p>}
+        {desktop && query.isPending && <p role="status" className="text-sm text-muted-foreground">Loading {noun}…</p>}
         {(!desktop || (query.data && issues.length === 0)) && (
           <Empty>
             <EmptyMedia><CircleDot aria-hidden="true" /></EmptyMedia>
             <EmptyDescription>
               {!desktop ? 'Issues are available in the desktop app.' :
-                term || (notified && readFilter !== 'All') ? 'No issues match your filters.' : views.find(({ key }) => key === view)?.empty}
+                term || (notified && readFilter !== 'All') ? `No ${noun} match your filters.` :
+                  views.find(({ key }) => key === view)?.empty.replace('open', closed ? 'closed' : 'open')}
             </EmptyDescription>
           </Empty>
         )}
@@ -295,8 +314,9 @@ export function IssuesView() {
             </h2>
           {!collapsed.has(repository) && <ul aria-label={`Issues in ${repository}`} className="flex flex-col divide-y divide-border overflow-hidden rounded-lg border-[1.5px] border-edge bg-surface">
             {items.map((issue) => {
-              const { threadId, number, title, reason, unread, updatedAt, author, labels, comments } = issue;
+              const { threadId, number, title, reason, unread, updatedAt, stateReason, author, labels, comments } = issue;
               const key = issueKey(issue);
+              const closedReason = closedReasons[stateReason ?? ''];
               const date = new Date(updatedAt);
               return (
                 <li key={key} className="relative flex min-w-0 items-center justify-between gap-3 p-3 outline-edge hover:bg-muted has-aria-expanded:z-10 has-aria-expanded:bg-selected has-aria-expanded:outline-[1.5px]">
@@ -317,6 +337,7 @@ export function IssuesView() {
                       <h3 className="wrap-anywhere text-sm font-semibold">{title}</h3>
                       {reason === 'assign' && <Badge>Assigned</Badge>}
                       {unread && <Badge variant="warn">Unread</Badge>}
+                      {closedReason && <Badge>{closedReason}</Badge>}
                     </div>
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
                       <span className="font-mono wrap-anywhere">{repository} #{number}</span>

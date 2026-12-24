@@ -5,7 +5,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { errCode, errMsg, type ApiError, type Part, type PullItem } from '@/lib/api';
 import { cn } from '@/lib/utils';
-import type { ComponentProps, ReactNode } from 'react';
+import { useState, type ComponentProps, type ReactNode } from 'react';
 import { GitHubDetailLink, GitHubDetailMarkdown } from './GitHubDetailMarkdown';
 
 type CheckRun = { id: string; name?: string; context?: string; status?: string; state?: string; conclusion?: string | null; detailsUrl?: string; targetUrl?: string };
@@ -14,7 +14,8 @@ type Job = Omit<Step, 'number'> & { id: number; steps?: Step[] | null };
 type Workflow = Omit<Job, 'steps'> & { run_attempt: number; html_url: string; jobs: Part<Job[]> };
 type Review = { id: number; body: string; submitted_at?: string; state?: string; user?: { login?: string } | null };
 type Comment = { id: string; body: string; createdAt?: string; author?: { login?: string } | null };
-type Thread = { id: string; path?: string; line?: number | null; originalLine?: number | null; isResolved: boolean; isOutdated: boolean; comments: Comment[] };
+/** `line` is a line of the commit `headSha`. */
+export type Thread = { id: string; headSha?: string; path?: string; line?: number | null; diffSide?: 'LEFT' | 'RIGHT'; originalLine?: number | null; isResolved: boolean; isOutdated: boolean; comments: Comment[] };
 export type PullRequestActivity = {
   headSha: string;
   body: string;
@@ -129,9 +130,11 @@ export function chipFor(status?: string | null, conclusion?: string | null): Chi
   return key ? statuses[key] ?? unknown : unknown;
 }
 
-function Disclosure({ summary, children }: { summary: ReactNode; children: ReactNode }) {
+export function Disclosure({ summary, startsOpen = false, onToggle, children }: { summary: ReactNode; startsOpen?: boolean; onToggle?: ComponentProps<'details'>['onToggle']; children: ReactNode }) {
+  // From then on only the user opens and closes it.
+  const [open] = useState(startsOpen);
   return (
-    <details className="overflow-hidden rounded-lg border border-border bg-surface">
+    <details open={open} onToggle={onToggle} className="overflow-hidden rounded-lg border border-border bg-surface">
       <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 px-3 py-2 text-xs hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
         <ChevronRight aria-hidden="true" className="size-4 shrink-0 [[open]>summary>&]:rotate-90" />
         {summary}
@@ -238,7 +241,7 @@ export function PullRequestCi({ query, previousCommit }: { query: ActivityQuery;
   );
 }
 
-function Metadata({ author, date }: { author?: string; date?: string }) {
+export function Metadata({ author, date }: { author?: string; date?: string }) {
   return (
     <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
       <span className="min-w-0 wrap-anywhere">{author || 'Unknown author'}</span>
