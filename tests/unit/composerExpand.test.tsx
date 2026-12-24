@@ -155,6 +155,34 @@ it('shows a single usage limit banner above the composer and keeps duplicate war
   expect(screen.queryByText(updated)).toBeNull();
 });
 
+it('keeps a dismissed usage limit warning away in every session until the limit resets', () => {
+  const resetsAt = Date.now() + 86_400_000;
+  const warn = (id: string, seq: number, message: string, resets_at: number, tone: 'warning' | 'error' = 'warning') => act(() => {
+    useSessionStore.getState().applyEvents(id, [{ seq, ts: Date.now(), type: 'session_notice', tone, message, usage_limit: { resets_at } }]);
+  });
+  const almost = (pct: number) => `Claude weekly limit almost reached. ${pct}% used.`;
+  const view = renderComposer();
+  warn(session.id, 1, almost(85), resetsAt);
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss usage limit warning' }));
+  expect(screen.queryByText(almost(85))).toBeNull();
+  expect(JSON.parse(localStorage.getItem('herdsman-ui')!).state.dismissedLimits)
+    .toEqual({ 'Claude weekly limit almost reached': resetsAt });
+  view.unmount();
+
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <TooltipProvider><Composer session={{ ...session, id: 's2' }} status="idle" mode="ask" /></TooltipProvider>
+    </QueryClientProvider>,
+  );
+  warn('s2', 1, almost(92), resetsAt);
+  expect(screen.queryByText(almost(92))).toBeNull();
+  const blocked = 'Claude weekly limit reached. Requests are blocked.';
+  warn('s2', 2, blocked, resetsAt, 'error');
+  expect(screen.getByText(blocked)).toBeTruthy();
+  warn('s2', 3, almost(80), resetsAt + 7 * 86_400_000);
+  expect(screen.getByText(almost(80))).toBeTruthy();
+});
+
 it.each(['working', 'blocked'] as const)('replaces Send with Queue message and a separate Stop when %s', async (status) => {
   const view = renderComposer();
   fireEvent.change(box(), { target: { value: 'Next message' } });

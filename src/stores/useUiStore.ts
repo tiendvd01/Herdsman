@@ -122,6 +122,9 @@ interface UiState {
   setNoteDialog: (dialog: { date?: string } | null) => void;
   statuses: Record<string, LiveStatus>;
   viewedCompletions: Record<string, string>;
+  /** The reset time of the usage window in which the user dismissed each limit warning. */
+  dismissedLimits: Record<string, number>;
+  dismissLimit: (limit: string, resetsAt: number) => void;
   // Transient UI state (not persisted)
   agentOutput: { sessionId: string; toolKey: string } | null;
   showAgentOutput: (sessionId: string, toolKey: string) => void;
@@ -242,6 +245,8 @@ export const useUiStore = create<UiState>()(
       githubAccount: null,
       statuses: {},
       viewedCompletions: {},
+      dismissedLimits: {},
+      dismissLimit: (limit, resetsAt) => set((s) => ({ dismissedLimits: { ...s.dismissedLimits, [limit]: resetsAt } })),
       cmdOpen: false,
       addProjectOpen: false,
       screen: 'projects',
@@ -342,6 +347,7 @@ export const useUiStore = create<UiState>()(
         githubAccount: s.githubAccount,
         notesModel: s.notesModel,
         viewedCompletions: s.viewedCompletions,
+        dismissedLimits: s.dismissedLimits,
       }),
     },
   ),
