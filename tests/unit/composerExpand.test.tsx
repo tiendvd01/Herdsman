@@ -9,6 +9,8 @@ vi.mock('@/lib/api', () => ({
   api: {
     sessionCreate: vi.fn(),
     sessionClose: vi.fn(async () => {}),
+    sessionRestoresWorktree: vi.fn(),
+    sessionResume: vi.fn(),
     sessionList: vi.fn(async () => []),
     sessionFork: vi.fn(),
     sessionPrompt: vi.fn(async () => undefined),
@@ -468,6 +470,26 @@ describe('/clear', () => {
     expect(api.sessionPrompt).not.toHaveBeenCalled();
     expect(api.sessionInterrupt).not.toHaveBeenCalled();
     expect(resume).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('starts in the deleted worktree only when it can be made again (%s)', async (restores) => {
+    const gone = { ...session, worktree: true, folder_missing: true, listed: false, work_dir: '/worktrees/login' };
+    vi.mocked(api.sessionRestoresWorktree).mockResolvedValue(restores ? 'fix-login' : null);
+    vi.mocked(api.sessionResume).mockReset().mockResolvedValue({ ...gone, folder_missing: false, listed: true });
+    vi.mocked(api.sessionCreate).mockResolvedValue({ ...gone, id: 'cleared', worktree: restores, folder_missing: false, listed: true });
+    const qc = new QueryClient();
+    qc.setQueryData(qk.sessionList, []);
+    render(
+      <QueryClientProvider client={qc}>
+        <TooltipProvider><Composer session={gone} status="done" mode="ask" /></TooltipProvider>
+      </QueryClientProvider>,
+    );
+    fireEvent.change(box(), { target: { value: '/clear' } });
+    fireEvent.keyDown(box(), { key: 'Enter' });
+    await waitFor(() => expect(onView()).toBe('cleared'));
+    expect(vi.mocked(api.sessionCreate).mock.lastCall![0].place).toEqual(restores ? { kind: 'worktree', path: '/worktrees/login' } : { kind: 'project' });
+    await waitFor(() => expect(box().value).toBe(''));
+    expect(vi.mocked(api.sessionClose).mock.calls).toEqual(restores ? [['s1', { keep_children: true }]] : []);
   });
 
   it('shows the new session context window before its first message', async () => {

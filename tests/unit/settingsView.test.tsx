@@ -159,7 +159,8 @@ describe('SettingsView', () => {
   it('shows project settings inline, saves edits, and returns through the breadcrumb', async () => {
     vi.mocked(api.projectActionList).mockImplementation(async (id) => id === 'alpha'
       ? [{ id: 'setup', name: 'Worktree setup', command: 'pnpm install', on_worktree_create: true }] : []);
-    const defaults = { new_worktree: false, branch_instructions: null, default_branch_instructions: 'Short names.' };
+    const cleanup = { delete_on_close: false, delete_merged: false, delete_after_days: null };
+    const defaults = { new_worktree: false, branch_instructions: null, default_branch_instructions: 'Short names.', ...cleanup };
     vi.mocked(api.projectSettingsGet).mockResolvedValue(defaults);
     vi.mocked(api.projectSettingsSet).mockImplementation(async (_, settings) => ({ ...defaults, ...settings }));
     vi.mocked(api.projectActionSave).mockImplementation(async (_, action) => ({ id: 'setup', ...action }));
@@ -179,15 +180,37 @@ describe('SettingsView', () => {
     const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
     expect(button('Reset to default').disabled).toBe(true);
     fireEvent.change(screen.getByRole('combobox', { name: 'New sessions start in' }), { target: { value: 'worktree' } });
-    await waitFor(() => expect(api.projectSettingsSet).toHaveBeenLastCalledWith('alpha', { new_worktree: true, branch_instructions: null }));
+    await waitFor(() => expect(api.projectSettingsSet).toHaveBeenLastCalledWith('alpha', { new_worktree: true, branch_instructions: null, ...cleanup }));
     fireEvent.change(names, { target: { value: 'Use team/' } });
     fireEvent.click(button('Save instructions'));
-    await waitFor(() => expect(api.projectSettingsSet).toHaveBeenLastCalledWith('alpha', { new_worktree: true, branch_instructions: 'Use team/' }));
+    await waitFor(() => expect(api.projectSettingsSet).toHaveBeenLastCalledWith('alpha', { new_worktree: true, branch_instructions: 'Use team/', ...cleanup }));
     await waitFor(() => expect(button('Save instructions').disabled).toBe(true));
     expect(names.value).toBe('Use team/');
     fireEvent.click(button('Reset to default'));
-    await waitFor(() => expect(api.projectSettingsSet).toHaveBeenLastCalledWith('alpha', { new_worktree: true, branch_instructions: null }));
+    await waitFor(() => expect(api.projectSettingsSet).toHaveBeenLastCalledWith('alpha', { new_worktree: true, branch_instructions: null, ...cleanup }));
     await waitFor(() => expect(names.value).toBe('Short names.'));
+    const rules = within(screen.getByRole('group', { name: 'Delete worktrees that are no longer needed' }));
+    const lastSettings = () => vi.mocked(api.projectSettingsSet).mock.lastCall![1];
+    fireEvent.click(rules.getByRole('checkbox', { name: 'When the pull request of the branch is merged' }));
+    await waitFor(() => expect(lastSettings()).toMatchObject({ delete_merged: true, delete_after_days: null }));
+    // A control keeps the focus while its change is saved.
+    const merged = rules.getByRole<HTMLInputElement>('checkbox', { name: 'When the pull request of the branch is merged' });
+    expect([merged.checked, merged.closest('fieldset')!.disabled]).toEqual([true, false]);
+    const unused = rules.getByRole<HTMLSelectElement>('combobox', { name: 'When no session used the worktree' });
+    fireEvent.change(unused, { target: { value: '7' } });
+    await waitFor(() => expect(lastSettings()).toMatchObject({ delete_merged: true, delete_after_days: 7 }));
+    fireEvent.change(unused, { target: { value: '' } });
+    await waitFor(() => expect(lastSettings()).toMatchObject({ delete_after_days: null }));
+    // Two changes before the first one was saved.
+    act(() => {
+      fireEvent.click(rules.getByRole('checkbox', { name: 'When the pull request of the branch is merged' }));
+      fireEvent.change(unused, { target: { value: '30' } });
+    });
+    await waitFor(() => expect(lastSettings()).toMatchObject({ delete_merged: false, delete_after_days: 30 }));
+    fireEvent.click(rules.getByRole('checkbox', { name: 'When the pull request of the branch is merged' }));
+    await waitFor(() => expect(lastSettings()).toMatchObject({ delete_merged: true, delete_after_days: 30 }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Preselect “Also delete the worktree” when I close its last session' }));
+    await waitFor(() => expect(lastSettings()).toMatchObject({ delete_on_close: true, delete_merged: true, new_worktree: true }));
 
     const action = within(await screen.findByRole('list', { name: 'Actions' })).getByRole('button', { name: 'Edit Worktree setup' });
     expect(action.textContent).toContain('pnpm install');

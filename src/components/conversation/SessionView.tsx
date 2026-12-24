@@ -64,6 +64,14 @@ export function SessionView({ session, visible = true }: { session: Session; vis
   const projectGone = useProjects().data?.find(({ id }) => id === session.project_id)?.missing;
   const cannotContinue = folderGone && !!projectGone;
   const { data: worktrees } = useWorktrees(session.worktree ? session.project_id : null);
+  const restores = useQuery({
+    // Below the sessions, so that it is read again when the window gets the focus.
+    queryKey: [...qk.allSessions, 'restores-worktree', session.id],
+    queryFn: () => api.sessionRestoresWorktree(session.id),
+    enabled: visible && folderGone && session.worktree && !cannotContinue,
+    networkMode: 'always',
+    gcTime: 0,
+  });
 
   const { data: workers } = useQuery({
     queryKey: qk.orchestrationWorkers(session.id),
@@ -111,14 +119,17 @@ export function SessionView({ session, visible = true }: { session: Session; vis
 
   const busy = status === 'working' || status === 'blocked';
   const stopped = !opening && !!view?.closed && (status === 'error' || status === 'done');
-  // An agent that still runs in a folder that is gone starts again in the project folder with the next message.
+  // An agent that still runs in a folder that is gone starts again with the next message, where the notice says.
   const moves = !opening && !view?.closed && folderGone && !busy;
   const needsResume = (stopped || moves) && !cannotContinue;
   const notice = view?.error ? {
     title: session.listed ? 'Could not connect to the agent' : 'Could not load the whole conversation', text: view.error, failed: true,
+  } : folderGone && restores.data ? {
+    title: 'The worktree of this session was deleted', text: `It is made again from ${restores.data} when you continue.`,
   } : folderGone ? {
     title: 'The folder of this session no longer exists',
-    text: cannotContinue ? 'The session cannot continue without the project folder.' : 'The session continues in the project folder.',
+    text: cannotContinue ? 'The session cannot continue without the project folder.'
+      : restores.isLoading ? 'Checking where the session can continue…' : 'The session continues in the project folder.',
   } : stopped ? {
     title: stoppedByRestart ? 'The agent stopped when hc restarted'
       : status === 'error' ? 'The agent stopped unexpectedly' : 'The agent is stopped',
@@ -126,7 +137,6 @@ export function SessionView({ session, visible = true }: { session: Session; vis
   } : undefined;
 
   async function resumeAgent() {
-    if (moves) await api.sessionKill(session.id);
     await listSession(qc, await api.sessionResume(session.id));
     // A session that was not listed opens again when it is.
     if (session.listed) setNonce((n) => n + 1);

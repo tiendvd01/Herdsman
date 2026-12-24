@@ -7,7 +7,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { toast } from '@/components/ui/toast';
 import { closeSession, focusNewSession } from '@/lib/actions';
 import { api, errMsg } from '@/lib/api';
-import { qk, useSessionList, useWorktrees } from '@/lib/queries';
+import { qk, useProjectSettings, useSessionList, useWorktrees } from '@/lib/queries';
 import { isLastInWorktree, sessionFolder, sessionPlace, sessionTitle } from '@/lib/sessions';
 import type { Session } from '@/lib/types';
 import { useUiStore } from '@/stores/useUiStore';
@@ -25,7 +25,9 @@ function Question({ session }: { session: Session }) {
   const names = useUiStore((s) => s.terminalNames);
   const { data: sessions = [] } = useSessionList();
   const { data: worktrees } = useWorktrees(project_id);
-  const [checked, setChecked] = useState(false);
+  const { data: settings } = useProjectSettings(project_id);
+  const [chosen, setChosen] = useState<boolean>();
+  const checked = chosen ?? settings?.delete_on_close ?? false;
   const last = isLastInWorktree(session, sessions);
   const deleteWorktree = last && checked;
   const terminals = useQuery({
@@ -73,7 +75,7 @@ function Question({ session }: { session: Session }) {
       {last && (
         <div className="flex flex-col gap-2 text-xs">
           <label className="flex items-center gap-2">
-            <Checkbox checked={checked} disabled={close.isPending} onChange={(event) => setChecked(event.target.checked)} />
+            <Checkbox checked={checked} disabled={close.isPending} onChange={(event) => setChosen(event.target.checked)} />
             <span className="min-w-0 wrap-anywhere">Also delete the worktree of <span className="font-mono">{sessionPlace(session, worktrees)}</span>. The branch stays.</span>
           </label>
           {deleteWorktree && dirty.isError && <p role="alert" className="text-destructive">{errMsg(dirty.error)}</p>}

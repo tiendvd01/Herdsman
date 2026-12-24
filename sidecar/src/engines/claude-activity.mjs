@@ -285,6 +285,9 @@ export function trackClaudeTasks(emit, stopTimeoutMs = 2000) {
 
   return {
     update,
+    running() {
+      return closed ? [] : [...tasks.values()].filter(({ status }) => active(status)).map(({ id, label }) => ({ id, label: label ?? 'Task' }));
+    },
     async stop(activityId, stream) {
       const entry = [...tasks].find(([, task]) => task.id === activityId && task.visible && !task.hidden && active(task.status));
       if (!entry) throw new Error('This Claude task is no longer running.');

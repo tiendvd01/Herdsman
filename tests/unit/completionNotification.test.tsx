@@ -87,6 +87,21 @@ it('tells which action failed in a new worktree and shows its terminal', async (
   fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
 });
 
+it.each([
+  ['merged', 'its pull request is merged'], ['unused', 'no session used it for a while'],
+])('says which worktree was deleted because it was %s', async (reason, text) => {
+  const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(reason === 'merged');
+  mountEvents();
+  render(<Toaster />);
+  act(() => listeners.get('worktree:deleted')!({ payload: { branch: 'fix/login', reason } }));
+  const body = `Deleted the worktree of fix/login, because ${text}. The branch stays.`;
+  expect(await screen.findByText(body)).toBeTruthy();
+  if (reason === 'merged') expect(send).not.toHaveBeenCalled();
+  else await waitFor(() => expect(send).toHaveBeenCalledExactlyOnceWith({ title: 'Worktree deleted', body }));
+  focus.mockRestore();
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+});
+
 it('notifies once per successful turn with sound across focus and sessions', async () => {
   const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
   mountEvents();

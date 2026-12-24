@@ -101,6 +101,15 @@ pub async fn linked_worktrees(dir: &Path) -> AppResult<Vec<Worktree>> {
     Ok(worktrees)
 }
 
+/// Every worktree that Git knows and its branch: the primary one, and those whose folder is gone too.
+pub async fn registered_worktrees(dir: &Path) -> AppResult<Vec<(PathBuf, Option<String>)>> {
+    Ok(git(dir, &["worktree", "list", "--porcelain", "-z"]).await?.split("\0\0").filter_map(|record| {
+        let mut fields = record.split('\0');
+        let path = fields.next()?.strip_prefix("worktree ")?;
+        Some((path.into(), fields.find_map(|field| field.strip_prefix("branch refs/heads/")).map(str::to_owned)))
+    }).collect())
+}
+
 const HISTORY_LIMIT: usize = 200;
 
 #[derive(serde::Serialize)]
@@ -310,6 +319,13 @@ pub fn worktree_roots(project: &Path, fallback_root: &Path) -> [PathBuf; 2] {
     [project.parent().unwrap_or(project).join(".herdsman-worktrees").join(name), fallback_root.join(name)]
 }
 
+/// Whether `path` is where the app makes the worktrees of this project.
+pub fn made_by_app(project: &Path, path: &Path, fallback_root: &Path) -> bool {
+    worktree_roots(project, fallback_root).iter().any(|root| {
+        path.parent() == Some(root) || root.canonicalize().is_ok_and(|root| path.parent() == Some(&root))
+    })
+}
+
 pub fn worktree_path(project: &Path, slug: &str, fallback_root: &Path) -> PathBuf {
     let [beside, fallback] = worktree_roots(project, fallback_root);
     let root = if std::fs::create_dir_all(&beside).is_ok() { beside } else { fallback };
@@ -386,17 +402,48 @@ pub async fn dirty_files(dir: &Path) -> AppResult<Vec<String>> {
 }
 
 pub async fn worktree_remove(project: &Path, path: &Path, force: bool) -> AppResult<()> {
+    let p = path.to_string_lossy().to_string();
     if !path.exists() {
-        let _ = git(project, &["worktree", "prune"]).await;
+        // Only this one, because the disk of another one can be away.
+        let _ = git(project, &["worktree", "remove", "--force", "--", &p]).await;
         return Ok(());
     }
-    let p = path.to_string_lossy().to_string();
     let mut args = vec!["worktree", "remove"];
     if force {
         args.push("--force");
     }
-    args.push(&p);
-    git(project, &args).await.map(|_| ())
+    args.extend(["--", &p]);
+    let own = git_dir(path).await;
+    let Err(error) = git(project, &args).await else { return Ok(()) };
+    // Once Git starts to delete, it also lets go of a worktree whose files it cannot all delete.
+    if own.map_or(true, |own| own.exists()) {
+        return Err(error);
+    }
+    // What is left must not pass for the worktree.
+    if tokio::fs::remove_dir_all(path).await.is_err() && path.exists() {
+        let mut leftover = path.as_os_str().to_owned();
+        leftover.push(format!(".deleted-{}", crate::store::new_id()));
+        tokio::fs::rename(path, leftover).await?;
+    }
+    Ok(())
+}
+
+async fn git_dir(path: &Path) -> AppResult<PathBuf> {
+    Ok(PathBuf::from(git(path, &["rev-parse", "--absolute-git-dir"]).await?.trim_end_matches('\n')))
+}
+
+/// Whether Git always refuses to delete this worktree, because it is locked or has submodules, or was told not to look at some of its files.
+pub async fn worktree_is_fixed(path: &Path) -> AppResult<bool> {
+    let own = git_dir(path).await?;
+    if own.join("locked").exists() || own.join("modules").exists() {
+        return Ok(true);
+    }
+    Ok(git(path, &["ls-files", "-v", "--stage", "-z"]).await?.split('\0').any(|entry| {
+        let Some((entry, file)) = entry.split_once('\t') else { return false };
+        // A sparse checkout skips files that are not there.
+        let unwatched = entry.starts_with(|tag: char| tag == 'S' || tag.is_ascii_lowercase());
+        entry.contains(" 160000 ") || unwatched && path.join(file).symlink_metadata().is_ok()
+    }))
 }
 
 #[derive(serde::Serialize)]
@@ -837,9 +884,44 @@ mod tests {
         assert_eq!(dirty_files(&a).await.unwrap(), vec!["README.md".to_string()]);
 
         assert!(worktree_remove(repo.path(), &a, false).await.is_err(), "dirty mà không force thì git từ chối");
+        assert_eq!(std::fs::read_to_string(a.join("README.md")).unwrap(), "A\n");
         worktree_remove(repo.path(), &a, true).await.unwrap();
         assert!(!a.exists());
         assert_eq!(current_branch(&b).await.as_deref(), Some("feat-b"));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_worktree_that_git_only_half_deletes_does_not_stay_at_its_path() {
+        use std::os::unix::fs::PermissionsExt;
+        let repo = init_repo().await;
+        let root = tempfile::tempdir().unwrap();
+        let (path, away) = (root.path().join("half"), root.path().join("away"));
+        worktree_add(repo.path(), &path, "half", "main").await.unwrap();
+        worktree_add(repo.path(), &away, "away", "main").await.unwrap();
+        std::fs::write(repo.path().join(".git/info/exclude"), "cache\n").unwrap();
+        let cache = path.join("cache");
+        std::fs::create_dir(&cache).unwrap();
+        std::fs::write(cache.join("file"), "").unwrap();
+        std::fs::set_permissions(&cache, std::fs::Permissions::from_mode(0o500)).unwrap();
+
+        worktree_remove(repo.path(), &path, false).await.unwrap();
+        assert!(!path.exists());
+        let left: Vec<_> = std::fs::read_dir(root.path()).unwrap().map(|entry| entry.unwrap().path()).filter(|left| *left != away).collect();
+        assert_eq!(left.len(), 1, "what could not be deleted stays beside it");
+        std::fs::set_permissions(left[0].join("cache"), std::fs::Permissions::from_mode(0o700)).unwrap();
+        worktree_add_existing(repo.path(), &path, "half").await.unwrap();
+
+        // Git keeps a worktree whose disk is away when it lets go of one that was deleted by hand.
+        std::fs::remove_dir_all(&path).unwrap();
+        let elsewhere = root.path().join("elsewhere");
+        std::fs::rename(&away, &elsewhere).unwrap();
+        worktree_remove(repo.path(), &path, false).await.unwrap();
+        std::fs::rename(&elsewhere, &away).unwrap();
+        assert_eq!(current_branch(&away).await.as_deref(), Some("away"));
+        // Seen from a linked worktree, too.
+        let branches: Vec<_> = registered_worktrees(&away).await.unwrap().into_iter().map(|(_, branch)| branch.unwrap()).collect();
+        assert_eq!(branches, ["main", "away"]);
     }
 
     #[tokio::test]

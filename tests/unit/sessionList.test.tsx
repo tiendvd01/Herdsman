@@ -31,6 +31,7 @@ vi.mock('@/lib/api', () => ({
     openInZed: vi.fn(),
     openNeovimInRex: vi.fn(),
     gitBranches: vi.fn(),
+    projectSettingsGet: vi.fn(),
     sessionCreate: vi.fn(),
     sessionPromptQueue: vi.fn(),
   },
@@ -66,6 +67,9 @@ beforeEach(() => {
   vi.mocked(api.openInRex).mockResolvedValue(undefined);
   vi.mocked(api.openInZed).mockResolvedValue(undefined);
   vi.mocked(api.openNeovimInRex).mockResolvedValue(undefined);
+  vi.mocked(api.projectSettingsGet).mockResolvedValue({
+    new_worktree: false, branch_instructions: null, default_branch_instructions: '', delete_on_close: false, delete_merged: false, delete_after_days: null,
+  });
   vi.mocked(api.gitBranches).mockResolvedValue({ is_repo: true, current: 'main', default_branch: 'main', default_base: 'main', branches: ['main'], checked_out: ['main'] });
   useDrafts.setState(new Map(), true);
   useUiStore.setState({
@@ -515,6 +519,25 @@ describe('closing', () => {
     expect(await screen.findByText('Save the changes in Neovim first.')).toBeTruthy();
     expect(api.sessionClose).not.toHaveBeenCalled();
     expect(screen.getByRole('alertdialog')).toBeTruthy();
+  });
+
+  it('preselects deleting the worktree when the project says so', async () => {
+    vi.mocked(api.projectSettingsGet).mockResolvedValue({
+      new_worktree: false, branch_instructions: null, default_branch_instructions: '', delete_on_close: true, delete_merged: false, delete_after_days: null,
+    });
+    vi.mocked(api.worktreeDirtyFiles).mockResolvedValue(['README.md']);
+    list({ id: 'a', title: 'Final task', ...inLogin });
+    renderSidebar();
+    await close('Final task');
+    const dialog = within(screen.getByRole('alertdialog'));
+    // The files that would be lost are named without another click.
+    expect(await dialog.findByText('README.md')).toBeTruthy();
+    const box = dialog.getByRole<HTMLInputElement>('checkbox');
+    expect(box.checked).toBe(true);
+    fireEvent.click(box);
+    fireEvent.click(dialog.getByRole('button', { name: 'Close session' }));
+    await closed('Final task');
+    expect(api.sessionClose).toHaveBeenCalledWith('a', undefined);
   });
 
   it('names the uncommitted files before it deletes the worktree', async () => {

@@ -142,6 +142,10 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     }
     case 'thread/backgroundTerminals/list':
       if (msg.params.threadId === 'child-thread') {
+        if (fs.existsSync(path.join(cwd, 'child-not-loaded'))) {
+          send({ id: msg.id, error: { code: -32600, message: 'thread not found' } });
+          break;
+        }
         result({ data: childBackground ? [{ processId: 'child-shell', command: 'Child checks' }] : [], nextCursor: null });
         break;
       }
@@ -639,6 +643,14 @@ test('Codex reads and steers a child thread identified by the parent turn', asyn
   assert.equal((await client.waitFor((e) => e.req === 12)).type, 'ack');
   client.send({ req: 13, cmd: 'read_subagent_output', target: 'other' });
   assert.equal((await client.waitFor((e) => e.req === 13)).type, 'error');
+  const root = { id: 'background-one', label: 'Run checks', item_id: 'background-item' };
+  client.send({ req: 24, cmd: 'list_background_tasks' });
+  assert.deepEqual((await client.waitFor((e) => e.req === 24)).tasks, [root, { id: 'child-shell', label: 'Child checks' }]);
+  const notLoaded = path.join(dataDir, 'child-not-loaded');
+  fs.writeFileSync(notLoaded, '');
+  client.send({ req: 25, cmd: 'list_background_tasks' });
+  assert.deepEqual((await client.waitFor((e) => e.req === 25)).tasks, [root]);
+  fs.unlinkSync(notLoaded);
   client.send({ req: 15, cmd: 'stop_task', target: 'unrelated' });
   assert.equal((await client.waitFor((e) => e.req === 15)).type, 'error');
   const childTurn = await client.waitFor((e) => e.agent_id === 'child-thread' && e.agent_turn_id === 'child-turn');

@@ -263,6 +263,16 @@ fn record_stop(db: &Connection, id: &str) -> AppResult<()> {
     Ok(())
 }
 
+/// Whether this session is a worker that has not reported, or has one: only a running coordinator is woken when its worker ends.
+pub(crate) fn is_involved(db: &Connection, session_id: &str) -> AppResult<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM worker_dispatches
+           WHERE (worker_session_id = ?1 OR coordinator_session_id = ?1) AND state IN ('starting', 'delivering', 'running'))",
+        [session_id],
+        |row| row.get(0),
+    )?)
+}
+
 /// The dispatch that this session still works on. Read it before ending the session, because the
 /// exit looks like a failure afterwards.
 pub(crate) fn active_dispatch(db: &Connection, session_id: &str) -> AppResult<Option<String>> {
@@ -821,7 +831,9 @@ mod tests {
             "worker_report_refused"
         );
         assert_eq!(get(&db, &one.id).unwrap().state, "delivering");
+        assert!(is_involved(&db, &worker.id).unwrap() && is_involved(&db, &coordinator.id).unwrap());
         assert_eq!(report(&db, &worker.id, &result).unwrap().state, "succeeded");
+        assert!(!is_involved(&db, &worker.id).unwrap());
         assert!(get(&db, &one.id).unwrap().started_at.is_some());
         assert_eq!(
             report(&db, &worker.id, &result).unwrap().result.as_deref(),

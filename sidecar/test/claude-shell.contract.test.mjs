@@ -10,8 +10,9 @@ test('Claude requires a terminal task event after a Stop ACK and can retry', asy
   const shell = {
     task_id: 'shell', run_id: '1', task_type: 'local_bash', is_backgrounded: true,
   };
-  tasks.update({ ...shell, subtype: 'task_started' });
+  tasks.update({ ...shell, subtype: 'task_started', description: 'Dev server' });
   const target = 'claude-task:shell:1';
+  assert.deepEqual(tasks.running(), [{ id: target, label: 'Dev server' }]);
   await assert.rejects(tasks.stop(target, { stopTask: async () => {} }), { code: 'task_stop_unknown' });
 
   let requests = 0;
@@ -25,6 +26,7 @@ test('Claude requires a terminal task event after a Stop ACK and can retry', asy
   assert.equal(requests, 1);
   tasks.update({ ...shell, subtype: 'task_notification', status: 'stopped' });
   await Promise.all([first, second]);
+  assert.deepEqual(tasks.running(), []);
 });
 
 test('Claude drains foreground shells and agent tasks even when a task is hidden', async () => {

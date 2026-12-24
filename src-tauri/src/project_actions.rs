@@ -3,7 +3,7 @@ use crate::commands::files::file_root;
 use crate::commands::St;
 use crate::error::{AppError, AppResult};
 use crate::folder_terminal::{self, LIFECYCLE};
-use crate::hc::Terminal;
+use crate::hc::{Terminal, TerminalChildren};
 use crate::state::AppState;
 use crate::store::{self, Folder, Project, Session};
 use rusqlite::{params, Connection, OptionalExtension, Row};
@@ -73,6 +73,11 @@ fn save(db: &Connection, project_id: &str, mut action: Action) -> AppResult<Acti
         params![action.id, project_id, action.name, action.command, action.on_worktree_create, store::now_ms()],
     )?;
     get(db, project_id, &action.id)
+}
+
+/// Whether the terminal only has the shell left that follows the command of an action. The user can have started something in it.
+pub(crate) fn has_ended(terminal: &Terminal) -> bool {
+    terminal.label(EXIT).is_some() && TerminalChildren::capture(terminal).is_empty()
 }
 
 #[tauri::command(async)]

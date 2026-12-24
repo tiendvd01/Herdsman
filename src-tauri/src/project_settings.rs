@@ -1,7 +1,7 @@
 //! What the user sets for one project, kept as one JSON value among the settings.
 use crate::branch_name;
 use crate::commands::St;
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
 use crate::store;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -13,6 +13,12 @@ pub struct ProjectSettings {
     pub new_worktree: bool,
     /// What Haiku follows when it names a branch. None for the default instructions.
     pub branch_instructions: Option<String>,
+    /// Preselects deleting the worktree when its last session is closed.
+    pub delete_on_close: bool,
+    /// Deletes a worktree when the pull request of its branch is merged.
+    pub delete_merged: bool,
+    /// Deletes a worktree that no session used for so many days.
+    pub delete_after_days: Option<u32>,
 }
 
 pub fn get(db: &Connection, project_id: &str) -> AppResult<ProjectSettings> {
@@ -24,6 +30,9 @@ pub fn get(db: &Connection, project_id: &str) -> AppResult<ProjectSettings> {
 
 fn set(db: &Connection, project_id: &str, mut settings: ProjectSettings) -> AppResult<ProjectSettings> {
     store::project_get(db, project_id)?;
+    if settings.delete_after_days.is_some_and(|days| !(1..=3650).contains(&days)) {
+        return Err(AppError::new("invalid_settings", "Choose between 1 and 3650 days."));
+    }
     settings.branch_instructions = settings.branch_instructions
         .map(|text| text.trim().to_owned())
         .filter(|text| !text.is_empty() && text != branch_name::DEFAULT_INSTRUCTIONS);
@@ -61,7 +70,7 @@ mod tests {
         let mut db = store::open_memory().unwrap();
         let [one, two] = ["/one", "/two"].map(|path| store::project_add(&db, path, path).unwrap().id);
         assert_eq!(get(&db, &one).unwrap(), ProjectSettings::default());
-        let with = |text: &str| ProjectSettings { new_worktree: true, branch_instructions: Some(text.into()) };
+        let with = |text: &str| ProjectSettings { new_worktree: true, branch_instructions: Some(text.into()), ..Default::default() };
         assert_eq!(set(&db, &one, with(" Use team/ \n")).unwrap(), with("Use team/"));
         assert_eq!(get(&db, &one).unwrap(), with("Use team/"));
         assert_eq!(get(&db, &two).unwrap(), ProjectSettings::default());
@@ -70,6 +79,15 @@ mod tests {
             assert_eq!(set(&db, &one, with(text)).unwrap().branch_instructions, None);
         }
         assert!(set(&db, "missing", with("x")).is_err());
+        let after = |days| ProjectSettings { delete_after_days: Some(days), ..with("x") };
+        for days in [0, 3651] {
+            assert_eq!(set(&db, &one, after(days)).unwrap_err().code, "invalid_settings");
+        }
+        set(&db, &one, after(7)).unwrap();
+        assert_eq!(get(&db, &one).unwrap().delete_after_days, Some(7));
+        // As the version before saved them.
+        store::setting_set(&db, &store::project_settings_key(&one), r#"{"new_worktree":true}"#).unwrap();
+        assert_eq!(get(&db, &one).unwrap(), ProjectSettings { new_worktree: true, ..Default::default() });
 
         store::project_delete(&db, &one).unwrap();
         assert!(get(&db, &one).unwrap().new_worktree, "a closed project keeps them");

@@ -20,7 +20,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 
 #[path = "runtime_contract.rs"]
-mod runtime_contract;
+pub(crate) mod runtime_contract;
 use runtime_contract::{event_disposition, proto, safe_integer, valid_command, valid_reply, Event};
 const HISTORY_BATCH_EVENTS: usize = 100;
 const HISTORY_BATCH_BYTES: usize = 8 * 1024 * 1024;
@@ -1006,6 +1006,17 @@ fn stopped_by_restart(t: &Terminal) -> bool {
 // sidecar log, starting at the tail so long conversations usually cost one read.
 pub(crate) fn completed_turn(log: &Path) -> Option<(u64, i64)> {
     completed_turn_before(log, None)
+}
+
+pub(crate) fn last_user_message_at(log: &Path) -> Option<i64> {
+    read_log_tail(log, |events, _| {
+        for event in events {
+            if event["type"] == "user_message" {
+                return event["ts"].as_i64();
+            }
+        }
+        None
+    })
 }
 
 pub(crate) fn last_turn_completed_at(log: &Path) -> Option<i64> {
