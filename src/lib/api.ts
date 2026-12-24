@@ -220,11 +220,12 @@ export interface PullRequestFile {
   patch: string | null;
 }
 
-/** An open issue of a repository. */
+/** An issue of a repository. */
 export interface GitHubIssue {
   number: number;
   title: string;
   updatedAt: string;
+  stateReason: 'COMPLETED' | 'NOT_PLANNED' | 'DUPLICATE' | 'REOPENED' | null;
   author: { login: string } | null;
   assignees: Nodes<{ login: string }>;
   labels: Nodes<Omit<GitHubLabel, 'id'>>;
@@ -392,7 +393,7 @@ export const api = {
     invoke<void>('issue_mention_mark_read', { account, threadId }),
   issueMentionOpen: (repository: string, number: number, commentId?: number | null) =>
     invoke<void>('issue_mention_open', { repository, number, commentId: commentId ?? null }),
-  issueList: (githubAccount: string | null) => invoke<RepositoryIssues[]>('issue_list', { githubAccount }),
+  issueList: (githubAccount: string | null, closed: boolean) => invoke<RepositoryIssues[]>('issue_list', { githubAccount, closed }),
   githubItem: <Item extends IssueItem | PullItem>(account: string, repository: string, number: number) =>
     invoke<GitHubItem<Item>>('github_item', { account, repository, number }),
   githubItemOptions: (account: string, repository: string, search: string) =>
