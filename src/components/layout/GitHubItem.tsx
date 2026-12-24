@@ -57,7 +57,7 @@ export function useGitHubItem<Item extends IssueItem | PullItem>(account: string
 
 type Control<Item extends IssueItem | PullItem> = ReturnType<typeof useGitHubItem<Item>>;
 
-const textarea = 'w-full min-w-0 rounded-md border-[1.5px] border-input bg-code px-2.5 py-1.5 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
+const textarea = 'w-full min-w-0 rounded-md border-[1.5px] border-input bg-code px-3 py-1.5 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
 
 const mergeMethods = [
   { method: 'SQUASH', label: 'Squash and merge', allowed: 'squashMergeAllowed' },
@@ -233,7 +233,7 @@ export function ItemFooter<Item extends IssueItem | PullItem>({ control, pull }:
   }
 
   return (
-    <form aria-label="Comment" className="shrink-0 border-t border-border px-4 py-2.5 sm:px-6" onSubmit={(event) => {
+    <form aria-label="Comment" className="shrink-0 border-t border-border px-4 py-2 sm:px-6" onSubmit={(event) => {
       event.preventDefault();
       void send();
     }}>
