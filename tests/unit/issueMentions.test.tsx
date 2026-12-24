@@ -71,7 +71,7 @@ it('loads mentions for the selected account and opens the issue matching both fi
   await waitFor(() => expect(invoke).toHaveBeenCalledWith('issue_mention_mark_read', { githubAccount: 'alice', threadId: '1' }));
   await waitFor(() => expect(screen.queryByRole('heading', { name: 'New issue' })).toBeNull());
 
-  fireEvent.change(screen.getByRole('combobox', { name: 'Read status' }), { target: { value: 'all' } });
+  fireEvent.click(screen.getByRole('button', { name: 'All' }));
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } });
   expect(screen.getAllByRole('listitem')).toHaveLength(3);
   fireEvent.click(screen.getByRole('button', { name: 'Mark org/tools #2 as read' }));
@@ -83,6 +83,34 @@ it('loads mentions for the selected account and opens the issue matching both fi
 
   fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
   await waitFor(() => expect(invoke.mock.calls.filter(([command]) => command === 'issue_mentions')).toHaveLength(2));
+});
+
+it('filters the issues by the view in the sidebar and closes the open one on a view change', async () => {
+  invoke.mockImplementation(async (command) => command === 'issue_mentions' ? [
+    { threadId: '1', repository: 'org/app', number: 1, title: 'Unread mention', reason: 'mention', unread: true, updatedAt: '2026-12-01T02:15:00Z' },
+    { threadId: '2', repository: 'org/app', number: 2, title: 'Read mention', reason: 'mention', unread: false, updatedAt: '2026-12-01T02:10:00Z' },
+    { threadId: '3', repository: 'org/tools', number: 3, title: 'Unread assignment', reason: 'assign', unread: true, updatedAt: '2026-12-01T02:00:00Z' },
+  ] : null);
+  const titles = () => screen.queryAllByRole('listitem').map((item) => within(item).getByRole('heading').textContent);
+  const openView = (name: RegExp) => fireEvent.mouseDown(screen.getByRole('tab', { name }), { button: 0, ctrlKey: false });
+
+  render(<QueryClientProvider client={new QueryClient()}><IssueMentionsView /></QueryClientProvider>);
+  // The counts are the unread issues of each view.
+  expect(await screen.findByRole('tab', { name: /^Overview.*2$/, selected: true })).toBeTruthy();
+  expect(titles()).toEqual(['Unread mention', 'Unread assignment']);
+  fireEvent.click(screen.getByRole('button', { name: /^Unread mention.*View issue details/ }));
+  expect(screen.getByRole('dialog', { name: 'Issue details' })).toBeTruthy();
+
+  openView(/^Assigned to Me.*1$/);
+  expect(screen.queryByRole('dialog', { name: 'Issue details' })).toBeNull();
+  expect(titles()).toEqual(['Unread assignment']);
+
+  openView(/^Mentioned.*1$/);
+  expect(titles()).toEqual(['Unread mention']);
+  fireEvent.click(screen.getByRole('button', { name: 'Read' }));
+  expect(titles()).toEqual(['Read mention']);
+  fireEvent.click(screen.getByRole('button', { name: 'All' }));
+  expect(titles()).toEqual(['Unread mention', 'Read mention']);
 });
 
 it('copies the issue link and keeps the mention unread', async () => {
