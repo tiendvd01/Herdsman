@@ -11,6 +11,7 @@ test('Claude requires a terminal task event after a Stop ACK and can retry', asy
     task_id: 'shell', run_id: '1', task_type: 'local_bash', is_backgrounded: true,
   };
   tasks.update({ ...shell, subtype: 'task_started', description: 'Dev server' });
+  tasks.update({ subtype: 'task_started', task_id: 'watcher', ambient: true });
   const target = 'claude-task:shell:1';
   assert.deepEqual(tasks.running(), [{ id: target, label: 'Dev server' }]);
   await assert.rejects(tasks.stop(target, { stopTask: async () => {} }), { code: 'task_stop_unknown' });

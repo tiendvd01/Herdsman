@@ -285,8 +285,9 @@ export function trackClaudeTasks(emit, stopTimeoutMs = 2000) {
 
   return {
     update,
+    // Without what Claude runs for itself, which can stay for as long as the agent is there.
     running() {
-      return closed ? [] : [...tasks.values()].filter(({ status }) => active(status)).map(({ id, label }) => ({ id, label: label ?? 'Task' }));
+      return closed ? [] : [...tasks.values()].filter(({ status, hidden }) => !hidden && active(status)).map(({ id, label }) => ({ id, label: label ?? 'Task' }));
     },
     async stop(activityId, stream) {
       const entry = [...tasks].find(([, task]) => task.id === activityId && task.visible && !task.hidden && active(task.status));
