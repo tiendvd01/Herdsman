@@ -11,7 +11,7 @@ const { setZoom } = vi.hoisted(() => ({ setZoom: vi.fn() }));
 vi.mock('@tauri-apps/api/webview', () => ({ getCurrentWebview: () => ({ setZoom }) }));
 
 describe('rendered UI zoom', () => {
-  it('renders the reset level at the previous 110% scale in the browser', async () => {
+  it('renders the reset level at the base scale in the browser', async () => {
     try {
       const store = useUiStore.getState();
       store.zoomIn();
@@ -19,10 +19,10 @@ describe('rendered UI zoom', () => {
       const { zoom } = useUiStore.getState();
       await applyZoom(zoom);
       expect(formatZoom(zoom)).toBe('100%');
-      expect(currentZoomFactor()).toBe(1.1);
+      expect(currentZoomFactor()).toBe(0.99);
       await applyZoom(nextZoom(zoom, 1));
-      expect(currentZoomFactor()).toBeCloseTo(1.21);
-      expect(Number(document.documentElement.style.getPropertyValue('--css-zoom'))).toBeCloseTo(1.21);
+      expect(currentZoomFactor()).toBeCloseTo(1.089);
+      expect(Number(document.documentElement.style.getPropertyValue('--css-zoom'))).toBeCloseTo(1.089);
     } finally {
       document.documentElement.style.zoom = '';
       document.documentElement.style.removeProperty('--css-zoom');
@@ -33,12 +33,12 @@ describe('rendered UI zoom', () => {
     vi.stubGlobal('__TAURI_INTERNALS__', {});
     try {
       await applyZoom(1);
-      expect(setZoom).toHaveBeenLastCalledWith(1.1);
+      expect(setZoom).toHaveBeenLastCalledWith(0.99);
       expect(currentZoomFactor()).toBe(1);
       setZoom.mockRejectedValueOnce(new Error('Zoom unavailable'));
       await applyZoom(1.5);
-      expect(currentZoomFactor()).toBeCloseTo(1.65);
-      expect(Number(document.documentElement.style.getPropertyValue('--css-zoom'))).toBeCloseTo(1.65);
+      expect(currentZoomFactor()).toBeCloseTo(1.485);
+      expect(Number(document.documentElement.style.getPropertyValue('--css-zoom'))).toBeCloseTo(1.485);
       await applyZoom(1);
       expect(document.documentElement.style.getPropertyValue('--css-zoom')).toBe('');
     } finally {
@@ -129,5 +129,10 @@ describe('store actions and migration', () => {
   });
   it('v1 → v2 adds zoom 1 and content step 0', () => {
     expect(migrateUi({ rightWidth: 400 }, 1)).toMatchObject({ rightWidth: 400, zoom: 1, contentStep: 0 });
+  });
+  it('v6 → v7 keeps the size of a chosen zoom and moves the default to the new 100%', () => {
+    const zoomFrom = (zoom: number) => migrateUi({ zoom }, 6).zoom;
+    expect([0.8, 0.9, 1, 1.1, 1.2, 1.35, 1.5].map(zoomFrom)).toEqual([0.9, 1, 1, 1.2, 1.35, 1.5, 1.5]);
+    expect(migrateUi({ zoom: 0.9 }, 7).zoom).toBe(0.9);
   });
 });
