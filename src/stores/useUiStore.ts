@@ -40,12 +40,10 @@ export const NEW_SESSION: NewSession = {
   place: { kind: 'project' }, engine: 'claude', model: '', effort: '', mode: '', startedAt: 0, error: '',
 };
 
-/** The new session chats of a project, by their keys. */
+/** The new session chats of a project, by their keys. Those with a message are drafts, which have a row in the list. */
 interface NewSessionChats {
-  /** Those with a row in the list, newest first. */
-  rows: string[];
-  /** The one without a row. "New session" gives it one. */
-  next: string;
+  /** Newest first. */
+  chats: string[];
   /** The one that shows while no session is on view. */
   current: string;
 }
@@ -55,7 +53,7 @@ export const newSessionKey = (projectId: string) => `new-session:${projectId}`;
 
 export function newSessionChats(state: Pick<UiState, 'newSessionChats'>, projectId: string): NewSessionChats {
   const key = newSessionKey(projectId);
-  return state.newSessionChats[projectId] ?? { rows: [], next: key, current: key };
+  return state.newSessionChats[projectId] ?? { chats: [key], current: key };
 }
 
 interface UiState {
@@ -76,9 +74,9 @@ interface UiState {
   /** Sessions whose agent is being ended. */
   closing: Record<string, boolean>;
   setNewSession: (chat: string, values: Partial<NewSession>) => void;
-  /** Puts a chat on view, with a row above the others when it has none. */
+  /** Puts a chat on view, which becomes the newest when it is new. */
   openNewSession: (projectId: string, chat: string) => void;
-  /** Takes a chat away with its row. */
+  /** Takes a chat away with its choices. An empty chat takes its place on view. */
   removeNewSession: (projectId: string, chat: string) => void;
   collapsed: Record<string, boolean>;
   rightTab: RightTab;
@@ -179,22 +177,21 @@ export const useUiStore = create<UiState>()(
       })),
       openNewSession: (projectId, chat) => {
         set((s) => {
-          const { rows, next } = newSessionChats(s, projectId);
+          const { chats } = newSessionChats(s, projectId);
           return { newSessionChats: { ...s.newSessionChats, [projectId]: {
-            rows: rows.includes(chat) ? rows : [chat, ...rows],
-            next: chat === next ? `${newSessionKey(projectId)}:${crypto.randomUUID()}` : next,
-            current: chat,
+            chats: chats.includes(chat) ? chats : [chat, ...chats], current: chat,
           } } };
         });
         get().showSession(projectId, null);
       },
       removeNewSession: (projectId, chat) => set((s) => {
-        const { rows, next, current } = newSessionChats(s, projectId);
+        const { chats, current } = newSessionChats(s, projectId);
+        const others = chats.filter((other) => other !== chat);
+        const empty = `${newSessionKey(projectId)}:${crypto.randomUUID()}`;
         return {
           newSessions: { ...s.newSessions, [chat]: undefined },
-          newSessionChats: { ...s.newSessionChats, [projectId]: {
-            rows: rows.filter((row) => row !== chat), next, current: current === chat ? next : current,
-          } },
+          newSessionChats: { ...s.newSessionChats, [projectId]: current === chat
+            ? { chats: [empty, ...others], current: empty } : { chats: others, current } },
         };
       }),
       collapsed: {},

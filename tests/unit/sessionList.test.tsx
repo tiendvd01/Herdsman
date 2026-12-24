@@ -118,7 +118,7 @@ describe('rows', () => {
     expect(useUiStore.getState().sessionByProject.p1).toBe('b');
 
     fireEvent.click(newSession());
-    expect(screen.getAllByRole('button', { current: 'page' })).toEqual([nav().getByRole('button', { name: 'New session' })]);
+    expect(screen.getAllByRole('button', { current: 'page' })).toEqual([newSession()]);
 
     // The second line belongs to the row too.
     fireEvent.click((await row('First')).getByText('Project folder'));
@@ -220,73 +220,92 @@ describe('rows', () => {
   });
 });
 
-describe('new sessions', () => {
+describe('drafts', () => {
   const chats = () => newSessionChats(useUiStore.getState(), 'p1');
   const onView = () => screen.getAllByRole('button', { current: 'page' });
+  const draft = (name: string) => nav().getByRole('button', { name: `${name}, unsent draft` });
+  const drafts = () => nav().queryAllByRole('button', { name: /unsent draft/ });
+  const start = (chat: string) => startSession(client, 'p1', chat, { kind: 'project' }, { kind: 'enqueue', message_id: 'm1', text: 'Fix the login', images: [] });
 
-  it('opens a row at the top for each new session, named after its message', async () => {
+  /** Writes in a new session chat and starts another one, which leaves the first as a draft. */
+  function writeDraft(text: string) {
+    fireEvent.click(newSession());
+    const chat = chats().current;
+    act(() => setComposerDraft(chat, text));
+    fireEvent.click(newSession());
+    return chat;
+  }
+
+  it('keeps a chat with a message as a draft above the sessions when the user starts another one', async () => {
     list({ id: 'a', title: 'First' });
     renderSidebar();
     await title('First');
     fireEvent.click(newSession());
-    act(() => setComposerDraft(chats().current, '  Fix the login  '));
-    expect(onView()).toEqual([nav().getByRole('button', { name: 'Fix the login' })]);
+    act(() => setComposerDraft(chats().current, '  Fix the login\nand its test'));
+    // No row appears while the user writes.
+    expect(drafts()).toEqual([]);
+    expect(onView()).toEqual([newSession()]);
 
     fireEvent.click(newSession());
+    expect(onView()).toEqual([newSession()]);
     const items = nav().getAllByRole('listitem');
-    expect(within(items[0]).getByRole('button', { name: 'New session' }).getAttribute('aria-current')).toBe('page');
-    expect(within(items[1]).getByRole('button', { name: 'Fix the login' })).toBeTruthy();
-    expect(within(items[2]).getByRole('button', { name: /^First/ })).toBeTruthy();
-    expect(newSession().getAttribute('aria-current')).toBeNull();
+    expect(within(items[0]).getByRole('button', { name: 'Fix the login, unsent draft' })).toBeTruthy();
+    expect(within(items[1]).getByRole('button', { name: /^First/ })).toBeTruthy();
+    // An empty chat is not kept.
+    fireEvent.click(newSession());
+    expect(drafts()).toHaveLength(1);
 
     fireEvent.click(await title('First'));
-    expect(useUiStore.getState().sessionByProject.p1).toBe('a');
-    fireEvent.click(nav().getByRole('button', { name: 'Fix the login' }));
+    fireEvent.click(draft('Fix the login'));
     expect(useUiStore.getState().sessionByProject.p1).toBeNull();
-    expect(onView()).toEqual([nav().getByRole('button', { name: 'Fix the login' })]);
+    expect(onView()).toEqual([draft('Fix the login')]);
   });
 
-  it('closes a new session, and brings one with a message back', async () => {
+  it('shows a chat with a message as a draft once the user opens a session', async () => {
     list({ id: 'a', title: 'First' });
     renderSidebar();
     await title('First');
     fireEvent.click(newSession());
-    fireEvent.click(nav().getByRole('button', { name: 'Close session New session' }));
-    expect(nav().queryByRole('button', { name: 'New session' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
-
-    fireEvent.click(newSession());
     act(() => setComposerDraft(chats().current, 'Fix the login'));
-    fireEvent.click(nav().getByRole('button', { name: 'Close session Fix the login' }));
-    expect(nav().queryByRole('button', { name: 'Fix the login' })).toBeNull();
-    expect(onView()).toEqual([newSession()]);
-    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
-    expect(onView()).toEqual([nav().getByRole('button', { name: 'Fix the login' })]);
+    fireEvent.click(await title('First'));
+    expect(draft('Fix the login').getAttribute('aria-current')).toBeNull();
   });
 
-  it('marks a row whose session could not start', async () => {
+  it('discards a draft, and brings it back', async () => {
+    list({ id: 'a', title: 'First' });
+    renderSidebar();
+    await title('First');
+    writeDraft('Fix the login');
+    fireEvent.click(draft('Fix the login'));
+    fireEvent.click(nav().getByRole('button', { name: 'Discard draft Fix the login' }));
+    expect(drafts()).toEqual([]);
+    expect(onView()).toEqual([newSession()]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    expect(onView()).toEqual([draft('Fix the login')]);
+  });
+
+  it('marks a draft whose session could not start', async () => {
     vi.mocked(api.sessionCreate).mockRejectedValue('The agent could not start');
     list({ id: 'a', title: 'First' });
     renderSidebar();
     await title('First');
-    fireEvent.click(newSession());
-    await act(() => startSession(client, 'p1', chats().current, { kind: 'project' }, { kind: 'enqueue', message_id: 'm1', text: 'Fix', images: [] }));
+    const chat = writeDraft('Fix the login');
+    await act(() => start(chat));
     expect(nav().getByRole('img', { name: 'Could not start' })).toBeTruthy();
-    expect(nav().getByRole<HTMLButtonElement>('button', { name: 'Close session New session' }).disabled).toBe(false);
+    expect(nav().getByRole<HTMLButtonElement>('button', { name: 'Discard draft Fix the login' }).disabled).toBe(false);
   });
 
-  it('keeps the row while its session starts, and then shows the session in its place', async () => {
+  it('keeps the draft while its session starts, and then shows the session in its place', async () => {
     let finish!: (session: Session) => void;
     vi.mocked(api.sessionCreate).mockReturnValue(new Promise((resolve) => { finish = resolve; }));
     list({ id: 'a', title: 'First' });
     renderSidebar();
     await title('First');
-    fireEvent.click(newSession());
-    const chat = chats().current;
-    act(() => setComposerDraft(chat, 'Fix the login'));
-    act(() => { void startSession(client, 'p1', chat, { kind: 'project' }, { kind: 'enqueue', message_id: 'm1', text: 'Fix the login', images: [] }); });
+    const chat = writeDraft('Fix the login');
+    fireEvent.click(draft('Fix the login'));
+    act(() => { void start(chat); });
     expect(nav().getByRole('img', { name: 'Starting' })).toBeTruthy();
-    expect(nav().getByRole<HTMLButtonElement>('button', { name: 'Close session Fix the login' }).disabled).toBe(true);
+    expect(nav().getByRole<HTMLButtonElement>('button', { name: 'Discard draft Fix the login' }).disabled).toBe(true);
 
     // The list can have the session before its start is over.
     const started = testSession({ id: 'b', created_at: Date.now() });
@@ -295,7 +314,7 @@ describe('new sessions', () => {
     expect(names()).toEqual(['a']);
     await act(async () => { finish(started); });
     await waitFor(() => expect(names()).toEqual(['b', 'a']));
-    expect(nav().queryByRole('button', { name: 'Fix the login' })).toBeNull();
+    expect(drafts()).toEqual([]);
     expect(onView()[0].closest('[data-session-id]')?.getAttribute('data-session-id')).toBe('b');
     expect(api.sessionPromptQueue).toHaveBeenCalledWith('b', expect.objectContaining({ text: 'Fix the login' }));
   });
