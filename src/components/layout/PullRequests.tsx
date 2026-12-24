@@ -4,8 +4,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, CircleCheck, CircleX, ExternalLink, GitPullRequest, GitPullRequestArrow, Inbox, Info, LayoutGrid, Mail, MailOpen, RefreshCw, ScanEye, Trash2, TriangleAlert } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
-import { Badge } from '@/components/ui/badge';
+import { Badge, Count } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -29,14 +30,6 @@ interface Notification {
 
 type NotificationFilter = 'Unread' | 'Read' | 'All';
 type NotificationAction = 'read' | 'unread' | 'delete';
-
-const inboxCheckboxClass = [
-  'grid size-4.5 shrink-0 cursor-pointer appearance-none place-items-center rounded-[5px] border-[1.5px] border-edge bg-surface text-primary-foreground',
-  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50',
-  'checked:bg-primary checked:before:h-1.5 checked:before:w-2.5 checked:before:-translate-y-px checked:before:-rotate-45 checked:before:border-b-2 checked:before:border-l-2 checked:before:border-current checked:before:content-[""]',
-  'indeterminate:bg-primary indeterminate:before:h-0.5 indeterminate:before:w-2.5 indeterminate:before:bg-current indeterminate:before:content-[""]',
-  'forced-colors:appearance-auto forced-colors:before:hidden',
-].join(' ');
 
 function notificationKey({ repository, event }: Notification) {
   return JSON.stringify([repository, event.key]);
@@ -498,8 +491,7 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
                 <Icon aria-hidden="true" className="shrink-0" />
                 <span className="sr-only xl:not-sr-only xl:flex-1">{label}</span>
                 {counts[key] !== undefined && (
-                  <span className={cn('grid h-5 min-w-5 shrink-0 place-items-center rounded-[7px] border-[1.5px] border-edge px-1 font-display text-xs leading-none font-extrabold tabular-nums',
-                    key === 'requested' && counts[key] ? 'bg-attention text-attention-foreground' : 'bg-secondary text-secondary-foreground')}>{counts[key]}</span>
+                  <Count attention={key === 'requested' && !!counts[key]}>{counts[key]}</Count>
                 )}
               </TabsTrigger>
             ))}
@@ -660,8 +652,7 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
                   {filteredNotifications.length > 0 && (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-t-lg border-[1.5px] border-b border-edge border-b-border bg-code px-3 py-1.5">
                       <label className="flex min-h-7 cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-                        <input type="checkbox" className={inboxCheckboxClass}
-                          aria-label="Select all visible notifications"
+                        <Checkbox aria-label="Select all visible notifications"
                           checked={allSelected}
                           disabled={tracker.updatingNotifications}
                           ref={(input) => { if (input) input.indeterminate = selectedNotifications.length > 0 && !allSelected; }}
@@ -696,8 +687,7 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
                         return (
                           <li key={key} className="group has-checked:bg-muted">
                             <div className="flex min-w-0 items-center gap-2 px-3 py-2 @max-[22rem]:grid @max-[22rem]:grid-cols-[auto_minmax(0,1fr)] @max-[22rem]:items-start">
-                              <input type="checkbox" className={inboxCheckboxClass}
-                                aria-label={`Select ${event.title} · ${repository}#${event.number}`}
+                              <Checkbox aria-label={`Select ${event.title} · ${repository}#${event.number}`}
                                 checked={selection.has(key)}
                                 disabled={tracker.updatingNotifications}
                                 onChange={(input) => {

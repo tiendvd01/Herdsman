@@ -13,7 +13,7 @@ export function NotesSettingsSection() {
           The model the Notes assistant uses, through the <code className="font-mono text-foreground">claude</code> CLI. You can switch it for one note in the dialog.
         </p>
       </div>
-      <NativeSelect id="notes-model" aria-describedby="notes-model-hint" className="h-8.5 w-48 bg-surface"
+      <NativeSelect id="notes-model" aria-describedby="notes-model-hint" className="h-8.5 w-48"
         value={NOTE_MODELS.some((m) => m.value === model) ? model : 'haiku'} onChange={(e) => setModel(e.target.value)}>
         {NOTE_MODELS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
       </NativeSelect>

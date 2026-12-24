@@ -426,7 +426,7 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
           <label className="flex max-w-full">
             <span className="sr-only">Session scope</span>
             <NativeSelect value={scoped ? 'project' : 'all'} onChange={(e) => setEverywhere(e.target.value === 'all')}
-              className="h-8 w-auto max-w-full bg-surface text-xs font-medium">
+              className="h-8 w-auto max-w-full text-xs font-medium">
               <option value="all">All sessions</option>
               <option value="project" disabled={!project}>{project ? `Current project — ${project.name}` : 'Current project — none selected'}</option>
             </NativeSelect>

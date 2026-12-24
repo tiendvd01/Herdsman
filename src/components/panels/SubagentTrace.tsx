@@ -3,13 +3,11 @@ import { ChevronDown } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { StatusDot } from '@/components/ui/status-dot';
 import { Trace, TraceIcon, TraceLine, TraceTitle } from '@/components/ui/trace';
-import { activityStatusLabel, type Disclosure } from '@/components/conversation/ActivityTrace';
+import { activityRobot, activityStatusLabel, type Disclosure } from '@/components/conversation/ActivityTrace';
 import { useSessionStore, type Item } from '@/stores/useSessionStore';
-import type { ActivityStatus, SessionStatus } from '@/lib/types';
+import type { ActivityStatus } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { SubagentDetail } from './SubagentDetail';
-
-const robot: Partial<Record<ActivityStatus, SessionStatus>> = { running: 'working', blocked: 'blocked', completed: 'done', failed: 'error' };
 
 /** The state of an agent in words. Only one that waits for the user or has failed stands out. */
 export function AgentStatus({ status, children = activityStatusLabel[status], className }: { status: ActivityStatus; children?: ReactNode; className?: string }) {
@@ -39,7 +37,7 @@ export function SubagentTrace({ sessionId, agent, disclosure, terminal }: {
       <button type="button" className="py-1.5" aria-expanded={open} aria-controls={id}
         aria-label={`${agent.label} ${activityStatusLabel[status]}`} onClick={() => setOpen(!open)}>
         <TraceLine status={running ? 'running' : undefined}>
-          <StatusDot status={robot[status] ?? 'idle'} label="" className="size-6" />
+          <StatusDot status={activityRobot[status] ?? 'idle'} label="" className="size-6" />
           <TraceTitle className="font-medium whitespace-normal break-words text-foreground">{agent.label}</TraceTitle>
           <AgentStatus status={status} />
           {agent.durationMs != null && <span className="shrink-0 text-xs">{Math.round(agent.durationMs / 1000)}s</span>}

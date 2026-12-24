@@ -127,8 +127,8 @@
   --git-graph-green: #15803d;
   --git-graph-purple: #7e22ce;
   --git-graph-red: #be123c;
-  --syntax-keyword: #8250df;
-  --syntax-operator: #8250df;
+  --syntax-keyword: #7a48d6;
+  --syntax-operator: #7a48d6;
   --syntax-type: #0b6e99;
   --syntax-function: #254d9e;
   --syntax-property: #0b6e99;
@@ -136,13 +136,13 @@
   --syntax-number: #805015;
   --syntax-string: #206044;
   --syntax-regexp: #206044;
-  --syntax-escape: #8250df;
+  --syntax-escape: #7a48d6;
   --syntax-comment: #5b5b57;
   --syntax-heading: #254d9e;
   --syntax-tag: #a72442;
   --syntax-attribute: #254d9e;
   --syntax-link: #206044;
-  --syntax-meta: #8250df;
+  --syntax-meta: #7a48d6;
   --syntax-inserted: #22683a;
   --syntax-deleted: #a42e26;
   --term-bg: #161617;

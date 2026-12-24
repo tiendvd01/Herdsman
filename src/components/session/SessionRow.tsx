@@ -27,7 +27,7 @@ const PULL_STATE = {
 // The first column is the place of the robot. The list sets its width.
 const rowClass = (onView: boolean) => cn('group/row relative grid cursor-pointer grid-cols-[var(--robot)_minmax(0,1fr)] gap-x-2 gap-y-0.5 rounded-md border-[1.5px] border-transparent px-2 py-1.5 transition-colors *:col-start-2 motion-reduce:transition-none hover:bg-muted data-menu-open:bg-accent',
   onView && 'border-edge bg-muted');
-const titleClass = (onView: boolean) => cn('order-first flex h-full min-w-0 flex-1 items-center rounded-sm text-left text-sm focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sidebar-ring',
+const titleClass = (onView: boolean) => cn('flex h-full min-w-0 flex-1 items-center rounded-sm text-left text-sm focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sidebar-ring',
   onView ? 'font-semibold' : 'font-medium');
 // Stays in the title button, after the title, so that the name of the button ends with the state.
 const ROBOT = 'absolute top-1/2 left-2 size-(--robot) -translate-y-1/2';
@@ -61,13 +61,13 @@ export function SessionRow({ session, place, pull, onView, toggle }: {
         className={rowClass(onView)}
         onClick={(event) => { if (!(event.target as Element).closest('button')) select(); }}>
         <div className="flex h-5 items-center gap-1">
-          {toggle}
           <button type="button" aria-current={onView ? 'page' : undefined} onClick={select} className={titleClass(onView)}>
             <TruncatedText className="min-w-0 flex-1 truncate">{title}</TruncatedText>
             {' '}
             {closing ? <Spinner label="Closing session" className={BUSY} />
               : <StatusDot status={state} label={state === 'idle' ? '' : undefined} className={ROBOT} />}
           </button>
+          {toggle}
           <span className="grid shrink-0 items-center justify-items-end *:col-start-1 *:row-start-1">
             {/* A transparent element still lies over the button, so the time must let the clicks through. */}
             <time dateTime={new Date(time).toISOString()} className={cn('pointer-events-none text-xs text-muted-foreground tabular-nums',

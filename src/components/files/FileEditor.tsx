@@ -146,7 +146,6 @@ export function FileEditor({ view, file, folder, controls }: { view: string; fil
           '.cm-panel.cm-search .cm-textfield::placeholder': { color: 'var(--muted-foreground)' },
           '.cm-panel.cm-search .cm-button:hover': { background: 'var(--accent)' },
           '.cm-panel.cm-search input[type=checkbox]': { accentColor: 'var(--primary)', verticalAlign: 'middle' },
-          '.dark & .cm-search input[type=checkbox]': { colorScheme: 'dark' },
           '.cm-searchMatch, .cm-searchMatch *': { background: 'var(--secondary)', color: 'var(--secondary-foreground)' },
           '.cm-searchMatch': { outline: '1px solid var(--edge)' },
           '.cm-searchMatch-selected, .cm-searchMatch-selected *': { background: 'var(--primary)', color: 'var(--primary-foreground)' },

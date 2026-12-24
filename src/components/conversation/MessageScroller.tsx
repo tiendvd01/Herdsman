@@ -55,7 +55,7 @@ export function MessageScrollerButton({ onClick }: { onClick: () => void }) {
   return (
     <Button
       data-slot="message-scroller-button"
-      className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full"
+      className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-sm"
       variant="outline"
       size="icon"
       aria-label="Jump to latest"

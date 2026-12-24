@@ -3,7 +3,7 @@ import { isTauri } from '@tauri-apps/api/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AtSign, ChevronDown, ExternalLink, Mail, MailOpen, RefreshCw, Sparkles } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
+import { Badge, Count } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty';
 import { Input, NativeSelect } from '@/components/ui/input';
@@ -202,7 +202,7 @@ export function IssueMentionsView() {
                 className="flex min-h-8 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-3 text-left hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
                 <ChevronDown aria-hidden="true" className={`size-4 shrink-0 transition-transform ${collapsed.has(repository) ? '-rotate-90' : ''}`} />
                 <span className="wrap-anywhere">{repository}</span>
-                <span className="grid h-5 min-w-5 shrink-0 place-items-center rounded-[7px] border-[1.5px] border-edge bg-secondary px-1 font-display text-xs leading-none font-extrabold text-secondary-foreground tabular-nums">{items.length}</span>
+                <Count>{items.length}</Count>
               </button>
             </h2>
           {!collapsed.has(repository) && <ul aria-label={`Issue mentions in ${repository}`} className="flex flex-col divide-y divide-border overflow-hidden rounded-lg border-[1.5px] border-edge bg-surface">

@@ -14,6 +14,6 @@ export function Label({ className, ...props }: React.LabelHTMLAttributes<HTMLLab
 }
 
 export const NativeSelect = React.forwardRef<HTMLSelectElement, React.SelectHTMLAttributes<HTMLSelectElement>>(({ className, ...props }, ref) => (
-  <select ref={ref} className={cn(field, 'px-3', className)} {...props} />
+  <select ref={ref} className={cn(field, 'bg-surface hover:bg-accent', className)} {...props} />
 ));
 NativeSelect.displayName = 'NativeSelect';

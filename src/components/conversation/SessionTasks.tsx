@@ -138,6 +138,7 @@ export function SessionTasks({ session, items, workers = [] }: {
     const count = entries.filter(isActive).length;
     return count ? [countLabel(count, name)] : [];
   });
+  const robot = (['blocked', 'running'] as const).find((status) => active.some((entry) => entry.status === status && isSubagent(entry)));
   const task = selected && (tasks.find(({ key }) => key === selected.key)
     ?? { ...selected, status: 'unknown' as const });
   // WorkerStrip shows the active ones.
@@ -171,7 +172,7 @@ export function SessionTasks({ session, items, workers = [] }: {
           <Button ref={summary} type="button" variant="outline" size="xs" className="shrink-0 rounded-full px-3"
             aria-expanded={expanded} aria-controls={expanded ? rosterId : undefined} onClick={toggleRoster}>
             <span aria-hidden="true">
-              {active.some((entry) => entry.status === 'running' && isSubagent(entry)) ? <StatusDot status="working" label="" className="size-5!" />
+              {robot ? <StatusDot status={robot === 'blocked' ? 'blocked' : 'working'} label="" className="size-5!" />
                 : active.some((entry) => entry.status === 'running') ? <Spinner /> : active.some(isSubagent) ? <Bot /> : <Terminal />}
             </span>
             {counts.length ? counts.join(' · ') : 'Recent tasks'}
@@ -301,7 +302,7 @@ function TaskSheet({ task, expectedTurnId, sessionId, open, restoreFocus, onStop
         <ResizeHandle side="left" orientation="horizontal" label="Resize task sheet"
           value={Math.min(height, maxHeight)} min={MIN_SHEET_HEIGHT} max={maxHeight}
           onChange={resize} onReset={() => resize(defaultSheetHeight())}
-          className="task-sheet-handle top-0! h-3!" />
+          className="task-sheet-handle top-0! h-3! *:hidden focus-visible:after:outline-2 focus-visible:after:outline-offset-1 focus-visible:after:outline-ring" />
         <div className="flex shrink-0 items-center justify-between gap-2 px-4 pb-2 pt-4">
           <div className="min-w-0">
             <DialogHeader title={<span className="line-clamp-1 break-all">{task.label}</span>} description={stop.isPending ? 'Stopping…' : activityStatusLabel[task.status]} />

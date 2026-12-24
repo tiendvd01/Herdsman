@@ -121,7 +121,7 @@ export function RightPanel({ pullRequestsByProject }: { pullRequestsByProject?: 
               ))}
             </TabsList>
             <Button
-              variant="ghost"
+              variant="muted"
               size="icon"
               onClick={() => useUiStore.getState().setRightWidth(wide ? RIGHT.def : RIGHT.wide)}
               aria-label={wide ? 'Narrow side panel' : 'Widen side panel'}

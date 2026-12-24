@@ -29,6 +29,13 @@
 }
 
 @layer base {
+  /* The controls that the system draws. */
+  .dark {
+    color-scheme: dark;
+  }
+  [type='search']::-webkit-search-cancel-button {
+    filter: grayscale(1);
+  }
   * {
     border-color: var(--border);
   }

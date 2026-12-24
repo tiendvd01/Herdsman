@@ -23,3 +23,11 @@ const badgeVariants = cva('inline-flex h-5 shrink-0 items-center gap-1.5 rounded
 export function Badge({ className, variant, ...props }: React.HTMLAttributes<HTMLSpanElement> & VariantProps<typeof badgeVariants>) {
   return <span className={cn(badgeVariants({ variant }), className)} {...props} />;
 }
+
+/** How many there are, on a tab or a view. `attention` when they need the user. */
+export function Count({ attention, className, ...props }: React.HTMLAttributes<HTMLSpanElement> & { attention?: boolean }) {
+  return (
+    <span className={cn('grid h-5 min-w-5 shrink-0 place-items-center rounded-[7px] border-[1.5px] border-edge px-1 font-display text-xs leading-none font-extrabold tabular-nums',
+      attention ? 'bg-attention text-attention-foreground' : 'bg-secondary text-secondary-foreground', className)} {...props} />
+  );
+}

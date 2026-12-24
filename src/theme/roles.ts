@@ -57,7 +57,8 @@ export const ROLES: Role[] = [
   { key: 'card_foreground', cssVar: '--card-foreground', tailwind: true, derive: (_b, c) => c('foreground') },
   { key: 'popover', cssVar: '--popover', tailwind: true, derive: (_b, c) => c('surface') },
   { key: 'popover_foreground', cssVar: '--popover-foreground', tailwind: true, derive: (_b, c) => c('foreground') },
-  { key: 'secondary', cssVar: '--secondary', tailwind: true, derive: (_b, c) => c('muted') },
+  // Chips and active tabs, which also lie on a selected row (`muted`).
+  { key: 'secondary', cssVar: '--secondary', tailwind: true, derive: (b, c) => mix(c('muted'), b.foreground, 8) },
   { key: 'secondary_foreground', cssVar: '--secondary-foreground', tailwind: true, derive: (_b, c) => c('foreground') },
   { key: 'surface', cssVar: '--surface', tailwind: true, derive: (b) => mix(b.background, b.foreground, 2) },
   { key: 'muted', cssVar: '--muted', tailwind: true, derive: (b) => mix(b.background, b.foreground, 5) },

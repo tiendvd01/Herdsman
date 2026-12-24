@@ -2,11 +2,13 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Plus, X } from 'lucide-react';
+import { ProjectLetter } from '@/components/layout/ProjectPickerSidebar';
 import { SidebarContextMenu } from '@/components/layout/SidebarContextMenu';
 import { AddProjectDialog } from '@/components/project/AddProjectDialog';
 import { ProjectCodegraphDialog } from '@/components/project/ProjectCodegraphDialog';
 import { RenameDialog } from '@/components/project/RenameDialog';
 import { WorktreePostscriptDialog } from '@/components/project/WorktreePostscriptDialog';
+import { Count } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 import { HerdsmanMark } from '@/components/ui/herdsman-mark';
@@ -155,9 +157,7 @@ function ProjectTab({ project, selected, reorder, sessions, closing, onClose }: 
                 <AlertTriangle role="img" aria-label="The project folder no longer exists" className="size-4 shrink-0 text-destructive" />
               </Tooltip>
             ) : (
-              <span aria-hidden="true" className="grid size-5 shrink-0 place-items-center rounded-[5px] bg-foreground font-display text-[11px] leading-none font-extrabold text-background">
-                {(project.name.match(/\p{L}/u)?.[0] ?? project.name[0])?.toUpperCase()}
-              </span>
+              <ProjectLetter name={project.name} />
             )}
             <TruncatedText className="min-w-0 truncate">{project.name}</TruncatedText>
             {' '}
@@ -199,10 +199,10 @@ function Attention({ states }: { states: SessionStatus[] }) {
   const waiting = states.filter((state) => state === 'blocked').length;
   if (waiting) {
     return (
-      <span className="grid h-5 min-w-5 shrink-0 place-items-center rounded-[7px] bg-attention px-1 font-display text-xs leading-none font-extrabold text-attention-foreground border-[1.5px] border-edge">
+      <Count attention>
         <span aria-hidden="true">{waiting}</span>
         <span className="sr-only">{waiting === 1 ? '1 session waits for an answer' : `${waiting} sessions wait for an answer`}</span>
-      </span>
+      </Count>
     );
   }
   if (states.includes('working')) return <StatusDot status="working" label="A session is working" />;
