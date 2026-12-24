@@ -1,4 +1,4 @@
-//! What the user can do on a pull request or an issue, and the open issues of the projects.
+//! What the user can do on a pull request or an issue, and the issues of the projects.
 use super::{
     accounts::{signed_in_as, Accounts, Signed},
     api, command,
@@ -13,7 +13,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 use tauri::State;
 
 const ITEM_QUERY: &str = r#"
@@ -233,23 +233,49 @@ query($owner:String!, $name:String!, $endCursor:String) {
   repository(owner:$owner,name:$name) {
     issues(states:OPEN,first:100,after:$endCursor,orderBy:{field:UPDATED_AT,direction:DESC}) {
       pageInfo { endCursor hasNextPage }
-      nodes {
-        number title updatedAt author { login }
-        assignees(first:20) { nodes { login } }
-        labels(first:10) { nodes { name color } }
-        comments { totalCount }
-      }
+      nodes { ...fields }
     }
   }
 }"#;
 
-async fn open_issues(gh: &GitHubCli, repo: &str, account: &str) -> AppResult<Vec<Value>> {
+// The latest of a busy repository can miss those of the user. Without `pageInfo` only one page is read.
+const CLOSED_ISSUES_QUERY: &str = r#"
+query($owner:String!, $name:String!, $login:String!) {
+  viewer { login }
+  repository(owner:$owner,name:$name) {
+    issues(states:CLOSED,first:100,orderBy:{field:UPDATED_AT,direction:DESC}) { nodes { ...fields } }
+    assigned: issues(states:CLOSED,first:100,filterBy:{assignee:$login},orderBy:{field:UPDATED_AT,direction:DESC}) { nodes { ...fields } }
+    created: issues(states:CLOSED,first:100,filterBy:{createdBy:$login},orderBy:{field:UPDATED_AT,direction:DESC}) { nodes { ...fields } }
+  }
+}"#;
+
+const ISSUE_FIELDS: &str = r#"
+fragment fields on Issue {
+  number title updatedAt stateReason author { login }
+  assignees(first:20) { nodes { login } }
+  labels(first:10) { nodes { name color } }
+  comments { totalCount }
+}"#;
+
+/// All open issues of a repository, or the latest closed ones, newest first.
+async fn read_issues(gh: &GitHubCli, repo: &str, account: &str, closed: bool) -> AppResult<Vec<Value>> {
+    let login = format!("login={account}");
+    let (query, variables) = if closed {
+        (CLOSED_ISSUES_QUERY, vec!["-f", login.as_str()])
+    } else {
+        (ISSUES_QUERY, Vec::new())
+    };
     let mut issues = Vec::new();
-    for page in graphql(gh, repo, ISSUES_QUERY, &[]).await? {
+    for page in graphql(gh, repo, &format!("{query}{ISSUE_FIELDS}"), &variables).await? {
         verify_viewer(&page, account)?;
-        let nodes = page["data"]["repository"]["issues"]["nodes"].as_array();
-        issues.extend(nodes.into_iter().flatten().cloned());
+        for list in ["issues", "assigned", "created"] {
+            let nodes = page["data"]["repository"][list]["nodes"].as_array();
+            issues.extend(nodes.into_iter().flatten().cloned());
+        }
     }
+    let mut seen = HashSet::new();
+    issues.retain(|issue| seen.insert(issue["number"].as_u64()));
+    issues.sort_by(|a, b| b["updatedAt"].as_str().cmp(&a["updatedAt"].as_str()));
     Ok(issues)
 }
 
@@ -260,12 +286,13 @@ pub struct RepositoryIssues {
     issues: Part<Vec<Value>>,
 }
 
-/// The open issues of each repository of the projects.
+/// The open issues of each repository of the projects, or the latest closed ones.
 #[tauri::command]
 pub async fn issue_list(
     st: State<'_, Arc<AppState>>,
     accounts: State<'_, Accounts>,
     github_account: Option<String>,
+    closed: bool,
 ) -> AppResult<Vec<RepositoryIssues>> {
     let repositories = project_repositories(&st).await?;
     if repositories.is_empty() {
@@ -275,7 +302,7 @@ pub async fn issue_list(
     let mut jobs = tokio::task::JoinSet::new();
     for (repository, Signed { login, gh }) in signed {
         jobs.spawn(async move {
-            let issues = open_issues(&gh, &repository, &login).await.into();
+            let issues = read_issues(&gh, &repository, &login, closed).await.into();
             RepositoryIssues { repository, account: login, issues }
         });
     }
@@ -402,12 +429,34 @@ cat reply; cat stderr >&2; exit "$(cat status)"
         for (file, text) in [("reply", json!([page(2), page(1)]).to_string()), ("stderr", String::new()), ("status", "0".into())] {
             fs::write(dir.path().join(file), text).unwrap();
         }
-        assert_eq!(open_issues(&gh, "me/app", "me").await.unwrap(), [json!({ "number": 2 }), json!({ "number": 1 })]);
-        assert_eq!(open_issues(&gh, "me/app", "work").await.unwrap_err().code, "access");
+        assert_eq!(read_issues(&gh, "me/app", "me", false).await.unwrap(), [json!({ "number": 2 }), json!({ "number": 1 })]);
+        let args = fs::read_to_string(dir.path().join("args")).unwrap();
+        assert!(args.contains("--paginate") && args.contains("states:OPEN,first:100,after:$endCursor") && args.contains("hasNextPage"));
+        assert_eq!(read_issues(&gh, "me/app", "work", false).await.unwrap_err().code, "access");
 
         fs::write(dir.path().join("status"), "1").unwrap();
         fs::write(dir.path().join("stderr"), "gh: Could not resolve to a Repository").unwrap();
-        let list = RepositoryIssues { repository: "me/app".into(), account: "me".into(), issues: open_issues(&gh, "me/app", "me").await.into() };
+        let list = RepositoryIssues { repository: "me/app".into(), account: "me".into(), issues: read_issues(&gh, "me/app", "me", false).await.into() };
         assert_eq!(json!(list)["issues"]["error"]["code"], "access");
+    }
+
+    #[tokio::test]
+    async fn closed_issues_are_listed_once_and_newest_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let gh = fake_gh(dir.path());
+        let nodes = |days: &[u64]| {
+            let nodes: Vec<Value> = days.iter().map(|day| json!({ "number": day, "updatedAt": format!("2026-12-{day:02}T02:15:00Z") })).collect();
+            json!({ "nodes": nodes })
+        };
+        let repository = json!({ "issues": nodes(&[9, 8]), "assigned": nodes(&[8, 2]), "created": nodes(&[9, 5, 2]) });
+        let reply = json!([{ "data": { "viewer": { "login": "Me" }, "repository": repository } }]);
+        for (file, text) in [("reply", reply.to_string().as_str()), ("stderr", ""), ("status", "0")] {
+            fs::write(dir.path().join(file), text).unwrap();
+        }
+        let issues = read_issues(&gh, "me/app", "me", true).await.unwrap();
+        assert_eq!(issues.iter().map(|issue| issue["number"].as_u64().unwrap()).collect::<Vec<_>>(), [9, 8, 5, 2]);
+        let args = fs::read_to_string(dir.path().join("args")).unwrap();
+        assert!(args.ends_with("-f\nlogin=me\n") && args.contains("states:CLOSED"));
+        assert!(!args.contains("states:OPEN") && !args.contains("pageInfo"));
     }
 }
