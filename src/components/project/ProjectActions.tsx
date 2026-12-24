@@ -48,7 +48,7 @@ export function ProjectActions({ projectId, folder }: { projectId: string; folde
           </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="xs" className="-ml-[1.5px] rounded-l-none px-1 focus-visible:z-10" aria-label="All actions" title="All actions">
+              <Button variant="outline" size="xs" className="rounded-l-none border-l-0 px-1 focus-visible:z-10" aria-label="All actions" title="All actions">
                 <ChevronDown aria-hidden="true" className="size-3.5!" />
               </Button>
             </DropdownMenuTrigger>
