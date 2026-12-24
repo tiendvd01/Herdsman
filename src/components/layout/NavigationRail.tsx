@@ -1,7 +1,7 @@
 import { motion } from 'motion/react';
 import { interfaceTransition, useReduceInterfaceMotion } from '@/lib/interfaceMotion';
 import { useEffect, useRef, useState } from 'react';
-import { Activity, AtSign, Folders, GitPullRequest, Layers, NotebookPen, PanelLeftClose, PanelLeftOpen, Plug, Settings, Terminal } from 'lucide-react';
+import { Activity, CircleDot, Folders, GitPullRequest, Layers, NotebookPen, PanelLeftClose, PanelLeftOpen, Plug, Settings, Terminal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Tooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
@@ -11,7 +11,7 @@ import { useUiStore, type Screen } from '@/stores/useUiStore';
 export const RAIL_SCREENS = [
   { id: 'projects', name: 'Projects', Icon: Folders },
   { id: 'pull-requests', name: 'Pull Requests', Icon: GitPullRequest },
-  { id: 'issue-mentions', name: 'Issue Mentions', Icon: AtSign },
+  { id: 'issue-mentions', name: 'Issues', Icon: CircleDot },
   { id: 'notes', name: 'Notes', Icon: NotebookPen },
   { id: 'skills', name: 'Skills', Icon: Layers },
   { id: 'mcp', name: 'MCP', Icon: Plug },

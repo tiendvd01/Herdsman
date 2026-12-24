@@ -134,6 +134,8 @@ export interface IssueComment {
 
 export interface IssueMention {
   threadId: string;
+  /** The account that GitHub notified. */
+  account: string;
   repository: string;
   number: number;
   title: string;
@@ -142,6 +144,97 @@ export interface IssueMention {
   unread: boolean;
   updatedAt: string;
 }
+
+/** An account that GitHub CLI is signed in to. */
+export interface GitHubAccount {
+  login: string;
+  /** The repositories of the projects that it works on; null when GitHub did not answer. */
+  repositories: string[] | null;
+}
+
+export type MergeMethod = 'SQUASH' | 'MERGE' | 'REBASE';
+
+interface Nodes<T> { nodes: T[] }
+export interface GitHubLabel { id: string; name: string; color: string }
+export interface GitHubPerson { id: string; login: string }
+
+interface ItemBase {
+  id: string;
+  viewerCanClose: boolean;
+  viewerCanReopen: boolean;
+  viewerCanLabel: boolean;
+  labels: Nodes<GitHubLabel>;
+}
+
+export interface IssueItem extends ItemBase {
+  state: 'OPEN' | 'CLOSED';
+  viewerCanAssign: boolean;
+  assignees: Nodes<GitHubPerson>;
+}
+
+export interface PullItem extends ItemBase {
+  state: 'OPEN' | 'CLOSED' | 'MERGED';
+  viewerCanUpdate: boolean;
+  viewerDidAuthor: boolean;
+  author: { login: string } | null;
+  isDraft: boolean;
+  mergeable: 'MERGEABLE' | 'CONFLICTING' | 'UNKNOWN';
+  headRefOid: string;
+  changedFiles: number;
+  reviewRequests: Nodes<{ requestedReviewer: { login?: string; name?: string } | null }>;
+  latestReviews: Nodes<{ state: string; author: { login: string } | null }>;
+  /** The latest 50. */
+  comments: Nodes<{ id: string; url: string; createdAt: string; body: string; author: { login: string } | null }>;
+}
+
+/** What the account may do on a pull request or an issue, with its labels and people. */
+export interface GitHubItem<Item extends IssueItem | PullItem> {
+  viewerPermission: 'ADMIN' | 'MAINTAIN' | 'WRITE' | 'TRIAGE' | 'READ' | null;
+  viewerDefaultMergeMethod: MergeMethod;
+  squashMergeAllowed: boolean;
+  mergeCommitAllowed: boolean;
+  rebaseMergeAllowed: boolean;
+  item: Item;
+}
+
+export type GitHubItemAction =
+  | { type: 'comment'; body: string }
+  | { type: 'merge'; method: MergeMethod; head: string }
+  | { type: 'review'; approve: boolean; body: string }
+  | { type: 'markReady' }
+  | { type: 'close' | 'reopen'; pull: boolean }
+  | { type: 'label' | 'assignee'; id: string; on: boolean }
+  | { type: 'reviewer'; id: string };
+
+export interface PullRequestFile {
+  filename: string;
+  previous_filename: string | null;
+  status: string;
+  additions: number;
+  deletions: number;
+  /** Null for a binary file, a large diff or a plain rename. */
+  patch: string | null;
+}
+
+/** An open issue of a repository. */
+export interface GitHubIssue {
+  number: number;
+  title: string;
+  updatedAt: string;
+  author: { login: string } | null;
+  assignees: Nodes<{ login: string }>;
+  labels: Nodes<Omit<GitHubLabel, 'id'>>;
+  comments: { totalCount: number };
+}
+
+export interface RepositoryIssues {
+  repository: string;
+  account: string;
+  issues: Part<GitHubIssue[]>;
+}
+
+/** An answer of GitHub, or why there is none. */
+export type Part<T> = { data?: T; error?: ApiError };
 
 export interface ApiError {
   code: string;
@@ -289,18 +382,31 @@ export const api = {
   appInfo: () => invoke<AppInfo>('app_info'),
   binaryIntegrations: () => invoke<BinaryIntegration[]>('binary_integrations'),
   issueMentions: (githubAccount: string | null) => invoke<IssueMention[]>('issue_mentions', { githubAccount }),
-  issueMentionContext: (githubAccount: string | null, repository: string, number: number) =>
-    invoke<IssueMentionContext>('issue_mention_context', { githubAccount, repository, number }),
-  issueMentionMarkRead: (githubAccount: string | null, threadId: string) =>
-    invoke<void>('issue_mention_mark_read', { githubAccount, threadId }),
+  issueMentionContext: (account: string, repository: string, number: number) =>
+    invoke<IssueMentionContext>('issue_mention_context', { account, repository, number }),
+  issueMentionMarkRead: (account: string, threadId: string) =>
+    invoke<void>('issue_mention_mark_read', { account, threadId }),
   issueMentionOpen: (repository: string, number: number, commentId?: number | null) =>
     invoke<void>('issue_mention_open', { repository, number, commentId: commentId ?? null }),
+  issueList: (githubAccount: string | null) => invoke<RepositoryIssues[]>('issue_list', { githubAccount }),
+  githubItem: <Item extends IssueItem | PullItem>(account: string, repository: string, number: number) =>
+    invoke<GitHubItem<Item>>('github_item', { account, repository, number }),
+  githubItemOptions: (account: string, repository: string, search: string) =>
+    invoke<{ labels: Nodes<GitHubLabel>; assignableUsers: Nodes<GitHubPerson> }>('github_item_options', { account, repository, search }),
+  githubItemAction: (account: string, id: string, action: GitHubItemAction) =>
+    invoke<void>('github_item_action', { account, id, action }),
+  pullRequestFiles: (account: string, repository: string, number: number) =>
+    invoke<PullRequestFile[]>('pull_request_files', { account, repository, number }),
   notesList: () => invoke<Note[]>('notes_list'),
   noteRemove: (id: string) => invoke<void>('note_remove', { id }),
   /** Claude writes what `instruction` asks for as bullets and adds them to the end of that day's note. */
   noteAppend: (noteDate: string, instruction: string, model: string) =>
     invoke<Note>('note_append', { noteDate, instruction, model }),
-  githubAccounts: () => invoke<string[]>('github_accounts'),
+  githubAccounts: () => invoke<GitHubAccount[]>('github_accounts'),
+  /** Gives the login of the added account, or null when the sign-in was cancelled. */
+  githubSignIn: (onCode: (code: string) => void) => invoke<string | null>('github_sign_in', { onCode: new Channel(onCode) }),
+  githubSignInCancel: () => invoke<void>('github_sign_in_cancel'),
+  githubSignOut: (login: string) => invoke<void>('github_sign_out', { login }),
   fontFamilies: () => invoke<string[]>('font_families'),
   terminalFontData: (family: string) => invoke<ArrayBuffer>('terminal_font_data', { family }),
   themeFiles: () => invoke<ThemeFile[]>('theme_files'),

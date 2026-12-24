@@ -1,16 +1,15 @@
 use super::{
-    api, error, github_cli, graphql, repository_name, same_account, verify_viewer, GitHubCli,
+    accounts::signed_in_as, api, error, graphql, repository_name, verify_viewer, GitHubCli,
     DETAILS_QUERY,
 };
 use crate::error::{AppError, AppResult};
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::sync::Arc;
 use tauri::ipc::Channel;
 
 #[derive(Serialize)]
 #[serde(untagged)]
-enum Part<T> {
+pub enum Part<T> {
     Ready { data: T },
     Unavailable { error: AppError },
 }
@@ -220,40 +219,6 @@ async fn threads(gh: &GitHubCli, repo: &str, number: u64, account: &str) -> AppR
     Ok(result)
 }
 
-async fn selected_cli(selected: Option<&str>) -> AppResult<GitHubCli> {
-    let mut gh = github_cli().await?.with_account(selected).await?;
-    if gh.token.is_none() {
-        // Pin credentials across requests, including when the active CLI login changes.
-        let token = match std::env::var("GH_TOKEN")
-            .ok()
-            .filter(|s| !s.is_empty())
-            .or_else(|| std::env::var("GITHUB_TOKEN").ok().filter(|s| !s.is_empty()))
-        {
-            Some(token) => token,
-            None => {
-                let mut cmd = gh.command();
-                cmd.args(["auth", "token", "--hostname", "github.com"]);
-                let output = super::command(cmd).await?;
-                if !output.status.success() {
-                    return Err(error(
-                        "access",
-                        "Sign in with GitHub CLI to read pull request details.",
-                    ));
-                }
-                String::from_utf8(output.stdout).map_err(|_| unavailable())?
-            }
-        };
-        if token.trim().is_empty() {
-            return Err(error(
-                "access",
-                "Sign in with GitHub CLI to read pull request details.",
-            ));
-        }
-        gh.token = Some(Arc::from(token.trim()));
-    }
-    Ok(gh)
-}
-
 fn head_sha(pull: &Value) -> AppResult<&str> {
     pull["head"]["sha"]
         .as_str()
@@ -334,22 +299,14 @@ async fn read_detail(
 pub async fn pull_request_detail(
     repository: String,
     number: u64,
-    github_account: Option<String>,
-    expected_account: String,
+    account: String,
     description: Channel<String>,
 ) -> AppResult<Detail> {
     let repo = repository_name(&repository)
         .filter(|_| number > 0 && number <= i32::MAX as u64)
         .ok_or_else(|| error("repository", "Invalid pull request."))?;
-    let gh = selected_cli(github_account.as_deref()).await?;
-    let identity = api(&gh, &["user"]).await?;
-    if !same_account(&identity["login"], &expected_account) {
-        return Err(error(
-            "access",
-            "GitHub CLI account changed. Refresh Pull Requests to continue.",
-        ));
-    }
-    read_detail(&gh, &repo, number, &expected_account, |body| {
+    let gh = signed_in_as(&account).await?;
+    read_detail(&gh, &repo, number, &account, |body| {
         let _ = description.send(body.to_owned());
     })
     .await

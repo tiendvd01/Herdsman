@@ -1,0 +1,228 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createRef, type ReactNode } from 'react';
+import { IssueDetails } from '@/components/layout/IssueDetails';
+import { PullRequestDetails, type PullRequest } from '@/components/layout/PullRequestDetails';
+import { Toaster } from '@/components/ui/toast';
+import { TooltipProvider } from '@/components/ui/tooltip';
+import type { GitHubItemAction, IssueItem, PullItem } from '@/lib/api';
+
+const invoke = vi.hoisted(() => vi.fn());
+vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => true, invoke, Channel: class {} }));
+
+const head = 'a'.repeat(40);
+const pull: PullRequest = {
+  number: 4, title: 'Save drafts', role: '', isDraft: false, reviewDecision: 'REVIEW_REQUIRED', ci: 'PENDING',
+  mergeStateStatus: 'CLEAN', baseRefName: 'main', headRefName: 'drafts', state: 'OPEN',
+};
+const base = { id: 'ITEM', viewerCanClose: true, viewerCanReopen: true, viewerCanLabel: true, labels: { nodes: [{ id: 'L1', name: 'bug', color: 'd73a4a' }] } };
+const pullItem: PullItem = {
+  ...base, state: 'OPEN', viewerCanUpdate: true, viewerDidAuthor: false, author: { login: 'carol' }, isDraft: false,
+  mergeable: 'MERGEABLE', headRefOid: head, changedFiles: 101,
+  reviewRequests: { nodes: [{ requestedReviewer: { login: 'dave' } }] },
+  latestReviews: { nodes: [{ state: 'APPROVED', author: { login: 'erin' } }, { state: 'COMMENTED', author: { login: 'carol' } }] },
+  comments: { nodes: [{ id: 'C1', url: 'https://github.com/me/app/pull/4#issuecomment-1', createdAt: '2026-12-01T02:15:00Z', body: 'Looks close.', author: { login: 'erin' } }] },
+};
+const issueItem: IssueItem = { ...base, state: 'OPEN', viewerCanAssign: true, assignees: { nodes: [] } };
+const repository = { viewerPermission: 'WRITE', viewerDefaultMergeMethod: 'SQUASH', squashMergeAllowed: true, mergeCommitAllowed: false, rebaseMergeAllowed: true };
+
+/** Why GitHub refuses the next action. */
+let refusal: string | undefined;
+const sent = () => invoke.mock.calls.filter(([command]) => command === 'github_item_action').map(([, args]) => args as { account: string; id: string; action: GitHubItemAction });
+
+function serve(item: IssueItem | PullItem, permission = 'WRITE') {
+  invoke.mockImplementation(async (command) => {
+    if (command === 'github_item') return { ...repository, viewerPermission: permission, item };
+    if (command === 'github_item_action' && refusal) throw { code: 'refused', message: refusal };
+    if (command === 'github_item_options') return {
+      labels: { nodes: [{ id: 'L1', name: 'bug', color: 'd73a4a' }, { id: 'L2', name: 'docs', color: '0075ca' }] },
+      assignableUsers: { nodes: [{ id: 'U1', login: 'carol' }, { id: 'U2', login: 'dave' }, { id: 'U3', login: 'frank' }] },
+    };
+    if (command === 'pull_request_detail') return {
+      headSha: head, body: 'Keeps drafts.', checks: { data: { state: 'PENDING', items: [] } }, workflows: { data: [] }, reviews: { data: [] }, threads: { data: [] },
+    };
+    if (command === 'pull_request_files') return [
+      { filename: 'src/save.ts', previous_filename: 'src/store.ts', status: 'renamed', additions: 1, deletions: 1, patch: '@@ -7,2 +7,2 @@\n keep\n-old line\n+new line' },
+      { filename: 'logo.png', previous_filename: null, status: 'added', additions: 0, deletions: 0, patch: null },
+    ];
+    if (command === 'issue_mention_context') return { viewer: 'me', title: 'Crash', body: 'It crashes.', comments: [], mentionedComment: null };
+    return null;
+  });
+}
+
+const renderDetails = (details: ReactNode) =>
+  render(<QueryClientProvider client={new QueryClient()}><TooltipProvider>{details}<Toaster /></TooltipProvider></QueryClientProvider>);
+const renderPull = (role: PullRequest['role'] = '') => renderDetails(
+  <PullRequestDetails pull={{ ...pull, role }} projectId="p" number={4} repository="me/app" account="me" summaryUpdatedAt={0} onOpen={() => {}} />);
+const renderIssue = () => renderDetails(
+  <IssueDetails issue={{ account: 'me', repository: 'me/app', number: 7, title: 'Crash', updatedAt: '2026-12-01T02:15:00Z' }} headingRef={createRef()} actions={null} onOpen={() => {}} />);
+
+const enabled = async (name: string) => {
+  const button = await screen.findByRole<HTMLButtonElement>('button', { name });
+  await waitFor(() => expect(button.disabled).toBe(false));
+  return button;
+};
+const openTab = (name: string) => fireEvent.mouseDown(screen.getByRole('tab', { name }), { button: 0, ctrlKey: false });
+
+beforeEach(() => { refusal = undefined; });
+afterEach(() => {
+  cleanup();
+  invoke.mockReset();
+});
+
+it('merges the commit on screen after a confirmation, and stays open with the reason when GitHub refuses', async () => {
+  serve(pullItem);
+  renderPull();
+  fireEvent.click(await enabled('Merge'));
+  const dialog = within(screen.getByRole('dialog', { name: 'Merge pull request' }));
+  expect(dialog.getByText('@me')).toBeTruthy();
+  expect(dialog.getByText('Checks are still running for this commit. A required review is missing.')).toBeTruthy();
+  const method = dialog.getByLabelText<HTMLSelectElement>('Method');
+  expect([...method.options].map(({ text }) => text)).toEqual(['Squash and merge', 'Rebase and merge']);
+  expect(method.value).toBe('SQUASH');
+  expect(sent()).toHaveLength(0);
+
+  refusal = 'At least 1 approving review is required.';
+  fireEvent.change(method, { target: { value: 'REBASE' } });
+  fireEvent.click(dialog.getByRole('button', { name: 'Merge' }));
+  expect(await dialog.findByText(refusal)).toBeTruthy();
+  expect(sent()).toEqual([{ account: 'me', id: 'ITEM', action: { type: 'merge', method: 'REBASE', head } }]);
+
+  refusal = undefined;
+  fireEvent.click(dialog.getByRole('button', { name: 'Merge' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(screen.getByText('Merged')).toBeTruthy();
+  for (const name of ['Merge', 'Review', 'Close PR', 'Reopen PR']) expect(screen.queryByRole('button', { name })).toBeNull();
+});
+
+it('offers only what the account may do', async () => {
+  serve({ ...pullItem, viewerCanClose: false, viewerCanLabel: false }, 'READ');
+  const { unmount } = renderPull();
+  await enabled('Review');
+  for (const name of ['Merge', 'Close PR', 'Edit labels', 'Request a review']) expect(screen.queryByRole('button', { name })).toBeNull();
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Comment' }).disabled).toBe(false);
+  unmount();
+
+  serve({ ...pullItem, viewerDidAuthor: true, isDraft: true });
+  renderPull('authored');
+  fireEvent.click(await enabled('Ready for review'));
+  expect(await enabled('Merge')).toBeTruthy();
+  expect(sent().pop()?.action).toEqual({ type: 'markReady' });
+  expect(screen.queryByRole('button', { name: 'Review' })).toBeNull();
+  cleanup();
+
+  serve({ ...pullItem, mergeable: 'CONFLICTING' });
+  renderPull();
+  expect(await screen.findByText('This branch conflicts with main. Resolve the conflicts, then merge.')).toBeTruthy();
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Merge' }).disabled).toBe(true);
+});
+
+it('approves at once, and requests changes only with a text', async () => {
+  serve(pullItem);
+  renderPull();
+  fireEvent.click(await enabled('Review'));
+  const dialog = within(screen.getByRole('dialog', { name: 'Review pull request' }));
+  fireEvent.click(dialog.getByRole('radio', { name: 'Request changes' }));
+  const submit = dialog.getByRole<HTMLButtonElement>('button', { name: 'Request changes' });
+  expect(submit.disabled).toBe(true);
+  fireEvent.change(dialog.getByRole('textbox'), { target: { value: 'Cover the failure.' } });
+  fireEvent.click(submit);
+  await waitFor(() => expect(sent()).toEqual([{ account: 'me', id: 'ITEM', action: { type: 'review', approve: false, body: 'Cover the failure.' } }]));
+
+  fireEvent.click(await enabled('Review'));
+  const again = within(screen.getByRole('dialog', { name: 'Review pull request' }));
+  fireEvent.click(again.getByRole('radio', { name: 'Approve' }));
+  fireEvent.click(again.getByRole('button', { name: 'Approve' }));
+  await waitFor(() => expect(sent().pop()?.action).toEqual({ type: 'review', approve: true, body: '' }));
+});
+
+it('keeps a comment that was not posted, also when the details close', async () => {
+  serve(issueItem);
+  const { unmount } = renderIssue();
+  const field = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Comment' });
+  await waitFor(() => expect(field().disabled).toBe(false));
+  fireEvent.change(field(), { target: { value: 'I can take this.' } });
+  unmount();
+
+  renderIssue();
+  expect(field().value).toBe('I can take this.');
+  refusal = 'Issue is locked.';
+  fireEvent.click(await enabled('Comment'));
+  expect(await screen.findByText('Issue is locked.')).toBeTruthy();
+  expect(field().value).toBe('I can take this.');
+
+  refusal = undefined;
+  fireEvent.keyDown(field(), { key: 'Enter', metaKey: true });
+  // Nothing is left to send twice while GitHub answers.
+  expect(field().value).toBe('');
+  expect(await screen.findByText('Comment posted.')).toBeTruthy();
+  expect(sent()).toHaveLength(2);
+  expect(sent()[1].action).toEqual({ type: 'comment', body: 'I can take this.' });
+});
+
+it('closes and reopens an issue, and changes its labels and assignees', async () => {
+  serve(issueItem);
+  renderIssue();
+  expect(await screen.findByText('Open')).toBeTruthy();
+  fireEvent.click(await enabled('Close issue'));
+  expect(await screen.findByText('Closed')).toBeTruthy();
+  fireEvent.click(await enabled('Reopen issue'));
+  expect(await screen.findByText('Open')).toBeTruthy();
+  expect(sent().map(({ action }) => action)).toEqual([{ type: 'close', pull: false }, { type: 'reopen', pull: false }]);
+
+  const fields = within(screen.getByLabelText('Issue fields'));
+  fireEvent.click(fields.getByRole('button', { name: 'Edit labels' }));
+  const docs = await screen.findByRole<HTMLInputElement>('checkbox', { name: 'docs' });
+  expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'bug' }).checked).toBe(true);
+  fireEvent.click(docs);
+  await waitFor(() => expect(docs.checked).toBe(true));
+  expect(fields.getByText('docs')).toBeTruthy();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'bug' }));
+  await waitFor(() => expect(fields.queryByText('bug')).toBeNull());
+  expect(sent().slice(2).map(({ action }) => action)).toEqual([{ type: 'label', id: 'L2', on: true }, { type: 'label', id: 'L1', on: false }]);
+
+  fireEvent.click(fields.getByRole('button', { name: 'Edit assignees' }));
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'frank' }));
+  expect(await fields.findByText('frank')).toBeTruthy();
+  expect(sent().pop()?.action).toEqual({ type: 'assignee', id: 'U3', on: true });
+});
+
+it('shows the reviewers, and says when GitHub does not take one', async () => {
+  serve(pullItem);
+  renderPull();
+  const fields = within(await screen.findByLabelText('Pull request fields'));
+  expect(fields.getByText('dave: requested')).toBeTruthy();
+  expect(fields.getByText('erin: approved')).toBeTruthy();
+  expect(fields.queryByText(/carol/)).toBeNull();
+
+  fireEvent.click(fields.getByRole('button', { name: 'Request a review' }));
+  const frank = await screen.findByRole<HTMLInputElement>('checkbox', { name: 'frank' });
+  // The author cannot review, and a request cannot be taken back here.
+  expect(screen.queryByRole('checkbox', { name: 'carol' })).toBeNull();
+  expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'dave' }).disabled).toBe(true);
+  refusal = 'GitHub did not add this reviewer.';
+  fireEvent.click(frank);
+  expect(await screen.findByText(refusal)).toBeTruthy();
+  expect(frank.checked).toBe(false);
+  expect(fields.queryByText('frank: requested')).toBeNull();
+});
+
+it('shows the changes in the Code tab and the conversation in the Timeline', async () => {
+  serve(pullItem);
+  renderPull();
+  await enabled('Merge');
+  openTab('Code');
+  const region = await screen.findByRole('region', { name: 'Changes' });
+  const changes = within(region);
+  expect(changes.getByText('src/store.ts → src/save.ts')).toBeTruthy();
+  expect(region.textContent).toContain('8−old line8+new line');
+  expect(changes.getByText('GitHub has no text diff for this file.')).toBeTruthy();
+  expect(changes.getByText(/Showing 2 of 101 files/)).toBeTruthy();
+  expect(changes.getByRole('link', { name: 'See all on GitHub' }).getAttribute('href')).toBe('https://github.com/me/app/pull/4/files');
+
+  openTab('Timeline');
+  const comments = within(screen.getByRole('region', { name: 'Comments' }));
+  expect(comments.getByText('Looks close.')).toBeTruthy();
+  expect(comments.getByRole('link', { name: 'View comment' }).getAttribute('href')).toBe('https://github.com/me/app/pull/4#issuecomment-1');
+});

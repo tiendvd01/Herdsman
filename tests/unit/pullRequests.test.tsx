@@ -71,15 +71,14 @@ it('filters and updates only selected PR notifications in the current scope', as
   const a = { id: 'a', name: 'Project A' };
   const b = { id: 'b', name: 'Project B' };
   const snapshot = {
-    account: 'developer',
     projects: {
-      a: { repository: 'me/shared', pulls: [] },
-      b: { repository: 'me/shared', pulls: [] },
+      a: { account: 'developer', repository: 'me/shared', pulls: [] },
+      b: { account: 'developer', repository: 'me/shared', pulls: [] },
     },
     notifications: [
-      { repository: 'me/shared', projects: [a, b], event: { key: 'shared', title: 'Shared change', number: 1, kind: 'New comment', read: true } },
-      { repository: 'me/a', projects: [a], event: { key: 'same', title: 'Change A', number: 2, kind: 'New comment', read: true } },
-      { repository: 'me/b', projects: [b], event: { key: 'same', title: 'Change B', number: 3, kind: 'New comment', read: true } },
+      { account: 'developer', repository: 'me/shared', projects: [a, b], event: { key: 'shared', title: 'Shared change', number: 1, kind: 'New comment', read: true } },
+      { account: 'developer', repository: 'me/a', projects: [a], event: { key: 'same', title: 'Change A', number: 2, kind: 'New comment', read: true } },
+      { account: 'developer', repository: 'me/b', projects: [b], event: { key: 'same', title: 'Change B', number: 3, kind: 'New comment', read: true } },
     ],
   };
   let fail = true;
@@ -194,19 +193,18 @@ it('opens a separate PR screen, filters content and routes unread events without
   useUiStore.getState().showSession('a', 'session-a');
   const pr = { number: 4, isDraft: false, reviewDecision: null, ci: 'FAILURE', mergeStateStatus: 'BEHIND', baseRefName: 'main', headRefName: 'feature/work', updatedAt: '2026-11-25T09:30:00Z' };
   native.invoke.mockImplementation(async (command) => command === 'pull_requests_refresh' ? {
-    account: 'developer',
     projects: {
-      a: { repository: 'me/a', pulls: [{ ...pr, role: 'authored', title: 'Own change' }] },
-      b: { repository: 'me/b', pulls: [
+      a: { account: 'developer', repository: 'me/a', pulls: [{ ...pr, role: 'authored', title: 'Own change' }] },
+      b: { account: 'developer', repository: 'me/b', pulls: [
         { ...pr, role: 'requested', title: 'Requested change' },
         { ...pr, number: 5, role: '', title: 'Contributor change',
           author: { login: 'contributor', avatarUrl: 'https://avatars.githubusercontent.com/u/2' } },
       ] },
     },
     notifications: [
-      { repository: 'me/b', projects: [{ id: 'b', name: 'Project B' }],
+      { account: 'developer', repository: 'me/b', projects: [{ id: 'b', name: 'Project B' }],
         event: { key: 'same-key', title: 'Requested change', number: 4, kind: 'Review requested', read: false } },
-      { repository: 'me/a', projects: [{ id: 'a', name: 'Project A' }],
+      { account: 'developer', repository: 'me/a', projects: [{ id: 'a', name: 'Project A' }],
         event: { key: 'same-key', title: 'Own change', number: 4, kind: 'New comment', read: false } },
     ],
   } : undefined);
@@ -373,9 +371,8 @@ it('keeps readable details through an offline refresh and removes them when acce
   useUiStore.getState().setScreen('projects');
   useUiStore.getState().showSession('a', 'session-a');
   const snapshot = {
-    account: 'developer',
     projects: {
-      a: { repository: 'me/a', pulls: [{ number: 4, title: 'Private change', role: 'authored', isDraft: true,
+      a: { account: 'developer', repository: 'me/a', pulls: [{ number: 4, title: 'Private change', role: 'authored', isDraft: true,
         reviewDecision: null, ci: null, mergeStateStatus: 'UNKNOWN', baseRefName: 'main' }] },
     },
     notifications: [],
@@ -412,14 +409,13 @@ it('lists Inbox events once in time order and opens merged PRs without choosing 
   useUiStore.getState().setScreen('projects');
   useUiStore.getState().showSession('a', 'session-a');
   native.invoke.mockImplementation(async (command) => command === 'pull_requests_refresh' ? {
-    account: 'developer',
-    projects: { a: { repository: 'me/shared', pulls: [] }, b: { repository: 'me/shared', pulls: [] } },
+    projects: { a: { account: 'developer', repository: 'me/shared', pulls: [] }, b: { account: 'developer', repository: 'me/shared', pulls: [] } },
     notifications: [
-      { repository: 'me/shared', projects: [{ id: 'a', name: 'Project A' }, { id: 'b', name: 'Project B' }],
+      { account: 'developer', repository: 'me/shared', projects: [{ id: 'a', name: 'Project A' }, { id: 'b', name: 'Project B' }],
         event: { key: 'done', title: 'No longer tracked', number: 4, kind: 'New comment', read: false, at: '2026-12-12T11:00:00Z' } },
-      { repository: 'me/shared', projects: [{ id: 'b', name: 'Project B' }],
+      { account: 'developer', repository: 'me/shared', projects: [{ id: 'b', name: 'Project B' }],
         event: { key: 'older', title: 'Older change', number: 3, kind: 'Approved', read: false, at: '2026-12-11T11:00:00Z' } },
-      { repository: 'me/shared', projects: [{ id: 'a', name: 'Project A' }],
+      { account: 'developer', repository: 'me/shared', projects: [{ id: 'a', name: 'Project A' }],
         event: { key: 'oldest', title: 'Oldest change', number: 2, kind: 'Approved', read: false, at: '2026-12-10T11:00:00Z' } },
     ],
   } : undefined);
@@ -453,13 +449,12 @@ it.each([false, true])('delivers new PR notifications on the Projects screen (ma
   useUiStore.getState().showSession('a', 'session-a');
   const client = new QueryClient();
   const snapshot = {
-    account: 'developer',
     projects: {
-      a: { repository: 'me/a', pulls: [] },
-      b: { repository: 'me/b', pulls: [] },
+      a: { account: 'developer', repository: 'me/a', pulls: [] },
+      b: { account: 'developer', repository: 'me/b', pulls: [] },
     },
   };
-  const notifications = [{ repository: 'me/b', projects: [{ id: 'b', name: 'Project B' }],
+  const notifications = [{ account: 'developer', repository: 'me/b', projects: [{ id: 'b', name: 'Project B' }],
     event: { key: 'review', title: 'Check permissions', number: 9, kind: 'Review requested', read: false } }];
   let hasUpdate = false;
   native.invoke.mockImplementation(async (command) => command === 'pull_requests_refresh'
@@ -513,14 +508,14 @@ it('shows event chips in Inbox and keeps type chips on toasts', async () => {
     Error: 'bg-failed',
   };
   const notifications = cases.map(([kind], index) => ({
+    account: 'developer',
     repository: 'me/a',
     projects: [{ id: 'a', name: 'Project A' }],
     event: { key: String(index), title: `Change ${index}`, number: index + 1, kind, read: false },
   }));
   let visible = 0;
   native.invoke.mockImplementation(async (command) => command === 'pull_requests_refresh' ? {
-    account: 'developer',
-    projects: { a: { repository: 'me/a', pulls: [] }, b: { repository: 'me/b', pulls: [] } },
+    projects: { a: { account: 'developer', repository: 'me/a', pulls: [] }, b: { account: 'developer', repository: 'me/b', pulls: [] } },
     notifications: notifications.slice(0, visible),
   } : undefined);
   render(<QueryClientProvider client={client}><TooltipProvider><AppShell /><Toaster /></TooltipProvider></QueryClientProvider>);
@@ -542,6 +537,51 @@ it('shows event chips in Inbox and keeps type chips on toasts', async () => {
 
 });
 
+it('reads and changes each repository as its own account', async () => {
+  useUiStore.getState().setScreen('projects');
+  useUiStore.getState().showSession('a', 'session-a');
+  const client = new QueryClient();
+  const pull = { number: 4, role: 'authored', isDraft: false, reviewDecision: null, ci: null, mergeStateStatus: 'CLEAN', baseRefName: 'main' };
+  const event = (account: string, id: string, key: string) => ({
+    account, repository: `me/${id}`, projects: [{ id, name: `Project ${id}` }],
+    event: { key, title: `Change ${key}`, number: 4, kind: 'New comment', read: false },
+  });
+  const snapshot = {
+    projects: {
+      a: { account: 'me', repository: 'me/a', pulls: [{ ...pull, title: 'Change in A' }] },
+      b: { account: 'work', repository: 'me/b', pulls: [{ ...pull, title: 'Change in B' }] },
+    },
+    notifications: [event('me', 'a', '1'), event('work', 'b', '1')],
+  };
+  native.invoke.mockImplementation(async (command) => command === 'pull_requests_refresh' ? structuredClone(snapshot) : undefined);
+  render(<QueryClientProvider client={client}><TooltipProvider><AppShell /><Toaster /></TooltipProvider></QueryClientProvider>);
+  fireEvent.click(await screen.findByRole('button', { name: 'Pull Requests, 2 unread' }));
+  chooseView(/^Inbox/);
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible notifications' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Mark as read' }));
+  await screen.findByRole('button', { name: 'Pull Requests' });
+  expect(native.invoke.mock.calls.filter(([command]) => command === 'pull_requests_set_read').map(([, args]) => args)).toEqual([
+    { account: 'me', read: true, eventsByRepository: { 'me/a': ['1'] } },
+    { account: 'work', read: true, eventsByRepository: { 'me/b': ['1'] } },
+  ]);
+
+  // Another account reads the repository from now on. Only what happens after that is news.
+  snapshot.projects.b.account = 'new';
+  snapshot.notifications = [event('new', 'b', '2')];
+  await act(() => client.invalidateQueries({ queryKey: ['pull-requests'] }));
+  await screen.findByRole('button', { name: 'Pull Requests, 1 unread' });
+  expect(screen.queryByRole('status')).toBeNull();
+  snapshot.notifications = [event('new', 'b', '2'), event('new', 'b', '3')];
+  await act(() => client.invalidateQueries({ queryKey: ['pull-requests'] }));
+  expect((await screen.findByRole('status')).textContent).toContain('Change 3');
+
+  chooseView(/^Authored by Me/);
+  fireEvent.click(screen.getByRole('button', { name: /^Change in B/ }));
+  expect(within(screen.getByRole('article', { name: 'Change in B' })).getByText('@new')).toBeTruthy();
+  await waitFor(() => expect(native.invoke).toHaveBeenCalledWith('pull_request_detail', expect.objectContaining({ repository: 'me/b', account: 'new' })));
+  expect(native.invoke).toHaveBeenCalledWith('github_item', { account: 'new', repository: 'me/b', number: 4 });
+});
+
 const emptyDetail = {
   headSha: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
   body: '',
@@ -555,10 +595,10 @@ function detailFixture() {
   const pull = { number: 4, isDraft: false, reviewDecision: 'REVIEW_REQUIRED', ci: 'PENDING',
     mergeStateStatus: 'CLEAN', baseRefName: 'main', role: 'authored', headRefOid: emptyDetail.headSha };
   return {
-    account: 'developer', notifications: [],
+    notifications: [],
     projects: {
-      a: { repository: 'me/a', pulls: [{ ...pull, title: 'Change in A' }] },
-      b: { repository: 'me/b', pulls: [{ ...pull, title: 'Change in B' }] },
+      a: { account: 'developer', repository: 'me/a', pulls: [{ ...pull, title: 'Change in A' }] },
+      b: { account: 'developer', repository: 'me/b', pulls: [{ ...pull, title: 'Change in B' }] },
     },
   };
 }

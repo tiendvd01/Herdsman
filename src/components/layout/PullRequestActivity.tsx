@@ -1,15 +1,13 @@
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Channel, invoke } from '@tauri-apps/api/core';
-import { Check, ChevronRight, CircleAlert, CircleHelp, Clock, FileText, LoaderCircle, MessageSquareText, MessageSquareWarning, Minus, X, type LucideIcon } from 'lucide-react';
+import { Check, ChevronRight, CircleAlert, CircleHelp, Clock, FileText, LoaderCircle, MessageSquare, MessageSquareText, MessageSquareWarning, Minus, X, type LucideIcon } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
-import { errCode, errMsg, type ApiError } from '@/lib/api';
+import { errCode, errMsg, type ApiError, type Part, type PullItem } from '@/lib/api';
 import { cn } from '@/lib/utils';
-import { useUiStore } from '@/stores/useUiStore';
 import type { ComponentProps, ReactNode } from 'react';
 import { GitHubDetailLink, GitHubDetailMarkdown } from './GitHubDetailMarkdown';
 
-type Part<T> = { data?: T; error?: ApiError };
 type CheckRun = { id: string; name?: string; context?: string; status?: string; state?: string; conclusion?: string | null; detailsUrl?: string; targetUrl?: string };
 type Step = { number: number; name: string; status: string; conclusion: string | null };
 type Job = Omit<Step, 'number'> & { id: number; steps?: Step[] | null };
@@ -34,7 +32,7 @@ export type PullRequestActivity = {
   threads: Part<Thread[]>;
 };
 
-function keepWhileOffline<T>(part: Part<T>, old?: Part<T>): Part<T> {
+export function keepWhileOffline<T>(part: Part<T>, old?: Part<T>): Part<T> {
   return part.error?.code === 'offline' ? { ...part, data: old?.data } : part;
 }
 
@@ -42,9 +40,8 @@ export const pullRequestDetailKey = 'pull-request-detail';
 const refreshInterval = 5_000;
 
 export function usePullRequestActivity(repository: string, number: number, account: string) {
-  const githubAccount = useUiStore((state) => state.githubAccount);
   const client = useQueryClient();
-  const key = [pullRequestDetailKey, githubAccount, account, repository, number] as const;
+  const key = [pullRequestDetailKey, account, repository, number] as const;
   const descriptionKey = [...key, 'description'] as const;
   const { data: earlyDescription } = useQuery<string | null>({ queryKey: descriptionKey, queryFn: skipToken });
   const activity = useQuery({
@@ -60,7 +57,7 @@ export function usePullRequestActivity(repository: string, number: number, accou
         const description = new Channel<string>((body) => {
           if (receivingDescription) client.setQueryData(descriptionKey, body);
         });
-        const fresh = await invoke<PullRequestActivity>('pull_request_detail', { repository, number, githubAccount, expectedAccount: account, description });
+        const fresh = await invoke<PullRequestActivity>('pull_request_detail', { repository, number, account, description });
         signal.throwIfAborted();
         if (!fresh) throw { code: 'unavailable', message: 'Details are unavailable.' };
         const old = client.getQueryData<Part<PullRequestActivity>>(key)?.data;
@@ -126,7 +123,7 @@ const statuses: Record<string, Chip> = {
 };
 const unknown: Chip = { value: 'Unknown', variant: 'muted', icon: CircleHelp };
 
-function chipFor(status?: string | null, conclusion?: string | null): Chip {
+export function chipFor(status?: string | null, conclusion?: string | null): Chip {
   const key = (conclusion || status)?.toLowerCase();
   if (key === 'error' || key === 'startup_failure') return statuses.failure;
   return key ? statuses[key] ?? unknown : unknown;
@@ -298,6 +295,25 @@ export function PullRequestReview({ query }: { query: ActivityQuery }) {
           </article>
         ))}
       </SectionMessage>
+    </section>
+  );
+}
+
+/** The conversation of the pull request, apart from its reviews. */
+export function PullRequestComments({ comments }: { comments: PullItem['comments']['nodes'] }) {
+  if (comments.length === 0) return null;
+  return (
+    <section aria-labelledby="pr-comments-title" className="flex min-w-0 flex-col gap-3">
+      <h3 id="pr-comments-title" className="flex items-center gap-2 font-display text-[15px] font-extrabold"><MessageSquare aria-hidden="true" className="size-4" />Comments</h3>
+      {comments.map((comment) => (
+        <article key={comment.id} className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-surface p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <Metadata author={comment.author?.login} date={comment.createdAt} />
+            <GitHubDetailLink url={comment.url}>View comment</GitHubDetailLink>
+          </div>
+          <GitHubDetailMarkdown body={comment.body} />
+        </article>
+      ))}
     </section>
   );
 }
