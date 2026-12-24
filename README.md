@@ -6,9 +6,54 @@ Herdsman is a desktop app for developers who use Claude or Codex across Git proj
 
 ![Herdsman with the sample project Atlas: its sessions, a Codex conversation with test results, the changed files, and the Git graph](docs/images/herdsman-session.png)
 
+## Requirements
+
+You need macOS 13.5 or later, on Apple Silicon or Intel, and an account for Claude or Codex. For Linux, see [Linux](#linux).
+
+### To run the app
+
+| Tool | Used for | Install |
+| --- | --- | --- |
+| Git | Projects, worktrees, and diffs | `xcode-select --install` |
+| Node.js 24 | The process that runs agent sessions | [Node.js downloads](https://nodejs.org/en/download), or `nvm install 24` |
+| herdr-core (`hc`) | Agent and project terminals | `curl -fsSL https://releases.herdr.dev/core/install.sh \| sh` ([about herdr-core](https://herdr.dev/core/)) |
+
+You do not need to install the Claude or Codex CLI first. Herdsman downloads a missing one when you first use it. The one exception is Claude's help in Notes, which needs `claude` on your `PATH`.
+
+Check the tools in a new terminal window:
+
+```sh
+git --version
+node --version   # v24.x
+hc --version
+```
+
+If Herdsman was open while you installed Node.js or `hc`, reopen it.
+
+### Optional tools
+
+| Tool | Adds | Install |
+| --- | --- | --- |
+| GitHub CLI (`gh`) | Pull requests and issues in the app | `brew install gh`, then `gh auth login` |
+| TypeScript language server | Type information on hover in the file editor | `npm install -g typescript-language-server typescript` |
+| Neovim | Opening files in Neovim | `brew install neovim` |
+| CodeGraph | The **CodeGraph index** action | `npm install -g @colbymchenry/codegraph` |
+
+**Settings → Integrations** shows which tools Herdsman found.
+
+### To build from source
+
+Install these as well as the tools that run the app:
+
+| Tool | Install |
+| --- | --- |
+| Xcode Command Line Tools | `xcode-select --install` |
+| pnpm 12 | `npm install -g pnpm@12` |
+| Rust 1.95 or later | [rustup](https://rustup.rs/), then `rustup update stable` |
+
 ## Install on macOS
 
-1. Install Node.js 24 and the herdr-core CLI (`hc`), which runs Herdsman's agent terminals. [Node.js downloads](https://nodejs.org/en/download) · [herdr-core installation](https://herdr.dev/core/)
+1. Install the [tools that run the app](#to-run-the-app).
 2. Get the macOS build for your Mac. Choose `aarch64` for Apple Silicon or `x86_64` for Intel. If there is no downloadable build, follow [Run from source on macOS](#run-from-source-on-macos) and run `pnpm build:installer` to create a DMG in `release/`. [GitHub Releases](https://github.com/tiendvd01/herdsman/releases)
 3. Open the DMG and drag Herdsman into **Applications**. If you downloaded an app archive, extract it and move the app into **Applications**.
 4. Open Herdsman, add a local Git repository, and start a Claude or Codex session. Herdsman uses an installed CLI when available. On first use, it downloads and verifies any missing CLI and saves it in `~/Library/Application Support/app.herdsman/runtimes/` for reuse. Sign in to the provider when prompted.
@@ -41,7 +86,7 @@ When you start a session, the React frontend sends a Tauri command to the Rust b
 
 ## Run from source on macOS
 
-Install Git, Node.js 24, pnpm, Rust, `hc`, and Xcode Command Line Tools. You can install the command line tools with `xcode-select --install`.
+Install the tools [to run the app](#to-run-the-app) and [to build from source](#to-build-from-source).
 
 From the repository root, install the dependencies and launch Herdsman:
 
