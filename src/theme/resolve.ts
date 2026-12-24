@@ -51,7 +51,6 @@ const PAIRS: [string, string[]][] = [
   ['done', ['background', 'surface', 'muted']],
   ['primary_foreground', ['primary']],
   ['destructive_foreground', ['destructive']],
-  ['warn_fg', ['warn_bg']],
   ['attention_foreground', ['attention']],
   ['failed_foreground', ['failed']],
   ['diff_add_fg', ['diff_add']],

@@ -144,7 +144,7 @@ export function GitHistoryRows({ commits, view, folder, onCompare, repository }:
         <li key={commit.id} className="px-2 text-xs">
           <div className="group -mx-1 flex h-7 items-center gap-2 rounded-md px-1 hover:bg-accent has-[button:active]:bg-accent">
             <Button variant="ghost" size="xs"
-              className="min-w-0 flex-1 justify-start gap-2 border-0 px-0 font-normal hover:bg-transparent active:bg-transparent group-hover:text-accent-foreground"
+              className="min-w-0 flex-1 select-none justify-start gap-2 border-0 px-0 font-normal hover:bg-transparent active:bg-transparent group-hover:text-accent-foreground"
               aria-expanded={expanded === commit.id} aria-controls={expanded === commit.id ? detailsId : undefined}
               onClick={() => setExpanded(expanded === commit.id ? null : commit.id)}
               onContextMenu={onCompare && ((event) => {

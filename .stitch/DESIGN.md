@@ -44,13 +44,13 @@ typography:
     fontFamily: Barlow
     fontSize: 17px
     fontWeight: '800'
-    lineHeight: 20px
+    lineHeight: 25.5px
     letterSpacing: '0'
   headline-md:
     fontFamily: Barlow
     fontSize: 15px
     fontWeight: '800'
-    lineHeight: 18px
+    lineHeight: 22.5px
     letterSpacing: '0'
   headline-sm:
     fontFamily: Geist
@@ -129,7 +129,7 @@ In Dark the outlines are light grey.
 - **Paper** (#fefefd): panels. **White** (#ffffff): cards, controls and floating layers on them.
 - **Tint** (#efefee): the user's messages and selected rows. **Fill** (#e1e1e0): active tabs, chips, key hints.
 - **Well** (#f4f4f3): code blocks and the tracks of meters.
-- **Terminal Black** (#161617) with **Terminal Text** (#ececea): the log regions, dark in every theme.
+- **Terminal Black** (#161617) with **Terminal Text** (#ececea): the log regions, dark in every theme but Minimal and Clear Light.
 
 ### Lines
 - **Ink Outline** (#1c1c1a): 1.5px around panels, controls and the selected row, and under panel headers.
@@ -155,7 +155,7 @@ In Dark the outlines are light grey.
 
 ### Spacing Principles
 Text sizes jump in small steps (12 / 13 / 14 / 16 / 18px). Line height is a
-consistent 1.45 to 1.5, and titles sit at 1.2.
+consistent 1.45 to 1.5, and titles that wrap in dialogs sit at 1.25.
 
 ## 4. Component Stylings
 
@@ -164,7 +164,7 @@ consistent 1.45 to 1.5, and titles sit at 1.2.
 - New session: the same with a white fill.
 - Others: white with an outline. Quiet ones have neither and get a tint on hover. A pressed toggle has Fill and an outline.
 - Delete: Failed Red with an outline and the shadow. Permission bypass: Waiting Yellow.
-- Radius 8px, 28 to 32px tall, 16px Lucide icons. Focus shows a 2px Ink ring. Reduced motion is respected.
+- Radius 8px, 25 to 32px tall, 16px Lucide icons. Focus shows a 2px Ink ring. Reduced motion is respected.
 
 ### Cards & Panels
 - A panel is Paper with an ink outline and a 14px radius. Panels lie next to each other on the Ground with 7px gaps, never inside each other. The gap is also the handle to resize them.
@@ -181,13 +181,13 @@ consistent 1.45 to 1.5, and titles sit at 1.2.
 
 ### Inputs & Forms
 - White or Well fill, 1.5px ink outline, 8px radius, a leading search icon, a trailing key hint.
-- Switches, radio groups and selects follow shadcn/ui shapes with Ink for the checked state.
+- Switches and checkboxes follow shadcn/ui shapes with Ink for the checked state. The chosen item of a radio group has Fill and an outline.
 
 ### Status
 - **Robots** show the state of a session or an agent by their eyes: upright eyes work, round eyes on yellow wait, smiling eyes are done, crossed eyes on red have failed, and flat eyes rest.
 - **Chips** are flat fills without an outline, so they do not look like buttons.
 - **Ear tags** (an outlined label with a hole at its round end) name the branch or the file that something works on, in headers and cards.
-- Engine logos are greyscale. Meters are Ink on a Well track.
+- Engine logos are greyscale. Meters are Ink on a Well track. The account limits turn yellow from 80% and red from 95%.
 
 ### Conversation
 - The user's message is a Tint bubble with an outline and one tight corner (3px) at the bottom right. The agent's answer is plain text on the panel.
@@ -198,7 +198,7 @@ consistent 1.45 to 1.5, and titles sit at 1.2.
 
 ### Grid & Structure
 Full-window desktop shell, no max width. Columns from left to right: navigation
-rail (about 52px), sessions (about 255px), session, side panel (about 340px).
+rail (52px), sessions (232px), session, side panel (308px).
 The session takes the rest, and its conversation stays centered.
 
 ### Whitespace Strategy
@@ -211,7 +211,7 @@ short description and one main action.
 
 ### Responsive Behavior & Touch
 Desktop-only (Tauri app, at least 960×600). Side panels collapse rather than
-reflow. Pointer-first sizing: 28 to 32px controls.
+reflow. Pointer-first sizing: 25 to 32px controls.
 
 ## 6. Design System Notes for Stitch Generation
 

@@ -10,7 +10,7 @@ const HEAD: Record<SessionStatus, string> = {
   error: 'fill-failed',
 };
 
-const EYES: Record<SessionStatus, { d: string; width: number }> = {
+export const EYES: Record<SessionStatus, { d: string; width: number }> = {
   idle: { d: 'M7.6 14h3M13.4 14h3', width: 1.6 },
   working: { d: 'M9.2 12.6v2.2M14.8 12.6v2.2', width: 2.4 },
   blocked: { d: 'M9.2 13.7h.01M14.8 13.7h.01', width: 4.2 },

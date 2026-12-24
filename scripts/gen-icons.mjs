@@ -1,5 +1,5 @@
 // Regenerates every app icon from the single source design.
-//   src/assets/herdsman_lightmode.png  source art (herdsman_darkmode.png is the dark-mode twin used in the UI)
+//   src/assets/herdsman_lightmode.png  source art (herdsman_darkmode.png is its dark twin, for the favicon)
 //   → src-tauri/icons/icon.svg    macOS grid: 824×824 body centred on a 1024 canvas + soft shadow
 //   → icns / png (macOS, Linux) from the padded icon; ico / Square*Logo (Windows) from the full-bleed mark
 import { execFileSync } from 'node:child_process';
@@ -16,7 +16,7 @@ const CANVAS = 1024;
 const BODY = 824; // Apple macOS app icon grid
 const OFFSET = (CANVAS - BODY) / 2;
 
-// Source art: src/assets/herdsman_lightmode.png (bundle icon; the UI swaps to herdsman_darkmode.png in dark mode).
+// Source art: src/assets/herdsman_lightmode.png (bundle icon; the favicon swaps to herdsman_darkmode.png in dark mode).
 const png = readFileSync(join(root, 'src/assets/herdsman_lightmode.png')).toString('base64');
 const art = `<image href="data:image/png;base64,${png}" width="${CANVAS}" height="${CANVAS}" preserveAspectRatio="xMidYMid slice"/>`;
 const body = (clip) => `<defs><clipPath id="c"><rect width="${CANVAS}" height="${CANVAS}" rx="${clip}"/></clipPath></defs><g clip-path="url(#c)">${art}</g>`;
