@@ -1,6 +1,8 @@
 // The sessions of the selected project, with "New session" above them.
 import { useEffect, useState, type ReactNode } from 'react';
 import { ChevronRight, Plus } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
+import { useDrafts } from '@/components/composer/Composer';
 import type { WorktreePull } from '@/components/layout/PullRequests';
 import { Button } from '@/components/ui/button';
 import { StatusDot } from '@/components/ui/status-dot';
@@ -19,8 +21,14 @@ export function SessionList({ project, pulls }: { project: Project; pulls?: Proj
   const list = useSessionList();
   const { data: worktrees } = useWorktrees(project.id);
   const onView = useSessionOnView(project.id);
-  const { rows, current } = useNewSessionChats(project.id);
+  const { chats, current } = useNewSessionChats(project.id);
   const newSessions = useUiStore((s) => s.newSessions);
+  const drafts = useDrafts(useShallow((all) => chats.filter((chat) => all.has(chat))));
+  // The chat on view keeps the row it had when it came on view, so that no row appears while the user writes.
+  const onViewChat = onView === null ? current : undefined;
+  const [arrival, setArrival] = useState({ chat: onViewChat, row: !!onViewChat && drafts.includes(onViewChat) });
+  if (arrival.chat !== onViewChat) setArrival({ chat: onViewChat, row: !!onViewChat && drafts.includes(onViewChat) });
+  const rows = chats.filter((chat) => (chat === onViewChat ? arrival.row : drafts.includes(chat)));
   const collapsed = useUiStore((s) => s.collapsed);
   const statuses = useUiStore((s) => s.statuses);
   const { setCollapsed } = useUiStore.getState();
@@ -45,11 +53,10 @@ export function SessionList({ project, pulls }: { project: Project; pulls?: Proj
     const place = sessionPlace(session, worktrees);
     return <SessionRow session={session} place={place} pull={pullOf(session, place)} onView={onView?.id === session.id} toggle={toggle} />;
   };
-  // The list has a session before its start is over. Until then it has the row of its chat, not one of its own.
-  const startedAt = Math.min(...rows.map((chat) => newSessions[chat]?.startedAt || Infinity));
+  // The list has a session before its start is over. Until then it shows as its chat, not as a row of its own.
+  const startedAt = Math.min(...chats.map((chat) => newSessions[chat]?.startedAt || Infinity));
   const groups = sessionGroups((list.data ?? []).filter(({ project_id, title, created_at }) =>
     project_id === project.id && (title || created_at < startedAt)));
-  // The chat that nobody asked for, as after closing a session, has no row.
   const withoutRow = onView === null && !rows.includes(current);
 
   return (
@@ -68,8 +75,9 @@ export function SessionList({ project, pulls }: { project: Project; pulls?: Proj
           ) : groups.length + rows.length === 0 && <p className="px-2 py-6 text-center text-xs text-muted-foreground">No sessions yet</p>}
         <ul className="flex flex-col gap-0.5">
           {rows.map((chat) => (
-            <li key={chat}><NewSessionRow projectId={project.id} chat={chat} onView={onView === null && chat === current} /></li>
+            <li key={chat}><NewSessionRow projectId={project.id} chat={chat} onView={chat === onViewChat} /></li>
           ))}
+          {rows.length > 0 && groups.length > 0 && <li aria-hidden="true" className="mx-2 my-1 h-px bg-sidebar-border/60" />}
           {groups.map(({ session, workers }) => {
             const { id } = session;
             const open = !collapsed[id];

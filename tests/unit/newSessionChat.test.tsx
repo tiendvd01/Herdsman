@@ -200,21 +200,25 @@ describe('an unsent session', () => {
     expect(message().value).toBe('Other project');
   });
 
-  it('keeps its message when the user starts another one', async () => {
+  it('stays as a draft when the user starts another session, unless it is empty', async () => {
     openChat();
     writeMessage();
     await choose('Agent', 'Codex');
+    const draft = chats().current;
     cleanup();
 
     openChat();
     expect(message().value).toBe('');
     expect(screen.getByRole('combobox', { name: 'Agent' }).textContent).toBe('Claude');
-    const [second, first] = chats().rows;
-    expect(chats().current).toBe(second);
+    expect(chats().chats).toEqual([chats().current, draft]);
+    cleanup();
+    openChat();
+    expect(chats().chats).toEqual([chats().current, draft]);
     cleanup();
 
-    act(() => { useUiStore.getState().openNewSession('p1', first); });
+    act(() => { showNewSession('p1', draft); });
     renderChat();
+    expect(chats().chats).toEqual([draft]);
     expect(message().value).toBe('Continue login\nAdd a regression test');
     expect(screen.getByRole('combobox', { name: 'Agent' }).textContent).toBe('Codex');
   });
@@ -231,11 +235,12 @@ describe('an unsent session', () => {
 
   it('is gone once the message was sent', async () => {
     openChat();
+    const chat = chats().current;
     await choose('Agent', 'Codex');
     writeMessage();
     await send();
     await waitFor(() => expect(onView()).toBe('s1'));
-    expect(chats().rows).toEqual([]);
+    expect(chats().chats).not.toContain(chat);
     cleanup();
     openChat();
     expect(message().value).toBe('');

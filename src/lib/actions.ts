@@ -6,7 +6,7 @@ import { qk, sessionListQuery } from './queries';
 import { isLastInWorktree, sessionFolder } from './sessions';
 import type { ClaudeHit, FolderRef, Place, Project, Session } from './types';
 import { useFileStore } from '@/stores/useFileStore';
-import { NEW_SESSION, newSessionChats, useUiStore, type Theme } from '@/stores/useUiStore';
+import { NEW_SESSION, newSessionChats, newSessionKey, useUiStore, type Theme } from '@/stores/useUiStore';
 import { clearComposerDraft, moveComposerDraft, useDrafts } from '@/components/composer/Composer';
 import { isNeovimTerminal } from '@/components/terminal/TerminalPanel';
 import { toast } from '@/components/ui/toast';
@@ -35,28 +35,30 @@ export async function createSession(qc: QueryClient, values: Parameters<typeof a
   return session;
 }
 
-/** Opens a row for a new session and shows its chat with the focus in the message box. */
-export function showNewSession(projectId: string) {
+/**
+ * Shows a chat for a new session: a draft, or by default an empty chat with the focus in its message box.
+ * The chat it replaces stays as a draft when it has a message, and is dropped otherwise.
+ */
+export function showNewSession(projectId: string, chat?: string) {
   const ui = useUiStore.getState();
-  const { next } = newSessionChats(ui, projectId);
-  ui.openNewSession(projectId, next);
-  requestAnimationFrame(() => {
-    document.getElementById(`row-${next}`)?.scrollIntoView?.({ block: 'nearest' });
-    document.getElementById(`composer-${next}`)?.focus();
-  });
+  const left = newSessionChats(ui, projectId).current;
+  const shown = chat ?? `${newSessionKey(projectId)}:${crypto.randomUUID()}`;
+  ui.openNewSession(projectId, shown);
+  if (left !== shown && !useDrafts.getState().has(left) && !ui.newSessions[left]?.startedAt) ui.removeNewSession(projectId, left);
+  if (!chat) requestAnimationFrame(() => document.getElementById(`composer-${shown}`)?.focus());
 }
 
-/** Closes a new session that was not sent. */
-export function closeNewSession(projectId: string, chat: string) {
+/** Discards a draft, which Undo brings back. */
+export function discardDraft(projectId: string, chat: string) {
   const ui = useUiStore.getState();
   const chosen = ui.newSessions[chat] ?? NEW_SESSION;
   ui.removeNewSession(projectId, chat);
   setTimeout(focusNewSession);
-  // shortcut: the draft stays in memory for Undo, drop it with the message if large attachments pile up.
+  // shortcut: the message stays in memory for Undo, drop it with the draft if large attachments pile up.
   if (useDrafts.getState().has(chat)) {
-    toast('Closed a session that was not sent.', 'info', { label: 'Undo', run: () => {
+    toast('The draft was discarded.', 'info', { label: 'Undo', run: () => {
       ui.setNewSession(chat, chosen);
-      ui.openNewSession(projectId, chat);
+      showNewSession(projectId, chat);
     } });
   }
 }
@@ -66,7 +68,6 @@ export async function startSession(qc: QueryClient, projectId: string, chat: str
   const ui = useUiStore.getState();
   const { engine, model, effort, mode, startedAt } = ui.newSessions[chat] ?? NEW_SESSION;
   if (startedAt) return;
-  ui.openNewSession(projectId, chat);
   ui.setNewSession(chat, { startedAt: Date.now(), error: '' });
   let session: Session;
   try {

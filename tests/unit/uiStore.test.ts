@@ -35,35 +35,35 @@ it('shows the new session chat after the session on view closed, and the first o
   expect('p2' in ui().sessionByProject).toBe(false);
 });
 
-it('opens a row for each new session chat, newest first, with its own choices', () => {
-  const first = newSessionChats(ui(), 'p1').next;
+it('keeps the new session chats of each project, newest first, with their own choices', () => {
+  const first = newSessionKey('p1');
+  expect(newSessionChats(ui(), 'p1')).toEqual({ chats: [first], current: first });
   ui().showSession('p1', 's1');
-  ui().openNewSession('p1', first);
-  const second = newSessionChats(ui(), 'p1').next;
-  expect(second).not.toBe(first);
-  ui().openNewSession('p1', second);
-  expect(newSessionChats(ui(), 'p1')).toMatchObject({ rows: [second, first], current: second });
+  ui().openNewSession('p1', 'second');
+  expect(newSessionChats(ui(), 'p1')).toEqual({ chats: ['second', first], current: 'second' });
   expect(ui().sessionByProject).toEqual({ p1: null });
 
   ui().setNewSession(first, { engine: 'codex' });
   ui().setNewSession(first, { place: { kind: 'worktree', path: '/tree' }, error: 'No agent' });
-  ui().setNewSession(second, { startedAt: 5 });
+  ui().setNewSession('second', { startedAt: 5 });
   expect(ui().newSessions).toEqual({
     [first]: { ...NEW_SESSION, engine: 'codex', place: { kind: 'worktree', path: '/tree' }, error: 'No agent' },
-    [second]: { ...NEW_SESSION, startedAt: 5 },
+    second: { ...NEW_SESSION, startedAt: 5 },
   });
 
-  // Back to a row: it keeps its place, and the next chat stays the one without a row.
-  const next = newSessionChats(ui(), 'p1').next;
+  // Back to a chat: it keeps its place.
   ui().openNewSession('p1', first);
-  expect(newSessionChats(ui(), 'p1')).toEqual({ rows: [second, first], next, current: first });
+  expect(newSessionChats(ui(), 'p1')).toEqual({ chats: ['second', first], current: first });
 
+  ui().removeNewSession('p1', 'second');
+  expect(ui().newSessions.second).toBeUndefined();
+  expect(newSessionChats(ui(), 'p1')).toEqual({ chats: [first], current: first });
+  // An empty chat takes the place of the one on view.
   ui().removeNewSession('p1', first);
-  expect(ui().newSessions[first]).toBeUndefined();
-  expect(newSessionChats(ui(), 'p1')).toEqual({ rows: [second], next, current: next });
-  ui().removeNewSession('p1', second);
-  expect(newSessionChats(ui(), 'p1')).toEqual({ rows: [], next, current: next });
-  expect(newSessionChats(ui(), 'p2')).toEqual({ rows: [], next: newSessionKey('p2'), current: newSessionKey('p2') });
+  const { chats, current } = newSessionChats(ui(), 'p1');
+  expect(chats).toEqual([current]);
+  expect(current).toMatch(/^new-session:p1:/);
+  expect(newSessionChats(ui(), 'p2')).toEqual({ chats: [newSessionKey('p2')], current: newSessionKey('p2') });
   expect(localStorage.getItem('herdsman-ui')).not.toMatch(/newSession/);
 });
 

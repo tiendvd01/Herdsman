@@ -1,7 +1,7 @@
 // A session in the sidebar: its title, state and time, and below them where it works.
 import type { ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Folder, GitBranch, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, X } from 'lucide-react';
+import { Folder, GitBranch, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, SquarePen, X } from 'lucide-react';
 import { openOriginal, type WorktreePull } from '@/components/layout/PullRequests';
 import { Button } from '@/components/ui/button';
 import { EngineIcon } from '@/components/ui/engine-icon';
@@ -9,7 +9,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { StatusDot } from '@/components/ui/status-dot';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { useDrafts } from '@/components/composer/Composer';
-import { closeNewSession, requestClose } from '@/lib/actions';
+import { discardDraft, requestClose, showNewSession } from '@/lib/actions';
 import { sessionTime, sessionTitle } from '@/lib/sessions';
 import type { Session } from '@/lib/types';
 import { cn, timeAgo, timeShort } from '@/lib/utils';
@@ -94,33 +94,41 @@ export function SessionRow({ session, place, pull, onView, toggle }: {
   );
 }
 
-/** The row of a session that has not started yet, named after the message in its chat. */
+/** Names a draft after the first line of its message, or after what it attaches. */
+function draftTitle(draft?: { text: string; images: unknown[] }) {
+  const line = draft?.text.trim().split('\n', 1)[0].trim();
+  const count = draft?.images.length ?? 0;
+  return line ? line.slice(0, 80) : count ? `${count} attachment${count === 1 ? '' : 's'}` : 'New session';
+}
+
+/** The row of a draft: a new session chat with a message that was not sent. Where it runs is above its message. */
 export function NewSessionRow({ projectId, chat, onView }: { projectId: string; chat: string; onView: boolean }) {
   const { engine, place, startedAt, error } = useUiStore((s) => s.newSessions[chat]) ?? NEW_SESSION;
-  const title = useDrafts((drafts) => drafts.get(chat)?.text.trim().slice(0, 80)) || 'New session';
+  const title = useDrafts((drafts) => draftTitle(drafts.get(chat)));
   const { choice, label } = usePlace(projectId, place, false);
   const PlaceIcon = choice.kind === 'project' ? Folder : GitBranch;
   const starting = startedAt > 0;
-  const select = () => useUiStore.getState().openNewSession(projectId, chat);
+  const select = () => showNewSession(projectId, chat);
 
   return (
-    <div id={`row-${chat}`} className={rowClass(onView)}
+    <div className={cn(rowClass(onView), !onView && 'bg-warn-icon/5 hover:bg-warn-icon/10')}
       onClick={(event) => { if (!(event.target as Element).closest('button')) select(); }}>
-      <div className="flex h-5 items-center gap-1.5">
-        <button type="button" aria-current={onView ? 'page' : undefined} onClick={select} className={TITLE}>
-          <TruncatedText className="min-w-0 flex-1 truncate">{title}</TruncatedText>
-          {' '}
-          {starting ? <Spinner label="Starting" /> : error && <StatusDot status="error" label="Could not start" className="size-2" />}
-        </button>
-        <Button variant="muted" size="icon-sm" disabled={starting} aria-label={`Close session ${title}`} title="Close session"
-          className={CLOSE} onClick={() => closeNewSession(projectId, chat)}>
-          <X />
-        </Button>
-      </div>
       <div className={SECOND_LINE}>
+        <SquarePen aria-hidden="true" className="size-3 shrink-0 text-warn-icon" />
         <PlaceIcon aria-hidden="true" className="size-3 shrink-0" />
         <TruncatedText className="min-w-0 flex-1 truncate">{label}</TruncatedText>
         <EngineIcon engine={engine} className="size-3" />
+        <Button variant="muted" size="icon-sm" disabled={starting} aria-label={`Discard draft ${title}`} title="Discard draft"
+          className={cn(CLOSE, '-my-0.5')} onClick={() => discardDraft(projectId, chat)}>
+          <X />
+        </Button>
+      </div>
+      <div className="flex h-5 items-center">
+        <button type="button" aria-current={onView ? 'page' : undefined} onClick={select} className={TITLE}>
+          <TruncatedText className="min-w-0 flex-1 truncate">{title}</TruncatedText>
+          <span className="sr-only">, unsent draft</span>
+          {starting ? <Spinner label="Starting" /> : error && <StatusDot status="error" label="Could not start" className="size-2" />}
+        </button>
       </div>
     </div>
   );
