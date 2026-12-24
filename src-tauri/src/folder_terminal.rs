@@ -50,7 +50,7 @@ impl Viewers {
     }
 }
 
-async fn list(hc: &Hc, dir: &str, all: bool) -> AppResult<Vec<Terminal>> {
+pub(crate) async fn list(hc: &Hc, dir: &str, all: bool) -> AppResult<Vec<Terminal>> {
     let mut terminals = hc
         .list(
             &[
@@ -82,7 +82,7 @@ async fn owned_terminal(hc: &Hc, dir: &str, address: &str) -> AppResult<Terminal
     Ok(terminal)
 }
 
-fn labels(folder: &Folder) -> Vec<(&'static str, String)> {
+pub(crate) fn labels(folder: &Folder) -> Vec<(&'static str, String)> {
     vec![
         ("herdsman.app", "1".into()),
         ("herdsman.kind", "terminal".into()),

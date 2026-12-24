@@ -1,17 +1,18 @@
 import { useId, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, Plus } from 'lucide-react';
+import { ActionDialog } from '@/components/project/ActionDialog';
 import { AddProjectDialog } from '@/components/project/AddProjectDialog';
 import { DeleteProjectDialog } from '@/components/project/DeleteProjectDialog';
-import { ProjectCodegraphControls } from '@/components/project/ProjectCodegraphDialog';
-import { WorktreePostscriptSettings } from '@/components/project/WorktreePostscriptDialog';
+import { actionIcon } from '@/components/project/ProjectActions';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input, Label } from '@/components/ui/input';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { api, errMsg } from '@/lib/api';
-import { qk, useSavedProjects } from '@/lib/queries';
-import type { Project } from '@/lib/types';
+import { qk, useProjectActions, useSavedProjects } from '@/lib/queries';
+import type { Project, ProjectAction } from '@/lib/types';
 import { useUiStore } from '@/stores/useUiStore';
 
 export function ProjectsSettingsSection() {
@@ -113,18 +114,7 @@ function ProjectSettings({ project }: { project: Project }) {
         </div>
         {rename.isError && <Alert variant="destructive"><AlertDescription>{errMsg(rename.error)}</AlertDescription></Alert>}
       </form>
-      <section className="flex flex-col gap-2 py-4">
-        <h3 className="font-display text-[15px] font-extrabold">CodeGraph Index</h3>
-        {project.missing
-          ? <p className="text-xs text-muted-foreground">The project folder is needed to check or update the index.</p>
-          : <div className="max-w-2xl"><ProjectCodegraphControls project={project} /></div>}
-      </section>
-      <section className="flex flex-col gap-2 py-4">
-        <h3 className="font-display text-[15px] font-extrabold">Worktree Postscript</h3>
-        {project.missing
-          ? <p className="text-xs text-muted-foreground">The project folder is needed to edit the worktree command.</p>
-          : <WorktreePostscriptSettings projectId={project.id} />}
-      </section>
+      <Actions projectId={project.id} />
       {!project.closed && (
         <section className="flex flex-col items-start gap-2 py-4">
           <h3 className="font-display text-[15px] font-extrabold">Close project</h3>
@@ -134,5 +124,43 @@ function ProjectSettings({ project }: { project: Project }) {
         </section>
       )}
     </div>
+  );
+}
+
+function Actions({ projectId }: { projectId: string }) {
+  const actions = useProjectActions(projectId);
+  const [editing, setEditing] = useState<ProjectAction | 'new'>();
+  return (
+    <section className="flex flex-col items-start gap-2 py-4">
+      <h3 className="font-display text-[15px] font-extrabold">Actions</h3>
+      <p className="text-xs text-muted-foreground">Commands that you run from the title line of a session, or that prepare each new worktree.</p>
+      {actions.isError && (
+        <div className="flex items-center gap-2">
+          <p role="alert" className="text-sm">Could not load actions.</p>
+          <Button size="sm" variant="outline" onClick={() => void actions.refetch()}>Retry</Button>
+        </div>
+      )}
+      {!!actions.data?.length && (
+        <ul aria-label="Actions" className="w-full max-w-2xl divide-y divide-border overflow-hidden rounded-lg border-[1.5px] border-edge bg-surface">
+          {actions.data.map((action) => {
+            const Icon = actionIcon(action);
+            return (
+              <li key={action.id} className="first:*:rounded-t-md last:*:rounded-b-md">
+                <button type="button" aria-label={`Edit ${action.name}`} className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-accent" onClick={() => setEditing(action)}>
+                  <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <TruncatedText className="truncate text-sm font-semibold">{action.name}</TruncatedText>
+                    <span className="truncate font-mono text-xs text-muted-foreground">{action.command}</span>
+                  </span>
+                  {action.on_worktree_create && <Badge>New worktrees</Badge>}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <Button size="sm" variant="outline" onClick={() => setEditing('new')}><Plus data-icon="inline-start" /> Add action</Button>
+      {editing && <ActionDialog projectId={projectId} action={editing === 'new' ? undefined : editing} onClose={() => setEditing(undefined)} />}
+    </section>
   );
 }

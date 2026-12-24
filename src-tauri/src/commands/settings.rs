@@ -95,17 +95,16 @@ pub async fn binary_integrations(st: St<'_>) -> AppResult<Vec<BinaryIntegration>
                 crate::hc::which_in_login_shell("typescript-language-server")
                     .or_else(|| on_path("typescript-language-server")),
             ),
+            detect(
+                "CodeGraph",
+                on_path("codegraph").or_else(|| crate::hc::which_in_login_shell("codegraph")),
+            ),
         ]
     });
-    let (local, github, codegraph) = tokio::join!(
-        local,
-        crate::pull_requests::github_cli_binary(),
-        crate::project_codegraph::find_tool(),
-    );
+    let (local, github) = tokio::join!(local, crate::pull_requests::github_cli_binary());
     let mut integrations =
         local.map_err(|err| AppError::new("binary_integrations", err.to_string()))?;
     integrations.push(BinaryIntegration::detect("GitHub CLI", github));
-    integrations.push(BinaryIntegration::detect("CodeGraph", codegraph));
     Ok(integrations)
 }
 

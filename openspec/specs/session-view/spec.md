@@ -93,7 +93,7 @@ Terminals SHALL open in the side panel only, and all sessions that work in the s
 - **THEN** the terminal keeps running and is in the side panel of the new session chat
 
 ### Requirement: The actions of a session are in its menu
-A menu beside the title SHALL offer to open the folder of the session in Zed, in Neovim and in a terminal, to view the log, to rename the session and to close it, and for a worktree to manage its CodeGraph index. The context menu of a row in the list SHALL offer the same actions. Both SHALL open with the keyboard.
+A menu beside the title SHALL offer to open the folder of the session in Zed, in Neovim and in a terminal, to view the log, to rename the session and to close it. The context menu of a row in the list SHALL offer the same actions. Both SHALL open with the keyboard.
 
 #### Scenario: View the log
 - **WHEN** the user chooses "View log" in the menu of a session

@@ -27,6 +27,8 @@ vi.mock('@/lib/api', () => ({
     folderTerminalList: vi.fn(),
     folderTerminalCreate: vi.fn(),
     folderTerminalStop: vi.fn(),
+    projectActionList: vi.fn(async () => []),
+    projectActionRun: vi.fn(),
   },
   errMsg: String,
 }));
@@ -86,7 +88,7 @@ beforeEach(() => {
   });
   useUiStore.setState({
     projectId: 'p1', sessionByProject: { p1: 's1' }, rightOpen: true, rightTab: 'agents', screen: 'projects',
-    terminalsOpen: false, terminalNames: {}, statuses: {}, closeRequest: null, closing: {},
+    terminalsOpen: false, terminalNames: {}, selectedTerminals: {}, lastActions: {}, statuses: {}, closeRequest: null, closing: {},
   });
 });
 
@@ -163,6 +165,40 @@ describe('terminals of the folder on view', () => {
     showSession('s1');
     expect(panel().getAllByRole('tab').map((tab) => tab.title)).toEqual(['t1', 't2']);
     expect(api.folderTerminalStop).not.toHaveBeenCalled();
+  });
+
+  it('runs an action in the folder on view and tells on its tab how it went', async () => {
+    const action = { id: 'dev', name: 'Dev server', command: 'pnpm dev', on_worktree_create: false };
+    const terminal = (exit?: string) => ({ address: 'a1', state: 'live', labels: {
+      'herdsman.action': 'dev', 'herdsman.action_name': 'Dev server', ...(exit && { 'herdsman.exit': exit }),
+    } });
+    vi.mocked(api.projectActionList).mockResolvedValue([action]);
+    vi.mocked(api.folderTerminalList).mockResolvedValue([{ address: 't1', state: 'live' }, terminal()]);
+    vi.mocked(api.projectActionRun).mockResolvedValue(terminal());
+    useUiStore.setState({ rightOpen: false });
+    const client = renderPane();
+    fireEvent.click(await screen.findByRole('button', { name: 'Run Dev server' }));
+    await waitFor(region);
+    expect(await panel().findByRole('tab', { name: 'Running Dev server', selected: true })).toBeTruthy();
+    expect(vi.mocked(api.projectActionRun)).toHaveBeenLastCalledWith(folder('s1'), 'dev');
+    expect(await panel().findByText('Connected to a1')).toBeTruthy();
+    expect(panel().getByRole('tab', { name: 'Terminal 1', selected: false })).toBeTruthy();
+
+    const ended = (exit: string) => act(() => { client.setQueryData(qk.folderTerminals(PROJECT), [{ address: 't1', state: 'live' }, terminal(exit)]); });
+    ended('1');
+    expect(await panel().findByRole('tab', { name: 'Failed Dev server', selected: true })).toBeTruthy();
+    for (const exit of ['0', '130']) {
+      ended(exit);
+      expect(await panel().findByRole('tab', { name: 'Dev server', selected: true })).toBeTruthy();
+    }
+
+    // The new session chat has no session, so the action runs in the project folder.
+    showSession(null);
+    fireEvent.click(screen.getByRole('button', { name: 'Run Dev server' }));
+    await waitFor(() => expect(vi.mocked(api.projectActionRun)).toHaveBeenLastCalledWith(folder(), 'dev'));
+    showSession('s3');
+    fireEvent.click(screen.getByRole('button', { name: 'Run Dev server' }));
+    await waitFor(() => expect(vi.mocked(api.projectActionRun)).toHaveBeenLastCalledWith(folder('s3', WORKTREE), 'dev'));
   });
 
   it('keeps the terminals of a worktree apart, and Neovim out of both lists', async () => {

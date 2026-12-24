@@ -147,15 +147,7 @@ pub async fn create_session(
             eprintln!("Could not remove worktree {}: {error}", folder.work_dir);
         }
     } else if new_worktree {
-        if let Err(error) = crate::worktree_postscript::start(st.clone(), &folder) {
-            eprintln!("Could not start the worktree postscript: {error}");
-        }
-        let st = st.clone();
-        tauri::async_runtime::spawn(async move {
-            if let Err(error) = crate::project_codegraph::init_new_worktree(&st, &folder.work_dir).await {
-                eprintln!("Could not initialize CodeGraph for worktree {}: {error}", folder.work_dir);
-            }
-        });
+        crate::project_actions::prepare_worktree(st, &project, &folder).await;
     }
     let session = started?;
     st.emit("sessions:changed", json!({"project_id": project_id}));
@@ -737,9 +729,6 @@ pub async fn close_session(st: &Arc<AppState>, id: &str, options: CloseOptions) 
     if options.delete_worktree {
         if !last_in_worktree {
             return Err(AppError::new("worktree_in_use", "This folder is the project folder, or another session works in it."));
-        }
-        if crate::worktree_postscript::is_running(&st.db.lock(), &session.work_dir)? {
-            return Err(AppError::new("postscript_running", "Wait until Worktree Postscript has finished before you delete the worktree."));
         }
         if !options.confirm_dirty {
             require_clean(&session).await?;

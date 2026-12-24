@@ -49,6 +49,15 @@ export interface Worktree {
   branch: string | null;
 }
 
+/** A command that the user saved for a project. */
+export interface ProjectAction {
+  id: string;
+  name: string;
+  command: string;
+  /** Runs in each worktree that the app creates. */
+  on_worktree_create: boolean;
+}
+
 /** Where a new session runs. */
 export type Place =
   | { kind: 'project' }

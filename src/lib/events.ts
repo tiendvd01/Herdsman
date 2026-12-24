@@ -11,8 +11,9 @@ import { useUiStore } from '@/stores/useUiStore';
 import { openSession } from './actions';
 import { api } from './api';
 import { IS_MAC } from './platform';
-import { qk } from './queries';
-import type { AgentEvent, SessionStatus } from './types';
+import { qk, sessionListQuery } from './queries';
+import { folderName, sessionPlace } from './sessions';
+import type { AgentEvent, Session, SessionStatus } from './types';
 
 const { eventDisposition } = runtimeContract(contract);
 
@@ -135,9 +136,16 @@ export function useBackendEvents() {
         void api.sessionGet(sessionId).then((session) => openSession(qc, session)).catch(console.error);
       }),
       listen('sessions:changed', refreshSessions),
-      listen<{ branch: string; error: string | null; detail: string | null }>('worktree-postscript:failed', ({ payload }) => {
-        const { branch, error, detail } = payload;
-        toast([`Worktree Postscript failed in ${branch}.`, error, detail].filter(Boolean).join(' '), 'error');
+      listen<{ folder: string; name: string; error: string; address?: string }>('setup:failed', ({ payload }) => {
+        const { folder, name, error, address } = payload;
+        const tell = (session?: Session) => toast(
+          `“${name}” failed in ${session ? sessionPlace(session) : folderName(folder)}. ${error}`, 'error',
+          session && address ? { label: 'Show terminal', run: () => {
+            useUiStore.getState().showTerminal(folder, address);
+            void openSession(qc, session).catch(console.error);
+          } } : undefined,
+        );
+        void qc.fetchQuery(sessionListQuery).then((sessions) => tell(sessions.find(({ work_dir }) => work_dir === folder)), () => tell());
       }),
       listen('orchestration:changed', () => qc.invalidateQueries({ queryKey: qk.orchestration })),
       listen('hc:connection', () => {

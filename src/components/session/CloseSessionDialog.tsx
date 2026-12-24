@@ -1,7 +1,7 @@
 // Asks before a session is closed whose agent runs, or that is the last one in its worktree.
 import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { isNeovimTerminal } from '@/components/terminal/TerminalPanel';
+import { isNeovimTerminal, terminalName } from '@/components/terminal/TerminalPanel';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Checkbox } from '@/components/ui/checkbox';
 import { toast } from '@/components/ui/toast';
@@ -48,7 +48,7 @@ function Question({ session }: { session: Session }) {
   const ending = (last ? terminals.data ?? [] : []).map((terminal) => {
     if (isNeovimTerminal(terminal)) return 'Neovim';
     shells += 1;
-    return names[terminal.address] ?? `Terminal ${shells}`;
+    return terminalName(terminal, names, shells);
   });
 
   return (

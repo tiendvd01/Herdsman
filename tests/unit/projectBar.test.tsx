@@ -198,8 +198,7 @@ it('closes a project at once, offers Undo, and reopens it from Closed projects',
   fireEvent.contextMenu(await tab('Remote'));
   const menu = within(await screen.findByRole('menu', { name: 'Options for project Remote' }));
   expect(menu.getByRole('menuitem', { name: 'Rename' })).toBeTruthy();
-  expect(menu.getByRole('menuitem', { name: 'CodeGraph Index' })).toBeTruthy();
-  expect(menu.getByRole('menuitem', { name: 'Worktree Postscript' })).toBeTruthy();
+  expect(menu.queryByRole('menuitem', { name: /CodeGraph|Postscript/ })).toBeNull();
   fireEvent.click(menu.getByRole('menuitem', { name: 'Close project' }));
   await waitFor(() => expect(screen.queryByRole('tab', { name: /Remote/ })).toBeNull());
   expect(api.projectDelete).toHaveBeenCalledWith('p2', false);

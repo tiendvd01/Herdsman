@@ -5,9 +5,7 @@ import { AlertTriangle, Plus, X } from 'lucide-react';
 import { ProjectLetter } from '@/components/layout/ProjectPickerSidebar';
 import { SidebarContextMenu } from '@/components/layout/SidebarContextMenu';
 import { AddProjectDialog } from '@/components/project/AddProjectDialog';
-import { ProjectCodegraphDialog } from '@/components/project/ProjectCodegraphDialog';
 import { RenameDialog } from '@/components/project/RenameDialog';
-import { WorktreePostscriptDialog } from '@/components/project/WorktreePostscriptDialog';
 import { Count } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
@@ -139,8 +137,7 @@ function ProjectTab({ project, selected, reorder, sessions, closing, onClose }: 
   const pathLabel = usePathLabel();
   const statuses = useUiStore((s) => s.statuses);
   const viewed = useUiStore((s) => s.viewedCompletions);
-  const [dialog, setDialog] = useState<'rename' | 'codegraph' | 'postscript'>();
-  const closeDialog = () => setDialog(undefined);
+  const [renaming, setRenaming] = useState(false);
 
   return (
     <>
@@ -174,22 +171,18 @@ function ProjectTab({ project, selected, reorder, sessions, closing, onClose }: 
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
-          <DropdownMenuItem onSelect={() => setDialog('rename')}>Rename</DropdownMenuItem>
-          <DropdownMenuItem disabled={project.missing} onSelect={() => setDialog('codegraph')}>CodeGraph Index</DropdownMenuItem>
-          <DropdownMenuItem disabled={project.missing} onSelect={() => setDialog('postscript')}>Worktree Postscript</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => setRenaming(true)}>Rename</DropdownMenuItem>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
           <DropdownMenuItem disabled={closing} onSelect={() => onClose(project)}>Close project</DropdownMenuItem>
         </DropdownMenuGroup>
       </SidebarContextMenu>
-      <RenameDialog open={dialog === 'rename'} onOpenChange={closeDialog} title="Rename project" initial={project.name}
+      <RenameDialog open={renaming} onOpenChange={setRenaming} title="Rename project" initial={project.name}
         onSave={async (name) => {
           await api.projectRename(project.id, name);
           void qc.invalidateQueries({ queryKey: qk.projects });
         }} />
-      {dialog === 'codegraph' && <ProjectCodegraphDialog project={project} onClose={closeDialog} />}
-      {dialog === 'postscript' && <WorktreePostscriptDialog projectId={project.id} onClose={closeDialog} />}
     </>
   );
 }

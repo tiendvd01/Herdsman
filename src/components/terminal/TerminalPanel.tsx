@@ -7,6 +7,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem,
 import { Button } from '@/components/ui/button';
 import { OverlayScrollbarX } from '@/components/ui/overlay-scrollbar';
 import { Spinner } from '@/components/ui/spinner';
+import { StatusDot } from '@/components/ui/status-dot';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { toast } from '@/components/ui/toast';
 import { api, errMsg, type TerminalRef } from '@/lib/api';
@@ -22,7 +23,18 @@ export function isNeovimTerminal(terminal: TerminalRef) {
   return !!terminal.labels?.['herdsman.nvim_socket'];
 }
 
-async function cacheTerminal(client: QueryClient, { path }: Folder, terminal: TerminalRef) {
+/** The name that the user gave a terminal, else that of its action, else its place among the terminals. */
+export const terminalName = ({ address, labels }: TerminalRef, names: Record<string, string>, place: number) =>
+  names[address] ?? labels?.['herdsman.action_name'] ?? `Terminal ${place}`;
+
+/** Whether the command of an action is running or has failed. Nothing to tell after success, or after Ctrl+C (130). */
+function ActionState({ labels }: TerminalRef) {
+  const code = labels?.['herdsman.exit'];
+  if (!labels?.['herdsman.action'] || code === '0' || code === '130') return <SquareTerminal className="shrink-0" aria-hidden="true" />;
+  return <>{code === undefined ? <StatusDot status="working" label="Running" /> : <StatusDot status="error" label="Failed" />}{' '}</>;
+}
+
+export async function cacheTerminal(client: QueryClient, { path }: Folder, terminal: TerminalRef) {
   const queryKey = qk.folderTerminals(path);
   await client.cancelQueries({ queryKey });
   client.setQueryData<TerminalRef[]>(queryKey, (items = []) => items.some(({ address }) => address === terminal.address)
@@ -53,7 +65,8 @@ function useFolderTerminals(folder: Folder, visible: boolean) {
   const queryKey = qk.folderTerminals(folder.path);
   const createKey = [...queryKey, 'create'];
   const client = useQueryClient();
-  const [selected, setSelected] = useState<string>();
+  const selected = useUiStore((s) => s.selectedTerminals[folder.path]);
+  const setSelected = (address: string) => useUiStore.getState().selectTerminal(folder.path, address);
   const list = useQuery({
     queryKey,
     queryFn: () => api.folderTerminalList(folder),
@@ -69,7 +82,7 @@ function useFolderTerminals(folder: Folder, visible: boolean) {
     mutationFn: api.folderTerminalCreate,
     onSuccess: async (terminal, folder: Folder) => {
       await cacheTerminal(client, folder, terminal);
-      setSelected(terminal.address);
+      useUiStore.getState().selectTerminal(folder.path, terminal.address);
     },
   });
   const close = useMutation({
@@ -79,8 +92,9 @@ function useFolderTerminals(folder: Folder, visible: boolean) {
       const queryKey = qk.folderTerminals(folder.path);
       await client.cancelQueries({ queryKey });
       client.setQueryData<TerminalRef[]>(queryKey, (items) => items?.filter((item) => item.address !== address));
-      setSelected((current) => current === address ? undefined : current);
-      useUiStore.getState().setTerminalName(address);
+      const ui = useUiStore.getState();
+      if (ui.selectedTerminals[folder.path] === address) ui.selectTerminal(folder.path);
+      ui.setTerminalName(address);
       void client.invalidateQueries({ queryKey });
     },
     onError: (error) => toast(errMsg(error), 'error'),
@@ -160,12 +174,13 @@ export function TerminalPanel({ folder, visible }: { folder: Folder; visible: bo
               <div ref={strip} className="overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 <TabsList asChild aria-label="Terminals" className="flex h-auto w-max gap-1 border-0 bg-transparent px-0">
                   <div ref={track}>
-                    {terminals.map(({ address }, index) => {
-                      const name = names[address] ?? `Terminal ${index + 1}`;
+                    {terminals.map((terminal, index) => {
+                      const { address } = terminal;
+                      const name = terminalName(terminal, names, index + 1);
                       return (
                         <div key={address} className="flex h-7 shrink-0 items-center rounded-md border-[1.5px] border-transparent has-[[aria-selected=true]]:border-edge has-[[aria-selected=true]]:bg-selected">
                           <TabsTrigger value={address} className="h-full max-w-40 shrink-0 select-none border-0 px-1.5 whitespace-nowrap focus-visible:ring-inset"
-                            title={names[address] ?? address} onClick={() => setOpen(true)}
+                            title={name === `Terminal ${index + 1}` ? address : name} onClick={() => setOpen(true)}
                             onContextMenu={(event) => {
                               event.preventDefault();
                               menuTab.current = event.currentTarget;
@@ -178,7 +193,7 @@ export function TerminalPanel({ folder, visible }: { folder: Folder; visible: bo
                               const { left, bottom } = event.currentTarget.getBoundingClientRect();
                               setMenu({ address, name, x: left, y: bottom });
                             }}>
-                            <SquareTerminal className="shrink-0" aria-hidden="true" />
+                            <ActionState {...terminal} />
                             <span className="truncate">{name}</span>
                           </TabsTrigger>
                           <Button variant="muted" size="icon-sm" data-close-tab aria-label={`Delete ${name}`}

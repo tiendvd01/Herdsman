@@ -179,11 +179,6 @@ fn owning_session(db: &Connection, term: &Terminal) -> Option<Session> {
     .then_some(session)
 }
 
-fn hc_root_kind(term: &Terminal) -> Option<&str> {
-    let (key, value) = crate::project_codegraph::RUN_LABEL;
-    managed_kind(term).or_else(|| (term.label(key) == Some(value)).then_some(value))
-}
-
 #[tauri::command]
 pub(crate) async fn hc_terminal_list(st: St<'_>) -> AppResult<Vec<OpenHcTerminal>> {
     // Finished parents can still own live children in hc.
@@ -199,7 +194,7 @@ fn open_hc_terminals(db: &Connection, terms: &[Terminal]) -> Vec<OpenHcTerminal>
         if let Some(parent) = term.parent.as_deref() {
             children.entry(parent).or_default().push(&term.address);
         }
-        if hc_root_kind(term).is_some() {
+        if managed_kind(term).is_some() {
             pending.push(term.address.as_str());
         }
     }
@@ -216,7 +211,7 @@ fn open_hc_terminals(db: &Connection, terms: &[Terminal]) -> Vec<OpenHcTerminal>
         .iter()
         .filter(|term| term.state == "live" && owned.contains(term.address.as_str()))
         .map(|term| {
-            let kind = hc_root_kind(term).unwrap_or("child");
+            let kind = managed_kind(term).unwrap_or("child");
             let session_title = (kind == "session")
                 .then(|| owning_session(db, term).and_then(|session| session.title))
                 .flatten();
@@ -440,7 +435,6 @@ mod tests {
         let mut terms: Vec<Terminal> = serde_json::from_value(json!([
             {"address": "t2", "state": "live", "labels": {"herdsman.app": "1", "herdsman.kind": "terminal"}},
             {"address": "t3", "state": "live", "labels": {"herdsman.app": "1", "herdsman.kind": "floating-terminal"}},
-            {"address": "t4", "state": "live", "labels": {"herdsman.task": "codegraph"}},
             {"address": "t5", "state": "finished", "parent": "t0"},
             {"address": "t6", "state": "live", "parent": "t5"},
             {"address": "t7", "state": "live"},
@@ -458,12 +452,11 @@ mod tests {
                 ("t1", "session"),
                 ("t2", "terminal"),
                 ("t3", "floating-terminal"),
-                ("t4", "codegraph"),
                 ("t6", "child")
             ]
         );
         assert_eq!(open[0].name.as_deref(), Some("Build"));
-        assert_eq!(open[4].parent.as_deref(), Some("t5"));
+        assert_eq!(open[3].parent.as_deref(), Some("t5"));
 
         let rows = managed_rows(&db, terms.clone()).unwrap();
         assert_eq!(rows.len(), 1);

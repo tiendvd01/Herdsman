@@ -6,6 +6,7 @@ import { Toaster } from '@/components/ui/toast';
 import { useBackendEvents } from '@/lib/events';
 import { useSessionStore } from '@/stores/useSessionStore';
 import { useUiStore } from '@/stores/useUiStore';
+import { testSession } from './testSession';
 
 const { listeners, send, granted, request, ack, nativeNotify, sessionGet } = vi.hoisted(() => ({
   nativeNotify: vi.fn(),
@@ -30,7 +31,8 @@ vi.mock('@tauri-apps/plugin-notification', () => ({
 }));
 const { openSession } = vi.hoisted(() => ({ openSession: vi.fn() }));
 vi.mock('@/lib/actions', () => ({ openSession }));
-vi.mock('@/lib/api', () => ({ api: { sessionGet, sessionAckEvents: ack, notify: nativeNotify } }));
+const { sessionList } = vi.hoisted(() => ({ sessionList: vi.fn() }));
+vi.mock('@/lib/api', () => ({ api: { sessionGet, sessionList, sessionAckEvents: ack, notify: nativeNotify } }));
 vi.mock('@/lib/platform', () => ({ IS_MAC: true }));
 
 function mountEvents() {
@@ -59,19 +61,29 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it('shows a worktree postscript failure as an in-app notification', () => {
+it('tells which action failed in a new worktree and shows its terminal', async () => {
+  const session = testSession({ id: 's1', work_dir: '/worktrees/login', worktree: true, branch: 'feature/login' });
+  sessionList.mockResolvedValue([testSession({ id: 's2' }), session]);
+  openSession.mockResolvedValue(undefined);
+  useUiStore.setState({ rightOpen: false, terminalsOpen: false, selectedTerminals: {} });
   mountEvents();
   render(<Toaster />);
-  act(() => {
-    listeners.get('worktree-postscript:failed')!({ payload: {
-      branch: 'feature/login', error: 'Postscript exited with exit status: 7.', detail: 'Missing file',
-    } });
-  });
-  expect(screen.getByRole('alert').textContent).toContain(
-    'Worktree Postscript failed in feature/login. Postscript exited with exit status: 7. Missing file',
-  );
+  const failed = (payload: object) => act(() => listeners.get('setup:failed')!({ payload: { name: 'Worktree setup', ...payload } }));
+  failed({ folder: '/worktrees/login', error: 'Exit code 7.', address: 't9' });
+  const notice = await screen.findByRole('alert');
+  expect(notice.textContent).toContain('“Worktree setup” failed in feature/login. Exit code 7.');
   expect(nativeNotify).not.toHaveBeenCalled();
   expect(send).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Show terminal' }));
+  expect(openSession).toHaveBeenCalledWith(expect.anything(), session);
+  expect(useUiStore.getState()).toMatchObject({
+    rightOpen: true, terminalsOpen: true, selectedTerminals: { '/worktrees/login': 't9' },
+  });
+
+  // It could not start, so it has no terminal.
+  failed({ folder: '/worktrees/other', error: 'could not run hc' });
+  expect((await screen.findByText('“Worktree setup” failed in other. could not run hc'))).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Show terminal' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
 });
 

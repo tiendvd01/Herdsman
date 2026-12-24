@@ -1190,7 +1190,10 @@ pub async fn watch_hc(st: Arc<AppState>) {
                 continue;
             }
             if let Ok(t) = hc.get(&addr).await {
-                st.terminals.lock().insert(addr.clone(), t.clone());
+                let previous = st.terminals.lock().insert(addr.clone(), t.clone());
+                if let Some(failure) = crate::project_actions::failed_setup(previous.as_ref(), &t) {
+                    st.emit("setup:failed", failure);
+                }
                 if t.label("herdsman.kind") == Some("terminal") && matches!(ty.as_str(), "created" | "finished" | "lost" | "restarted" | "labels") {
                     st.emit("terminals:changed", json!({"folder": t.label("herdsman.folder")}));
                 }
