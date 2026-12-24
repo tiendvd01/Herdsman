@@ -64,6 +64,7 @@ function modelOptions(list) {
     display_name: m.displayName,
     description: m.description ?? '',
     reasoning_efforts: (m.supportedEffortLevels ?? []).map((value) => ({ value })),
+    ...(m.supportsFastMode ? { fast_tier: 'fast' } : {}),
     ...(m.resolvedModel ? { resolved_model: m.resolvedModel } : {}),
   }));
 }
@@ -120,7 +121,7 @@ export async function probeClaudeUsage(cwd, runQuery = query) {
 }
 
 /**
- * @param {{cwd: string, mode: string, model?: string, inheritedModel?: boolean, resumeId?: string,
+ * @param {{cwd: string, mode: string, model?: string, inheritedModel?: boolean, fastMode?: boolean, resumeId?: string,
  *   projectSkillsPlugin?: string,
  *   recordedClaudeTodos?: object[],
  *   mcpServers?: Record<string, object>,
@@ -189,6 +190,8 @@ export function createClaudeEngine(ctx, runQuery = query) {
   let tasks;
   let running = false;
   let appliedEffort = null;
+  // Claude ignores it on a model without fast mode, and leaves it off in SDK sessions that do not ask for it.
+  let fastMode = ctx.fastMode ?? false;
   let hasContext = !!ctx.resumeId;
   let contextWindow;
   let contextRevision = 0;
@@ -317,6 +320,7 @@ export function createClaudeEngine(ctx, runQuery = query) {
     if (ctx.mcpServers && Object.keys(ctx.mcpServers).length) options.mcpServers = ctx.mcpServers;
     // flag settings, so Claude skips these servers without any config file being edited.
     if (ctx.mcpDenied?.length) options.settings = { deniedMcpServers: ctx.mcpDenied.map((serverName) => ({ serverName })) };
+    if (fastMode) options.settings = { ...options.settings, fastMode };
     if (ctx.conductorPrompt) options.systemPrompt = ctx.conductorPrompt;
     // worker_start is left out, so the permission mode decides whether the user is asked.
     if (ctx.herdsmanMcp) {
@@ -783,6 +787,11 @@ export function createClaudeEngine(ctx, runQuery = query) {
       await q.applyFlagSettings({ effortLevel: effort });
       appliedEffort = effort;
       contextWindow = undefined;
+    },
+    get fastMode() { return fastMode; },
+    async setFastMode(enabled) {
+      if (running) await q.applyFlagSettings({ fastMode: enabled });
+      fastMode = enabled;
     },
     async checkReasoning(effort, selectedModel) {
       const list = await this.listModels();

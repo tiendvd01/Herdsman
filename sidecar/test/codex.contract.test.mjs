@@ -211,6 +211,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
         contextWindow: name === 'test-model' ? 1000 : undefined,
         defaultReasoningEffort: efforts[0],
         supportedReasoningEfforts: efforts.map((effort) => ({ reasoningEffort: effort, description: effort + ' reasoning' })),
+        serviceTiers: name === 'test-model' ? [{ id: 'priority', name: 'Fast', description: '' }] : [],
       });
       result(msg.params.cursor ? { data: [model('limited-model', [])] }
         : { data: [model('test-model', ['medium', 'high'])], nextCursor: 'next-model' });
@@ -1250,6 +1251,56 @@ test('Codex applies the selected effort, resets to the defaults of the folder, a
   const unsupported = await submit('high', 'should not start');
   assert.equal(unsupported.status, 'rejected');
   assert.match(unsupported.message, /does not support/);
+});
+
+test('Codex sends the tier of its fast mode only for a model that has one, also after a restart', { timeout: 15000 }, async (t) => {
+  const dataDir = fs.realpathSync(tmpDataDir());
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const binary = path.join(dataDir, 'codex-fixture');
+  fs.writeFileSync(binary, `#!/bin/sh\nexec "${process.execPath}" "${binary}.mjs" "$@"\n`, { mode: 0o700 });
+  fs.writeFileSync(binary + '.mjs', fixture);
+  let req = 0;
+  async function open() {
+    const sidecar = await startSidecar({ dataDir, sid: 'fast', codexBinary: binary, engine: 'codex' });
+    const client = await Client.connect(sidecar.sock);
+    t.after(async () => { client.close(); await sidecar.stop(); });
+    await client.hello();
+    await client.subscribe(0);
+    await client.waitFor((e) => e.type === 'engine_session');
+    const command = (cmd, args = {}) => {
+      const id = ++req;
+      client.send({ cmd, ...args, req: id });
+      return client.waitFor((e) => e.req === id);
+    };
+    async function tier() {
+      const id = `00000000-0000-4000-8000-${String(++req).padStart(12, '0')}`;
+      await command('prompt_with_reasoning', { text: 'show permissions', submission_id: id });
+      const user = await client.waitFor((e) => e.submission_id === id);
+      const reply = await client.waitFor((e) => e.type === 'assistant_message' && e.seq > user.seq);
+      await client.waitFor((e) => e.type === 'turn_end' && e.seq > reply.seq);
+      return JSON.parse(reply.blocks[0].text).serviceTier;
+    }
+    return { sidecar, client, command, tier };
+  }
+
+  const first = await open();
+  const list = await first.command('list_models');
+  assert.equal(list.fast_mode, false);
+  assert.deepEqual(list.models.map(({ fast_tier }) => fast_tier), ['priority', undefined]);
+  assert.equal(await first.tier(), undefined);
+  assert.equal((await first.command('set_fast_mode', { enabled: true })).type, 'ack');
+  assert.equal(await first.tier(), 'priority');
+  await first.command('set_model', { model: 'limited-model' });
+  assert.equal(await first.tier(), 'default');
+  await first.command('set_model', { model: 'test-model' });
+  first.client.close();
+  await first.sidecar.stop();
+
+  const second = await open();
+  assert.equal((await second.command('list_models')).fast_mode, true);
+  assert.equal(await second.tier(), 'priority');
+  await second.command('set_fast_mode', { enabled: false });
+  assert.equal(await second.tier(), 'default');
 });
 
 test('Codex explicitly steers the identified main turn without enqueuing or replaying', async (t) => {

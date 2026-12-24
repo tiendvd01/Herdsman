@@ -81,11 +81,12 @@ const EVENTS = [
   t(9, { type: 'usage_snapshot', context_pct: 42.3, limits: null }),
 ];
 
+const reasoning_efforts = ['low', 'medium', 'high', 'xhigh', 'max'].map((value) => ({ value }));
 const MODELS = [
-  { value: 'claude-opus-5-5', display_name: 'Opus 5.5', description: 'Most capable for complex work' },
-  { value: 'claude-sonnet-5-5', display_name: 'Sonnet 5.5', description: 'Best for everyday tasks' },
+  { value: 'claude-opus-5-5', display_name: 'Opus 5.5', description: 'Most capable for complex work', reasoning_efforts, fast_tier: 'fast' },
+  { value: 'claude-sonnet-5-5', display_name: 'Sonnet 5.5', description: 'Best for everyday tasks', reasoning_efforts },
   { value: 'claude-haiku-5-5', display_name: 'Haiku 5.5', description: 'Fastest for quick answers' },
-  { value: 'claude-fable-5-2', display_name: 'Fable 5.2', description: 'Most capable for your hardest and longest-running tasks' },
+  { value: 'claude-fable-5-2', display_name: 'Fable 5.2', description: 'Most capable for your hardest and longest-running tasks', reasoning_efforts, fast_tier: 'fast' },
   { value: 'claude-fable-5-1', display_name: 'Fable 5.1', description: 'Most capable for your hardest and longest-running tasks' },
   { value: 'claude-sonnet-5', display_name: 'Sonnet 5', description: 'Efficient for routine tasks' },
   { value: 'claude-opus-5', display_name: 'Opus 5', description: 'Best for everyday, complex tasks' },
@@ -93,7 +94,11 @@ const MODELS = [
   { value: 'claude-opus-4-7', display_name: 'Opus 4.7', description: 'Best for everyday, complex tasks' },
   { value: 'claude-sonnet-4-6', display_name: 'Sonnet 4.6', description: 'Efficient for routine tasks' },
 ];
+const CODEX_MODELS = [
+  { value: 'codex-preview', display_name: 'Codex', description: '', reasoning_efforts: reasoning_efforts.slice(0, 3), fast_tier: 'priority' },
+];
 const sessionModel: Record<string, string> = {};
+const sessionFast: Record<string, boolean> = {};
 // Events appended after the fixed sample (e.g. model_changed), replayed on reopen like a real event log.
 const extraEvents: Record<string, Record<string, unknown>[]> = {
   // An earlier worker of s3 has ended and woke it, between the starts of the two in WORKERS.
@@ -340,7 +345,8 @@ export function installDevMock() {
           return SESSIONS.filter((session) => session.listed && session.work_dir === folderOf(a)).map(({ id }) => id);
         }
         case 'model_catalog':
-          return { models: MODELS, current: null, default_model: 'claude-opus-5-5' };
+          return a.engine === 'codex' ? { models: CODEX_MODELS, current: null, default_model: 'codex-preview' }
+            : { models: MODELS, current: null, default_model: 'claude-opus-5-5' };
         case 'folder_terminal_list':
           return [...terminals[folderOf(a)] ?? []];
         case 'folder_terminal_stop': {
@@ -385,14 +391,16 @@ export function installDevMock() {
           setTimeout(() => emit('session:events', { session_id: a.id, closed: !sessionOf(a.id)?.listed, events: [...(a.id === 's1' ? EVENTS : ['s2', 'wk1', 'wk2'].includes(a.id) ? EVENTS.slice(0, 2) : []), ...(extraEvents[a.id] ?? [])] }), 50);
           return null;
         case 'session_list_models':
-          if (a.id === 'codex-reasoning') return {
-            current: 'codex-preview', models: [{ value: 'codex-preview', display_name: 'Codex', description: '',
-              reasoning_efforts: [{ value: 'low' }, { value: 'medium' }, { value: 'high' }],
-            }],
+          if (a.id === 'codex-reasoning') return { current: 'codex-preview', models: CODEX_MODELS, fast_mode: sessionFast[a.id] ?? false };
+          return {
+            models: MODELS, current: sessionModel[a.id] ?? null, default_model: 'claude-opus-5-5',
+            default_reasoning_effort: 'high', fast_mode: sessionFast[a.id] ?? false,
           };
-          return { models: MODELS, current: sessionModel[a.id] ?? null, default_model: 'claude-opus-5-5' };
+        case 'session_set_fast_mode':
+          sessionFast[a.id] = Boolean(a.enabled);
+          return null;
         case 'session_set_reasoning_effort': {
-          const i = SESSIONS.findIndex((entry) => entry.id === a.id && entry.engine === 'codex');
+          const i = SESSIONS.findIndex((entry) => entry.id === a.id);
           if (i >= 0) SESSIONS[i] = { ...SESSIONS[i], reasoning_effort: a.effort ?? null };
           return null;
         }

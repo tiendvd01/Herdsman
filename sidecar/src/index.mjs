@@ -317,6 +317,7 @@ const ctx = {
   mode,
   model: currentModel ?? undefined,
   inheritedModel,
+  fastMode: meta.fast_mode,
   resumeId,
   emit,
   requestPermission,
@@ -1115,6 +1116,7 @@ async function onCommand(cmd) {
         ...(contextWindow > 0 ? { context_window: contextWindow } : {}),
         ...(typeof defaultReasoningEffort === 'string' && defaultReasoningEffort
           ? { default_reasoning_effort: defaultReasoningEffort } : {}),
+        ...(engine.setFastMode ? { fast_mode: engine.fastMode } : {}),
       };
     }
     case 'check_reasoning': {
@@ -1189,6 +1191,11 @@ async function onCommand(cmd) {
       emit('model_changed', { model, previous });
       return;
     }
+    case 'set_fast_mode':
+      if (!engine.setFastMode) throw Object.assign(new Error('This engine does not have a fast mode.'), { code: 'unsupported' });
+      await engine.setFastMode(cmd.enabled);
+      saveMeta({ fast_mode: cmd.enabled });
+      return;
     case 'shutdown':
       await shutdown(0, cmd.drain === true);
       return;

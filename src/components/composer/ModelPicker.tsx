@@ -1,0 +1,221 @@
+// One button for the agent, its model, the reasoning level and the speed. The panel has the agents on the left,
+// their models next to them, the reasoning levels on the right and the speed at the bottom.
+import { useEffect, useId, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react';
+import type { UseQueryResult } from '@tanstack/react-query';
+import { Check, ChevronDown, Search, Zap } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { EngineIcon, ENGINE_LABEL } from '@/components/ui/engine-icon';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Spinner } from '@/components/ui/spinner';
+import { Tooltip } from '@/components/ui/tooltip';
+import { errMsg } from '@/lib/api';
+import { findModel, modelLabel } from '@/lib/model';
+import type { Engine, ModelList, ModelOption } from '@/lib/types';
+import { cn } from '@/lib/utils';
+
+interface ModelPickerProps {
+  engine: Engine;
+  /** Missing where the agent cannot change, as in a session. */
+  onEngine?: (engine: Engine) => void;
+  list: UseQueryResult<ModelList>;
+  /** The model in use, also when it is the default. Null while it is not known. */
+  model: string | null;
+  onModel: (value: string) => void;
+  /** Undefined while the levels of the model are not known. */
+  efforts: ModelOption['reasoning_efforts'];
+  /** Null: the default of the agent. */
+  effort: string | null;
+  defaultEffort?: string | null;
+  onEffort: (value: string | null) => void;
+  /** Why the level cannot change now. */
+  effortLocked?: string;
+  /** Null: the agent is from an app version without fast mode. */
+  fast: boolean | null;
+  onFast: (enabled: boolean) => void;
+  disabled?: boolean;
+  /** A choice is being applied. */
+  pending?: boolean;
+}
+
+const effortLabel = (value: string) => value === 'xhigh' ? 'Extra high' : value[0].toUpperCase() + value.slice(1);
+const HEADER = 'flex h-10 shrink-0 items-center gap-2 border-b border-border px-3 text-sm';
+const HINT = 'px-2 py-1 text-xs text-muted-foreground';
+const CHOICE = 'cursor-pointer rounded-sm border-[1.5px] border-transparent text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-edge aria-pressed:bg-selected disabled:cursor-not-allowed disabled:opacity-50';
+
+export function ModelPicker({
+  engine, onEngine, list, model, onModel, efforts, effort, defaultEffort, onEffort, effortLocked, fast, onFast, disabled, pending,
+}: ModelPickerProps) {
+  const [open, setOpen] = useState(false);
+  const models = list.isError ? undefined : list.data?.models;
+  const current = findModel(model, models);
+  const label = modelLabel(model, models);
+  const isFast = !!fast && !!current?.fast_tier;
+  const level = effort ?? defaultEffort;
+  const speedHint = fast === null ? 'Restart this session to use fast mode.'
+    : current && !current.fast_tier ? `${label} has no fast mode.`
+    : 'Faster replies at a higher cost.';
+
+  function onOpenChange(next: boolean) {
+    setOpen(next);
+    if (next && engine !== 'echo' && !list.isFetching && (!models || Date.now() - list.dataUpdatedAt > 30_000)) void list.refetch();
+  }
+
+  return (
+    <Popover open={open} onOpenChange={onOpenChange}>
+      <PopoverTrigger asChild>
+        <Button variant="ghost" size="xs" className="min-w-16 max-w-72 px-1.5" disabled={disabled}
+          aria-label={[`Model: ${label}`, level && `${effortLabel(level)} effort`, isFast && 'Fast'].filter(Boolean).join(', ')}
+          title={[ENGINE_LABEL[engine], label, level && effortLabel(level), isFast && 'Fast'].filter(Boolean).join(' · ')}>
+          {pending ? <Spinner className="size-3.5" /> : <span aria-hidden="true" className="flex shrink-0"><EngineIcon engine={engine} tooltip={false} /></span>}
+          <span className="min-w-0 truncate">{label}</span>
+          {level && <span className="shrink-0 font-normal text-muted-foreground @max-[24rem]/composer:hidden">{effortLabel(level)}</span>}
+          {isFast && <Zap aria-hidden="true" className="size-3! fill-current" />}
+          <ChevronDown aria-hidden="true" className="size-3.5! text-muted-foreground" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent side="top" align="start" aria-label="Model" className="flex flex-col overflow-hidden p-0">
+        <div className="flex h-86 min-h-0">
+          <Agents engine={engine} onEngine={onEngine} />
+          <Models key={engine} engine={engine} list={list} models={models} model={model} disabled={!!pending} onModel={onModel} />
+          <div className="flex w-46 shrink-0 flex-col border-l border-border">
+            <div className={HEADER}>
+              <span className="text-muted-foreground">Effort</span>
+              <span className="ml-auto min-w-0 truncate text-xs text-muted-foreground">{label}</span>
+            </div>
+            <div role="group" aria-label="Reasoning level" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain p-1.5">
+              <Level selected={effort === null} disabled={!!effortLocked || pending} note={defaultEffort && effortLabel(defaultEffort)}
+                onClick={() => onEffort(null)}>Default</Level>
+              {efforts?.map(({ value, description }) => (
+                <Level key={value} selected={effort === value} disabled={!!effortLocked || pending || list.isFetching} title={description}
+                  onClick={() => onEffort(value)}>{effortLabel(value)}</Level>
+              ))}
+              {effortLocked ? <p className={HINT}>{effortLocked}</p>
+                : list.isError ? <p role="status" className={HINT}>Could not load reasoning levels.</p>
+                : efforts?.length === 0 && !list.isLoading ? <p role="status" className={HINT}>This model has no adjustable reasoning levels.</p> : null}
+            </div>
+          </div>
+        </div>
+        {engine !== 'echo' && (
+          <div className="flex shrink-0 items-center gap-3 border-t border-border px-3 py-2">
+            <div role="group" aria-label="Speed" className="flex shrink-0 rounded-md bg-code p-0.5">
+              {[false, true].map((value) => (
+                <button key={String(value)} type="button" aria-pressed={isFast === value} disabled={pending || (value && (fast === null || !current?.fast_tier))}
+                  onClick={() => { if (isFast !== value) onFast(value); }} className={cn(CHOICE, 'flex h-6 items-center gap-1 px-2 text-xs')}>
+                  {value && <Zap aria-hidden="true" className="size-3 fill-current" />}
+                  {value ? 'Fast' : 'Standard'}
+                </button>
+              ))}
+            </div>
+            <p className="min-w-0 truncate text-xs text-muted-foreground">{speedHint}</p>
+          </div>
+        )}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function Agents({ engine, onEngine }: Pick<ModelPickerProps, 'engine' | 'onEngine'>) {
+  const engines: Engine[] = ['claude', 'codex'];
+  if (import.meta.env.DEV || engine === 'echo') engines.push('echo');
+  return (
+    <div role="group" aria-label="Agent" className="flex w-11 shrink-0 flex-col gap-1 border-r border-border bg-code p-1">
+      {engines.map((value) => {
+        const name = ENGINE_LABEL[value];
+        const locked = !onEngine && value !== engine;
+        return (
+          <Tooltip key={value} side="left" content={locked ? `Start a new session to use ${name}.` : name}>
+            {/* aria-disabled: a disabled button gets no pointer events, and then the tooltip does not show. */}
+            <button type="button" aria-label={name} aria-pressed={value === engine} aria-disabled={locked || undefined}
+              onClick={() => { if (!locked && value !== engine) onEngine?.(value); }}
+              className={cn(CHOICE, 'flex aspect-square w-full items-center justify-center', locked ? 'cursor-not-allowed opacity-40' : 'hover:bg-accent')}>
+              <span aria-hidden="true" className="flex"><EngineIcon engine={value} tooltip={false} className="size-5" /></span>
+            </button>
+          </Tooltip>
+        );
+      })}
+    </div>
+  );
+}
+
+function Models({ engine, list, models, model, disabled, onModel }: Pick<ModelPickerProps, 'engine' | 'list' | 'model' | 'onModel'> & { models?: ModelOption[]; disabled: boolean }) {
+  const id = useId();
+  const [search, setSearch] = useState('');
+  // Undefined until the user moves: then the model in use is where the arrow keys start.
+  const [active, setActive] = useState<number>();
+  const current = findModel(model, models);
+  // The model in use is always listed, even when the list of the agent does not name it.
+  const options = models && model && !current
+    ? [{ value: model, display_name: modelLabel(model), description: 'Current model' }, ...models] : models ?? [];
+  const selected = current?.value ?? model;
+  const defaultValue = findModel(list.data?.default_model, models)?.value;
+  const query = search.trim().toLowerCase();
+  const shown = options.filter((option) => [option.display_name, option.value].some((name) => name.toLowerCase().includes(query)));
+  const at = active ?? (query ? 0 : shown.findIndex(({ value }) => value === selected));
+  const activeId = shown[at] ? `${id}-${at}` : undefined;
+
+  useEffect(() => {
+    if (activeId) document.getElementById(activeId)?.scrollIntoView?.({ block: 'nearest' });
+  }, [activeId]);
+
+  function pick(option: ModelOption) {
+    if (!disabled && option.value !== selected) onModel(option.value);
+  }
+
+  function onKeyDown(event: KeyboardEvent) {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      setActive(Math.max(0, Math.min(shown.length - 1, at + (event.key === 'ArrowDown' ? 1 : -1))));
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      if (shown[at]) pick(shown[at]);
+    }
+  }
+
+  return (
+    <div className="flex w-72 min-w-0 flex-col">
+      <div className={HEADER}>
+        <Search aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        <input role="combobox" aria-label="Search models" aria-autocomplete="list" aria-expanded={shown.length > 0} aria-controls={id}
+          aria-activedescendant={activeId} autoComplete="off" autoFocus placeholder="Search models…" value={search}
+          onChange={(event) => { setSearch(event.target.value); setActive(undefined); }} onKeyDown={onKeyDown}
+          className="min-w-0 flex-1 bg-transparent placeholder:text-muted-foreground focus:outline-none" />
+      </div>
+      <ul id={id} role="listbox" aria-label="Models" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain p-1.5">
+        {shown.map((option, index) => (
+          <li key={option.value} id={`${id}-${index}`} role="option" aria-selected={option.value === selected} title={option.description || undefined}
+            onMouseDown={(event) => event.preventDefault()} onClick={() => pick(option)}
+            className={cn('flex min-h-8 shrink-0 cursor-pointer items-center gap-2 rounded-sm border-[1.5px] border-transparent px-2 text-sm hover:bg-accent aria-selected:border-edge aria-selected:bg-selected',
+              index === at && option.value !== selected && 'bg-accent')}>
+            <span aria-hidden="true" className="flex shrink-0"><EngineIcon engine={engine} tooltip={false} className="size-4" /></span>
+            <span className="min-w-0 truncate">{option.display_name}</span>
+            {option.value === selected && <Check aria-hidden="true" className="size-3.5 shrink-0" />}
+            <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+              {option.value === defaultValue && 'Default'}
+              {option.fast_tier && <Zap aria-label="Has a fast mode" className="size-3" />}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {list.isError ? (
+        <div className="flex items-start gap-2 p-3 text-xs text-muted-foreground">
+          <span role="alert" className="min-w-0 flex-1 break-words">Couldn't load models: {errMsg(list.error)}</span>
+          <Button variant="outline" size="xs" disabled={list.isFetching} onClick={() => void list.refetch()}>Retry</Button>
+        </div>
+      ) : shown.length === 0 && (
+        <p role="status" className="p-3 text-xs text-muted-foreground">{list.isLoading ? 'Loading models…' : 'No models found'}</p>
+      )}
+    </div>
+  );
+}
+
+function Level({ selected, note, children, ...props }: { selected: boolean; note?: ReactNode } & ComponentProps<'button'>) {
+  return (
+    <button type="button" aria-pressed={selected} {...props}
+      className={cn(CHOICE, 'flex min-h-8 shrink-0 items-center gap-2 px-2 text-sm enabled:hover:bg-accent enabled:aria-pressed:bg-selected')}>
+      <span className="min-w-0 truncate">{children}</span>
+      {note && <span className="text-xs text-muted-foreground">{note}</span>}
+      {selected && <Check aria-hidden="true" className="ml-auto size-3.5 shrink-0" />}
+    </button>
+  );
+}

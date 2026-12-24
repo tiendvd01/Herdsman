@@ -1,4 +1,4 @@
-// model picker in the composer — label, list with check mark, switching, Esc, unsupported agent.
+// model picker in the composer: label, models, search, fast mode, Esc, unsupported agent.
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -8,6 +8,7 @@ vi.mock('@/lib/api', () => ({
   api: {
     sessionListModels: vi.fn(),
     sessionSetModel: vi.fn(async () => undefined),
+    sessionSetFastMode: vi.fn(async () => undefined),
   },
   errMsg: (e: unknown) => (e && typeof e === 'object' && 'message' in e ? String((e as { message: string }).message) : String(e)),
   errCode: (e: unknown) => (e && typeof e === 'object' && 'code' in e ? String((e as { code: string }).code) : undefined),
@@ -28,7 +29,7 @@ beforeAll(() => {
 });
 
 const MODELS = [
-  { value: 'claude-opus-5-5', display_name: 'Opus 5.5', description: 'Most capable' },
+  { value: 'claude-opus-5-5', display_name: 'Opus 5.5', description: 'Most capable', fast_tier: 'fast' },
   { value: 'claude-sonnet-5-5', display_name: 'Sonnet 5.5', description: 'Everyday tasks' },
 ];
 
@@ -45,71 +46,112 @@ function renderPicker(model: string | null = 'claude-opus-5-5', disabled = false
   );
 }
 
-async function openMenu(label: string) {
-  fireEvent.keyDown(screen.getByRole('button', { name: `Model: ${label}` }), { key: 'Enter' });
-  await screen.findByRole('menu');
+const button = (label: string) => screen.getByRole<HTMLButtonElement>('button', { name: `Model: ${label}` });
+const speed = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
+
+async function openPicker(label: string) {
+  fireEvent.click(button(label));
+  return screen.findAllByRole('option');
 }
 
 beforeEach(() => {
-  vi.mocked(api.sessionListModels).mockReset().mockResolvedValue({ models: MODELS, current: 'claude-opus-5-5' });
+  vi.mocked(api.sessionListModels).mockReset().mockResolvedValue({ models: MODELS, current: 'claude-opus-5-5', fast_mode: false });
   vi.mocked(api.sessionSetModel).mockClear();
+  vi.mocked(api.sessionSetFastMode).mockReset().mockResolvedValue(undefined);
 });
 
 describe('ModelSwitcher', () => {
   it('shows the current model in readable form', () => {
     renderPicker();
-    expect(screen.getByRole('button', { name: 'Model: Opus 5.5' })).toBeTruthy();
+    expect(button('Opus 5.5')).toBeTruthy();
   });
 
-  it('lists models with descriptions and checks the current one', async () => {
+  it('lists the models and marks the current one', async () => {
     renderPicker();
-    await openMenu('Opus 5.5');
-    const items = await screen.findAllByRole('menuitemradio');
-    expect(items.map((i) => i.textContent)).toEqual(['Opus 5.5Most capable', 'Sonnet 5.5Everyday tasks']);
-    expect(items[0].querySelector('svg')?.getAttribute('class') ?? '').not.toContain('invisible');
-    expect(items[1].querySelector('svg')?.getAttribute('class') ?? '').toContain('invisible');
+    const options = await openPicker('Opus 5.5');
+    expect(options.map((option) => [option.textContent, option.title, option.getAttribute('aria-selected')]))
+      .toEqual([['Opus 5.5', 'Most capable', 'true'], ['Sonnet 5.5', 'Everyday tasks', 'false']]);
   });
 
-  it('switches to the picked model', async () => {
+  it('switches to the picked model, by click or from the search field', async () => {
     renderPicker();
-    await openMenu('Opus 5.5');
-    fireEvent.click(await screen.findByRole('menuitemradio', { name: /Sonnet 5.5/ }));
-    await waitFor(() => expect(api.sessionSetModel).toHaveBeenCalledWith('s1', 'claude-sonnet-5-5'));
+    const options = await openPicker('Opus 5.5');
+    fireEvent.click(options[1]);
+    await waitFor(() => expect(api.sessionSetModel).toHaveBeenCalledExactlyOnceWith('s1', 'claude-sonnet-5-5'));
+    await waitFor(() => expect(api.sessionListModels).toHaveBeenCalledTimes(2));
+    const search = screen.getByRole('combobox', { name: 'Search models' });
+    fireEvent.change(search, { target: { value: 'sonn' } });
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Sonnet 5.5']);
+    fireEvent.keyDown(search, { key: 'Enter' });
+    await waitFor(() => expect(api.sessionSetModel).toHaveBeenCalledTimes(2));
   });
 
   it('picking the current model does nothing', async () => {
     renderPicker();
-    await openMenu('Opus 5.5');
-    fireEvent.click(await screen.findByRole('menuitemradio', { name: /Opus 5.5/ }));
-    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    fireEvent.click((await openPicker('Opus 5.5'))[0]);
     expect(api.sessionSetModel).not.toHaveBeenCalled();
   });
 
-  it('Esc closes the menu without switching', async () => {
+  it('Esc closes the picker without switching', async () => {
     renderPicker();
-    await openMenu('Opus 5.5');
-    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    await openPicker('Opus 5.5');
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Search models' }), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(api.sessionSetModel).not.toHaveBeenCalled();
   });
 
   it('lists a current model the engine does not name', async () => {
     renderPicker('claude-opus-4-1');
-    await openMenu('Opus 4.1');
-    const items = await screen.findAllByRole('menuitemradio');
-    expect(items).toHaveLength(3);
-    expect(items[0].textContent).toContain('Opus 4.1');
+    const options = await openPicker('Opus 4.1');
+    expect(options).toHaveLength(3);
+    expect(options[0].textContent).toContain('Opus 4.1');
   });
 
-  it('an agent without model switching disables the button', async () => {
+  it('keeps the agent of the session', async () => {
+    renderPicker();
+    await openPicker('Opus 5.5');
+    expect(screen.getByRole('button', { name: 'Claude' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Codex' }).getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('turns fast mode on once the agent has confirmed it, and off again', async () => {
+    renderPicker();
+    await openPicker('Opus 5.5');
+    fireEvent.click(speed('Fast'));
+    await waitFor(() => expect(button('Opus 5.5, Fast')).toBeTruthy());
+    expect(api.sessionSetFastMode).toHaveBeenLastCalledWith('s1', true);
+    fireEvent.click(speed('Standard'));
+    await waitFor(() => expect(button('Opus 5.5')).toBeTruthy());
+    expect(api.sessionSetFastMode).toHaveBeenLastCalledWith('s1', false);
+  });
+
+  it('stays on Standard for a model without fast mode, whatever the session has', async () => {
+    vi.mocked(api.sessionListModels).mockResolvedValue({ models: MODELS, current: 'claude-sonnet-5-5', fast_mode: true });
+    renderPicker('claude-sonnet-5-5');
+    await openPicker('Sonnet 5.5');
+    expect(speed('Fast').disabled).toBe(true);
+    expect(speed('Standard').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByText('Sonnet 5.5 has no fast mode.')).toBeTruthy();
+  });
+
+  it('asks for a restart when the agent does not know fast mode', async () => {
+    vi.mocked(api.sessionListModels).mockResolvedValue({ models: MODELS, current: 'claude-opus-5-5', fast_mode: null });
+    renderPicker();
+    await openPicker('Opus 5.5');
+    expect(speed('Fast').disabled).toBe(true);
+    expect(screen.getByText('Restart this session to use fast mode.')).toBeTruthy();
+  });
+
+  it('says why an agent cannot switch models', async () => {
     vi.mocked(api.sessionListModels).mockRejectedValue({ code: 'unsupported', message: 'Restart this session to switch models' });
     renderPicker();
-    await openMenu('Opus 5.5').catch(() => {});
-    await waitFor(() => expect((screen.getByRole('button', { name: 'Model: Opus 5.5' }) as HTMLButtonElement).disabled).toBe(true));
+    fireEvent.click(button('Opus 5.5'));
+    expect((await screen.findByRole('alert')).textContent).toContain('Restart this session to switch models');
+    expect(screen.queryByRole('option')).toBeNull();
   });
 
   it('is disabled when the composer is disabled', () => {
     renderPicker('claude-opus-5-5', true);
-    expect((screen.getByRole('button', { name: 'Model: Opus 5.5' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(button('Opus 5.5').disabled).toBe(true);
   });
 });

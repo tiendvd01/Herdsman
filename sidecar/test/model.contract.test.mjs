@@ -72,6 +72,17 @@ test('set_model trùng model hiện tại: ack, không ghi event', async () => {
   }
 });
 
+test('set_fast_mode is refused by an engine without it, and list_models does not report it', async () => {
+  const { sc, c } = await open(tmpDataDir());
+  try {
+    assert.equal((await request(c, { cmd: 'set_fast_mode', enabled: true })).code, 'unsupported');
+    assert.equal('fast_mode' in await request(c, { cmd: 'list_models' }), false);
+  } finally {
+    c.sock.destroy();
+    await sc.stop();
+  }
+});
+
 test('set_model rỗng: lỗi bad_model, không ghi event', async () => {
   const { sc, c } = await open(tmpDataDir());
   try {

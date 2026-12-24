@@ -12,7 +12,9 @@
     { "value": { "cmd": "prompt", "text": "Review", "images": [null] }, "valid": false },
     { "value": { "cmd": "queue_prompt", "id": "q1", "text": "Continue", "source": "worker" }, "valid": true },
     { "value": { "cmd": "queue_prompt", "id": "q1", "text": "Continue", "source": 1 }, "valid": false },
-    { "value": { "cmd": "check_reasoning", "model": null, "effort": "high" }, "valid": true }
+    { "value": { "cmd": "check_reasoning", "model": null, "effort": "high" }, "valid": true },
+    { "value": { "cmd": "set_fast_mode", "enabled": true }, "valid": true },
+    { "value": { "cmd": "set_fast_mode", "enabled": "yes" }, "valid": false }
   ],
   "replies": [
     { "value": { "type": "hello", "proto": 1, "last_seq": 12, "session_id": "s1", "req": 0 }, "valid": true },

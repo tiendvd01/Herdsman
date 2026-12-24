@@ -24,6 +24,9 @@ const TITLE_DISABLED_FEATURES = [
   'standalone_web_search', 'tool_suggest', 'unified_exec', 'view_image',
 ];
 
+/** Codex names the tier of its fast mode "priority", and "fast" in some versions. */
+const isFastTier = (id) => id === 'priority' || id === 'fast';
+
 export function connectCodex(binary, cwd, onEvent = () => {}, onExit = () => {}, herdsmanMcp) {
   const args = ['app-server', '--listen', 'stdio://', '--enable', 'default_mode_request_user_input'];
   if (herdsmanMcp) {
@@ -169,11 +172,13 @@ async function readModels(connection, includeHidden = false) {
     models.push(...page.data.map((row) => {
       if (!includeHidden && row.isDefault) defaultModel = row.model;
       const contextWindow = row.contextWindow ?? cachedModels.find((entry) => entry.slug === row.model)?.context_window;
+      const fastTier = row.serviceTiers?.find(({ id }) => isFastTier(id))?.id;
       return {
         value: row.model,
         display_name: row.displayName,
         description: row.description,
         ...(contextWindow > 0 ? { context_window: contextWindow } : {}),
+        ...(fastTier ? { fast_tier: fastTier } : {}),
         ...(row.defaultReasoningEffort ? { default_reasoning_effort: row.defaultReasoningEffort } : {}),
         ...(Array.isArray(row.supportedReasoningEfforts) ? {
           reasoning_efforts: row.supportedReasoningEfforts.map(({ reasoningEffort, description }) => ({ value: reasoningEffort, description })),
@@ -366,6 +371,9 @@ export function createCodexEngine(ctx) {
   // Codex saves a thread with its first turn. Until then only the server that started it knows it.
   let saved = false;
   let resolvedModel;
+  // Undefined until the user chooses: then the config of Codex decides.
+  let fastMode = ctx.fastMode;
+  let threadTier;
   let developerInstructions;
   function connect() {
     const connection = connectCodex(ctx.codexBinary, ctx.cwd, (...args) => {
@@ -707,6 +715,7 @@ export function createCodexEngine(ctx) {
     }
     if (!sameDirectory(result.thread.cwd, ctx.cwd)) throw new Error('This Codex thread belongs to a different folder.');
     threadId = result.thread.id;
+    threadTier = result.serviceTier;
     saved = resumed;
     resolvedModel = result.model;
     // A resume without an explicit model may restore the thread's saved effort.
@@ -1000,6 +1009,7 @@ export function createCodexEngine(ctx) {
           }))];
           const turnModel = submission ? (submission.model ?? resolvedModel) : model;
           if (effort) await checkReasoning(effort, turnModel);
+          const fastTier = fastMode && (await listModels(true)).find(({ value }) => value === turnModel)?.fast_tier;
           if (stopped) throw new Error('The Codex session stopped before the turn began.');
           const { sandbox, ...approval } = permissions(mode);
           if (saved && ((!sandbox && hasPermissionOverride) || (submission && !effort && hasReasoningOverride))) {
@@ -1047,6 +1057,7 @@ export function createCodexEngine(ctx) {
           dispatched = true;
           startingTurn = rpc.request('turn/start', {
             threadId, input, model: turnModel, effort, summary: 'auto',
+            serviceTier: fastMode === undefined ? undefined : fastTier || 'default',
             clientUserMessageId: submission?.id, ...approval, sandboxPolicy,
             // Codex saves the same context only once, and again after a compaction.
             ...(ctx.conductorPrompt && developerInstructions
@@ -1091,6 +1102,8 @@ export function createCodexEngine(ctx) {
       mode = next;
     },
     async setModel(next) { model = next; },
+    get fastMode() { return fastMode ?? isFastTier(threadTier); },
+    async setFastMode(enabled) { fastMode = enabled; },
     listModels,
     get defaultModel() { return defaultModel; },
     async getDefaultReasoningEffort(option) {
