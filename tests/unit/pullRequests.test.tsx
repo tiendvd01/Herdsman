@@ -5,7 +5,7 @@ import * as composer from '@/components/composer/Composer';
 import { AppShell } from '@/components/layout/AppShell';
 import { Toaster } from '@/components/ui/toast';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { useUiStore } from '@/stores/useUiStore';
+import { newSessionChats, useUiStore } from '@/stores/useUiStore';
 import { testSession } from './testSession';
 
 const native = vi.hoisted(() => ({ invoke: vi.fn(), mac: false }));
@@ -913,6 +913,48 @@ it('shows open HC terminals separately from the processes inside agent sessions'
 });
 
 it.each([
+  [false, 'main', '/worktrees/pr', ['feature']], [true, 'feature', 'new', ['feature']], [true, 'feature', '/worktrees/fork', ['feature', 'pr-4-feature']],
+  // The list already knows it.
+  ['listed', 'main', '/worktrees/pr', ['feature']], [undefined, 'feature', 'new', ['feature']],
+])('opens a pull request in a worktree, and knows a fork (%s) from a branch with the same name', async (fromFork, current, preselected, branches) => {
+  const snapshot = detailFixture();
+  native.invoke.mockImplementation(async (command) => {
+    if (command === 'pull_requests_refresh') return {
+      ...snapshot, projects: { ...snapshot.projects, a: { ...snapshot.projects.a, pulls: [
+        { ...snapshot.projects.a.pulls[0], reviewDecision: 'REVIEW_REQUIRED', headRefName: 'feature' },
+      ], worktreePulls: fromFork === 'listed' ? [{ number: 4, headRefName: 'feature', state: 'OPEN', isDraft: false }] : [] } },
+    };
+    if (command === 'pull_request_detail') return {
+      ...emptyDetail, body: 'Improve the save flow.',
+      summary: { title: 'Change in A', state: 'open', isDraft: false, baseRefName: 'main', headRefName: 'feature', fromFork: fromFork === 'listed' ? undefined : fromFork },
+    };
+    if (command === 'git_branches') return { is_repo: true, branches: ['main', 'feature'], checked_out: [], current };
+    if (command === 'worktree_list') return branches.map((branch) => ({ path: branch === 'feature' ? '/worktrees/pr' : '/worktrees/fork', branch }));
+  });
+  renderDetailsShell();
+  fireEvent.click(await screen.findByRole('button', { name: /^Change in A/ }));
+  await screen.findByText('Improve the save flow.');
+  fireEvent.click(screen.getByRole('button', { name: 'Check with AI' }));
+  const place = screen.getByLabelText<HTMLSelectElement>('Where to run');
+  await waitFor(() => expect(place.value).toBe(preselected));
+  // Where the branch is already, there is no new worktree to make.
+  await waitFor(() => expect([...place.options].map(({ text }) => text))
+    .toEqual(['Project folder', ...(preselected === 'new' ? ['New worktree of #4'] : []), ...branches]));
+  expect(place.value).toBe(preselected);
+  // Its number is another pull request in a project of another repository.
+  fireEvent.change(screen.getByLabelText('Project'), { target: { value: 'b' } });
+  await waitFor(() => expect([...place.options].map(({ text }) => text)).not.toContain('New worktree of #4'));
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+  fireEvent.click(screen.getByRole('button', { name: 'Open in worktree' }));
+  await waitFor(() => expect(useUiStore.getState()).toMatchObject({ screen: 'projects', projectId: 'a', sessionByProject: { a: null } }));
+  const ui = useUiStore.getState();
+  expect(ui.newSessions[newSessionChats(ui, 'a').current]?.place).toEqual({ kind: 'pull_request', number: 4, branch: 'feature', account: 'developer' });
+  // Nothing is made before the first message.
+  expect(native.invoke.mock.calls.some(([command]) => command === 'session_create')).toBe(false);
+});
+
+it.each([
   { reviewDecision: 'REVIEW_REQUIRED', ci: 'SUCCESS', button: 'Check with AI', task: 'Investigate GitHub pull request me/a #4' },
   { reviewDecision: null, ci: 'SUCCESS', button: 'Check with AI', task: 'Investigate GitHub pull request me/a #4' },
   { mergeStateStatus: 'BEHIND', reviewDecision: 'REVIEW_REQUIRED', button: 'Check with AI', task: 'behind main' },
@@ -921,12 +963,13 @@ it.each([
   { mergeStateStatus: 'DIRTY', button: 'Check with AI', task: 'merge conflicts with main' },
   { ci: 'FAILURE', button: 'Check with AI', task: 'Investigate the failing CI checks' },
   { ci: 'ERROR', worktreeBranch: 'other', button: 'Check with AI', task: 'Investigate the failing CI checks' },
+  { ci: 'ERROR', worktreeBranch: 'other', projectBranch: 'feature', button: 'Check with AI', task: 'Investigate the failing CI checks' },
   { failedCheck: true, button: 'Check with AI', task: 'Lint (TIMED_OUT)' },
   { failedWorkflow: true, button: 'Check with AI', task: 'Build (startup_failure, attempt 2, run 12)' },
   { unresolved: true, button: 'Check with AI', task: 'Handle a failed save.' },
 ])('prefills $button with "$task" when a PR needs action', async ({
   mergeStateStatus = 'CLEAN', reviewDecision = 'REVIEW_REQUIRED', ci = 'PENDING', failedCheck, failedWorkflow, unresolved, button, task,
-  worktreeBranch = 'feature',
+  worktreeBranch = 'feature', projectBranch = 'main',
 }) => {
   const snapshot = detailFixture();
   const draft = vi.spyOn(composer, 'setComposerDraft').mockImplementation(() => {});
@@ -950,6 +993,7 @@ it.each([
     if (command === 'pull_request_detail') return {
       ...emptyDetail,
       body: 'Improve the save flow.',
+      summary: { title: 'Change in A', state: 'open', isDraft: false, baseRefName: 'main', headRefName: 'feature', fromFork: false },
       checks: { data: { state: ci, items: failedCheck ? [{ id: 'lint', name: 'Lint', conclusion: 'TIMED_OUT' }] : [] } },
       workflows: { data: failedWorkflow ? [{ id: 12, name: 'Build', conclusion: 'startup_failure', run_attempt: 2, jobs: { data: [] } }] : [] },
       reviews: { data: [{ id: 1, state: 'CHANGES_REQUESTED', body: 'Cover the failure case.', user: { login: 'reviewer' } }] },
@@ -959,6 +1003,7 @@ it.each([
       ] },
     };
     if (command === 'worktree_list') return [{ path: '/worktrees/docs', branch: 'docs' }, { path: '/worktrees/pr', branch: worktreeBranch }];
+    if (command === 'git_branches') return { is_repo: true, branches: ['main', 'feature'], checked_out: [], current: projectBranch };
     if (command === 'session_create') return testSession({ id: 'pr-check', project_id: 'a' });
   });
 
@@ -975,15 +1020,17 @@ it.each([
     expect(screen.getByRole('button', { name: 'Check with AI' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: button }));
     const place = screen.getByLabelText<HTMLSelectElement>('Where to run');
-    await waitFor(() => expect([...place.options].map(({ text }) => text)).toEqual(['Project folder', 'docs', worktreeBranch]));
-    const preselected = worktreeBranch === 'feature';
-    expect(place.value).toBe(preselected ? '/worktrees/pr' : '');
+    const [preselected, sent] = worktreeBranch === 'feature' ? ['/worktrees/pr', { kind: 'worktree', path: '/worktrees/pr' }]
+      : projectBranch === 'feature' ? ['', { kind: 'project' }] : ['new', { kind: 'pull_request', number: 4, account: 'developer' }];
+    await waitFor(() => expect([...place.options].map(({ text }) => text)).toEqual(['Project folder', ...(preselected === 'new' ? ['New worktree of #4'] : []), 'docs', worktreeBranch]));
+    await waitFor(() => expect(place.value).toBe(preselected));
+    expect(Boolean(screen.queryByText(/run on the code of the pull request/))).toBe(preselected === 'new');
     fireEvent.click(screen.getByRole('button', { name: 'Open session' }));
     await waitFor(() => expect(draft).toHaveBeenCalledWith('pr-check', expect.stringContaining(task)));
     const prompt = draft.mock.calls[0]?.[1];
     expect(prompt).toContain('https://github.com/me/a/pull/4');
     expect(native.invoke).toHaveBeenCalledWith('session_create', {
-      projectId: 'a', place: preselected ? { kind: 'worktree', path: '/worktrees/pr' } : { kind: 'project' }, engine: 'claude',
+      projectId: 'a', place: sent, engine: 'claude',
       title: `${button === 'Rebase' ? 'Rebase' : 'Check'} me/a #4`,
     });
     if (button !== 'Rebase') {

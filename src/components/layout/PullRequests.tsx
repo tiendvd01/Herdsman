@@ -299,6 +299,7 @@ export function usePullRequests() {
       if (await openOriginal(item.repository, item.event.number)) await markNotificationRead(item);
     },
     githubAccount, updatingNotifications, updateNotifications,
+    isOfRepository: (projectId: string, number: number) => !!data?.projects[projectId]?.worktreePulls?.some((pull) => pull.number === number),
     worktreePullsByProject: data && !data.error ? data.projects : undefined,
     selectView: (next: ContentView) => {
       setView(next);
@@ -467,6 +468,7 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
                 summaryUpdatedAt={tracker.summaryUpdatedAt}
                 pull={detail.pull}
                 number={detail.number}
+                ofRepository={tracker.isOfRepository(detail.projectId, detail.number)}
                 notificationTitle={detail.notificationTitle}
                 repository={detail.repository}
                 snapshotWarning={detail.error ? messageFor(detail.error, true) : undefined}

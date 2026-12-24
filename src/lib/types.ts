@@ -83,6 +83,8 @@ export type Place =
   /** A new branch that is named after the first message; `words` are for its name when Haiku has none. */
   | { kind: 'named_branch'; message: string; words: string; base_ref?: BaseRef }
   | { kind: 'branch'; branch: string }
+  /** The worktree of an open pull request, read as the account that works on the repository. */
+  | { kind: 'pull_request'; number: number; account: string }
   | { kind: 'worktree'; path: string };
 
 export interface Session {

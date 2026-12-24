@@ -1,28 +1,36 @@
 import { useRef, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { setComposerDraft } from '@/components/composer/Composer';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader } from '@/components/ui/dialog';
 import { Label, NativeSelect } from '@/components/ui/input';
 import { createSession, reopenSavedProject } from '@/lib/actions';
-import { errMsg } from '@/lib/api';
-import { useGitHubProjects, useWorktrees } from '@/lib/queries';
+import { api, errMsg } from '@/lib/api';
+import { qk, useGitHubProjects, useWorktrees } from '@/lib/queries';
 import { folderName } from '@/lib/sessions';
 import { useUiStore } from '@/stores/useUiStore';
+
+/** No path, because it does not start with a slash. */
+const NEW_WORKTREE = 'new';
 
 export function promptExcerpt(text: string, limit: number) {
   return text.length > limit ? `${text.slice(0, limit)}\n[Truncated. See GitHub for the full text.]` : text;
 }
 
 export function CheckWithAiDialog({
-  repository, number, title, projectId, preferredBranch, action = 'Check', getPrompt, onClose, onReturnFocus,
+  repository, number, title, projectId, account, preferredBranch, branchPending = false, action = 'Check', getPrompt, onClose, onReturnFocus,
 }: {
   repository: string;
   number: number;
   title: string;
   projectId?: string;
+  /** The account that reads the pull request for a new worktree. Without one there is no pull request. */
+  account?: string;
+  /** The local branch of the pull request. */
   preferredBranch?: string | null;
+  /** Its branch is known soon. */
+  branchPending?: boolean;
   action?: 'Check' | 'Rebase';
   getPrompt: () => string | Promise<string>;
   onClose: () => void;
@@ -33,13 +41,23 @@ export function CheckWithAiDialog({
   const projects = useGitHubProjects();
   const projectOptions = projects.data ?? [];
   const [chosenProject, setChosenProject] = useState<string>();
-  const matches = projectOptions.filter((option) => option.repository.toLowerCase() === repository.toLowerCase());
+  const isOfRepository = (option: { repository: string }) => option.repository.toLowerCase() === repository.toLowerCase();
+  const matches = projectOptions.filter(isOfRepository);
   const match = matches.find(({ id }) => id === currentProject) ?? (matches.length === 1 ? matches[0] : undefined);
   const project = projectOptions.find(({ id }) => id === (chosenProject ?? projectId ?? match?.id));
   const worktrees = useWorktrees(project?.id ?? null);
-  // The path of a worktree, '' for the project folder, undefined until the user chooses.
+  const branches = useQuery({
+    queryKey: qk.branches(project?.id ?? ''),
+    queryFn: () => api.gitBranches({ projectId: project!.id }),
+    enabled: !!project && !!preferredBranch,
+  });
+  const existing = preferredBranch ? worktrees.data?.find(({ branch }) => branch === preferredBranch) : undefined;
+  const inProjectFolder = !!preferredBranch && branches.data?.current === preferredBranch;
+  // In another repository, the number is that of another pull request. A branch can only be in one place.
+  const canCheckOut = !!account && !!project && isOfRepository(project) && !existing && !inProjectFolder;
+  // The path of a worktree, '' for the project folder, NEW_WORKTREE for one with the pull request, undefined until the user chooses.
   const [chosenPath, setChosenPath] = useState<string>();
-  const path = chosenPath ?? (preferredBranch && worktrees.data?.find(({ branch }) => branch === preferredBranch)?.path) ?? '';
+  const path = chosenPath ?? existing?.path ?? (canCheckOut ? NEW_WORKTREE : '');
   const [engine, setEngine] = useState<'claude' | 'codex'>('claude');
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string>();
@@ -54,7 +72,8 @@ export function CheckWithAiDialog({
       const prompt = await getPrompt();
       if (project.closed) await reopenSavedProject(qc, project.id);
       const session = await createSession(qc, {
-        projectId: project.id, place: path ? { kind: 'worktree', path } : { kind: 'project' }, engine,
+        projectId: project.id, engine,
+        place: path === NEW_WORKTREE && canCheckOut ? { kind: 'pull_request', number, account } : path ? { kind: 'worktree', path } : { kind: 'project' },
         title: `${action} ${repository} #${number}`,
       });
       setComposerDraft(session.id, prompt);
@@ -67,7 +86,7 @@ export function CheckWithAiDialog({
     }
   }
 
-  const loading = projects.isPending || worktrees.isLoading;
+  const loading = branchPending || projects.isPending || worktrees.isLoading || branches.isLoading;
   const loadError = projects.isError ? 'Could not load projects.' : worktrees.isError && 'Could not load worktrees.';
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !inFlight.current) onClose(); }}>
@@ -86,10 +105,14 @@ export function CheckWithAiDialog({
             {projectOptions.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
           </NativeSelect>
           <Label htmlFor="ai-check-place">Where to run</Label>
-          <NativeSelect id="ai-check-place" value={path} disabled={pending || !project} onChange={(event) => setChosenPath(event.target.value)}>
+          <NativeSelect id="ai-check-place" aria-describedby={path === NEW_WORKTREE ? 'ai-check-place-hint' : undefined} value={path} disabled={pending || !project} onChange={(event) => setChosenPath(event.target.value)}>
             <option value="">Project folder</option>
+            {canCheckOut && <option value={NEW_WORKTREE}>New worktree of #{number}</option>}
             {worktrees.data?.map((tree) => <option key={tree.path} value={tree.path}>{tree.branch ?? folderName(tree.path)}</option>)}
           </NativeSelect>
+          {path === NEW_WORKTREE && (
+            <p id="ai-check-place-hint" className="text-xs text-muted-foreground">The actions that prepare new worktrees run on the code of the pull request.</p>
+          )}
           <Label htmlFor="ai-check-engine">Engine</Label>
           <NativeSelect id="ai-check-engine" value={engine} disabled={pending} onChange={(event) => setEngine(event.target.value === 'codex' ? 'codex' : 'claude')}>
             <option value="claude">Claude</option>

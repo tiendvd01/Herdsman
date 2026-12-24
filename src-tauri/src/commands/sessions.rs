@@ -5,6 +5,7 @@ use crate::branch_name;
 use crate::error::{AppError, AppResult};
 use crate::git;
 use crate::hc::TerminalChildren;
+use crate::pull_requests::checkout::Head;
 use crate::state::AppState;
 use crate::store::{self, Folder, Project, Session};
 use serde::Deserialize;
@@ -65,6 +66,8 @@ pub enum Place {
         words: String,
         base_ref: Option<git::BaseRef>,
     },
+    /// The worktree of an open pull request, read with a GitHub account that has access to it.
+    PullRequest { number: u64, account: String },
     /// A new worktree for a branch that exists.
     Branch { branch: String },
     /// A worktree that exists.
@@ -236,6 +239,9 @@ async fn prepare_folder(st: &AppState, project: &Project, place: Place, start: &
             }
             (branch, Some(commit))
         }
+        Place::PullRequest { number, account } => {
+            return prepare_pull_request(st, project, number, Head::read(repo, number, &account), new_path, start).await;
+        }
     };
     let path = new_path(&branch)?;
     start.tell("worktree", "running", &branch);
@@ -244,12 +250,88 @@ async fn prepare_folder(st: &AppState, project: &Project, place: Place, start: &
         None => git::worktree_add_existing(repo, &path, &branch).await?,
     }
     start.tell("worktree", "done", &branch);
-    let work_dir = std::fs::canonicalize(&path)?.to_string_lossy().into_owned();
-    Ok(Prepared {
-        folder: Folder { project_id: project.id.clone(), work_dir, worktree: true, branch: Some(branch) },
-        new_worktree: true,
-        new_branch: commit.is_some(),
-    })
+    made(project, &path, branch, commit.is_some())
+}
+
+fn made(project: &Project, path: &Path, branch: String, new_branch: bool) -> AppResult<Prepared> {
+    let work_dir = std::fs::canonicalize(path)?.to_string_lossy().into_owned();
+    let folder = Folder { project_id: project.id.clone(), work_dir, worktree: true, branch: Some(branch) };
+    Ok(Prepared { folder, new_worktree: true, new_branch })
+}
+
+/// The worktree that has the branch of a pull request, or a new one with its latest commit.
+async fn prepare_pull_request(
+    st: &AppState, project: &Project, number: u64, head: impl std::future::Future<Output = AppResult<Head>>,
+    new_path: impl Fn(&str) -> AppResult<std::path::PathBuf>, start: &Start<'_>,
+) -> AppResult<Prepared> {
+    let repo = Path::new(&project.path);
+    let label = format!("pull request #{number}");
+    start.tell("fetch", "running", &label);
+    let (branch, fetched) = start.unless_cancelled(async {
+        let head = head.await?;
+        let branch = head.local_branch();
+        if git::current_branch(repo).await.as_ref() == Some(&branch) {
+            return Err(AppError::new("branch_checked_out", format!(
+                "The branch of this pull request, {branch}, is checked out in the project folder. Start the session there, or switch the project folder to another branch first."
+            )));
+        }
+        Ok((branch, head.fetch(repo).await?))
+    }).await??;
+    if fetched.fork_is_missing() {
+        start.tell("fetch", "warning", "The branch of the fork could not be fetched, only its code. A push from this worktree does not update the pull request.");
+    } else {
+        start.tell("fetch", "done", &label);
+    }
+    let warn = |text: &str| start.tell("worktree", "warning", text);
+    let track = || async {
+        if let Err(error) = fetched.track(repo, &branch).await {
+            warn(&format!("{branch} could not be connected to the branch of the pull request, so check where a push goes. {}", error.message));
+        }
+    };
+    // Whether the folder has the latest state, or the user knows that it has not.
+    let update = |dir: std::path::PathBuf| {
+        let (fetched, branch) = (&fetched, &branch);
+        async move {
+            match fetched.update(&dir, branch).await {
+                Ok(None) => return true,
+                Ok(Some(old)) => warn(&format!("The pull request was rewritten, so {branch} has its latest state now. It was at {} before.", &old[..old.len().min(12)])),
+                Err(error) => {
+                    eprintln!("Could not update {branch}: {error}");
+                    warn(&format!("{branch} has commits or files of its own, so it does not have the latest state of the pull request."));
+                }
+            }
+            false
+        }
+    };
+    if let Some(worktree) = git::linked_worktrees(repo).await?.into_iter().find(|worktree| worktree.branch.as_ref() == Some(&branch)) {
+        let at_work = store::session_all(&st.db.lock())?.iter()
+            .any(|session| Path::new(&session.work_dir).starts_with(&worktree.path) && matches!(session.status.as_str(), "working" | "blocked"));
+        let dir = Path::new(&worktree.path);
+        // The files must not change under an agent.
+        if !at_work {
+            update(dir.into()).await;
+        } else if !fetched.is_in(dir).await {
+            warn(&format!("Another session works in the worktree of {branch}, so it does not have the latest state of the pull request."));
+        }
+        track().await;
+        let folder = Folder { project_id: project.id.clone(), work_dir: worktree.path, worktree: true, branch: Some(branch) };
+        return Ok(Prepared { folder, new_worktree: false, new_branch: false });
+    }
+    let exists = git::branches(repo).await?.contains(&branch);
+    let path = new_path(&branch)?;
+    start.tell("worktree", "running", &branch);
+    let done = if exists {
+        git::worktree_add_existing(repo, &path, &branch).await?;
+        update(path.clone()).await
+    } else {
+        git::worktree_add_from_commit(repo, &path, &branch, &fetched.commit).await?;
+        true
+    };
+    if done {
+        start.tell("worktree", "done", &branch);
+    }
+    track().await;
+    made(project, &path, branch, !exists)
 }
 
 /// Takes back what was made for a session that did not start. The branch has no commits of its own yet.
@@ -1363,6 +1445,122 @@ mod start_tests {
             assert_eq!(repo.git(&["worktree", "list"]).await.lines().count(), 1);
             assert_eq!(repo.git(&["branch", "--format=%(refname:short)"]).await, "main\ntopic\n");
         }
+    }
+
+    #[tokio::test]
+    async fn a_pull_request_gets_a_worktree_with_its_branch_that_only_moves_forward() {
+        let repo = Repo::new().await;
+        let project = Path::new(&repo.project.path);
+        let root = project.parent().unwrap().to_owned();
+        git::git(&root, &["clone", "-q", "--bare", "repo", "origin"]).await.unwrap();
+        repo.git(&["remote", "add", "origin", root.join("origin").to_str().unwrap()]).await;
+        git::git(&root, &["clone", "-q", "origin", "other"]).await.unwrap();
+        let other = root.join("other");
+        // Someone pushes to the pull request.
+        let push = |message: &'static str| {
+            let other = other.clone();
+            async move {
+                for args in [
+                    &["switch", "-q", "-C", "fix/login"][..],
+                    &["-c", "user.name=Other", "-c", "user.email=other@example.com", "commit", "-q", "--allow-empty", "-m", message],
+                    &["push", "-qf", "origin", "fix/login"],
+                ] {
+                    git::git(&other, args).await.unwrap();
+                }
+                git::git(&other, &["rev-parse", "HEAD"]).await.unwrap()
+            }
+        };
+        let start = Start::new(&repo.st, Some("chat".into()));
+        let prepare = |branch: &'static str| prepare_pull_request(
+            &repo.st, &repo.project, 12, async move { Ok(Head::of_repository(12, branch)) }, |branch| Ok(root.join(git::slug(branch))), &start,
+        );
+        let at = |prepared: &Prepared| {
+            let dir = prepared.folder.work_dir.clone();
+            async move { git::git(Path::new(&dir), &["rev-parse", "HEAD"]).await.unwrap() }
+        };
+        let warned = || repo.told.lock().drain(..).any(|step| step.starts_with("worktree warning"));
+
+        let first = push("first").await;
+        let made = prepare("fix/login").await.unwrap();
+        assert!(made.new_worktree && made.new_branch);
+        assert_eq!(at(&made).await, first);
+        assert_eq!(repo.git(&["rev-parse", "--abbrev-ref", "fix/login@{upstream}"]).await, "origin/fix/login\n");
+
+        // The worktree is there, and follows the pull request while no agent works in it.
+        let second = push("second").await;
+        let again = prepare("fix/login").await.unwrap();
+        assert_eq!((again.new_worktree, again.new_branch, &again.folder), (false, false, &made.folder));
+        assert_eq!(at(&again).await, second);
+        let session = store::session_insert(&repo.st.db.lock(), &made.folder, "echo", "ask", None).unwrap();
+        store::session_set_status(&repo.st.db.lock(), &session.id, "working").unwrap();
+        assert!(!warned());
+        prepare("fix/login").await.unwrap();
+        assert!(!warned(), "the worktree at work has the latest state");
+        push("third").await;
+        assert_eq!(at(&prepare("fix/login").await.unwrap()).await, second);
+        assert!(warned());
+
+        // Only the branch is left, first behind and then with a commit of its own.
+        let remove = || async { repo.git(&["worktree", "remove", "--force", root.join("fix-login").to_str().unwrap()]).await };
+        remove().await;
+        let fourth = push("fourth").await;
+        let behind = prepare("fix/login").await.unwrap();
+        assert!(behind.new_worktree && !behind.new_branch);
+        assert_eq!(at(&behind).await, fourth);
+        assert!(!warned());
+
+        // The pull request was rewritten. The branch has nothing of its own, only a file that Git does not know.
+        store::session_set_status(&repo.st.db.lock(), &session.id, "idle").unwrap();
+        std::fs::write(project.join(".git/info/exclude"), ".env\n").unwrap();
+        let env = Path::new(&behind.folder.work_dir).join(".env");
+        std::fs::write(&env, "mine").unwrap();
+        repo.git(&["branch", "--quiet", "--set-upstream-to=origin/main", "fix/login"]).await;
+        git::git(&other, &["reset", "-q", "--hard", "HEAD~2"]).await.unwrap();
+        let rewritten = push("Rewritten").await;
+        assert_eq!(at(&prepare("fix/login").await.unwrap()).await, rewritten);
+        assert_eq!(repo.git(&["rev-parse", "--abbrev-ref", "fix/login@{upstream}"]).await, "origin/fix/login\n");
+        assert!(warned(), "the user is told where the branch was");
+        std::fs::write(other.join(".env"), "theirs").unwrap();
+        git::git(&other, &["add", ".env"]).await.unwrap();
+        push("With the same file").await;
+        assert_eq!(at(&prepare("fix/login").await.unwrap()).await, rewritten);
+        assert!(warned() && std::fs::read_to_string(&env).unwrap() == "mine");
+        git::git(&other, &["reset", "-q", "--hard", "HEAD~"]).await.unwrap();
+        push("Without it").await;
+        prepare("fix/login").await.unwrap();
+        // The last commit was taken back, and nothing came in its place.
+        git::git(&other, &["reset", "-q", "--hard", "HEAD~"]).await.unwrap();
+        git::git(&other, &["push", "-qf", "origin", "fix/login"]).await.unwrap();
+        let shorter = git::git(&other, &["rev-parse", "HEAD"]).await.unwrap();
+        assert_eq!(at(&prepare("fix/login").await.unwrap()).await, shorter);
+        assert!(warned());
+        // The user pushed a commit, and someone else removed it from the pull request.
+        git::git(Path::new(&behind.folder.work_dir), &["commit", "-q", "--allow-empty", "-m", "Pushed"]).await.unwrap();
+        git::git(Path::new(&behind.folder.work_dir), &["push", "-q", "origin", "fix/login"]).await.unwrap();
+        let pushed = at(&behind).await;
+        assert_eq!(at(&prepare("fix/login").await.unwrap()).await, pushed);
+        assert!(!warned());
+        push("Over it").await;
+        assert_eq!(at(&prepare("fix/login").await.unwrap()).await, pushed);
+        assert!(warned());
+        git::git(Path::new(&behind.folder.work_dir), &["reset", "-q", "--hard", "origin/fix/login"]).await.unwrap();
+        prepare("fix/login").await.unwrap();
+        let dir = Path::new(&behind.folder.work_dir);
+        git::git(dir, &["commit", "-q", "--allow-empty", "-m", "Mine"]).await.unwrap();
+        let mine = at(&behind).await;
+        remove().await;
+        push("fifth").await;
+        assert_eq!(at(&prepare("fix/login").await.unwrap()).await, mine);
+        assert!(warned());
+        remove().await;
+
+        // The project folder has the branch.
+        repo.git(&["switch", "-q", "fix/login"]).await;
+        assert_eq!(prepare("fix/login").await.unwrap_err().code, "branch_checked_out");
+        // Neither the branch nor the copy of the pull request can be fetched.
+        assert!(prepare("missing").await.is_err());
+        assert_eq!(repo.git(&["worktree", "list"]).await.lines().count(), 1);
+        assert_eq!(repo.git(&["branch", "--format=%(refname:short)"]).await, "fix/login\nmain\n");
     }
 
     #[tokio::test]

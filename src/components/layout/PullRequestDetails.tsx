@@ -1,9 +1,12 @@
 import { forwardRef, useRef, useState, type ComponentProps } from 'react';
-import { Activity, ArrowDownToLine, Check, CircleHelp, Clock, ExternalLink, Eye, GitMerge, GitMergeConflict, GitPullRequest, GitPullRequestArrow, GitPullRequestClosed, GitPullRequestDraft, LoaderCircle, MessageSquareWarning, RefreshCw, Sparkles, UserRound, X } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { Activity, ArrowDownToLine, Check, CircleHelp, Clock, ExternalLink, Eye, FolderGit2, GitMerge, GitMergeConflict, GitPullRequest, GitPullRequestArrow, GitPullRequestClosed, GitPullRequestDraft, LoaderCircle, MessageSquareWarning, RefreshCw, Sparkles, UserRound, X } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { EarTag } from '@/components/ui/ear-tag';
-import type { PullItem } from '@/lib/api';
+import { toast } from '@/components/ui/toast';
+import { showPullRequestChat } from '@/lib/actions';
+import { errMsg, type PullItem } from '@/lib/api';
 import { CheckWithAiDialog, promptExcerpt } from './CheckWithAiDialog';
 import { CopyGitHubLinkButton } from './CopyGitHubLinkButton';
 import { GitHubDetail } from './GitHubDetail';
@@ -146,13 +149,15 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
   pull?: PullRequest;
   projectId: string;
   number: number;
+  /** Its branch is known to be in this repository. */
+  ofRepository?: boolean;
   notificationTitle?: string;
   repository: string;
   account: string;
   summaryUpdatedAt: number;
   snapshotWarning?: string;
   onOpen: () => void;
-}>(function PullRequestDetails({ pull, projectId, number, notificationTitle, repository, account, summaryUpdatedAt, snapshotWarning, onOpen }, ref) {
+}>(function PullRequestDetails({ pull, projectId, number, ofRepository, notificationTitle, repository, account, summaryUpdatedAt, snapshotWarning, onOpen }, ref) {
   const { activity, body } = usePullRequestActivity(repository, number, account);
   const current = activity.data?.data;
   const control = useGitHubItem<PullItem>(account, repository, number);
@@ -176,7 +181,23 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
     ...summary, number, ci, reviewDecision: pull?.reviewDecision ?? null,
     mergeStateStatus: pull?.mergeStateStatus ?? 'UNKNOWN', baseRefName: summary.baseRefName ?? '',
   };
+  // The names that the backend gives to the local branches.
+  const localBranch = !summary?.headRefName ? undefined
+    : ofRepository || current?.summary?.fromFork === false ? summary.headRefName
+    : current?.summary?.fromFork ? `pr-${number}-${summary.headRefName}` : undefined;
   const [state, checks, ...progress] = summaryWithProgress ? pullRequestProgress(summaryWithProgress) : [];
+  const qc = useQueryClient();
+  const [opening, setOpening] = useState(false);
+  async function openInWorktree(branch: string) {
+    setOpening(true);
+    try {
+      await showPullRequestChat(qc, projectId, { number, branch, account });
+    } catch (error) {
+      toast(errMsg(error), 'error');
+    } finally {
+      setOpening(false);
+    }
+  }
   const refreshLabel = activity.isFetching ? 'Refreshing details…' : 'Refresh details';
   return (
     <>
@@ -209,6 +230,11 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
               setAction('Rebase');
             }}>
               <GitPullRequestArrow aria-hidden="true" data-icon="inline-start" />Rebase
+            </Button>
+          )}
+          {open && summary.headRefName && (
+            <Button variant="outline" size="sm" disabled={opening} onClick={() => void openInWorktree(summary.headRefName!)}>
+              <FolderGit2 aria-hidden="true" data-icon="inline-start" />Open in worktree
             </Button>
           )}
           {open && (
@@ -270,7 +296,9 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
           number={number}
           title={summaryWithProgress.title}
           projectId={projectId}
-          preferredBranch={summaryWithProgress.headRefName}
+          account={account}
+          preferredBranch={localBranch}
+          branchPending={!localBranch && activity.isPending}
           action={action}
           getPrompt={async () => {
             if (action === 'Rebase') {

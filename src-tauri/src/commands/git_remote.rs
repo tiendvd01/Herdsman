@@ -14,7 +14,7 @@ use tokio::process::Command;
 type St<'a> = State<'a, Arc<AppState>>;
 
 /// Gets the latest commit of a remote branch, which is named with its remote.
-pub(super) async fn fetch_branch(dir: &Path, name: &str) -> AppResult<()> {
+pub(crate) async fn fetch_branch(dir: &Path, name: &str) -> AppResult<()> {
     /// Two fetches of the same branch at the same time fail, because one finds the ref changed.
     static FETCHING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _fetching = FETCHING.lock().await;
@@ -27,7 +27,7 @@ pub(super) async fn fetch_branch(dir: &Path, name: &str) -> AppResult<()> {
 }
 
 /// The commit from which a branch starts, as the repository has it now.
-pub(super) async fn resolve_base(dir: &Path, base: &BaseRef) -> AppResult<String> {
+pub(crate) async fn resolve_base(dir: &Path, base: &BaseRef) -> AppResult<String> {
     let unavailable = || AppError::new("base_not_found", format!("The start point '{}' is unavailable.", base.label()));
     let reference = match base {
         BaseRef::Local { name } => format!("refs/heads/{name}"),
@@ -124,7 +124,15 @@ async fn tracking(dir: &Path, branch: &str) -> AppResult<Option<Tracking>> {
     else {
         return Ok(None);
     };
-    Ok((!full_ref.is_empty()).then(|| Tracking {
+    if full_ref.is_empty() {
+        // The branch has the code of a pull request whose own branch cannot be reached, so there is nowhere to push.
+        let merge = git(dir, &["config", "--get", &format!("branch.{branch}.merge")]).await.unwrap_or_default();
+        let pull = merge.trim().strip_prefix("refs/").filter(|name| name.starts_with("pull/"));
+        return Ok(pull.map(|pull| Tracking {
+            full_ref: format!("refs/{pull}"), label: pull.to_owned(), remote: "origin".into(), destination: format!("refs/{pull}"),
+        }));
+    }
+    Ok(Some(Tracking {
         full_ref: full_ref.to_owned(),
         label: label.to_owned(),
         remote: remote.to_owned(),
@@ -159,10 +167,7 @@ async fn counts(dir: &Path, head: &str, upstream: &str) -> AppResult<Option<(u64
 }
 
 async fn head_id(dir: &Path) -> Option<String> {
-    git(dir, &["rev-parse", "--verify", "HEAD^{commit}"])
-        .await
-        .ok()
-        .map(|output| output.trim().to_owned())
+    git::head(dir).await.ok()
 }
 
 async fn push_remote_available(dir: &Path, remote: &str) -> bool {
@@ -239,7 +244,7 @@ async fn require_current(dir: &Path, branch: &str, head: &str) -> AppResult<()> 
     }
 }
 
-async fn network_git(dir: &Path, args: &[&str]) -> AppResult<String> {
+pub(crate) async fn network_git(dir: &Path, args: &[&str]) -> AppResult<String> {
     let mut command = Command::new("git");
     command
         .arg("-C")
@@ -407,6 +412,16 @@ mod tests {
             .await
             .is_err());
         push_branch(&worktree, "feature", &next_head).await.unwrap();
+
+        // The code of a pull request whose fork cannot be reached must not go to the base repository.
+        run(&worktree, &["switch", "-q", "--no-track", "-c", "pr-12-patch"]).await;
+        assert_eq!(remote_status(&worktree, true).await.unwrap().remote.as_deref(), Some("origin"));
+        run(&worktree, &["config", "branch.pr-12-patch.remote", "origin"]).await;
+        run(&worktree, &["config", "branch.pr-12-patch.merge", "refs/pull/12/head"]).await;
+        let status = remote_status(&worktree, true).await.unwrap();
+        assert_eq!((status.remote, status.upstream.as_deref()), (None, Some("pull/12/head")));
+        assert!(push_branch(&worktree, "pr-12-patch", &next_head).await.is_err());
+        run(&worktree, &["switch", "-q", "feature"]).await;
 
         run(&worktree, &["reset", "--hard", &published_head]).await;
         let until = remote_status(&worktree, true).await.unwrap();

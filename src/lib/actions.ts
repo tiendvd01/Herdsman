@@ -48,6 +48,14 @@ export function showNewSession(projectId: string, chat?: string) {
   if (!chat) requestAnimationFrame(() => document.getElementById(`composer-${shown}`)?.focus());
 }
 
+/** Shows a chat for a new session in the worktree of a pull request, which is made when the first message is sent. */
+export async function showPullRequestChat(qc: QueryClient, projectId: string, pull: { number: number; branch: string; account: string }) {
+  if (!qc.getQueryData<Project[]>(qk.projects)?.some(({ id }) => id === projectId)) await reopenSavedProject(qc, projectId);
+  showNewSession(projectId);
+  const ui = useUiStore.getState();
+  ui.setNewSession(newSessionChats(ui, projectId).current, { place: { kind: 'pull_request', ...pull } });
+}
+
 /** Discards a draft, which Undo brings back. */
 export function discardDraft(projectId: string, chat: string) {
   const ui = useUiStore.getState();

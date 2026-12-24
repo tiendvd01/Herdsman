@@ -34,6 +34,8 @@ export interface NewSession {
     | { kind: 'project' }
     /** A new worktree whose branch is named after the message. An empty `base` means the default one. */
     | { kind: 'new'; base: string }
+    /** The worktree of a pull request. `branch` is its head branch, for the label. */
+    | { kind: 'pull_request'; number: number; branch: string; account: string }
     | { kind: 'worktree'; path: string }
     /** `existing`: the user picked a branch that Git had, so it must not become a new one when it is gone. */
     | { kind: 'branch'; branch: string; base: string; existing: boolean };

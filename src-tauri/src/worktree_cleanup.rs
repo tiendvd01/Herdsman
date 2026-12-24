@@ -205,7 +205,7 @@ fn has_program(dir: &Path, idle: &[Terminal]) -> bool {
             && !idle.iter().any(|terminal| terminal.pid.map(Pid::from_u32) == Some(*pid))
             && !children.iter().any(|children| children.contains(*pid))
             // Its index server leaves the agent, and stays for as long as the agent is there.
-            && !process.cmd().iter().any(|word| word.to_string_lossy().contains("codegraph"))
+            && !process.cmd().iter().any(|word| Path::new(word).ends_with("bin/codegraph.js"))
     })
 }
 
@@ -216,7 +216,8 @@ async fn has_unsaved_repository(dir: &Path) -> AppResult<bool> {
     for repository in ignored.split('\0').filter(|path| path.ends_with('/')) {
         for look in [
             &["status", "--porcelain", "--untracked-files=normal"][..],
-            &["rev-list", "-n1", "HEAD", "--branches", "--glob=refs/stash", "--not", "--remotes", "--tags"],
+            // Git reads a pattern without a wildcard as a folder, and the stash is a single ref.
+            &["rev-list", "-n1", "HEAD", "--branches", "--glob=refs/stas[h]", "--not", "--remotes", "--tags"],
         ] {
             if !git(&dir.join(repository), look).await.is_ok_and(|unsaved| unsaved.is_empty()) {
                 return Ok(true);
@@ -426,7 +427,10 @@ mod tests {
         f.git(&clone, &["reset", "-q", "--hard", "HEAD~"]).await;
         std::fs::write(clone.join("draft.txt"), "").unwrap();
         assert_kept!("a file in another repository inside");
-        std::fs::remove_file(clone.join("draft.txt")).unwrap();
+        f.git(&clone, &["-c", "user.name=Test", "-c", "user.email=test@example.com", "stash", "-qu"]).await;
+        assert!(!clone.join("draft.txt").exists());
+        assert_kept!("a stash in another repository inside");
+        f.git(&clone, &["stash", "drop", "-q"]).await;
 
         std::fs::write(dir.join("local.json"), "{}").unwrap();
         f.git(dir, &["add", "local.json"]).await;
