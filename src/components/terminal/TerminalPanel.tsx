@@ -1,10 +1,11 @@
-import { lazy, Suspense, useId, useLayoutEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useIsMutating, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { ChevronDown, ChevronUp, Pencil, Plus, SquareTerminal, X } from 'lucide-react';
 import { ResizeHandle } from '@/components/layout/ResizeHandle';
 import { RenameDialog } from '@/components/project/RenameDialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Button } from '@/components/ui/button';
+import { OverlayScrollbarX } from '@/components/ui/overlay-scrollbar';
 import { Spinner } from '@/components/ui/spinner';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { toast } from '@/components/ui/toast';
@@ -102,6 +103,8 @@ export function TerminalPanel({ folder, visible }: { folder: Folder; visible: bo
   const [availableHeight, setAvailableHeight] = useState(480);
   const [preferredHeight, setPreferredHeight] = useState<number>();
   const add = useRef<HTMLButtonElement>(null);
+  const strip = useRef<HTMLDivElement>(null);
+  const track = useRef<HTMLDivElement>(null);
   const open = useUiStore((s) => s.terminalsOpen);
   const setOpen = useUiStore((s) => s.setTerminalsOpen);
   const loadingTerminals = list.isPending && !list.isFetched;
@@ -117,6 +120,10 @@ export function TerminalPanel({ folder, visible }: { folder: Folder; visible: bo
     observer.observe(parent);
     return () => observer.disconnect();
   }, []);
+  // A new terminal is at the end of the tabs, out of view when there are many.
+  useEffect(() => {
+    strip.current?.querySelector('[aria-selected="true"]')?.parentElement?.scrollIntoView?.({ block: 'nearest' });
+  }, [active]);
 
   const minHeight = Math.min(112, Math.floor(availableHeight / 2));
   const maxHeight = availableHeight - minHeight;
@@ -147,41 +154,48 @@ export function TerminalPanel({ folder, visible }: { folder: Folder; visible: bo
             <Chevron aria-hidden="true" />
           </Button>
           {terminals.length > 0 && (
-            <TabsList aria-label="Terminals" className="h-auto min-w-0 gap-1 overflow-x-auto border-0 bg-transparent p-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-              {terminals.map(({ address }, index) => {
-                const name = names[address] ?? `Terminal ${index + 1}`;
-                return (
-                  <div key={address} className="flex h-7 shrink-0 items-center rounded-md border-[1.5px] border-transparent has-[[aria-selected=true]]:border-edge has-[[aria-selected=true]]:bg-secondary">
-                    <TabsTrigger value={address} className="h-full max-w-40 shrink-0 border-0 px-1.5 whitespace-nowrap focus-visible:ring-inset"
-                      title={names[address] ?? address} onClick={() => setOpen(true)}
-                      onContextMenu={(event) => {
-                        event.preventDefault();
-                        menuTab.current = event.currentTarget;
-                        setMenu({ address, name, x: event.clientX, y: event.clientY });
-                      }}
-                      onKeyDown={(event) => {
-                        if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
-                        event.preventDefault();
-                        menuTab.current = event.currentTarget;
-                        const { left, bottom } = event.currentTarget.getBoundingClientRect();
-                        setMenu({ address, name, x: left, y: bottom });
-                      }}>
-                      <SquareTerminal className="shrink-0" aria-hidden="true" />
-                      <span className="truncate">{name}</span>
-                    </TabsTrigger>
-                    <Button variant="muted" size="icon-sm" data-close-tab aria-label={`Delete ${name}`}
-                      title={`Delete ${name}`} disabled={close.isPending} className="size-6 shrink-0 focus-visible:ring-inset focus-visible:ring-offset-0"
-                      onClick={() => close.mutate({ folder, address }, {
-                        onSuccess: () => {
-                          if (terminals.length === 1) requestAnimationFrame(() => add.current?.focus());
-                        },
-                      })}>
-                      <X aria-hidden="true" />
-                    </Button>
+            <div className="group/scroller relative min-w-0">
+              <div ref={strip} className="overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                <TabsList asChild aria-label="Terminals" className="flex h-auto w-max gap-1 border-0 bg-transparent px-0">
+                  <div ref={track}>
+                    {terminals.map(({ address }, index) => {
+                      const name = names[address] ?? `Terminal ${index + 1}`;
+                      return (
+                        <div key={address} className="flex h-7 shrink-0 items-center rounded-md border-[1.5px] border-transparent has-[[aria-selected=true]]:border-edge has-[[aria-selected=true]]:bg-secondary">
+                          <TabsTrigger value={address} className="h-full max-w-40 shrink-0 border-0 px-1.5 whitespace-nowrap focus-visible:ring-inset"
+                            title={names[address] ?? address} onClick={() => setOpen(true)}
+                            onContextMenu={(event) => {
+                              event.preventDefault();
+                              menuTab.current = event.currentTarget;
+                              setMenu({ address, name, x: event.clientX, y: event.clientY });
+                            }}
+                            onKeyDown={(event) => {
+                              if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+                              event.preventDefault();
+                              menuTab.current = event.currentTarget;
+                              const { left, bottom } = event.currentTarget.getBoundingClientRect();
+                              setMenu({ address, name, x: left, y: bottom });
+                            }}>
+                            <SquareTerminal className="shrink-0" aria-hidden="true" />
+                            <span className="truncate">{name}</span>
+                          </TabsTrigger>
+                          <Button variant="muted" size="icon-sm" data-close-tab aria-label={`Delete ${name}`}
+                            title={`Delete ${name}`} disabled={close.isPending} className="size-6 shrink-0 focus-visible:ring-inset focus-visible:ring-offset-0"
+                            onClick={() => close.mutate({ folder, address }, {
+                              onSuccess: () => {
+                                if (terminals.length === 1) requestAnimationFrame(() => add.current?.focus());
+                              },
+                            })}>
+                            <X aria-hidden="true" />
+                          </Button>
+                        </div>
+                      );
+                    })}
                   </div>
-                );
-              })}
-            </TabsList>
+                </TabsList>
+              </div>
+              <OverlayScrollbarX target={strip} content={track} />
+            </div>
           )}
           <Button ref={add} variant="muted" size="icon-sm" aria-label={open || active ? 'New terminal' : 'Create terminal'}
             title="Create terminal" className="shrink-0" disabled={creating || (!active && loadingTerminals)}

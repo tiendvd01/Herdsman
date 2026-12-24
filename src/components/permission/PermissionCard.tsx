@@ -69,7 +69,7 @@ export function PermissionCard({ sessionId, req, agentName = 'Agent', focusSessi
           </div>
         ) : command ? (
           <div className="flex flex-col gap-1.5 p-3">
-            <pre className="m-0 rounded-md border border-border bg-term-bg px-3 py-2 font-mono text-content-code leading-[1.7] whitespace-pre-wrap wrap-anywhere text-term-fg first-letter:text-term-fg/70">$ {command}</pre>
+            <pre className="m-0 rounded-md border border-border bg-term-bg px-3 py-2 font-mono text-content-code leading-[1.7] whitespace-pre-wrap wrap-anywhere text-term-fg first-letter:text-term-fg/80">$ {command}</pre>
             {typeof req.input.description === 'string' ? <p className="text-sm text-muted-foreground">{req.input.description}</p> : null}
           </div>
         ) : (

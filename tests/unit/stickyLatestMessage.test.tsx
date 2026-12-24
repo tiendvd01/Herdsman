@@ -396,7 +396,7 @@ it.each(['Codex', 'Claude'])('previews only the user message above the %s viewpo
   const sessionId = agentName.toLowerCase();
   useSessionStore.getState().applyEvents(sessionId, [...replies(1, 2), userMessage(3, 'Review this change'), ...replies(4, 17)]);
   const { container } = render(<MessageList sessionId={sessionId} working={false} agentName={agentName} />);
-  const viewport = container.querySelector<HTMLElement>('.overflow-y-auto')!;
+  const viewport = container.querySelector<HTMLElement>('[data-slot="message-scroller-viewport"]')!;
 
   scroll(viewport, 0);
   expect(screen.queryByRole('button', { name: jumpLabel })).toBeNull();
@@ -435,7 +435,7 @@ it('follows the turn at the top of the viewport and handles image-only prompts',
     </QueryClientProvider>
   );
   const { container, rerender } = render(view('codex'));
-  const viewport = container.querySelector<HTMLElement>('.overflow-y-auto')!;
+  const viewport = container.querySelector<HTMLElement>('[data-slot="message-scroller-viewport"]')!;
   scroll(viewport, 1080);
   expect(screen.getByRole('button', { name: jumpLabel }).textContent).toContain('Old prompt');
 

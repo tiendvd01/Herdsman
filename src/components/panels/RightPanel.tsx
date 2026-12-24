@@ -315,7 +315,7 @@ function GitPanel({ view, folder, session, graphRatio, setGraphRatio, graphOpen,
       {folder && remoteStatus &&
         <GitRemoteControls key={`remote:${folder.path}`} folder={folder}
           status={remoteStatus} pullRequestsByProject={pullRequestsByProject} />}
-      <div className="relative min-h-0 shrink-0 border-t-[1.5px] border-edge"
+      <div className="relative min-h-0 border-t-[1.5px] border-edge"
         style={{ height: graphOpen ? (height ? graphHeight : '50%') : undefined }}>
         {graphOpen && (
           <ResizeHandle side="right" orientation="horizontal" label="Resize Git Graph"
@@ -433,7 +433,7 @@ function ChangesPanel({ view, folder, session }: { view: string | undefined; fol
   }
 
   return (
-    <section aria-label="Git changes" className="flex min-h-0 flex-1 flex-col">
+    <section aria-label="Git changes" className="flex min-h-11 flex-1 flex-col">
       <div className={sectionHeader}>
         <h2 className={cn('min-w-0 flex-1', sectionTitle)}>
           Changes <span className="font-sans text-xs font-normal text-muted-foreground">{count != null && `(${count})`}</span>

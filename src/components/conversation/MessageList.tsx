@@ -450,7 +450,7 @@ export function MessageList({ sessionId, visible = true, projectId, workDir, wor
           onClose={() => { setFinding(false); parentRef.current?.focus({ preventScroll: true }); }} />
       )}
       {!finding && pinnedMessage?.kind === 'user' && hiddenMessageIndex !== null && (
-        <div className={`${COLUMN} pointer-events-none absolute inset-x-0 top-0 z-10 bg-background pt-1.5`}>
+        <div className={`${COLUMN} pointer-events-none absolute inset-x-0 top-0 z-10 bg-background pt-1.5 [@container(max-height:2.5rem)]:hidden`}>
           <Button
             variant="outline"
             size="sm"

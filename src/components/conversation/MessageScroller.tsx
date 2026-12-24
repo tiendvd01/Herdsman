@@ -37,6 +37,7 @@ export const MessageScroller = forwardRef<HTMLDivElement, ComponentPropsWithoutR
 
 export const MessageScrollerViewport = forwardRef<HTMLDivElement, ComponentPropsWithoutRef<'div'>>(
   function MessageScrollerViewport(props, ref) {
+    // Always with a scroll bar: without one WebKit reserves gutters of another width, so messages that fit would lie off the column.
     return (
       <div
         ref={ref}
@@ -44,7 +45,7 @@ export const MessageScrollerViewport = forwardRef<HTMLDivElement, ComponentProps
         role="region"
         aria-label="Conversation"
         tabIndex={-1}
-        className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none] [scrollbar-gutter:stable_both-edges]"
+        className="min-h-0 flex-1 overflow-y-scroll [overflow-anchor:none] [scrollbar-gutter:stable_both-edges]"
         {...props}
       />
     );

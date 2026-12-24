@@ -950,7 +950,7 @@ export function Composer({
           </MessageQuote>
         )}
         {images.length ? (
-          <AttachmentGroup aria-label="Attachments" role="group">
+          <AttachmentGroup className="shrink-0" aria-label="Attachments" role="group">
             {images.map((img) => (
               <DraftAttachmentItem
                 key={img.id}

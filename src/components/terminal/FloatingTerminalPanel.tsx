@@ -71,7 +71,7 @@ export function FloatingTerminalPanel({ terminal, terminals, position, onMove, o
           onLostPointerCapture={() => { drag.current = undefined; }}>
           <GripHorizontal aria-hidden="true" className="size-4 text-muted-foreground" />
         </div>
-        <div role="group" aria-label="Terminal tabs" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div role="group" aria-label="Terminal tabs" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-0.5">
           {terminals.map((address, index) => (
             <div key={address} className={cn('flex shrink-0 items-center rounded-md border-[1.5px] border-transparent', address === terminal && 'border-edge bg-secondary')}>
               <Button size="xs" className="h-6 border-0 focus-visible:ring-inset focus-visible:ring-offset-0" variant={address === terminal ? 'ghost' : 'muted'}

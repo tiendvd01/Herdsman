@@ -150,6 +150,8 @@ export function FileEditor({ view, file, folder, controls }: { view: string; fil
           '.cm-searchMatch': { outline: '1px solid var(--edge)' },
           '.cm-searchMatch-selected, .cm-searchMatch-selected *': { background: 'var(--primary)', color: 'var(--primary-foreground)' },
           '.cm-tooltip': { border: '0', background: 'none' },
+          // CodeMirror limits the height of this box, and the card in it follows.
+          '.cm-tooltip-hover': { display: 'flex', flexDirection: 'column' },
           '.cm-cursor': { borderLeftColor: 'var(--foreground)' },
           '&.cm-focused': { outline: 'none' },
         }),

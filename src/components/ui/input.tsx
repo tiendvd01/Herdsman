@@ -17,7 +17,7 @@ export function Label({ className, ...props }: React.LabelHTMLAttributes<HTMLLab
 export const NativeSelect = React.forwardRef<HTMLSelectElement, React.SelectHTMLAttributes<HTMLSelectElement>>(({ className, ...props }, ref) => (
   <span className={cn('relative block h-9 w-full text-sm', className)}>
     {/* WebKit draws its own corners and arrow on a select. */}
-    <select ref={ref} className={cn(field, 'peer h-full appearance-none bg-surface pr-8 hover:bg-accent')} {...props} />
+    <select ref={ref} className={cn(field, 'peer h-full appearance-none text-ellipsis bg-surface pr-8 hover:bg-accent')} {...props} />
     <ChevronDown aria-hidden="true" className="pointer-events-none absolute top-1/2 right-3 size-3.5 -translate-y-1/2 text-muted-foreground peer-disabled:opacity-50" />
   </span>
 ));

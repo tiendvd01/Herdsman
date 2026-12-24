@@ -25,7 +25,7 @@ const PULL_STATE = {
 } as const;
 
 // The first column is the place of the robot. The list sets its width.
-const rowClass = (onView: boolean) => cn('group/row relative grid cursor-pointer grid-cols-[var(--robot)_minmax(0,1fr)] gap-x-2 gap-y-0.5 rounded-md border-[1.5px] border-transparent px-2 py-1.5 transition-colors *:col-start-2 motion-reduce:transition-none hover:bg-muted data-menu-open:bg-accent',
+const rowClass = (onView: boolean) => cn('group/row relative grid cursor-pointer select-none grid-cols-[var(--robot)_minmax(0,1fr)] gap-x-2 gap-y-0.5 rounded-md border-[1.5px] border-transparent px-2 py-1.5 transition-colors *:col-start-2 motion-reduce:transition-none hover:bg-muted data-menu-open:bg-accent',
   onView && 'border-edge bg-muted');
 const titleClass = (onView: boolean) => cn('flex h-full min-w-0 flex-1 items-center rounded-sm text-left text-sm focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sidebar-ring',
   onView ? 'font-semibold' : 'font-medium');

@@ -135,6 +135,17 @@ describe('terminals of the folder on view', () => {
     expect(useUiStore.getState().closeRequest).toBeNull();
   });
 
+  it('brings the tab of a new terminal into view', async () => {
+    const shown = vi.fn();
+    Element.prototype.scrollIntoView = function () { shown(this.textContent); };
+    renderPane();
+    await createTerminal();
+    await panel().findByRole('tab', { name: 'Terminal 1' });
+    fireEvent.click(panel().getByRole('button', { name: 'New terminal' }));
+    await panel().findByRole('tab', { name: 'Terminal 2', selected: true });
+    expect(shown).toHaveBeenLastCalledWith('Terminal 2');
+  });
+
   it('shows the same terminals in every session of a folder and in the new session chat', async () => {
     renderPane();
     await createTerminal();
