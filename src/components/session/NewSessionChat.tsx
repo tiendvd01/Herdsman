@@ -1,12 +1,11 @@
 // The chat of a session that does not exist yet: its first message starts it.
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Composer } from '@/components/composer/Composer';
 import { ModelPicker, useModelCatalog } from '@/components/composer/ModelPicker';
-import { modeLabel, modesFor } from '@/components/composer/ModeSwitcher';
+import { ModePicker, modesFor } from '@/components/composer/ModeSwitcher';
 import { COLUMN } from '@/components/conversation/MessageList';
 import { Button } from '@/components/ui/button';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { startSession } from '@/lib/actions';
 import { api } from '@/lib/api';
 import { findModel } from '@/lib/model';
@@ -41,7 +40,8 @@ function Chat({ chat, project, visible = true }: { chat: string; project: Projec
     staleTime: 0,
   });
   // New sessions take the saved mode, else DEFAULT_MODE in src-tauri/src/store.rs.
-  const defaultMode = savedMode.isSuccess ? `Default (${modeLabel(engine, savedMode.data ?? 'auto')})` : 'Default permissions';
+  const defaultMode = savedMode.isSuccess ? (savedMode.data ?? 'auto') as PermissionMode : null;
+  const inUse = mode || defaultMode;
   const models = catalog.data?.models;
   const preferredModel = catalog.data?.current;
   const defaultModel = preferredModel ?? catalog.data?.default_model;
@@ -88,34 +88,15 @@ function Chat({ chat, project, visible = true }: { chat: string; project: Projec
             // The default stays unset, so that it can still change before the session starts.
             onModel={(value) => choose({ model: value === (findModel(defaultModel, models)?.value ?? defaultModel) ? '' : value, effort: '' })}
             efforts={efforts} effort={effort || null} onEffort={(value) => choose({ effort: value ?? '' })}
-            fast={chosen.fast} onFast={(fast) => choose({ fast })} />
-          {engine !== 'echo' && <>
-            <ToolbarSelect aria-label="Permission mode" value={mode} disabled={starting}
-              onChange={(value) => choose({ mode: value as PermissionMode | '' })}>
-              <SelectItem value="default">{defaultMode}</SelectItem>
-              {/* Bypass is only turned on from the session menu, behind its confirmation. */}
-              {Object.keys(modesFor(engine)).filter((m) => m !== 'bypass').map((m) => <SelectItem key={m} value={m}>{modeLabel(engine, m)}</SelectItem>)}
-            </ToolbarSelect>
-          </>}
+            fast={chosen.fast} onFast={(fast) => choose({ fast })}
+            mode={inUse} permissions={engine !== 'echo' && (
+              // Bypass is only turned on from a session, behind its confirmation. Here it can only stay the default.
+              <ModePicker engine={engine} mode={inUse} defaultMode={defaultMode}
+                modes={Object.keys(modesFor(engine)).filter((m) => m !== 'bypass' || defaultMode === 'bypass')}
+                onMode={(m) => choose({ mode: m === 'bypass' ? '' : m })} />
+            )} />
         </>,
       }} />
     </div>
-  );
-}
-
-function ToolbarSelect({ 'aria-label': label, value, disabled, onChange, children }: {
-  'aria-label': string;
-  value: string;
-  disabled: boolean;
-  onChange: (value: string) => void;
-  children: ReactNode;
-}) {
-  return (
-    <Select value={value || 'default'} disabled={disabled} onValueChange={(next) => onChange(next === 'default' ? '' : next)}>
-      <SelectTrigger aria-label={label} className="h-7 min-w-0 max-w-40 justify-start gap-1.5 border-0 bg-transparent px-1.5 text-xs font-medium disabled:opacity-50 [&>span:last-child]:shrink-0">
-        <span className="min-w-0 truncate"><SelectValue /></span>
-      </SelectTrigger>
-      <SelectContent side="top" aria-label={label}>{children}</SelectContent>
-    </Select>
   );
 }

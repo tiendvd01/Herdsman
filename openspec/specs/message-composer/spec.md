@@ -36,20 +36,24 @@ Picking a command that takes a prompt from the commands button SHALL put the com
 - **WHEN** the user types "/rev" and picks "/review" from the suggestions
 - **THEN** the message box holds "/review" followed by a space
 
-### Requirement: The mode menu lists the session's current mode
-The permission mode menu SHALL list the mode the session is in, for every engine, so that the user can return to it.
+### Requirement: The model picker shows and changes the permission mode
+The button of the model picker SHALL show the permission mode of the session, with Bypass marked as a warning. The picker SHALL offer the modes of the engine, name each one and say what it allows, and mark the mode the session is in, for every engine, so that the user can return to it. Bypass SHALL be turned on only after a confirmation.
 
 #### Scenario: Codex session in read-only mode
 - **WHEN** a Codex session runs in read-only mode
-- **THEN** the mode button reads "Read-only" and the menu marks "Read-only" as the current mode
+- **THEN** the button of the model picker names "Read-only" and the picker marks it as the current mode
 - **AND** the user can switch to another mode and back to "Read-only"
+
+#### Scenario: Bypass chosen
+- **WHEN** the user picks Bypass
+- **THEN** the app asks for a confirmation, and the mode stays as it is until the user gives it
 
 ### Requirement: The toolbar stays in a short window
 In a window of the minimum size, an open command or file menu and a long draft SHALL NOT push the toolbar of the message box out of the window. The menu and the draft area SHALL shrink and scroll instead, after the request cards and the task list have given up their room, and the end of a draft being typed SHALL stay in view.
 
 #### Scenario: File menu over a long draft
 - **WHEN** the window is 960×600 and the user types "@" and a letter at the end of a six-line draft
-- **THEN** the send button and the mode menu stay in the window
+- **THEN** the send button and the model picker stay in the window
 - **AND** the line being typed stays in view
 
 #### Scenario: Large window

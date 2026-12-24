@@ -129,22 +129,22 @@ Every new session SHALL take the model, the reasoning effort and the permission 
 - **THEN** the first turn already uses that model
 
 ### Requirement: The default permission mode is named
-The permission control of the new session chat SHALL name the mode that "Default permissions" applies for the chosen engine, including Bypass.
+While the user has chosen no permission mode, the model picker of the new session chat SHALL show the mode that a new session of the chosen engine takes, including Bypass, and mark it as the default.
 
 #### Scenario: Saved Bypass
 - **WHEN** the last mode chosen in a Claude session was Bypass
-- **THEN** the chat shows "Default (Bypass)" while Claude is selected
+- **THEN** the chat shows Bypass as the mode while Claude is selected
 
 #### Scenario: Nothing saved
 - **WHEN** no mode was ever chosen for the engine
 - **THEN** the chat names the mode that a new session of that engine starts in
 
-### Requirement: Permission modes keep the session menu's order
-The permission control of the new session chat SHALL list the modes in the order of the session's mode menu for the chosen engine, without Bypass.
+### Requirement: Permission modes keep the order of a session
+The model picker of the new session chat SHALL list the permission modes in the order of a session of the chosen engine. It SHALL list Bypass only where Bypass is the default.
 
 #### Scenario: Codex
 - **WHEN** Codex is selected
-- **THEN** the modes after the default read Read-only, Ask, Auto, Custom
+- **THEN** the modes read Read-only, Ask, Auto, Custom
 
 ### Requirement: Test engines are hidden from users
 The engine menu of the new session chat SHALL offer only Claude and Codex in release builds. The test engine "Echo" SHALL stay available in development builds.

@@ -47,13 +47,13 @@ function renderPicker(model: string | null = 'claude-opus-5-5', disabled = false
   return render(
     <QueryClientProvider client={qc}>
       <TooltipProvider>
-        <ModelSwitcher session={testSession({ model, ...values })} disabled={disabled} busy={busy} />
+        <ModelSwitcher session={testSession({ model, ...values })} mode="ask" disabled={disabled} busy={busy} />
       </TooltipProvider>
     </QueryClientProvider>,
   );
 }
 
-const button = (label: string) => screen.getByRole<HTMLButtonElement>('button', { name: `Model: ${label}` });
+const button = (label: string) => screen.getByRole<HTMLButtonElement>('button', { name: `Model: ${label}, Permissions: Ask` });
 const speed = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
 
 async function openPicker(label: string) {

@@ -1,5 +1,5 @@
-// One button for the agent, its model, the reasoning level and the speed. The panel has the agents on the left,
-// their models next to them, the reasoning levels on the right and the speed at the bottom.
+// One button for the agent, its model, the reasoning level, the speed and the permission mode. The panel has the agents on
+// the left, their models next to them, the reasoning levels on the right, and the speed and the permissions at the bottom.
 import { useEffect, useId, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { Check, ChevronDown, Search, Zap } from 'lucide-react';
@@ -10,8 +10,9 @@ import { Spinner } from '@/components/ui/spinner';
 import { Tooltip } from '@/components/ui/tooltip';
 import { api, errMsg } from '@/lib/api';
 import { findModel, modelLabel } from '@/lib/model';
-import type { Engine, ModelList, ModelOption } from '@/lib/types';
+import type { Engine, ModelList, ModelOption, PermissionMode } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { ModeIcon, modeLabel } from './ModeSwitcher';
 
 /** The models of an agent that no session has to run. */
 export function useModelCatalog(projectId: string, engine: Engine, enabled = true) {
@@ -45,6 +46,10 @@ interface ModelPickerProps {
   /** Null: the agent is from an app version without fast mode. */
   fast: boolean | null;
   onFast: (enabled: boolean) => void;
+  /** The permission mode in use, for the button. Null while it is not known. */
+  mode?: PermissionMode | null;
+  /** The control that changes the permission mode. */
+  permissions?: ReactNode;
   disabled?: boolean;
   /** A choice is being applied. */
   pending?: boolean;
@@ -56,7 +61,7 @@ const HINT = 'px-2 py-1 text-xs text-muted-foreground';
 const CHOICE = 'cursor-pointer rounded-sm border-[1.5px] border-transparent text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-edge aria-pressed:bg-selected disabled:cursor-not-allowed disabled:opacity-50';
 
 export function ModelPicker({
-  engine, onEngine, onSwitch, list, model, onModel, efforts, effort, defaultEffort, onEffort, effortLocked, fast, onFast, disabled, pending,
+  engine, onEngine, onSwitch, list, model, onModel, efforts, effort, defaultEffort, onEffort, effortLocked, fast, onFast, mode, permissions, disabled, pending,
 }: ModelPickerProps) {
   const [open, setOpen] = useState(false);
   const [browsed, setBrowsed] = useState(engine);
@@ -67,6 +72,7 @@ export function ModelPicker({
   const label = modelLabel(model, models);
   const isFast = !!fast && !!current?.fast_tier;
   const level = effort ?? defaultEffort;
+  const permission = mode && `Permissions: ${modeLabel(engine, mode)}`;
   const speedHint = fast === null ? 'Restart this session to use fast mode.'
     : current && !current.fast_tier ? `${label} has no fast mode.`
     : 'Faster replies at a higher cost.';
@@ -81,12 +87,14 @@ export function ModelPicker({
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
         <Button variant="ghost" size="xs" className="min-w-16 max-w-72 px-1.5" disabled={disabled}
-          aria-label={[`Model: ${label}`, level && `${effortLabel(level)} effort`, isFast && 'Fast'].filter(Boolean).join(', ')}
-          title={[ENGINE_LABEL[engine], label, level && effortLabel(level), isFast && 'Fast'].filter(Boolean).join(' · ')}>
+          aria-label={[`Model: ${label}`, level && `${effortLabel(level)} effort`, isFast && 'Fast', permission].filter(Boolean).join(', ')}
+          title={[ENGINE_LABEL[engine], label, level && effortLabel(level), isFast && 'Fast', permission].filter(Boolean).join(' · ')}>
           {pending ? <Spinner className="size-3.5" /> : <span aria-hidden="true" className="flex shrink-0"><EngineIcon engine={engine} tooltip={false} /></span>}
           <span className="min-w-0 truncate">{label}</span>
           {level && <span className="shrink-0 font-normal text-muted-foreground @max-[24rem]/composer:hidden">{effortLabel(level)}</span>}
           {isFast && <Zap aria-hidden="true" className="size-3! fill-current" />}
+          {mode && <ModeIcon engine={engine} mode={mode} className={mode === 'bypass'
+            ? 'size-4.5! rounded-sm border border-edge bg-attention p-0.5 text-attention-foreground' : 'size-3.5! text-muted-foreground'} />}
           <ChevronDown aria-hidden="true" className="size-3.5! text-muted-foreground" />
         </Button>
       </PopoverTrigger>
@@ -119,18 +127,21 @@ export function ModelPicker({
           <p role="status" className="flex min-h-11.5 shrink-0 items-center border-t border-border px-3 py-2 text-xs text-muted-foreground">
             {other.locked ?? other.hint(ENGINE_LABEL[other.engine])}
           </p>
-        ) : engine !== 'echo' && (
+        ) : (engine !== 'echo' || permissions) && (
           <div className="flex shrink-0 items-center gap-3 border-t border-border px-3 py-2">
-            <div role="group" aria-label="Speed" className="flex shrink-0 rounded-md bg-code p-0.5">
-              {[false, true].map((value) => (
-                <button key={String(value)} type="button" aria-pressed={isFast === value} disabled={pending || (value && (fast === null || !current?.fast_tier))}
-                  onClick={() => { if (isFast !== value) onFast(value); }} className={cn(CHOICE, 'flex h-6 items-center gap-1 px-2 text-xs')}>
-                  {value && <Zap aria-hidden="true" className="size-3 fill-current" />}
-                  {value ? 'Fast' : 'Standard'}
-                </button>
-              ))}
-            </div>
-            <p className="min-w-0 truncate text-xs text-muted-foreground">{speedHint}</p>
+            {engine !== 'echo' && <>
+              <div role="group" aria-label="Speed" className="flex shrink-0 rounded-md bg-code p-0.5">
+                {[false, true].map((value) => (
+                  <button key={String(value)} type="button" aria-pressed={isFast === value} disabled={pending || (value && (fast === null || !current?.fast_tier))}
+                    onClick={() => { if (isFast !== value) onFast(value); }} className={cn(CHOICE, 'flex h-6 items-center gap-1 px-2 text-xs')}>
+                    {value && <Zap aria-hidden="true" className="size-3 fill-current" />}
+                    {value ? 'Fast' : 'Standard'}
+                  </button>
+                ))}
+              </div>
+              <p className="min-w-0 truncate text-xs text-muted-foreground" title={speedHint}>{speedHint}</p>
+            </>}
+            {permissions}
           </div>
         )}
       </PopoverContent>

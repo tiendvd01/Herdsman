@@ -31,7 +31,6 @@ import {
   AttachmentGroup, AttachmentMedia, AttachmentTitle, AttachmentTrigger,
 } from '@/components/ui/attachment';
 import { Badge } from '@/components/ui/badge';
-import { ModeSwitcher } from './ModeSwitcher';
 import { ModelSwitcher, useModelList } from './ModelSwitcher';
 import { findModel } from '@/lib/model';
 import { PromptQueue } from './PromptQueue';
@@ -1091,8 +1090,7 @@ export function Composer({
               >
                 <Slash />
               </Button>
-              <ModeSwitcher session={session} mode={mode} />
-              <ModelSwitcher session={session} disabled={disabled || !!onNeedResume} busy={working || sending} />
+              <ModelSwitcher session={session} mode={mode} disabled={disabled || !!onNeedResume} busy={working || sending} />
             </> : launch.controls}
           </div>
           {steerable && !!text.trim() && !text.trimStart().startsWith('/') && (
