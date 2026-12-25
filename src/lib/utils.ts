@@ -1,5 +1,10 @@
 import { clsx, type ClassValue } from 'clsx';
-import { twMerge } from 'tailwind-merge';
+import { extendTailwindMerge } from 'tailwind-merge';
+
+// The sizes of globals.css. Unnamed here, they count as text colours, and a real colour after them removes them.
+const twMerge = extendTailwindMerge<'content-size'>({
+  extend: { classGroups: { 'content-size': ['text-content', 'text-content-code'] } },
+});
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
