@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AtSign, ChevronDown, CircleCheck, CircleDot, Copy, ExternalLink, Inbox, LayoutGrid, Mail, MailOpen, MessageSquare, PenLine, RefreshCw, UserRoundCheck } from 'lucide-react';
+import { AtSign, ChevronDown, CircleCheck, CircleDot, Copy, ExternalLink, FolderGit2, Inbox, LayoutGrid, Mail, MailOpen, MessageSquare, PenLine, RefreshCw, UserRoundCheck } from 'lucide-react';
+import { ProjectIcon } from '@/components/project/ProjectsView';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge, Count } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -12,6 +13,7 @@ import { toast } from '@/components/ui/toast';
 import { Tooltip, TooltipProvider } from '@/components/ui/tooltip';
 import { api, errMsg, type GitHubActor, type IssueMention, type RepositoryIssues } from '@/lib/api';
 import { IS_MAC } from '@/lib/platform';
+import { useGitHubProjects, useProjects } from '@/lib/queries';
 import { cn, timeAgo } from '@/lib/utils';
 import { useUiStore } from '@/stores/useUiStore';
 import { AddToChatDialog } from './AddToChatDialog';
@@ -141,10 +143,16 @@ function Ago({ at }: { at?: string }) {
   return Number.isFinite(date.getTime()) && <time dateTime={at} title={dateFormat.format(date)}>{timeAgo(date.getTime())}</time>;
 }
 
+interface SelectBoxProps {
+  label: string;
+  keys: string[];
+  selection: Set<string>;
+  className?: string;
+  onChange: (keys: string[], on: boolean) => void;
+}
+
 /** Selects the issues of `keys`, or clears them. */
-function SelectBox({ label, keys, selection, className, onChange }: {
-  label: string; keys: string[]; selection: Set<string>; className?: string; onChange: (keys: string[], on: boolean) => void;
-}) {
+function SelectBox({ label, keys, selection, className, onChange }: SelectBoxProps) {
   const count = keys.filter((key) => selection.has(key)).length;
   const all = count > 0 && count === keys.length;
   return (
@@ -154,12 +162,29 @@ function SelectBox({ label, keys, selection, className, onChange }: {
   );
 }
 
+/** The icon of a `group`. Its box takes the place under the pointer, with the focus and while `selecting`. */
+function SelectIcon({ icon, selecting, className, ...box }: SelectBoxProps & { icon: ReactNode; selecting: boolean }) {
+  return (
+    <label className={cn('relative z-1 -m-2 grid shrink-0 cursor-pointer place-items-center p-2 *:col-start-1 *:row-start-1', className)}>
+      <span className={cn('pointer-events-none grid h-5 w-4.5 place-items-center', selecting ? 'opacity-0' : 'group-hover:opacity-0 group-has-focus-visible:opacity-0')}>{icon}</span>
+      <SelectBox {...box} className={selecting ? undefined : 'opacity-0 group-hover:opacity-100 group-has-focus-visible:opacity-100'} />
+    </label>
+  );
+}
+
+/** The icon of the project that has the repository. */
+function RepositoryIcon({ repository }: { repository: string }) {
+  const id = useGitHubProjects().data?.find((project) => project.repository.toLowerCase() === repository.toLowerCase())?.id;
+  const project = useProjects().data?.find((item) => item.id === id);
+  return project ? <ProjectIcon project={project} className="size-4.5 text-xs" /> : <FolderGit2 aria-hidden="true" className="size-4 text-muted-foreground" />;
+}
+
 /** `open` is undefined while the open issues of the repository are not known. */
 function IssueStateIcon({ open }: { open?: boolean }) {
   const Icon = open === false ? CircleCheck : CircleDot;
   return (
     <Icon role="img" aria-label={open === undefined ? 'State not known' : open ? 'Open' : 'Closed'}
-      className={cn('mt-0.5 size-4 shrink-0 self-start', open === undefined ? 'text-muted-foreground' : PULL_COLOR[open ? 'Open' : 'Merged'])} />
+      className={cn('size-4 shrink-0', open === undefined ? 'text-muted-foreground' : PULL_COLOR[open ? 'Open' : 'Merged'])} />
   );
 }
 
@@ -345,6 +370,26 @@ export function IssuesView() {
               <FilterButtons label="Activity" filters={activities} value={activity} onChange={setActivity} />
             </> : <FilterButtons label="Issue state" filters={issueStates} value={issueState} onChange={setIssueState} />}
             {closed && (issues.length > 0 || term) && <p className="text-xs text-muted-foreground">Only the latest closed issues, not all of them.</p>}
+            {chosen.length > 0 && (
+              <div role="group" aria-label="Selected issue actions" className="ml-auto flex flex-wrap items-center gap-2">
+                <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold tabular-nums">
+                  <SelectBox label="Select all issues" keys={issues.map(issueKey)} selection={selection} onChange={select} />
+                  {chosen.length} selected
+                </label>
+                <Button variant="outline" size="xs" onClick={() => {
+                  if (chosenUnread) void markRead(chosen);
+                  else setUnreadLocally(chosen, true);
+                  setSelection(new Set());
+                }}>
+                  {chosenUnread ? <MailOpen aria-hidden="true" data-icon="inline-start" /> : <Mail aria-hidden="true" data-icon="inline-start" />}
+                  {chosenUnread ? 'Mark as read' : 'Mark as unread'}
+                </Button>
+                <AddToChatDialog quiet repository={chosen[0].repository} link={() => chosen.map(linkOf).join('\n')} />
+                <Button variant="outline" size="xs" onClick={() => void copyLinks(...chosen.map(linkOf))}>
+                  <Copy aria-hidden="true" data-icon="inline-start" />{chosen.length > 1 ? 'Copy links' : 'Copy link'}
+                </Button>
+              </div>
+            )}
           </div>
         )}
         {query.isError && (
@@ -366,45 +411,20 @@ export function IssuesView() {
             </EmptyDescription>
           </Empty>
         )}
-        {issues.length > 0 && (
-          <div className="flex min-h-7 flex-wrap items-center gap-x-4 gap-y-2 px-3">
-            <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-              <SelectBox label="Select all issues" keys={issues.map(issueKey)} selection={selection} onChange={select} />
-              Select all
-            </label>
-            {chosen.length > 0 && (
-              <div role="group" aria-label="Selected issue actions" className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-semibold tabular-nums">{chosen.length} selected</span>
-                <Button variant="outline" size="xs" onClick={() => {
-                  if (chosenUnread) void markRead(chosen);
-                  else setUnreadLocally(chosen, true);
-                  setSelection(new Set());
-                }}>
-                  {chosenUnread ? <MailOpen aria-hidden="true" data-icon="inline-start" /> : <Mail aria-hidden="true" data-icon="inline-start" />}
-                  {chosenUnread ? 'Mark as read' : 'Mark as unread'}
-                </Button>
-                <AddToChatDialog quiet repository={chosen[0].repository} link={() => chosen.map(linkOf).join('\n')} />
-                <Button variant="outline" size="xs" onClick={() => void copyLinks(...chosen.map(linkOf))}>
-                  <Copy aria-hidden="true" data-icon="inline-start" />{chosen.length > 1 ? 'Copy links' : 'Copy link'}
-                </Button>
-              </div>
-            )}
-          </div>
-        )}
         {[...issues.reduce((groups, issue) => groups.set(issue.repository, [...(groups.get(issue.repository) ?? []), issue]), new Map<string, ListedIssue[]>())].map(([repository, items]) => (
-          <section key={repository} aria-labelledby={`issues-${repository}`} className="flex flex-col gap-1">
-            <div className="flex items-center pl-3">
-              <SelectBox label={`Select all issues in ${repository}`} keys={items.map(issueKey)} selection={selection} onChange={select} />
+          <section key={repository} aria-labelledby={`issues-${repository}`} className="overflow-hidden rounded-lg border-[1.5px] border-edge bg-surface">
+            <div className="group relative flex min-h-9 items-center gap-3 bg-code px-3 hover:bg-accent">
+              <SelectIcon selecting={chosen.length > 0} icon={<RepositoryIcon repository={repository} />} label={`Select all issues in ${repository}`} keys={items.map(issueKey)} selection={selection} onChange={select} />
               <h2 id={`issues-${repository}`} className="min-w-0 flex-1 text-sm font-semibold">
                 <button type="button" aria-expanded={!collapsed.has(repository)} onClick={() => toggleRepository(repository)}
-                  className="flex min-h-8 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 text-left hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
-                  <ChevronDown aria-hidden="true" className={`size-4 shrink-0 transition-transform ${collapsed.has(repository) ? '-rotate-90' : ''}`} />
+                  className="flex w-full min-w-0 cursor-pointer items-center gap-2 text-left after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring">
                   <span className="wrap-anywhere">{repository}</span>
                   <Count>{items.length}</Count>
+                  <ChevronDown aria-hidden="true" className={`ml-auto size-4 shrink-0 text-muted-foreground transition-transform ${collapsed.has(repository) ? '-rotate-90' : ''}`} />
                 </button>
               </h2>
             </div>
-          {!collapsed.has(repository) && <ul aria-label={`Issues in ${repository}`} className="flex flex-col divide-y divide-edge/30 overflow-hidden rounded-lg border-[1.5px] border-edge bg-surface">
+          {!collapsed.has(repository) && <ul aria-label={`Issues in ${repository}`} className="flex flex-col divide-y divide-edge/30 border-t border-edge/30">
             {items.map((issue) => {
               const { account, number, title, unread, reason, actor, actedAt, createdAt, updatedAt, stateReason, author, comments } = issue;
               const key = issueKey(issue);
@@ -426,8 +446,7 @@ export function IssuesView() {
                       openDetails(issue, view);
                     }}
                   />
-                  <SelectBox label={`Select ${name}`} keys={[key]} selection={selection} onChange={select} className="relative self-start" />
-                  <IssueStateIcon open={isOpen(issue)} />
+                  <SelectIcon selecting={chosen.length > 0} icon={<IssueStateIcon open={isOpen(issue)} />} label={`Select ${name}`} keys={[key]} selection={selection} onChange={select} className="self-start" />
                   <div className="flex min-w-0 flex-1 flex-col gap-1">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <h3 className={cn('wrap-anywhere text-sm', unread && 'font-bold')}>{title}</h3>
