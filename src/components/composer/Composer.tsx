@@ -4,7 +4,7 @@ import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type
 import { Content as DialogContent } from '@radix-ui/react-dialog';
 import { ArrowUp, FileIcon, FolderIcon, Gauge, GitFork, ImageIcon, Maximize2, Minimize2, Paperclip, Slash, Square, X } from 'lucide-react';
 import { create } from 'zustand';
-import { skipToken, useIsMutating, useQuery, useQueryClient } from '@tanstack/react-query';
+import { skipToken, useIsMutating, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { api, errCode, errMsg, type PromptQueueAction } from '@/lib/api';
 import { closeSession, createSession, listSession } from '@/lib/actions';
 import { qk } from '@/lib/queries';
@@ -21,11 +21,12 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { toast } from '@/components/ui/toast';
 import { ImagePreview, type ImageSelection } from '@/components/conversation/ImagePreview';
 import { Markdown } from '@/components/conversation/Markdown';
+import { CitationCard } from '@/components/conversation/CitationCard';
 import { CitationChip } from './CitationChip';
 import { Dialog, DialogClose, DialogHeader } from '@/components/ui/dialog';
 import { Spinner } from '@/components/ui/spinner';
 import { COLUMN } from '@/components/conversation/MessageList';
-import { sameCitation, withCitations, type Citation } from '@/lib/citations';
+import { citationsPlainText, sameCitation, withCitations, type Citation } from '@/lib/citations';
 import { ResizeHandle } from '@/components/layout/ResizeHandle';
 import { QuestionPanel } from '@/components/permission/QuestionPanel';
 import {
@@ -73,6 +74,8 @@ const CLAUDE_COMMANDS: SlashItem[] = [
 type SideQuestionEntry = {
   id: number;
   question: string;
+  /** The passage that it is about. */
+  citation?: Citation;
   pending: boolean;
   answer?: string;
   error?: string;
@@ -81,9 +84,22 @@ type SideQuestionEntry = {
 // Every /btw of a session, oldest first; `error` is a validation error for the latest attempt.
 type SideQuestion = {
   entries: SideQuestionEntry[];
+  /** The passage that the next question is about. */
+  citation?: Citation;
   hidden?: boolean;
   error?: string;
 };
+
+const sideQuestionKeyOf = (sessionId: string) => ['side-question', sessionId] as const;
+
+/** Opens the panel of the side questions to ask about a passage. */
+export function askAboutPassage(qc: QueryClient, sessionId: string, citation: Omit<Citation, 'id'>) {
+  qc.setQueryData<SideQuestion>(sideQuestionKeyOf(sessionId), (current) => ({
+    entries: current?.entries ?? [], citation: { ...citation, id: crypto.randomUUID() },
+  }));
+}
+
+const withCitation = (text: string, citation?: Citation) => withCitations(text, citation ? [citation] : []);
 
 const SIDE_QUESTION_MIN = 120;
 // Panel height in px shared by all sessions; null = half the chat.
@@ -427,7 +443,7 @@ export function Composer({
   // Matches send(): /btw, /fork, /clear and a bare /compact run at once instead of joining the queue.
   const queuesOnSubmit = queueOnSend && !sessionCommand && !clearCommand && !(text.trim() === '/compact' && images.length === 0);
   const submitLabel = queuesOnSubmit ? 'Queue message' : 'Send';
-  const sideQuestionKey = ['side-question', sessionId] as const;
+  const sideQuestionKey = sideQuestionKeyOf(sessionId);
   const { data: sideQuestion } = useQuery<SideQuestion>({
     queryKey: sideQuestionKey,
     queryFn: skipToken,
@@ -435,6 +451,9 @@ export function Composer({
   });
   const sideQuestionHeight = useSideQuestionHeight((state) => state.height);
   const setSideQuestionHeight = useSideQuestionHeight((state) => state.set);
+  const [aside, setAside] = useState('');
+  const asideInput = useRef<HTMLTextAreaElement>(null);
+  const askingAside = !!sideQuestion?.entries.some((entry) => entry.pending);
   const sideQuestionScroll = useRef<HTMLDivElement>(null);
   const sideQuestionSheet = useRef<HTMLDivElement>(null);
   const sideQuestionCount = sideQuestion?.entries.length ?? 0;
@@ -563,21 +582,42 @@ export function Composer({
       });
       return;
     }
+    if (clearNow) clear();
+    if (await runSideQuestion(question) && !clearNow) clear();
+  }
+
+  /** `prompt`: what the agent gets, which can hold more than the question that shows. Whether it was answered. */
+  async function runSideQuestion(question: string, prompt = question, citation?: Citation) {
     const id = ++sideQuestionSeq;
     const patch = (change: Partial<SideQuestionEntry>) => qc.setQueryData<SideQuestion>(sideQuestionKey, (value) => value && {
       ...value,
       entries: value.entries.map((entry) => entry.id === id ? { ...entry, ...change } : entry),
     });
-    qc.setQueryData<SideQuestion>(sideQuestionKey, { entries: [...entries, { id, question, pending: true }] });
-    if (clearNow) clear();
+    qc.setQueryData<SideQuestion>(sideQuestionKey, (value) => ({ entries: [...value?.entries ?? [], { id, question, citation, pending: true }] }));
     try {
       if (onNeedResume) await onNeedResume();
-      const answer = await api.sessionSideQuestion(sessionId, question);
+      const answer = await api.sessionSideQuestion(sessionId, prompt);
       patch({ answer, pending: false });
-      if (!clearNow) clear();
+      return true;
     } catch (error) {
       patch({ error: errMsg(error), pending: false });
+      return false;
     }
+  }
+
+  async function askInPanel() {
+    const question = aside.trim();
+    if (!question || askingAside || !sideQuestion) return;
+    const { entries, citation } = sideQuestion;
+    // Claude keeps nothing of a side question, so a further one brings the last answers along.
+    const earlier = entries.flatMap(({ question, citation, answer }) =>
+      answer ? [`${withCitation(question, citation)}\n\nYour answer:\n${answer}`] : []).slice(-5);
+    const prompt = [...(earlier.length ? ['Earlier side questions of the user, with your answers:', ...earlier, 'The side question now:'] : []),
+      withCitation(question, citation)].join('\n\n');
+    setAside('');
+    if (await runSideQuestion(question, prompt, citation)) return;
+    setAside((text) => text || question);
+    qc.setQueryData<SideQuestion>(sideQuestionKey, (value) => value && { ...value, citation: value.citation ?? citation });
   }
 
   async function forkSession(source: Session, forkKey: string, throughSeq?: number, draftText?: string) {
@@ -605,7 +645,7 @@ export function Composer({
     setSending(true);
     try {
       await forkSession(session, `${sessionId}:side-question:${entry.id}`, undefined,
-        `Side question:\n${entry.question}\n\nClaude's answer:\n${entry.answer}`);
+        `Side question:\n${citationsPlainText(entry.question, entry.citation ? [entry.citation] : [])}\n\nClaude's answer:\n${entry.answer}`);
       qc.setQueryData<SideQuestion>(sideQuestionKey, (current) => current && { ...current, hidden: true });
     } catch (error) {
       toast(errMsg(error), 'error');
@@ -870,6 +910,10 @@ export function Composer({
               ref={sideQuestionSheet}
               style={sideQuestionHeight === null ? undefined : { height: sideQuestionHeight }}
               className="task-sheet pointer-events-auto absolute inset-x-4 bottom-2 flex h-1/2 max-h-[calc(100%-1rem)] flex-col rounded-lg border-[1.5px] border-edge bg-popover text-popover-foreground outline-none"
+              onOpenAutoFocus={(event) => {
+                event.preventDefault();
+                asideInput.current?.focus();
+              }}
               onCloseAutoFocus={(event) => {
                 event.preventDefault();
                 if (!ta.current?.closest('[inert]')) ta.current?.focus();
@@ -886,9 +930,13 @@ export function Composer({
               <div ref={sideQuestionScroll} role="region" aria-label="Side question response" tabIndex={0}
                 className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
                 <div className="flex flex-col gap-4">
+                  {!sideQuestion.entries.length && (
+                    <p className="text-sm text-muted-foreground">Claude answers from this conversation, and nothing is added to it.</p>
+                  )}
                   {sideQuestion.entries.map((entry, i) => (
                     <section key={entry.id} aria-label={`Side question ${i + 1}`}
                       className={cn('flex flex-col gap-2', i > 0 && 'border-t border-border pt-4')}>
+                      {entry.citation && <CitationCard citation={entry.citation} />}
                       <p className="whitespace-pre-wrap text-sm font-medium text-muted-foreground">{entry.question}</p>
                       {entry.pending && (
                         <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -912,6 +960,32 @@ export function Composer({
                   {sideQuestion.error && <p role="alert" className="text-sm text-destructive">{sideQuestion.error}</p>}
                 </div>
               </div>
+              <form className="flex shrink-0 flex-col gap-2 border-t border-border p-3" onSubmit={(event) => {
+                event.preventDefault();
+                void askInPanel();
+              }}>
+                {sideQuestion.citation && (
+                  <div className="flex items-start gap-1 text-sm">
+                    <CitationCard citation={sideQuestion.citation} className="min-w-0 flex-1" />
+                    <Button variant="muted" size="icon-sm" aria-label="Remove passage" className="shrink-0"
+                      onClick={() => qc.setQueryData<SideQuestion>(sideQuestionKey, (current) => current && { ...current, citation: undefined })}><X /></Button>
+                  </div>
+                )}
+                <div className="flex items-end gap-2">
+                  <textarea ref={asideInput} aria-label="Side question" rows={1} value={aside}
+                    placeholder={sideQuestion.citation ? 'Ask about this passage…' : 'Ask another side question…'}
+                    className="field-sizing-content max-h-32 min-h-8 flex-1 resize-none rounded-md border-[1.5px] border-input bg-code px-2 py-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    onChange={(event) => setAside(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+                      event.preventDefault();
+                      void askInPanel();
+                    }} />
+                  <Button type="submit" size="icon" className="shrink-0" aria-label="Ask" disabled={disabled || askingAside || !aside.trim()}>
+                    <ArrowUp aria-hidden="true" />
+                  </Button>
+                </div>
+              </form>
             </DialogContent>
           </div>
         )}

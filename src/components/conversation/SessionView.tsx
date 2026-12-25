@@ -30,7 +30,7 @@ import { SessionTasks } from './SessionTasks';
 import { SetupStrip } from './SetupStrip';
 import { CoordinatorBar, WorkerStrip } from './WorkerStrip';
 import { BranchPicker, BranchLabel } from '@/components/composer/BranchPicker';
-import { addComposerCitation, Composer } from '@/components/composer/Composer';
+import { addComposerCitation, askAboutPassage, Composer } from '@/components/composer/Composer';
 import { isForMessageBox, useOpenQuestions } from '@/components/permission/openQuestion';
 import { QuestionCard } from '@/components/permission/QuestionCard';
 import { PermissionCard } from '@/components/permission/PermissionCard';
@@ -189,6 +189,7 @@ export function SessionView({ session, visible = true }: { session: Session; vis
   const forkConversation = useCallback(async (throughSeq: number) => { await forkRef.current?.(throughSeq); }, []);
   const jumpToCitationRef = useRef<((source: string, text: string) => boolean) | null>(null);
   const cite = useCallback<CiteMessage>((citation, options) => addComposerCitation(session.id, citation, options), [session.id]);
+  const askAside = useCallback((citation: Omit<Citation, 'id'>) => askAboutPassage(qc, session.id, citation), [qc, session.id]);
   const jumpToCitation = useCallback(({ source, text }: Citation) => {
     if (!source || !jumpToCitationRef.current?.(source, text)) toast('The cited message is no longer in this conversation.', 'error');
   }, []);
@@ -249,6 +250,7 @@ export function SessionView({ session, visible = true }: { session: Session; vis
           <RunCommand.Provider value={folderGone ? null : runCommand}>
             <MessageList key={session.id} sessionId={session.id} visible={visible} projectId={session.project_id} provider={session.provider_id} workDir={session.work_dir} working={working} agentName={agentName}
               sendCount={sendCount} workers={workers} onCite={canCompose && !answering ? cite : undefined} jumpToCitationRef={jumpToCitationRef}
+              onAsk={session.engine === 'claude' && canCompose && !answering ? askAside : undefined}
               onEditMessage={canEdit ? editMessage : undefined} onFork={canFork ? forkConversation : undefined} />
           </RunCommand.Provider>
         </SessionFolder.Provider>

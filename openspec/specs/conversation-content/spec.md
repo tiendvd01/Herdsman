@@ -76,3 +76,14 @@ The menu of a file SHALL offer to open the file, to open its uncommitted changes
 #### Scenario: File without changes
 - **WHEN** the user chooses "Open changes" for a file that has none
 - **THEN** the app says so
+
+### Requirement: A passage can be asked about aside
+When the user selects a passage of a conversation with Claude, the app SHALL offer to ask about it aside, next to citing it. Asking aside SHALL open the panel of the side questions with the passage, SHALL leave the message box as it is, and SHALL add nothing to the conversation. The panel SHALL take further questions, and Claude SHALL get the last ones with their answers. A question that could not be asked SHALL come back to the panel with its passage.
+
+#### Scenario: Question about a sentence
+- **WHEN** the user selects a sentence, chooses "Ask aside" and asks "Which loop?"
+- **THEN** the panel shows the answer below the passage, and the conversation has no new message
+
+#### Scenario: Agent without side questions
+- **WHEN** the agent of the session does not take side questions
+- **THEN** the app only offers to cite the passage
