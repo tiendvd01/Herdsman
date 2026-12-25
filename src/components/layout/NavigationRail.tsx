@@ -2,12 +2,15 @@ import { motion } from 'motion/react';
 import { interfaceTransition, useReduceInterfaceMotion } from '@/lib/interfaceMotion';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Activity, CircleDot, Folders, GitPullRequest, Layers, LayoutDashboard, NotebookPen, PanelLeftClose, PanelLeftOpen, Plug, Settings, Terminal } from 'lucide-react';
+import lightIconUrl from '@/assets/herdsman_lightmode.png';
+import darkIconUrl from '@/assets/herdsman_darkmode.png';
 import { Count } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Tooltip } from '@/components/ui/tooltip';
 import { RAIL } from '@/lib/layout';
 import { cn } from '@/lib/utils';
 import { effectiveShortcut, shortcutLabel, useShortcutBindings } from '@/lib/keyboardShortcuts';
+import { useThemeColors } from '@/lib/theme';
 import { useUiStore, type Screen } from '@/stores/useUiStore';
 import { ResizeHandle } from './ResizeHandle';
 
@@ -45,6 +48,7 @@ export function NavigationRail({ unread, mentionsUnread = 0 }: { unread: number;
   const settingsKey = effectiveShortcut('settings', useShortcutBindings());
   const [expanded, setExpanded] = useState(true);
   const reduced = useReduceInterfaceMotion();
+  const { appearance } = useThemeColors();
   const previousScreen = useRef(screen);
   useEffect(() => {
     // The tab of the project takes the focus, unless another one was used to leave the other screen.
@@ -101,6 +105,22 @@ export function NavigationRail({ unread, mentionsUnread = 0 }: { unread: number;
       transition={interfaceTransition(reduced, !expanded)}
     >
       <nav aria-label="Views" className="tile flex h-full flex-col overflow-y-auto bg-sidebar p-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {/* As high as the headers of the other panels, so their lines meet. */}
+        <div className="-mx-2 -mt-2 mb-2 flex h-panel-bar shrink-0 items-center gap-1.5 border-b-[1.5px] border-edge px-2">
+          <span className="flex w-9 shrink-0 justify-center">
+            <span className="isolate size-8 overflow-hidden rounded-md border-[1.5px] border-edge bg-background">
+              {/* The blend swaps the white or black ground of the art for the one of the theme; the scale trims its empty margin. */}
+              <img src={appearance === 'dark' ? darkIconUrl : lightIconUrl} alt="Herdsman"
+                className="size-full translate-y-[5%] scale-118 mix-blend-multiply dark:mix-blend-screen" />
+            </span>
+          </span>
+          {expanded && (
+            <motion.span aria-hidden="true" className="min-w-0 truncate font-display text-[17px] font-extrabold"
+              initial={{ opacity: reduced ? 1 : 0 }} animate={{ opacity: 1 }} transition={interfaceTransition(reduced)}>
+              Herdsman
+            </motion.span>
+          )}
+        </div>
         {RAIL_GROUPS.map(({ id: group, label, color }, index) => (
           <div key={group} role="group" aria-label={label} className="flex shrink-0 flex-col gap-0.5">
             {/* The first group gets its heading only in the open rail; the others keep their height, so the buttons stay in place. */}

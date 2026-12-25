@@ -9,7 +9,6 @@ import { RenameDialog } from '@/components/project/RenameDialog';
 import { Count } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
-import { HerdsmanMark } from '@/components/ui/herdsman-mark';
 import { Input } from '@/components/ui/input';
 import { OverlayScrollbarX } from '@/components/ui/overlay-scrollbar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -103,7 +102,6 @@ export function ProjectBar() {
     <header ref={bar} data-tauri-drag-region
       className={cn('flex h-shell-bar shrink-0 select-none items-center gap-1 pr-16',
         IS_MAC ? TRAFFIC_LIGHTS_PAD : 'pl-2')}>
-      <HerdsmanMark className="pointer-events-none mr-1 size-8" />
       {projects.length > 0 && (
         <div className="group/scroller relative min-w-0">
           {/* The selected tab sticks to the edges, so the scroll padding keeps it off a tab that gets the focus. */}

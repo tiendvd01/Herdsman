@@ -42,6 +42,15 @@ it('names the groups while open, and separates them with lines while folded', ()
   expect(dividers()).toBe(0);
 });
 
+it('shows the app icon and the name, and only the icon while folded', () => {
+  renderRail();
+  expect(screen.getByRole('img', { name: 'Herdsman' })).toBeTruthy();
+  expect(screen.getByText('Herdsman')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Collapse navigation' }));
+  expect(screen.getByRole('img', { name: 'Herdsman' })).toBeTruthy();
+  expect(screen.queryByText('Herdsman')).toBeNull();
+});
+
 it('shows how much is unread, as a dot while folded, and keeps the Settings shortcut', () => {
   renderRail(2);
   const work = screen.getByRole('group', { name: 'Work' });
