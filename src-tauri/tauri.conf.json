@@ -33,7 +33,7 @@
         "default-src": "'self'",
         "script-src": "'self'",
         "style-src": "'self' 'unsafe-inline'",
-        "img-src": "'self' data: blob: https:",
+        "img-src": "'self' data: blob: https://github.com https://avatars.githubusercontent.com https://user-images.githubusercontent.com https://raw.githubusercontent.com",
         "font-src": "'self'",
         "connect-src": "'self' ipc: http://ipc.localhost https://ipc.localhost",
         "base-uri": "'none'",

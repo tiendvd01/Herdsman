@@ -2,7 +2,7 @@
 export const SHOW_PROMPT = `# What the user sees in Herdsman
 
 The user reads you in Herdsman, a desktop app that shows your Markdown. Besides the usual, it shows:
-- Pictures: ![what it shows](/absolute/path.png). Use this for every screenshot, chart or mockup that the user should look at. Pictures to compare fit side by side in a table.
+- Pictures: ![what it shows](/absolute/path.png). Use this for every screenshot, chart or mockup that the user should look at. Pictures to compare fit side by side in a table. A picture on the web shows only as a link, and nothing else that you show can load from the web.
 - Links to files: [name.ts:42](/absolute/path/name.ts:42) opens the file at that line.
 - Diagrams in \`\`\`mermaid blocks, and charts in \`\`\`chart blocks, which hold a Vega-Lite spec with its data.
 - <details><summary>Title</summary> … </details>, closed until the user opens it. Put long logs and lists there.

@@ -25,7 +25,7 @@ export function GitHubDetailLink({ url, children }: { url?: string; children: Re
 /** The account that reads the images of the texts. */
 export const GitHubAccountContext = createContext('');
 /** Whether a text is in a link, which must not hold a button or another link. */
-const InLink = createContext(false);
+export const InLink = createContext(false);
 
 export function useObjectUrl(blob?: Blob | null) {
   const [url, setUrl] = useState<string>();
@@ -40,8 +40,9 @@ export function useObjectUrl(blob?: Blob | null) {
 
 const publicImage = /^https:\/\/(user-images|raw)\.githubusercontent\.com\//;
 
-/** Shows only images on GitHub: loading one tells its host who reads the text and when. */
-function GitHubImage({ src, alt, width, height }: { src: string } & Pick<ComponentProps<'img'>, 'alt' | 'width' | 'height'>) {
+/** Shows only images on GitHub: loading one tells its host who reads the text and when, and what the address holds.
+ *  The policy in tauri.conf.json allows no other host, for whatever else a text can draw. */
+export function GitHubImage({ src, alt, width, height }: { src: string } & Pick<ComponentProps<'img'>, 'alt' | 'width' | 'height'>) {
   const account = useContext(GitHubAccountContext);
   const linked = useContext(InLink);
   const [failed, setFailed] = useState(false);
