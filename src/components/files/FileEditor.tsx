@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { openSearchPanel, search, searchKeymap } from '@codemirror/search';
 import { useFindInView } from '@/lib/findInView';
-import { renderedMatches } from '@/lib/renderedFind';
+import { renderedMatches, reveal } from '@/lib/renderedFind';
 import { FindBar } from '@/components/ui/find-bar';
 import { syntaxHighlighting } from '@codemirror/language';
 import { codeHighlightStyle, languageForFile } from '@/lib/highlightCode';
@@ -75,6 +75,7 @@ export function FileEditor({ view, file, folder, controls }: { view: string; fil
   useLayoutEffect(() => {
     const viewport = previewContent.current;
     if (!viewport || query === null || !activeMatch || !viewport.contains(activeMatch.startContainer)) return;
+    reveal(activeMatch);
     const bounds = activeMatch.getBoundingClientRect?.();
     const frame = viewport.getBoundingClientRect();
     if (bounds?.height && (bounds.top < frame.top || bounds.bottom > frame.bottom)) {

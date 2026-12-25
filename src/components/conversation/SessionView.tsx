@@ -7,7 +7,7 @@ import { listSession } from '@/lib/actions';
 import { api, errMsg } from '@/lib/api';
 import { interfaceTransition, useReduceInterfaceMotion } from '@/lib/interfaceMotion';
 import { changedAgent, sessionFolder, sessionPlace, useLiveStatus } from '@/lib/sessions';
-import type { OrchestrationWorker, Session, UserQuestion } from '@/lib/types';
+import type { Folder, OrchestrationWorker, Session, UserQuestion } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { ENGINE_LABEL, isOn, TURN_ON, useProvider, useProviderStore } from '@/stores/useProviderStore';
 import { agentView, selectSendingPrompt, useSessionStore, type PermissionReq } from '@/stores/useSessionStore';
@@ -19,8 +19,10 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader } from '@/components/
 import { StatusDot } from '@/components/ui/status-dot';
 import { toast } from '@/components/ui/toast';
 import { WakeSteps } from '@/components/session/StartSteps';
+import { cacheTerminal } from '@/components/terminal/TerminalPanel';
 import { COLUMN, MessageList, type CiteMessage } from './MessageList';
 import { CitationCard } from './CitationCard';
+import { RunCommand } from './CodeBlock';
 import { readCitations, withCitations, type Citation } from '@/lib/citations';
 import { EmptySession } from './EmptySession';
 import { SessionTasks } from './SessionTasks';
@@ -189,6 +191,22 @@ export function SessionView({ session, visible = true }: { session: Session; vis
   const jumpToCitation = useCallback(({ source, text }: Citation) => {
     if (!source || !jumpToCitationRef.current?.(source, text)) toast('The cited message is no longer in this conversation.', 'error');
   }, []);
+  const starting = useRef(false);
+  const runCommand = useCallback(async (command: string) => {
+    // A double click must not run it twice.
+    if (starting.current) return;
+    starting.current = true;
+    const folder: Folder = { projectId: session.project_id, sessionId: session.id, path: session.work_dir };
+    try {
+      const terminal = await api.folderCommandRun(folder, command);
+      await cacheTerminal(qc, folder, terminal);
+      useUiStore.getState().showTerminal(folder.path, terminal.address);
+    } catch (error) {
+      toast(errMsg(error), 'error');
+    } finally {
+      starting.current = false;
+    }
+  }, [qc, session.id, session.project_id, session.work_dir]);
   const canFork = canCompose && session.engine === 'claude' && !changedAgent(session) && !working && !view?.hasQueuedPrompts;
   const canEdit = session.engine !== 'echo' && canCompose && (needsResume || (!view?.closed && status === 'idle')) && !view?.syncError && !view?.hasQueuedPrompts;
   const editMessage = useCallback((message: string, seq: number) => {
@@ -225,9 +243,11 @@ export function SessionView({ session, visible = true }: { session: Session; vis
       ) : isEmpty && !working && !sending ? (
         <EmptySession />
       ) : (
-        <MessageList key={session.id} sessionId={session.id} visible={visible} projectId={session.project_id} provider={session.provider_id} workDir={session.work_dir} working={working} agentName={agentName}
-          sendCount={sendCount} workers={workers} onCite={canCompose && !answering ? cite : undefined} jumpToCitationRef={jumpToCitationRef}
-          onEditMessage={canEdit ? editMessage : undefined} onFork={canFork ? forkConversation : undefined} />
+        <RunCommand.Provider value={folderGone ? null : runCommand}>
+          <MessageList key={session.id} sessionId={session.id} visible={visible} projectId={session.project_id} provider={session.provider_id} workDir={session.work_dir} working={working} agentName={agentName}
+            sendCount={sendCount} workers={workers} onCite={canCompose && !answering ? cite : undefined} jumpToCitationRef={jumpToCitationRef}
+            onEditMessage={canEdit ? editMessage : undefined} onFork={canFork ? forkConversation : undefined} />
+        </RunCommand.Provider>
       )}
       {view?.syncError && !view.error ? (
         <div className={`${COLUMN} pb-2`}>

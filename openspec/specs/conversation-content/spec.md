@@ -1,0 +1,36 @@
+# conversation-content Specification
+
+## Purpose
+
+Defines how the conversation shows what the agent and the user write: collapsed blocks, tables, code, and what the user can do with them.
+
+## Requirements
+
+### Requirement: Collapsed blocks keep their title
+A `<details>` block in Markdown SHALL show as a block with its title, closed unless it says that it is open, and SHALL hold the Markdown between its tags. An insight that Claude frames with lines SHALL show as an open block of the same kind. No other raw HTML SHALL be shown. Find SHALL open a closed block that holds the current match.
+
+#### Scenario: Long log
+- **WHEN** a reply has a `<details>` block with a summary and a list
+- **THEN** only the title shows, and choosing it shows the list
+
+#### Scenario: Still being written
+- **WHEN** the end of the block has not arrived yet
+- **THEN** what arrived is already in the block, and the text after its end is outside of it
+
+### Requirement: A table can be copied
+A table SHALL offer to copy it while the pointer or the focus is on it. The copy SHALL be a table where rich text can be pasted, and its Markdown elsewhere.
+
+#### Scenario: Paste into an editor
+- **WHEN** the user copies a table and pastes it into a text file
+- **THEN** the file holds the Markdown of the table
+
+### Requirement: Code blocks can be read, run and previewed
+Long lines of a code block SHALL wrap until the user turns that off for the block. A shell block of a finished reply SHALL offer to run it, which opens a terminal in the folder of the session with that command. A Markdown block SHALL show what it makes, and its source on request. Copy SHALL always give the source.
+
+#### Scenario: Run a command
+- **WHEN** the user chooses "Run" on a shell block
+- **THEN** the side panel shows a new terminal of the session's folder, named after the command, in which it runs once
+
+#### Scenario: Folder is gone
+- **WHEN** the folder of the session no longer exists
+- **THEN** its shell blocks do not offer to run

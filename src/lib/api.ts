@@ -519,6 +519,8 @@ export const api = {
   /** Returns the terminal in which the action runs, also when it was running already. */
   projectActionRun: ({ projectId, sessionId }: FolderRef, id: string) =>
     invoke<TerminalRef>('project_action_run', { projectId, sessionId, id }),
+  folderCommandRun: ({ projectId, sessionId }: FolderRef, command: string) =>
+    invoke<TerminalRef>('folder_command_run', { projectId, sessionId, command }),
   gitBranches: ({ projectId, sessionId }: FolderRef) => invoke<BranchInfo>('git_branches', { projectId, sessionId }),
   gitRemoteBranches: (projectId: string) => invoke<string[]>('git_remote_branches', { projectId }),
   gitRemoteStatus: ({ projectId, sessionId }: FolderRef) => invoke<GitRemoteStatus | null>('git_remote_status', { projectId, sessionId }),

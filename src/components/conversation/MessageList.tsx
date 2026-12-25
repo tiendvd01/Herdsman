@@ -1,4 +1,4 @@
-import { findText, renderedMatches } from '@/lib/renderedFind';
+import { findText, renderedMatches, reveal } from '@/lib/renderedFind';
 // Long conversations use a virtual list; each row subscribes on its own so deltas only re-render the live part.
 import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { motion } from 'motion/react';
@@ -420,6 +420,7 @@ export function MessageList({ sessionId, visible = true, projectId, provider, wo
     if (!row || !viewport || row.closest('[inert], [hidden]')) return;
     const range = renderedMatches(row, query.trim(), occurrence)[0];
     if (!range) return;
+    reveal(range);
     const name = 'conversation-find';
     const highlight = CSS.highlights.get(name) ?? new Highlight();
     highlight.add(range);
@@ -445,6 +446,7 @@ export function MessageList({ sessionId, visible = true, projectId, provider, wo
       setCited(undefined);
       return;
     }
+    reveal(range);
     const name = 'conversation-citation';
     const highlights = CSS.highlights;
     const highlight = new Highlight();

@@ -1,7 +1,7 @@
 // khối mermaid/chart được chuyển sang component vẽ; khi đang stream thì hiện code thô;
 // khối lỗi hiện lại mã nguồn. Việc vẽ SVG thật kiểm trong app (quickstart #2, #3).
-import { describe, expect, it } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { ToolCard } from '@/components/conversation/ToolCard';
 import { Markdown } from '@/components/conversation/Markdown';
@@ -56,6 +56,72 @@ describe('Markdown', () => {
   it('công thức KaTeX', () => {
     const { container } = render(<Markdown text={'$$E = mc^2$$'} />);
     expect(container.querySelector('.katex')).not.toBeNull();
+  });
+});
+
+describe('Collapsed blocks', () => {
+  const blocks = (text: string) => {
+    const { container } = render(<Markdown text={text} />);
+    return [...container.querySelectorAll('details')].map((block) => [
+      block.querySelector(':scope > summary')?.textContent, block.open, block.querySelector(':scope > div')?.textContent?.trim(),
+    ]);
+  };
+
+  it('holds the Markdown between the tags, with the title and the code in it', () => {
+    const { container } = render(<Markdown text={'<details>\n<summary>Log of <code>a.ts</code></summary>\n\n- one\n- two\n\n</details>\n\nAfter'} />);
+    const block = container.querySelector('details')!;
+    expect(block.open).toBe(false);
+    expect(block.querySelector('summary code')?.textContent).toBe('a.ts');
+    expect([...block.querySelectorAll('li')].map((item) => item.textContent)).toEqual(['one', 'two']);
+    expect(container.querySelector('.prose-hs > p')?.textContent).toBe('After');
+  });
+
+  it('reads every form that agents and GitHub write', () => {
+    expect(blocks('> <details open><summary>Quoted</summary>\n>\n> text\n>\n> </details>')).toEqual([['Quoted', true, 'text']]);
+    expect(blocks('- item\n\n  <details>\n\n  <summary>In a list</summary>\n\n  text\n\n  </details>')).toEqual([['In a list', false, 'text']]);
+    expect(blocks('<details><summary>Tight</summary>words <b>here</b></details>')).toEqual([['Tight', false, 'words here']]);
+    expect(blocks('<details>\n\nno title, no end')).toEqual([['Details', false, 'no title, no end']]);
+    expect(blocks('<details><summary>Outer</summary>\n\n<details><summary>Inner</summary>\n\ndeep\n\n</details>\n\n</details>'))
+      .toEqual([['Outer', false, 'Innerdeep'], ['Inner', false, 'deep']]);
+    expect(blocks('</details>\n\ntext')).toEqual([]);
+  });
+
+  it('shows no other raw HTML from inside a block', () => {
+    const { container } = render(<Markdown text={'<details onclick="x()"><summary><img src=x onerror="alert(1)">Title</summary>\n\n<script>alert(1)</script>\n\n</details>'} />);
+    expect(container.querySelector('img, script, [onclick]')).toBeNull();
+    expect(container.querySelector('summary')?.textContent).toBe('Title');
+  });
+
+  it('frames an insight of Claude, but not one in a code block', () => {
+    const insight = '`★ Insight ─────────`\n- first\n- second\n`───────────────────`';
+    expect(blocks(`Before\n\n${insight}\nAfter`)).toEqual([['★ Insight', true, 'first\nsecond']]);
+    expect(blocks('```text\n' + insight + '\n```')).toEqual([]);
+  });
+});
+
+describe('Tables and Markdown blocks', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('copies a table as its Markdown and as a table', async () => {
+    const write = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { clipboard: { write } });
+    vi.stubGlobal('ClipboardItem', class { constructor(readonly data: Record<string, Blob>) {} });
+    render(<Markdown text={'Intro\n\n> | a | b |\n> |---|---|\n> | **1** | `x|y` |\n\nOutro'} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy table' }));
+    expect(await screen.findByText('Copied')).toBeTruthy();
+    const { data } = write.mock.calls[0][0][0];
+    expect(await data['text/plain'].text()).toBe('| a | b |\n|---|---|\n| **1** | `x|y` |');
+    expect(await data['text/html'].text()).toContain('<strong>1</strong>');
+  });
+
+  it('shows what a Markdown block makes, and its source on request', () => {
+    const { container } = render(<Markdown text={'```markdown\n## Title\n- point\n```'} />);
+    expect(screen.getByRole('heading', { name: 'Title' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Wrap lines' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Source' }));
+    expect(container.querySelector('pre')?.textContent).toBe('## Title\n- point');
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    expect(container.querySelector('pre')).toBeNull();
   });
 });
 
