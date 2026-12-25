@@ -20,7 +20,8 @@ import { dot, FilterButtons, GitHubListLayout, GitHubRow, listDrawerClass, match
 import { Ago } from './GitHubTimeline';
 import { IssueDetails, type ListedIssue } from './IssueDetails';
 import { keepWhileOffline } from './PullRequestActivity';
-import { PULL_COLOR, PullRequestAuthor } from './PullRequestDetails';
+import { PullRequestAuthor } from './PullRequestDetails';
+import { PULL_COLOR } from './pullState';
 import { itemKey, useInbox, useInboxRead } from './useInbox';
 
 const inboxName = 'issue-mentions';
@@ -133,7 +134,13 @@ export function IssuesView() {
     if (issue.unread) void read.markRead([issue]);
   }
   useEffect(() => {
-    if (!issueToOpen || !mentions.data) return;
+    if (!issueToOpen) return;
+    if (typeof issueToOpen !== 'string') {
+      setIssueToOpen(null);
+      openDetails(flagged({ ...issueToOpen, title: `Issue #${issueToOpen.number}`, updatedAt: '' }), view);
+      return;
+    }
+    if (!mentions.data) return;
     setIssueToOpen(null);
     setView('inbox');
     const mention = mentions.data.find(({ threadId }) => threadId === issueToOpen);

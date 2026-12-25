@@ -1,12 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
-import { isTauri } from '@tauri-apps/api/core';
-import { api } from './api';
+import { invoke, isTauri } from '@tauri-apps/api/core';
+import type { PullRequestSnapshot } from '@/components/layout/PullRequests';
+import { api, errCode, errMsg } from './api';
 
 export const qk = {
   appInfo: ['appInfo'] as const,
   projects: ['projects'] as const,
   removedProjects: ['projects', 'removed'] as const,
   savedProjects: ['projects', 'saved'] as const,
+  pullRequests: ['pull-requests'] as const,
   allSessions: ['sessions'] as const,
   sessionList: ['sessions', 'list'] as const,
   session: (id: string) => ['sessions', 'one', id] as const,
@@ -46,6 +48,18 @@ export const useGitHubProjects = () => useQuery({
   queryFn: api.githubProjects,
   enabled: isTauri(),
   refetchInterval: 60_000,
+});
+/** The pull requests of the projects, as this account reads them. */
+export const pullRequestsQuery = (githubAccount: string | null) => ({
+  queryKey: [...qk.pullRequests, githubAccount],
+  queryFn: async (): Promise<PullRequestSnapshot> => {
+    try {
+      return await invoke<PullRequestSnapshot>('pull_requests_refresh', { githubAccount });
+    } catch (error) {
+      if (errCode(error) === 'offline') throw error;
+      return { error: errMsg(error), projects: {} };
+    }
+  },
 });
 /** The listed sessions of all projects. */
 export const sessionListQuery = { queryKey: qk.sessionList, queryFn: api.sessionList };

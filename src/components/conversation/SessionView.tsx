@@ -1,5 +1,5 @@
 // Keeps streaming while it is mounted, also when another session is on view.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { motion } from 'motion/react';
 import { RotateCcw } from 'lucide-react';
@@ -23,6 +23,7 @@ import { cacheTerminal } from '@/components/terminal/TerminalPanel';
 import { COLUMN, MessageList, type CiteMessage } from './MessageList';
 import { CitationCard } from './CitationCard';
 import { RunCommand } from './CodeBlock';
+import { SessionFolder } from './fileLinks';
 import { readCitations, withCitations, type Citation } from '@/lib/citations';
 import { EmptySession } from './EmptySession';
 import { SessionTasks } from './SessionTasks';
@@ -191,12 +192,13 @@ export function SessionView({ session, visible = true }: { session: Session; vis
   const jumpToCitation = useCallback(({ source, text }: Citation) => {
     if (!source || !jumpToCitationRef.current?.(source, text)) toast('The cited message is no longer in this conversation.', 'error');
   }, []);
+  const folder = useMemo<Folder>(() => ({ projectId: session.project_id, sessionId: session.id, path: session.work_dir }),
+    [session.id, session.project_id, session.work_dir]);
   const starting = useRef(false);
   const runCommand = useCallback(async (command: string) => {
     // A double click must not run it twice.
     if (starting.current) return;
     starting.current = true;
-    const folder: Folder = { projectId: session.project_id, sessionId: session.id, path: session.work_dir };
     try {
       const terminal = await api.folderCommandRun(folder, command);
       await cacheTerminal(qc, folder, terminal);
@@ -206,7 +208,7 @@ export function SessionView({ session, visible = true }: { session: Session; vis
     } finally {
       starting.current = false;
     }
-  }, [qc, session.id, session.project_id, session.work_dir]);
+  }, [qc, folder]);
   const canFork = canCompose && session.engine === 'claude' && !changedAgent(session) && !working && !view?.hasQueuedPrompts;
   const canEdit = session.engine !== 'echo' && canCompose && (needsResume || (!view?.closed && status === 'idle')) && !view?.syncError && !view?.hasQueuedPrompts;
   const editMessage = useCallback((message: string, seq: number) => {
@@ -243,11 +245,13 @@ export function SessionView({ session, visible = true }: { session: Session; vis
       ) : isEmpty && !working && !sending ? (
         <EmptySession />
       ) : (
-        <RunCommand.Provider value={folderGone ? null : runCommand}>
-          <MessageList key={session.id} sessionId={session.id} visible={visible} projectId={session.project_id} provider={session.provider_id} workDir={session.work_dir} working={working} agentName={agentName}
-            sendCount={sendCount} workers={workers} onCite={canCompose && !answering ? cite : undefined} jumpToCitationRef={jumpToCitationRef}
-            onEditMessage={canEdit ? editMessage : undefined} onFork={canFork ? forkConversation : undefined} />
-        </RunCommand.Provider>
+        <SessionFolder.Provider value={folderGone ? null : folder}>
+          <RunCommand.Provider value={folderGone ? null : runCommand}>
+            <MessageList key={session.id} sessionId={session.id} visible={visible} projectId={session.project_id} provider={session.provider_id} workDir={session.work_dir} working={working} agentName={agentName}
+              sendCount={sendCount} workers={workers} onCite={canCompose && !answering ? cite : undefined} jumpToCitationRef={jumpToCitationRef}
+              onEditMessage={canEdit ? editMessage : undefined} onFork={canFork ? forkConversation : undefined} />
+          </RunCommand.Provider>
+        </SessionFolder.Provider>
       )}
       {view?.syncError && !view.error ? (
         <div className={`${COLUMN} pb-2`}>

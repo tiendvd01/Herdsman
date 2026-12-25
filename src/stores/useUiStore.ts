@@ -73,6 +73,13 @@ export function newSessionChats(state: Pick<UiState, 'newSessionChats'>, project
   return state.newSessionChats[projectId] ?? { chats: [key], current: key };
 }
 
+/** An issue or a pull request, as this account reads it. */
+interface GitHubItemRef {
+  account: string;
+  repository: string;
+  number: number;
+}
+
 interface UiState {
   projectId: string | null;
   /** On view in each project: a session, null for a new session chat, no entry for the first of the list. */
@@ -180,12 +187,12 @@ interface UiState {
   /** Settings are a dialog over the screen on view (not persisted). */
   settingsOpen: boolean;
   setSettingsOpen: (open: boolean) => void;
-  /** The ID of a GitHub notification whose issue the Issues screen has to open (not persisted). */
-  issueToOpen: string | null;
-  setIssueToOpen: (threadId: string | null) => void;
+  /** The issue that the Issues screen has to open, or the ID of its GitHub notification (not persisted). */
+  issueToOpen: string | GitHubItemRef | null;
+  setIssueToOpen: (issue: string | GitHubItemRef | null) => void;
   /** The same for a pull request and the Pull Requests screen. */
-  pullToOpen: string | null;
-  setPullToOpen: (threadId: string | null) => void;
+  pullToOpen: string | GitHubItemRef | null;
+  setPullToOpen: (pull: string | GitHubItemRef | null) => void;
   zoomIn: () => void;
   zoomOut: () => void;
   zoomReset: () => void;
