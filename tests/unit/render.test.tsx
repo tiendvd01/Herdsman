@@ -3,8 +3,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ToolCard } from '@/components/conversation/ToolCard';
 import { Markdown } from '@/components/conversation/Markdown';
+import { app } from '../../src-tauri/tauri.conf.json';
 
 describe('Markdown', () => {
   it('bảng GFM và không chạy HTML thô', () => {
@@ -51,6 +53,25 @@ describe('Markdown', () => {
     const { container } = render(<Markdown text={'$$\\frac{$$\n\n# Next heading'} />);
     expect(container.querySelector('.katex-error')?.textContent).toBe('\\frac{');
     expect(screen.getByRole('heading', { name: 'Next heading' })).toBeTruthy();
+  });
+
+  it('loads no picture from the web but those on GitHub', () => {
+    const { container } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Markdown text={'![Plan](https://example.com/a.png?q=1) [![CI](https://example.com/ci.svg)](https://example.com/ci) ![Logo](https://raw.githubusercontent.com/acme/api/main/logo.png)'} />
+      </QueryClientProvider>,
+    );
+    expect(Array.from(container.querySelectorAll('img'), (image) => image.src)).toEqual(['https://raw.githubusercontent.com/acme/api/main/logo.png']);
+    expect(screen.getAllByRole<HTMLAnchorElement>('link').map((link) => [link.textContent, link.href]))
+      .toEqual([['Plan', 'https://example.com/a.png?q=1'], ['CI', 'https://example.com/ci']]);
+  });
+
+  it('draws charts and diagrams under a policy that names every host', () => {
+    const sources = Object.values(app.security.csp).join(' ').split(' ').filter((source) => /^(https?|wss?):|\*/.test(source));
+    expect(sources).toEqual([
+      'https://github.com', 'https://avatars.githubusercontent.com', 'https://user-images.githubusercontent.com', 'https://raw.githubusercontent.com',
+      'http://ipc.localhost', 'https://ipc.localhost',
+    ]);
   });
 
   it('công thức KaTeX', () => {

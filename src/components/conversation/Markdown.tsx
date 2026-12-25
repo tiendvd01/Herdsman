@@ -8,6 +8,7 @@ import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 import rehypeKatex from 'rehype-katex';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
+import { GitHubImage, InLink } from '@/components/layout/GitHubDetailMarkdown';
 import { TaskBox } from '@/components/ui/checkbox';
 import { CodeBlock } from './CodeBlock';
 import { CopyButton } from './CopyButton';
@@ -61,9 +62,13 @@ function makeComponents(streaming: boolean, sessionId?: string, openFile?: OpenF
   return {
     a: ({ href, children }) => {
       const path = openFile && markdownFilePath(href);
-      return path && sessionId && openFile ? (
-        <FileLink sessionId={sessionId} {...fileReference(path)} open={openFile}>{children}</FileLink>
-      ) : sessionId ? <ConversationLink href={href}>{children}</ConversationLink> : <WebLink href={href}>{children}</WebLink>;
+      return (
+        <InLink.Provider value>
+          {path && sessionId && openFile ? (
+            <FileLink sessionId={sessionId} {...fileReference(path)} open={openFile}>{children}</FileLink>
+          ) : sessionId ? <ConversationLink href={href}>{children}</ConversationLink> : <WebLink href={href}>{children}</WebLink>}
+        </InLink.Provider>
+      );
     },
     pre: ({ node, children }) => {
       const code = node?.children[0];
@@ -99,7 +104,8 @@ function makeComponents(streaming: boolean, sessionId?: string, openFile?: OpenF
     input: ({ checked }) => <TaskBox checked={checked} />,
     img: ({ src, alt }) => {
       const path = markdownFilePath(src);
-      return path && sessionId ? <FileImage sessionId={sessionId} path={path} alt={alt} /> : <img src={src} alt={alt} />;
+      if (path) return sessionId ? <FileImage sessionId={sessionId} path={path} alt={alt} /> : <img src={src} alt={alt} />;
+      return <>{src ? <GitHubImage src={src} alt={alt} /> : alt}</>;
     },
   };
 }

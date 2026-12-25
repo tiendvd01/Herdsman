@@ -47,7 +47,7 @@ it('shows a picture that a reply names by its path, and says when there is none'
   expect(picture.querySelector('img')?.getAttribute('src')).toBe('blob:picture');
   expect(calls.sessionFileImage).toHaveBeenCalledWith(sessionId, '/Users/dev/my shots/after.png');
   expect(await screen.findByText(/gone\.png: Image unavailable/)).toBeTruthy();
-  expect(screen.getByRole('img', { name: 'Web' }).getAttribute('src')).toBe('https://example.com/a.png');
+  expect(screen.getByRole('link', { name: 'Web' }).getAttribute('href')).toBe('https://example.com/a.png');
 });
 
 it('asks for no file where there is no session, such as in a note', () => {

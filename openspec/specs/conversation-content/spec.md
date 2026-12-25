@@ -60,6 +60,17 @@ A picture that a reply names by the path of a file SHALL show in the reply, also
 - **WHEN** an agent has read three screenshots
 - **THEN** three thumbnails show below its steps, until the work of the turn is folded
 
+### Requirement: Nothing loads from the web by itself
+What an agent writes SHALL NOT make the app request something from the web without the user, because the address can carry what the agent has read. A picture of another host than GitHub SHALL show as a link with its name. A chart or a diagram SHALL NOT load data or pictures. The same SHALL hold for plans, questions, side questions, notes and the preview of Markdown files, and in development too.
+
+#### Scenario: Picture on the web
+- **WHEN** a reply has a picture of example.com
+- **THEN** nothing is requested from example.com, and choosing the link opens the picture in the browser
+
+#### Scenario: Chart with data on the web
+- **WHEN** a reply has a chart whose data is at an address on the web
+- **THEN** nothing is requested, and the chart stays empty
+
 ### Requirement: Links open where the user works
 A link to a pull request or an issue SHALL show its kind, and the state of a pull request that the app knows. When the repository is one of a project, choosing the link SHALL open the item in the app, and with Cmd or Ctrl on GitHub. A link that points into an item, such as to a comment, SHALL open on GitHub. The menu of such a link SHALL offer both places and the address.
 
