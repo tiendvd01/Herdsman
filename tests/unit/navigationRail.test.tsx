@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { NavigationRail } from '@/components/layout/NavigationRail';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -61,10 +61,10 @@ it('shows how much is unread, as a dot while folded, and keeps the Settings shor
   expect(within(pulls).queryByText('2')).toBeNull();
   expect(pulls.querySelector('[data-slot="unread-dot"]')).not.toBeNull();
 
-  act(() => useUiStore.getState().setScreen('settings'));
   const settings = screen.getByRole('button', { name: 'Settings' });
-  expect(settings.getAttribute('aria-current')).toBe('page');
   expect(settings.getAttribute('aria-keyshortcuts')).toBeTruthy();
+  fireEvent.click(settings);
+  expect(useUiStore.getState()).toMatchObject({ settingsOpen: true, screen: 'projects' });
 });
 
 it('lets the user resize the open rail', () => {

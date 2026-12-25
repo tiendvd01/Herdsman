@@ -227,7 +227,7 @@ describe('terminals of the folder on view', () => {
     fireEvent.mouseDown(second, { button: 0 });
     const connection = await screen.findByText('Connected to t2');
 
-    act(() => useUiStore.getState().setScreen('settings'));
+    act(() => useUiStore.getState().setScreen('notes'));
     expect(screen.getByText('Connected to t2')).toBe(connection);
     expect(connection.closest('[role="tabpanel"][hidden]')).toBeTruthy();
 

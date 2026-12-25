@@ -33,9 +33,10 @@ export const RAIL_SCREENS = [
   { id: 'dashboard', name: 'Dashboard', Icon: LayoutDashboard, group: 'monitor' },
   { id: 'hc-terminals', name: 'HC Terminals', Icon: Terminal, group: 'monitor' },
   { id: 'processes', name: 'Resources', Icon: Activity, group: 'monitor' },
-  // No group: it sits apart at the bottom of the rail.
-  { id: 'settings', name: 'Settings', Icon: Settings },
-] satisfies { id: Screen; name: string; Icon: typeof Folders; group?: RailGroup }[];
+] satisfies { id: Screen; name: string; Icon: typeof Folders; group: RailGroup }[];
+
+/** No screen but a dialog, so it sits apart at the bottom of the rail. */
+const SETTINGS = { id: 'settings', name: 'Settings', Icon: Settings } as const;
 
 /** A button in the padding and the outline of the panel, with the ground on both sides. */
 const FOLDED = '(var(--spacing) * 17 + 3px)';
@@ -43,6 +44,7 @@ const FOLDED = '(var(--spacing) * 17 + 3px)';
 export function NavigationRail({ unread, mentionsUnread = 0 }: { unread: number; mentionsUnread?: number }) {
   const screen = useUiStore((s) => s.screen);
   const setScreen = useUiStore((s) => s.setScreen);
+  const setSettingsOpen = useUiStore((s) => s.setSettingsOpen);
   const railWidth = useUiStore((s) => s.railWidth);
   const setRailWidth = useUiStore((s) => s.setRailWidth);
   const settingsKey = effectiveShortcut('settings', useShortcutBindings());
@@ -61,16 +63,16 @@ export function NavigationRail({ unread, mentionsUnread = 0 }: { unread: number;
   const unreadCount: Partial<Record<Screen, number>> = { 'pull-requests': unread, 'issue-mentions': mentionsUnread };
   const toggleLabel = expanded ? 'Collapse navigation' : 'Expand navigation';
   const ToggleIcon = expanded ? PanelLeftClose : PanelLeftOpen;
-  const screenButton = ({ id, name, Icon }: (typeof RAIL_SCREENS)[number], color?: string) => {
-    const count = unreadCount[id] ?? 0;
+  const screenButton = ({ id, name, Icon }: (typeof RAIL_SCREENS)[number] | typeof SETTINGS, color?: string) => {
+    const count = id === 'settings' ? 0 : unreadCount[id] ?? 0;
     const current = screen === id || (id === 'project-list' && screen === 'projects');
     return (
       <Tooltip key={id} content={count > 0 ? `${name}, unread notifications` : name} side="right">
         <Button variant="ghost" size="sm" className={cn('h-9 min-w-0 shrink-0 justify-start gap-1 px-0',
             current && 'border-edge bg-selected font-semibold hover:bg-selected active:bg-selected')}
           aria-label={count > 0 ? `${name}, ${count} unread` : name} aria-current={current ? 'page' : undefined}
-          aria-keyshortcuts={id === 'settings' ? shortcutLabel(settingsKey, true) : undefined}
-          onClick={() => setScreen(id)}>
+          {...(id === 'settings' && { 'aria-haspopup': 'dialog', 'aria-keyshortcuts': shortcutLabel(settingsKey, true) })}
+          onClick={() => id === 'settings' ? setSettingsOpen(true) : setScreen(id)}>
           {/* As wide as the folded button inside its outline, so the icon stays in place while the rail opens and closes. */}
           <span className="flex w-[calc(--spacing(9)-3px)] shrink-0 justify-center">
             <span style={{ '--tint': color } as CSSProperties}
@@ -139,7 +141,7 @@ export function NavigationRail({ unread, mentionsUnread = 0 }: { unread: number;
         ))}
         <div className="mt-auto shrink-0 pt-2">
           <div className={cn('flex gap-0.5 border-t border-edge/30 pt-2', expanded ? '*:first:flex-1' : 'flex-col')}>
-            {RAIL_SCREENS.filter((entry) => !entry.group).map((entry) => screenButton(entry))}
+            {screenButton(SETTINGS)}
             <Tooltip content={toggleLabel} side="right">
               <Button variant="muted" size="icon" aria-label={toggleLabel} aria-expanded={expanded}
                 className="size-9 shrink-0" onClick={() => setExpanded((value) => !value)}>

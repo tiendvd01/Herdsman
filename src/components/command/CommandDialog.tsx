@@ -105,11 +105,12 @@ export function CommandDialog() {
       if ((id === 'open-in-zed' || id === 'workspace-terminal') && !hasFolder) return;
       const zoom = id === 'in' || id === 'out' || id === 'reset' || id.startsWith('text-');
       const dialog = isDialogOpen();
-      const insidePalette = ui.cmdOpen && (id === 'palette' || id === 'quick-open' || id === 'settings');
-      if (dialog && !insidePalette && !zoom && id !== 'close-tab' && !id.startsWith('tab-')) return;
+      // The theme changes in place, so Settings can show it.
+      const worksInDialog = zoom || id === 'theme' || (ui.cmdOpen && (id === 'palette' || id === 'quick-open' || id === 'settings'));
+      if (dialog && !worksInDialog && id !== 'close-tab' && !id.startsWith('tab-')) return;
       e.preventDefault();
       e.stopPropagation();
-      if ((e.repeat && !zoom) || (dialog && !insidePalette && !zoom)) return;
+      if ((e.repeat && !zoom) || (dialog && !worksInDialog)) return;
       switch (id) {
         case 'quick-open':
           ui.setCmdOpen(!ui.cmdOpen || !modeRef.current);
@@ -119,7 +120,7 @@ export function CommandDialog() {
           ui.setCmdOpen(!ui.cmdOpen || modeRef.current);
           changeMode(false);
           break;
-        case 'settings': ui.setCmdOpen(false); ui.setScreen('settings'); break;
+        case 'settings': ui.setCmdOpen(false); ui.setSettingsOpen(true); break;
         case 'add-project': ui.setScreen('projects'); ui.setAddProjectOpen(true); break;
         case 'new-session': if (ui.projectId) showNewSession(ui.projectId); break;
         case 'new-note': ui.setNoteDialog({}); break;
@@ -378,8 +379,8 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
     { label: rightOpen ? 'Hide side panel' : 'Show side panel', kbd: hotkey('side-panel'), Icon: PanelRight, run: () => toggleSidebar('right') },
     { label: 'New note', kbd: hotkey('new-note'), Icon: NotebookPen, keywords: 'notes concept learn ai write', run: () => ui.setNoteDialog({}) },
     { label: 'Open notes', Icon: NotebookPen, keywords: 'notes concepts learned', run: () => ui.setScreen('notes') },
-    // Notes and Settings already have their own Open commands.
-    ...RAIL_SCREENS.filter(({ id }) => id !== 'notes' && id !== 'settings')
+    // Notes already have their own Open command.
+    ...RAIL_SCREENS.filter(({ id }) => id !== 'notes')
       .map(({ id, name, Icon }) => ({ label: `Open ${name}`, Icon, run: () => ui.setScreen(id) })),
     { label: 'Toggle theme', kbd: hotkey('theme'), Icon: Moon, run: cycleTheme },
     // zoom and content text size
@@ -389,8 +390,8 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
     { label: `Increase text size (${contentPx(contentStep)}px)`, kbd: hotkey('text-in'), Icon: ALargeSmall, run: ui.contentBigger, keywords: 'font text size bigger' },
     { label: `Decrease text size (${contentPx(contentStep)}px)`, kbd: hotkey('text-out'), Icon: ALargeSmall, run: ui.contentSmaller, keywords: 'font text size smaller' },
     { label: 'Reset text size', kbd: hotkey('text-reset'), Icon: ALargeSmall, run: ui.contentReset, keywords: 'font text size default' },
-    { label: 'Open settings', category: 'Settings', kbd: hotkey('settings'), Icon: Settings, run: () => ui.setScreen('settings') },
-    { label: 'Appearance', category: 'Settings', Icon: Paintbrush, keywords: 'settings theme font', run: () => ui.setScreen('settings') },
+    { label: 'Open settings', category: 'Settings', kbd: hotkey('settings'), Icon: Settings, run: () => ui.setSettingsOpen(true) },
+    { label: 'Appearance', category: 'Settings', Icon: Paintbrush, keywords: 'settings theme font', run: () => ui.setSettingsOpen(true) },
   ];
   for (const c of commands) {
     const group = c.category ?? 'Actions';
