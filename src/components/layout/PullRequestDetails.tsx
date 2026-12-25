@@ -12,6 +12,7 @@ import { CopyGitHubLinkButton } from './CopyGitHubLinkButton';
 import { GitHubAvatar } from './GitHubAvatar';
 import { GitHubDetail } from './GitHubDetail';
 import { ItemFooter, PullRequestActions, PullRequestFields, useGitHubItem } from './GitHubItem';
+import { Ago } from './GitHubTimeline';
 import { PullRequestCode } from './PullRequestCode';
 import { PullRequestActivityFeedback, PullRequestCi, PullRequestDescription, PullRequestStatusChip, PullRequestTimeline, usePullRequestActivity, type TimelineStart } from './PullRequestActivity';
 
@@ -57,24 +58,25 @@ export const PULL_COLOR: Record<string, string> = {
   Closed: 'text-destructive',
 };
 
-/** Yellow only for what the user can act on, such as a requested review or the own branch that is behind. Blue only for what runs. */
+/** The review and the base branch are left out when there is nothing to tell. Yellow only for what the user can act on, such as a requested review or the own branch that is behind. Blue only for what runs. */
 export function pullRequestProgress(pr: Omit<PullRequest, 'role'> & { role?: PullRequest['role'] }) {
   const status = pr.state?.toLowerCase();
   const state: Status = status === 'merged' ? { value: 'Merged', variant: 'merged', icon: GitMerge }
     : status === 'closed' ? { value: 'Closed', variant: 'danger', icon: GitPullRequestClosed }
     : pr.isDraft ? { value: 'Draft', variant: 'muted', icon: GitPullRequestDraft }
     : { value: 'Open', variant: 'success', icon: GitPullRequest };
-  const base: Status = pr.mergeStateStatus === 'BEHIND'
-    ? { value: `Update from ${pr.baseRefName || 'base branch'}`, variant: pr.role === 'authored' ? 'warn' : 'muted', icon: ArrowDownToLine }
-    : pr.mergeStateStatus === 'DIRTY'
-      ? { value: 'Merge conflict', variant: 'danger', icon: GitMergeConflict }
-      : pr.mergeStateStatus === 'UNKNOWN' ? unknown : { value: 'No update reported', variant: 'muted', icon: Check };
+  const review = reviewStatus[pr.reviewDecision ?? ''];
+  const over = status === 'merged' || status === 'closed';
+  const base: Status | undefined = over || pr.mergeStateStatus === 'UNKNOWN' ? undefined
+    : pr.mergeStateStatus === 'BEHIND' ? { value: `Update from ${pr.baseRefName || 'base branch'}`, variant: pr.role === 'authored' ? 'warn' : 'muted', icon: ArrowDownToLine }
+    : pr.mergeStateStatus === 'DIRTY' ? { value: 'Merge conflict', variant: 'danger', icon: GitMergeConflict }
+    : { value: 'No update reported', variant: 'muted', icon: Check };
   return [
     { label: 'Status', ...state },
     { label: 'CI', ...(ciStatus[pr.ci ?? ''] ?? unknown) },
-    { label: 'Review', ...(reviewStatus[pr.reviewDecision ?? ''] ?? unknown),
-      ...(pr.role === 'requested' && pr.reviewDecision === 'REVIEW_REQUIRED' && { variant: 'warn' as const }) },
-    { label: 'Base branch', ...base },
+    ...(review ? [{ label: 'Review', ...review,
+      ...(pr.role === 'requested' && pr.reviewDecision === 'REVIEW_REQUIRED' && { variant: 'warn' as const }) }] : []),
+    ...(base ? [{ label: 'Base branch', ...base }] : []),
   ];
 }
 
@@ -125,8 +127,10 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
   const ciActivity = previousCommit ? undefined : current;
   const ci = ciActivity?.checks.data ? ciActivity.checks.data.state
     : ciActivity && pull?.headRefOid && ciActivity.headSha !== pull.headRefOid ? null : pull?.ci ?? null;
+  // The Inbox can open a pull request that no list has.
+  const reviewDecision = item ? item.reviewDecision : pull?.reviewDecision ?? null;
   const summaryWithProgress = summary && {
-    ...summary, number, ci, reviewDecision: pull?.reviewDecision ?? null,
+    ...summary, number, ci, reviewDecision,
     mergeStateStatus: pull?.mergeStateStatus ?? 'UNKNOWN', baseRefName: summary.baseRefName ?? '',
   };
   const [state, checks, ...progress] = summaryWithProgress ? pullRequestProgress(summaryWithProgress) : [];
@@ -155,7 +159,11 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
         status={state && <PullRequestStatusChip {...state} />}
         metadata={summary && <>
           <PullRequestAuthor author={pull?.author} />
-          <PullRequestUpdated updatedAt={summary.updatedAt} />
+          {item?.mergedAt ? (
+            <span className="inline-flex min-w-0 items-center gap-1.5">
+              Merged {item.mergedBy && <>by <PullRequestAuthor author={item.mergedBy} /></>}<Ago at={item.mergedAt} />
+            </span>
+          ) : <PullRequestUpdated updatedAt={summary.updatedAt} />}
           {Boolean(summary.headRefName || summary.baseRefName) && (
             <EarTag>{`${summary.headRefName || 'Unknown'} → ${summary.baseRefName || 'Unknown'}`}</EarTag>
           )}
@@ -169,7 +177,7 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
           )}
           {open && (
             <PullRequestActions control={control} title={summary.title} base={summary.baseRefName || 'the base branch'} ci={ci}
-              reviewDecision={pull?.reviewDecision ?? null} isDraft={summary.isDraft} own={pull?.role === 'authored'} />
+              reviewDecision={reviewDecision} isDraft={summary.isDraft} own={pull?.role === 'authored'} />
           )}
           {readButton}
           <CopyGitHubLinkButton url={url} label={`${repository} #${number}`} />

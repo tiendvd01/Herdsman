@@ -202,6 +202,10 @@ export interface PullItem extends ItemBase {
   mergeable: 'MERGEABLE' | 'CONFLICTING' | 'UNKNOWN';
   headRefOid: string;
   changedFiles: number;
+  /** Null when GitHub has none, for example because the repository requires no review. */
+  reviewDecision: string | null;
+  mergedAt: string | null;
+  mergedBy: GitHubActor | null;
   reviewRequests: Nodes<{ requestedReviewer: { login?: string; name?: string; avatarUrl?: string | null } | null }>;
   latestReviews: Nodes<{ state: string; author: GitHubActor | null }>;
   /** The latest 50. */

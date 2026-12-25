@@ -31,6 +31,7 @@ query($owner:String!, $name:String!, $number:Int!) {
         id state viewerCanClose viewerCanReopen viewerCanLabel viewerCanUpdate
         labels(first:50) { nodes { id name color } }
         isDraft mergeable headRefOid viewerDidAuthor changedFiles author { login avatarUrl(size:48) }
+        reviewDecision mergedAt mergedBy { login avatarUrl(size:48) }
         reviewRequests(first:20) { nodes { requestedReviewer { ... on User { login avatarUrl(size:48) } ... on Team { name avatarUrl(size:48) } } } }
         latestReviews(first:20) { nodes { state author { login avatarUrl(size:48) } } }
         comments(last:50) { nodes { id url createdAt body author { login avatarUrl(size:48) } } }
