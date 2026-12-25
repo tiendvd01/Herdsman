@@ -4,9 +4,11 @@ import { useEffect, useRef, useState } from 'react';
 import { Activity, CircleDot, Folders, GitPullRequest, Layers, LayoutDashboard, NotebookPen, PanelLeftClose, PanelLeftOpen, Plug, Settings, Terminal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Tooltip } from '@/components/ui/tooltip';
+import { RAIL } from '@/lib/layout';
 import { cn } from '@/lib/utils';
 import { effectiveShortcut, shortcutLabel, useShortcutBindings } from '@/lib/keyboardShortcuts';
 import { useUiStore, type Screen } from '@/stores/useUiStore';
+import { ResizeHandle } from './ResizeHandle';
 
 /** Settings has no name: it sits apart at the bottom of the rail. */
 const RAIL_GROUPS = [
@@ -34,8 +36,10 @@ export const RAIL_SCREENS = [
 export function NavigationRail({ unread, mentionsUnread = 0 }: { unread: number; mentionsUnread?: number }) {
   const screen = useUiStore((s) => s.screen);
   const setScreen = useUiStore((s) => s.setScreen);
+  const railWidth = useUiStore((s) => s.railWidth);
+  const setRailWidth = useUiStore((s) => s.setRailWidth);
   const settingsKey = effectiveShortcut('settings', useShortcutBindings());
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(true);
   const reduced = useReduceInterfaceMotion();
   const previousScreen = useRef(screen);
   useEffect(() => {
@@ -52,10 +56,11 @@ export function NavigationRail({ unread, mentionsUnread = 0 }: { unread: number;
   return (
     // The rail scrolls, so the focus ring of its first and last button needs room above and below. That room leaves clicks to the title bar.
     <motion.div
-      className="pointer-events-none -my-1.5 shrink-0"
-      style={{ width: 'calc(var(--spacing) * var(--rail-size, 14.5))' }}
+      className="pointer-events-none relative -my-1.5 shrink-0"
+      // The open fraction is animated, so dragging the handle changes the width at once.
+      style={{ width: `calc(var(--spacing) * 14.5 + (${railWidth}px - var(--spacing) * 14.5) * var(--rail-open, 0))` }}
       initial={false}
-      animate={{ '--rail-size': expanded ? 48 : 14.5 }}
+      animate={{ '--rail-open': expanded ? 1 : 0 }}
       transition={interfaceTransition(reduced, !expanded)}
     >
       <nav aria-label="Views" className="flex h-full flex-col overflow-y-auto px-2 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:pointer-events-auto">
@@ -113,6 +118,10 @@ export function NavigationRail({ unread, mentionsUnread = 0 }: { unread: number;
           </Button>
         </Tooltip>
       </nav>
+      {expanded && (
+        <ResizeHandle side="left" label="Resize navigation" className="pointer-events-auto" value={railWidth} min={RAIL.min} max={RAIL.max}
+          onChange={setRailWidth} onReset={() => setRailWidth(RAIL.def)} />
+      )}
     </motion.div>
   );
 }

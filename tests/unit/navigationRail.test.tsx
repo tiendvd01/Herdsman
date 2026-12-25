@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { NavigationRail } from '@/components/layout/NavigationRail';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { KEY_STEP, RAIL } from '@/lib/layout';
 import { useUiStore } from '@/stores/useUiStore';
 
 const renderRail = (unread = 0) => render(<TooltipProvider><NavigationRail unread={unread} /></TooltipProvider>);
@@ -23,21 +24,21 @@ it('shows the screens in three named groups, with Settings apart at the bottom',
   const settings = screen.getByRole('button', { name: 'Settings' });
   expect(settings.closest('[role="group"]')).toBeNull();
   // Settings comes after every group and before the control that opens the rail.
-  expect(names(screen.getByRole('navigation', { name: 'Views' })).slice(-2)).toEqual(['Settings', 'Expand navigation']);
+  expect(names(screen.getByRole('navigation', { name: 'Views' })).slice(-2)).toEqual(['Settings', 'Collapse navigation']);
 });
 
-it('separates the groups with lines while folded and names them while open', () => {
+it('starts open with named groups, and separates them with lines while folded', () => {
   const { container } = renderRail();
   const dividers = () => container.querySelectorAll('[data-slot="rail-divider"]').length;
-  expect(headings()).toEqual([]);
-  expect(dividers()).toBe(3);
-
-  fireEvent.click(screen.getByRole('button', { name: 'Expand navigation' }));
   expect(headings()).toEqual(['Work', 'Agents', 'Monitor']);
   expect(dividers()).toBe(3);
 
   fireEvent.click(screen.getByRole('button', { name: 'Collapse navigation' }));
   expect(headings()).toEqual([]);
+  expect(dividers()).toBe(3);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Expand navigation' }));
+  expect(headings()).toEqual(['Work', 'Agents', 'Monitor']);
   expect(dividers()).toBe(3);
 });
 
@@ -51,4 +52,19 @@ it('keeps the unread mark and the Settings shortcut', () => {
   const settings = screen.getByRole('button', { name: 'Settings' });
   expect(settings.getAttribute('aria-current')).toBe('page');
   expect(settings.getAttribute('aria-keyshortcuts')).toBeTruthy();
+});
+
+it('lets the user resize the open rail', () => {
+  useUiStore.setState({ railWidth: RAIL.def });
+  renderRail();
+  const handle = screen.getByRole('separator', { name: 'Resize navigation' });
+  fireEvent.keyDown(handle, { key: 'ArrowRight' });
+  expect(useUiStore.getState().railWidth).toBe(RAIL.def + KEY_STEP);
+  fireEvent.keyDown(handle, { key: 'End' });
+  expect(useUiStore.getState().railWidth).toBe(RAIL.max);
+  fireEvent.doubleClick(handle);
+  expect(useUiStore.getState().railWidth).toBe(RAIL.def);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Collapse navigation' }));
+  expect(screen.queryByRole('separator', { name: 'Resize navigation' })).toBeNull();
 });

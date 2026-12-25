@@ -2,7 +2,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { PermissionMode, Session, SessionStatus } from '@/lib/types';
-import { clampWidth, COMPOSER, LEFT, RIGHT } from '@/lib/layout';
+import { clampWidth, COMPOSER, LEFT, RAIL, RIGHT } from '@/lib/layout';
 import { DEFAULT_FONT } from '@/lib/fonts';
 import type { UsagePeriod } from '@/lib/usageSummary';
 import { clampContentStep, clampZoom, CONTENT_STEP, nextZoom, normalizeCodeFontSize, ZOOM_DEFAULT } from '@/lib/uiZoom';
@@ -109,6 +109,7 @@ interface UiState {
   rightWidth: number; // saved width of the right side panel (px)
   sidebarOpen: boolean;
   sidebarWidth: number; // saved width of the left sidebar (px)
+  railWidth: number; // saved width of the open navigation rail (px)
   composerHeight: number; // saved height of the expanded composer editor (px)
   theme: Theme;
   lightTheme: string;
@@ -166,6 +167,7 @@ interface UiState {
   setRightWidth: (px: number) => void;
   setSidebarOpen: (o: boolean) => void;
   setSidebarWidth: (px: number) => void;
+  setRailWidth: (px: number) => void;
   setComposerHeight: (px: number) => void;
   setTheme: (t: Theme) => void;
   setLightTheme: (id: string) => void;
@@ -249,6 +251,7 @@ export const useUiStore = create<UiState>()(
       rightWidth: RIGHT.def,
       sidebarOpen: true,
       sidebarWidth: LEFT.def,
+      railWidth: RAIL.def,
       composerHeight: COMPOSER.def,
       theme: 'system',
       lightTheme: 'light',
@@ -297,6 +300,7 @@ export const useUiStore = create<UiState>()(
       setRightWidth: (px) => set({ rightWidth: clampWidth(px, RIGHT) }),
       setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
       setSidebarWidth: (px) => set({ sidebarWidth: clampWidth(px, LEFT) }),
+      setRailWidth: (px) => set({ railWidth: clampWidth(px, RAIL) }),
       setComposerHeight: (px) => set({ composerHeight: clampWidth(px, COMPOSER) }),
       setTheme: (theme) => set({ theme }),
       setLightTheme: (id) => set({ lightTheme: isThemeId(id) ? id : 'light' }),
@@ -348,7 +352,7 @@ export const useUiStore = create<UiState>()(
         // Tabs that are gone: settled sessions are in the sidebar now, and outside conversations in the palette.
         const rightTab = p.rightTab === 'tasks' || p.rightTab === 'log' || p.rightTab === 'history' ? 'agents' : p.rightTab ?? current.rightTab;
         return { ...current, ...p,
-          rightTab, sidebarWidth: clampWidth(p.sidebarWidth, LEFT), rightWidth: clampWidth(p.rightWidth, RIGHT), composerHeight: clampWidth(p.composerHeight, COMPOSER), zoom: clampZoom(p.zoom), contentStep: clampContentStep(p.contentStep), codeFontSize: normalizeCodeFontSize(p.codeFontSize), lightTheme: isThemeId(p.lightTheme) ? p.lightTheme : 'light', darkTheme: isThemeId(p.darkTheme) ? p.darkTheme : 'dark', completionNotifications: p.completionNotifications !== false, completionSound: p.completionSound !== false };
+          rightTab, sidebarWidth: clampWidth(p.sidebarWidth, LEFT), railWidth: clampWidth(p.railWidth, RAIL), rightWidth: clampWidth(p.rightWidth, RIGHT), composerHeight: clampWidth(p.composerHeight, COMPOSER), zoom: clampZoom(p.zoom), contentStep: clampContentStep(p.contentStep), codeFontSize: normalizeCodeFontSize(p.codeFontSize), lightTheme: isThemeId(p.lightTheme) ? p.lightTheme : 'light', darkTheme: isThemeId(p.darkTheme) ? p.darkTheme : 'dark', completionNotifications: p.completionNotifications !== false, completionSound: p.completionSound !== false };
       },
       partialize: (s) => ({
         projectId: s.projectId,
@@ -362,6 +366,7 @@ export const useUiStore = create<UiState>()(
         lastActions: s.lastActions,
         sidebarOpen: s.sidebarOpen,
         sidebarWidth: s.sidebarWidth,
+        railWidth: s.railWidth,
         composerHeight: s.composerHeight,
         theme: s.theme,
         lightTheme: s.lightTheme,
