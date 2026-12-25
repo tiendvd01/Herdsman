@@ -7,7 +7,7 @@ Defines how the user finds and handles GitHub pull requests and issues in the ap
 ## Requirements
 
 ### Requirement: Add to chat adds only the link
-The details of a pull request or an issue, and each row of the Issues screen, SHALL offer "Add to chat". It SHALL let the user search for and pick a session or a new session of an open project, the projects of the item's repository first. It SHALL add only the link of the item to the end of the message box of the picked chat and show that chat. It SHALL NOT start a session or send anything.
+The details of a pull request or an issue, and each row of the Issues screen, SHALL offer "Add to chat". It SHALL let the user pick an open project, the projects of the item's repository first, then search for and pick one of its sessions or a new session. It SHALL add only the link of the item to the end of the message box of the picked chat and show that chat. It SHALL NOT start a session or send anything.
 
 #### Scenario: Session
 - **WHEN** the user adds pull request acme/api #4 to the session "Fix the save"
@@ -19,15 +19,19 @@ The details of a pull request or an issue, and each row of the Issues screen, SH
 
 #### Scenario: Projects of the repository first
 - **WHEN** two projects are open and only the second one has the repository of the item
-- **THEN** the sessions of the second project are listed first
+- **THEN** the second project is listed first and is chosen
 
 #### Scenario: New session by default
 - **WHEN** the user opens "Add to chat" on an item whose repository is that of an open project
 - **THEN** a new session of that project is the chosen chat until the user picks another one
 
+#### Scenario: Another project
+- **WHEN** the user picks another project
+- **THEN** only the sessions of that project are offered, and a new session of it is the chosen chat
+
 #### Scenario: Search
 - **WHEN** the user types "save" in the search of the chat select
-- **THEN** only the sessions and new sessions whose title, place or project contains "save", whatever the case, are listed, and Enter picks the first one
+- **THEN** only the sessions of the chosen project whose title or place contains "save", whatever the case, are listed, and Enter picks the first one
 
 #### Scenario: Mention in a comment
 - **WHEN** the user adds a notification about a comment that mentions them in issue acme/api #42
