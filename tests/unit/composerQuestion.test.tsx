@@ -23,7 +23,7 @@ const mac = vi.hoisted(() => ({ on: false }));
 vi.mock('@/lib/platform', () => ({ get IS_MAC() { return mac.on; }, TRAFFIC_LIGHTS_PAD: '' }));
 
 import { api } from '@/lib/api';
-import { clearComposerDraft, Composer, setComposerDraft, setComposerQuote, useDrafts } from '@/components/composer/Composer';
+import { addComposerCitation, clearComposerDraft, Composer, setComposerDraft, useDrafts } from '@/components/composer/Composer';
 import { QuestionCard } from '@/components/permission/QuestionCard';
 import { toast } from '@/components/ui/toast';
 import { useSessionStore } from '@/stores/useSessionStore';
@@ -267,15 +267,16 @@ it('gives a typed answer back when the request ends before the answer reaches th
   expect(messageBox().value).toBe('Neither');
 });
 
-it('leaves the message of the user as it is, with its file and its quote', async () => {
+it('leaves the message of the user as it is, with its file and its citations', async () => {
   setComposerDraft('s1', 'Then run the tests');
   const images = [{ id: 'a', name: 'plan.png', size: 1, media_type: 'image/png', data_b64: 'eA==' }];
   act(() => useDrafts.setState((drafts) => new Map(drafts).set('s1', { ...drafts.get('s1')!, images }), true));
-  setComposerQuote('s1', { rowKey: 'row', author: 'Claude', excerpt: 'All done', kind: 'reply' });
+  addComposerCitation('s1', { source: 'row', author: 'Claude', text: 'All done', comment: 'Check it' });
+  addComposerCitation('s1', { source: 'row', author: 'Claude', text: 'Tests pass' });
   show();
   ask(question('Which API?', ['Old', 'New']));
   expect(answerBox().value).toBe('');
-  expect(screen.queryByText('All done')).toBeNull();
+  expect(screen.queryByRole('list', { name: 'Citations' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Remove plan.png' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Attach files' })).toBeNull();
   fireEvent.paste(answerBox(), { clipboardData: { files: [new File(['x'], 'a.png', { type: 'image/png' })] } });
@@ -287,7 +288,10 @@ it('leaves the message of the user as it is, with its file and its quote', async
   act(() => field.focus());
   end('deny');
   expect(messageBox().value).toBe('Then run the tests');
-  expect(screen.getByText('All done')).toBeTruthy();
+  const chips = within(screen.getByRole('list', { name: 'Citations' })).getAllByRole('listitem');
+  expect(chips.map((chip) => chip.textContent)).toEqual(['Claude: All done', 'Claude: Tests pass']);
+  expect(within(chips[0]).getByRole('button', { name: 'Edit comment' })).toBeTruthy();
+  expect(within(chips[1]).getByRole('button', { name: 'Add comment' })).toBeTruthy();
   expect(button('Remove plan.png')).toBeTruthy();
   expect(document.activeElement).toBe(field);
   field.remove();

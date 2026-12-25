@@ -19,13 +19,15 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader } from '@/components/
 import { StatusDot } from '@/components/ui/status-dot';
 import { toast } from '@/components/ui/toast';
 import { WakeSteps } from '@/components/session/StartSteps';
-import { COLUMN, MessageList, type ConversationQuote } from './MessageList';
+import { COLUMN, MessageList, type CiteMessage } from './MessageList';
+import { CitationCard } from './CitationCard';
+import { readCitations, withCitations, type Citation } from '@/lib/citations';
 import { EmptySession } from './EmptySession';
 import { SessionTasks } from './SessionTasks';
 import { SetupStrip } from './SetupStrip';
 import { CoordinatorBar, WorkerStrip } from './WorkerStrip';
 import { BranchPicker, BranchLabel } from '@/components/composer/BranchPicker';
-import { Composer, setComposerQuote } from '@/components/composer/Composer';
+import { addComposerCitation, Composer } from '@/components/composer/Composer';
 import { isForMessageBox, useOpenQuestions } from '@/components/permission/openQuestion';
 import { QuestionCard } from '@/components/permission/QuestionCard';
 import { PermissionCard } from '@/components/permission/PermissionCard';
@@ -65,7 +67,7 @@ export function SessionView({ session, visible = true }: { session: Session; vis
   const [resuming, setResuming] = useState(false);
   const [nonce, setNonce] = useState(0);
   const [sendCount, setSendCount] = useState(0);
-  const [edited, setEdited] = useState<{ seq: number; text: string; id: string }>();
+  const [edited, setEdited] = useState<{ seq: number; text: string; citations: Citation[]; id: string }>();
   const [resending, setResending] = useState(false);
   const agentName = ENGINE_LABEL[session.engine] ?? 'Agent';
   const provider = useProvider(session.provider_id, session.engine);
@@ -182,21 +184,25 @@ export function SessionView({ session, visible = true }: { session: Session; vis
   const canCompose = !opening && !switching && !view?.error && (needsResume || (!view?.closed && !cannotContinue));
   const forkRef = useRef<((throughSeq: number) => Promise<void>) | null>(null);
   const forkConversation = useCallback(async (throughSeq: number) => { await forkRef.current?.(throughSeq); }, []);
-  const jumpToQuoteRef = useRef<((rowKey: string) => boolean) | null>(null);
-  const quoteMessage = useCallback((quote: ConversationQuote) => setComposerQuote(session.id, quote), [session.id]);
-  const jumpToQuote = useCallback((rowKey: string) => {
-    if (!jumpToQuoteRef.current?.(rowKey)) toast('The quoted message is no longer in this conversation.', 'error');
+  const jumpToCitationRef = useRef<((source: string, text: string) => boolean) | null>(null);
+  const cite = useCallback<CiteMessage>((citation, options) => addComposerCitation(session.id, citation, options), [session.id]);
+  const jumpToCitation = useCallback(({ source, text }: Citation) => {
+    if (!source || !jumpToCitationRef.current?.(source, text)) toast('The cited message is no longer in this conversation.', 'error');
   }, []);
   const canFork = canCompose && session.engine === 'claude' && !changedAgent(session) && !working && !view?.hasQueuedPrompts;
   const canEdit = session.engine !== 'echo' && canCompose && (needsResume || (!view?.closed && status === 'idle')) && !view?.syncError && !view?.hasQueuedPrompts;
-  const editMessage = useCallback((text: string, seq: number) => setEdited({ text, seq, id: crypto.randomUUID() }), []);
+  const editMessage = useCallback((message: string, seq: number) => {
+    const { text, citations } = readCitations(message);
+    setEdited({ text, citations, seq, id: crypto.randomUUID() });
+  }, []);
+  const editedMessage = edited && (!!edited.text.trim() || edited.citations.length > 0);
 
   async function resend() {
-    if (!edited?.text.trim() || resending || !canEdit) return;
+    if (!edited || !editedMessage || resending || !canEdit) return;
     setResending(true);
     try {
       if (needsResume) await resumeAgent();
-      await api.sessionEditPrompt(session.id, edited.seq, edited.text.trim(), edited.id);
+      await api.sessionEditPrompt(session.id, edited.seq, withCitations(edited.text.trim(), edited.citations), edited.id);
       setEdited(undefined);
     } catch (error) {
       toast(errMsg(error), 'error');
@@ -220,7 +226,7 @@ export function SessionView({ session, visible = true }: { session: Session; vis
         <EmptySession />
       ) : (
         <MessageList key={session.id} sessionId={session.id} visible={visible} projectId={session.project_id} provider={session.provider_id} workDir={session.work_dir} working={working} agentName={agentName}
-          sendCount={sendCount} workers={workers} onQuote={canCompose && !answering ? quoteMessage : undefined} jumpToQuoteRef={jumpToQuoteRef}
+          sendCount={sendCount} workers={workers} onCite={canCompose && !answering ? cite : undefined} jumpToCitationRef={jumpToCitationRef}
           onEditMessage={canEdit ? editMessage : undefined} onFork={canFork ? forkConversation : undefined} />
       )}
       {view?.syncError && !view.error ? (
@@ -278,6 +284,16 @@ export function SessionView({ session, visible = true }: { session: Session; vis
             event.preventDefault();
             void resend();
           }}>
+            {!!edited?.citations.length && (
+              <ul aria-label="Citations" className="flex flex-col gap-1.5">
+                {edited.citations.map((citation) => (
+                  <li key={citation.id} className="flex flex-col gap-0.5 text-sm">
+                    <CitationCard citation={citation} />
+                    {citation.comment && <span className="whitespace-pre-wrap">{citation.comment}</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
             <textarea
               aria-label="Message"
               className="min-h-24 resize-y rounded-md border-[1.5px] border-input bg-code p-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -287,7 +303,7 @@ export function SessionView({ session, visible = true }: { session: Session; vis
             />
             <DialogFooter>
               <Button type="button" variant="outline" disabled={resending} onClick={() => setEdited(undefined)}>Cancel</Button>
-              <Button type="submit" disabled={!canEdit || resending || !edited?.text.trim()}>
+              <Button type="submit" disabled={!canEdit || resending || !editedMessage}>
                 {resending ? 'Resending…' : 'Resend'}
               </Button>
             </DialogFooter>
@@ -298,7 +314,7 @@ export function SessionView({ session, visible = true }: { session: Session; vis
         session={session}
         visible={visible}
         forkRef={forkRef}
-        onJumpToQuote={jumpToQuote}
+        onJumpToCitation={jumpToCitation}
         status={status}
         mode={view?.mode ?? session.permission_mode}
         disabled={!canCompose}

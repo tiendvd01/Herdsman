@@ -98,8 +98,8 @@ it('replays each step once and keeps resolved questions and reply text as group 
   store.applyEvents(sessionId, events);
   expect(project()).toEqual(live);
   expect(live.flatMap((row) => row.kind === 'activity' ? [row.steps.length] : [])).toEqual([1, 2, 8, 1]);
-  const jumpToQuoteRef = createRef<(rowKey: string) => boolean>();
-  render(<MessageList sessionId={sessionId} working={false} agentName="Claude" jumpToQuoteRef={jumpToQuoteRef} />);
+  const jumpToCitationRef = createRef<(source: string, text: string) => boolean>();
+  render(<MessageList sessionId={sessionId} working={false} agentName="Claude" jumpToCitationRef={jumpToCitationRef} />);
   expect(screen.getByText('Final answer')).toBeTruthy();
   expect(screen.getByText('Final details')).toBeTruthy();
   expect(screen.queryByText('Progress update')).toBeNull();
@@ -117,8 +117,13 @@ it('replays each step once and keeps resolved questions and reply text as group 
   fireEvent.click(screen.getByRole('button', { name: 'Close find' }));
   fireEvent.click(worked);
   const progress = live.find((row) => row.kind === 'message' && row.blockStart === 1)!;
-  act(() => { expect(jumpToQuoteRef.current?.(progress.key)).toBe(true); });
+  const highlights = new Map<string, Set<Range>>();
+  vi.stubGlobal('CSS', { ...globalThis.CSS, highlights });
+  vi.stubGlobal('Highlight', Set);
+  act(() => { expect(jumpToCitationRef.current?.(progress.key, 'Progress\nupdate')).toBe(true); });
   expect(screen.getByText('Progress update')).toBeTruthy();
+  expect([...highlights.get('conversation-citation') ?? []].map(String)).toEqual(['Progress update']);
+  vi.unstubAllGlobals();
 });
 
 it('keeps known interruption distinct from missing results and updates late results in place', () => {

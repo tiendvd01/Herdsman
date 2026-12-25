@@ -21,10 +21,11 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { toast } from '@/components/ui/toast';
 import { ImagePreview, type ImageSelection } from '@/components/conversation/ImagePreview';
 import { Markdown } from '@/components/conversation/Markdown';
-import { MessageQuote } from '@/components/conversation/MessageQuote';
+import { CitationChip } from './CitationChip';
 import { Dialog, DialogClose, DialogHeader } from '@/components/ui/dialog';
 import { Spinner } from '@/components/ui/spinner';
-import { COLUMN, type ConversationQuote } from '@/components/conversation/MessageList';
+import { COLUMN } from '@/components/conversation/MessageList';
+import { sameCitation, withCitations, type Citation } from '@/lib/citations';
 import { ResizeHandle } from '@/components/layout/ResizeHandle';
 import { QuestionPanel } from '@/components/permission/QuestionPanel';
 import {
@@ -164,10 +165,12 @@ function DraftAttachmentItem({ image, onSelect, onRemove }: {
 interface Draft {
   text: string;
   images: DraftAttachment[];
-  quote?: ConversationQuote;
+  citations: Citation[];
+  /** The citation whose comment field is open. */
+  editing?: string;
 }
 
-const emptyDraft: Draft = { text: '', images: [] };
+const emptyDraft: Draft = { text: '', images: [], citations: [] };
 export const useDrafts = create<Map<string, Draft>>(() => new Map());
 
 function updateDraft(sessionId: string, update: (draft: Draft) => Draft) {
@@ -176,7 +179,7 @@ function updateDraft(sessionId: string, update: (draft: Draft) => Draft) {
     const draft = update(current);
     if (draft === current) return drafts;
     const next = new Map(drafts);
-    if (draft.text || draft.images.length || draft.quote) next.set(sessionId, draft);
+    if (draft.text || draft.images.length || draft.citations.length) next.set(sessionId, draft);
     else next.delete(sessionId);
     return next;
   }, true);
@@ -191,8 +194,14 @@ export function appendComposerDraft(sessionId: string, text: string) {
   }));
 }
 
-export function setComposerQuote(sessionId: string, quote: ConversationQuote) {
-  updateDraft(sessionId, (current) => ({ ...current, quote }));
+/** Adds a citation unless the draft has the same passage. `comment` opens the comment field of that citation. */
+export function addComposerCitation(sessionId: string, citation: Omit<Citation, 'id'>, { comment = false } = {}) {
+  updateDraft(sessionId, (current) => {
+    const existing = current.citations.find((item) => sameCitation(item, citation));
+    const added = existing ?? { ...citation, id: crypto.randomUUID() };
+    const citations = existing ? current.citations : [...current.citations, added];
+    return { ...current, citations, editing: comment ? added.id : current.editing };
+  });
 }
 
 export function clearComposerDraft(key: string) {
@@ -205,14 +214,7 @@ export function moveComposerDraft(from: string, sessionId: string, messageId: st
   if (!draft) return;
   clearComposerDraft(from);
   updateDraft(sessionId, () => draft);
-  queuedDrafts.set(sessionId, { ...draft, text: promptText(draft.text.trim(), draft.quote), id: messageId });
-}
-
-function promptText(text: string, quote?: ConversationQuote) {
-  if (!quote) return text;
-  const lead = quote.kind === 'reply' ? 'Replying to' : 'Quoting';
-  const excerpt = quote.excerpt.split(/\r?\n/).map((line) => `> ${line}`).join('\n');
-  return `${text}\n\n> ${lead} ${quote.author}:\n${excerpt}`;
+  queuedDrafts.set(sessionId, { ...draft, text: withCitations(draft.text.trim(), draft.citations), id: messageId });
 }
 
 // In a short window an open menu gives its room to the box first, down to its header (1.675rem), p-1 and two h-8 rows.
@@ -280,7 +282,7 @@ export function Composer({
   agentName = 'Agent',
   branch,
   forkRef,
-  onJumpToQuote,
+  onJumpToCitation,
   launch,
   unavailable,
   ended,
@@ -303,7 +305,7 @@ export function Composer({
   agentName?: string;
   branch?: ReactNode;
   forkRef?: Ref<(throughSeq: number) => Promise<void>>;
-  onJumpToQuote?: (rowKey: string) => void;
+  onJumpToCitation?: (citation: Citation) => void;
   /** Why nothing can be sent. The box shows it in place of its hint. */
   unavailable?: string;
   /** The agent does not run, so it is not asked for its models. */
@@ -335,14 +337,24 @@ export function Composer({
   // An Enter that was meant for the answer must not send the message that has just come back.
   const justAnswered = () => Date.now() - questionEndedAt.current < 1000;
   // The box holds either the message or an answer. The message waits unchanged while the user answers.
-  const { text, images, quote } = asking ? { ...emptyDraft, text: asking.text } : draft;
+  const { text, images, citations } = asking ? { ...emptyDraft, text: asking.text } : draft;
+  const hasMessage = !!text.trim() || citations.length > 0;
   const setText = (text: string) => {
     typedAt.current = Date.now();
     if (asking) return asking.type(text);
     questionEndedAt.current = 0;
     updateDraft(sessionId, (current) => ({ ...current, text }));
   };
-  const removeQuote = () => updateDraft(sessionId, (current) => ({ ...current, quote: undefined }));
+  // A field closed by a click on Cite must leave the field of the new citation open.
+  const updateCitation = (id: string, update: (citation: Citation) => Citation | null) =>
+    updateDraft(sessionId, (current) => ({
+      ...current,
+      citations: current.citations.flatMap((citation) => citation.id === id ? update(citation) ?? [] : [citation]),
+      editing: current.editing === id ? undefined : current.editing,
+    }));
+  const closeComment = (id: string) => updateDraft(sessionId, (current) => current.editing === id ? { ...current, editing: undefined } : current);
+  // Cmd/Ctrl+Enter in a comment field sends once the saved comment has rendered.
+  const [sendAfterComment, setSendAfterComment] = useState(0);
   const setImages = (update: (images: DraftAttachment[]) => DraftAttachment[]) =>
     updateDraft(sessionId, (current) => ({ ...current, images: update(current.images) }));
   const [preview, setPreview] = useState<ImageSelection | null>(null);
@@ -383,19 +395,23 @@ export function Composer({
     setExpanded(false);
     setPreview(null);
   }, [sessionId]);
+  const lastCitation = draft.citations[draft.citations.length - 1]?.id;
   useEffect(() => {
-    if (draft.quote && !ta.current?.closest('[inert]')) ta.current?.focus({ preventScroll: true });
-  }, [draft.quote]);
+    if (lastCitation && !draft.editing && !ta.current?.closest('[inert]')) ta.current?.focus({ preventScroll: true });
+  }, [lastCitation]);
+  useEffect(() => {
+    if (sendAfterComment) submit();
+  }, [sendAfterComment]);
   useEffect(() => {
     const submitted = queuedDrafts.get(sessionId);
     if (sending || asking || !submitted) return;
     if (!queue?.entries.some(({ id }) => id === submitted.id) && outcomes?.[submitted.id]?.status !== 'accepted') return;
     queuedDrafts.delete(sessionId);
-    if (promptText(text.trim(), quote) === submitted.text && images === submitted.images) {
+    if (withCitations(text.trim(), citations) === submitted.text && images === submitted.images) {
       updateDraft(sessionId, (current) => current === draft ? emptyDraft : current);
       setExpanded(false);
     }
-  }, [asking, draft, images, outcomes, queue, quote, sending, sessionId, text]);
+  }, [asking, citations, draft, images, outcomes, queue, sending, sessionId, text]);
   // Engine-reported commands: built-ins plus the project's/user's skills and custom commands.
   const commands = useQuery({
     queryKey: qk.sessionCommands(sessionId),
@@ -603,7 +619,7 @@ export function Composer({
     const forkFromMessage = throughSeq !== undefined;
     const body = forkFromMessage ? '/fork' : compact ? '/compact' : text.trim();
     const command = forkFromMessage ? SESSION_COMMAND.exec(body) : sessionCommand;
-    if (!body || disabled || (launch && !launch.onSend) || sendInFlight.current || (!compact && (changingReasoning || readingAttachments))) return;
+    if ((!body && !citations.length) || disabled || (launch && !launch.onSend) || sendInFlight.current || (!compact && (changingReasoning || readingAttachments))) return;
     if (!forkFromMessage && !compact && unconfirmedSteers.has(draft)) {
       toast('Check the conversation for the steered message before editing and sending this draft again.', 'error');
       return;
@@ -630,7 +646,7 @@ export function Composer({
       return;
     }
     if (launch) {
-      launch.onSend?.({ kind: 'enqueue', message_id: crypto.randomUUID(), text: body, ...promptAttachments(images) });
+      launch.onSend?.({ kind: 'enqueue', message_id: crypto.randomUUID(), text: withCitations(body, citations), ...promptAttachments(images) });
       return;
     }
     // /clear closes this session, and its drawer with it.
@@ -642,7 +658,7 @@ export function Composer({
     setSending(true);
     const directCompact = body === '/compact' && (compact || images.length === 0);
     const queued = !forking && !(clearCommand && !compact) && !directCompact;
-    const outgoingText = queued ? promptText(body, quote) : body;
+    const outgoingText = queued ? withCitations(body, citations) : body;
     const previous = queuedDrafts.get(sessionId);
     const id = queued
       ? previous?.text === outgoingText && previous.images === images ? previous.id : crypto.randomUUID()
@@ -674,7 +690,7 @@ export function Composer({
         if (directCompact) {
           await api.sessionPrompt(sessionId, body, attachments.images);
         } else if (id) {
-          queuedDrafts.set(sessionId, { text: outgoingText, images, id });
+          queuedDrafts.set(sessionId, { text: outgoingText, images, citations, id });
           await api.sessionPromptQueue(sessionId, {
             kind: 'enqueue', message_id: id, text: outgoingText, ...attachments,
           });
@@ -723,7 +739,7 @@ export function Composer({
   async function steer() {
     if (disabled || stopping || sendInFlight.current || readingAttachments || justAnswered()) return;
     const body = text.trim();
-    if (!body) return;
+    if (!hasMessage) return;
     if (!steerable || body.startsWith('/')) {
       toast('This message cannot steer the current turn. Use Enter to queue it.', 'error');
       return;
@@ -733,7 +749,8 @@ export function Composer({
       return;
     }
     const queued = queuedDrafts.get(sessionId);
-    if (queued?.text === body && queued.images === images) {
+    const outgoing = withCitations(body, citations);
+    if (queued?.text === outgoing && queued.images === images) {
       toast('Wait for the previous send to be confirmed before steering.', 'error');
       return;
     }
@@ -743,7 +760,7 @@ export function Composer({
     onSend?.();
     try {
       await api.sessionPromptQueue(sessionId, {
-        kind: 'steer', message_id: id, expected_turn_id: activeTurnId, text: promptText(body, quote), ...promptAttachments(images),
+        kind: 'steer', message_id: id, expected_turn_id: activeTurnId, text: outgoing, ...promptAttachments(images),
       });
       updateDraft(sessionId, (current) => current === draft ? emptyDraft : current);
     } catch (error) {
@@ -838,7 +855,7 @@ export function Composer({
       ? `${agentName} is working — your message will be queued…`
       : `Message ${agentName}… type / for commands, @ for files`);
 
-  const showStop = working && !text.trim();
+  const showStop = working && !hasMessage;
 
   return (
     // Collapsed, it shrinks after the requests and the task roster above, so a short window still shows the toolbar.
@@ -1003,17 +1020,25 @@ export function Composer({
         {!launch && <UsageIndicators sessionId={sessionId} contextWindow={contextWindow}
           onCompact={engine === 'claude' || engine === 'codex' ? () => void send(true) : undefined}
           compactDisabled={disabled || working || sending} />}
-        {quote && (
-          <MessageQuote
-            attribution={`${quote.kind === 'reply' ? 'Replying to' : 'Quoting'} ${quote.author}`}
-            onJump={() => onJumpToQuote?.(quote.rowKey)}
-            onRemove={() => {
-              removeQuote();
-              ta.current?.focus({ preventScroll: true });
-            }}
-          >
-            <TruncatedText className="block w-full truncate text-xs font-normal">{quote.excerpt}</TruncatedText>
-          </MessageQuote>
+        {citations.length > 0 && (
+          <ul aria-label="Citations" className="flex shrink-0 flex-wrap gap-1">
+            {citations.map((citation) => (
+              <CitationChip key={citation.id} citation={citation}
+                open={visible && draft.editing === citation.id}
+                onOpen={() => updateDraft(sessionId, (current) => ({ ...current, editing: citation.id }))}
+                onSave={(comment) => updateCitation(citation.id, ({ comment: _, ...rest }) => comment.trim() ? { ...rest, comment: comment.trim() } : rest)}
+                onClose={() => closeComment(citation.id)}
+                onRemove={() => {
+                  updateCitation(citation.id, () => null);
+                  ta.current?.focus({ preventScroll: true });
+                }}
+                onJump={onJumpToCitation && citation.source ? () => onJumpToCitation(citation) : undefined}
+                onSend={() => setSendAfterComment((count) => count + 1)}
+                sendLabel={queuesOnSubmit ? 'Queue' : 'Send'}
+                canSend={!disabled && !(launch && !launch.onSend) && !sending}
+                focusText={() => ta.current?.focus({ preventScroll: true })} />
+            ))}
+          </ul>
         )}
         {images.length ? (
           <AttachmentGroup className="shrink-0" aria-label="Attachments" role="group">
@@ -1094,9 +1119,6 @@ export function Composer({
               if (slash.length) {
                 setSlashOpen(false);
                 if (typedSlash || typedSkill) setText('');
-              } else if (quote) {
-                e.preventDefault();
-                removeQuote();
               } else if (expanded) setExpanded(false);
               // The answers would be lost with the turn that asked for them.
               else if (working && !asking) interrupt();
@@ -1167,7 +1189,7 @@ export function Composer({
               Back
             </Button>
           )}
-          {!asking && steerable && !!text.trim() && !text.trimStart().startsWith('/') && (
+          {!asking && steerable && hasMessage && !text.trimStart().startsWith('/') && (
             <Button size="sm" type="button" variant="outline" className="shrink-0"
               disabled={disabled || sending || stopping || readingAttachments > 0} onClick={() => void steer()}
               title="Steer the running turn (Cmd/Ctrl+Enter)">
@@ -1193,7 +1215,7 @@ export function Composer({
               size="icon"
               className="shrink-0"
               type="submit"
-              disabled={disabled || (launch && !launch.onSend) || !text.trim() || sending || changingReasoning || readingAttachments > 0}
+              disabled={disabled || (launch && !launch.onSend) || !hasMessage || sending || changingReasoning || readingAttachments > 0}
               aria-label={submitLabel}
               title={submitLabel}
             >

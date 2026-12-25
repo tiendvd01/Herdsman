@@ -66,6 +66,7 @@
   }
 
   ::highlight(conversation-find),
+  ::highlight(conversation-citation),
   ::highlight(markdown-find) {
     background-color: var(--primary);
     color: var(--primary-foreground);
