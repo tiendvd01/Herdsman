@@ -83,7 +83,7 @@ function switchLine({ from, to }: Extract<Item, { kind: 'switch' }>, providers: 
 
 const estimatedRowHeight = 120;
 
-export function MessageList({ sessionId, visible = true, projectId, provider, workDir, working, agentName, transcript, workers, sendCount, onEditMessage, onFork, onCite, jumpToCitationRef }: {
+export function MessageList({ sessionId, visible = true, projectId, provider, workDir, working, agentName, transcript, workers, sendCount, onEditMessage, onFork, onCite, onAsk, jumpToCitationRef }: {
   sessionId: string;
   visible?: boolean;
   /** Set for the conversation of a session, whose reading position is kept. */
@@ -99,6 +99,8 @@ export function MessageList({ sessionId, visible = true, projectId, provider, wo
   onEditMessage?: (text: string, seq: number) => void;
   onFork?: (throughSeq: number) => Promise<void>;
   onCite?: CiteMessage;
+  /** Asks the agent about a passage, beside the conversation. */
+  onAsk?: (citation: Omit<Citation, 'id'>) => void;
   /** Shows the passage of a citation; false when its message is gone. */
   jumpToCitationRef?: Ref<(source: string, text: string) => boolean>;
 }) {
@@ -330,7 +332,7 @@ export function MessageList({ sessionId, visible = true, projectId, provider, wo
       const anchor = scope.getBoundingClientRect();
       setSelectionAction({
         citation: { source, author, text, ...(before.trim() && { before }), ...(after.trim() && { after }) },
-        left: Math.max(8, Math.min(bounds.left - anchor.left, anchor.width - (text.length > CITATION_TEXT_MAX ? 240 : 96))),
+        left: Math.max(8, Math.min(bounds.left - anchor.left, anchor.width - (text.length > CITATION_TEXT_MAX ? 240 : onAsk ? 200 : 96))),
         top: Math.max(frame.top - anchor.top, Math.min(bounds.top - 32, frame.bottom - 32) - anchor.top),
       });
     }
@@ -343,7 +345,14 @@ export function MessageList({ sessionId, visible = true, projectId, provider, wo
       viewport.removeEventListener('scroll', updateSelection);
       window.removeEventListener('resize', updateSelection);
     };
-  }, [findScope, onCite, sessionId]);
+  }, [findScope, onAsk, onCite, sessionId]);
+  const tooLong = !!selectionAction && selectionAction.citation.text.length > CITATION_TEXT_MAX;
+  const canAsk = !!onAsk && !tooLong;
+  function takeSelection(use: (citation: Omit<Citation, 'id'>) => void) {
+    if (selectionAction) use(selectionAction.citation);
+    window.getSelection()?.removeAllRanges();
+    setSelectionAction(undefined);
+  }
   const needle = finding ? query.trim() : '';
   const streamingText = useSessionStore((s) => needle
     ? (transcript ? transcript.streaming : s.sessions[sessionId]?.streaming)?.text ?? ''
@@ -558,17 +567,18 @@ export function MessageList({ sessionId, visible = true, projectId, provider, wo
         <ImagePreview image={selection} onClose={closeImage} />
       </MessageScrollerViewport>
       {onCite && selectionAction && (
-        <Button type="button" variant="outline" size="sm" className="absolute z-20 shadow-sm"
-          style={{ top: selectionAction.top, left: selectionAction.left }}
-          disabled={selectionAction.citation.text.length > CITATION_TEXT_MAX}
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={() => {
-            onCite(selectionAction.citation, { comment: true });
-            window.getSelection()?.removeAllRanges();
-            setSelectionAction(undefined);
-          }}>
-          <Quote aria-hidden="true" /> {selectionAction.citation.text.length > CITATION_TEXT_MAX ? 'Selection is too long to cite' : 'Cite'}
-        </Button>
+        <div role="group" aria-label="Selected passage" className="absolute z-20 flex rounded-md shadow-sm"
+          style={{ top: selectionAction.top, left: selectionAction.left }} onMouseDown={(event) => event.preventDefault()}>
+          <Button variant="outline" size="sm" className={canAsk ? 'rounded-r-none focus-visible:z-10' : undefined} disabled={tooLong}
+            onClick={() => takeSelection((citation) => onCite(citation, { comment: true }))}>
+            <Quote aria-hidden="true" /> {tooLong ? 'Selection is too long to cite' : 'Cite'}
+          </Button>
+          {canAsk && (
+            <Button variant="outline" size="sm" className="rounded-l-none border-l-0" onClick={() => takeSelection(onAsk)}>
+              <MessageCircleQuestionMark aria-hidden="true" /> Ask aside
+            </Button>
+          )}
+        </div>
       )}
       {awayFromLatest && (
         <MessageScrollerButton onClick={() => {
