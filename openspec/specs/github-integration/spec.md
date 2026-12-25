@@ -45,23 +45,35 @@ The details of a pull request or an issue, and each row of the Issues screen, SH
 - **WHEN** no project is open
 - **THEN** "Add to chat" says to open one, and nothing is added
 
-### Requirement: Deleting notifications asks first
-The system SHALL ask for confirmation before it deletes pull request notifications. The confirmation SHALL say that deleted notifications do not come back and that new activity still appears.
+### Requirement: The Inbox of pull requests follows GitHub
+The Inbox of the Pull Requests screen SHALL list each pull request that GitHub notified the user about in the last 30 days once, with what somebody else did last: requested a review, approved, requested changes, mentioned the user, commented or assigned them. The app SHALL NOT keep events of its own, and SHALL NOT report failed checks or a base branch that moved on. Reading a pull request SHALL mark its notification as read on GitHub. A pull request that is marked as unread SHALL be so in the app only, because GitHub has no such action.
 
-#### Scenario: Delete confirmed
-- **WHEN** the user deletes a notification and confirms
-- **THEN** the notification leaves the inbox
+#### Scenario: Several events
+- **WHEN** a reviewer comments on pull request me/app #4 and then requests changes
+- **THEN** the Inbox has one row for it, which says "Changes requested", who did it and when
 
-#### Scenario: Delete cancelled
-- **WHEN** the user deletes a notification and cancels
-- **THEN** the notification stays in the inbox
+#### Scenario: Own activity
+- **WHEN** the user is the only one who did something on a pull request
+- **THEN** it is not in the Inbox
 
-### Requirement: A title that opens GitHub says so
-A notification title that opens GitHub in the browser SHALL show that it opens an external page.
+#### Scenario: Read everywhere
+- **WHEN** the user opens an unread pull request from any list
+- **THEN** it is read in every list and on GitHub
 
-#### Scenario: Inbox title
-- **WHEN** the user looks at a notification in the inbox
-- **THEN** its title carries an external link icon
+#### Scenario: Click on a notification
+- **WHEN** macOS shows a notification about a pull request and the user clicks it
+- **THEN** the pull request opens in the Inbox
+
+### Requirement: A pull request opens at the news
+From the Inbox, and from every list while it is unread, a pull request SHALL open its Timeline at the first thing that somebody else did since the user last read it, and SHALL mark what is new. The Timeline SHALL show reviews, review threads, comments and events in the order of time. When the news is not in the Timeline, such as an assignment, the pull request SHALL open its Summary.
+
+#### Scenario: New review
+- **WHEN** the user opens a pull request from the Inbox that got a review and a comment since the last read
+- **THEN** its Timeline shows both marked as new, scrolled to the first of them
+
+#### Scenario: Read pull request
+- **WHEN** the user opens a pull request without news from "Authored by Me"
+- **THEN** its Summary shows
 
 ### Requirement: Details say which account acts
 The details of a pull request or an issue SHALL name the account that its actions use, and SHALL offer only the actions that GitHub lets this account take on the item.

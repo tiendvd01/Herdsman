@@ -185,6 +185,9 @@ interface UiState {
   /** The ID of a GitHub notification whose issue the Issues screen has to open (not persisted). */
   issueToOpen: string | null;
   setIssueToOpen: (threadId: string | null) => void;
+  /** The same for a pull request and the Pull Requests screen. */
+  pullToOpen: string | null;
+  setPullToOpen: (threadId: string | null) => void;
   zoomIn: () => void;
   zoomOut: () => void;
   zoomReset: () => void;
@@ -326,6 +329,8 @@ export const useUiStore = create<UiState>()(
       setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
       issueToOpen: null,
       setIssueToOpen: (issueToOpen) => set({ issueToOpen }),
+      pullToOpen: null,
+      setPullToOpen: (pullToOpen) => set({ pullToOpen }),
       zoomIn: () => set((s) => ({ zoom: nextZoom(s.zoom, 1), zoomFlash: { kind: 'zoom', at: Date.now() } })),
       zoomOut: () => set((s) => ({ zoom: nextZoom(s.zoom, -1), zoomFlash: { kind: 'zoom', at: Date.now() } })),
       zoomReset: () => set({ zoom: ZOOM_DEFAULT, zoomFlash: { kind: 'zoom', at: Date.now() } }),

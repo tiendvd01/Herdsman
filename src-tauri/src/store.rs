@@ -31,6 +31,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0021_session_agents.sql"),
     include_str!("../migrations/0022_providers.sql"),
     include_str!("../migrations/0023_usage.sql"),
+    include_str!("../migrations/0024_drop_pull_request_events.sql"),
 ];
 
 pub fn now_ms() -> i64 {
@@ -931,7 +932,7 @@ mod tests {
                VALUES ('session', 'project', '/demo', 0, 'claude', 'ask', 1, 1);",
         ).unwrap();
         migrate(&c).unwrap();
-        assert_eq!(c.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0)).unwrap(), 23);
+        assert_eq!(c.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0)).unwrap(), 24);
         for _ in 0..2 {
             c.execute(
                 "INSERT OR IGNORE INTO usage_turns (session_id, seq, model, project_id, provider_id, engine, ended_at,

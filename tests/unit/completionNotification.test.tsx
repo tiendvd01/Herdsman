@@ -371,6 +371,8 @@ it('shows the Issues screen when the notification of an issue is clicked', () =>
   mountEvents();
   act(() => listeners.get('notification:open')?.({ payload: { issue_thread: '42' } }));
   expect(useUiStore.getState()).toMatchObject({ screen: 'issue-mentions', issueToOpen: '42' });
+  act(() => listeners.get('notification:open')?.({ payload: { pull_thread: '43' } }));
+  expect(useUiStore.getState()).toMatchObject({ screen: 'pull-requests', pullToOpen: '43' });
   expect(openSession).not.toHaveBeenCalled();
 });
 

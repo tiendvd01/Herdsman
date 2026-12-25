@@ -74,30 +74,13 @@ fn merged_branches(pulls: &[WorktreePull]) -> Vec<Merged> {
         .collect()
 }
 
+/// The pull requests of a repository, as the last refresh found them.
 #[derive(Clone, Deserialize, Serialize)]
-struct Notification {
-    key: String,
-    number: u64,
-    title: String,
-    kind: String,
-    read: bool,
-    #[serde(default)]
-    dismissed: bool,
-    at: String,
-}
-
-#[derive(Clone, Default, Deserialize, Serialize)]
 struct Snapshot {
-    since: String,
-    pulls: BTreeMap<u64, PullRequest>,
-    #[serde(default)]
-    other_open_pulls: BTreeMap<u64, PullRequest>,
-    #[serde(default)]
+    /// The open ones.
+    pulls: Vec<PullRequest>,
     recent_pulls: Vec<PullRequest>,
-    #[serde(default)]
     worktree_pulls: Vec<WorktreePull>,
-    behind: BTreeSet<u64>,
-    notifications: BTreeMap<String, Notification>,
 }
 
 fn error(code: &str, message: &str) -> AppError {
@@ -299,26 +282,6 @@ query($owner:String!, $name:String!, $endCursor:String) {
   }
 }"#;
 
-const DETAILS_QUERY: &str = r#"
-query($owner:String!, $name:String!, $number:Int!, $endCursor:String) {
-  viewer { login }
-  repository(owner:$owner,name:$name) {
-    pullRequest(number:$number) {
-      number title state isDraft reviewDecision mergeStateStatus baseRefName headRefName updatedAt headRefOid
-      statusCheckRollup {
-        state
-        contexts(first:100,after:$endCursor) {
-          pageInfo { endCursor hasNextPage }
-          nodes {
-            ... on CheckRun { id name detailsUrl status conclusion completedAt }
-            ... on StatusContext { id context targetUrl state createdAt }
-          }
-        }
-      }
-    }
-  }
-}"#;
-
 async fn graphql(
     gh: &GitHubCli,
     repo: &str,
@@ -362,121 +325,14 @@ fn verify_viewer(page: &Value, account: &str) -> AppResult<()> {
     Ok(())
 }
 
-fn notify(snapshot: &mut Snapshot, pr: &PullRequest, key: String, kind: &str, at: &str) {
-    snapshot
-        .notifications
-        .entry(key.clone())
-        .or_insert_with(|| Notification {
-            key,
-            number: pr.number,
-            title: pr.title.clone(),
-            kind: kind.into(),
-            read: false,
-            dismissed: false,
-            at: at.into(),
-        });
-}
-
-fn add_activity(snapshot: &mut Snapshot, pr: &PullRequest, node: &Value, account: &str) {
-    let Some(at) = node["submitted_at"]
-        .as_str()
-        .or_else(|| node["created_at"].as_str())
-    else {
-        return;
+async fn remote_snapshot(gh: &GitHubCli, repo: &str, account: &str) -> AppResult<Snapshot> {
+    let pull_request = |node: &Value, role: &str| -> AppResult<PullRequest> {
+        let mut pr: PullRequest = serde_json::from_value(node.clone())?;
+        pr.ci = node["statusCheckRollup"]["state"].as_str().map(str::to_owned);
+        pr.role = role.into();
+        Ok(pr)
     };
-    if at < snapshot.since.as_str() {
-        return;
-    }
-    let kind = match node["event"].as_str() {
-        Some("commented") | Some("inline_comment") => "New comment",
-        Some("reviewed")
-            if node["state"]
-                .as_str()
-                .is_some_and(|state| state.eq_ignore_ascii_case("approved")) =>
-        {
-            "Approved"
-        }
-        Some("reviewed")
-            if node["state"]
-                .as_str()
-                .is_some_and(|state| state.eq_ignore_ascii_case("changes_requested")) =>
-        {
-            "Changes requested"
-        }
-        Some("reviewed")
-            if node["state"]
-                .as_str()
-                .is_some_and(|state| !state.eq_ignore_ascii_case("pending")) =>
-        {
-            "New review"
-        }
-        Some("review_requested") if same_account(&node["requested_reviewer"]["login"], account) => {
-            "Review requested"
-        }
-        _ => return,
-    };
-    let Some(id) = node["node_id"]
-        .as_str()
-        .map(str::to_owned)
-        .or_else(|| node["id"].as_u64().map(|id| id.to_string()))
-    else {
-        return;
-    };
-    notify(
-        snapshot,
-        pr,
-        format!(
-            "{}:{}:{id}",
-            pr.number,
-            node["event"].as_str().unwrap_or_default()
-        ),
-        kind,
-        at,
-    );
-}
-
-async fn activity(
-    gh: &GitHubCli,
-    repo: &str,
-    pr: &PullRequest,
-    snapshot: &mut Snapshot,
-    account: &str,
-) -> AppResult<()> {
-    let timeline = format!("repos/{repo}/issues/{}/timeline?per_page=100", pr.number);
-    let comments = format!(
-        "repos/{repo}/pulls/{}/comments?per_page=100&since={}",
-        pr.number, snapshot.since
-    );
-    let timeline_args = [timeline.as_str(), "--paginate", "--slurp"];
-    let comment_args = [comments.as_str(), "--paginate", "--slurp"];
-    let (timeline, comments) = tokio::try_join!(api(gh, &timeline_args), api(gh, &comment_args))?;
-    for node in serde_json::from_value::<Vec<Vec<Value>>>(timeline)?
-        .iter()
-        .flatten()
-    {
-        add_activity(snapshot, pr, node, account);
-    }
-    for mut node in serde_json::from_value::<Vec<Vec<Value>>>(comments)?
-        .into_iter()
-        .flatten()
-    {
-        node["event"] = Value::String("inline_comment".into());
-        add_activity(snapshot, pr, &node, account);
-    }
-    Ok(())
-}
-
-async fn remote_snapshot(
-    gh: &GitHubCli,
-    repo: &str,
-    account: &str,
-    mut snapshot: Snapshot,
-    now: &str,
-) -> AppResult<Snapshot> {
-    let initial = snapshot.since.is_empty();
-    let mut roles = BTreeMap::new();
-    let mut authors = BTreeMap::new();
-    let mut other_open_pulls = BTreeMap::new();
+    let mut pulls = BTreeMap::new();
     let mut recent_pulls = Vec::new();
     let mut worktree_pulls = BTreeMap::new();
     for (index, page) in graphql(gh, repo, PULLS_QUERY, &[])
@@ -505,140 +361,43 @@ async fn remote_snapshot(
                 }
             }
         }
+        let authored = |node: &Value| same_account(&node["author"]["login"], account);
         for node in recent.into_iter().flatten() {
-            let mut pr: PullRequest = serde_json::from_value(node.clone())?;
-            pr.ci = node["statusCheckRollup"]["state"]
-                .as_str()
-                .map(str::to_owned);
-            if same_account(&node["author"]["login"], account) {
-                pr.role = "authored".into();
-            }
-            recent_pulls.push(pr);
+            recent_pulls.push(pull_request(node, if authored(node) { "authored" } else { "" })?);
         }
         for node in open {
-            let Some(number) = node["number"].as_u64() else {
-                continue;
+            let requested = || {
+                let requests = node["reviewRequests"]["nodes"].as_array();
+                requests.into_iter().flatten().any(|request| same_account(&request["requestedReviewer"]["login"], account))
             };
-            if same_account(&node["author"]["login"], account) {
-                roles.insert(number, "authored");
-            } else if node["reviewRequests"]["nodes"]
-                .as_array()
-                .is_some_and(|nodes| {
-                    nodes.iter().any(|request| {
-                        same_account(&request["requestedReviewer"]["login"], account)
-                    })
-                })
-            {
-                roles.insert(number, "requested");
+            let role = if authored(node) {
+                "authored"
+            } else if requested() {
+                "requested"
             } else {
-                let mut pr: PullRequest = serde_json::from_value(node.clone())?;
-                pr.ci = node["statusCheckRollup"]["state"]
-                    .as_str()
-                    .map(str::to_owned);
-                other_open_pulls.insert(number, pr);
-                continue;
-            }
-            let author: Option<PullRequestAuthor> = serde_json::from_value(node["author"].clone())?;
-            authors.insert(number, author);
+                ""
+            };
+            let pr = pull_request(node, role)?;
+            pulls.insert(pr.number, pr);
         }
     }
-    let tracked: BTreeSet<u64> = roles.keys().chain(snapshot.pulls.keys()).copied().collect();
-    let mut pulls = BTreeMap::new();
-    for number in tracked {
-        let field = format!("number={number}");
-        let pages = graphql(gh, repo, DETAILS_QUERY, &["-F", &field]).await?;
-        let Some(first) = pages.first() else {
-            continue;
-        };
-        let data = &first["data"]["repository"]["pullRequest"];
-        if data.is_null() {
-            continue;
-        }
-        for page in &pages {
-            verify_viewer(page, account)?;
-        }
-        let mut pr: PullRequest = serde_json::from_value(data.clone())?;
-        pr.role = roles.get(&number).copied().unwrap_or_default().into();
-        pr.author = authors.remove(&number).flatten();
-        pr.ci = data["statusCheckRollup"]["state"]
-            .as_str()
-            .map(str::to_owned);
-        if !initial {
-            activity(gh, repo, &pr, &mut snapshot, account).await?;
-        }
-        for page in &pages {
-            let nodes = &page["data"]["repository"]["pullRequest"]["statusCheckRollup"]["contexts"]
-                ["nodes"];
-            for check in nodes.as_array().into_iter().flatten() {
-                let failed = matches!(
-                    check["conclusion"]
-                        .as_str()
-                        .or_else(|| check["state"].as_str()),
-                    Some("FAILURE" | "ERROR" | "TIMED_OUT" | "STARTUP_FAILURE" | "ACTION_REQUIRED")
-                );
-                let completed = check["completedAt"]
-                    .as_str()
-                    .or_else(|| check["createdAt"].as_str());
-                if !initial && failed && completed.is_some_and(|at| at >= snapshot.since.as_str()) {
-                    if let Some(id) = check["id"].as_str() {
-                        notify(
-                            &mut snapshot,
-                            &pr,
-                            format!("{number}:check:{id}"),
-                            "CI failed",
-                            completed.unwrap_or(now),
-                        );
-                    }
-                }
-            }
-        }
-        if pr.merge_state_status == "BEHIND" {
-            if snapshot.behind.insert(number) && snapshot.pulls.contains_key(&number) {
-                notify(
-                    &mut snapshot,
-                    &pr,
-                    format!("{number}:behind:{now}"),
-                    "Base branch update required",
-                    now,
-                );
-            }
-        } else if pr.merge_state_status != "UNKNOWN" {
-            snapshot.behind.remove(&number);
-        }
-        if !pr.role.is_empty() && pr.state == "OPEN" {
-            pulls.insert(number, pr);
-        } else {
-            snapshot.behind.remove(&number);
-        }
-    }
-    snapshot.pulls = pulls;
-    snapshot.other_open_pulls = other_open_pulls;
-    snapshot.recent_pulls = recent_pulls;
-    snapshot.worktree_pulls = worktree_pulls.into_values().collect();
-    snapshot.since = now.into();
-    Ok(snapshot)
+    Ok(Snapshot {
+        pulls: pulls.into_values().collect(),
+        recent_pulls,
+        worktree_pulls: worktree_pulls.into_values().collect(),
+    })
 }
 
 fn snapshot_key(account: &str, repo: &str) -> String {
-    format!("pull_requests:{}:{repo}", account.to_ascii_lowercase())
+    format!("pull_request_lists:{}:{repo}", account.to_ascii_lowercase())
 }
 
 fn cached(st: &AppState, key: &str) -> AppResult<Option<Snapshot>> {
-    read_snapshot(&st.db.lock(), key)
-}
-
-fn read_snapshot(db: &rusqlite::Connection, key: &str) -> AppResult<Option<Snapshot>> {
-    store::setting_get(db, key)?
+    store::setting_get(&st.db.lock(), key)?
         .map(|raw| serde_json::from_str(&raw).map_err(Into::into))
         .transpose()
 }
 
-fn now() -> String {
-    chrono::DateTime::from_timestamp_millis(store::now_ms())
-        .expect("system time within supported range")
-        .format("%Y-%m-%dT%H:%M:%SZ")
-        .to_string()
-}
 
 #[derive(Serialize)]
 pub struct GitHubProject {
@@ -681,7 +440,7 @@ pub async fn pull_requests_refresh(
         groups.entry(repository).or_default().push(project);
     }
     if groups.is_empty() {
-        return Ok(serde_json::json!({"projects": {}, "notifications": []}));
+        return Ok(serde_json::json!({"projects": {}}));
     }
     let mut results = serde_json::Map::new();
     let repositories = groups.keys().cloned().collect();
@@ -697,15 +456,7 @@ pub async fn pull_requests_refresh(
         jobs.spawn(async move {
             let key = snapshot_key(&account, &repo);
             let old = cached(&st, &key)?;
-            let refresh = remote_snapshot(
-                &gh,
-                &repo,
-                &account,
-                old.clone().unwrap_or_default(),
-                &now(),
-            )
-            .await;
-            let (snapshot, issue) = match refresh {
+            let (snapshot, issue) = match remote_snapshot(&gh, &repo, &account).await {
                 Ok(snapshot) => {
                     store::setting_set(&st.db.lock(), &key, &serde_json::to_string(&snapshot)?)?;
                     (Some(snapshot), None)
@@ -716,16 +467,14 @@ pub async fn pull_requests_refresh(
             Ok::<_, AppError>((repo, account, projects, snapshot, issue))
         });
     }
-    let mut notifications = Vec::new();
     let mut merged = Vec::new();
     while let Some(result) = jobs.join_next().await {
         let (repo, account, projects, snapshot, issue) =
             result.map_err(|_| error("unavailable", "Could not refresh Pull Requests."))??;
-        let mut pulls: Vec<_> = snapshot
-            .iter()
-            .flat_map(|state| state.pulls.values().chain(state.other_open_pulls.values()))
-            .collect();
-        pulls.sort_unstable_by_key(|pull| pull.number);
+        let pulls = snapshot
+            .as_ref()
+            .map(|state| state.pulls.as_slice())
+            .unwrap_or_default();
         let recent_pulls = snapshot
             .as_ref()
             .map(|state| state.recent_pulls.as_slice())
@@ -744,17 +493,6 @@ pub async fn pull_requests_refresh(
                 serde_json::json!({"repository": repo, "account": account, "error": issue, "stale": issue.is_some() && snapshot.is_some(), "pulls": pulls, "recentPulls": recent_pulls, "worktreePulls": worktree_pulls}),
             );
         }
-        let destinations: Vec<_> = projects
-            .iter()
-            .map(|p| serde_json::json!({"id": p.id, "name": p.name}))
-            .collect();
-        for notification in snapshot
-            .iter()
-            .flat_map(|state| state.notifications.values())
-            .filter(|notification| !notification.dismissed)
-        {
-            notifications.push(serde_json::json!({"repository": repo, "account": account, "event": notification, "projects": destinations}));
-        }
     }
     let cleanup = Arc::clone(&st);
     tokio::spawn(async move {
@@ -762,105 +500,7 @@ pub async fn pull_requests_refresh(
             crate::worktree_cleanup::clean_up(&cleanup, &project, &branches).await;
         }
     });
-    notifications.sort_by(|a, b| {
-        b["event"]["at"]
-            .as_str()
-            .cmp(&a["event"]["at"].as_str())
-            .then_with(|| a["event"]["key"].as_str().cmp(&b["event"]["key"].as_str()))
-    });
-    Ok(serde_json::json!({"projects": results, "notifications": notifications}))
-}
-
-#[tauri::command]
-pub async fn pull_requests_read(
-    st: State<'_, Arc<AppState>>,
-    tracker: State<'_, PullRequests>,
-    account: String,
-    repository: String,
-    event_key: String,
-) -> AppResult<()> {
-    let _guard = tracker.0.lock().await;
-    let key = snapshot_key(&account, &repository);
-    if let Some(mut snapshot) = cached(&st, &key)? {
-        if let Some(notification) = snapshot.notifications.get_mut(&event_key) {
-            notification.read = true;
-            store::setting_set(&st.db.lock(), &key, &serde_json::to_string(&snapshot)?)?;
-        }
-    }
-    Ok(())
-}
-
-#[tauri::command]
-pub async fn pull_requests_set_read(
-    st: State<'_, Arc<AppState>>,
-    tracker: State<'_, PullRequests>,
-    account: String,
-    read: bool,
-    events_by_repository: BTreeMap<String, BTreeSet<String>>,
-) -> AppResult<()> {
-    let _guard = tracker.0.lock().await;
-    set_notifications_read(&mut st.db.lock(), &account, read, events_by_repository)
-}
-
-#[tauri::command]
-pub async fn pull_requests_dismiss(
-    st: State<'_, Arc<AppState>>,
-    tracker: State<'_, PullRequests>,
-    account: String,
-    events_by_repository: BTreeMap<String, BTreeSet<String>>,
-) -> AppResult<()> {
-    let _guard = tracker.0.lock().await;
-    dismiss_notifications(&mut st.db.lock(), &account, events_by_repository)
-}
-
-fn dismiss_notifications(
-    db: &mut rusqlite::Connection,
-    account: &str,
-    events_by_repository: BTreeMap<String, BTreeSet<String>>,
-) -> AppResult<()> {
-    update_notifications(db, account, events_by_repository, |notification| {
-        // Keep the event key so a later refresh cannot recreate the notification.
-        !std::mem::replace(&mut notification.dismissed, true)
-    })
-}
-
-fn set_notifications_read(
-    db: &mut rusqlite::Connection,
-    account: &str,
-    read: bool,
-    events_by_repository: BTreeMap<String, BTreeSet<String>>,
-) -> AppResult<()> {
-    update_notifications(db, account, events_by_repository, |notification| {
-        !notification.dismissed && std::mem::replace(&mut notification.read, read) != read
-    })
-}
-
-fn update_notifications(
-    db: &mut rusqlite::Connection,
-    account: &str,
-    events_by_repository: BTreeMap<String, BTreeSet<String>>,
-    update: impl Fn(&mut Notification) -> bool,
-) -> AppResult<()> {
-    let tx = db.transaction()?;
-    for (repository, events) in events_by_repository {
-        let repository = repository_name(&repository)
-            .ok_or_else(|| error("repository", "Invalid pull request repository."))?;
-        let key = snapshot_key(account, &repository);
-        let Some(mut snapshot) = read_snapshot(&tx, &key)? else {
-            continue;
-        };
-        let mut changed = false;
-        for event in events {
-            if let Some(notification) = snapshot.notifications.get_mut(&event) {
-                changed |= update(notification);
-            }
-        }
-        if changed {
-            store::setting_set(&tx, &key, &serde_json::to_string(&snapshot)?)?;
-        }
-    }
-    tx.commit()?;
-    Ok(())
+    Ok(serde_json::json!({"projects": results}))
 }
 
 #[tauri::command]
@@ -894,97 +534,6 @@ mod tests {
     use super::*;
     use serde_json::json;
     use std::path::Path;
-
-    fn store_read_notifications(db: &rusqlite::Connection, account: &str, repository: &str) {
-        let mut snapshot = Snapshot::default();
-        for key in ["selected", "other"] {
-            snapshot.notifications.insert(
-                key.into(),
-                Notification {
-                    key: key.into(),
-                    number: 1,
-                    title: "Pull request".into(),
-                    kind: "New comment".into(),
-                    read: true,
-                    dismissed: false,
-                    at: String::new(),
-                },
-            );
-        }
-        store::setting_set(
-            db,
-            &snapshot_key(account, repository),
-            &serde_json::to_string(&snapshot).unwrap(),
-        )
-        .unwrap();
-    }
-
-    #[test]
-    fn set_notifications_read_persists_only_selected_events_for_the_account() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("test.db");
-        {
-            let mut db = store::open(&path).unwrap();
-            store_read_notifications(&db, "alice", "org/a");
-            store_read_notifications(&db, "alice", "org/b");
-            store_read_notifications(&db, "alice", "org/c");
-            store_read_notifications(&db, "bob", "org/a");
-            let events = BTreeMap::from([
-                ("org/a".into(), BTreeSet::from(["selected".into()])),
-                (
-                    "org/b".into(),
-                    BTreeSet::from(["selected".into(), "gone".into()]),
-                ),
-            ]);
-            set_notifications_read(&mut db, "alice", false, events.clone()).unwrap();
-            set_notifications_read(&mut db, "alice", false, events).unwrap();
-            set_notifications_read(
-                &mut db,
-                "alice",
-                true,
-                BTreeMap::from([("org/b".into(), BTreeSet::from(["selected".into()]))]),
-            )
-            .unwrap();
-        }
-        let db = store::open(&path).unwrap();
-        for (account, repository, expected_read) in [
-            ("alice", "org/a", false),
-            ("alice", "org/b", true),
-            ("alice", "org/c", true),
-            ("bob", "org/a", true),
-        ] {
-            let snapshot = read_snapshot(&db, &snapshot_key(account, repository))
-                .unwrap()
-                .unwrap();
-            assert_eq!(snapshot.notifications["selected"].read, expected_read);
-            assert!(snapshot.notifications["other"].read);
-            assert_eq!(snapshot.notifications.len(), 2);
-        }
-    }
-
-    #[test]
-    fn set_notifications_read_rolls_back_on_a_later_write_failure() {
-        let mut db = store::open_memory().unwrap();
-        store_read_notifications(&db, "alice", "org/a");
-        store_read_notifications(&db, "alice", "org/b");
-        db.execute_batch(
-            "CREATE TRIGGER fail_second_write BEFORE UPDATE ON settings
-             WHEN OLD.key = 'pull_requests:alice:org/b'
-             BEGIN SELECT RAISE(ABORT, 'write failed'); END;",
-        )
-        .unwrap();
-        let events = BTreeMap::from([
-            ("org/a".into(), BTreeSet::from(["selected".into()])),
-            ("org/b".into(), BTreeSet::from(["selected".into()])),
-        ]);
-        assert!(set_notifications_read(&mut db, "alice", false, events).is_err());
-        for repository in ["org/a", "org/b"] {
-            let snapshot = read_snapshot(&db, &snapshot_key("alice", repository))
-                .unwrap()
-                .unwrap();
-            assert!(snapshot.notifications["selected"].read);
-        }
-    }
 
     #[test]
     fn validates_origins_and_browser_paths() {
@@ -1059,88 +608,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn older_snapshots_load_without_worktree_pulls() {
-        let snapshot: Snapshot = serde_json::from_value(json!({
-            "since": "2026-11-26T00:00:00Z",
-            "pulls": {},
-            "behind": [],
-            "notifications": {}
-        }))
-        .unwrap();
-        assert!(snapshot.worktree_pulls.is_empty());
-        assert!(snapshot.other_open_pulls.is_empty());
-        assert!(snapshot.recent_pulls.is_empty());
-    }
-
-    #[test]
-    fn activity_deduplicates_after_reopening_and_preserves_read_and_dismissed_status() {
-        let mut snapshot = Snapshot {
-            since: "2026-11-26T00:00:00Z".into(),
-            ..Default::default()
-        };
-        let pr: PullRequest = serde_json::from_value(json!({
-            "number": 1, "title": "Change", "state": "OPEN", "isDraft": false,
-            "reviewDecision": null, "mergeStateStatus": "CLEAN", "baseRefName": "main"
-        }))
-        .unwrap();
-        assert!(pr.head_ref_name.is_none());
-        assert!(pr.updated_at.is_none());
-        let at = "2026-11-26T00:00:01Z";
-        let events = [
-            json!({"event": "commented", "id": 1, "created_at": at}),
-            json!({"event": "inline_comment", "id": 1, "created_at": at}),
-            json!({"event": "reviewed", "id": 2, "state": "approved", "submitted_at": at}),
-            json!({"event": "reviewed", "id": 3, "state": "changes_requested", "submitted_at": at}),
-            json!({"event": "review_requested", "id": 4, "requested_reviewer": {"login": "ME"}, "created_at": at}),
-            json!({"event": "review_requested", "id": 5, "requested_reviewer": {"login": "other"}, "created_at": at}),
-            json!({"event": "commented", "id": 6, "created_at": "2026-11-25T00:00:00Z"}),
-        ];
-        for event in &events {
-            add_activity(&mut snapshot, &pr, event, "me");
-        }
-        let key = "1:reviewed:2";
-        assert_eq!(snapshot.notifications.len(), 5);
-        assert_eq!(snapshot.notifications[key].kind, "Approved");
-        assert_eq!(
-            snapshot.notifications["1:reviewed:3"].kind,
-            "Changes requested"
-        );
-        snapshot.notifications.get_mut(key).unwrap().read = true;
-        let file = tempfile::tempdir().unwrap();
-        let path = file.path().join("herdsman.sqlite");
-        let key_name = snapshot_key("me", "org/repo");
-        {
-            let mut db = store::open(&path).unwrap();
-            store::setting_set(&db, &key_name, &serde_json::to_string(&snapshot).unwrap()).unwrap();
-            dismiss_notifications(
-                &mut db,
-                "me",
-                BTreeMap::from([("org/repo".into(), BTreeSet::from(["1:commented:1".into()]))]),
-            )
-            .unwrap();
-        }
-        let db = store::open(&path).unwrap();
-        let mut reopened: Snapshot =
-            serde_json::from_str(&store::setting_get(&db, &key_name).unwrap().unwrap()).unwrap();
-        for event in &events {
-            add_activity(&mut reopened, &pr, event, "me");
-        }
-        assert_eq!(reopened.notifications.len(), 5);
-        assert!(reopened.notifications[key].read);
-        assert!(reopened.notifications["1:commented:1"].dismissed);
-        assert!(!reopened.notifications[key].dismissed);
-        add_activity(
-            &mut reopened,
-            &pr,
-            &json!({"event": "review_requested", "id": 7, "requested_reviewer": {"login": "ME"}, "created_at": at}),
-            "me",
-        );
-        assert_eq!(reopened.notifications.len(), 6);
-    }
-
     #[tokio::test]
-    async fn refresh_recovers_changes_after_a_failed_poll_and_removes_completed_reviews() {
+    async fn refresh_tells_the_open_the_recent_and_the_own_pull_requests_apart() {
         use std::{fs, os::unix::fs::PermissionsExt};
 
         let fixture = tempfile::tempdir().unwrap();
@@ -1153,9 +622,6 @@ cd "$(dirname "$0")" || exit 1
 case "$*" in
   "auth token --hostname github.com --user me") printf "test-token" ;;
   *pullRequests*) test "$GH_TOKEN" = "test-token" && cat pulls ;;
-  *statusCheckRollup*) cat detail ;;
-  */timeline*) cat timeline ;;
-  */comments*) cat comments ;;
   *) exit 1 ;;
 esac
 "#,
@@ -1177,7 +643,7 @@ esac
             };
             json!([{"data":{"viewer":{"login":"me"},"repository":{"pullRequests":{"nodes":[
                 {"number":1,"title":"Change","headRefName":"feature/work","state":"OPEN","isDraft":false,
-                 "mergeStateStatus":"CLEAN","baseRefName":"main",
+                 "mergeStateStatus":"CLEAN","baseRefName":"main","updatedAt":"2026-11-26T00:00:00Z",
                  "headRepository":{"nameWithOwner":"Org/Repo"},
                  "author":{"login":"other","avatarUrl":"https://avatars.githubusercontent.com/u/1"},"reviewRequests":{"nodes":reviewers}},
                 {"number":2,"title":"Contributor change","headRefName":"feature/work","state":"OPEN","isDraft":false,
@@ -1192,109 +658,24 @@ esac
                  "mergeStateStatus":"UNKNOWN","baseRefName":"main","headRepository":{"nameWithOwner":"org/repo"}}
             ]}}}}])
         };
-        let detail = |behind, failed| {
-            json!([{"data":{"viewer":{"login":"me"},"repository":{"pullRequest":{
-                "number":1,"title":"Change","state":"OPEN","isDraft":false,
-                "reviewDecision":null,"baseRefName":"main","headRefName":"feature/work","updatedAt":"2026-11-26T00:00:00Z",
-                "mergeStateStatus":if behind {"BEHIND"} else {"CLEAN"},
-                "statusCheckRollup":{"state":if failed {"FAILURE"} else {"PENDING"},"contexts":{"nodes":[
-                    {"id":"check-1","conclusion":if failed {"FAILURE"} else {"PENDING"},"completedAt":"2026-11-26T00:00:10Z"}
-                ]}}
-            }}}}])
-        };
         write("pulls", list(true));
-        write("detail", detail(false, false));
-        let baseline = remote_snapshot(
-            &gh,
-            "org/repo",
-            "me",
-            Snapshot::default(),
-            "2026-11-26T00:00:00Z",
-        )
-        .await
-        .unwrap();
-        assert_eq!(baseline.pulls[&1].role, "requested");
-        assert_eq!(baseline.recent_pulls[0].state, "MERGED");
-        assert_eq!(baseline.recent_pulls[0].role, "authored");
-        assert_eq!(baseline.recent_pulls[1].state, "CLOSED");
-        assert_eq!(baseline.pulls[&1].author.as_ref().unwrap().login, "other");
-        assert!(!baseline.pulls.contains_key(&2));
-        let unrelated = &baseline.other_open_pulls[&2];
-        assert_eq!(unrelated.title, "Contributor change");
-        assert_eq!(unrelated.ci.as_deref(), Some("SUCCESS"));
-        let author = unrelated.author.as_ref().unwrap();
+        let snapshot = remote_snapshot(&gh, "org/repo", "me").await.unwrap();
+        let shown = |pulls: &[PullRequest]| pulls.iter().map(|pull| (pull.number, pull.state.clone(), pull.role.clone())).collect::<Vec<_>>();
+        assert_eq!(shown(&snapshot.pulls), [(1, "OPEN".into(), "requested".into()), (2, "OPEN".into(), "".into())]);
+        assert_eq!(shown(&snapshot.recent_pulls), [(3, "MERGED".into(), "authored".into()), (4, "CLOSED".into(), "".into())]);
+        assert_eq!(snapshot.pulls[0].head_ref_name.as_deref(), Some("feature/work"));
+        assert_eq!(snapshot.pulls[0].updated_at.as_deref(), Some("2026-11-26T00:00:00Z"));
+        assert_eq!(snapshot.pulls[1].ci.as_deref(), Some("SUCCESS"));
+        let author = snapshot.pulls[1].author.as_ref().unwrap();
         assert_eq!(author.login, "contributor");
-        assert_eq!(
-            author.avatar_url.as_deref(),
-            Some("https://avatars.githubusercontent.com/u/2")
-        );
-        assert_eq!(
-            baseline
-                .worktree_pulls
-                .iter()
-                .map(|pull| (pull.number, pull.state.as_str()))
-                .collect::<Vec<_>>(),
-            vec![(1, "OPEN"), (3, "MERGED"), (4, "CLOSED")]
-        );
-        assert_eq!(
-            baseline.pulls[&1].head_ref_name.as_deref(),
-            Some("feature/work")
-        );
-        assert_eq!(
-            baseline.pulls[&1].updated_at.as_deref(),
-            Some("2026-11-26T00:00:00Z")
-        );
-        assert!(baseline.notifications.is_empty());
-        assert!(remote_snapshot(
-            &gh,
-            "org/repo",
-            "me",
-            baseline.clone(),
-            "2026-11-26T00:00:05Z"
-        )
-        .await
-        .is_err());
+        assert_eq!(author.avatar_url.as_deref(), Some("https://avatars.githubusercontent.com/u/2"));
+        let branches: Vec<_> = snapshot.worktree_pulls.iter().map(|pull| (pull.number, pull.state.as_str())).collect();
+        assert_eq!(branches, [(1, "OPEN"), (3, "MERGED"), (4, "CLOSED")]);
 
-        write("detail", detail(true, true));
-        write(
-            "timeline",
-            json!([[{"event":"reviewed","id":7,"state":"approved","submitted_at":"2026-11-26T00:00:04Z"}]]),
-        );
-        write("comments", json!([[]]));
-        let resumed = remote_snapshot(&gh, "org/repo", "me", baseline, "2026-11-26T00:01:00Z")
-            .await
-            .unwrap();
-        let kinds: BTreeSet<_> = resumed
-            .notifications
-            .values()
-            .map(|item| item.kind.as_str())
-            .collect();
-        assert_eq!(
-            kinds,
-            BTreeSet::from(["Approved", "Base branch update required", "CI failed"])
-        );
-
-        let mut merged = list(false);
-        let repository = &mut merged[0]["data"]["repository"];
-        let mut merged_pull = repository["pullRequests"]["nodes"]
-            .as_array_mut()
-            .unwrap()
-            .remove(0);
-        merged_pull["state"] = json!("MERGED");
-        repository["recent"]["nodes"]
-            .as_array_mut()
-            .unwrap()
-            .push(merged_pull);
-        write("pulls", merged);
-        let complete = remote_snapshot(&gh, "org/repo", "me", resumed, "2026-11-26T00:02:00Z")
-            .await
-            .unwrap();
-        assert!(complete.pulls.is_empty());
-        assert_eq!(complete.other_open_pulls.len(), 1);
-        assert!(complete.other_open_pulls.contains_key(&2));
-        assert_eq!(complete.worktree_pulls[0].number, 1);
-        assert_eq!(complete.worktree_pulls[0].state, "MERGED");
-        assert_eq!(complete.notifications.len(), 3);
+        // Nobody waits for the review any more.
+        write("pulls", list(false));
+        assert_eq!(remote_snapshot(&gh, "org/repo", "me").await.unwrap().pulls[0].role, "");
+        assert!(remote_snapshot(&gh, "org/repo", "somebody-else").await.is_err());
     }
 
     #[test]

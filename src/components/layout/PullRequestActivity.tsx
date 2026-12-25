@@ -1,6 +1,6 @@
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Channel, invoke } from '@tauri-apps/api/core';
-import { Check, ChevronRight, CircleAlert, CircleHelp, Clock, FileText, LoaderCircle, MessageSquare, MessageSquareText, MessageSquareWarning, Minus, X, type LucideIcon } from 'lucide-react';
+import { Check, ChevronRight, CircleAlert, CircleHelp, Clock, FileText, LoaderCircle, MessageSquareText, MessageSquareWarning, Minus, X, type LucideIcon } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { errCode, errMsg, type ApiError, type GitHubActor, type Part, type PullItem } from '@/lib/api';
@@ -8,14 +8,15 @@ import { cn } from '@/lib/utils';
 import { useState, type ComponentProps, type ReactNode } from 'react';
 import { GitHubAvatar } from './GitHubAvatar';
 import { GitHubDetailLink, GitHubDetailMarkdown } from './GitHubDetailMarkdown';
-import { byDate, GitHubEventLine, useGitHubEvents } from './GitHubTimeline';
+import { byDate, GitHubEventLine, GitHubTimeline, TimelineAuthor, TimelineEntry, useGitHubEvents } from './GitHubTimeline';
 
 type CheckRun = { id: string; name?: string; context?: string; status?: string; state?: string; conclusion?: string | null; detailsUrl?: string; targetUrl?: string };
 type Step = { number: number; name: string; status: string; conclusion: string | null };
 type Job = Omit<Step, 'number'> & { id: number; steps?: Step[] | null };
 type Workflow = Omit<Job, 'steps'> & { run_attempt: number; html_url: string; jobs: Part<Job[]> };
 type Review = { id: number; body: string; submitted_at?: string; state?: string; user?: { login: string; avatar_url?: string } | null };
-type Comment = { id: string; body: string; createdAt?: string; author?: GitHubActor | null };
+/** A comment of a review is published with it, later than it was written. */
+type Comment = { id: string; body: string; createdAt?: string; publishedAt?: string | null; author?: GitHubActor | null };
 /** `line` is a line of the commit `headSha`. */
 export type Thread = { id: string; headSha?: string; path?: string; line?: number | null; diffSide?: 'LEFT' | 'RIGHT'; originalLine?: number | null; isResolved: boolean; isOutdated: boolean; comments: Comment[] };
 export type PullRequestActivity = {
@@ -256,76 +257,88 @@ export function Metadata({ author, date }: { author?: GitHubActor | null; date?:
   );
 }
 
-export function PullRequestReview({ query }: { query: ActivityQuery }) {
+/** The time from which on what others did is of interest. `unread` when the user has not seen it yet. */
+export interface TimelineStart { since: number; unread: boolean }
+
+/** The reviews, comments and events of a pull request, the oldest first. It starts at what others did from `start` on. */
+export function PullRequestTimeline({ query, account, repository, number, comments, start }: {
+  query: ActivityQuery; account: string; repository: string; number: number; comments: PullItem['comments']['nodes']; start?: TimelineStart;
+}) {
+  const events = useGitHubEvents(account, repository, number);
   const activity = query.data?.data;
   const threads = activity?.threads.data ?? [];
   const reviews = activity?.reviews.data ?? [];
+  const isAccount = (login?: string) => login?.toLowerCase() === account.toLowerCase();
+  const isNews = (at?: string, login?: string) => !!start && !!at && Date.parse(at) >= start.since && !isAccount(login);
+  const timeline: { key: string; createdAt?: string; news: boolean; line?: boolean; show: (mark?: string) => ReactNode }[] = [
+    ...reviews.map((review) => ({
+      key: `review-${review.id}`, createdAt: review.submitted_at, news: isNews(review.submitted_at, review.user?.login),
+      show: (mark?: string) => <>
+        <TimelineAuthor author={review.user && { login: review.user.login, avatarUrl: review.user.avatar_url }} at={review.submitted_at} mark={mark}
+          note={review.state && <PullRequestStatusChip {...chipFor(review.state)} />} />
+        {review.body.trim() && <GitHubDetailMarkdown body={review.body} />}
+      </>,
+    })),
+    ...threads.map((thread) => {
+      const line = thread.line ?? thread.originalLine;
+      const [first, ...replies] = thread.comments;
+      // A thread is as new as its last answer.
+      const last = thread.comments[thread.comments.length - 1];
+      const at = last?.publishedAt ?? last?.createdAt;
+      return {
+        key: thread.id, createdAt: at, news: isNews(at, last?.author?.login),
+        show: (mark?: string) => <>
+          <TimelineAuthor author={first?.author} at={first?.createdAt} mark={mark} note={<>
+            <span className={cn('min-w-0 wrap-anywhere', thread.path && 'font-mono')}>{thread.path || 'Review thread'}{line ? `:${line}` : ''}</span>
+            <Badge variant={thread.isResolved ? 'success' : 'warn'}>{thread.isResolved ? 'Resolved' : 'Unresolved'}</Badge>
+            {thread.isOutdated && <Badge>Outdated</Badge>}
+          </>} />
+          {first ? <GitHubDetailMarkdown body={first.body} /> : <p className="text-xs text-muted-foreground">No comments are available for this thread.</p>}
+          {replies.map((comment) => (
+            <article key={comment.id} className="flex min-w-0 flex-col gap-1 border-l-2 border-border pl-3">
+              <TimelineAuthor author={comment.author} at={comment.createdAt} />
+              <GitHubDetailMarkdown body={comment.body} />
+            </article>
+          ))}
+        </>,
+      };
+    }),
+    ...comments.map((comment) => ({
+      key: comment.id, createdAt: comment.createdAt, news: isNews(comment.createdAt, comment.author?.login),
+      show: (mark?: string) => <>
+        <TimelineAuthor author={comment.author} at={comment.createdAt} mark={mark} url={comment.url} />
+        <GitHubDetailMarkdown body={comment.body} />
+      </>,
+    })),
+    ...(events.data ?? []).map((event) => ({
+      key: event.id, createdAt: event.createdAt, line: true,
+      // Of the events only a review that the user, or a team, has to do is news.
+      news: event.__typename === 'ReviewRequestedEvent' && (isAccount(event.requestedReviewer?.login) || !!event.requestedReviewer?.name) && isNews(event.createdAt, event.actor?.login),
+      show: () => <GitHubEventLine event={event} />,
+    })),
+  ].sort(byDate);
   return (
-    <section aria-labelledby="pr-review-title" className="flex min-w-0 flex-col gap-3">
-      <h3 id="pr-review-title" className="flex items-center gap-2 font-display text-[15px] font-extrabold"><MessageSquareText aria-hidden="true" className="size-4" />Review Comments</h3>
+    <section aria-labelledby="pr-timeline-title" className="flex min-w-0 flex-col gap-3">
+      <h3 id="pr-timeline-title" className="flex items-center gap-2 font-display text-[15px] font-extrabold"><MessageSquareText aria-hidden="true" className="size-4" />Activity</h3>
       <SectionMessage query={query}>
         {activity?.threads.error && <PartMessage error={activity.threads.error} />}
         {activity?.reviews.error && <PartMessage error={activity.reviews.error} />}
         {(activity?.threads.error && threads.length > 0 || activity?.reviews.error && reviews.length > 0) && (
           <p className="text-xs text-muted-foreground">Some review comments are from the last successful refresh.</p>
         )}
-        {activity && !activity.threads.error && !activity.reviews.error && threads.length === 0 && reviews.length === 0 && (
-          <p className="text-sm text-muted-foreground">No review comments yet.</p>
+        {events.isError && <p className="text-xs text-muted-foreground">Only reviews and comments are shown. {errMsg(events.error)}</p>}
+        {activity && !events.isPending && !activity.threads.error && !activity.reviews.error && timeline.length === 0 && (
+          <p className="text-sm text-muted-foreground">Nothing has happened yet.</p>
         )}
-        {threads.map((thread) => {
-          const line = thread.line ?? thread.originalLine;
-          return (
-            <Disclosure key={thread.id} summary={
-              <>
-                <span className={cn('min-w-0 wrap-anywhere font-medium', thread.path && 'font-mono')}>{thread.path || 'Review thread'}{line ? `:${line}` : ''}</span>
-                <Badge variant={thread.isResolved ? 'success' : 'warn'}>{thread.isResolved ? 'Resolved' : 'Unresolved'}</Badge>
-                {thread.isOutdated && <Badge>Outdated</Badge>}
-                <span className="text-muted-foreground">{thread.comments.length} {thread.comments.length === 1 ? 'comment' : 'comments'}</span>
-              </>
-            }>
-              {thread.comments.length === 0 && <p className="text-xs text-muted-foreground">No comments are available for this thread.</p>}
-              {thread.comments.map((comment) => (
-                <article key={comment.id} className="flex min-w-0 flex-col gap-1 border-l-2 border-border pl-3">
-                  <Metadata author={comment.author} date={comment.createdAt} />
-                  <GitHubDetailMarkdown body={comment.body} />
-                </article>
-              ))}
-            </Disclosure>
-          );
-        })}
-        {reviews.length > 0 && <h4 className="text-xs font-semibold text-muted-foreground">Review summaries</h4>}
-        {reviews.map((review) => (
-          <article key={review.id} className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-surface p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <Metadata author={review.user && { login: review.user.login, avatarUrl: review.user.avatar_url }} date={review.submitted_at} />
-              {review.state && <PullRequestStatusChip {...chipFor(review.state)} />}
-            </div>
-            <GitHubDetailMarkdown body={review.body} />
-          </article>
-        ))}
+        {timeline.length > 0 && (
+          <GitHubTimeline start={start && timeline.findIndex(({ news }) => news)}>
+            {timeline.map(({ key, news, line, show }) => {
+              const mark = news && start?.unread ? 'New' : undefined;
+              return <TimelineEntry key={key} line={line} mark={mark}>{show(mark)}</TimelineEntry>;
+            })}
+          </GitHubTimeline>
+        )}
       </SectionMessage>
-    </section>
-  );
-}
-
-/** The conversation and the events of the pull request, apart from its reviews. */
-export function PullRequestTimeline({ account, repository, number, comments }: { account: string; repository: string; number: number; comments: PullItem['comments']['nodes'] }) {
-  const events = useGitHubEvents(account, repository, number);
-  const timeline = [...comments, ...events.data ?? []].sort(byDate);
-  if (timeline.length === 0 && !events.isError) return null;
-  return (
-    <section aria-labelledby="pr-timeline-title" className="flex min-w-0 flex-col gap-3">
-      <h3 id="pr-timeline-title" className="flex items-center gap-2 font-display text-[15px] font-extrabold"><MessageSquare aria-hidden="true" className="size-4" />Activity</h3>
-      {events.isError && <p className="text-xs text-muted-foreground">Only comments are shown. {errMsg(events.error)}</p>}
-      {timeline.map((comment) => '__typename' in comment ? <GitHubEventLine key={comment.id} event={comment} /> : (
-        <article key={comment.id} className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-surface p-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <Metadata author={comment.author} date={comment.createdAt} />
-            <GitHubDetailLink url={comment.url}>View comment</GitHubDetailLink>
-          </div>
-          <GitHubDetailMarkdown body={comment.body} />
-        </article>
-      ))}
     </section>
   );
 }

@@ -1,4 +1,4 @@
-import { forwardRef, useState, type ComponentProps } from 'react';
+import { forwardRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Activity, ArrowDownToLine, Check, CircleHelp, Clock, Eye, FolderGit2, GitMerge, GitMergeConflict, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, LoaderCircle, MessageSquareWarning, RefreshCw, X } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -13,7 +13,7 @@ import { GitHubAvatar } from './GitHubAvatar';
 import { GitHubDetail } from './GitHubDetail';
 import { ItemFooter, PullRequestActions, PullRequestFields, useGitHubItem } from './GitHubItem';
 import { PullRequestCode } from './PullRequestCode';
-import { PullRequestActivityFeedback, PullRequestCi, PullRequestTimeline, PullRequestDescription, PullRequestReview, PullRequestStatusChip, usePullRequestActivity } from './PullRequestActivity';
+import { PullRequestActivityFeedback, PullRequestCi, PullRequestDescription, PullRequestStatusChip, PullRequestTimeline, usePullRequestActivity, type TimelineStart } from './PullRequestActivity';
 
 export interface PullRequest {
   number: number;
@@ -106,8 +106,11 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
   account: string;
   summaryUpdatedAt: number;
   snapshotWarning?: string;
+  readButton?: ReactNode;
+  /** Opens the Timeline there. */
+  start?: TimelineStart;
   onOpen: () => void;
-}>(function PullRequestDetails({ pull, projectId, number, notificationTitle, repository, account, summaryUpdatedAt, snapshotWarning, onOpen }, ref) {
+}>(function PullRequestDetails({ pull, projectId, number, notificationTitle, repository, account, summaryUpdatedAt, snapshotWarning, readButton, start, onOpen }, ref) {
   const { activity, body } = usePullRequestActivity(repository, number, account);
   const current = activity.data?.data;
   const control = useGitHubItem<PullItem>(account, repository, number);
@@ -168,6 +171,7 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
             <PullRequestActions control={control} title={summary.title} base={summary.baseRefName || 'the base branch'} ci={ci}
               reviewDecision={pull?.reviewDecision ?? null} isDraft={summary.isDraft} own={pull?.role === 'authored'} />
           )}
+          {readButton}
           <CopyGitHubLinkButton url={url} label={`${repository} #${number}`} />
         </>}
         tabAccessory={<div className="ml-auto flex min-w-0 items-center gap-1.5">
@@ -200,10 +204,9 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
             <PullRequestDescription query={activity} body={body} />
             {activity.isPending && body !== undefined && <p role="status" className="text-sm text-muted-foreground">Loading details…</p>}
           </> },
-          { id: 'timeline', label: 'Timeline', content: <>
-            <PullRequestReview query={activity} />
-            {item && <PullRequestTimeline account={account} repository={repository} number={number} comments={item.comments.nodes} />}
-          </> },
+          { id: 'timeline', label: 'Timeline', content: (
+            <PullRequestTimeline query={activity} account={account} repository={repository} number={number} comments={item?.comments.nodes ?? []} start={start} />
+          ) },
           { id: 'code', label: 'Code', content: (
             <PullRequestCode control={control} activity={current} />
           ) },
@@ -214,6 +217,7 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
             </section>
           ) },
         ]}
+        defaultTab={start && 'timeline'}
         footer={<ItemFooter control={control} pull />}
       />
     </>
