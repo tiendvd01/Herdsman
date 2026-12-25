@@ -43,8 +43,8 @@ function mountEvents() {
   return qc;
 }
 
-function status(id: string, state: string, completion?: { seq: number; ts: number; title: string | null }) {
-  listeners.get('status:changed')?.({ payload: { session_id: id, project_id: 'p', state, completion } });
+function status(id: string, state: string, completion?: { seq: number; ts: number; title: string | null }, kind?: string) {
+  listeners.get('status:changed')?.({ payload: { session_id: id, project_id: 'p', state, kind, completion } });
 }
 
 beforeEach(() => {
@@ -258,6 +258,26 @@ it('alerts for attention in another session even when Herdsman is focused', asyn
   } finally {
     useUiStore.setState({ screen, projectId, sessionByProject });
   }
+});
+
+it('names a question, also one that the agent does not wait for, and only once', async () => {
+  vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+  mountEvents();
+  const titles = () => send.mock.calls.map(([{ title }]) => title);
+  act(() => status('approval', 'blocked', undefined, 'permission'));
+  await waitFor(() => expect(titles()).toEqual(['Agent needs your input']));
+  act(() => {
+    status('codex', 'working');
+    status('codex', 'working', undefined, 'question');
+    status('codex', 'working', undefined, 'question');
+  });
+  await waitFor(() => expect(titles()).toEqual(['Agent needs your input', 'Agent has a question']));
+  act(() => {
+    status('codex', 'working');
+    status('codex', 'blocked', undefined, 'question');
+    status('codex', 'blocked', undefined, 'question');
+  });
+  await waitFor(() => expect(titles()).toEqual(['Agent needs your input', 'Agent has a question', 'Agent has a question']));
 });
 
 it('acknowledges a delivery after its events have been applied', async () => {

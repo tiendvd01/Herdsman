@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 vi.mock('@/components/conversation/MessageList', () => ({ COLUMN: '' }));
 vi.mock('@/lib/api', () => ({ api: { sessionPermission: vi.fn() }, errMsg: String }));
@@ -7,68 +7,107 @@ vi.mock('@/components/ui/toast', () => ({ toast: vi.fn() }));
 
 import { PermissionCard } from '@/components/permission/PermissionCard';
 import { QuestionCard } from '@/components/permission/QuestionCard';
+import { toast } from '@/components/ui/toast';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { api } from '@/lib/api';
 
-it('collects one choice, multiple choices and free text before sending, and preserves answers on failure', async () => {
+const option = (label: string, description = '') => ({ label, description });
+/** A pick on a single choice goes on after a moment. */
+const settle = () => act(() => vi.advanceTimersByTimeAsync(200));
+
+beforeEach(() => { vi.useFakeTimers(); });
+afterEach(() => { vi.useRealTimers(); });
+
+it('collects one choice, multiple choices and a secret before sending, and keeps the answers on failure', async () => {
   const send = vi.mocked(api.sessionPermission);
   send.mockReset().mockRejectedValueOnce(new Error('Disconnected')).mockResolvedValue(undefined);
   render(<QuestionCard sessionId="session" requestId="question" agentName="Agent" questions={[
-    { id: 'scope', question: 'Choose scope', options: [{ label: 'Small', description: 'One file' }], multiSelect: false, isSecret: false },
-    { id: 'files', question: 'Choose files', options: [{ label: 'Docs', description: '' }, { label: 'Tests', description: '' }], multiSelect: true, isSecret: false },
+    { id: 'scope', header: 'Scope', question: 'Choose scope', options: [option('Small', 'One file')], multiSelect: false, isSecret: false },
+    { id: 'files', question: 'Choose files', options: [option('Docs'), option('Tests')], multiSelect: true, isSecret: false },
     { id: 'note', question: 'Enter a note', options: [], multiSelect: false, isSecret: true },
   ]} />);
 
+  expect(screen.getByRole('region', { name: 'Agent asks · Scope' })).toBeTruthy();
+  expect(screen.getByText('1 of 3')).toBeTruthy();
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Next' }).disabled).toBe(true);
-  fireEvent.click(screen.getByRole('radio', { name: 'Small One file' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Small One file' }));
+  await settle();
   fireEvent.click(screen.getByRole('checkbox', { name: 'Docs' }));
   fireEvent.click(screen.getByRole('checkbox', { name: 'Tests' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Collapse questions' }));
+  await settle();
+  expect(screen.getByText('2 of 3')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Fold the question' }));
   expect(screen.queryByRole('checkbox', { name: 'Docs' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Expand questions' }));
-  expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Docs' }).checked).toBe(true);
+  expect(screen.getByRole('region', { name: 'Agent asks: Choose files' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Unfold the question' }));
+  expect(screen.getByRole('checkbox', { name: 'Docs', checked: true })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-  expect(screen.getByRole<HTMLInputElement>('radio', { name: 'Small One file' }).checked).toBe(true);
+  expect(screen.getByRole('button', { name: 'Small One file', pressed: true })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-  expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Docs' }).checked).toBe(true);
+  expect(screen.getByRole('checkbox', { name: 'Docs', checked: true })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-  const submit = screen.getByRole<HTMLButtonElement>('button', { name: 'Send answers' });
   const note = screen.getByLabelText<HTMLInputElement>('Your answer');
   expect(note.type).toBe('password');
   fireEvent.change(note, { target: { value: 'a note' } });
-  expect(submit.disabled).toBe(false);
-  fireEvent.click(submit);
-  await waitFor(() => expect(submit.disabled).toBe(false));
-  fireEvent.click(submit);
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send answers' })); });
+  expect(toast).toHaveBeenLastCalledWith('Error: Disconnected', 'error');
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send answers' })); });
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Sending…' }).disabled).toBe(true);
   expect(send).toHaveBeenCalledTimes(2);
   expect(send).toHaveBeenLastCalledWith('session', 'question', 'allow', {
     answers: { scope: ['Small'], files: ['Docs', 'Tests'], note: ['a note'] },
   });
+  expect(note.value).toBe('');
 });
 
-it('adds a custom answer to the ticked options of a multiple-choice question, and replaces the pick of a single-choice one', () => {
+it('adds a custom answer to the ticked options of a multiple-choice question, and replaces the pick of a single-choice one', async () => {
   const send = vi.mocked(api.sessionPermission);
   send.mockReset().mockResolvedValue(undefined);
   render(<QuestionCard sessionId="session" requestId="mixed" agentName="Agent" questions={[
-    { id: 'files', question: 'Choose files', options: [{ label: 'Docs', description: '' }, { label: 'Tests', description: '' }], multiSelect: true, isSecret: false },
-    { id: 'scope', question: 'Choose scope', options: [{ label: 'Small', description: '' }], multiSelect: false, isSecret: false },
+    { id: 'files', question: 'Choose files', options: [option('Docs'), option('Tests')], multiSelect: true, isSecret: false },
+    { id: 'scope', question: 'Choose scope', options: [option('Small')], multiSelect: false, isSecret: false },
   ]} />);
 
   fireEvent.click(screen.getByRole('checkbox', { name: 'Docs' }));
   fireEvent.change(screen.getByLabelText('Custom answer'), { target: { value: 'Fixtures' } });
   fireEvent.click(screen.getByRole('checkbox', { name: 'Tests' }));
-  expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Docs' }).checked).toBe(true);
-  expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Tests' }).checked).toBe(true);
+  expect(screen.getAllByRole('checkbox', { checked: true })).toHaveLength(2);
   expect(screen.getByLabelText<HTMLInputElement>('Custom answer').value).toBe('Fixtures');
   fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-  fireEvent.click(screen.getByRole('radio', { name: 'Small' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Small' }));
   fireEvent.change(screen.getByLabelText('Custom answer'), { target: { value: 'Medium' } });
-  expect(screen.getByRole<HTMLInputElement>('radio', { name: 'Small' }).checked).toBe(false);
+  await settle();
+  expect(send).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: 'Small', pressed: false })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Send answers' }));
   expect(send).toHaveBeenCalledExactlyOnceWith('session', 'mixed', 'allow', {
     answers: { files: ['Docs', 'Tests', 'Fixtures'], scope: ['Medium'] },
   });
+});
+
+it('does not send a pick at once when it has replaced typed text', async () => {
+  const send = vi.mocked(api.sessionPermission);
+  send.mockReset().mockResolvedValue(undefined);
+  render(<QuestionCard sessionId="session" requestId="replaced" agentName="Agent" questions={[
+    { id: 'token', question: 'Which token?', options: [option('From the environment')], multiSelect: false, isSecret: true },
+  ]} />);
+  fireEvent.change(screen.getByLabelText('Custom answer'), { target: { value: 'hunter2' } });
+  fireEvent.click(screen.getByRole('button', { name: 'From the environment' }));
+  await settle();
+  expect(send).not.toHaveBeenCalled();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send answer' })); });
+  expect(send).toHaveBeenCalledExactlyOnceWith('session', 'replaced', 'allow', { answers: { token: ['From the environment'] } });
+});
+
+it('shows formatted text and previews, where a drawing keeps its spaces', () => {
+  const drawing = '+---+   +---+\n| a |   | b |';
+  render(<QuestionCard sessionId="session" requestId="preview" agentName="Agent" questions={[{
+    id: 'layout', question: 'Which **layout**?', multiSelect: false, isSecret: false,
+    options: [{ ...option('Two columns'), preview: drawing }, { ...option('One column'), preview: 'Like this:\n\n```\nlist\n```' }],
+  }]} />);
+  expect(screen.getByText('layout').tagName).toBe('STRONG');
+  expect(screen.getByText((_, element) => element?.tagName === 'PRE' && element.textContent === drawing)).toBeTruthy();
+  expect(screen.getByText('Like this:')).toBeTruthy();
 });
 
 it('skips every question without sending a partial answer', () => {

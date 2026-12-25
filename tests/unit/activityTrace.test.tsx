@@ -149,6 +149,64 @@ const askToEdit = (seq: number, toolUseId: string): AgentEvent[] => [
 ];
 const activitySteps = () => within(screen.getByRole('list', { name: 'Activity steps' }));
 
+it('shows the same rows for a question live and in a saved session', () => {
+  const ask = { type: 'permission_request', id: 'perm_4', tool: 'UserQuestion', input: { questions: [] }, cwd: '/', tool_use_id: 'ask' } as const;
+  const rows = (request: { type: 'history_checkpoint' } | typeof ask) => {
+    store.release(sessionId);
+    const events = [
+      { type: 'user_message', text: 'Go', source: 'app' },
+      { type: 'assistant_message', message_id: 'explains', blocks: [{ kind: 'text', text: 'There are two layouts.' }] },
+      { type: 'tool_use', tool_use_id: 'ask', tool: 'AskUserQuestion', input: {} }, request,
+      { type: 'permission_resolved', id: 'perm_4', decision: 'allow', by: 'user', tool_use_id: 'ask', questions: [{ question: 'Which one?', answers: ['A'] }] },
+      { type: 'tool_use', tool_use_id: 'work', tool: 'Bash', input: { command: 'ls' } },
+      { type: 'assistant_message', message_id: 'done', blocks: [{ kind: 'text', text: 'Done.' }] },
+      { type: 'turn_end', interrupted: false },
+    ] as Omit<AgentEvent, 'seq' | 'ts'>[];
+    store.applyEvents(sessionId, events.map((event, i) => ({ seq: i + 1, ts: i, ...event }) as AgentEvent));
+    const { items } = useSessionStore.getState().sessions[sessionId];
+    return conversationRows(items).rows.map((row) => [row.kind === 'message' ? items[row.index].kind : row.kind, !!row.foldKey]);
+  };
+  const live = rows(ask);
+  expect(live).toEqual([['user', false], ['turn_summary', false], ['assistant', false], ['question', false], ['activity', true], ['assistant', false], ['turn_end', false]]);
+  expect(rows({ type: 'history_checkpoint' })).toEqual(live);
+});
+
+it('keeps the questions of a turn on view when its work is folded', () => {
+  const resolved = (seq: number, decision: 'allow' | 'deny' | 'cancelled', ...questions: { question: string; answers?: string[] }[]): AgentEvent =>
+    ({ type: 'permission_resolved', seq, ts: seq, id: `perm_${seq}`, by: 'user', decision, questions });
+  const text = (seq: number, id: string, extra = {}): AgentEvent =>
+    ({ type: 'assistant_message', seq, ts: seq, message_id: id, blocks: [{ kind: 'text', text: id }], ...extra });
+  store.applyEvents(sessionId, [
+    { type: 'user_message', seq: 1, ts: 1, text: 'Go', source: 'app' },
+    tool(2, 'first'),
+    resolved(3, 'allow', { question: 'Which files?', answers: ['Docs', 'Tests'] }, { question: 'Token?' }),
+    tool(4, 'second'),
+    text(5, 'Which port?', { questions: [{ id: '0', question: 'Which port?', options: [], multiSelect: false, isSecret: false }] }),
+    tool(6, 'third'),
+    resolved(7, 'deny', { question: 'Go on?' }),
+    resolved(8, 'cancelled', { question: 'Which host?' }),
+    text(9, 'Later note'),
+    tool(10, 'fourth'),
+    text(11, 'All done'),
+    { type: 'turn_end', seq: 12, ts: 12, interrupted: false, duration_ms: 8000 },
+  ]);
+  render(<MessageList sessionId={sessionId} working={false} agentName="Codex" />);
+  expect(screen.getByRole('button', { name: 'Worked for 8s' }).getAttribute('aria-expanded')).toBe('false');
+  const answers = Object.fromEntries(screen.getAllByRole('term').map((term) => [term.textContent, term.nextSibling?.textContent]));
+  expect(answers).toEqual({ 'Which files?': 'Docs\nTests', 'Token?': 'The answer is hidden', 'Go on?': 'Skipped', 'Which host?': 'Not answered' });
+  expect(screen.getByText('Which port?')).toBeTruthy();
+  expect(screen.getByText('All done')).toBeTruthy();
+  expect(screen.queryByText('Later note')).toBeNull();
+  expect(screen.queryByRole('button', { name: /^Activity ·/ })).toBeNull();
+
+  act(() => { openFindInView(screen.getByRole('region', { name: 'Conversation' })); });
+  const find = screen.getByRole('searchbox', { name: 'Find in conversation' });
+  fireEvent.change(find, { target: { value: 'Tests' } });
+  expect(screen.getByText('1 of 1 matches')).toBeTruthy();
+  fireEvent.change(find, { target: { value: 'Go on' } });
+  expect(screen.getByText('1 of 1 matches')).toBeTruthy();
+});
+
 it('labels an edit that waits for approval, then shows its result', () => {
   store.applyEvents(sessionId, [
     { type: 'tool_use', seq: 1, ts: 1, tool_use_id: 'edit', tool: 'Edit', input: edit },

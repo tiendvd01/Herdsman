@@ -3,7 +3,7 @@
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
 import { emit } from '@tauri-apps/api/event';
 import type { GitIndexStatus, TerminalRef } from './api';
-import type { AccountUsageSnapshot, OrchestrationWorker, Place, Project, ProjectAction, ProjectSettings, Session, SessionStatus, Worktree } from './types';
+import type { AccountUsageSnapshot, OrchestrationWorker, Place, Project, ProjectAction, ProjectSettings, Session, SessionStatus, UserQuestion, Worktree } from './types';
 import { useSessionStore } from '@/stores/useSessionStore';
 
 const now = Date.now();
@@ -37,6 +37,7 @@ const SESSIONS = [
   S('s2', P, 'Write e2e tests', 'working', { permission_mode: 'accept_edits', created_at: now - 40 * 6e4 }, FIX_LOGIN),
   S('s3', P, 'Split the store', 'idle', { permission_mode: 'bypass', completed_at: now - 17e4 }),
   S('codex-reasoning', P, 'Review store changes', 'idle', { engine: 'codex', model: 'codex-preview', completed_at: now - 3 * 36e5 }),
+  S('s6', P, 'Rework the settings page', 'blocked'),
   S('s4', P2, 'Rate limit', 'error', { completed_at: now - 26 * 36e5 }),
   // Its result was not looked at yet.
   S('s5', P2, 'Add request IDs', 'idle', { completion_seq: 2, completed_at: now - 5 * 6e4 }),
@@ -101,6 +102,36 @@ const sessionModel: Record<string, string> = {};
 const sessionFast: Record<string, boolean> = {};
 // Events appended after the fixed sample (e.g. model_changed), replayed on reopen like a real event log.
 const extraEvents: Record<string, Record<string, unknown>[]> = {
+  s6: [
+    t(1, { type: 'user_message', text: 'Rework the settings page. Ask me before you decide on the layout.', source: 'app' }),
+    t(2, { type: 'tool_use', tool_use_id: 'read', tool: 'Read', input: { file_path: 'src/session.ts' } }),
+    t(3, { type: 'tool_result', tool_use_id: 'read', is_error: false, content: 'export const session = "Herdsman";' }),
+    t(4, { type: 'tool_use', tool_use_id: 'ask', tool: 'AskUserQuestion', input: {} }),
+    t(5, { type: 'permission_request', id: 'perm_5', tool: 'UserQuestion', tool_use_id: 'ask', cwd: P.path, input: { questions: [
+      { id: 'layout', header: 'Layout', multiSelect: false, isSecret: false,
+        question: 'Which layout should the **settings page** get?\nThe list on the left has grown to eleven entries, so `SettingsView.tsx` needs one of these.', options: [
+          { label: 'Two columns (Recommended)', description: 'The list stays on the left and scrolls by itself.', preview: '+--------+----------------+\n| Theme  |  Light  [x]    |\n| Fonts  |  Dark   [ ]    |\n+--------+----------------+' },
+          { label: 'Tabs', description: 'Shorter pages, one more click.' },
+          { label: 'One long page', description: 'Everything can be found with the search of the page.' },
+        ] },
+      { id: 'parts', header: 'Parts', question: 'Which parts should change now?', multiSelect: true, isSecret: false, options: [
+        { label: 'Appearance', description: '' }, { label: 'Shortcuts', description: '' }, { label: 'Accounts', description: 'Needs new icons.' },
+      ] },
+      { id: 'notes', question: 'Is there anything else to keep in mind?', options: [], multiSelect: false, isSecret: false },
+    ] satisfies UserQuestion[] } }),
+    t(6, { type: 'status', state: 'blocked', kind: 'question' }),
+  ],
+  // Codex does not wait for this answer.
+  'codex-reasoning': [
+    t(1, { type: 'user_message', text: 'Review the store changes.', source: 'app' }),
+    t(2, { type: 'assistant_message', message_id: 'asked', blocks: [{ kind: 'text', text: 'Should I also review the tests of the store?\n- Yes\n- No, only the store' }],
+      questions: [{ id: '0', question: 'Should I also review the tests of the store?', multiSelect: false, isSecret: false,
+        options: [{ label: 'Yes', description: '' }, { label: 'No, only the store', description: '' }] }] satisfies UserQuestion[] }),
+    t(3, { type: 'tool_use', tool_use_id: 'c-1', tool: 'Bash', input: { command: 'git diff --stat' } }),
+    t(4, { type: 'tool_result', tool_use_id: 'c-1', is_error: false, content: ' src/stores/useUiStore.ts | 12 ++++++------' }),
+    t(5, { type: 'assistant_message', message_id: 'reviewed', blocks: [{ kind: 'text', text: 'The changes of the store are fine.' }] }),
+    t(6, { type: 'turn_end', interrupted: false, duration_ms: 42000 }),
+  ],
   // An earlier worker of s3 has ended and woke it, between the starts of the two in WORKERS.
   s3: [
     t(1, { ts: now - 27e4, type: 'user_message', text: 'Split the store into one file per slice, and fix the import validation on the way.', source: 'app' }),
@@ -135,6 +166,24 @@ export function installDevMock() {
   const cancelled = new Set<string>();
   const projectBranches = new Map<string, string>();
   const sampleFile = (path: string) => path === 'README.md' ? '# Herdsman\n\nSessions with coding agents.\n' : 'export const session = "Herdsman";\n';
+  const say = (session: Session, state: SessionStatus, event: Record<string, unknown>) => {
+    const ev = { seq: ++mockSeq, ts: Date.now(), ...event };
+    (extraEvents[session.id] ??= []).push(ev);
+    session.status = state;
+    if (state === 'idle') Object.assign(session, { completed_at: ev.ts, completion_seq: ev.seq });
+    void emit('session:events', { session_id: session.id, events: [ev, { seq: ++mockSeq, ts: ev.ts, type: 'status', state, kind: null }] });
+    void emit('status:changed', { session_id: session.id, project_id: session.project_id, state, completion_seq: session.completion_seq });
+  };
+  const reply = (session: Session) => setTimeout(() => say(session, 'idle', {
+    type: 'assistant_message', message_id: `reply-${mockSeq}`, blocks: [{ kind: 'text', text: 'This is a sample answer.' }],
+  }), 2500);
+  const endRequest = (id: string, requestId: string, decision: string, answers?: Record<string, string[]>) => {
+    const request = useSessionStore.getState().sessions[id]?.pending.find((pending) => pending.id === requestId);
+    if (!request) return;
+    say(sessionOf(id)!, 'working', { type: 'permission_resolved', id: requestId, decision, by: 'user', tool_use_id: request.tool_use_id,
+      ...(request.tool === 'UserQuestion' && { questions: (request.input.questions as UserQuestion[])
+        .map(({ id, question }) => ({ question, ...(answers && { answers: answers[id] }) })) }) });
+  };
   // The folder that a command names: that of the session, else that of the project.
   const folderOf = ({ projectId, sessionId }: Record<string, string>) => sessionOf(sessionId)?.work_dir ?? projects.find(({ id }) => id === projectId)!.path;
   mockWindows('main');
@@ -365,16 +414,8 @@ export function installDevMock() {
           if (action.kind !== 'enqueue') return null;
           session.title ??= action.text.trim().slice(0, 80) || 'Attachment';
           session.listed = true;
-          const say = (state: SessionStatus, event: Record<string, unknown>) => {
-            const ev = { seq: ++mockSeq, ts: Date.now(), ...event };
-            (extraEvents[session.id] ??= []).push(ev);
-            session.status = state;
-            if (state === 'idle') Object.assign(session, { completed_at: ev.ts, completion_seq: ev.seq });
-            void emit('session:events', { session_id: session.id, events: [ev, { seq: ++mockSeq, ts: ev.ts, type: 'status', state, kind: null }] });
-            void emit('status:changed', { session_id: session.id, project_id: session.project_id, state, completion_seq: session.completion_seq });
-          };
-          setTimeout(() => say('working', { type: 'user_message', text: action.text, source: 'app', submission_id: action.message_id }), 50);
-          setTimeout(() => say('idle', { type: 'assistant_message', message_id: `reply-${mockSeq}`, blocks: [{ kind: 'text', text: 'This is a sample answer.' }] }), 2500);
+          setTimeout(() => say(session, 'working', { type: 'user_message', text: action.text, source: 'app', submission_id: action.message_id }), 50);
+          reply(session);
           return null;
         }
         case 'session_get':
@@ -390,7 +431,7 @@ export function installDevMock() {
           return { ...session };
         }
         case 'session_open':
-          setTimeout(() => emit('session:events', { session_id: a.id, closed: !sessionOf(a.id)?.listed, events: [...(a.id === 's1' ? EVENTS : ['s2', 'wk1', 'wk2'].includes(a.id) ? EVENTS.slice(0, 2) : []), ...(extraEvents[a.id] ?? [])] }), 50);
+          setTimeout(() => emit('session:events', { session_id: a.id, closed: !sessionOf(a.id)?.listed, synced: sessionOf(a.id)?.listed, events: [...(a.id === 's1' ? EVENTS : ['s2', 'wk1', 'wk2'].includes(a.id) ? EVENTS.slice(0, 2) : []), ...(extraEvents[a.id] ?? [])] }), 50);
           return null;
         case 'session_list_models':
           if (sessionOf(a.id)?.engine === 'codex') return { current: 'codex-preview', models: CODEX_MODELS, fast_mode: sessionFast[a.id] ?? false };
@@ -460,8 +501,18 @@ export function installDevMock() {
         case 'orchestration_stop_worker':
           updateWorker(a.dispatchId, { state: 'stopped', result: 'Stopped by the user.', finished_at: Date.now() });
           return null;
-        case 'session_permission':
+        case 'session_permission': {
+          const { requestId, decision, updatedInput } = args as { requestId: string; decision: string; updatedInput?: { answers: Record<string, string[]> } };
           updateWorker(a.id, { state: 'running' });
+          if (!sessionOf(a.id)?.coordinator_id) {
+            endRequest(a.id, requestId, decision, updatedInput?.answers);
+            reply(sessionOf(a.id)!);
+          }
+          return null;
+        }
+        case 'session_interrupt':
+          for (const { id } of useSessionStore.getState().sessions[a.id]?.pending ?? []) endRequest(a.id, id, 'cancelled');
+          say(sessionOf(a.id)!, 'idle', { type: 'turn_end', interrupted: true });
           return null;
         case 'orchestration_coordinator':
           return WORKERS.some((worker) => worker.worker_session_id === a.sessionId) ? sessionOf('s3') : null;

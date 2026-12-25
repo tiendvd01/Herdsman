@@ -70,6 +70,10 @@ export function conversationRecord(log, { after = 0, before = Infinity, attachme
       tools.set(event.tool_use_id, add(`${NAMES[agent] ?? 'Agent'} used`, toolLine(event), false));
     } else if (event.type === 'tool_result' && event.is_error && tools.has(event.tool_use_id)) {
       tools.get(event.tool_use_id).text += ' (failed)';
+    } else if (event.type === 'permission_resolved' && event.questions) {
+      const ended = event.decision === 'allow' ? '[secret answer]' : event.decision === 'deny' ? '[skipped]' : '[not answered]';
+      add(`${NAMES[agent] ?? 'Agent'} asked`, event.questions
+        .map(({ question, answers }) => `${question}\nUser: ${answers?.join(', ') ?? ended}`).join('\n'));
     }
   }
   if (!entries.length) return;

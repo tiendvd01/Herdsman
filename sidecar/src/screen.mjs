@@ -38,7 +38,7 @@ export function printEvent(ev, engine) {
       if (ev.is_error) out.write(`${RED}  ✗ ${short(ev.content)}${RESET}\n`);
       break;
     case 'permission_request':
-      out.write(`${YELLOW}? Awaiting approval: ${ev.tool}${RESET}\n`);
+      out.write(`${YELLOW}? ${ev.tool === 'UserQuestion' ? 'Awaiting an answer' : `Awaiting approval: ${ev.tool}`}${RESET}\n`);
       break;
     case 'permission_resolved':
       out.write(`${DIM}  → ${ev.decision}${RESET}\n`);

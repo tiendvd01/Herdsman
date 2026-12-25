@@ -55,9 +55,8 @@ it('answers each worker that asks at the same time in its own session', async ()
   const approval = within(await screen.findByRole('alertdialog', { name: 'Worker “Fix validation” wants to run a command' }));
   expect(approval.getByText('$ pnpm test')).toBeTruthy();
   fireEvent.click(approval.getByRole('button', { name: 'Allow' }));
-  const question = within(screen.getByRole('form', { name: 'Worker “Add checks” is asking for your input' }));
-  fireEvent.click(question.getByRole('radio', { name: 'Vitest' }));
-  fireEvent.click(question.getByRole('button', { name: 'Send answers' }));
+  const question = within(screen.getByRole('region', { name: 'Worker “Add checks” asks' }));
+  fireEvent.click(question.getByRole('button', { name: 'Vitest' }));
 
   await waitFor(() => expect(sent('session_permission')).toHaveLength(2));
   expect(sent('session_permission')).toEqual([

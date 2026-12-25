@@ -296,6 +296,8 @@ export function createClaudeEngine(ctx, runQuery = query) {
       permissionMode: MODE_MAP[mode] || 'default',
       allowDangerouslySkipPermissions: true,
       settingSources: ['user', 'project', 'local'],
+      // Without this, Claude is not told that it can show a preview of an option.
+      toolConfig: { askUserQuestion: { previewFormat: 'markdown' } },
       canUseTool: async (toolName, toolInput, opts) => {
         if (initial?.prompt) initial.hasOutput = true;
         const extra = { tool_use_id: opts?.toolUseID, blocked_path: opts?.blockedPath };

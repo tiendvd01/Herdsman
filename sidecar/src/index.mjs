@@ -20,6 +20,7 @@ import { createEchoEngine } from './engines/echo.mjs';
 import { prepareToolResult } from './tool-result.mjs';
 import { CONDUCTOR_PROMPT } from './conductor.mjs';
 import { conversationRecord, eventsByAgent, isCommand } from './handoff.mjs';
+import { questionRecord } from './engines/user-question.mjs';
 
 const { values: args } = parseArgs({
   options: {
@@ -204,6 +205,12 @@ function saveMeta(patch) {
   meta = next;
 }
 
+/** The end of a request. It repeats the questions, because a saved conversation leaves out the request itself. */
+function resolution({ id, tool, input, tool_use_id }, decision, by, answers) {
+  const asked = tool === 'UserQuestion' && Array.isArray(input?.questions);
+  return { id, decision, by, ...(asked && { tool_use_id, questions: questionRecord(input.questions, answers) }) };
+}
+
 // Request quyền còn treo từ lần chạy trước không còn promise nào chờ: đóng lại cho UI khỏi hiện hộp cũ.
 {
   const open = new Map();
@@ -211,7 +218,7 @@ function saveMeta(patch) {
     if (ev.type === 'permission_request') open.set(ev.id, ev);
     if (ev.type === 'permission_resolved') open.delete(ev.id);
   }
-  for (const id of open.keys()) log.append('permission_resolved', { id, decision: 'cancelled', by: 'restart' });
+  for (const request of open.values()) log.append('permission_resolved', resolution(request, 'cancelled', 'restart'));
 }
 
 function requestPermission(tool, input, extra = {}, signal) {
@@ -221,7 +228,7 @@ function requestPermission(tool, input, extra = {}, signal) {
     const cancel = () => cancelPermission(id, 'engine');
     signal?.addEventListener('abort', cancel, { once: true });
     pending.set(id, {
-      questions: tool === 'UserQuestion' ? input.questions : undefined,
+      id, tool, input, tool_use_id: extra.tool_use_id,
       finish(result) {
         signal?.removeEventListener('abort', cancel);
         resolve(result);
@@ -229,7 +236,7 @@ function requestPermission(tool, input, extra = {}, signal) {
     });
     try {
       emit('permission_request', { id, tool, input, cwd: args.cwd, ...extra });
-      setStatus('blocked', 'permission');
+      setStatus('blocked', tool === 'UserQuestion' ? 'question' : 'permission');
     } catch (error) {
       cancelPermission(id, 'storage');
       console.error('Could not save the permission request');
@@ -242,7 +249,7 @@ function cancelPermission(id, by) {
   if (!request) return;
   pending.delete(id);
   request.finish({ decision: 'deny' });
-  const fields = { id, decision: 'cancelled', by };
+  const fields = resolution(request, 'cancelled', by);
   try {
     emit('permission_resolved', fields);
   } catch {
@@ -1094,9 +1101,9 @@ async function onCommand(cmd) {
       const request = pending.get(cmd.id);
       if (!request) throw Object.assign(new Error('This request is no longer pending.'), { code: 'unknown_request' });
       const decision = cmd.decision === 'allow' ? 'allow' : 'deny';
-      if (decision === 'allow' && request.questions) {
-        const answers = cmd.updated_input?.answers;
-        const valid = request.questions.every(({ id, multiSelect }) => {
+      const answers = decision === 'allow' ? cmd.updated_input?.answers : undefined;
+      if (decision === 'allow' && request.tool === 'UserQuestion') {
+        const valid = request.input.questions.every(({ id, multiSelect }) => {
           const values = answers && Object.hasOwn(answers, id) ? answers[id] : null;
           return Array.isArray(values) && values.length > 0 && (multiSelect || values.length === 1) &&
             values.every((value) => typeof value === 'string' && value.trim());
@@ -1105,10 +1112,15 @@ async function onCommand(cmd) {
       }
       pending.delete(cmd.id);
       try {
-        emit('permission_resolved', { id: cmd.id, decision, by: 'user' });
+        emit('permission_resolved', resolution(request, decision, 'user', answers));
       } catch (error) {
+        // An approval fails closed. The answers to a question can be sent again.
+        if (request.tool === 'UserQuestion') {
+          pending.set(cmd.id, request);
+          throw error;
+        }
         request.finish({ decision: 'deny' });
-        emit('permission_resolved', { id: cmd.id, decision: 'cancelled', by: 'storage' }, { live: true });
+        emit('permission_resolved', resolution(request, 'cancelled', 'storage'), { live: true });
         leavePermissionWait();
         throw error;
       }

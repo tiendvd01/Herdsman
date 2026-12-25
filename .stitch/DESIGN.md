@@ -184,6 +184,7 @@ consistent 1.45 to 1.5, and titles that wrap in dialogs sit at 1.25.
 - A header is 43px tall and ends in an ink line.
 - A quiet card has a 1px hairline and a 10px radius.
 - The card that waits for an answer has a Waiting Yellow band with the title, a white body, an ink outline and the hard shadow.
+- A question of the session's own agent is not a card. It has the same band and body, but it sits on the top edge of the message box, 11px narrower on each side and without a shadow, because the box takes the answer. The options are quiet rows with a key hint, and the picked ones are Here Violet with an outline.
 
 ### Navigation
 - The title bar lies on the Ground: the mark, then the open projects as tabs with a letter tile. The selected tab is Paper with an outline. A yellow count says how many sessions wait.
@@ -206,7 +207,8 @@ consistent 1.45 to 1.5, and titles that wrap in dialogs sit at 1.25.
 ### Conversation
 - The user's message is a Here Violet bubble with an outline and one tight corner (3px) at the bottom right. The agent's answer is plain text on the panel.
 - Tool calls are quiet cards with a chip for their result, in the color of its state.
-- The message box is a white card with an outline. Its Send button is the main action, and Stop looks the same with a square.
+- The message box is a white card with an outline. Its Send button is the main action, and Stop looks the same with a square. While it takes an answer, the main action is Next or Send answers, in words.
+- A question that has ended is a quiet card: the question in Quiet Ink, and the answer below it in medium weight.
 
 ## 5. Layout Principles
 

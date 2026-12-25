@@ -134,19 +134,75 @@ test('shutdown invalidates pending responses and a replacement rejects the old i
   }
 });
 
-test('approval fails closed when recording the decision fails and reconnect clears the request', async (t) => {
+test('a question that was open when the agent ended is recorded as not answered', async (t) => {
   const dataDir = tmpDataDir();
+  const dir = path.join(dataDir, 'sessions', 's1');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'meta.json'), '{}');
+  const request = { type: 'permission_request', cwd: '/', ts: 1 };
+  fs.writeFileSync(path.join(dir, 'events.ndjson'), [
+    { ...request, seq: 1, id: 'perm_1', tool: 'UserQuestion', tool_use_id: 'ask', input: { questions: [{ id: 'a', question: 'Which files?', options: [] }] } },
+    { ...request, seq: 2, id: 'perm_2', tool: 'Bash', input: { command: 'ls' } },
+  ].map((event) => JSON.stringify(event) + '\n').join(''));
+  const sc = await startSidecar({ dataDir });
+  t.after(async () => {
+    await sc.stop();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+  const ended = fs.readFileSync(path.join(dir, 'events.ndjson'), 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+    .filter(({ type }) => type === 'permission_resolved').map(({ seq, ts, ...event }) => event);
+  const cancelled = { type: 'permission_resolved', decision: 'cancelled', by: 'restart' };
+  assert.deepEqual(ended, [
+    { ...cancelled, id: 'perm_1', tool_use_id: 'ask', questions: [{ question: 'Which files?' }] },
+    { ...cancelled, id: 'perm_2' },
+  ]);
+});
+
+/** Lets saving the decision of the user fail, for good or the first time only. */
+function failToSave(dataDir, always) {
   const preload = path.join(dataDir, 'permission-write-failure.mjs');
   fs.writeFileSync(preload, `
     import { EventLog } from ${JSON.stringify(new URL('../src/eventlog.mjs', import.meta.url).href)};
     const append = EventLog.prototype.append;
+    let failed = false;
     EventLog.prototype.append = function (type, fields) {
-      if (type === 'permission_resolved' && fields.by === 'user') {
+      if (type === 'permission_resolved' && fields.by === 'user' && (${always} || !failed)) {
+        failed = true;
         throw Object.assign(new Error('Simulated storage error'), { code: 'eventlog_write' });
       }
       return append.call(this, type, fields);
     };
   `);
+  return preload;
+}
+
+test('a question stays open when its answer cannot be saved, and takes the same answer again', async (t) => {
+  const dataDir = tmpDataDir();
+  const preload = failToSave(dataDir, false);
+  const sc = await startSidecar({ dataDir, env: { ...process.env, NODE_OPTIONS: `--import=${preload}` } });
+  t.after(async () => {
+    await sc.stop();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+  const c = await Client.connect(sc.sock);
+  t.after(() => c.close());
+  await c.hello();
+  await c.subscribe();
+  c.send({ cmd: 'prompt', text: 'question' });
+  const request = await c.waitFor((e) => e.type === 'permission_request');
+  const answer = { cmd: 'permission_response', id: request.id, decision: 'allow', updated_input: { answers: { runner: ['Vitest'] } } };
+  c.send({ ...answer, req: 1 });
+  assert.equal((await c.waitFor((e) => e.req === 1)).code, 'eventlog_write');
+  assert.ok(!c.events.some((e) => e.type === 'permission_resolved'));
+  c.send({ ...answer, req: 2 });
+  assert.equal((await c.waitFor((e) => e.req === 2)).type, 'ack');
+  assert.equal((await c.waitFor((e) => e.type === 'tool_result')).content, 'Vitest');
+  assert.deepEqual((await c.waitFor((e) => e.type === 'permission_resolved')).questions, [{ question: 'Which runner?', answers: ['Vitest'] }]);
+});
+
+test('approval fails closed when recording the decision fails and reconnect clears the request', async (t) => {
+  const dataDir = tmpDataDir();
+  const preload = failToSave(dataDir, true);
   const sc = await startSidecar({ dataDir, env: { ...process.env, NODE_OPTIONS: `--import=${preload}` } });
   t.after(async () => {
     await sc.stop();

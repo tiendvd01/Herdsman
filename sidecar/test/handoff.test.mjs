@@ -41,6 +41,18 @@ test('the record only covers the part that the agent has missed, with the name o
   assert.equal(record(log, { after: 6, before: 7 }), undefined);
 });
 
+test('the record holds the questions of the agent with their answers, but no secret', () => {
+  const ended = (decision, ...questions) => ({ type: 'permission_resolved', id: 'p', by: 'user', decision, questions });
+  const log = logOf(
+    started('codex'), ended('allow', { question: 'Which files?', answers: ['Docs', 'Tests'] }, { question: 'Token?' }),
+    ended('deny', { question: 'Any notes?' }), ended('cancelled', { question: 'Go on?' }), { type: 'permission_resolved', id: 'q', by: 'user', decision: 'allow' },
+  );
+  assert.deepEqual(body(record(log)), [
+    'Codex asked: Which files?\nUser: Docs, Tests\nToken?\nUser: [secret answer]',
+    'Codex asked: Any notes?\nUser: [skipped]', 'Codex asked: Go on?\nUser: [not answered]',
+  ]);
+});
+
 test('a history that starts before the agent belongs to that agent', () => {
   assert.deepEqual(body(record(logOf(user('imported'), answer('old answer'), started('codex')))), ['User: imported', 'Codex: old answer']);
 });

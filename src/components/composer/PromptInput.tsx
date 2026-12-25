@@ -1,10 +1,12 @@
 // Prompt Input and Input Group composition adapted from shadcn/ui AI Elements (MIT).
-import { forwardRef, type ComponentPropsWithoutRef } from 'react';
+import { forwardRef, type ComponentPropsWithoutRef, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 
-export function PromptInput({ children, ...props }: ComponentPropsWithoutRef<'form'>) {
+/** `top` is joined to the upper edge of the box. */
+export function PromptInput({ children, top, ...props }: ComponentPropsWithoutRef<'form'> & { top?: ReactNode }) {
   return (
     <form data-slot="prompt-input" className="flex min-h-0 flex-col" {...props}>
+      {top}
       <div data-slot="input-group" className="relative flex min-h-0 flex-col gap-1 rounded-lg border-[1.5px] border-edge bg-surface p-2 has-[textarea:focus]:ring-1 has-[textarea:focus]:ring-ring">
         {children}
       </div>

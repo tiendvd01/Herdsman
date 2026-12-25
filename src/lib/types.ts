@@ -322,6 +322,19 @@ export interface ToolResult {
   status?: string;
 }
 
+export interface UserQuestion {
+  id: string;
+  question: string;
+  /** Older agents that still run do not send it. */
+  header?: string;
+  options: { label: string; description: string; preview?: string }[];
+  multiSelect: boolean;
+  isSecret: boolean;
+}
+
+/** What is left of a question that has ended. One that was answered has no `answers` when they are secret. */
+export type EndedQuestion = { question: string; answers?: string[] };
+
 export type AgentEvent = Base &
   (
     | { type: 'history_checkpoint' }
@@ -332,7 +345,7 @@ export type AgentEvent = Base &
     | { type: 'user_message'; text: string; images?: ChatAttachment[]; files?: ChatAttachment[]; source: 'app' | 'hc_send' | 'steer' | 'worker'; submission_id?: string; transcript_uuid?: string; codex_turn_id?: string; agent_turn_id?: string }
     | { type: 'prompt_submission'; submission_id: string; status: 'rejected' | 'unknown'; message: string }
     | { type: 'delta'; message_id: string | null; text: string; parent_tool_use_id?: string | null }
-    | { type: 'assistant_message'; message_id: string | null; blocks: { kind: 'text' | 'thinking'; text: string }[]; parent_tool_use_id?: string | null }
+    | { type: 'assistant_message'; message_id: string | null; blocks: { kind: 'text' | 'thinking'; text: string }[]; parent_tool_use_id?: string | null; questions?: UserQuestion[] }
     | { type: 'activity_text'; activity_id: string; activity: ActivityKind; sections?: string[]; section?: number; delta?: string; steps?: ActivityStep[]; complete?: boolean }
     | { type: 'activity_status'; activity_id: string; label?: string; status?: ActivityStatus; detail?: string; background?: boolean; agent_id?: string; agent_turn_id?: string; agent_tool_use_id?: string; task_tool_use_id?: string; subagent?: boolean; agent_prompt?: string; agent_model?: string; duration_ms?: number }
     | { type: 'session_notice'; message: string; tone?: 'info' | 'warning' | 'error'; usage_limit?: { resets_at?: number } | null }
@@ -341,7 +354,7 @@ export type AgentEvent = Base &
     | ({ type: 'shell_update'; tool_use_id: string; output_delta?: string } & ShellUpdate)
     | ({ type: 'tool_result'; tool_use_id: string; input?: Record<string, unknown> } & ToolResult)
     | { type: 'permission_request'; id: string; tool: string; input: Record<string, unknown>; cwd: string; tool_use_id?: string }
-    | { type: 'permission_resolved'; id: string; decision: 'allow' | 'deny' | 'cancelled'; by: string }
+    | { type: 'permission_resolved'; id: string; decision: 'allow' | 'deny' | 'cancelled'; by: string; tool_use_id?: string; questions?: EndedQuestion[] }
     | { type: 'permission_snapshot'; ids: string[] }
     | { type: 'permission_mode_changed'; mode: PermissionMode }
     | { type: 'model_fallback'; unavailable_model: string; message: string }

@@ -57,7 +57,7 @@ export function conversationRows(items: readonly Item[] = [], workers?: readonly
       if (row.kind === 'turn_summary') continue;
       if (row.kind === 'message') {
         const item = items[row.index];
-        if (item.kind !== 'assistant' || i < replyBoundary) continue;
+        if (item.kind !== 'assistant' || item.asks || i < replyBoundary) continue;
         if ((!workBeforeReply || row.index === replyIndex) &&
           item.blocks.slice(row.blockStart, row.blockEnd).some((block) => block.text.trim())) {
           replyIndex = row.index;
@@ -105,6 +105,10 @@ export function conversationRows(items: readonly Item[] = [], workers?: readonly
         break;
       case 'permission_boundary':
         group = undefined;
+        replyBoundary = rows.length;
+        break;
+      case 'question':
+        message(key, { index });
         replyBoundary = rows.length;
         break;
       case 'user':

@@ -656,6 +656,7 @@ test('Claude surfaces compaction, retry, usage limit, and a failed turn with rep
 
 test('Claude AskUserQuestion returns answers keyed by the original question text', async (t) => {
   let canUseTool;
+  let toolConfig;
   let reply = { decision: 'allow', updated_input: { answers: { 'Which files?': ['Docs', 'Tests'], 'Any notes?': ['Keep it small'] } } };
   const engine = createClaudeEngine({
     cwd: '/tmp',
@@ -663,20 +664,24 @@ test('Claude AskUserQuestion returns answers keyed by the original question text
     emit() {},
     async requestPermission(tool, input, extra) {
       assert.equal(tool, 'UserQuestion');
-      assert.equal(input.questions[0].multiSelect, true);
-      assert.equal(input.questions[1].id, 'Any notes?');
+      assert.deepEqual(input.questions, [
+        { id: 'Which files?', question: 'Which files?', header: 'Files', multiSelect: true, isSecret: false,
+          options: [{ label: 'Docs', description: 'The guide', preview: '# Guide' }, { label: 'Tests', description: '' }] },
+        { id: 'Any notes?', question: 'Any notes?', options: [], multiSelect: false, isSecret: false },
+      ]);
       assert.equal(extra.tool_use_id, 'questions');
       return reply;
     },
   }, ({ options }) => {
-    canUseTool = options.canUseTool;
+    ({ canUseTool, toolConfig } = options);
     return { async *[Symbol.asyncIterator]() {} };
   });
   t.after(() => engine.shutdown());
   await engine.prompt('ask me');
+  assert.equal(toolConfig.askUserQuestion.previewFormat, 'markdown');
   const input = { questions: [
-    { question: 'Which files?', options: [{ label: 'Docs' }, { label: 'Tests' }], multiSelect: true },
-    { question: 'Any notes?' },
+    { question: 'Which files?', header: ' Files ', options: [{ label: 'Docs', description: 'The guide', preview: '# Guide' }, { label: 'Tests', preview: ' ' }], multiSelect: true },
+    { question: 'Any notes?', header: '' },
   ] };
   assert.deepEqual(await canUseTool('AskUserQuestion', input, { toolUseID: 'questions' }), {
     behavior: 'allow',

@@ -2,13 +2,14 @@
 import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
 import { subscribeWithSelector } from 'zustand/middleware';
-import type { AccountUsageSnapshot, ActivityKind, ActivityStatus, ActivityStep, AgentEvent, ChatAttachment, ContextTokens, Engine, LimitWindow, UsageLimits, UsageProvider, PromptQueue, PermissionMode, SessionStatus, ShellUpdate, ToolResult } from '@/lib/types';
+import type { AccountUsageSnapshot, ActivityKind, ActivityStatus, ActivityStep, AgentEvent, ChatAttachment, ContextTokens, EndedQuestion, Engine, LimitWindow, UsageLimits, UsageProvider, PromptQueue, PermissionMode, SessionStatus, ShellUpdate, ToolResult, UserQuestion } from '@/lib/types';
 import { modelLabel } from '@/lib/model';
 import { ENGINE_LABEL } from '@/components/ui/engine-icon';
 
 export type Item =
   | { kind: 'user'; key: string; submissionId?: string; seq?: number; engine?: Engine; text: string; images: ChatAttachment[]; source: string; ts: number }
-  | { kind: 'assistant'; key: string; seq?: number; engine?: Engine; blocks: { kind: 'text' | 'thinking'; text: string }[]; ts: number }
+  | { kind: 'assistant'; key: string; seq?: number; engine?: Engine; blocks: { kind: 'text' | 'thinking'; text: string }[]; asks?: boolean; ts: number }
+  | { kind: 'question'; key: string; decision: 'allow' | 'deny' | 'cancelled'; questions: EndedQuestion[]; ts: number }
   | { kind: 'activity'; key: string; activity: ActivityKind; sections: string[]; steps?: ActivityStep[]; complete?: boolean; ts: number }
   | { kind: 'activity_status'; key: string; activityId?: string; label: string; status: ActivityStatus; detail?: string; background?: boolean; agentId?: string; agentTurnId?: string; agentToolUseId?: string; taskToolUseId?: string; subagent?: boolean; codex?: boolean; prompt?: string; model?: string; durationMs?: number; ts: number }
   | {
@@ -46,6 +47,8 @@ export interface SessionView {
   subagents?: Record<string, SessionView>;
   childTools?: Record<string, string>;
   pending: PermissionReq[];
+  /** What the agent asked without waiting, and the user has not answered, oldest first. */
+  asked?: { id: string; seq: number; questions: UserQuestion[] }[];
   mode: PermissionMode | null;
   status: SessionStatus | null;
   turnStartedAt: number | null;
@@ -64,6 +67,8 @@ export interface SessionView {
   promptQueue?: PromptQueue;
   submissions: Record<string, { status: 'accepted' | 'rejected' | 'unknown'; message?: string }>;
   loaded: boolean;
+  /** The log was read to its end. Before that, a request can look open that a later event closes. */
+  synced?: boolean;
   closed: boolean;
   error: string | null;
   syncError?: string | null;
@@ -189,6 +194,7 @@ export function applyEvent(v: SessionView, ev: AgentEvent) {
       setEngine(v, ev.to, ev.from);
       v.switchSeq = ev.seq ?? undefined;
       delete v.lockedSeq;
+      delete v.asked;
       for (const item of v.items) if (item.kind === 'user' && item.engine !== ev.to) v.lockedSeq = item.seq;
       v.model = ev.model ?? null;
       v.ctxPct = null;
@@ -218,6 +224,7 @@ export function applyEvent(v: SessionView, ev: AgentEvent) {
       break;
     case 'history_rewind': {
       delete v.activeTurnId;
+      v.asked = v.asked?.filter(({ seq }) => seq < ev.before_seq);
       const cut = v.items.findIndex((item) => item.kind === 'user' && item.seq === ev.before_seq);
       if (cut >= 0) {
         v.items.splice(cut);
@@ -247,6 +254,10 @@ export function applyEvent(v: SessionView, ev: AgentEvent) {
       }
       v.items.push({ kind: 'user', key, submissionId: ev.submission_id ?? undefined, seq: ev.seq ?? undefined, engine: v.engine, text: ev.text, images: ev.files?.length ? [...(ev.images ?? []), ...ev.files] : ev.images ?? [], source: ev.source, ts: ev.ts });
       if (ev.submission_id) v.submissions[ev.submission_id] = { status: 'accepted' };
+      if (ev.source === 'app' || ev.source === 'steer') {
+        // The app repeats the question in the answer. Other messages can have been written before the question.
+        v.asked = v.asked?.filter(({ questions }) => !questions.some(({ question }) => ev.text.includes(question)));
+      } else if (ev.source !== 'worker') delete v.asked;
       break;
     }
     case 'prompt_submission':
@@ -263,7 +274,12 @@ export function applyEvent(v: SessionView, ev: AgentEvent) {
       if (last?.kind === 'assistant' && ev.message_id && last.key.endsWith(`#${ev.message_id}`)) {
         last.blocks.push(...ev.blocks);
         last.seq = ev.seq ?? last.seq;
-      } else v.items.push({ kind: 'assistant', key: `${key}#${ev.message_id ?? ''}`, seq: ev.seq ?? undefined, engine: v.engine, blocks: ev.blocks, ts: ev.ts });
+      } else v.items.push({ kind: 'assistant', key: `${key}#${ev.message_id ?? ''}`, seq: ev.seq ?? undefined, engine: v.engine, blocks: ev.blocks, ...(ev.questions && { asks: true }), ts: ev.ts });
+      if (ev.questions) {
+        const seq = ev.seq ?? v.lastSeq;
+        // Another thread of Codex in this session can use the ID of the message again.
+        (v.asked ??= []).push({ id: `asked_${seq}`, seq, questions: ev.questions });
+      }
       break;
     }
     case 'activity_text': {
@@ -364,6 +380,11 @@ export function applyEvent(v: SessionView, ev: AgentEvent) {
         it.shell.permission = ev.decision === 'deny' ? 'denied' : ev.decision === 'cancelled' ? 'cancelled' : undefined;
       }
       v.pending = v.pending.filter((p) => p.id !== ev.id);
+      if (ev.questions) {
+        // It says what the raw call of the tool says, so it takes the place of that step.
+        const index = v.items.findIndex((item) => item.kind === 'tool' && item.tool === 'AskUserQuestion' && item.tool_use_id === ev.tool_use_id);
+        v.items[index < 0 ? v.items.length : index] = { kind: 'question', key: `${key}#${ev.id}`, decision: ev.decision, questions: ev.questions, ts: ev.ts };
+      }
       break;
     }
     case 'permission_snapshot': {
@@ -408,6 +429,8 @@ export function applyEvent(v: SessionView, ev: AgentEvent) {
       break;
     case 'turn_end': {
       delete v.activeTurnId;
+      // Stop ends these questions too, like the ones that the agent waits for.
+      if (ev.interrupted) delete v.asked;
       delete v.turnOutputTokens;
       v.streaming = null;
       const ts = ev.completed_at ?? ev.ts;
@@ -506,6 +529,7 @@ export const useSessionStore = create<State>()(
           }
           appliedSeq = v.lastSeq;
           if (meta?.syncError) v.syncError = meta.syncError;
+          if (meta?.synced || meta?.closed) v.synced = true;
           if (meta?.synced) {
             v.syncError = null;
             v.closed = false;
