@@ -28,7 +28,7 @@ export function Badge({ className, variant, ...props }: React.HTMLAttributes<HTM
 /** How many there are, on a tab or a view. `attention` when they need the user. */
 export function Count({ attention, className, ...props }: React.HTMLAttributes<HTMLSpanElement> & { attention?: boolean }) {
   return (
-    <span className={cn('grid h-5 min-w-5 shrink-0 place-items-center rounded-[7px] border-[1.5px] border-edge px-1 font-display text-xs leading-none font-extrabold tabular-nums',
+    <span className={cn('grid h-5 min-w-5 shrink-0 place-items-center rounded-[7px] border-[1.5px] border-edge px-1 text-xs leading-none font-semibold tabular-nums',
       attention ? 'bg-attention text-attention-foreground' : 'bg-secondary text-secondary-foreground', className)} {...props} />
   );
 }
