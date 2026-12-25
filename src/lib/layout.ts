@@ -8,7 +8,7 @@ export interface WidthLimits {
 
 export const LEFT = { min: 184, max: 440, def: 232 } as const satisfies WidthLimits;
 /** Width of the open navigation rail with the ground on both sides (px); the folded rail has a fixed width. */
-export const RAIL = { min: 160, max: 320, def: 172 } as const satisfies WidthLimits;
+export const RAIL = { min: 172, max: 320, def: 184 } as const satisfies WidthLimits;
 export const RIGHT = { min: 256, max: 660, def: 308, wide: 504 } as const satisfies WidthLimits & { wide: number };
 /** height of the expanded composer editor (px). */
 export const COMPOSER = { min: 120, max: 1200, def: 300 } as const satisfies WidthLimits;

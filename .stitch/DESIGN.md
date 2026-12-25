@@ -189,7 +189,7 @@ consistent 1.45 to 1.5, and titles that wrap in dialogs sit at 1.25.
 
 ### Navigation
 - The title bar lies on the Ground: the mark, then the open projects as tabs with their logo or letter tile. The selected tab is Paper with an outline. A yellow count says how many sessions wait.
-- The navigation rail is a panel like the others, so its outline sets it apart from the status bar. Open, it names its groups and screens; folded, it shows only the icons. The active screen is Here Violet with an outline.
+- The navigation rail is a panel like the others, so its outline sets it apart from the status bar. Every screen has its icon in a small tile in the color of its group: sky for Work, orange for Agents, lime for Monitor, and grey for Settings, which sits below a hairline with the button that folds the rail. The tiles are light tints with Ink icons; in dark themes the icon has the color and the tile is a dark tint of it. Open, the rail names its groups in Quiet Ink and shows a yellow count of what is unread; folded, it shows only the tiles, with hairlines between the groups and a yellow dot. The active screen is Here Violet with an outline.
 - The sidebar lists the sessions of the project: a robot, the title and the time, and below them the branch and the engine. The selected row is Here Violet with an outline. Workers hang on elbow lines under their coordinator. Settled sessions are quiet: one line without a robot, with the engine, the title in Quiet Ink and the time.
 - The side panel has icon tabs (files, agents, Git, history).
 - The status bar lies on the Ground.
@@ -216,7 +216,7 @@ consistent 1.45 to 1.5, and titles that wrap in dialogs sit at 1.25.
 
 ### Grid & Structure
 Full-window desktop shell, no max width. Columns from left to right: navigation
-rail (172px, folded 70px), sessions (232px), session, side panel (308px).
+rail (184px, folded 64px), sessions (232px), session, side panel (308px).
 The session takes the rest, and its conversation stays centered.
 
 ### Whitespace Strategy
@@ -246,7 +246,7 @@ Ink #1c1c1a, Quiet Ink #5b5b57, Working Blue #b3d1fe, Waiting Yellow #ffe08a,
 Done Green #abe3b5, Failed Red #f8bab3, Here Violet #e4defe.
 
 ### Component Prompts
-- "A navigation rail in a white outlined panel: Lucide icons with their names, in groups with small headings; the active one is light violet with an ink outline."
+- "A navigation rail in a white outlined panel: Lucide icons in small pastel tiles with their names, in groups with quiet headings, one tile color per group; the active one is light violet with an ink outline."
 - "A session list in a white outlined panel: robot heads in the color of their state, a title and a time, below them a branch and an engine logo; the selected row is light violet with an outline."
 - "A permission card: yellow header band with a robot, a title and an ear tag, a diff on white, an ink Allow button with a 2px hard shadow and an outlined Deny button."
 
