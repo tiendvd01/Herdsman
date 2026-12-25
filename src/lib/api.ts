@@ -358,8 +358,6 @@ export const api = {
     invoke<TerminalRef[]>('folder_terminal_list', { projectId, sessionId }),
   folderTerminalCreate: ({ projectId, sessionId }: FolderRef) =>
     invoke<TerminalRef>('folder_terminal_create', { projectId, sessionId }),
-  folderTerminalOpenNeovim: ({ projectId, sessionId }: FolderRef, path: string) =>
-    invoke<TerminalRef>('folder_terminal_open_neovim', { projectId, sessionId, path }),
   folderTerminalStop: ({ projectId, sessionId }: FolderRef, address: string) =>
     invoke<void>('folder_terminal_stop', { projectId, sessionId, address }),
   folderTerminalAttach: (id: string, { projectId, sessionId }: FolderRef, address: string, rows: number, cols: number, onOutput: (bytes: ArrayBuffer) => void) =>
@@ -471,7 +469,6 @@ export const api = {
   modelCatalog: (projectId: string | null, provider: string) =>
     invoke<ModelList & { default_reasoning_efforts?: ModelOption['reasoning_efforts'] }>('model_catalog', { projectId, provider }),
   openInZed: ({ projectId, sessionId }: FolderRef) => invoke<void>('open_in_zed', { projectId, sessionId }),
-  openNeovimInRex: ({ projectId, sessionId }: FolderRef) => invoke<void>('open_neovim_in_rex', { projectId, sessionId }),
   projectSettingsGet: (projectId: string) =>
     invoke<ProjectSettings & { default_branch_instructions: string }>('project_settings_get', { projectId }),
   projectSettingsSet: (projectId: string, settings: ProjectSettings) =>

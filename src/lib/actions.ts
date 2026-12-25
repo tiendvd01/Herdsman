@@ -3,12 +3,11 @@ import { isTauri } from '@tauri-apps/api/core';
 import type { QueryClient } from '@tanstack/react-query';
 import { api, errCode, errMsg, type PromptQueueAction } from './api';
 import { qk, sessionListQuery } from './queries';
-import { isLastInWorktree, sessionFolder } from './sessions';
+import { isLastInWorktree } from './sessions';
 import type { ClaudeHit, FolderRef, Place, Project, Session } from './types';
 import { useFileStore } from '@/stores/useFileStore';
 import { NEW_SESSION, newSessionChats, newSessionKey, useUiStore, type Theme } from '@/stores/useUiStore';
 import { clearComposerDraft, moveComposerDraft, useDrafts } from '@/components/composer/Composer';
-import { isNeovimTerminal } from '@/components/terminal/TerminalPanel';
 import { toast } from '@/components/ui/toast';
 
 const showError = (error: unknown) => toast(errMsg(error), 'error');
@@ -19,7 +18,6 @@ export function openInRex(folder: FolderRef | null) {
 }
 
 export const openInZed = (folder: FolderRef) => void api.openInZed(folder).catch(showError);
-export const openInNeovim = (folder: FolderRef) => void api.openNeovimInRex(folder).catch(showError);
 
 /** Puts a session that was just created in the list, so that it can be shown without waiting for the next fetch. */
 export async function listSession(qc: QueryClient, session: Session) {
@@ -151,13 +149,6 @@ export async function closeSession(qc: QueryClient, session: Session, options?: 
   const setClosing = (closing: boolean) => useUiStore.setState((s) => ({ closing: { ...s.closing, [id]: closing } }));
   setClosing(true);
   try {
-    // The backend ends the terminals of a worktree without asking. Only this way can Neovim refuse because of unsaved buffers.
-    const folder = sessionFolder(session);
-    const shown = useFileStore.getState().items[id];
-    const neovims = isLastInWorktree(session, qc.getQueryData<Session[]>(qk.sessionList) ?? [])
-      ? (await api.folderTerminalList(folder)).filter(isNeovimTerminal).map(({ address }) => address)
-      : shown?.kind === 'neovim' ? [shown.address] : [];
-    for (const address of neovims) await api.folderTerminalStop(folder, address);
     const worktreeKept = await api.sessionClose(id, options);
     await qc.cancelQueries({ queryKey: qk.sessionList, exact: true });
     leaveSession(session);

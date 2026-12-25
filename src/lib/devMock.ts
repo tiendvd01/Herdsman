@@ -345,7 +345,6 @@ export function installDevMock() {
           return [
             { name: 'hc', path: '/usr/local/bin/hc', status: 'connected', version: 'hc 0.1.21' },
             { name: 'Node.js', path: '/usr/local/bin/node', status: 'detected', version: null },
-            { name: 'Neovim', path: '/usr/local/bin/nvim', status: 'detected', version: null },
             { name: 'Git', path: '/usr/bin/git', status: 'detected', version: null },
             { name: 'TypeScript language server', path: null, status: 'missing', version: null },
             { name: 'GitHub CLI', path: '/usr/local/bin/gh', status: 'detected', version: null },
@@ -547,7 +546,6 @@ export function installDevMock() {
           return null;
         }
         case 'folder_terminal_create':
-        case 'folder_terminal_open_neovim':
           throw new Error('Terminal requires the desktop app.');
         case 'session_prompt_queue': {
           const { action } = args as { action: { kind: string; message_id: string; text: string } };

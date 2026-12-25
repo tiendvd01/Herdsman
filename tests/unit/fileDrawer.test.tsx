@@ -7,7 +7,7 @@ import { SessionPane } from '@/components/session/SessionPane';
 import { Toaster } from '@/components/ui/toast';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { requestClose } from '@/lib/actions';
-import { api, type TerminalRef } from '@/lib/api';
+import { api } from '@/lib/api';
 import { openFindInView } from '@/lib/findInView';
 import { qk } from '@/lib/queries';
 import type { Folder } from '@/lib/types';
@@ -49,7 +49,6 @@ const SESSIONS = [
   testSession({ id: 's3', title: 'Third', project_id: 'p2', work_dir: '/other' }),
 ];
 const folder = (sessionId: string): Folder => ({ projectId: 'p1', sessionId, path: '/project' });
-const NEOVIM: TerminalRef = { address: 't9', state: 'live', labels: { 'herdsman.nvim_socket': '/tmp/nvim' } };
 
 const store = () => useFileStore.getState();
 const file = (view: string) => store().items[view] as FileItem;
@@ -84,7 +83,7 @@ function renderPane() {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(api.sessionList).mockResolvedValue(SESSIONS);
-  vi.mocked(api.folderTerminalList).mockResolvedValue([NEOVIM]);
+  vi.mocked(api.folderTerminalList).mockResolvedValue([]);
   useUiStore.setState({
     projectId: 'p1', sessionByProject: { p1: 's1', p2: 's3' }, screen: 'projects', statuses: {}, closeRequest: null, closing: {},
   });
@@ -143,10 +142,6 @@ it('closes with Esc, but not from the message box or a terminal, and only after 
   expect(shown()).toBe('app.ts');
   escape(document.activeElement!);
   expect(drawer()).toBeNull();
-
-  act(() => store().openNeovim('s1', folder('s1'), 't9'));
-  escape(await screen.findByText('Connected to t9'));
-  expect(shown()).toBe('Neovim');
 });
 
 it('keeps the item of each session, with its edits, while another session or project is on view', async () => {
@@ -214,40 +209,6 @@ it('asks about unsaved edits before the session closes', async () => {
   expect(api.projectFileSave).not.toHaveBeenCalled();
   expect(drawer()).toBeNull();
   expect(store().items.s1).toBeUndefined();
-});
-
-it('keeps Neovim and its session while a buffer has unsaved changes, and says so', async () => {
-  vi.mocked(api.folderTerminalStop).mockRejectedValue('Neovim has unsaved changes.');
-  const client = renderPane();
-  act(() => store().openNeovim('s1', folder('s1'), 't9'));
-  expect(await screen.findByText('Connected to t9')).toBeTruthy();
-  const refused = async () => {
-    fireEvent.click(within((await screen.findByText('Neovim has unsaved changes.')).closest<HTMLElement>('[role="alert"]')!)
-      .getByRole('button', { name: 'Dismiss' }));
-    expect(shown()).toBe('Neovim');
-  };
-  fireEvent.click(inDrawer().getByRole('button', { name: 'Close Neovim' }));
-  await refused();
-  await openFile('s1', 'src/app.ts');
-  await refused();
-  act(() => requestClose(client, SESSIONS[0]));
-  await refused();
-  expect(api.sessionClose).not.toHaveBeenCalled();
-
-  vi.mocked(api.folderTerminalStop).mockResolvedValue();
-  fireEvent.click(inDrawer().getByRole('button', { name: 'Close Neovim' }));
-  await waitFor(() => expect(drawer()).toBeNull());
-  expect(api.folderTerminalStop).toHaveBeenLastCalledWith(folder('s1'), 't9');
-});
-
-it('closes when Neovim has ended', async () => {
-  const client = renderPane();
-  act(() => store().openNeovim('s1', folder('s1'), 't9'));
-  expect(await screen.findByText('Connected to t9')).toBeTruthy();
-  vi.mocked(api.folderTerminalList).mockResolvedValue([{ ...NEOVIM, state: 'exited' }]);
-  await act(() => client.invalidateQueries({ queryKey: qk.folderTerminals('/project') }));
-  await waitFor(() => expect(drawer()).toBeNull());
-  expect(api.folderTerminalStop).not.toHaveBeenCalled();
 });
 
 it('shows a file by its path without a project', async () => {

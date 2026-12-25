@@ -73,11 +73,11 @@ describe('SettingsView', () => {
     vi.mocked(api.binaryIntegrations)
       .mockResolvedValueOnce([
         { name: 'hc', path: '/tools/hc', status: 'connected', version: 'hc 1.0' },
-        { name: 'Neovim', path: null, status: 'missing', version: null },
+        { name: 'Git', path: null, status: 'missing', version: null },
       ])
       .mockResolvedValueOnce([
         { name: 'hc', path: '/tools/hc', status: 'disconnected', version: 'hc 1.0' },
-        { name: 'Neovim', path: '/tools/nvim', status: 'detected', version: null },
+        { name: 'Git', path: '/tools/git', status: 'detected', version: null },
       ]);
     render(<SettingsScreen />);
     const section = screen.getByRole('button', { name: 'Integrations' });
@@ -89,7 +89,7 @@ describe('SettingsView', () => {
     expect(within(list).getByText('hc 1.0')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-    expect(await within(list).findByText('/tools/nvim')).toBeTruthy();
+    expect(await within(list).findByText('/tools/git')).toBeTruthy();
     expect(within(list).getByText('Detected')).toBeTruthy();
     expect(within(list).getByText('Disconnected')).toBeTruthy();
   });

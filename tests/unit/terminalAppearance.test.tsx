@@ -116,7 +116,7 @@ it('updates and refits the existing terminal when Code font or size changes with
   }
 });
 
-it('focuses a terminal that is shown or asked for again, and keeps its connection for another session of the folder', () => {
+it('focuses a terminal that is shown again, and keeps its connection for another session of the folder', () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   checks.focus.mockClear();
   const view = render(<TerminalView folder={folder} address="t1" live visible={false} />);
@@ -129,8 +129,6 @@ it('focuses a terminal that is shown or asked for again, and keeps its connectio
     view.rerender(<TerminalView folder={{ ...folder, sessionId: 's2' }} address="t1" live />);
     expect(checks.attach).toHaveBeenCalledTimes(attached);
     expect(checks.focus).toHaveBeenCalledTimes(1);
-    view.rerender(<TerminalView folder={folder} address="t1" live focusRequest={{}} />);
-    expect(checks.focus).toHaveBeenCalledTimes(2);
   } finally {
     view.unmount();
     vi.unstubAllGlobals();
@@ -249,33 +247,6 @@ it('navigates the terminal buffer and clears the selection on Escape', () => {
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(checks.clearDecorations).toHaveBeenCalled();
     expect(screen.queryByRole('searchbox')).toBeNull();
-  } finally {
-    view.unmount();
-    vi.unstubAllGlobals();
-  }
-});
-
-it('forwards the whole OpenKey replacement to Neovim while leaving ordinary keys to xterm', async () => {
-  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
-  const view = render(<TerminalView folder={folder} address="nvim" live neovim />);
-  try {
-    const handler = checks.keyHandler.mock.lastCall?.[0];
-    expect(handler).toBeDefined();
-    if (!handler) return;
-    await act(async () => {});
-    const replacement = new KeyboardEvent('keydown', { key: 'ếng Việt', code: 'KeyA', cancelable: true });
-    await act(async () => {
-      expect(handler(replacement)).toBe(false);
-    });
-    expect(replacement.defaultPrevented).toBe(true);
-    expect(checks.input.mock.lastCall?.[1]).toEqual(new TextEncoder().encode('ếng Việt'));
-
-    for (const init of [
-      { key: 'â' }, { key: 'Escape' }, { key: 'p', ctrlKey: true },
-      { key: 'ếng', metaKey: true }, { key: 'ếng', isComposing: true },
-    ]) {
-      expect(handler(new KeyboardEvent('keydown', init))).toBe(true);
-    }
   } finally {
     view.unmount();
     vi.unstubAllGlobals();

@@ -14,7 +14,6 @@ export const shortcuts = [
   { id: 'new-session', label: 'New Session', defaultKey: key('KeyN') },
   { id: 'new-note', label: 'New Note', defaultKey: key('Shift+KeyN') },
   { id: 'open-in-zed', label: 'Open in Zed', defaultKey: key('KeyG') },
-  { id: 'open-in-neovim', label: 'Open in Neovim', defaultKey: key('Shift+KeyE') },
   { id: 'theme', label: 'Toggle Theme', defaultKey: key('Shift+KeyL') },
   { id: 'sidebar', label: 'Toggle Sidebar', defaultKey: key('KeyB') },
   { id: 'side-panel', label: 'Toggle Side Panel', defaultKey: key('KeyR') },
@@ -35,7 +34,7 @@ type Bindings = Partial<Record<ShortcutId, string>>;
 const storageKey = 'herdsman.keyboardShortcuts';
 const crossPlatformCommands = new Set<ShortcutId>(['quick-open', 'palette', 'settings', 'add-project', 'new-session', 'new-note', 'theme']);
 /** Defaults that came later: a shortcut that the user saved before keeps these keys. */
-const newDefaults = new Set<ShortcutId>(['open-in-neovim', 'new-session']);
+const newDefaults = new Set<ShortcutId>(['new-session']);
 const modifiers = ['Alt', 'Control', 'Meta', 'Shift'];
 const punctuation: Record<string, string> = {
   Backquote: '`', Backslash: '\\', BracketLeft: '[', BracketRight: ']', Comma: ',', Equal: '=',
