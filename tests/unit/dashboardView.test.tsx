@@ -15,7 +15,7 @@ vi.mock('@tauri-apps/api/core', () => ({ isTauri: vi.fn(() => true), invoke: vi.
 vi.mock('@/components/conversation/Chart', () => ({
   Chart: ({ code }: { code: string }) => {
     const spec = JSON.parse(code);
-    return <figure aria-label={spec.description} data-bars={spec.encoding.x.scale.domain.length} data-legend={spec.encoding.color.legend.values.join(',')} />;
+    return <figure aria-label={spec.description} data-bars={spec.encoding.x.scale.domain.length} data-stack={spec.encoding.color.scale.domain.join(',')} />;
   },
 }));
 
@@ -34,7 +34,8 @@ const show = () => render(
 );
 const chart = () => screen.findByRole('figure');
 const tile = (label: string) => screen.getByText(label, { selector: 'dt' }).nextElementSibling!.textContent;
-const bodyRows = () => within(screen.getByRole('table')).getAllByRole('row').slice(1).map((tr) => tr.textContent);
+const legend = () => within(screen.getByRole('list', { name: 'Providers' })).getAllByRole('listitem').map((item) => item.textContent);
+const bodyRows = (table: 'Models' | 'Projects') => within(screen.getByRole('table', { name: table })).getAllByRole('row').slice(1).map((tr) => tr.textContent);
 
 beforeEach(() => {
   useUiStore.setState({ dashboard: { period: '7d', provider: null } });
@@ -42,6 +43,7 @@ beforeEach(() => {
   useProviderStore.setState({ providers: testProviders() });
   vi.restoreAllMocks();
   vi.spyOn(api, 'accountUsage').mockResolvedValue(null);
+  vi.spyOn(api, 'projectList').mockResolvedValue([]);
 });
 
 describe('DashboardView', () => {
@@ -52,7 +54,7 @@ describe('DashboardView', () => {
     expect(screen.getByRole('radio', { name: '7 days' }).getAttribute('aria-checked')).toBe('true');
     expect(tile('Tokens processed')).toContain('100,000');
     expect(tile('Cache hit rate')).toBe('84%');
-    expect(screen.getByText('1 session')).toBeTruthy();
+    expect(tile('Sessions')).toBe('1');
 
     fireEvent.click(screen.getByRole('radio', { name: 'Past 24 hours' }));
     await waitFor(() => expect(report).toHaveBeenCalledTimes(2));
@@ -66,7 +68,8 @@ describe('DashboardView', () => {
     show();
     const figure = await chart();
     expect(figure.getAttribute('aria-label')).toMatch(/3,500 in total; the busiest day was .+ with 2,500\./);
-    expect(figure.dataset.legend).toBe('Claude,Codex');
+    expect(figure.dataset.stack).toBe('claude,codex');
+    expect(legend()).toEqual(['Claude', 'Codex']);
   });
 
   it('shows one provider only, its limits included', async () => {
@@ -76,13 +79,14 @@ describe('DashboardView', () => {
     expect(screen.getByRole('group', { name: 'Claude limits' })).toBeTruthy();
     fireEvent.change(screen.getByRole('combobox', { name: 'Provider' }), { target: { value: 'personal' } });
     expect(tile('Tokens processed')).toContain('4,000');
-    expect((await chart()).dataset.legend).toBe('Personal');
-    expect(bodyRows()).toEqual([expect.stringContaining('Personal')]);
+    expect((await chart()).dataset.stack).toBe('personal');
+    expect(legend()).toEqual(['Personal']);
+    expect(bodyRows('Models')).toEqual([expect.stringContaining('Personal')]);
     expect(screen.queryByRole('group', { name: 'Claude limits' })).toBeNull();
     expect(screen.getByRole('group', { name: 'Personal limits' })).toBeTruthy();
   });
 
-  it('breaks the tokens down by model, one row per provider, or by project', async () => {
+  it('breaks the tokens down by model, one row per provider, and by project', async () => {
     vi.spyOn(api, 'usageReport').mockResolvedValue([
       row(tokens(600)),
       row({ ...tokens(300), provider_id: 'personal', session_id: 's2', project_id: 'p3', project_name: 'docs-site', project_removed: true }),
@@ -90,15 +94,14 @@ describe('DashboardView', () => {
     ]);
     show();
     await chart();
-    expect(bodyRows()).toEqual([
+    expect(bodyRows('Models')).toEqual([
       expect.stringMatching(/claude-opus-5-5Claude.*60%1$/),
       expect.stringMatching(/claude-opus-5-5Personal.*30%1$/),
       expect.stringMatching(/claude-sonnet-5-5Claude.*10%1$/),
     ]);
-    fireEvent.click(screen.getByRole('radio', { name: 'Project' }));
-    expect(bodyRows()).toEqual([
+    expect(bodyRows('Projects')).toEqual([
       expect.stringMatching(/^herdsman.*60%/),
-      expect.stringMatching(/^docs-site \(removed\).*30%/),
+      expect.stringMatching(/^docs-site\(removed\).*30%/),
       expect.stringMatching(/^Deleted project.*10%/),
     ]);
   });
@@ -110,6 +113,7 @@ describe('DashboardView', () => {
     expect(screen.getByText(/count from the turns that end after this update/)).toBeTruthy();
     expect(screen.queryByRole('figure')).toBeNull();
     expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.getByRole('group', { name: 'Claude limits' })).toBeTruthy();
   });
 
   it('keeps the period after leaving the screen', async () => {
@@ -132,7 +136,7 @@ describe('DashboardView', () => {
     } : null));
     show();
     const claude = await screen.findByRole('group', { name: 'Claude limits' });
-    await waitFor(() => expect(within(claude).getByText('Week').nextElementSibling!.textContent).toBe('40%'));
+    await waitFor(() => expect(within(claude).getByText('Week').parentElement!.textContent).toMatch(/40%$/));
     expect(within(claude).getByText('Resets in 2d')).toBeTruthy();
     expect(within(screen.getByRole('group', { name: 'Codex limits' })).getByText('Usage data of Codex unavailable.')).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'Personal limits' })).toBeNull();

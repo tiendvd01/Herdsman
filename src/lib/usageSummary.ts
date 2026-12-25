@@ -1,5 +1,5 @@
 // What the Dashboard shows of the hourly token rows of `usage_report`.
-import type { UsageRow } from './types';
+import type { Provider, UsageRow } from './types';
 
 export type UsagePeriod = '24h' | '7d' | '30d' | '90d';
 
@@ -112,4 +112,25 @@ export function summarizeUsage(rows: readonly UsageRow[], { period, provider, no
     providers: [...providers].sort((a, b) => b[1] - a[1]).map(([id]) => id),
     busiest,
   };
+}
+
+/** The hues of the project colours (violet, teal, orange, pink, lime, sky), deep enough for bars in light and dark themes
+ *  and apart from each other for colour-blind users too. */
+export const SERIES = ['#ae7bfa', '#17b2ad', '#d58a38', '#d24376', '#5f7c10', '#3479cc'] as const;
+/** The place in SERIES closest to the logo of an agent. */
+const LOGO: Partial<Record<string, number>> = { claude: 2, codex: 5 };
+
+/** A colour per provider, by the whole list so that it stays in each period: its own, else that of its logo, else a free one. */
+export function providerColors(providers: readonly Pick<Provider, 'id' | 'engine' | 'color'>[], used: readonly string[] = []): Map<string, string> {
+  const taken = new Map<string, number>();
+  const claim = (id: string, wish = 0) => {
+    const free = SERIES.map((_, i) => (wish + i) % SERIES.length).find((i) => ![...taken.values()].includes(i));
+    // shortcut: from the seventh provider on, colours repeat; fold the small ones into "Other" if somebody has that many.
+    taken.set(id, free ?? wish);
+  };
+  for (const { id, color } of providers) if (color) claim(id, color - 1);
+  for (const { id, engine } of providers) if (!taken.has(id)) claim(id, LOGO[engine]);
+  for (const id of used) if (!taken.has(id)) claim(id);
+  const known = providers.map(({ id }) => id);
+  return new Map([...known, ...[...taken.keys()].filter((id) => !known.includes(id))].map((id) => [id, SERIES[taken.get(id)!]]));
 }

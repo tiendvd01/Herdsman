@@ -204,6 +204,7 @@ consistent 1.45 to 1.5, and titles that wrap in dialogs sit at 1.25.
 - **Ear tags** (an outlined label with a hole at its round end) name the branch or the file that something works on, in headers and cards.
 - Usage meters are green on a Well track, yellow from 80% and red from 95%. The progress of an agent has the color of its state.
 - Charts start with blue, then violet, amber and green.
+- On the Dashboard a provider has one color in the chart, the legend and the list of models: its own, else the one of its logo (orange for Claude, blue for Codex). These colors are deeper steps of the six project colors, the same in every theme, and a project has the step of its own color. They are in `SERIES` in `src/lib/usageSummary.ts`. The cards of the Dashboard are quiet cards.
 
 ### Conversation
 - The user's message is a Here Violet bubble with an outline and one tight corner (3px) at the bottom right. The agent's answer is plain text on the panel.

@@ -3,8 +3,9 @@ import { useEffect, useRef, useState } from 'react';
 import { CodeBlock } from './CodeBlock';
 import { useInView } from './useInView';
 import { currentFontSans, useThemeColors } from '@/lib/theme';
+import { cn } from '@/lib/utils';
 
-export function Chart({ code }: { code: string }) {
+export function Chart({ code, className }: { code: string; className?: string }) {
   const [wrapRef, seen] = useInView<HTMLDivElement>();
   const target = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -54,7 +55,7 @@ export function Chart({ code }: { code: string }) {
     );
   }
   return (
-    <div ref={wrapRef} className="my-2 rounded-lg border border-border p-4" data-testid="chart">
+    <div ref={wrapRef} className={cn('my-2 rounded-lg border border-border p-4', className)} data-testid="chart">
       <div ref={target} className="w-full" />
     </div>
   );
