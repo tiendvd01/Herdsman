@@ -2,9 +2,9 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Plus, X } from 'lucide-react';
-import { ProjectLetter } from '@/components/layout/ProjectPickerSidebar';
 import { SidebarContextMenu } from '@/components/layout/SidebarContextMenu';
 import { AddProjectDialog } from '@/components/project/AddProjectDialog';
+import { ProjectIcon } from '@/components/project/ProjectsView';
 import { RenameDialog } from '@/components/project/RenameDialog';
 import { Count } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -159,7 +159,7 @@ function ProjectTab({ project, selected, tabStop, reorder, sessions, closing, on
                 <AlertTriangle role="img" aria-label="The project folder no longer exists" className="size-4 shrink-0 text-destructive" />
               </Tooltip>
             ) : (
-              <ProjectLetter name={project.name} sort={project.sort} />
+              <ProjectIcon project={project} />
             )}
             <TruncatedText className="min-w-0 truncate">{project.name}</TruncatedText>
             {' '}

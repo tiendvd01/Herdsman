@@ -15,7 +15,7 @@ interface Props {
 
 const row = 'h-auto min-h-8.5 shrink-0 justify-start gap-2 px-2 py-1 text-left aria-[current]:border-edge aria-[current]:bg-selected aria-[current]:font-semibold';
 
-/** The first letter of a project, as on its tab in the title bar. `sort` is its number, which moving the tabs does not change, so it keeps its colour. */
+/** The first letter of a project, also on its tab in the title bar when it has no picture. `sort` is its number, which moving the tabs does not change, so it keeps its colour. */
 export function ProjectLetter({ name, sort, className }: { name: string; sort: number; className?: string }) {
   return (
     <span aria-hidden="true" style={{ background: `var(--project-${sort % 6 + 1})` }}

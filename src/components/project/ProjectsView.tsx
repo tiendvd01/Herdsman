@@ -86,7 +86,7 @@ function ProjectCard({ project, onDelete }: { project: Project; onDelete?: () =>
     <li className="relative">
       <button type="button" onClick={() => void openProject(qc, project.id).catch((error) => toast(errMsg(error), 'error'))}
         className="flex h-full w-full items-center gap-3 rounded-lg border-[1.5px] border-edge bg-surface p-3 text-left hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-        <ProjectIcon project={project} />
+        <ProjectIcon project={project} className="size-9 rounded-md text-lg" />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <TruncatedText className="truncate text-sm font-semibold">{project.name}</TruncatedText>
           <TruncatedText className="truncate font-mono text-xs text-muted-foreground">{pathLabel(project.path)}</TruncatedText>
@@ -108,7 +108,7 @@ function ProjectCard({ project, onDelete }: { project: Project; onDelete?: () =>
 }
 
 /** The favicon or logo that the project has in its folder, else its letter. */
-function ProjectIcon({ project: { id, name, sort } }: { project: Project }) {
+export function ProjectIcon({ project: { id, name, sort }, className }: { project: Project; className?: string }) {
   const icon = useQuery({
     queryKey: ['project-icon', id],
     queryFn: async () => {
@@ -119,9 +119,11 @@ function ProjectIcon({ project: { id, name, sort } }: { project: Project }) {
     },
     networkMode: 'always',
     retry: false,
+    // The tabs always show it, and each new answer loads the picture again.
+    refetchOnWindowFocus: false,
   });
   const url = useObjectUrl(icon.data);
   const [broken, setBroken] = useState(false);
-  if (url && !broken) return <img src={url} alt="" className="size-9 shrink-0 rounded-md object-contain" onError={() => setBroken(true)} />;
-  return <ProjectLetter name={name} sort={sort} className={cn('size-9 rounded-md text-lg', icon.isPending && 'invisible')} />;
+  if (url && !broken) return <img src={url} alt="" className={cn('size-5 shrink-0 rounded-[5px] object-contain', className)} onError={() => setBroken(true)} />;
+  return <ProjectLetter name={name} sort={sort} className={cn(className, icon.isPending && 'invisible')} />;
 }

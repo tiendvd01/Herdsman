@@ -131,7 +131,7 @@ it('opens a project without a network', async () => {
   }
 });
 
-it('shows the picture of a project, and its letter when there is none or it is broken', async () => {
+it('shows the picture of a project on its card and its tab, and its letter when there is none or it is broken', async () => {
   vi.mocked(api.projectIcon).mockImplementation(async (id) => {
     if (id === 'p2') throw new Error('The folder is gone.');
     return id === 'p1' ? new TextEncoder().encode(' <svg xmlns="http://www.w3.org/2000/svg"/>').buffer as ArrayBuffer : new ArrayBuffer(0);
@@ -139,8 +139,11 @@ it('shows the picture of a project, and its letter when there is none or it is b
   renderView();
   const shop = await card('Shop');
   await waitFor(() => expect(shop.querySelector('img')?.getAttribute('src')).toBe('blob:icon'));
+  const tab = screen.getByRole('tab', { name: /Shop/ });
+  expect(tab.querySelector('img')?.getAttribute('src')).toBe('blob:icon');
+  expect(within(screen.getByRole('tab', { name: /Website/ })).getByText('W')).toBeTruthy();
   // Without its type the webview does not show an SVG.
-  expect(vi.mocked(URL.createObjectURL).mock.calls.map(([blob]) => (blob as Blob).type)).toEqual(['image/svg+xml']);
+  expect(new Set(vi.mocked(URL.createObjectURL).mock.calls.map(([blob]) => (blob as Blob).type))).toEqual(new Set(['image/svg+xml']));
   for (const [name, letter] of [['Archive', 'A'], ['Website', 'W']]) {
     const other = await card(name);
     await waitFor(() => expect(within(other).getByText(letter).classList.contains('invisible')).toBe(false));
