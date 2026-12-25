@@ -30,3 +30,9 @@ export function renderedMatches(element: HTMLElement, query: string, occurrence?
     return range;
   });
 }
+
+/** Opens the collapsed blocks around a match, which is not on the page before. */
+export function reveal(range: Range) {
+  let block = range.startContainer.parentElement?.closest('details');
+  for (; block; block = block.parentElement?.closest('details')) block.open = true;
+}

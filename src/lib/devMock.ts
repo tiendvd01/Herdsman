@@ -451,6 +451,12 @@ export function installDevMock() {
         case 'project_action_delete':
           actions[a.projectId] = actions[a.projectId].filter(({ id }) => id !== a.id);
           return null;
+        case 'folder_command_run': {
+          const id = `m${++mockSeq}`;
+          const terminal = { address: id, state: 'live', labels: { 'herdsman.action': id, 'herdsman.action_name': a.command.split('\n')[0] } };
+          (terminals[folderOf(a)] ??= []).push(terminal);
+          return terminal;
+        }
         case 'project_action_run': {
           const folder = folderOf(a);
           const list = terminals[folder] ??= [];

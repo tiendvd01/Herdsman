@@ -603,6 +603,7 @@ pub fn run() {
             project_actions::project_action_save,
             project_actions::project_action_delete,
             project_actions::project_action_run,
+            project_actions::folder_command_run,
             providers::provider_list,
             providers::provider_add,
             providers::provider_change,

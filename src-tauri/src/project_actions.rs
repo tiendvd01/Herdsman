@@ -103,6 +103,26 @@ pub async fn project_action_run(
     start(&st, &project_id, session_id.as_deref(), &id).await
 }
 
+/// Runs a command from the conversation, like an action that is not saved.
+#[tauri::command]
+pub async fn folder_command_run(
+    st: St<'_>, project_id: String, session_id: Option<String>, command: String,
+) -> AppResult<Terminal> {
+    run_command(&st, &project_id, session_id.as_deref(), command).await
+}
+
+async fn run_command(st: &AppState, project_id: &str, session_id: Option<&str>, command: String) -> AppResult<Terminal> {
+    let name = command.lines().map(str::trim).find(|line| !line.is_empty() && !line.starts_with('#'))
+        .ok_or_else(|| AppError::new("invalid_command", "There is no command to run."))?
+        .chars().take(60).collect();
+    let _lifecycle = LIFECYCLE.lock().await;
+    let (project, folder) = {
+        let db = st.db.lock();
+        (store::project_get(&db, project_id)?, file_root(&db, project_id, session_id)?)
+    };
+    run(st, &project, &folder, &Action { id: store::new_id(), name, command, on_worktree_create: false }, false).await
+}
+
 /// Runs an action in the folder of the session, else in that of the project.
 /// Returns its terminal, also when it runs there already.
 async fn start(st: &AppState, project_id: &str, session_id: Option<&str>, id: &str) -> AppResult<Terminal> {
@@ -312,6 +332,15 @@ mod tests {
                 format!("it's {}\n{}\n", root.display(), dir.display()),
             );
         }
+
+        // A command from the conversation is no saved action, and its first command names the terminal.
+        let command = "# Write it down\necho one > command.txt\necho two >> command.txt\n";
+        let terminal = run_command(&st, &project.id, Some(&session.id), command.into()).await.unwrap();
+        assert_eq!(terminal.label(ACTION_NAME), Some("echo one > command.txt"));
+        assert_eq!(exit_code(hc, &terminal.address).await, "0");
+        assert_eq!(std::fs::read_to_string(worktree.join("command.txt")).unwrap(), "one\ntwo\n");
+        assert_eq!(list(&st.db.lock(), &project.id).unwrap().len(), 2);
+        assert_eq!(run_command(&st, &project.id, None, "\n# nothing\n".into()).await.unwrap_err().code, "invalid_command");
 
         // It runs once in each folder, and Ctrl+C leaves a shell with the output.
         let running = start(&st, &project.id, Some(&session.id), &server.id).await.unwrap();
