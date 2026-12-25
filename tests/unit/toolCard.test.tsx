@@ -21,6 +21,17 @@ it('shows the complete Bash command as plain text in expanded details', () => {
   expect(screen.getByText('(Bash completed with no output)')).toBeTruthy();
 });
 
+it('shows what goes into a tool and what comes out in the code size of the settings', () => {
+  render(<ToolCard item={{
+    kind: 'tool', key: '1', tool_use_id: 'one', tool: 'Grep', input: { pattern: 'x' }, steps: 0, ts: 1,
+    result: { content: 'a.ts:1:x', is_error: false },
+  }} />, { wrapper: TooltipProvider });
+  fireEvent.click(screen.getByRole('button'));
+  for (const text of [/"pattern": "x"/, 'a.ts:1:x']) {
+    expect(screen.getByText(text).className).toMatch(/text-content-code.*text-muted-foreground/);
+  }
+});
+
 it('renders typed results in order under the tool that produced them', () => {
   const { container } = render(<ToolCard item={{
     kind: 'tool', key: '1', tool_use_id: 'one', tool: 'MCP',
