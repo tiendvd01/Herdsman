@@ -21,6 +21,8 @@ try {
   const destination = path.join(target, 'installer-sidecar');
   rmSync(destination, { recursive: true, force: true });
   renameSync(deployed, destination);
+  // The fake engine is for `pnpm tauri dev` and tests: the app that is built has no such agent.
+  rmSync(path.join(destination, 'src/providers/echo'), { recursive: true, force: true });
 } finally {
   rmSync(staging, { recursive: true, force: true });
 }
