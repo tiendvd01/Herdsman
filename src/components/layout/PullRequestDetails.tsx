@@ -7,7 +7,7 @@ import { EarTag } from '@/components/ui/ear-tag';
 import { toast } from '@/components/ui/toast';
 import { showPullRequestChat } from '@/lib/actions';
 import { errMsg, type PullItem } from '@/lib/api';
-import { AddToChatMenu } from './AddToChatMenu';
+import { AddToChatDialog } from './AddToChatDialog';
 import { CopyGitHubLinkButton } from './CopyGitHubLinkButton';
 import { GitHubDetail } from './GitHubDetail';
 import { ItemFooter, PullRequestActions, PullRequestFields, useGitHubItem } from './GitHubItem';
@@ -168,7 +168,7 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
           )}
         </>}
         actions={<>
-          <AddToChatMenu repository={repository} link={() => url} />
+          <AddToChatDialog repository={repository} link={() => url} />
           {rebasable && (
             <Button variant="outline" size="sm" onClick={(event) => {
               rebaseButton.current = event.currentTarget;

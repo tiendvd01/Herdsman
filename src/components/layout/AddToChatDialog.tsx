@@ -1,8 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, MessageSquarePlus, Plus } from 'lucide-react';
+import { MessageSquarePlus, Plus } from 'lucide-react';
 import { appendComposerDraft } from '@/components/composer/Composer';
 import { Button } from '@/components/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTrigger } from '@/components/ui/dialog';
 import { toast } from '@/components/ui/toast';
 import { Tooltip } from '@/components/ui/tooltip';
 import { openSession, showNewSession } from '@/lib/actions';
@@ -14,26 +14,25 @@ import { newSessionChats, useUiStore } from '@/stores/useUiStore';
 
 type Link = () => string | Promise<string>;
 
-/** Puts only the link at the end of the message box of a session or a new session that the user picks. With `label`, an icon button of that name. */
-export function AddToChatMenu({ repository, link, label }: { repository: string; link: Link; label?: string }) {
+/** Opens, in the middle of the screen, the sessions and new sessions to put only the link in. With `label`, an icon button of that name. */
+export function AddToChatDialog({ repository, link, label }: { repository: string; link: Link; label?: string }) {
   const trigger = (
-    <DropdownMenuTrigger asChild>
+    <DialogTrigger asChild>
       {label ? (
         <Button variant="muted" size="icon-sm" aria-label={label}><MessageSquarePlus aria-hidden="true" /></Button>
       ) : (
-        <Button size="sm">
-          <MessageSquarePlus aria-hidden="true" data-icon="inline-start" />Add to chat<ChevronDown aria-hidden="true" data-icon="inline-end" />
-        </Button>
+        <Button size="sm"><MessageSquarePlus aria-hidden="true" data-icon="inline-start" />Add to chat</Button>
       )}
-    </DropdownMenuTrigger>
+    </DialogTrigger>
   );
   return (
-    <DropdownMenu>
+    <Dialog>
       {label ? <Tooltip content="Add to chat">{trigger}</Tooltip> : trigger}
-      <DropdownMenuContent>
+      <DialogContent>
+        <DialogHeader title="Add to chat" description="The link goes to the end of the message box of the chat you pick. Nothing is sent." />
         <ChatChoices repository={repository} link={link} />
-      </DropdownMenuContent>
-    </DropdownMenu>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -58,18 +57,24 @@ function ChatChoices({ repository, link }: { repository: string; link: Link }) {
     }
   }
 
-  if (projects.isPending) return <DropdownMenuItem disabled>Loading sessions…</DropdownMenuItem>;
-  if (!projects.data?.length) return <DropdownMenuItem disabled>Open a project to add this to its chat.</DropdownMenuItem>;
+  if (projects.isPending) return <p role="status" className="text-sm text-muted-foreground">Loading sessions…</p>;
+  if (!projects.data?.length) return <p className="text-sm text-muted-foreground">Open a project to add this to its chat.</p>;
   return [...projects.data].sort((a, b) => Number(ofRepository(b.id)) - Number(ofRepository(a.id))).map((project) => (
-    <DropdownMenuGroup key={project.id} aria-label={project.name}>
-      <DropdownMenuLabel>{project.name}</DropdownMenuLabel>
-      <DropdownMenuItem onSelect={() => void add(project.id)}><Plus aria-hidden="true" />New session</DropdownMenuItem>
+    <div key={project.id} role="group" aria-label={project.name} className="flex flex-col">
+      <span aria-hidden="true" className="px-3 pb-1 text-xs font-semibold text-muted-foreground">{project.name}</span>
+      <DialogClose asChild>
+        <Button variant="ghost" size="sm" className="justify-start" onClick={() => void add(project.id)}>
+          <Plus aria-hidden="true" />New session
+        </Button>
+      </DialogClose>
       {sessionGroups(sessions.filter(({ project_id }) => project_id === project.id)).map(({ session }) => (
-        <DropdownMenuItem key={session.id} onSelect={() => void add(project.id, session)}>
-          <span className="min-w-0 flex-1 truncate">{sessionTitle(session)}</span>
-          <span className="max-w-40 shrink-0 truncate text-muted-foreground">{sessionPlace(session)}</span>
-        </DropdownMenuItem>
+        <DialogClose key={session.id} asChild>
+          <Button variant="ghost" size="sm" className="justify-start" onClick={() => void add(project.id, session)}>
+            <span className="min-w-0 flex-1 truncate text-left">{sessionTitle(session)}</span>
+            <span className="max-w-40 shrink-0 truncate font-normal text-muted-foreground">{sessionPlace(session)}</span>
+          </Button>
+        </DialogClose>
       ))}
-    </DropdownMenuGroup>
+    </div>
   ));
 }
