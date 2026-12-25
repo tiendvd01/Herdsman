@@ -514,7 +514,7 @@ export function Composer({
     slashListRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' });
   }, [slashIdx, slash.length]);
 
-  async function askSideQuestion(question: string, clear = () => updateDraft(sessionId, (value) => value === draft ? emptyDraft : value)) {
+  async function askSideQuestion(question: string, clear = () => updateDraft(sessionId, (value) => value === draft ? emptyDraft : value), clearNow = false) {
     const current = qc.getQueryData<SideQuestion>(sideQuestionKey);
     const entries = current?.entries ?? [];
     if (entries.some((entry) => entry.pending)) {
@@ -540,11 +540,12 @@ export function Composer({
       entries: value.entries.map((entry) => entry.id === id ? { ...entry, ...change } : entry),
     });
     qc.setQueryData<SideQuestion>(sideQuestionKey, { entries: [...entries, { id, question, pending: true }] });
+    if (clearNow) clear();
     try {
       if (onNeedResume) await onNeedResume();
       const answer = await api.sessionSideQuestion(sessionId, question);
       patch({ answer, pending: false });
-      clear();
+      if (!clearNow) clear();
     } catch (error) {
       patch({ error: errMsg(error), pending: false });
     }
@@ -686,7 +687,8 @@ export function Composer({
   useImperativeHandle(forkRef, () => (throughSeq) => send(false, throughSeq));
 
   function submit() {
-    if (asksAside) void askSideQuestion(sessionCommand?.[2] ?? '', () => { if (ta.current?.value === text) asking.type(''); });
+    // A pick or a skip would set the text of the answer field aside into the message.
+    if (asksAside) void askSideQuestion(sessionCommand?.[2] ?? '', () => asking.type(''), true);
     else if (asking) asking.next();
     else if (!justAnswered()) void send();
   }
@@ -700,6 +702,8 @@ export function Composer({
     // A question can start with a path, and the running turn takes no text that starts like a command.
     await api.sessionPromptQueue(sessionId, steerable && activeTurnId && !text.trimStart().startsWith('/')
       ? { kind: 'steer', expected_turn_id: activeTurnId, ...message } : { kind: 'enqueue', ...message });
+    // A later question with the same answer is a new message.
+    sideAnswer.current = undefined;
     onSend?.();
   }
 
@@ -1013,7 +1017,7 @@ export function Composer({
         <label htmlFor={`composer-${sessionId}`} className="sr-only">
           {asking ? 'Your answer' : launch ? 'First message' : 'Message the agent'}
         </label>
-        {!launch && <p id={`composer-${sessionId}-question`} role="status" className="sr-only">{asking && `${agentName} asks: ${asking.question.question}`}</p>}
+        {!launch && <p id={`question-${sessionId}`} role="status" className="sr-only">{asking && `${agentName} asks: ${asking.question.question}`}</p>}
         <PromptInputTextarea
           id={`composer-${sessionId}`}
           ref={ta}
@@ -1021,7 +1025,7 @@ export function Composer({
           value={text}
           disabled={asking ? false : disabled}
           readOnly={asking?.sending}
-          aria-describedby={asking && `composer-${sessionId}-question`}
+          aria-describedby={asking && `question-${sessionId}`}
           onChange={(e) => {
             setText(e.target.value);
             setSlashIdx(0);

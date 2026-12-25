@@ -14,7 +14,7 @@ interface QuestionRequest {
 export type Answers = Record<string, string[]>;
 
 type Draft = { selected: string[]; text: string };
-type Progress = { step: number; drafts: Record<string, Draft>; sending?: 'answers' | 'skip' };
+type Progress = { step: number; drafts: Record<string, Draft>; sending?: 'answers' | 'skip'; ended?: boolean };
 
 const START: Progress = { step: 0, drafts: {} };
 const BLANK: Draft = { selected: [], text: '' };
@@ -34,20 +34,23 @@ function answersOf(questions: UserQuestion[], { drafts }: Progress): Answers {
   }));
 }
 
+const typed = ({ drafts }: Progress) => Object.values(drafts).map(({ text }) => text.trim()).filter(Boolean).join('\n\n');
+
 /** Forgets the answers of a request that has ended. `unsent` is what the user typed for it and did not send. */
 export function dropAnswers(sessionId: string, requestId: string) {
-  const { [keyOf(sessionId, requestId)]: ended = START, ...others } = useProgress.getState();
-  // What was sent stays marked, because the card of a worker can show the request a little longer.
-  if (!ended.sending) useProgress.setState(others, true);
-  const texts = ended.sending === 'answers' ? [] : Object.values(ended.drafts).map(({ text }) => text.trim());
-  return { skipped: ended.sending === 'skip', unsent: texts.filter(Boolean).join('\n\n') };
+  const key = keyOf(sessionId, requestId);
+  const { [key]: ended = START, ...others } = useProgress.getState();
+  // What is on its way stays, because the card of a worker can show the request a little longer and the send can still fail.
+  if (ended.sending) useProgress.setState({ [key]: { ...ended, ended: true } });
+  else useProgress.setState(others, true);
+  return { skipped: ended.sending === 'skip', unsent: ended.sending === 'answers' ? '' : typed(ended) };
 }
 
 /** Answers a request that the agent waits for, or declines it. */
 export const respondTo = (sessionId: string, requestId: string) => (answers?: Answers) =>
   api.sessionPermission(sessionId, requestId, answers ? 'allow' : 'deny', answers && { answers });
 
-/** `send` gets no answers when the user skips the questions. `onReplace` gets typed text that a pick has replaced. */
+/** `send` gets no answers when the user skips the questions. `onReplace` gets typed text that a pick has replaced, or that did not reach a request which has ended. */
 export function useAnswers(sessionId: string, request: QuestionRequest | undefined, { send, onReplace }: {
   send: (answers?: Answers) => Promise<unknown>;
   onReplace?: (text: string) => void;
@@ -59,7 +62,7 @@ export function useAnswers(sessionId: string, request: QuestionRequest | undefin
   const index = Math.min(progress.step, count - 1);
   const question = request?.questions[index];
   if (!key || !request || !question) return;
-  const { questions } = request;
+  const { id, questions } = request;
   const last = index === count - 1;
   const read = () => useProgress.getState()[key] ?? START;
   // Whatever the user does next takes the place of the step after a pick. Leaving the session does not stop that step.
@@ -82,7 +85,13 @@ export function useAnswers(sessionId: string, request: QuestionRequest | undefin
       if (questions.some(({ isSecret }) => isSecret)) write({ drafts: {} });
     } catch (error) {
       toast(errMsg(error), 'error');
+      const { ended, sending } = read();
       write({ sending: undefined });
+      if (ended) {
+        // The request ended while the answers were on their way, and nothing shows them again.
+        const { unsent } = dropAnswers(sessionId, id);
+        if (sending === 'answers' && unsent) onReplace?.(unsent);
+      }
     }
   }
 

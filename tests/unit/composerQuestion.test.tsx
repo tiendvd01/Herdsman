@@ -101,6 +101,8 @@ it('sends what is typed as the answer and gives the box back afterwards', async 
   expect(panel()?.textContent).toContain('Which API?');
   expect(screen.getByText('Claude asks: Which API?').getAttribute('role')).toBe('status');
   expect(document.getElementById(answerBox().getAttribute('aria-describedby')!)?.textContent).toBe('Claude asks: Which API?');
+  // The file drawer gives the focus back to the first element whose ID starts like this.
+  expect(document.querySelector('[id^="composer-s1"]')).toBe(answerBox());
   expect(answerBox().placeholder).toBe('Pick an option, or type your own answer…');
   expect(button('Send answer').disabled).toBe(true);
   await press(answerBox(), 'Enter');
@@ -251,6 +253,20 @@ it('keeps answers while the session is not shown, and after a failure', async ()
   expect(answer).toHaveBeenLastCalledWith('s1', request, 'allow', { answers: { 'Which API?': ['New'], 'Any notes?': ['Half a no'] } });
 });
 
+it('gives a typed answer back when the request ends before the answer reaches the agent', async () => {
+  show();
+  ask(question('Which API?', ['Old', 'New']));
+  type(answerBox(), 'Neither');
+  let fail = (_: Error) => {};
+  answer.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+  await press(answerBox(), 'Enter');
+  end('cancelled');
+  expect(messageBox().value).toBe('');
+  await act(async () => fail(new Error('The agent is gone.')));
+  expect(toast).toHaveBeenCalledWith('The agent is gone.', 'error');
+  expect(messageBox().value).toBe('Neither');
+});
+
 it('leaves the message of the user as it is, with its file and its quote', async () => {
   setComposerDraft('s1', 'Then run the tests');
   const images = [{ id: 'a', name: 'plan.png', size: 1, media_type: 'image/png', data_b64: 'eA==' }];
@@ -386,8 +402,10 @@ it('takes a command as an answer, except for a side question', async () => {
   expect(screen.getAllByRole('option').map(({ textContent }) => textContent)).toEqual([expect.stringContaining('/btw')]);
   type(answerBox(), '/btw what does New change?');
   expect(button('Ask')).toBeTruthy();
+  vi.mocked(api.sessionSideQuestion).mockReturnValueOnce(new Promise(() => {}));
   await press(answerBox(), 'Enter');
   expect(api.sessionSideQuestion).toHaveBeenCalledExactlyOnceWith('s1', 'what does New change?');
+  // Cleared before the answer arrives, so that a pick cannot set the side question aside into the message.
   expect(answerBox().value).toBe('');
   expect(answer).not.toHaveBeenCalled();
 
@@ -477,6 +495,13 @@ it('answers a question that Codex did not wait for with a message in the running
   type(answerBox(), 'Herd');
   await press(answerBox(), 'Enter');
   expect(queue).toHaveBeenLastCalledWith('s1', { kind: 'enqueue', message_id: expect.any(String), text: 'Which name?\nHerd', images: [] });
+
+  // The same answer to the question asked again is a message of its own.
+  askOnTheSide('again', question('Which name?'));
+  type(answerBox(), 'Herd');
+  await press(answerBox(), 'Enter');
+  expect(queue).toHaveBeenCalledTimes(5);
+  expect(queue.mock.calls[4]).not.toEqual(queue.mock.calls[3]);
 });
 
 it('closes a skipped question for good without telling Codex, and then shows the next one', async () => {
