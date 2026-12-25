@@ -6,6 +6,7 @@ import { isPermissionGranted, requestPermission, sendNotification } from '@tauri
 import contract from '../../sidecar/src/runtime-contract.json';
 import { runtimeContract } from '../../sidecar/src/runtime-contract.mjs';
 import { toast } from '@/components/ui/toast';
+import { loadProviders } from '@/stores/useProviderStore';
 import { useSessionStore } from '@/stores/useSessionStore';
 import { useUiStore, type StartStep, type StepState } from '@/stores/useUiStore';
 import { openSession } from './actions';
@@ -173,6 +174,11 @@ export function useBackendEvents() {
         qc.invalidateQueries({ queryKey: qk.folderTerminals(payload.folder) })),
 
       listen('agents:changed', () => qc.invalidateQueries({ queryKey: ['agentTree'] })),
+      listen('providers:changed', () => {
+        void loadProviders().catch(console.error);
+        // A picker asks again when it is opened. Until then no CLI has to start for each click in the settings.
+        void qc.invalidateQueries({ queryKey: ['model-catalog'], refetchType: 'none' });
+      }),
     ];
     return () => {
       window.removeEventListener('focus', refreshSessions);

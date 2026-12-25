@@ -155,6 +155,7 @@ All four are fills with Ink text, for robots, chips and meters.
 
 ### Identity
 - **Projects**: the letter tile is teal #74e0d9, orange #fbbb87, pink #fdb0d4, lime #bfd58b, sky #8ed5fe or violet #d3bdfe, with an Ink letter. A project keeps its color when tabs move or close. The colors are the same in every theme. In the list of projects, the favicon or logo of a project takes the place of its letter.
+- **Providers**: the mark of an account is the logo of its agent with a dot at its lower right in one of the six project colors and an Ink outline. A provider without a color shows the plain logo, and its name is in the tooltip.
 - Engine logos and file icons have their own colors. The lines of the Git graph are blue, orange, green, purple and red, and the names of branches have the tint of their line.
 - Pull requests: open is green, a draft grey, merged purple and closed red, in lists, session rows and details.
 

@@ -5,10 +5,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::time::Duration;
 use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, Signal, System};
-use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
+
+/// The exit code of `hc exec` when it ended the program after its time.
+pub(crate) const EXEC_TIMED_OUT: i32 = 124;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct HcStatus {
@@ -234,13 +238,22 @@ impl Hc {
         self.call(&["server".into(), "status".into()]).await.is_ok()
     }
 
-    /// Synchronous metadata probes run without creating an agent terminal.
-    pub async fn exec_metadata(&self, cwd: &str, argv: &[String]) -> AppResult<std::process::Output> {
-        let mut cmd = Command::new(&self.bin);
-        cmd.args(["exec", "--timeout", "35", "--cwd", cwd, "--"])
+    /// Runs a program without a terminal and waits for it. hc keeps its arguments, but nothing of its `input`.
+    pub async fn exec(&self, cwd: &str, argv: &[String], input: &str, seconds: u32) -> AppResult<std::process::Output> {
+        // Only hc ends the program, after its time. A CLI that ends while it renews its sign-in can lose it.
+        let mut child = Command::new(&self.bin)
+            .args(["exec", "-i", "--timeout", &seconds.to_string(), "--cwd", cwd, "--"])
             .args(argv)
-            .kill_on_drop(true);
-        Ok(cmd.output().await?)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| AppError::new("hc_unavailable", format!("could not run hc: {e}")))?;
+        let mut stdin = child.stdin.take().expect("piped stdin");
+        // A program that ends early closes its input. Its exit code says so.
+        let _ = stdin.write_all(input.as_bytes()).await;
+        drop(stdin);
+        Ok(child.wait_with_output().await?)
     }
 
     /// `hc run --bg`: chạy một chương trình sống độc lập với app.

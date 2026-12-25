@@ -14,6 +14,7 @@ import { discardDraft, requestClose, showNewSession } from '@/lib/actions';
 import { sessionTime, sessionTitle } from '@/lib/sessions';
 import type { Session } from '@/lib/types';
 import { cn, timeAgo, timeShort } from '@/lib/utils';
+import { chatProvider, useProviderStore } from '@/stores/useProviderStore';
 import { NEW_SESSION, shownStatus, useUiStore } from '@/stores/useUiStore';
 import { placeIcon, usePlace } from './PlacePicker';
 import { SessionMenu } from './SessionMenu';
@@ -93,7 +94,7 @@ export function SessionRow({ session, place, pull, onView, toggle }: {
               <pullState.icon aria-hidden="true" className="size-3" />{pull.number}
             </button>
           )}
-          <EngineIcon engine={session.engine} className="size-3" />
+          <EngineIcon engine={session.engine} provider={session.provider_id} className="size-3" />
         </div>
       </div>
     } />
@@ -109,7 +110,8 @@ function draftTitle(draft?: { text: string; images: unknown[] }) {
 
 /** The row of a draft: a new session chat with a message that was not sent. Where it runs is above its message. */
 export function NewSessionRow({ projectId, chat, onView }: { projectId: string; chat: string; onView: boolean }) {
-  const { engine, place, startedAt, error } = useUiStore((s) => s.newSessions[chat]) ?? NEW_SESSION;
+  const { provider: chosen, place, startedAt, error } = useUiStore((s) => s.newSessions[chat]) ?? NEW_SESSION;
+  const provider = chatProvider(useProviderStore((s) => s.providers), chosen);
   const title = useDrafts((drafts) => draftTitle(drafts.get(chat)));
   const { choice, label } = usePlace(projectId, place, false);
   const PlaceIcon = placeIcon(choice);
@@ -123,7 +125,7 @@ export function NewSessionRow({ projectId, chat, onView }: { projectId: string; 
         <SquarePen aria-hidden="true" className={cn(ROBOT, 'p-1.5 text-warn-icon')} />
         <PlaceIcon aria-hidden="true" className="size-3 shrink-0" />
         <TruncatedText className="min-w-0 flex-1 truncate">{label}</TruncatedText>
-        <EngineIcon engine={engine} className="size-3" />
+        <EngineIcon engine={provider.engine} provider={provider.id} className="size-3" />
         <Button variant="muted" size="icon-sm" disabled={starting} aria-label={`Discard draft ${title}`} title="Discard draft"
           className={cn(CLOSE, '-my-0.5')} onClick={() => discardDraft(projectId, chat)}>
           <X />

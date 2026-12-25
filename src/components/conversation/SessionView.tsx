@@ -9,7 +9,8 @@ import { interfaceTransition, useReduceInterfaceMotion } from '@/lib/interfaceMo
 import { changedAgent, sessionFolder, sessionPlace, useLiveStatus } from '@/lib/sessions';
 import type { OrchestrationWorker, Session, UserQuestion } from '@/lib/types';
 import { cn } from '@/lib/utils';
-import { selectSendingPrompt, useSessionStore, type PermissionReq } from '@/stores/useSessionStore';
+import { ENGINE_LABEL, isOn, TURN_ON, useProvider, useProviderStore } from '@/stores/useProviderStore';
+import { agentView, selectSendingPrompt, useSessionStore, type PermissionReq } from '@/stores/useSessionStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { useIsMutating, useQuery, useQueryClient } from '@tanstack/react-query';
 import { qk, useProjects, useWorktrees } from '@/lib/queries';
@@ -17,7 +18,6 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader } from '@/components/ui/dialog';
 import { StatusDot } from '@/components/ui/status-dot';
 import { toast } from '@/components/ui/toast';
-import { ENGINE_LABEL } from '@/components/ui/engine-icon';
 import { COLUMN, MessageList, type ConversationQuote } from './MessageList';
 import { EmptySession } from './EmptySession';
 import { SessionTasks } from './SessionTasks';
@@ -47,8 +47,8 @@ export function SessionView({ session, visible = true }: { session: Session; vis
   const view = useSessionStore(useShallow((s) => {
     const sessionView = s.sessions[session.id];
     if (!sessionView) return undefined;
-    const { closed, error, items, loaded, mode, pending, promptQueue, streaming, syncError } = sessionView;
-    return { closed, error, hasItems: items.length > 0, loaded, mode, pending, hasQueuedPrompts: !!promptQueue?.entries.length,
+    const { closed, error, items, loaded, pending, promptQueue, streaming, syncError } = sessionView;
+    return { closed, error, hasItems: items.length > 0, loaded, mode: agentView(s, session)?.mode, pending, hasQueuedPrompts: !!promptQueue?.entries.length,
       hasStream: !!streaming, syncError };
   }));
   const sending = useSessionStore((s) => !!selectSendingPrompt(s, session.id));
@@ -62,6 +62,8 @@ export function SessionView({ session, visible = true }: { session: Session; vis
   const [edited, setEdited] = useState<{ seq: number; text: string; id: string }>();
   const [resending, setResending] = useState(false);
   const agentName = ENGINE_LABEL[session.engine] ?? 'Agent';
+  const provider = useProvider(session.provider_id, session.engine);
+  const pickProvider = useProviderStore((s) => s.providers.some(isOn)) ? 'Pick a model of another provider to continue the conversation.' : TURN_ON;
   const folderGone = session.folder_missing;
   const projectGone = useProjects().data?.find(({ id }) => id === session.project_id)?.missing;
   const cannotContinue = folderGone && !!projectGone;
@@ -120,13 +122,18 @@ export function SessionView({ session, visible = true }: { session: Session; vis
   }, [session.id, session.listed, nonce]);
 
   const busy = status === 'working' || status === 'blocked';
-  const stopped = !opening && !!view?.closed && (status === 'error' || status === 'done');
+  const over = status === 'error' || status === 'done';
+  const stopped = !opening && !!view?.closed && over;
+  // Nobody can start the agent of a provider that was removed, but the session can go on with another one.
+  const orphaned = stopped && provider.removed && !cannotContinue;
+  // A view of a removed provider that failed, for example on an agent of another account, is left like an ended one.
+  const leaves = provider.removed && !!view?.error;
   // An agent that still runs in a folder that is gone starts again with the next message, where the notice says.
   const moves = !opening && !view?.closed && folderGone && !busy;
-  const needsResume = (stopped || moves) && !cannotContinue;
+  const needsResume = (stopped || moves) && !cannotContinue && !orphaned;
   const notice = view?.error ? {
     title: session.listed ? 'Could not connect to the agent' : 'Could not load the whole conversation', text: view.error, failed: true,
-  } : folderGone && restores.data ? {
+  } : orphaned ? { title: `${provider.name} was removed`, text: pickProvider } : folderGone && restores.data ? {
     title: 'The worktree of this session was deleted', text: `It is made again from ${restores.data} when you continue.`,
   } : folderGone ? {
     title: 'The folder of this session no longer exists',
@@ -138,10 +145,12 @@ export function SessionView({ session, visible = true }: { session: Session; vis
     text: 'Resume to continue the conversation.', failed: status === 'error' && !stoppedByRestart,
   } : undefined;
 
+  /** For an agent that starts while the view is closed. A session that was not listed opens again when it is. */
+  const reopen = () => { if (session.listed) setNonce((n) => n + 1); };
+
   async function resumeAgent() {
     await listSession(qc, await api.sessionResume(session.id));
-    // A session that was not listed opens again when it is.
-    if (session.listed) setNonce((n) => n + 1);
+    reopen();
   }
 
   async function resume() {
@@ -199,7 +208,7 @@ export function SessionView({ session, visible = true }: { session: Session; vis
       ) : isEmpty && !working && !sending ? (
         <EmptySession />
       ) : (
-        <MessageList key={session.id} sessionId={session.id} visible={visible} projectId={session.project_id} workDir={session.work_dir} working={working} agentName={agentName}
+        <MessageList key={session.id} sessionId={session.id} visible={visible} projectId={session.project_id} provider={session.provider_id} workDir={session.work_dir} working={working} agentName={agentName}
           sendCount={sendCount} workers={workers} onQuote={canCompose && !answering ? quoteMessage : undefined} jumpToQuoteRef={jumpToQuoteRef}
           onEditMessage={canEdit ? editMessage : undefined} onFork={canFork ? forkConversation : undefined} />
       )}
@@ -219,8 +228,8 @@ export function SessionView({ session, visible = true }: { session: Session; vis
               <span className="text-sm font-semibold">{notice.title}</span>
               <span className={cn('text-xs break-words', !notice.failed && 'text-muted-foreground')}>{notice.text}</span>
             </div>
-            {(view?.error || needsResume) && (
-              <Button size="sm" variant="outline" onClick={resume} disabled={resuming}>
+            {(view?.error || needsResume) && !orphaned && (
+              <Button size="sm" variant="outline" onClick={resume} disabled={resuming || switching}>
                 <RotateCcw /> {resuming ? 'Resuming…' : 'Resume'}
               </Button>
             )}
@@ -279,8 +288,11 @@ export function SessionView({ session, visible = true }: { session: Session; vis
         status={status}
         mode={view?.mode ?? session.permission_mode}
         disabled={!canCompose}
-        unavailable={cannotContinue ? 'The project folder no longer exists.' : switching ? 'Changing the agent…' : undefined}
+        unavailable={cannotContinue ? 'The project folder no longer exists.' : switching ? 'Changing the agent…' : orphaned ? pickProvider : undefined}
         onNeedResume={needsResume ? resume : undefined}
+        // Until the conversation is loaded, only the status tells that the agent does not run.
+        ended={stopped || leaves || (over && !view?.loaded)}
+        onSwitched={((stopped && !view?.error) || leaves) && !cannotContinue && !switching && !resuming ? reopen : undefined}
         onSend={() => setSendCount((count) => count + 1)}
         agentName={agentName}
         branch={branch && !folderGone && (session.worktree

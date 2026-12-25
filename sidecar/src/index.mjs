@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // herdsman-agent: một session agent, chạy trong terminal của hc (không phải tiến trình con của app).
-// Usage: node src/index.mjs --session <sid> --cwd <dir> --engine claude|codex|echo
+// Usage: node src/index.mjs --session <sid> --cwd <dir> --engine <kind>
+//          [--provider-id <id>] [--provider-file <path>] [--binary <path>]
 //          [--permission-mode ask|accept_edits|auto|bypass|custom] [--model <m>] [--data-dir <dir>] [--path <PATH>]
 import path from 'node:path';
 import fs from 'node:fs';
@@ -14,21 +15,21 @@ import { recordDiagnostic } from './diagnostics.mjs';
 import { reportStatus } from './osc.mjs';
 import { printEvent } from './screen.mjs';
 import { listenStdin } from './stdin.mjs';
-import { claudeHasPrompt, createClaudeEngine } from './engines/claude.mjs';
-import { createCodexEngine } from './engines/codex.mjs';
-import { createEchoEngine } from './engines/echo.mjs';
+import { applyLaunch, readPrivateFile } from './launch.mjs';
+import { loadProvider } from './providers/index.mjs';
 import { prepareToolResult } from './tool-result.mjs';
 import { CONDUCTOR_PROMPT } from './conductor.mjs';
 import { conversationRecord, eventsByAgent, isCommand } from './handoff.mjs';
-import { questionRecord } from './engines/user-question.mjs';
+import { questionRecord } from './providers/user-question.mjs';
 
 const { values: args } = parseArgs({
   options: {
     session: { type: 'string' },
     cwd: { type: 'string' },
-    engine: { type: 'string', default: 'claude' },
-    'codex-binary': { type: 'string' },
-    'claude-binary': { type: 'string' },
+    engine: { type: 'string' },
+    'provider-id': { type: 'string' },
+    'provider-file': { type: 'string' },
+    binary: { type: 'string' },
     'permission-mode': { type: 'string', default: 'ask' },
     model: { type: 'string' },
     'inherited-model': { type: 'boolean', default: false },
@@ -46,44 +47,42 @@ const { values: args } = parseArgs({
 });
 
 // hc starts this process with its server's environment; the app passes the login shell PATH
-// so Claude, its hooks, MCP servers and npm/npx find the user's node.
+// so the agent, its hooks, MCP servers and npm/npx find the user's node.
 if (args.path) process.env.PATH = args.path;
 
-if (!args.session || !args.cwd) {
-  console.error('missing --session or --cwd');
+if (!args.session || !args.cwd || !args.engine) {
+  console.error('missing --session, --cwd or --engine');
   process.exit(2);
 }
 
-const MODES = new Set(['ask', 'accept_edits', 'auto', 'bypass']);
-if (args.engine === 'codex') MODES.add('custom');
 const dataDir = args['data-dir'] || process.env.HERDSMAN_DATA_DIR || path.join(os.homedir(), 'Library/Application Support/app.herdsman');
 const sid = args.session;
+const providerId = args['provider-id'] ?? args.engine;
 const sessionDir = path.join(dataDir, 'sessions', sid);
 const sockPath = path.join(dataDir, 'sock', `${sid}.sock`);
 
 const diagnostic = (event, value) => recordDiagnostic(sessionDir, event, value);
 
-// Consume the launch secret before metadata or engine startup can fail.
+// Consume the files with secrets before anything else can fail.
 let mcpServers;
 let mcpWarning;
 if (args['mcp-servers-file']) {
-  const file = args['mcp-servers-file'];
-  let fd;
   try {
-    fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
-    const stat = fs.fstatSync(fd);
-    fs.unlinkSync(file);
-    if (!stat.isFile() || stat.mode & 0o077 || Date.now() - stat.mtimeMs > 15 * 60_000) {
-      throw new Error('Invalid MCP launch file');
-    }
-    const parsed = JSON.parse(fs.readFileSync(fd, 'utf8'));
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Invalid MCP configuration');
-    mcpServers = parsed;
+    mcpServers = readPrivateFile(args['mcp-servers-file']);
   } catch {
     mcpWarning = 'Could not load MCP servers for this session';
     diagnostic('runtime_mcp_file_failed');
-  } finally {
-    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+let launchArgs;
+if (args['provider-file']) {
+  try {
+    const launch = readPrivateFile(args['provider-file']);
+    applyLaunch(launch);
+    launchArgs = launch.args;
+  } catch {
+    // Going on would run the agent with whatever account the environment holds.
+    failMetadataStartup(new Error('Could not read the settings of the provider. Try again.'));
   }
 }
 
@@ -91,9 +90,6 @@ const herdsmanMcp = args['herdsman-mcp'] ? {
   command: process.execPath,
   args: [fileURLToPath(new URL('./herdsman-mcp.mjs', import.meta.url)), dataDir, sid],
 } : undefined;
-if (herdsmanMcp && args.engine === 'claude') {
-  mcpServers = { ...mcpServers, herdsman: herdsmanMcp };
-}
 
 function failMetadataStartup(error) {
   diagnostic('runtime_startup_failed');
@@ -103,11 +99,20 @@ function failMetadataStartup(error) {
   process.exit(74);
 }
 
+// Loaded before the engine exists: its callbacks use state that is declared further down, so nothing may wait in between.
+let provider;
+try {
+  provider = await loadProvider(args.engine);
+} catch (error) {
+  failMetadataStartup(error);
+}
+
 let meta;
 try {
   meta = readMeta(sessionDir);
-  if (meta?.engine && meta.engine !== args.engine) {
-    throw metadataError('metadata_identity', 'Session metadata belongs to a different agent. Restore it and try Resume again.');
+  const owner = meta?.provider_id ?? meta?.engine;
+  if (owner && owner !== providerId) {
+    throw metadataError('metadata_identity', 'Session metadata belongs to another provider. Pick a model of that provider to go on with it, or restore the correct metadata and try Resume again.');
   }
   if (meta?.assigning_engine_id) {
     throw metadataError('metadata_recovery', 'The agent session could not be verified. Try Resume in Herdsman to recover it.');
@@ -130,7 +135,7 @@ try {
   failMetadataStartup(error.code?.startsWith('eventlog_') ? error
     : metadataError('metadata_read', 'Could not open session storage. Check storage access and try Resume again.'));
 }
-let mode = MODES.has(meta.permission_mode) ? meta.permission_mode : MODES.has(args['permission-mode']) ? args['permission-mode'] : 'auto';
+let mode = [meta.permission_mode, args['permission-mode']].find((name) => provider.modes.includes(name)) ?? 'auto';
 let status = 'idle';
 let publishedStatus = status;
 let shellRunning = false;
@@ -278,7 +283,7 @@ function leavePermissionWait(resume = true) {
   if (state === 'idle') queueMicrotask(drainQueue);
 }
 
-// names of servers Claude loads by itself that the project turned off. Not secret, and
+// names of servers the agent loads by itself that the project turned off. Not secret, and
 // Herdsman keeps the file for resume, so it is read but never deleted.
 let mcpDenied;
 let mcpDeniedWarning;
@@ -292,58 +297,48 @@ if (args['mcp-denied-file']) {
   }
 }
 
-async function recoverClaudeRewind() {
-  const rewind = meta.pending_claude_rewind;
-  if (!rewind) return;
-  let marked = false;
-  let accepted = false;
-  for (const event of log.readFrom()) {
-    if (event.type === 'history_rewind' && event.edit_id === rewind.id) marked = true;
-    if (event.type === 'user_message' && event.submission_id === rewind.id) accepted = true;
-  }
-  if (!accepted && (marked || await claudeHasPrompt(args.cwd, rewind.session_id, rewind.id))) {
-    if (meta.engine_session_id !== rewind.session_id) {
-      saveMeta({ engine_session_id: rewind.session_id, assigning_engine_id: false });
-      emit('engine_session', { engine_session_id: rewind.session_id });
-    }
-    if (!marked) emit('history_rewind', { before_seq: rewind.before_seq, edit_id: rewind.id });
-    emit('user_message', rewind.message);
-  }
-  saveMeta({ pending_claude_rewind: null });
-}
-
-if (meta.pending_claude_rewind && args.engine === 'claude') {
-  try {
-    await recoverClaudeRewind();
-  } catch (error) {
-    failMetadataStartup(error);
-  }
+const journal = provider.createRewind?.({ cwd: args.cwd, log, emit, saveMeta, get meta() { return meta; } });
+try {
+  await journal?.recoverBefore?.();
+} catch (error) {
+  failMetadataStartup(error);
 }
 
 const resumeId = meta.engine_session_id;
-// The last message that another agent got. This agent cannot take back what came before it.
+// The last message that another provider got. This one cannot take back what came before it.
 let foreignSeq = 0;
+let kindChanged = false;
+const replay = provider.createReplay?.({ meta });
 {
-  let agent;
+  // The app notes which provider the session has left, for a log in which no agent has run yet.
+  const { previous } = meta;
+  let last = previous?.engine ? [previous.provider_id ?? previous.engine, previous.engine] : [providerId, args.engine];
   let seen = 0;
-  for (const [event, by] of eventsByAgent(log)) {
-    agent = by;
+  for (const [event, ...by] of eventsByAgent(log, last)) {
+    last = by;
     trackSwitch(event);
-    if (by === args.engine) seen = !lastSwitch || told.length ? event.seq : lastSwitch.seen_seq;
-    else if (event.type === 'user_message') foreignSeq = event.seq;
+    if (by[0] === providerId) {
+      seen = !lastSwitch || told.length ? event.seq : lastSwitch.seen_seq;
+      replay?.add(event);
+    } else if (event.type === 'user_message') foreignSeq = event.seq;
   }
-  if (agent && agent !== args.engine) {
-    // A new thread knows nothing, also when this agent was here before.
-    emit('agent_switched', { from: agent, to: args.engine, model: meta.model ?? null, seen_seq: resumeId ? seen : 0 });
+  const [from_provider_id, from] = last;
+  if (from_provider_id !== providerId) {
+    kindChanged = from !== args.engine;
+    // A new thread knows nothing, also when this provider was here before.
+    emit('agent_switched', {
+      from, to: args.engine, from_provider_id, to_provider_id: providerId, model: meta.model ?? null, seen_seq: resumeId ? seen : 0,
+    });
   }
 }
-// A stored null means the session has already fallen back to Claude's default.
+// A stored null means the session has already fallen back to the default of its agent.
 let currentModel = Object.hasOwn(meta, 'model') ? meta.model : (args.model ?? null);
 const inheritedModel = !!currentModel && (meta.inherited_model ?? (!meta.engine && args['inherited-model']));
-saveMeta({ engine: args.engine, cwd: args.cwd, permission_mode: mode, model: currentModel, inherited_model: inheritedModel });
+saveMeta({ engine: args.engine, provider_id: providerId, cwd: args.cwd, permission_mode: mode, model: currentModel, inherited_model: inheritedModel });
 const ctx = {
   cwd: args.cwd,
-  claudeBinary: args['claude-binary'],
+  binary: args.binary,
+  args: launchArgs,
   projectSkillsPlugin: args['project-skills-plugin'],
   mcpServers,
   mcpDenied,
@@ -373,13 +368,10 @@ const ctx = {
     if (model) currentModel = model;
     emit('engine_session', { engine_session_id: id, model: model ?? null });
   },
-  onModelFallback(unavailable) {
+  onModelFallback(unavailable, message) {
     currentModel = null;
     saveMeta({ model: null, inherited_model: false });
-    emit('model_fallback', {
-      unavailable_model: unavailable,
-      message: `Claude model "${unavailable}" is unavailable. Retrying with Claude’s default model.`,
-    });
+    emit('model_fallback', { unavailable_model: unavailable, message });
   },
   onInitialModelSettled() {
     if (meta.inherited_model) saveMeta({ inherited_model: false });
@@ -402,52 +394,7 @@ const ctx = {
     }
   },
 };
-const recordedCodexItems = [];
-const recordedCodexSubagents = new Map();
-const recordedCodexActivity = [];
-const recordedCodexTurns = [];
-let codexHistoryImported = false;
-let startedCodexThread = false;
-let usedCodexThread = false;
-let recordedClaudeTodos;
-if (args.engine === 'codex' || (args.engine === 'claude' && resumeId)) {
-  for (const [event, by] of eventsByAgent(log)) {
-    if (by && by !== args.engine) continue;
-    if (args.engine === 'codex') {
-      if (event.type === 'activity_status' && event.agent_id && event.activity_id === `codex-agent:${event.agent_id}`) {
-        const previous = recordedCodexSubagents.get(event.agent_id);
-        recordedCodexSubagents.set(event.agent_id, {
-          status: event.status ?? previous?.status,
-          label: event.label ?? previous?.label,
-        });
-      }
-      if (event.codex_item_id) recordedCodexItems.push(event.codex_item_id);
-      if (event.message_id) recordedCodexItems.push(event.message_id);
-      if (event.type === 'tool_result' && event.tool_use_id) recordedCodexActivity.push(event.tool_use_id);
-      if (event.type === 'activity_text' && event.complete && event.activity_id) {
-        recordedCodexActivity.push(event.activity_id);
-      }
-      if (event.codex_turn_id) recordedCodexTurns.push(event.codex_turn_id);
-      if (event.type === 'codex_history_imported') codexHistoryImported = true;
-      if (event.type === 'session_started' && !event.resumed) startedCodexThread = true;
-      if (event.type === 'user_message') usedCodexThread = true;
-    } else if (event.type === 'activity_text' && event.activity_id === 'claude-todos') {
-      recordedClaudeTodos = event.checklist_items;
-    }
-  }
-}
-const engine = args.engine === 'codex'
-  ? createCodexEngine({
-      ...ctx,
-      codexBinary: args['codex-binary'] || 'codex',
-      recordedCodexItems,
-      recordedCodexSubagents,
-      recordedCodexActivity,
-      recordedCodexTurns,
-      codexHistoryImported,
-      unusedCodexThread: !meta.recovered_identity && startedCodexThread && !usedCodexThread,
-    })
-  : args.engine === 'echo' ? createEchoEngine(ctx) : createClaudeEngine({ ...ctx, recordedClaudeTodos });
+const engine = provider.createEngine({ ...ctx, ...replay?.result() });
 
 const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024;
 const MAX_MESSAGE_ATTACHMENT_BYTES = 20 * 1024 * 1024;
@@ -543,18 +490,18 @@ function submitPrompt(text, images = [], source = 'app', reasoning, queued, exis
     ...(files.length && { files }),
   };
   const engineText = engineMessage(text, files, reasoning?.before);
-  if (reasoning || (queued && args.engine === 'claude')) {
+  if (reasoning || (queued && provider.delivery !== 'direct')) {
     const { id, effort } = reasoning ?? queued;
     if (!pending.size) setStatus('working');
     engine.prompt(engineText, images, {
       id, effort, model: currentModel,
-      ...(queued && args.engine === 'codex' && { canStart: () => beginQueueHandoff(queued) }),
+      ...(queued && provider.delivery === 'deferred' && { canStart: () => beginQueueHandoff(queued) }),
       accept: (turnId) => {
         try {
           reasoning?.beforeAccept?.();
           emit('user_message', {
             ...message, submission_id: id,
-            ...(turnId && (args.engine === 'codex' ? { codex_turn_id: turnId } : { agent_turn_id: turnId })),
+            ...(turnId && { [provider.turnIdField]: turnId }),
           });
           if (queued) settleQueued(queued);
           reasoning?.onAccepted?.();
@@ -611,13 +558,14 @@ let dispatchingPrompt = false;
 let preparingQueueEntryId;
 const steerSubmissions = new Map();
 let interruptRequested = false;
-let preparingClaude = false;
-let forkingClaude = false;
+let preparing = false;
+let forking = false;
 let immediatePromptId;
 
 function saveQueue(next, immediateId = immediatePromptId) {
   try {
-    fs.writeFileSync(queueFile + '.tmp', JSON.stringify(next), { mode: 0o600 });
+    // The kind of agent tells a later start whether the reasoning levels in the queue are of its own kind.
+    fs.writeFileSync(queueFile + '.tmp', JSON.stringify({ ...next, engine: args.engine }), { mode: 0o600 });
     fs.renameSync(queueFile + '.tmp', queueFile);
   } catch {
     diagnostic('runtime_queue_write_failed', log.seq);
@@ -651,7 +599,12 @@ function onlyWakes(entries) {
 }
 
 function shouldQueuePrompt() {
-  return promptQueue.entries.length > 0 || rewinding || forkingClaude || preparingClaude || status === 'working' || status === 'blocked';
+  return promptQueue.entries.length > 0 || rewinding || forking || preparing || status === 'working' || status === 'blocked';
+}
+
+/** Whether the agent can have this reasoning level at all. The model still decides. */
+function knowsEffort(effort) {
+  return !provider.efforts || provider.efforts.includes(effort);
 }
 
 function validatePromptInput({ id, text, images = [], files = [], reasoning_effort: effort }) {
@@ -663,8 +616,7 @@ function validatePromptInput({ id, text, images = [], files = [], reasoning_effo
     || images.some((image) => !image || !/^image\/[a-z0-9][a-z0-9.+-]*$/i.test(image.media_type)
       || typeof image.data_b64 !== 'string' || !image.data_b64
       || (image.name !== undefined && !validAttachmentName(image.name)))
-    || (effort != null && (typeof effort !== 'string' || !effort.trim()))
-    || (args.engine === 'claude' && effort != null && !['low', 'medium', 'high', 'xhigh', 'max'].includes(effort))) {
+    || (effort != null && (typeof effort !== 'string' || !effort.trim() || !knowsEffort(effort)))) {
     throw Object.assign(new Error('Invalid message.'), { code: 'invalid_prompt' });
   }
 }
@@ -705,7 +657,7 @@ function beginQueueHandoff(entry) {
 }
 
 function canDrainQueue(queue) {
-  return !metadataFailure && !shuttingDown && !rewinding && !dispatchingPrompt && !preparingClaude && !forkingClaude
+  return !metadataFailure && !shuttingDown && !rewinding && !dispatchingPrompt && !preparing && !forking
     && status === 'idle' && !pending.size && !queue.reason && queue.entries[0]?.state === 'waiting';
 }
 
@@ -725,12 +677,12 @@ async function drainQueue() {
         images.push({ media_type: attachment.media_type, data_b64: fs.readFileSync(file, 'utf8') });
       }
     }
-    if (args.engine === 'claude') await engine.setReasoningEffort(entry.effort ?? null);
-    if (args.engine !== 'codex' && !beginQueueHandoff(entry)) {
+    if (engine.setReasoningEffort) await engine.setReasoningEffort(entry.effort ?? null);
+    if (provider.delivery !== 'deferred' && !beginQueueHandoff(entry)) {
       preparingQueueEntryId = undefined;
       return;
     }
-    submitPrompt(entry.text, images, entry.source, args.engine === 'codex' ? entry : undefined, entry);
+    submitPrompt(entry.text, images, entry.source, undefined, entry);
   } catch (error) {
     const handedOff = promptQueue.entries[0]?.id === entry.id && promptQueue.entries[0].state === 'dispatching';
     try {
@@ -819,7 +771,7 @@ async function waitForShutdown() {
   }
 }
 
-let claudePrompts = Promise.resolve();
+let effortPrompts = Promise.resolve();
 
 let sideQuestionPending = false;
 let rewinding = false;
@@ -835,7 +787,7 @@ async function onCommand(cmd) {
   switch (cmd.cmd) {
     case 'edit_prompt': {
       if (!engine.rewindBefore) throw Object.assign(new Error('This agent cannot rewind conversations.'), { code: 'unsupported' });
-      if (rewinding || status !== 'idle' || dispatchingPrompt || preparingClaude || forkingClaude || sideQuestionPending
+      if (rewinding || status !== 'idle' || dispatchingPrompt || preparing || forking || sideQuestionPending
         || pending.size || promptQueue.entries.length) {
         throw Object.assign(new Error('Wait for the agent and its prompt queue to finish before editing.'), { code: 'agent_busy' });
       }
@@ -872,50 +824,37 @@ async function onCommand(cmd) {
         else images.push({ media_type: attachment.media_type, data_b64: fs.readFileSync(file, 'utf8') });
       }
       const id = cmd.id;
-      const markRewound = () => emit('history_rewind', { before_seq: target.seq, edit_id: id });
       rewinding = true;
       try {
-        if (!alreadyRewound) {
-          const history = prompts.filter(({ seq }) => seq > foreignSeq)
-            .map((prompt) => ({ ...prompt, engineText: engineMessage(prompt.text, prompt.files ?? [], prompt.seq) }));
-          const sessionId = await engine.rewindBefore(target, (turnId) => {
-            saveMeta({ pending_codex_rewind: { before_seq: target.seq, edit_id: id, turn_id: turnId } });
-          }, history);
-          if (args.engine === 'codex') {
-            markRewound();
-            saveMeta({ pending_codex_rewind: null });
-          } else {
-            saveMeta({ pending_claude_rewind: {
-              id, before_seq: target.seq, session_id: sessionId,
-              message: { text, source: 'app', submission_id: id, images: target.images ?? [], files: target.files ?? [] },
-            } });
-          }
-        }
+        const history = prompts.filter(({ seq }) => seq > foreignSeq)
+          .map((prompt) => ({ ...prompt, engineText: engineMessage(prompt.text, prompt.files ?? [], prompt.seq) }));
+        const edit = await journal.start(engine, { id, target, history, text, rewound: alreadyRewound });
         await new Promise((resolve, reject) => {
           submitPrompt(text, images, 'app', {
             id,
             effort: cmd.reasoning_effort,
             before: target.seq,
-            beforeAccept: args.engine === 'claude' ? markRewound : undefined,
+            beforeAccept: edit.beforeAccept,
             onAccepted: () => {
-              if (meta.pending_claude_rewind) saveMeta({ pending_claude_rewind: null });
+              edit.onAccepted?.();
               resolve();
             },
             onRejected: (message) => reject(new Error(message)),
           }, undefined, attachments);
         });
       } catch (error) {
-        if (meta.pending_codex_rewind && !metadataFailure) {
+        await engine.cancelRewind?.();
+        if (!metadataFailure) {
           try {
-            await recoverCodexRewind();
-          } catch {
-            setStatus('error', 'rewind_recovery');
-            metadataFailure = Object.assign(new Error('Could not reconcile the previous edit. Restart the agent to retry.'), { code: 'rewind_recovery' });
-            throw metadataFailure;
+            await journal.undo(engine);
+          } catch (failure) {
+            if (failure.code === 'rewind_recovery') {
+              setStatus('error', 'rewind_recovery');
+              metadataFailure = failure;
+            }
+            throw failure;
           }
         }
-        await engine.cancelRewind?.();
-        if (meta.pending_claude_rewind && !metadataFailure) await recoverClaudeRewind();
         throw error;
       } finally {
         rewinding = false;
@@ -1035,7 +974,7 @@ async function onCommand(cmd) {
       // Resuming an ended session may have started the queue already.
       if (!retry && !promptQueue.reason) return;
       const entry = promptQueue.entries[0];
-      if (!['idle', 'error'].includes(status) || pending.size || dispatchingPrompt || preparingClaude
+      if (!['idle', 'error'].includes(status) || pending.size || dispatchingPrompt || preparing
         || (retry ? entry?.state !== 'uncertain' || entry.id !== cmd.id : entry?.state !== 'waiting')) {
         throw Object.assign(new Error('Wait for the session to be ready and resolve any unconfirmed message first.'), { code: 'agent_busy' });
       }
@@ -1055,30 +994,30 @@ async function onCommand(cmd) {
       return;
     }
     case 'claude_prompt_with_effort': {
-      if (args.engine !== 'claude') throw Object.assign(new Error('This prompt command requires Claude.'), { code: 'unsupported' });
+      if (!engine.setReasoningEffort) throw Object.assign(new Error('This agent does not support this command.'), { code: 'unsupported' });
       if (!cmd.text?.trim()) throw Object.assign(new Error('empty prompt'), { code: 'empty_prompt' });
       const effort = cmd.reasoning_effort ?? null;
-      if (effort !== null && !['low', 'medium', 'high', 'xhigh', 'max'].includes(effort)) {
+      if (effort !== null && !knowsEffort(effort)) {
         throw Object.assign(new Error('Invalid reasoning level'), { code: 'invalid_reasoning_effort' });
       }
-      const prompt = claudePrompts.then(async () => {
+      const prompt = effortPrompts.then(async () => {
         if (shouldQueuePrompt()) {
           return enqueuePrompt({ ...cmd, id: randomUUID() });
         }
-        preparingClaude = true;
+        preparing = true;
         try {
           await engine.setReasoningEffort(effort);
           submitPrompt(cmd.text, cmd.images || []);
         } finally {
-          preparingClaude = false;
+          preparing = false;
           queueMicrotask(drainQueue);
         }
       });
-      claudePrompts = prompt.catch(() => {});
+      effortPrompts = prompt.catch(() => {});
       return await prompt;
     }
     case 'prompt_with_reasoning':
-      if (args.engine !== 'codex') throw Object.assign(new Error('Reasoning levels require Codex'), { code: 'unsupported' });
+      if (provider.delivery !== 'deferred') throw Object.assign(new Error('This agent does not support this command.'), { code: 'unsupported' });
       if (!cmd.text?.trim()) throw Object.assign(new Error('empty prompt'), { code: 'empty_prompt' });
       if (typeof cmd.submission_id !== 'string' || !/^[a-f0-9-]{36}$/.test(cmd.submission_id)) {
         throw Object.assign(new Error('Invalid prompt submission ID'), { code: 'invalid_prompt' });
@@ -1129,7 +1068,7 @@ async function onCommand(cmd) {
       return;
     }
     case 'set_permission_mode':
-      if (!MODES.has(cmd.mode)) throw Object.assign(new Error('invalid mode'), { code: 'bad_mode' });
+      if (!provider.modes.includes(cmd.mode)) throw Object.assign(new Error('invalid mode'), { code: 'bad_mode' });
       await engine.setPermissionMode(cmd.mode);
       saveMeta({ permission_mode: cmd.mode });
       mode = cmd.mode;
@@ -1139,7 +1078,7 @@ async function onCommand(cmd) {
       if (typeof engine.listModels !== 'function') throw Object.assign(new Error('This engine cannot switch models'), { code: 'unsupported' });
       // The engine's "default" row is only an alias: report the model it resolves to and leave it out of the list.
       const all = await engine.listModels();
-      if (args.engine === 'codex' && currentModel && !all.some((entry) => entry.value === currentModel)) {
+      if (currentModel && !all.some((entry) => entry.value === currentModel)) {
         const current = (await engine.listModels(true)).find((entry) => entry.value === currentModel);
         if (current) all.push(current);
       }
@@ -1148,11 +1087,11 @@ async function onCommand(cmd) {
       let contextWindow;
       if (engine.getContextWindow && cmd.reasoning_effort !== undefined && !shouldQueuePrompt() && !dispatchingPrompt) {
         // Keep prompt dispatch from racing the effort override used for this context reading.
-        preparingClaude = true;
+        preparing = true;
         try {
           contextWindow = await engine.getContextWindow(cmd.reasoning_effort);
         } finally {
-          preparingClaude = false;
+          preparing = false;
           queueMicrotask(drainQueue);
         }
       } else {
@@ -1172,7 +1111,8 @@ async function onCommand(cmd) {
       };
     }
     case 'check_reasoning': {
-      const model = cmd.model === undefined && args.engine !== 'codex' ? currentModel : cmd.model;
+      // Without a model the engine takes the one that it runs with.
+      const { model } = cmd;
       if (!engine.checkReasoning) throw Object.assign(new Error('This engine does not support reasoning levels.'), { code: 'unsupported' });
       if (status === 'working' || status === 'blocked') throw Object.assign(new Error('Wait for the current turn to finish.'), { code: 'reasoning_unavailable' });
       if (model !== undefined && currentModel !== model) throw Object.assign(new Error('The model changed. Try again.'), { code: 'reasoning_changed' });
@@ -1182,7 +1122,7 @@ async function onCommand(cmd) {
       return;
     }
     case 'side_question': {
-      if (!engine.askSideQuestion) throw Object.assign(new Error('Side questions are only available for Claude.'), { code: 'unsupported' });
+      if (!engine.askSideQuestion) throw Object.assign(new Error('This agent does not support side questions.'), { code: 'unsupported' });
       const question = typeof cmd.question === 'string' ? cmd.question.trim() : '';
       if (!question) throw Object.assign(new Error('Enter a question after /btw.'), { code: 'bad_prompt' });
       if (sideQuestionPending) throw Object.assign(new Error('A side question is already running.'), { code: 'busy' });
@@ -1195,12 +1135,12 @@ async function onCommand(cmd) {
     }
     case 'fork_session':
     case 'fork_session_at': {
-      if (!engine.forkConversation) throw Object.assign(new Error('Fork is only available for Claude.'), { code: 'unsupported' });
-      if (status !== 'idle' || dispatchingPrompt || preparingClaude || forkingClaude || pending.size || promptQueue.entries.length) {
-        throw Object.assign(new Error('Wait for Claude and its prompt queue to finish before forking.'), { code: 'busy' });
+      if (!engine.forkConversation) throw Object.assign(new Error('This agent cannot fork conversations.'), { code: 'unsupported' });
+      if (status !== 'idle' || dispatchingPrompt || preparing || forking || pending.size || promptQueue.entries.length) {
+        throw Object.assign(new Error('Wait for the agent and its prompt queue to finish before forking.'), { code: 'busy' });
       }
       const settings = { model: currentModel, permission_mode: mode };
-      forkingClaude = true;
+      forking = true;
       try {
         let target;
         const prompts = [];
@@ -1220,7 +1160,7 @@ async function onCommand(cmd) {
         const { sessionId } = await engine.forkConversation(target, history);
         return { type: 'forked', engine_session_id: sessionId, ...settings };
       } finally {
-        forkingClaude = false;
+        forking = false;
         void drainQueue();
       }
     }
@@ -1250,7 +1190,7 @@ async function onCommand(cmd) {
       return;
     case 'shutdown_if_idle': {
       // Reading the context window also holds prompts back, but only for a moment.
-      for (let i = 0; i < 60 && preparingClaude; i++) await new Promise((r) => setTimeout(r, 50));
+      for (let i = 0; i < 60 && preparing; i++) await new Promise((r) => setTimeout(r, 50));
       const requireIdle = () => {
         if (shouldQueuePrompt() || dispatchingPrompt || sideQuestionPending || pending.size) {
           throw Object.assign(new Error('Wait for the agent and its message queue to finish.'), { code: 'agent_busy' });
@@ -1273,32 +1213,13 @@ async function onCommand(cmd) {
   }
 }
 
-async function recoverCodexRewind() {
-  const rewind = meta.pending_codex_rewind;
-  if (!rewind || args.engine !== 'codex') return;
-  if (metadataFailure) throw metadataFailure;
-  let marked = false;
-  for (const event of log.readFrom()) {
-    if (event.type === 'history_rewind' && event.edit_id === rewind.edit_id) {
-      marked = true;
-      break;
-    }
-  }
-  if (!marked && !(await engine.hasTurn(rewind.turn_id))) {
-    emit('history_rewind', { before_seq: rewind.before_seq, edit_id: rewind.edit_id });
-  }
-  saveMeta({ pending_codex_rewind: null });
-}
-
-if (meta.pending_codex_rewind) {
-  try {
-    await recoverCodexRewind();
-  } catch {
-    // Keep the journal for the next Resume if the provider is unavailable.
-    status = 'error';
-    metadataFailure = Object.assign(new Error('Could not reconcile the previous edit. Restart the agent to retry.'), { code: 'rewind_recovery' });
-    emit('error', { code: 'rewind_recovery', message: metadataFailure.message, recoverable: true });
-  }
+try {
+  await journal?.recoverAfter?.(engine);
+} catch (error) {
+  // Keep the journal for the next Resume if the agent is unavailable.
+  status = 'error';
+  metadataFailure = error;
+  emit('error', { code: 'rewind_recovery', message: error.message, recoverable: true });
 }
 
 if (hasSavedQueue) {
@@ -1307,8 +1228,13 @@ if (hasSavedQueue) {
   for (const event of log.readFrom()) {
     if (event.type === 'user_message' && queued.has(event.submission_id)) accepted.add(event.submission_id);
   }
-  const entries = promptQueue.entries.filter(({ id }) => !accepted.has(id)).map((entry) =>
-    entry.state === 'dispatching' ? { ...entry, state: 'uncertain' } : entry);
+  const entries = promptQueue.entries.filter(({ id }) => !accepted.has(id)).map((entry) => ({
+    ...entry,
+    ...(entry.state === 'dispatching' && { state: 'uncertain' }),
+    // Another kind of agent has other reasoning levels, and the user cannot change that of a message in the queue.
+    // The app puts back the queue of a switch that it takes back, so its kind counts and not the last agent in the log.
+    ...((promptQueue.engine ? promptQueue.engine !== args.engine : kindChanged) && { effort: undefined }),
+  }));
   try {
     // A message from Herdsman only waits for the user if they stopped the agent.
     const reason = !onlyWakes(entries) ? 'Session restarted.'
@@ -1327,7 +1253,7 @@ fs.chmodSync(socketDir, 0o700);
 server = new SocketServer(sockPath, {
   log,
   diagnostic,
-  info: () => ({ session_id: sid, engine: args.engine, status, permission_mode: mode, engine_session_id: meta.engine_session_id ?? null }),
+  info: () => ({ session_id: sid, engine: args.engine, provider_id: providerId, status, permission_mode: mode, engine_session_id: meta.engine_session_id ?? null }),
   permissionIds: () => [...pending.keys()],
   onCommand,
 });
@@ -1338,12 +1264,12 @@ if (args['metadata-recovered']) {
   emit('permission_mode_changed', { mode });
 }
 
-if (args.engine === 'claude' && args['project-skills-warning']) {
+if (args['project-skills-warning']) {
   emit('project_skills_warning', { message: args['project-skills-warning'] });
 }
 if (mcpWarning) emit('project_skills_warning', { message: mcpWarning });
 if (mcpDeniedWarning) emit('project_skills_warning', { message: mcpDeniedWarning });
-emit('session_started', { hc_terminal: process.env.HC_TERMINAL_ID, engine: args.engine, model: ctx.model ?? null, cwd: args.cwd, permission_mode: mode, resumed: !!resumeId });
+emit('session_started', { hc_terminal: process.env.HC_TERMINAL_ID, engine: args.engine, provider_id: providerId, model: ctx.model ?? null, cwd: args.cwd, permission_mode: mode, resumed: !!resumeId });
 reportStatus('idle');
 void drainQueue();
 

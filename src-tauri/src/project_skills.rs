@@ -1,4 +1,5 @@
 use crate::{
+    agent_runtime::Runtime,
     error::{AppError, AppResult},
     state::AppState,
     store,
@@ -99,12 +100,6 @@ fn decode(raw: Option<&str>) -> AppResult<Config> {
         .unwrap_or_default())
 }
 
-fn claude_home() -> Option<PathBuf> {
-    std::env::var_os("CLAUDE_CONFIG_DIR")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".claude")))
-}
-
 pub(crate) fn git_path(cwd: &Path, option: &str) -> Option<PathBuf> {
     let output = Command::new("git")
         .args(["rev-parse", "--path-format=absolute", option])
@@ -121,7 +116,8 @@ pub(crate) fn git_path(cwd: &Path, option: &str) -> Option<PathBuf> {
     ))
 }
 
-fn native_sources(cwd: &Path) -> Vec<Source> {
+/// `home` is the config folder of the provider, whose skills Claude loads too.
+fn native_sources(cwd: &Path, home: Option<&Path>) -> Vec<Source> {
     let root = git_path(cwd, "--show-toplevel");
     let mut paths = Vec::new();
     for dir in cwd.ancestors() {
@@ -148,7 +144,7 @@ fn native_sources(cwd: &Path) -> Vec<Source> {
             path,
         })
         .collect();
-    if let Some(home) = claude_home() {
+    if let Some(home) = home {
         sources.push(Source {
             id: "native:user".into(),
             path: home.join("skills"),
@@ -257,12 +253,12 @@ fn scan(source: &Source, native: bool) -> (bool, Vec<Skill>) {
     (true, skills)
 }
 
-fn catalog(data: &Path, cwd: &Path, config: &Config, settings: bool) -> Catalog {
+fn catalog(data: &Path, cwd: &Path, home: Option<&Path>, config: &Config, settings: bool) -> Catalog {
     let shared = Source {
         id: SHARED.into(),
         path: data.join("skills"),
     };
-    let native: Vec<_> = native_sources(cwd)
+    let native: Vec<_> = native_sources(cwd, home)
         .iter()
         .flat_map(|source| scan(source, true).1)
         .collect();
@@ -338,6 +334,7 @@ pub async fn project_skill_catalog(
         Ok(catalog(
             &data,
             Path::new(&project.path),
+            Runtime::Claude.default_home().as_deref(),
             &decode(raw.as_deref())?,
             true,
         ))
@@ -436,7 +433,8 @@ fn apply_change(mut config: Config, change: Change, data: &Path, cwd: &Path) -> 
                 directory,
             };
             if enabled {
-                let valid = catalog(data, cwd, &config, true)
+                // The page shows the skills of the default folder.
+                let valid = catalog(data, cwd, Runtime::Claude.default_home().as_deref(), &config, true)
                     .skills
                     .into_iter()
                     .any(|skill| skill.id == id && !skill.native && skill.reason.is_none());
@@ -497,13 +495,14 @@ pub async fn prepare_missing(st: &AppState, session: &store::Session) -> Vec<Str
 async fn prepare_with(
     st: &AppState,
     session: &store::Session,
-    run: fn(&Path, &Path, &Path, &Config) -> AppResult<Vec<String>>,
+    run: fn(&Path, &Path, Option<&Path>, &Path, &Config) -> AppResult<Vec<String>>,
 ) -> Vec<String> {
     let result = read_config(st, &session.project_id).and_then(|(_, raw)| decode(raw.as_deref()));
     let data = st.data_dir.clone();
     let cwd = PathBuf::from(&session.work_dir);
+    let home = crate::providers::home_of(&st.db.lock(), &session.provider_id);
     let folder = st.session_dir(&session.id);
-    match blocking(move || run(&data, &cwd, &folder, &result?)).await {
+    match blocking(move || run(&data, &cwd, home.as_deref(), &folder, &result?)).await {
         Ok(warnings) => warnings,
         Err(error) => vec![format!(
             "Could not attach project skills: {}",
@@ -512,14 +511,18 @@ async fn prepare_with(
     }
 }
 
-fn stage_if_missing(data: &Path, cwd: &Path, session: &Path, config: &Config) -> AppResult<Vec<String>> {
+fn stage_if_missing(data: &Path, cwd: &Path, home: Option<&Path>, session: &Path, config: &Config) -> AppResult<Vec<String>> {
     if plugin_path(session).is_dir() {
         return Ok(Vec::new());
     }
-    stage(data, cwd, session, config)
+    stage(data, cwd, home, session, config)
 }
 
-fn stage(data: &Path, cwd: &Path, session: &Path, config: &Config) -> AppResult<Vec<String>> {
+fn stage(data: &Path, cwd: &Path, home: Option<&Path>, session: &Path, config: &Config) -> AppResult<Vec<String>> {
+    // Skills chosen again after a change of the provider replace the old ones.
+    if plugin_path(session).is_dir() {
+        fs::remove_dir_all(plugin_path(session))?;
+    }
     if config.enabled.is_empty() {
         return Ok(Vec::new());
     }
@@ -533,7 +536,7 @@ fn stage(data: &Path, cwd: &Path, session: &Path, config: &Config) -> AppResult<
     )?;
     let skills_dir = root.join("skills");
     fs::create_dir(&skills_dir)?;
-    let rows = catalog(data, cwd, config, false).skills;
+    let rows = catalog(data, cwd, home, config, false).skills;
     let mut warnings = Vec::new();
     let mut copied = 0;
     for id in &config.enabled {
@@ -648,7 +651,7 @@ mod tests {
             enabled: vec![id.clone()],
         };
         let a = root.join("session-a");
-        assert!(stage(root, root, &a, &config).unwrap().is_empty());
+        assert!(stage(root, root, None, &a, &config).unwrap().is_empty());
         let staged = plugin_path(&a).join("skills").join(&id.directory);
         let (fields, body) = frontmatter(&staged.join("SKILL.md")).unwrap();
         assert!(!fields.contains_key("allowed-tools"));
@@ -663,20 +666,20 @@ mod tests {
         );
 
         let b = root.join("session-b");
-        assert!(stage(root, root, &b, &Config::default())
+        assert!(stage(root, root, None, &b, &Config::default())
             .unwrap()
             .is_empty());
         assert!(!plugin_path(&b).exists());
 
         let collision = root.join("session-native");
-        let warnings = stage(root, &native_cwd, &collision, &config).unwrap();
+        let warnings = stage(root, &native_cwd, None, &collision, &config).unwrap();
         assert_eq!(warnings.len(), 1);
         assert!(warnings[0].contains("already uses this name"));
         assert!(!plugin_path(&collision).exists());
 
         fs::rename(&folder, root.join("unavailable")).unwrap();
         let missing = root.join("session-missing");
-        assert_eq!(stage(root, root, &missing, &config).unwrap().len(), 1);
+        assert_eq!(stage(root, root, None, &missing, &config).unwrap().len(), 1);
         assert!(
             staged.is_dir(),
             "a previously launched session keeps its copy"
@@ -696,15 +699,76 @@ mod tests {
         };
         let session = root.join("session");
         let staged = plugin_path(&session).join("skills").join(&id.directory).join("SKILL.md");
-        assert!(stage(root, root, &session, &config).unwrap().is_empty());
+        assert!(stage(root, root, None, &session, &config).unwrap().is_empty());
 
         write_skill(folder.parent().unwrap(), "herdsman-test-resume", "SECOND");
-        assert!(stage_if_missing(root, root, &session, &config).unwrap().is_empty());
+        assert!(stage_if_missing(root, root, None, &session, &config).unwrap().is_empty());
         assert_eq!(frontmatter(&staged).unwrap().1, "FIRST", "an existing copy is kept");
 
         fs::remove_dir_all(plugin_path(&session)).unwrap();
-        assert!(stage_if_missing(root, root, &session, &config).unwrap().is_empty());
+        assert!(stage_if_missing(root, root, None, &session, &config).unwrap().is_empty());
         assert_eq!(frontmatter(&staged).unwrap().1, "SECOND", "a lost copy is rebuilt");
+    }
+
+    #[test]
+    fn skills_are_chosen_again_with_the_folder_of_each_provider() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let managed = root.join("managed");
+        write_skill(&managed, "herdsman-test-review", "PROJECT");
+        let id = SkillId { source_id: "a-source".into(), directory: "herdsman-test-review".into() };
+        let config = Config {
+            sources: vec![Source { id: id.source_id.clone(), path: managed }],
+            enabled: vec![id],
+        };
+        // Only the second account has a skill of this name itself.
+        let (work, personal) = (root.join("work"), root.join("personal"));
+        fs::create_dir_all(&work).unwrap();
+        write_skill(&personal.join("skills"), "herdsman-test-review", "OWN");
+        let session = root.join("session");
+        for (home, staged) in [(&work, true), (&personal, false), (&work, true)] {
+            let warnings = stage(root, root, Some(home), &session, &config).unwrap();
+            assert_eq!((plugin_path(&session).is_dir(), warnings.len()), (staged, usize::from(!staged)));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_start_after_a_change_of_the_provider_stages_the_skills_again() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let st = AppState::new(Box::new(|_, _| {}), store::open_memory().unwrap(), root.join("data"), None, None, Default::default());
+        let managed = root.join("managed");
+        write_skill(&managed, "herdsman-test-review", "PROJECT");
+        let config = serde_json::json!({
+            "sources": [{"id": "a-source", "path": managed}],
+            "enabled": [{"source_id": "a-source", "directory": "herdsman-test-review"}],
+        });
+        let (session, personal) = {
+            let db = st.db.lock();
+            let project = store::project_add(&db, "demo", root.to_str().unwrap()).unwrap();
+            save_config(&db, &project.id, None, &config.to_string()).unwrap();
+            let work = crate::providers::add(&db, "claude", "Work", None, root.join("work").to_str()).unwrap().id;
+            let personal = crate::providers::add(&db, "claude", "Personal", None, root.join("personal").to_str()).unwrap().id;
+            (store::session_insert(&db, &store::Folder::project(&project), &work, "ask", None).unwrap(), personal)
+        };
+        // Only the first account has a skill of this name itself.
+        write_skill(&root.join("work/skills"), "herdsman-test-review", "OWN");
+        let plugin = plugin_path(&st.session_dir(&session.id));
+        // Without hc the start ends after the skills are staged.
+        assert_eq!(crate::agent::spawn_new_sidecar(&st, &session).await.unwrap_err().code, "hc_missing");
+        assert!(!plugin.exists(), "the skill of the account wins");
+        let meta = serde_json::json!({"engine": "claude", "provider_id": session.provider_id, "engine_session_id": "work-thread"});
+        crate::session_metadata::write(&st.session_dir(&session.id), &meta).unwrap();
+        let before = store::Session { engine_session_id: Some("work-thread".into()), ..session };
+        let after = store::session_switch_agent(&st.db.lock(), &before, &personal, None, None, 0).unwrap();
+        assert_eq!(crate::agent::spawn_sidecar(&st, &after).await.unwrap_err().code, "hc_missing");
+        assert!(plugin.is_dir());
+
+        // The second account does not start, so the session goes back with its metadata.
+        let restored = store::session_undo_switch(&st.db.lock(), &before, &personal, 0).unwrap();
+        crate::session_metadata::write(&st.session_dir(&restored.id), &meta).unwrap();
+        assert_eq!(crate::agent::spawn_sidecar(&st, &restored).await.unwrap_err().code, "hc_missing");
+        assert!(!plugin.exists(), "the skills of the account that failed do not stay");
     }
 
     #[test]
@@ -775,11 +839,11 @@ mod tests {
         git(&["worktree", "add", "--detach", worktree.to_str().unwrap()]);
         let main_skills = main.join(".claude/skills");
         write_skill(&main_skills, "herdsman-worktree-fixture", "NATIVE");
-        assert!(native_sources(&worktree)
+        assert!(native_sources(&worktree, None)
             .iter()
             .any(|source| source.path == main_skills));
         fs::create_dir_all(worktree.join(".claude/skills")).unwrap();
-        assert!(!native_sources(&worktree)
+        assert!(!native_sources(&worktree, None)
             .iter()
             .any(|source| source.path == main_skills));
     }

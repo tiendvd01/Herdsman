@@ -20,12 +20,14 @@ import { sessionPlace, sessionTime, sessionTitle, useView } from '@/lib/sessions
 import { readProjectOrder } from '@/lib/useNavigationOrder';
 import { toast } from '@/components/ui/toast';
 import { cn } from '@/lib/utils';
+import { findProvider, needsName, useProviderStore } from '@/stores/useProviderStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { isDialogOpen, toggleSidebar } from '@/lib/sidebarShortcuts';
 import { QuickOpenFiles, quickOpenNavigation } from '@/components/files/QuickOpenFiles';
 import { RAIL_SCREENS } from '@/components/layout/NavigationRail';
 import { ProjectLetter } from '@/components/layout/ProjectPickerSidebar';
 import { Button, Kbd } from '@/components/ui/button';
+import { EngineIcon } from '@/components/ui/engine-icon';
 import { NativeSelect } from '@/components/ui/input';
 import { StatusDot } from '@/components/ui/status-dot';
 
@@ -35,13 +37,14 @@ type Entry = { key: string; group: string; run: () => void; node: React.ReactNod
 // As wide as the robot of a session.
 const icon = 'mx-1 size-4.5 shrink-0 text-muted-foreground';
 
-function ResultText({ title, detail, Icon }: { title: string; detail?: string; Icon?: typeof Plus }) {
+function ResultText({ title, detail, Icon, mark }: { title: string; detail?: string; Icon?: typeof Plus; mark?: React.ReactNode }) {
   return (
     <span className="flex min-w-0 flex-1 flex-col leading-snug">
       <TruncatedText className="truncate">{title}</TruncatedText>
       {detail && (
         <span className="flex min-w-0 items-center gap-1.5 text-xs font-normal text-muted-foreground">
           {Icon && <Icon aria-hidden="true" className="size-3.5 shrink-0" />}
+          {mark}
           <TruncatedText className="truncate">{detail}</TruncatedText>
         </span>
       )}
@@ -202,6 +205,7 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const projectId = useUiStore((s) => s.projectId);
+  const providers = useProviderStore((s) => s.providers);
   const statuses = useUiStore((s) => s.statuses);
   const rightOpen = useUiStore((s) => s.rightOpen);
   const sidebarOpen = useUiStore((s) => s.sidebarOpen);
@@ -303,13 +307,16 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
   for (const hit of searchEnabled || browsing ? legacy.data ?? [] : []) {
     const { session_id: sessionId } = hit;
     if (sessionId && found.has(sessionId)) continue;
+    const provider = findProvider(providers, hit.provider_id, 'claude');
+    const named = needsName(providers, provider);
     entries.push({
       key: 'h-' + hit.claude_session_id,
       group: 'Claude conversations',
       run: () => void (sessionId ? openFoundSession(sessionId) : openClaudeConversation(qc, hit)),
       node: <><History aria-hidden="true" className={icon} />
         <ResultText title={hit.title ?? 'Conversation'}
-          detail={[hit.project_name ?? pathLabel(hit.cwd ?? ''), hit.snippet].filter(Boolean).join(' · ')} /></>,
+          mark={named && <span aria-hidden="true" className="flex shrink-0"><EngineIcon engine={provider.engine} provider={provider.id} tooltip={false} /></span>}
+          detail={[named && provider.name, hit.project_name ?? pathLabel(hit.cwd ?? ''), hit.snippet].filter(Boolean).join(' · ')} /></>,
     });
   }
 

@@ -5,12 +5,59 @@ export type SessionStatus = 'idle' | 'working' | 'blocked' | 'done' | 'error';
 export type PermissionMode = 'ask' | 'accept_edits' | 'auto' | 'bypass' | 'custom';
 export type Engine = 'claude' | 'codex' | 'echo';
 
+/** An account of an agent. The two from the start have the names of their engines as IDs. */
+export interface Provider {
+  id: string;
+  engine: Engine;
+  name: string;
+  /** 1 to 6: one of the colours of the projects. */
+  color: number | null;
+  enabled: boolean;
+  /** Stays in the list, so that its sessions can name it. */
+  removed: boolean;
+  binary: string | null;
+  home: string | null;
+  args: string[];
+  /** The value of a secret is null. */
+  env: { name: string; value: string | null; secret: boolean }[];
+  /** Whether the app may read its usage. */
+  usage: boolean;
+  models: ModelPreferences;
+}
+
+/** What the user set for the models of a provider, by their values. */
+export interface ModelPreferences {
+  hidden: string[];
+  favorites: string[];
+  order: string[];
+  /** Models that the CLI does not list. */
+  custom: string[];
+}
+
+export interface ProviderStatus {
+  binary: string | null;
+  /** The app downloaded the program. */
+  managed: boolean;
+  home: string | null;
+  version: string | null;
+  /** The newest version that this installation can get. Null when it could not be found out. */
+  newest: string | null;
+  /** Null when it could not be found out. */
+  signed_in: boolean | null;
+  account: string | null;
+  plan: string | null;
+  method: 'subscription' | 'api_key' | 'other' | null;
+  problem: string | null;
+}
+
 export interface OrchestrationWorker {
   id: string;
   worker_session_id: string | null;
   title: string;
   spec: string;
   engine: 'claude' | 'codex';
+  /** Null until its session exists. */
+  provider_id: string | null;
   branch: string;
   state: 'starting' | 'delivering' | 'running' | 'blocked' | 'awaiting_report' | 'disconnected' | 'succeeded' | 'failed' | 'stopped';
   model: string | null;
@@ -96,6 +143,7 @@ export interface Session {
   /** Branch at the start; the current one comes from Git. */
   branch: string | null;
   engine: Engine;
+  provider_id: string;
   hc_terminal: string | null;
   title: string | null;
   status: SessionStatus;
@@ -103,8 +151,8 @@ export interface Session {
   model: string | null;
   reasoning_effort?: string | null;
   engine_session_id: string | null;
-  /** The conversations of the agents that the session left. */
-  earlier_threads: { engine: Engine; engine_session_id: string | null }[];
+  /** The conversations of the providers that the session left. */
+  earlier_threads: { engine: Engine; provider_id: string; engine_session_id: string | null }[];
   last_seen_seq: number;
   completion_seq?: number;
   /** In the session list; false once the user closed it. */
@@ -134,7 +182,6 @@ export interface StoredHistoryEntry {
   snippet: string | null;
 }
 
-/** Hit in a Claude Code transcript (~/.claude/projects), not a Herdsman/hc session. */
 export interface CodexHistoryEntry {
   id: string;
   cwd: string;
@@ -145,8 +192,10 @@ export interface CodexHistoryEntry {
   project_name: string | null;
 }
 
+/** Hit in a transcript of Claude Code, not a Herdsman/hc session. */
 export interface ClaudeHit {
   claude_session_id: string;
+  provider_id: string;
   session_id?: string | null;
   cwd: string | null;
   title: string | null;
@@ -254,7 +303,6 @@ export interface LimitWindow {
   pct: number | null;
   resets_at: string | null;
 }
-export type UsageProvider = 'claude' | 'codex';
 export interface UsageLimits {
   five_hour?: LimitWindow | null;
   seven_day?: LimitWindow | null;
@@ -338,8 +386,8 @@ export type EndedQuestion = { question: string; answers?: string[] };
 export type AgentEvent = Base &
   (
     | { type: 'history_checkpoint' }
-    | { type: 'session_started'; engine: Engine; model: string | null; cwd: string; permission_mode: PermissionMode; resumed: boolean }
-    | { type: 'agent_switched'; from: Engine; to: Engine; model?: string | null; seen_seq: number }
+    | { type: 'session_started'; engine: Engine; provider_id?: string; model: string | null; cwd: string; permission_mode: PermissionMode; resumed: boolean }
+    | { type: 'agent_switched'; from: Engine; to: Engine; from_provider_id?: string; to_provider_id?: string; model?: string | null; seen_seq: number }
     | { type: 'engine_session'; engine_session_id?: string; model?: string | null }
     | { type: 'history_rewind'; before_seq: number; edit_id: string }
     | { type: 'user_message'; text: string; images?: ChatAttachment[]; files?: ChatAttachment[]; source: 'app' | 'hc_send' | 'steer' | 'worker'; submission_id?: string; transcript_uuid?: string; codex_turn_id?: string; agent_turn_id?: string }
@@ -361,7 +409,7 @@ export type AgentEvent = Base &
     | { type: 'model_changed'; model: string; previous: string | null }
     | ({ type: 'prompt_queue' } & PromptQueue)
     | { type: 'status'; state: SessionStatus; kind: string | null }
-    | { type: 'usage_snapshot'; provider?: UsageProvider; context_pct?: number | null; context_tokens?: ContextTokens | null; limits: UsageLimits | null }
+    | { type: 'usage_snapshot'; provider?: 'claude' | 'codex'; context_pct?: number | null; context_tokens?: ContextTokens | null; limits: UsageLimits | null }
     | { type: 'turn_usage'; output_tokens: number }
     | { type: 'turn_end'; interrupted: boolean; is_error?: boolean; usage?: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number } | null; cost_usd?: number | null; duration_ms?: number | null; completed_at?: number; cost_scope?: 'session'; model?: string }
     | { type: 'project_skills_warning'; message: string }

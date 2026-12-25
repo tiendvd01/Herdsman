@@ -324,7 +324,7 @@ const resultReason = {
   error_max_structured_output_retries: 'Claude could not produce the requested structured response.',
 };
 const assistantReason = {
-  authentication_failed: 'Claude could not authenticate.',
+  authentication_failed: 'Claude could not authenticate. Sign in under Settings → Providers.',
   billing_error: 'Claude reported a billing error.',
   rate_limit: 'Claude reported a rate limit.',
   overloaded: 'Claude is overloaded.',

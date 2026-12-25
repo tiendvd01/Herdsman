@@ -3,21 +3,22 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createClaudeEngine } from '../src/engines/claude.mjs';
+import { createClaudeEngine } from '../src/providers/claude/engine.mjs';
 import { Client, startSidecar, tmpDataDir } from './helpers.mjs';
 
 test('Claude receives the MCP servers Herdsman chose for the session', async (t) => {
   let options;
   const mcpServers = { tools: { type: 'stdio', command: 'npx', args: ['-y', 'server'], env: { TOKEN: 'x' } } };
+  const herdsmanMcp = { command: 'node', args: ['herdsman-mcp.mjs'] };
   const engine = createClaudeEngine({
-    cwd: '/tmp', mode: 'ask', mcpServers, emit() {}, onEngineSession() {}, onTurnState() {},
+    cwd: '/tmp', mode: 'ask', mcpServers, herdsmanMcp, emit() {}, onEngineSession() {}, onTurnState() {},
   }, (query) => {
     options = query.options;
     return { async supportedCommands() { return []; }, async *[Symbol.asyncIterator]() {} };
   });
   t.after(() => engine.shutdown());
   await engine.listCommands();
-  assert.deepEqual(options.mcpServers, mcpServers);
+  assert.deepEqual(options.mcpServers, { ...mcpServers, herdsman: herdsmanMcp });
   assert.deepEqual(options.settingSources, ['user', 'project', 'local']);
 });
 
@@ -37,13 +38,13 @@ test('Claude gets no mcpServers option when none were chosen', async (t) => {
 test('a failed Herdsman MCP server is reported without stopping the session', async (t) => {
   const events = [];
   const engine = createClaudeEngine({
-    cwd: '/tmp', mode: 'ask', mcpServers: { tools: { command: 'missing' } },
+    cwd: '/tmp', mode: 'ask', mcpServers: { tools: { command: 'missing' } }, herdsmanMcp: { command: 'missing' },
     emit: (type, data) => events.push({ type, ...data }), onEngineSession() {}, onTurnState() {},
   }, () => ({
     async supportedCommands() { return []; },
     async *[Symbol.asyncIterator]() {
       yield { type: 'system', subtype: 'init', session_id: 'x', model: 'm', mcp_servers: [
-        { name: 'tools', status: 'failed' }, { name: 'native', status: 'failed' },
+        { name: 'tools', status: 'failed' }, { name: 'native', status: 'failed' }, { name: 'herdsman', status: 'failed' },
       ] };
     },
   }));
@@ -51,7 +52,7 @@ test('a failed Herdsman MCP server is reported without stopping the session', as
   await engine.listCommands();
   await new Promise((r) => setTimeout(r, 20));
   const warnings = events.filter((e) => e.type === 'project_skills_warning').map((e) => e.message);
-  assert.deepEqual(warnings, ['tools: MCP server failed to connect']);
+  assert.deepEqual(warnings, ['tools: MCP server failed to connect', 'herdsman: MCP server failed to connect']);
 });
 
 test('the sidecar deletes the MCP file as soon as it starts', async (t) => {

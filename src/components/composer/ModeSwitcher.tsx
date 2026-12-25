@@ -11,6 +11,7 @@ import { toast } from '@/components/ui/toast';
 import { useQueryClient } from '@tanstack/react-query';
 import { qk } from '@/lib/queries';
 import { cn } from '@/lib/utils';
+import { useProvider } from '@/stores/useProviderStore';
 
 type ModeInfo = { label: string; desc: string; Icon: LucideIcon };
 
@@ -95,7 +96,7 @@ export function ModeSwitcher({ session, mode }: { session: Session; mode: Permis
   const qc = useQueryClient();
   const [confirm, setConfirm] = useState(false);
   const focused = useRef<HTMLElement | null>(null);
-  const isCodex = session.engine === 'codex';
+  const { name } = useProvider(session.provider_id, session.engine);
 
   async function setMode(m: PermissionMode, confirmBypass = false) {
     try {
@@ -118,7 +119,7 @@ export function ModeSwitcher({ session, mode }: { session: Session; mode: Permis
         onOpenChange={setConfirm}
         destructive
         title="Turn on “Bypass”?"
-        description={`The agent can edit files and run shell commands without asking. This becomes the default for new ${isCodex ? 'Codex' : 'Claude'} sessions until you change modes.`}
+        description={`The agent can edit files and run shell commands without asking. This becomes the default for new ${name} sessions until you change modes.`}
         confirmLabel="Turn on"
         onCloseAutoFocus={(event) => {
           event.preventDefault();

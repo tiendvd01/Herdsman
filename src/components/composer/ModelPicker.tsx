@@ -1,36 +1,44 @@
-// One button for the agent, its model, the reasoning level, the speed and the permission mode. The panel has the agents on
-// the left, their models next to them, the reasoning levels on the right, and the speed and the permissions at the bottom.
+// One button for the provider, its model, the reasoning level, the speed and the permission mode. The panel has the providers
+// on the left, their models next to them, the reasoning levels on the right, and the speed and the permissions at the bottom.
 import { useEffect, useId, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
-import { Check, ChevronDown, Search, Zap } from 'lucide-react';
+import { Check, ChevronDown, Search, Star, Zap } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { EngineIcon, ENGINE_LABEL } from '@/components/ui/engine-icon';
+import { EngineIcon } from '@/components/ui/engine-icon';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Spinner } from '@/components/ui/spinner';
 import { Tooltip } from '@/components/ui/tooltip';
 import { api, errMsg } from '@/lib/api';
-import { findModel, modelLabel } from '@/lib/model';
-import type { Engine, ModelList, ModelOption, PermissionMode } from '@/lib/types';
+import { findModel, modelLabel, pickerModels } from '@/lib/model';
+import type { ModelList, ModelOption, PermissionMode, Provider } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { findProvider, isOn, needsName, useProviderStore } from '@/stores/useProviderStore';
 import { ModeIcon, modeLabel } from './ModeSwitcher';
 
-/** The models of an agent that no session has to run. */
-export function useModelCatalog(projectId: string, engine: Engine, enabled = true) {
+/** The models of a provider that no session has to run. */
+export function useModelCatalog(projectId: string | null, { id, engine }: Provider, enabled = true) {
   return useQuery({
-    queryKey: ['model-catalog', projectId, engine],
-    queryFn: () => api.modelCatalog(projectId, engine),
+    queryKey: ['model-catalog', projectId, id],
+    queryFn: () => api.modelCatalog(projectId, id),
     enabled: enabled && engine !== 'echo',
+    networkMode: 'always',
     staleTime: 60_000,
     retry: false,
   });
 }
 
+/** What the picker offers of a list. */
+export const offeredModels = ({ data, isError }: UseQueryResult<ModelList>, { models }: Provider, inUse?: string | null) =>
+  data && !isError ? pickerModels(data, models, inUse) : undefined;
+
 interface ModelPickerProps {
-  engine: Engine;
-  /** Missing where the agent cannot be chosen at once. */
-  onEngine?: (engine: Engine) => void;
-  /** For a session that runs: the models of the other agent come on view first, and only a pick changes the agent. */
-  onSwitch?: { projectId: string; pick: (engine: Engine, model: string) => void; hint: (agent: string) => string; locked?: string };
+  provider: Provider;
+  /** Why nothing of the provider can be chosen now. Its models are not listed then. */
+  locked?: string;
+  /** Missing where the provider cannot be chosen at once. */
+  onProvider?: (id: string) => void;
+  /** For a session: the models of another provider come on view first, and only a pick changes the provider. */
+  onSwitch?: { projectId: string; pick: (provider: string, model: string) => void; hint: (name: string) => string; locked?: string };
   list: UseQueryResult<ModelList>;
   /** The model in use, also when it is the default. Null while it is not known. */
   model: string | null;
@@ -61,35 +69,40 @@ const HINT = 'px-2 py-1 text-xs text-muted-foreground';
 const CHOICE = 'cursor-pointer rounded-sm border-[1.5px] border-transparent text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-edge aria-pressed:bg-selected disabled:cursor-not-allowed disabled:opacity-50';
 
 export function ModelPicker({
-  engine, onEngine, onSwitch, list, model, onModel, efforts, effort, defaultEffort, onEffort, effortLocked, fast, onFast, mode, permissions, disabled, pending,
+  provider, locked, onProvider, onSwitch, list, model, onModel, efforts, effort, defaultEffort, onEffort, effortLocked, fast, onFast, mode, permissions, disabled, pending,
 }: ModelPickerProps) {
+  const { engine } = provider;
+  const providers = useProviderStore((s) => s.providers);
   const [open, setOpen] = useState(false);
-  const [browsed, setBrowsed] = useState(engine);
-  const other = onSwitch && browsed !== engine ? { ...onSwitch, engine: browsed } : undefined;
-  const catalog = useModelCatalog(onSwitch?.projectId ?? '', browsed, open && !!other);
-  const models = list.isError ? undefined : list.data?.models;
+  const [browsed, setBrowsed] = useState(provider.id);
+  const other = onSwitch && browsed !== provider.id ? { ...onSwitch, provider: findProvider(providers, browsed) } : undefined;
+  const catalog = useModelCatalog(onSwitch?.projectId ?? '', other?.provider ?? provider, open && !!other);
+  const models = offeredModels(list, provider, model);
   const current = findModel(model, models);
   const label = modelLabel(model, models);
   const isFast = !!fast && !!current?.fast_tier;
   const level = effort ?? defaultEffort;
   const permission = mode && `Permissions: ${modeLabel(engine, mode)}`;
+  const note = other ? other.locked ?? other.hint(other.provider.name) : locked;
   const speedHint = fast === null ? 'Restart this session to use fast mode.'
     : current && !current.fast_tier ? `${label} has no fast mode.`
     : 'Faster replies at a higher cost.';
 
   function onOpenChange(next: boolean) {
     setOpen(next);
-    setBrowsed(engine);
-    if (next && engine !== 'echo' && !list.isFetching && (!models || Date.now() - list.dataUpdatedAt > 30_000)) void list.refetch();
+    // A session can only leave a provider that was removed, so the models of another one come on view.
+    setBrowsed(((locked && provider.removed && onSwitch && providers.find(isOn)) || provider).id);
+    if (next && !locked && engine !== 'echo' && !list.isFetching && (!models || list.isStale || Date.now() - list.dataUpdatedAt > 30_000)) void list.refetch();
   }
 
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
         <Button variant="ghost" size="xs" className="min-w-16 max-w-72 px-1.5" disabled={disabled}
-          aria-label={[`Model: ${label}`, level && `${effortLabel(level)} effort`, isFast && 'Fast', permission].filter(Boolean).join(', ')}
-          title={[ENGINE_LABEL[engine], label, level && effortLabel(level), isFast && 'Fast', permission].filter(Boolean).join(' · ')}>
-          {pending ? <Spinner className="size-3.5" /> : <span aria-hidden="true" className="flex shrink-0"><EngineIcon engine={engine} tooltip={false} /></span>}
+          aria-label={[`Model: ${label}`, level && `${effortLabel(level)} effort`, isFast && 'Fast', permission,
+            needsName(providers, provider) && `Provider: ${provider.name}`].filter(Boolean).join(', ')}
+          title={[provider.name, label, level && effortLabel(level), isFast && 'Fast', permission].filter(Boolean).join(' · ')}>
+          {pending ? <Spinner className="size-3.5" /> : <span aria-hidden="true" className="flex shrink-0"><EngineIcon engine={engine} provider={provider.id} tooltip={false} /></span>}
           <span className="min-w-0 truncate">{label}</span>
           {level && <span className="shrink-0 font-normal text-muted-foreground @max-[24rem]/composer:hidden">{effortLabel(level)}</span>}
           {isFast && <Zap aria-hidden="true" className="size-3! fill-current" />}
@@ -100,33 +113,36 @@ export function ModelPicker({
       </PopoverTrigger>
       <PopoverContent side="top" align="start" aria-label="Model" className="flex flex-col overflow-hidden p-0">
         <div className="flex h-86 min-h-0">
-          <Agents engine={other?.engine ?? engine} onEngine={onSwitch ? setBrowsed : onEngine} />
-          {other
-            ? <Models key={other.engine} engine={other.engine} list={catalog} models={catalog.isError ? undefined : catalog.data?.models} model={null}
-                disabled={!!pending || !!other.locked} onModel={(value) => { onOpenChange(false); other.pick(other.engine, value); }} />
-            : <Models key={engine} engine={engine} list={list} models={models} model={model} disabled={!!pending} onModel={onModel} />}
+          <Providers own={provider} shown={other?.provider ?? provider} onProvider={onSwitch ? setBrowsed : onProvider} />
+          {other ? (
+            <Models key={other.provider.id} provider={other.provider} list={catalog} models={offeredModels(catalog, other.provider)} model={null}
+              disabled={!!pending || !!other.locked} onModel={(value) => { onOpenChange(false); other.pick(other.provider.id, value); }} />
+          ) : locked ? (
+            <Models key={provider.id} provider={provider} models={[{ value: model ?? '', display_name: label, description: 'Current model' }]} model={model ?? ''}
+              disabled onModel={onModel} />
+          ) : <Models key={provider.id} provider={provider} list={list} models={models} model={model} disabled={!!pending} onModel={onModel} />}
           <div className="flex w-46 shrink-0 flex-col border-l border-border">
             <div className={HEADER}>
               <span className="text-muted-foreground">Effort</span>
               {!other && <span className="ml-auto min-w-0 truncate text-xs text-muted-foreground">{label}</span>}
             </div>
-            {other ? <p className={cn(HINT, 'p-3')}>Effort and speed can change once {ENGINE_LABEL[other.engine]} runs here.</p> : <div role="group" aria-label="Reasoning level" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain p-1.5">
-              <Level selected={effort === null} disabled={!!effortLocked || pending} note={defaultEffort && effortLabel(defaultEffort)}
-                onClick={() => onEffort(null)}>Default</Level>
-              {efforts?.map(({ value, description }) => (
-                <Level key={value} selected={effort === value} disabled={!!effortLocked || pending || list.isFetching} title={description}
-                  onClick={() => onEffort(value)}>{effortLabel(value)}</Level>
-              ))}
-              {effortLocked ? <p className={HINT}>{effortLocked}</p>
-                : list.isError ? <p role="status" className={HINT}>Could not load reasoning levels.</p>
-                : efforts?.length === 0 && !list.isLoading ? <p role="status" className={HINT}>This model has no adjustable reasoning levels.</p> : null}
+            {other ? <p className={cn(HINT, 'p-3')}>Effort and speed can change once {other.provider.name} runs here.</p> : <div role="group" aria-label="Reasoning level" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain p-1.5">
+              {locked ? <Level selected disabled>{level ? effortLabel(level) : 'Default'}</Level> : <>
+                <Level selected={effort === null} disabled={!!effortLocked || pending} note={defaultEffort && effortLabel(defaultEffort)}
+                  onClick={() => onEffort(null)}>Default</Level>
+                {efforts?.map(({ value, description }) => (
+                  <Level key={value} selected={effort === value} disabled={!!effortLocked || pending || list.isFetching} title={description}
+                    onClick={() => onEffort(value)}>{effortLabel(value)}</Level>
+                ))}
+                {effortLocked ? <p className={HINT}>{effortLocked}</p>
+                  : list.isError ? <p role="status" className={HINT}>Could not load reasoning levels.</p>
+                  : efforts?.length === 0 && !list.isLoading ? <p role="status" className={HINT}>This model has no adjustable reasoning levels.</p> : null}
+              </>}
             </div>}
           </div>
         </div>
-        {other ? (
-          <p role="status" className="flex min-h-11.5 shrink-0 items-center border-t border-border px-3 py-2 text-xs text-muted-foreground">
-            {other.locked ?? other.hint(ENGINE_LABEL[other.engine])}
-          </p>
+        {note ? (
+          <p role="status" className="flex min-h-11.5 shrink-0 items-center border-t border-border px-3 py-2 text-xs text-muted-foreground">{note}</p>
         ) : (engine !== 'echo' || permissions) && (
           <div className="flex shrink-0 items-center gap-3 border-t border-border px-3 py-2">
             {engine !== 'echo' && <>
@@ -149,21 +165,24 @@ export function ModelPicker({
   );
 }
 
-function Agents({ engine, onEngine }: Pick<ModelPickerProps, 'engine' | 'onEngine'>) {
-  const engines: Engine[] = ['claude', 'codex'];
-  if (import.meta.env.DEV || engine === 'echo') engines.push('echo');
+/** Those that are on, and the one in use also when it is off or removed. */
+function Providers({ own, shown, onProvider }: { own: Provider; shown: Provider } & Pick<ModelPickerProps, 'onProvider'>) {
+  const all = useProviderStore((s) => s.providers);
+  const listed = all.filter((provider) => isOn(provider) || provider.id === own.id);
+  for (const extra of import.meta.env.DEV ? [own, findProvider(all, 'echo')] : [own]) {
+    if (!listed.some(({ id }) => id === extra.id)) listed.push(extra);
+  }
   return (
-    <div role="group" aria-label="Agent" className="flex w-11 shrink-0 flex-col gap-1 border-r border-border bg-code p-1">
-      {engines.map((value) => {
-        const name = ENGINE_LABEL[value];
-        const locked = !onEngine && value !== engine;
+    <div role="group" aria-label="Agent" className="flex w-11 shrink-0 flex-col gap-1 overflow-y-auto overscroll-contain border-r border-border bg-code p-1 [scrollbar-width:none]">
+      {listed.map(({ id, engine, name }) => {
+        const locked = !onProvider && id !== shown.id;
         return (
-          <Tooltip key={value} side="left" content={locked ? 'A worker keeps its agent.' : name}>
+          <Tooltip key={id} side="left" content={locked ? 'A worker keeps its agent.' : name}>
             {/* aria-disabled: a disabled button gets no pointer events, and then the tooltip does not show. */}
-            <button type="button" aria-label={name} aria-pressed={value === engine} aria-disabled={locked || undefined}
-              onClick={() => { if (!locked && value !== engine) onEngine?.(value); }}
-              className={cn(CHOICE, 'flex aspect-square w-full items-center justify-center', locked ? 'cursor-not-allowed opacity-40' : 'hover:bg-accent')}>
-              <span aria-hidden="true" className="flex"><EngineIcon engine={value} tooltip={false} className="size-5" /></span>
+            <button type="button" aria-label={name} aria-pressed={id === shown.id} aria-disabled={locked || undefined}
+              onClick={() => { if (!locked && id !== shown.id) onProvider?.(id); }}
+              className={cn(CHOICE, 'flex aspect-square w-full shrink-0 items-center justify-center', locked ? 'cursor-not-allowed opacity-40' : 'hover:bg-accent')}>
+              <span aria-hidden="true" className="flex"><EngineIcon engine={engine} provider={id} tooltip={false} className="size-5" /></span>
             </button>
           </Tooltip>
         );
@@ -172,7 +191,12 @@ function Agents({ engine, onEngine }: Pick<ModelPickerProps, 'engine' | 'onEngin
   );
 }
 
-function Models({ engine, list, models, model, disabled, onModel }: Pick<ModelPickerProps, 'engine' | 'list' | 'model' | 'onModel'> & { models?: ModelOption[]; disabled: boolean }) {
+function Models({ provider, list, models, model, disabled, onModel }: Pick<ModelPickerProps, 'provider' | 'model' | 'onModel'> & {
+  /** Missing where the agent was not asked. */
+  list?: ModelPickerProps['list'];
+  models?: ModelOption[];
+  disabled: boolean;
+}) {
   const id = useId();
   const [search, setSearch] = useState('');
   // Undefined until the user moves: then the model in use is where the arrow keys start.
@@ -182,7 +206,7 @@ function Models({ engine, list, models, model, disabled, onModel }: Pick<ModelPi
   const options = models && model && !current
     ? [{ value: model, display_name: modelLabel(model), description: 'Current model' }, ...models] : models ?? [];
   const selected = current?.value ?? model;
-  const defaultValue = findModel(list.data?.default_model, models)?.value;
+  const defaultValue = findModel(list?.data?.default_model, models)?.value;
   const query = search.trim().toLowerCase();
   const shown = options.filter((option) => [option.display_name, option.value].some((name) => name.toLowerCase().includes(query)));
   const at = active ?? (query ? 0 : shown.findIndex(({ value }) => value === selected));
@@ -222,8 +246,9 @@ function Models({ engine, list, models, model, disabled, onModel }: Pick<ModelPi
             onMouseDown={(event) => event.preventDefault()} onClick={() => pick(option)}
             className={cn('flex min-h-8 shrink-0 cursor-pointer items-center gap-2 rounded-sm border-[1.5px] border-transparent px-2 text-sm hover:bg-accent aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-selected:border-edge aria-selected:bg-selected',
               index === at && option.value !== selected && 'bg-accent')}>
-            <span aria-hidden="true" className="flex shrink-0"><EngineIcon engine={engine} tooltip={false} className="size-4" /></span>
+            <span aria-hidden="true" className="flex shrink-0"><EngineIcon engine={provider.engine} provider={provider.id} tooltip={false} className="size-4" /></span>
             <span className="min-w-0 truncate">{option.display_name}</span>
+            {provider.models.favorites.includes(option.value) && <Star aria-label="Favorite" className="size-3 shrink-0 fill-current" />}
             {option.value === selected && <Check aria-hidden="true" className="size-3.5 shrink-0" />}
             <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
               {option.value === defaultValue && 'Default'}
@@ -232,13 +257,13 @@ function Models({ engine, list, models, model, disabled, onModel }: Pick<ModelPi
           </li>
         ))}
       </ul>
-      {list.isError ? (
+      {list?.isError ? (
         <div className="flex items-start gap-2 p-3 text-xs text-muted-foreground">
           <span role="alert" className="min-w-0 flex-1 break-words">Couldn't load models: {errMsg(list.error)}</span>
           <Button variant="outline" size="xs" disabled={list.isFetching} onClick={() => void list.refetch()}>Retry</Button>
         </div>
       ) : shown.length === 0 && (
-        <p role="status" className="p-3 text-xs text-muted-foreground">{list.isLoading ? 'Loading models…' : 'No models found'}</p>
+        <p role="status" className="p-3 text-xs text-muted-foreground">{list?.isLoading ? 'Loading models…' : 'No models found'}</p>
       )}
     </div>
   );

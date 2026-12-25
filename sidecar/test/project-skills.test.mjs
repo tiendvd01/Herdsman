@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { createClaudeEngine } from '../src/engines/claude.mjs';
+import { createClaudeEngine } from '../src/providers/claude/engine.mjs';
 import { CLAUDE_SMOKE_MODEL, Client, startSidecar, tmpDataDir } from './helpers.mjs';
 
 test('Claude keeps native settings and attaches the session plugin before querying', async (t) => {

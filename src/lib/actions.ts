@@ -77,13 +77,13 @@ const words = (text: string) => (text.normalize('NFD').replace(/\p{M}/gu, '').re
 /** Starts the session of a new session chat. This goes on when the user leaves the chat, and then the view does not change. */
 export async function startSession(qc: QueryClient, projectId: string, chat: string, place: Place, prompt: Extract<PromptQueueAction, { kind: 'enqueue' }>) {
   const ui = useUiStore.getState();
-  const { engine, model, effort, fast, mode, startedAt } = ui.newSessions[chat] ?? NEW_SESSION;
+  const { provider, model, effort, fast, mode, startedAt } = ui.newSessions[chat] ?? NEW_SESSION;
   if (startedAt) return;
   ui.setNewSession(chat, { startedAt: Date.now(), steps: {}, error: '' });
   if (place.kind === 'named_branch') place = { ...place, message: prompt.text, words: words(prompt.text) };
   let session: Session;
   try {
-    session = await createSession(qc, { projectId, place, engine, permissionMode: mode || undefined, startId: chat });
+    session = await createSession(qc, { projectId, place, provider, permissionMode: mode || undefined, startId: chat });
   } catch (error) {
     // The branch can exist by now, and then the next try has to use it instead of creating it. The list can still have the session.
     await Promise.all([qk.sessionList, qk.branches(projectId), qk.remoteBranches(projectId), qk.worktrees(projectId)]
@@ -195,7 +195,7 @@ export function agentsKeepRunning(count: number) {
 
 export async function openClaudeConversation(qc: QueryClient, hit: ClaudeHit) {
   try {
-    await openSession(qc, await api.claudeOpen(hit.claude_session_id));
+    await openSession(qc, await api.claudeOpen(hit.claude_session_id, hit.provider_id));
   } catch (error) {
     showError(error);
   }

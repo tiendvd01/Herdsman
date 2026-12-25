@@ -2,13 +2,15 @@
 import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
 import { subscribeWithSelector } from 'zustand/middleware';
-import type { AccountUsageSnapshot, ActivityKind, ActivityStatus, ActivityStep, AgentEvent, ChatAttachment, ContextTokens, EndedQuestion, Engine, LimitWindow, UsageLimits, UsageProvider, PromptQueue, PermissionMode, SessionStatus, ShellUpdate, ToolResult, UserQuestion } from '@/lib/types';
+import type { AccountUsageSnapshot, ActivityKind, ActivityStatus, ActivityStep, AgentEvent, ChatAttachment, ContextTokens, EndedQuestion, Engine, LimitWindow, UsageLimits, PromptQueue, PermissionMode, Session, SessionStatus, ShellUpdate, ToolResult, UserQuestion } from '@/lib/types';
 import { modelLabel } from '@/lib/model';
-import { ENGINE_LABEL } from '@/components/ui/engine-icon';
+
+/** An agent and the ID of its provider. */
+type Agent = { engine: Engine; provider: string };
 
 export type Item =
-  | { kind: 'user'; key: string; submissionId?: string; seq?: number; engine?: Engine; text: string; images: ChatAttachment[]; source: string; ts: number }
-  | { kind: 'assistant'; key: string; seq?: number; engine?: Engine; blocks: { kind: 'text' | 'thinking'; text: string }[]; asks?: boolean; ts: number }
+  | { kind: 'user'; key: string; submissionId?: string; seq?: number; text: string; images: ChatAttachment[]; source: string; ts: number } & Partial<Agent>
+  | { kind: 'assistant'; key: string; seq?: number; blocks: { kind: 'text' | 'thinking'; text: string }[]; asks?: boolean; ts: number } & Partial<Agent>
   | { kind: 'question'; key: string; decision: 'allow' | 'deny' | 'cancelled'; questions: EndedQuestion[]; ts: number }
   | { kind: 'activity'; key: string; activity: ActivityKind; sections: string[]; steps?: ActivityStep[]; complete?: boolean; ts: number }
   | { kind: 'activity_status'; key: string; activityId?: string; label: string; status: ActivityStatus; detail?: string; background?: boolean; agentId?: string; agentTurnId?: string; agentToolUseId?: string; taskToolUseId?: string; subagent?: boolean; codex?: boolean; prompt?: string; model?: string; durationMs?: number; ts: number }
@@ -27,7 +29,9 @@ export type Item =
     }
   | { kind: 'permission_boundary'; key: string; ts: number }
   | { kind: 'turn_end'; key: string; interrupted: boolean; failed?: boolean; durationMs?: number; ts: number }
-  | { kind: 'notice'; key: string; tone: NonNullable<Extract<AgentEvent, { type: 'session_notice' }>['tone']>; text: string; switchedFrom?: Engine; ts: number };
+  | { kind: 'notice'; key: string; tone: NonNullable<Extract<AgentEvent, { type: 'session_notice' }>['tone']>; text: string; ts: number }
+  /** The session went to another provider. The line is made where it shows, because the names can change. */
+  | { kind: 'switch'; key: string; from: Agent; to: Agent; ts: number };
 
 export interface PermissionReq {
   tool_use_id?: string;
@@ -38,7 +42,8 @@ export interface PermissionReq {
   ts: number;
 }
 
-export interface SessionView {
+/** `engine` and `provider`: the agent at this point of the conversation. */
+export interface SessionView extends Partial<Agent> {
   items: Item[];
   usageLimit?: { text: string; blocked: boolean; resetsAt?: number };
   toolIndex: Record<string, number>;
@@ -56,10 +61,8 @@ export interface SessionView {
   turnWorkedMs?: number;
   turnOutputTokens?: number;
   lastSeq: number;
-  /** The agent at this point of the conversation. */
-  engine?: Engine;
   switchSeq?: number;
-  /** The last message that another agent got. The present one cannot take back anything up to here. */
+  /** The last message that another provider got. The present one cannot take back anything up to here. */
   lockedSeq?: number;
   ctxPct: number | null;
   contextTokens?: ContextTokens | null;
@@ -108,8 +111,8 @@ interface State {
   finishSendingPrompt: (sid: string, id: string) => void;
   sessions: Record<string, SessionView>;
   /** Hạn mức 5h/tuần thuộc tài khoản: lấy snapshot từ poll riêng của từng provider. */
-  limits: Partial<Record<UsageProvider, Partial<Record<keyof UsageLimits, LimitWindow & { ts: number }>>>>;
-  applyLimits: (provider: UsageProvider, snapshot: AccountUsageSnapshot) => void;
+  limits: Partial<Record<string, Partial<Record<keyof UsageLimits, LimitWindow & { ts: number }>>>>;
+  applyLimits: (provider: string, snapshot: AccountUsageSnapshot) => void;
   applyEvents: (sid: string, events: AgentEvent[], meta?: EventBatchMeta) => number;
   reset: (sid: string) => void;
   release: (sid: string) => void;
@@ -123,7 +126,13 @@ export function selectSendingPrompt(state: State, sid: string) {
   return state.sendingPrompts[sid];
 }
 
-function applyLimits(state: State, provider: UsageProvider, { ts, limits }: AccountUsageSnapshot) {
+/** What the log says of the agent. After a switch that failed, its last words are those of a provider that the session does not have. */
+export function agentView(state: State, { id, provider_id }: Session) {
+  const view = state.sessions[id];
+  return view && (view.provider ?? provider_id) === provider_id ? view : undefined;
+}
+
+function applyLimits(state: State, provider: string, { ts, limits }: AccountUsageSnapshot) {
   for (const key of ['five_hour', 'seven_day'] as const) {
     const window = limits[key];
     if (!window) continue;
@@ -132,10 +141,13 @@ function applyLimits(state: State, provider: UsageProvider, { ts, limits }: Acco
   }
 }
 
+/** Events from before the providers do not name one: then it is the account that the agent has from the start. */
+const agentOf = (engine: Engine, provider: string = engine): Agent => ({ engine, provider });
+
 /** An imported conversation begins before the first start, so its messages get the first agent that is named. */
-function setEngine(v: SessionView, engine: Engine, before: Engine) {
-  if (!v.engine) for (const item of v.items) if (item.kind === 'user' || item.kind === 'assistant') item.engine = before;
-  v.engine = engine;
+function setAgent(v: SessionView, now: Agent, before = now) {
+  if (!v.provider) for (const item of v.items) if (item.kind === 'user' || item.kind === 'assistant') Object.assign(item, before);
+  Object.assign(v, now);
 }
 
 /** Áp một event vào view (thuần, dễ test). */
@@ -173,7 +185,7 @@ export function applyEvent(v: SessionView, ev: AgentEvent) {
       delete v.activeTurnId;
       v.mode = ev.permission_mode;
       if (ev.model) v.model = ev.model;
-      setEngine(v, ev.engine, ev.engine);
+      setAgent(v, agentOf(ev.engine, ev.provider_id));
       if (ev.resumed) {
         delete v.turnOutputTokens;
         v.turnStartedAt = null;
@@ -191,22 +203,26 @@ export function applyEvent(v: SessionView, ev: AgentEvent) {
       if (ev.resumed && v.items.length && (v.switchSeq == null || v.switchSeq !== v.lastSeq)) v.items.push({ kind: 'notice', key, tone: 'info', text: 'Agent resumed — the conversation continues.', ts: ev.ts });
       break;
     case 'agent_switched': {
-      setEngine(v, ev.to, ev.from);
+      const to = agentOf(ev.to, ev.to_provider_id);
+      let from = agentOf(ev.from, ev.from_provider_id);
+      setAgent(v, to, from);
       v.switchSeq = ev.seq ?? undefined;
       delete v.lockedSeq;
       delete v.asked;
-      for (const item of v.items) if (item.kind === 'user' && item.engine !== ev.to) v.lockedSeq = item.seq;
+      for (const item of v.items) if (item.kind === 'user' && item.provider !== to.provider) v.lockedSeq = item.seq;
       v.model = ev.model ?? null;
       v.ctxPct = null;
       v.contextTokens = null;
       delete v.usageLimit;
-      // An agent that left without a message, as after a failed switch, needs no line.
-      const last = v.items[v.items.length - 1];
-      const from = (last?.kind === 'notice' && last.switchedFrom) || ev.from;
-      if (last?.kind === 'notice' && last.switchedFrom) v.items.pop();
-      if (from !== ev.to) {
-        v.items.push({ kind: 'notice', key, tone: 'info', text: `Switched from ${ENGINE_LABEL[from]} to ${ENGINE_LABEL[ev.to]}`, switchedFrom: from, ts: ev.ts });
+      // An agent that left without a message, as after a failed switch, needs no line. It can have said why it failed.
+      let at = v.items.length - 1;
+      while (v.items[at]?.kind === 'notice') at--;
+      const last = v.items[at];
+      if (last?.kind === 'switch') {
+        from = last.from;
+        v.items.splice(at, 1);
       }
+      if (from.provider !== to.provider) v.items.push({ kind: 'switch', key, from, to, ts: ev.ts });
       break;
     }
     case 'engine_session':
@@ -252,7 +268,7 @@ export function applyEvent(v: SessionView, ev: AgentEvent) {
         v.promptQueue.entries = v.promptQueue.entries.filter(({ id }) => id !== ev.submission_id);
         delete v.promptQueue.immediate_id;
       }
-      v.items.push({ kind: 'user', key, submissionId: ev.submission_id ?? undefined, seq: ev.seq ?? undefined, engine: v.engine, text: ev.text, images: ev.files?.length ? [...(ev.images ?? []), ...ev.files] : ev.images ?? [], source: ev.source, ts: ev.ts });
+      v.items.push({ kind: 'user', key, submissionId: ev.submission_id ?? undefined, seq: ev.seq ?? undefined, engine: v.engine, provider: v.provider, text: ev.text, images: ev.files?.length ? [...(ev.images ?? []), ...ev.files] : ev.images ?? [], source: ev.source, ts: ev.ts });
       if (ev.submission_id) v.submissions[ev.submission_id] = { status: 'accepted' };
       if (ev.source === 'app' || ev.source === 'steer') {
         // The app repeats the question in the answer. Other messages can have been written before the question.
@@ -274,7 +290,7 @@ export function applyEvent(v: SessionView, ev: AgentEvent) {
       if (last?.kind === 'assistant' && ev.message_id && last.key.endsWith(`#${ev.message_id}`)) {
         last.blocks.push(...ev.blocks);
         last.seq = ev.seq ?? last.seq;
-      } else v.items.push({ kind: 'assistant', key: `${key}#${ev.message_id ?? ''}`, seq: ev.seq ?? undefined, engine: v.engine, blocks: ev.blocks, ...(ev.questions && { asks: true }), ts: ev.ts });
+      } else v.items.push({ kind: 'assistant', key: `${key}#${ev.message_id ?? ''}`, seq: ev.seq ?? undefined, engine: v.engine, provider: v.provider, blocks: ev.blocks, ...(ev.questions && { asks: true }), ts: ev.ts });
       if (ev.questions) {
         const seq = ev.seq ?? v.lastSeq;
         // Another thread of Codex in this session can use the ID of the message again.

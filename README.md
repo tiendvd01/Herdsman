@@ -18,7 +18,7 @@ You need macOS 13.5 or later, on Apple Silicon or Intel, and an account for Clau
 | Node.js 24 | The process that runs agent sessions | [Node.js downloads](https://nodejs.org/en/download), or `nvm install 24` |
 | herdr-core (`hc`) | Agent and project terminals | `curl -fsSL https://releases.herdr.dev/core/install.sh \| sh` ([about herdr-core](https://herdr.dev/core/)) |
 
-You do not need to install the Claude or Codex CLI first. Herdsman downloads a missing one when you first use it. The one exception is Claude's help in Notes, which needs `claude` on your `PATH`.
+You do not need to install the Claude or Codex CLI first. Herdsman downloads a missing one when you first use it.
 
 Check the tools in a new terminal window:
 
@@ -39,7 +39,7 @@ If Herdsman was open while you installed Node.js or `hc`, reopen it.
 | Neovim | Opening files in Neovim | `brew install neovim` |
 | CodeGraph | The **CodeGraph index** action | `npm install -g @colbymchenry/codegraph` |
 
-**Settings → Integrations** shows which tools Herdsman found.
+**Settings → Integrations** shows which of these tools Herdsman found. The Claude and Codex CLIs are under **Settings → Providers**.
 
 ### To build from source
 
@@ -56,7 +56,7 @@ Install these as well as the tools that run the app:
 1. Install the [tools that run the app](#to-run-the-app).
 2. Get the macOS build for your Mac. Choose `aarch64` for Apple Silicon or `x86_64` for Intel. If there is no downloadable build, follow [Run from source on macOS](#run-from-source-on-macos) and run `pnpm build:installer` to create a DMG in `release/`. [GitHub Releases](https://github.com/tiendvd01/herdsman/releases)
 3. Open the DMG and drag Herdsman into **Applications**. If you downloaded an app archive, extract it and move the app into **Applications**.
-4. Open Herdsman, add a local Git repository, and start a Claude or Codex session. Herdsman uses an installed CLI when available. On first use, it downloads and verifies any missing CLI and saves it in `~/Library/Application Support/app.herdsman/runtimes/` for reuse. Sign in to the provider when prompted.
+4. Open Herdsman, add a local Git repository, and start a Claude or Codex session. Herdsman uses an installed CLI when available. On first use, it downloads and verifies any missing CLI and saves it in `~/Library/Application Support/app.herdsman/runtimes/` for reuse. If the CLI is not signed in yet, sign in under **Settings → Providers**.
 
 ### Linux
 
@@ -83,6 +83,23 @@ When you start a session, the React frontend sends a Tauri command to the Rust b
 3. **Run the commands of the project.** Choose **Add action** above the conversation to save a command, such as a dev server or the tests. It runs in a terminal of the session’s folder. An action can also run automatically in each new worktree, for example to install dependencies.
 4. **Review the result.** Open changed files, inspect diffs and commit history, or use the terminal of the session’s folder.
 5. **Pick up where you left off.** Closed sessions stay in History. Use it or the Command Palette to find a previous session and continue its conversation.
+
+### Accounts of Claude and Codex
+
+**Settings → Providers** lists the accounts that sessions run with. Claude and Codex are there from the start and use the program, the sign-in and the settings that the CLIs have on your Mac. For each provider the page shows who is signed in, which version runs, and whether a newer one exists. **Refresh** checks again, **Sign in** runs the sign-in of the CLI in a terminal, and **Update** lets the CLI update itself.
+
+- **Add provider** adds another account of Claude or Codex, with a name, a color, and a config folder of its own such as `~/.claude-personal`. The sign-in and the conversations of the account are stored in that folder, so it cannot be changed later. Leave the folder empty to share the default folder and its sign-in.
+- A folder of its own does not have the global instructions, skills, MCP servers, and permissions of the default folder. To use your global instructions with another Claude account, put this line into `CLAUDE.md` in its folder:
+
+  ```text
+  @~/.claude/CLAUDE.md
+  ```
+
+- In the details of a provider you can set the program it runs, extra arguments, and environment variables, for example the address and the token of an endpoint that speaks the same protocol. A variable is secret unless you say otherwise. Herdsman keeps secret values in the Keychain and does not show them again.
+- Under **Models** you hide models from the model picker, mark favorites, change their order, and add a model by its ID.
+- A provider that is turned off is not offered for new sessions, and its usage is not shown in the status bar. **Remove** deletes the settings of an added provider and keeps its folder and its sessions.
+
+To continue a session with another account or agent, for example when an account reaches its limit, pick one of its models in the model picker of the session. The new agent gets a record of the conversation so far. A worker with the agent of its coordinator runs with the coordinator's account, and any other worker with the first provider of its agent that is on.
 
 ## Run from source on macOS
 

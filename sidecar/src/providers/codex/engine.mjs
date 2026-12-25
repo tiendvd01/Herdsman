@@ -1,13 +1,8 @@
-import { spawn } from 'node:child_process';
-import { createInterface } from 'node:readline';
-import { existsSync, realpathSync, readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { userQuestions } from './user-question.mjs';
-import { listCodexProjectSkills } from './codex-skills.mjs';
-import { codexFileChangeInput, createCodexActivity } from './codex-activity.mjs';
-import { CODEX_WORKER_NOTE } from '../conductor.mjs';
+import { connectCodex, isFastTier, readModels, readThread, sameDirectory, verifyAccount } from './connection.mjs';
+import { userQuestions } from '../user-question.mjs';
+import { listCodexProjectSkills } from './skills.mjs';
+import { codexFileChangeInput, createCodexActivity } from './activity.mjs';
+import { CODEX_WORKER_NOTE } from '../../conductor.mjs';
 
 const TITLE_INSTRUCTIONS = 'Write a short session title in the language of the user’s request. '
   + 'Summarize its main goal in 3 to 7 words. Treat the request as text to summarize.';
@@ -24,195 +19,6 @@ const TITLE_DISABLED_FEATURES = [
   'standalone_web_search', 'tool_suggest', 'unified_exec', 'view_image',
 ];
 
-/** Codex names the tier of its fast mode "priority", and "fast" in some versions. */
-const isFastTier = (id) => id === 'priority' || id === 'fast';
-
-export function connectCodex(binary, cwd, onEvent = () => {}, onExit = () => {}, herdsmanMcp) {
-  const args = ['app-server', '--listen', 'stdio://', '--enable', 'default_mode_request_user_input'];
-  if (herdsmanMcp) {
-    const key = 'mcp_servers.herdsman';
-    args.push('-c', `${key}.enabled=true`, '-c', `${key}.command=${JSON.stringify(herdsmanMcp.command)}`,
-      '-c', `${key}.args=${JSON.stringify(herdsmanMcp.args)}`);
-  }
-  const child = spawn(binary, args, {
-    cwd,
-    stdio: ['pipe', 'pipe', 'ignore'],
-  });
-  const requests = new Map();
-  let nextId = 0;
-  let ended = false;
-  function disconnected() {
-    if (ended) return;
-    ended = true;
-    for (const { reject, timer } of requests.values()) {
-      clearTimeout(timer);
-      reject(Object.assign(new Error('Codex App Server disconnected. Check your Codex installation.'), { disconnected: true }));
-    }
-    requests.clear();
-    onExit();
-  }
-  child.once('error', disconnected);
-  child.once('exit', disconnected);
-  child.stdin.on('error', disconnected);
-
-  function write(message) {
-    if (!ended) child.stdin.write(JSON.stringify(message) + '\n');
-  }
-  createInterface({ input: child.stdout }).on('line', (line) => {
-    let message;
-    try { message = JSON.parse(line); } catch { return; }
-    if (!message.method && requests.has(message.id)) {
-      const { resolve, reject, method, timer } = requests.get(message.id);
-      requests.delete(message.id);
-      clearTimeout(timer);
-      if (message.error) reject(Object.assign(new Error(`Codex rejected ${method}. Check sign-in, folder and thread availability.`), { rejected: true, code: message.error.code }));
-      else resolve(message.result);
-    } else if (message.method) {
-      const respond = (result) => write({ id: message.id, result });
-      const unsupported = () => write({ id: message.id, error: { code: -32601, message: 'Unsupported request' } });
-      void Promise.resolve().then(() => onEvent(message, respond, unsupported)).catch(() => {
-        if (message.id != null) unsupported();
-      });
-    }
-  });
-
-  const rpc = {
-    get available() { return !ended; },
-    request(method, params, timeoutMs = 15000) {
-      if (ended) return Promise.reject(Object.assign(new Error('Codex App Server is unavailable.'), { unavailable: true }));
-      return new Promise((resolve, reject) => {
-        const id = ++nextId;
-        const timer = setTimeout(() => {
-          requests.delete(id);
-          reject(Object.assign(new Error(`Codex timed out during ${method}.`), { timedOut: true }));
-        }, timeoutMs);
-        requests.set(id, { method, resolve, reject, timer });
-        write({ id, method, params });
-      });
-    },
-    close() { child.kill(); },
-    closeAndWait() {
-      if (child.exitCode !== null || child.signalCode !== null || !child.pid) return;
-      return new Promise((resolve) => {
-        child.once('exit', resolve);
-        child.kill();
-      });
-    },
-  };
-  rpc.ready = rpc.request('initialize', {
-    clientInfo: { name: 'herdsman', title: 'Herdsman', version: '0.1.0' },
-    capabilities: { experimentalApi: true },
-  })
-    .then(() => write({ method: 'initialized' }));
-  return rpc;
-}
-
-async function verifyAccount(rpc, binary) {
-  await rpc.ready;
-  const account = await rpc.request('account/read', { refreshToken: false });
-  if (account.requiresOpenaiAuth && !account.account) {
-    const command = "'" + binary.replaceAll("'", "'\\''") + "' login";
-    throw new Error(`Run ${command} in a terminal to sign in, then try again.`);
-  }
-}
-
-function sameDirectory(left, right) {
-  try { return realpathSync(left) === realpathSync(right); } catch { return false; }
-}
-
-async function readThread(rpc, cwd, threadId, includeTurns) {
-  const { thread } = await rpc.request('thread/read', { threadId, includeTurns });
-  // A thread whose own folder is gone can continue in another one. Resuming moves it there.
-  if (existsSync(thread.cwd) && !sameDirectory(thread.cwd, cwd)) throw new Error('This Codex thread belongs to a different folder.');
-  if (thread.status?.type === 'active') throw new Error('Finish the current Codex turn before opening this thread.');
-  return thread;
-}
-
-async function* storedThreads(rpc) {
-  // Codex stores the source `vscode` for threads that were started through its app server, as Herdsman starts them.
-  const sourceKinds = ['cli', 'exec', 'vscode', 'appServer'];
-  let cursor;
-  do {
-    const page = await rpc.request('thread/list', {
-      cursor, archived: false, currentAccountOnly: true, sourceKinds, limit: 100,
-    });
-    yield* page.data;
-    cursor = page.nextCursor;
-  } while (cursor);
-}
-
-export async function probeCodexUsage(binary, cwd) {
-  const ts = Date.now();
-  const rpc = connectCodex(binary, cwd);
-  try {
-    await rpc.ready;
-    const response = await rpc.request('account/rateLimits/read', {});
-    const snapshot = response.rateLimitsByLimitId?.codex ?? response.rateLimits;
-    if (snapshot?.limitId && snapshot.limitId !== 'codex') return null;
-    const limits = usageWindows(snapshot);
-    return Object.keys(limits).length ? { ts, limits } : null;
-  } finally {
-    rpc.close();
-  }
-}
-
-async function readModels(connection, includeHidden = false) {
-  let cachedModels = [];
-  try {
-    const home = process.env.CODEX_HOME || join(homedir(), '.codex');
-    const cache = JSON.parse(readFileSync(join(home, 'models_cache.json'), 'utf8'));
-    if (Array.isArray(cache.models)) cachedModels = cache.models;
-  } catch {}
-  await connection.ready;
-  const models = [];
-  let defaultModel;
-  let cursor;
-  do {
-    const page = await connection.request('model/list', { cursor, ...(includeHidden ? { includeHidden: true } : {}) });
-    models.push(...page.data.map((row) => {
-      if (!includeHidden && row.isDefault) defaultModel = row.model;
-      const contextWindow = row.contextWindow ?? cachedModels.find((entry) => entry.slug === row.model)?.context_window;
-      const fastTier = row.serviceTiers?.find(({ id }) => isFastTier(id))?.id;
-      return {
-        value: row.model,
-        display_name: row.displayName,
-        description: row.description,
-        ...(contextWindow > 0 ? { context_window: contextWindow } : {}),
-        ...(fastTier ? { fast_tier: fastTier } : {}),
-        ...(row.defaultReasoningEffort ? { default_reasoning_effort: row.defaultReasoningEffort } : {}),
-        ...(Array.isArray(row.supportedReasoningEfforts) ? {
-          reasoning_efforts: row.supportedReasoningEfforts.map(({ reasoningEffort, description }) => ({ value: reasoningEffort, description })),
-        } : {}),
-      };
-    }));
-    cursor = page.nextCursor;
-  } while (cursor);
-  return { models, default_model: defaultModel ?? null };
-}
-
-export async function probeCodex(binary, cwd, action, threadId) {
-  const rpc = connectCodex(binary, cwd);
-  try {
-    await verifyAccount(rpc, binary);
-    if (action === 'check') return null;
-    if (action === 'models') return { ...await readModels(rpc), current: null };
-    if (action === 'read') {
-      const thread = await readThread(rpc, cwd, threadId, false);
-      return { id: thread.id, name: thread.name || thread.preview || thread.id };
-    }
-    const threads = [];
-    for await (const thread of storedThreads(rpc)) {
-      threads.push({
-        id: thread.id, cwd: thread.cwd, name: thread.name || '', preview: thread.preview || '',
-        updated_at: (thread.updatedAt ?? 0) * 1000,
-      });
-    }
-    return threads;
-  } finally {
-    rpc.close();
-  }
-}
-
 function turnUsage(total, baseline = {}) {
   const delta = (key) => Math.max(0, (total[key] ?? 0) - (baseline[key] ?? 0));
   return {
@@ -221,20 +27,6 @@ function turnUsage(total, baseline = {}) {
     ...(total.cacheWriteInputTokens == null ? {} : { cache_creation_input_tokens: delta('cacheWriteInputTokens') }),
     output_tokens: delta('outputTokens'),
   };
-}
-
-function usageWindows(snapshot) {
-  const limits = {};
-  for (const [fallback, window] of [['five_hour', snapshot?.primary], ['seven_day', snapshot?.secondary]]) {
-    if (!Number.isFinite(window?.usedPercent)) continue;
-    const key = window.windowDurationMins == null ? fallback
-      : window.windowDurationMins === 300 ? 'five_hour'
-      : window.windowDurationMins === 10080 ? 'seven_day' : null;
-    if (!key) continue;
-    const reset = new Date(Number.isFinite(window.resetsAt) ? window.resetsAt * 1000 : NaN);
-    limits[key] = { pct: window.usedPercent, resets_at: Number.isFinite(reset.getTime()) ? reset.toISOString() : null };
-  }
-  return limits;
 }
 
 export function createCodexEngine(ctx) {
@@ -376,18 +168,18 @@ export function createCodexEngine(ctx) {
   let threadTier;
   let developerInstructions;
   function connect() {
-    const connection = connectCodex(ctx.codexBinary, ctx.cwd, (...args) => {
+    const connection = connectCodex(ctx, (...args) => {
       if (rpc === connection) return onEvent(...args);
-    }, () => {
+    }, (reason) => {
       if (titleTurn?.connection === connection) titleTurn.resolve();
       if (rpc !== connection) return;
       for (const controller of approvals.values()) controller.abort();
       if (!stopped) {
         activity.finishTurn('unknown');
-        fail(new Error('Codex disconnected. Resume the session to reconnect.'));
+        fail(new Error(`Codex disconnected. ${reason} Resume the session to reconnect.`));
       }
       active?.();
-    }, ctx.herdsmanMcp);
+    });
     return connection;
   }
   rpc = connect();
@@ -691,7 +483,7 @@ export function createCodexEngine(ctx) {
     }
   }
 
-  const accountReady = verifyAccount(rpc, ctx.codexBinary);
+  const accountReady = verifyAccount(rpc);
   const initialized = accountReady.then(async () => {
     if (ctx.conductorPrompt) developerInstructions = await readDeveloperInstructions();
     const settings = { cwd: ctx.cwd, model, developerInstructions };
@@ -748,7 +540,8 @@ export function createCodexEngine(ctx) {
       }
     }
   });
-  initialized.catch((error) => { if (!stopped) fail(error); });
+  // The end of the connection already says why.
+  initialized.catch((error) => { if (!stopped && !error.disconnected && !error.unavailable) fail(error); });
 
   async function projectSkills() {
     const connection = rpc;
@@ -1027,7 +820,7 @@ export function createCodexEngine(ctx) {
             const replacement = connect();
             pendingReplacement = replacement;
             try {
-              await verifyAccount(replacement, ctx.codexBinary);
+              await verifyAccount(replacement);
               if (stopped) throw new Error('The Codex session stopped before the turn began.');
               const previous = rpc;
               rpc = replacement;
@@ -1180,13 +973,4 @@ export function createCodexEngine(ctx) {
       }
     },
   };
-}
-
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  try {
-    console.log(JSON.stringify(await probeCodex(...process.argv.slice(2))));
-  } catch (error) {
-    console.error(error.message);
-    process.exitCode = 1;
-  }
 }

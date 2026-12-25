@@ -14,7 +14,24 @@ export function tmpDataDir() {
   return fs.mkdtempSync(path.join('/tmp', 'hsa-'));
 }
 
-export async function startSidecar({ dataDir, sid = 's1', mode = 'ask', engine = 'echo', inheritedModel, codexBinary, cwd = os.tmpdir(), projectSkillsPlugin, projectSkillsWarning, mcpServersFile, mcpDeniedFile, conductor, model, pathEnv, env } = {}) {
+/** Puts a copy of a stand-in for a CLI into a folder, as a program without an extension, like the real one. */
+export function fakeCli(dir, name) {
+  const binary = path.join(dir, name);
+  fs.writeFileSync(binary, `#!/bin/sh\nexec "${process.execPath}" "${binary}.mjs" "$@"\n`, { mode: 0o700 });
+  fs.copyFileSync(fileURLToPath(new URL(`./fixtures/fake-${name}.mjs`, import.meta.url)), `${binary}.mjs`);
+  return binary;
+}
+
+/** The launch file of a provider, as the app writes it for one start. */
+export function launchFile(dir, launch, mode = 0o600) {
+  const file = path.join(dir, 'provider-launch.json');
+  fs.rmSync(file, { force: true });
+  fs.writeFileSync(file, typeof launch === 'string' ? launch : JSON.stringify({ args: [], env: {}, unset: [], ...launch }));
+  fs.chmodSync(file, mode);
+  return file;
+}
+
+export async function startSidecar({ dataDir, sid = 's1', mode = 'ask', engine = 'echo', inheritedModel, binary, providerId, providerFile, cwd = os.tmpdir(), projectSkillsPlugin, projectSkillsWarning, mcpServersFile, mcpDeniedFile, conductor, model, pathEnv, env } = {}) {
   fs.rmSync(path.join(dataDir, 'sock', `${sid}.sock`), { force: true }); // socket cũ của tiến trình đã chết
   const args = [ENTRY, '--session', sid, '--cwd', cwd, '--engine', engine, '--permission-mode', mode, '--data-dir', dataDir];
   if (projectSkillsPlugin) args.push('--project-skills-plugin', projectSkillsPlugin);
@@ -22,7 +39,9 @@ export async function startSidecar({ dataDir, sid = 's1', mode = 'ask', engine =
   if (mcpServersFile) args.push('--mcp-servers-file', mcpServersFile);
   if (mcpDeniedFile) args.push('--mcp-denied-file', mcpDeniedFile);
   if (conductor) args.push('--herdsman-mcp', '--conductor');
-  if (codexBinary) args.push('--codex-binary', codexBinary);
+  if (binary) args.push('--binary', binary);
+  if (providerId) args.push('--provider-id', providerId);
+  if (providerFile) args.push('--provider-file', providerFile);
   if (inheritedModel) args.push('--model', inheritedModel, '--inherited-model');
   else if (model) args.push('--model', model);
   if (pathEnv) args.push('--path', pathEnv);

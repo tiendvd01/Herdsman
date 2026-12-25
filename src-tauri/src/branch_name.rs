@@ -24,10 +24,11 @@ const MAX_NAME: usize = 80;
 /// Beside letters and digits. Git allows more, but a sentence or something for a shell must not become a name.
 const MARKS: &str = "/-_.#+";
 
-/// Asks Haiku for a name. `dir` is the working folder of the call, which must not be the project.
-pub async fn suggest(cli: &Path, dir: &Path, instructions: &str, message: &str) -> AppResult<String> {
+/// Asks Haiku for a name with `claude`, the command of a Claude provider. `dir` is the working folder of the call,
+/// which must not be the project.
+pub async fn suggest(mut claude: tokio::process::Command, dir: &Path, instructions: &str, message: &str) -> AppResult<String> {
     let failed = |reason: &str| AppError::new("branch_name", reason);
-    let mut child = tokio::process::Command::new(cli)
+    let mut child = claude
         .args(["-p", &format!("You name Git branches.\n\n{instructions}\n\n{FRAME}"), "--model", "haiku", "--output-format", "text"])
         // Nothing of the user's setup is needed, and the call must not show up in their history.
         .args(["--no-session-persistence", "--strict-mcp-config", "--tools", "", "--setting-sources", ""])
@@ -144,7 +145,7 @@ mod tests {
             std::fs::write(&cli, format!("#!/bin/sh\n{script}\n")).unwrap();
             std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o700)).unwrap();
         };
-        let ask = || suggest(&cli, dir.path(), "Use the prefix team/.", "Sửa lỗi đăng nhập");
+        let ask = || suggest(tokio::process::Command::new(&cli), dir.path(), "Use the prefix team/.", "Sửa lỗi đăng nhập");
         fake("printf '%s\\n' \"$2\" > prompt.txt; cat > message.txt; echo team/login-error");
         assert_eq!(ask().await.unwrap(), "team/login-error");
         let prompt = std::fs::read_to_string(dir.path().join("prompt.txt")).unwrap();

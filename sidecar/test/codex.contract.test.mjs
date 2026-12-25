@@ -7,8 +7,8 @@ import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Client, startSidecar, tmpDataDir } from './helpers.mjs';
-import { probeCodex, probeCodexUsage } from '../src/engines/codex.mjs';
-import { createCodexActivity } from '../src/engines/codex-activity.mjs';
+import { probes } from '../src/providers/codex/probes.mjs';
+import { createCodexActivity } from '../src/providers/codex/activity.mjs';
 import { CODEX_WORKER_NOTE, CONDUCTOR_PROMPT } from '../src/conductor.mjs';
 
 test('Codex hides fast quiet hooks and shows slow hooks, warnings, and failures', ({ mock }) => {
@@ -454,14 +454,14 @@ test('Codex can list its conversations without opening a thread', async (t) => {
   const log = path.join(cwd, 'record-probe');
   fs.writeFileSync(log, '');
 
-  const catalog = await probeCodex(binary, cwd, 'models');
+  const catalog = await probes.models({ binary, cwd });
   assert.equal(catalog.default_model, 'test-model');
   assert.deepEqual(catalog.models.map(({ value, reasoning_efforts }) =>
     [value, reasoning_efforts.map(({ value }) => value)]), [
     ['test-model', ['medium', 'high']], ['limited-model', []],
   ]);
 
-  assert.deepEqual(await probeCodex(binary, cwd, 'history'), [
+  assert.deepEqual(await probes.threads({ binary, cwd }), [
     { id: 'thread-from-cli', cwd, name: 'CLI conversation', preview: 'Old prompt', updated_at: 1700000000000 },
     { id: 'other', cwd: '/', name: '', preview: 'Outside prompt', updated_at: 1700000001000 },
   ]);
@@ -472,7 +472,7 @@ test('Codex can list its conversations without opening a thread', async (t) => {
 
 test('Codex loads a thread of another folder only when that folder is gone', async (t) => {
   const dataDir = fs.realpathSync(tmpDataDir());
-  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 5 }));
   const elsewhere = path.join(dataDir, 'worktree');
   fs.mkdirSync(elsewhere);
   const binary = path.join(dataDir, 'codex-fixture');
@@ -481,7 +481,7 @@ test('Codex loads a thread of another folder only when that folder is gone', asy
     .replace("id: 'thread-from-cli', cwd,", `id: 'thread-from-cli', cwd: ${JSON.stringify(elsewhere)},`)
     // Like Codex, which moves a thread to the folder in which it is resumed.
     .replace("case 'thread/resume':", "case 'thread/resume': thread.cwd = msg.params.cwd;"));
-  const read = () => probeCodex(binary, dataDir, 'read', 'thread-from-cli');
+  const read = () => probes.thread({ binary, cwd: dataDir }, 'thread-from-cli');
   await assert.rejects(read(), /belongs to a different folder/);
   fs.rmdirSync(elsewhere);
   assert.deepEqual(await read(), { id: 'thread-from-cli', name: 'CLI conversation' });
@@ -489,7 +489,7 @@ test('Codex loads a thread of another folder only when that folder is gone', asy
   const dir = path.join(dataDir, 'sessions', 's1');
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ engine_session_id: 'thread-from-cli' }));
-  const sidecar = await startSidecar({ dataDir, cwd: dataDir, codexBinary: binary, engine: 'codex' });
+  const sidecar = await startSidecar({ dataDir, cwd: dataDir, binary, engine: 'codex' });
   t.after(() => sidecar.stop());
   const client = await Client.connect(sidecar.sock);
   t.after(() => client.close());
@@ -533,7 +533,7 @@ test('Codex lists and invokes readable project skills by folder and path', async
 
   let req = 0;
   async function withSession(cwd, sid, run) {
-    const sidecar = await startSidecar({ dataDir, sid, cwd, codexBinary: binary, engine: 'codex' });
+    const sidecar = await startSidecar({ dataDir, sid, cwd, binary, engine: 'codex' });
     let client;
     try {
       client = await Client.connect(sidecar.sock);
@@ -622,11 +622,11 @@ test('Codex lists and invokes readable project skills by folder and path', async
 
 test('Codex reads and steers a child thread identified by the parent turn', async (t) => {
   const dataDir = tmpDataDir();
-  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 5 }));
   const binary = path.join(dataDir, 'codex-fixture');
   fs.writeFileSync(binary, `#!/bin/sh\nexec "${process.execPath}" "${binary}.mjs" "$@"\n`, { mode: 0o700 });
   fs.writeFileSync(binary + '.mjs', fixture);
-  const start = () => startSidecar({ dataDir, cwd: dataDir, codexBinary: binary, engine: 'codex' });
+  const start = () => startSidecar({ dataDir, cwd: dataDir, binary, engine: 'codex' });
   let sidecar = await start();
   t.after(() => sidecar.stop());
   const client = await Client.connect(sidecar.sock);
@@ -702,7 +702,7 @@ test('Codex session shutdown drains background terminals before closing the conn
   fs.writeFileSync(binary, '#!/bin/sh\nexec "' + process.execPath + '" "' + binary + '.mjs" "$@"\n', { mode: 0o700 });
   fs.writeFileSync(binary + '.mjs', fixture);
   fs.writeFileSync(path.join(dataDir, 'late-shell-during-drain'), '');
-  const sidecar = await startSidecar({ dataDir, cwd: dataDir, codexBinary: binary, engine: 'codex' });
+  const sidecar = await startSidecar({ dataDir, cwd: dataDir, binary, engine: 'codex' });
   const client = await Client.connect(sidecar.sock);
   t.after(async () => {
     client.close();
@@ -726,7 +726,7 @@ test('A Codex session can be closed while it reconnects', async (t) => {
   const binary = path.join(dataDir, 'codex-fixture');
   fs.writeFileSync(binary, '#!/bin/sh\nexec "' + process.execPath + '" "' + binary + '.mjs" "$@"\n', { mode: 0o700 });
   fs.writeFileSync(binary + '.mjs', fixture);
-  const sidecar = await startSidecar({ dataDir, cwd: dataDir, codexBinary: binary, engine: 'codex' });
+  const sidecar = await startSidecar({ dataDir, cwd: dataDir, binary, engine: 'codex' });
   const client = await Client.connect(sidecar.sock);
   t.after(async () => {
     client.close();
@@ -757,7 +757,7 @@ test('Codex questions that do not wait for an answer reach the app with their op
   const dir = path.join(dataDir, 'sessions', 's1');
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ engine_session_id: 'thread-from-cli' }));
-  const sidecar = await startSidecar({ dataDir, codexBinary: binary, engine: 'codex' });
+  const sidecar = await startSidecar({ dataDir, binary, engine: 'codex' });
   t.after(async () => {
     await sidecar.stop();
     fs.rmSync(dataDir, { recursive: true, force: true });
@@ -788,7 +788,7 @@ test('A late Codex shutdown still closes the sidecar after reporting a timeout',
   fs.writeFileSync(binary, '#!/bin/sh\nexec "' + process.execPath + '" "' + binary + '.mjs" "$@"\n', { mode: 0o700 });
   fs.writeFileSync(binary + '.mjs', fixture);
   fs.writeFileSync(path.join(dataDir, 'slow-shutdown-init'), '');
-  const sidecar = await startSidecar({ dataDir, cwd: dataDir, codexBinary: binary, engine: 'codex' });
+  const sidecar = await startSidecar({ dataDir, cwd: dataDir, binary, engine: 'codex' });
   const client = await Client.connect(sidecar.sock);
   t.after(async () => {
     client.close();
@@ -808,7 +808,7 @@ test('Codex history, live turns, approval reconnect and interrupt use the existi
   fs.writeFileSync(binary, `#!/bin/sh\nexec "${process.execPath}" "${binary}.mjs" "$@"\n`, { mode: 0o700 });
   fs.writeFileSync(binary + '.mjs', fixture);
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
-  const usage = await probeCodexUsage(binary, os.tmpdir());
+  const usage = await probes.usage({ binary, cwd: os.tmpdir() });
   assert.deepEqual(usage.limits, {
     five_hour: { pct: 41, resets_at: new Date(1900000000 * 1000).toISOString() },
     seven_day: { pct: 6, resets_at: null },
@@ -816,7 +816,7 @@ test('Codex history, live turns, approval reconnect and interrupt use the existi
   const dir = path.join(dataDir, 'sessions', 's1');
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ engine_session_id: 'thread-from-cli' }));
-  const start = () => startSidecar({ dataDir, codexBinary: binary, engine: 'codex' });
+  const start = () => startSidecar({ dataDir, binary, engine: 'codex' });
   const first = await start();
   let client;
   async function attach(from = 0) {
@@ -970,7 +970,7 @@ test('Codex saves a generated title without adding its turn to the conversation'
   fs.writeFileSync(binary, `#!/bin/sh\nexec "${process.execPath}" "${binary}.mjs" "$@"\n`, { mode: 0o700 });
   const prompt = 'Giúp mình kiểm tra vì sao lịch hiện sai ngày lúc nửa đêm';
   fs.writeFileSync(binary + '.mjs', fixture.replace("name: 'CLI conversation', preview: 'Old prompt'", `name: null, preview: '${prompt}'`));
-  const sidecar = await startSidecar({ dataDir, codexBinary: binary, engine: 'codex' });
+  const sidecar = await startSidecar({ dataDir, binary, engine: 'codex' });
   const client = await Client.connect(sidecar.sock);
   t.after(async () => {
     client.close();
@@ -1011,7 +1011,7 @@ test('Codex sends the conductor prompt behind the instructions of the user on ev
   async function start(sid, conductor) {
     await stop();
     fs.writeFileSync(log, '');
-    sidecar = await startSidecar({ dataDir, sid, cwd: dataDir, codexBinary: binary, engine: 'codex', conductor });
+    sidecar = await startSidecar({ dataDir, sid, cwd: dataDir, binary, engine: 'codex', conductor });
     client = await Client.connect(sidecar.sock);
     await client.hello();
     await client.subscribe();
@@ -1062,17 +1062,17 @@ test('Codex sends the conductor prompt behind the instructions of the user on ev
   // A connection lost before thread/start must not leave the session waiting for a thread ID.
   fs.writeFileSync(path.join(dataDir, 'config-crash'), '');
   await start('config-crash', true);
-  await client.waitFor((event) => event.type === 'assistant_message' && event.blocks[0].text.startsWith('Codex App Server'));
+  await client.waitFor((event) => event.type === 'assistant_message' && event.blocks[0].text.startsWith('Codex disconnected.'));
   assert.ok(!meta('config-crash').assigning_engine_id);
 });
 
 test('Codex streams and replays transcript activity before and after reconnecting', async (t) => {
   const dataDir = tmpDataDir();
-  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 5 }));
   const binary = path.join(dataDir, 'codex-fixture');
   fs.writeFileSync(binary, `#!/bin/sh\nexec "${process.execPath}" "${binary}.mjs" "$@"\n`, { mode: 0o700 });
   fs.writeFileSync(binary + '.mjs', fixture.replace("name: 'CLI conversation', preview: 'Old prompt'", "name: null, preview: '  Show   activity  '"));
-  const sidecar = await startSidecar({ dataDir, codexBinary: binary, engine: 'codex' });
+  const sidecar = await startSidecar({ dataDir, binary, engine: 'codex' });
   t.after(() => sidecar.stop());
   async function connect() {
     const client = await Client.connect(sidecar.sock);
@@ -1144,7 +1144,7 @@ test('Codex replaces an unused thread only when its metadata was not recovered',
     { seq: 2, type: 'codex_history_imported' },
   ];
   fs.writeFileSync(path.join(dir, 'events.ndjson'), events.map((event) => JSON.stringify(event)).join('\n') + '\n');
-  const sidecar = await startSidecar({ dataDir, codexBinary: binary, engine: 'codex' });
+  const sidecar = await startSidecar({ dataDir, binary, engine: 'codex' });
   let client;
   try {
     client = await Client.connect(sidecar.sock);
@@ -1160,7 +1160,7 @@ test('Codex replaces an unused thread only when its metadata was not recovered',
     engine_session_id: 'unused-thread', recovered_identity: true,
   }));
   fs.writeFileSync(path.join(dir, 'events.ndjson'), events.map((event) => JSON.stringify(event)).join('\n') + '\n');
-  const recovered = await startSidecar({ dataDir, codexBinary: binary, engine: 'codex' });
+  const recovered = await startSidecar({ dataDir, binary, engine: 'codex' });
   try {
     client = await Client.connect(recovered.sock);
     await client.hello();
@@ -1180,7 +1180,7 @@ test('an idle Codex prompt survives a process crash between turn/start and its r
   const binary = path.join(dataDir, 'codex-fixture');
   fs.writeFileSync(binary, `#!/bin/sh\nexec "${process.execPath}" "${binary}.mjs" "$@"\n`, { mode: 0o700 });
   fs.writeFileSync(binary + '.mjs', fixture);
-  const options = { dataDir, cwd: dataDir, codexBinary: binary, engine: 'codex', env: { ...process.env, CODEX_HOME: dataDir } };
+  const options = { dataDir, cwd: dataDir, binary, engine: 'codex', env: { ...process.env, CODEX_HOME: dataDir } };
   const gate = path.join(dataDir, 'hold-turn-reply');
   const received = path.join(dataDir, 'received-turn');
   fs.writeFileSync(gate, '');
@@ -1220,7 +1220,7 @@ test('an idle Codex prompt survives a process crash between turn/start and its r
 
 test('Codex applies the selected effort, resets to the defaults of the folder, and rejects before logging a draft', async (t) => {
   const dataDir = fs.realpathSync(tmpDataDir());
-  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 5 }));
   const binary = path.join(dataDir, 'codex-fixture');
   fs.writeFileSync(binary, `#!/bin/sh\nexec "${process.execPath}" "${binary}.mjs" "$@"\n`, { mode: 0o700 });
   fs.writeFileSync(binary + '.mjs', fixture);
@@ -1228,7 +1228,7 @@ test('Codex applies the selected effort, resets to the defaults of the folder, a
     models: [{ slug: 'limited-model', context_window: 2000 }],
   }));
   const sidecar = await startSidecar({
-    dataDir, sid: 'reasoning', codexBinary: binary, engine: 'codex', env: { ...process.env, CODEX_HOME: dataDir },
+    dataDir, sid: 'reasoning', binary, engine: 'codex', env: { ...process.env, CODEX_HOME: dataDir },
   });
   t.after(() => sidecar.stop());
   const client = await Client.connect(sidecar.sock);
@@ -1304,13 +1304,13 @@ test('Codex applies the selected effort, resets to the defaults of the folder, a
 
 test('Codex sends the tier of its fast mode only for a model that has one, also after a restart', { timeout: 15000 }, async (t) => {
   const dataDir = fs.realpathSync(tmpDataDir());
-  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 5 }));
   const binary = path.join(dataDir, 'codex-fixture');
   fs.writeFileSync(binary, `#!/bin/sh\nexec "${process.execPath}" "${binary}.mjs" "$@"\n`, { mode: 0o700 });
   fs.writeFileSync(binary + '.mjs', fixture);
   let req = 0;
   async function open() {
-    const sidecar = await startSidecar({ dataDir, sid: 'fast', codexBinary: binary, engine: 'codex' });
+    const sidecar = await startSidecar({ dataDir, sid: 'fast', binary, engine: 'codex' });
     const client = await Client.connect(sidecar.sock);
     t.after(async () => { client.close(); await sidecar.stop(); });
     await client.hello();
@@ -1358,7 +1358,7 @@ test('Codex explicitly steers the identified main turn without enqueuing or repl
   const binary = path.join(dataDir, 'codex-fixture');
   fs.writeFileSync(binary, '#!/bin/sh\nexec "' + process.execPath + '" "' + binary + '.mjs" "$@"\n', { mode: 0o700 });
   fs.writeFileSync(binary + '.mjs', fixture);
-  const sidecar = await startSidecar({ dataDir, codexBinary: binary, engine: 'codex' });
+  const sidecar = await startSidecar({ dataDir, binary, engine: 'codex' });
   const client = await Client.connect(sidecar.sock);
   try {
     await client.hello();
@@ -1407,7 +1407,7 @@ test('Codex queue waits for approval, preserves attachments and pauses on reject
   const binary = path.join(dataDir, 'codex-fixture');
   fs.writeFileSync(binary, '#!/bin/sh\nexec "' + process.execPath + '" "' + binary + '.mjs" "$@"\n', { mode: 0o700 });
   fs.writeFileSync(binary + '.mjs', fixture);
-  const sidecar = await startSidecar({ dataDir, codexBinary: binary, engine: 'codex' });
+  const sidecar = await startSidecar({ dataDir, binary, engine: 'codex' });
   const client = await Client.connect(sidecar.sock);
   try {
     await client.hello();
@@ -1450,11 +1450,11 @@ test('Codex queue waits for approval, preserves attachments and pauses on reject
 
 test('Codex edits a prompt in the same thread and replays the rewind boundary', async (t) => {
   const dataDir = tmpDataDir();
-  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 5 }));
   const binary = path.join(dataDir, 'codex-fixture');
   fs.writeFileSync(binary, `#!/bin/sh\nexec "${process.execPath}" "${binary}.mjs" "$@"\n`, { mode: 0o700 });
   fs.writeFileSync(binary + '.mjs', fixture);
-  let sidecar = await startSidecar({ dataDir, cwd: dataDir, codexBinary: binary, engine: 'codex' });
+  let sidecar = await startSidecar({ dataDir, cwd: dataDir, binary, engine: 'codex' });
   t.after(() => sidecar.stop());
   const client = await Client.connect(sidecar.sock);
   t.after(() => client.close());
@@ -1496,7 +1496,7 @@ test('Codex edits a prompt in the same thread and replays the rewind boundary', 
   const metaPath = path.join(dataDir, 'sessions', 's1', 'meta.json');
   const recovery = { before_seq: edited.seq, edit_id: randomUUID(), turn_id: edited.codex_turn_id };
   fs.writeFileSync(metaPath, JSON.stringify({ ...JSON.parse(fs.readFileSync(metaPath, 'utf8')), pending_codex_rewind: recovery }));
-  sidecar = await startSidecar({ dataDir, cwd: dataDir, codexBinary: binary, engine: 'codex' });
+  sidecar = await startSidecar({ dataDir, cwd: dataDir, binary, engine: 'codex' });
   const replay = await Client.connect(sidecar.sock);
   t.after(() => replay.close());
   await replay.hello();

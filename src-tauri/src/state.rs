@@ -2,7 +2,7 @@
 use crate::hc::{Hc, Terminal};
 use parking_lot::Mutex;
 use rusqlite::Connection;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -30,6 +30,10 @@ pub struct AppState {
     pub wake: tokio::sync::Notify,
     /// Cancels a session that is being started, by the ID that the frontend gave the start.
     pub starts: Mutex<HashMap<String, tokio::sync::watch::Sender<bool>>>,
+    /// The secrets of providers that were read from the Keychain, by their IDs. None when the Keychain did not give the value.
+    pub provider_secrets: Arc<Mutex<HashMap<String, Option<String>>>>,
+    /// The providers that the last check found signed out.
+    pub signed_out: Mutex<HashSet<String>>,
 }
 
 impl AppState {
@@ -56,6 +60,8 @@ impl AppState {
             secrets: Arc::new(crate::secrets::MemorySecrets::default()),
             wake: tokio::sync::Notify::new(),
             starts: Mutex::new(HashMap::new()),
+            provider_secrets: Default::default(),
+            signed_out: Default::default(),
         }
     }
 

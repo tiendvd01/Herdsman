@@ -3,7 +3,7 @@
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
 import { emit } from '@tauri-apps/api/event';
 import type { GitIndexStatus, TerminalRef } from './api';
-import type { AccountUsageSnapshot, OrchestrationWorker, Place, Project, ProjectAction, ProjectSettings, Session, SessionStatus, UserQuestion, Worktree } from './types';
+import type { AccountUsageSnapshot, OrchestrationWorker, Place, Project, ProjectAction, ProjectSettings, Provider, ProviderStatus, Session, SessionStatus, UserQuestion, Worktree } from './types';
 import { useSessionStore } from '@/stores/useSessionStore';
 
 const now = Date.now();
@@ -27,7 +27,7 @@ const FIX_LOGIN = worktree('fix-login');
 const WORKTREES: Record<string, Worktree[]> = { p1: [FIX_LOGIN, worktree('dark-mode')] };
 const S = (id: string, project: Pick<Project, 'id' | 'path'>, title: string | null, status: SessionStatus, values: Partial<Session> = {}, tree?: Worktree): Session => ({
   id, project_id: project.id, work_dir: tree?.path ?? project.path, worktree: !!tree, branch: tree?.branch ?? null,
-  engine: 'claude', hc_terminal: `t${id}`, title, status, permission_mode: 'ask', model: 'claude-opus-5-5', reasoning_effort: null,
+  engine: 'claude', provider_id: values.engine ?? 'claude', hc_terminal: `t${id}`, title, status, permission_mode: 'ask', model: 'claude-opus-5-5', reasoning_effort: null,
   engine_session_id: null, earlier_threads: [], last_seen_seq: 0, listed: true, coordinator_id: null, folder_missing: false, completed_at: null,
   created_at: now - 36e5, updated_at: now - 6e4, ended_at: null, ...values,
 });
@@ -38,6 +38,11 @@ const SESSIONS = [
   S('s3', P, 'Split the store', 'idle', { permission_mode: 'bypass', completed_at: now - 17e4 }),
   S('codex-reasoning', P, 'Review store changes', 'idle', { engine: 'codex', model: 'codex-preview', completed_at: now - 3 * 36e5 }),
   S('s6', P, 'Rework the settings page', 'blocked'),
+  S('personal-1', P, 'Translate the landing page', 'idle', { provider_id: 'personal', completed_at: now - 4 * 36e5 }),
+  S('personal-2', P, 'Fix the export', 'idle', {
+    provider_id: 'personal', model: 'claude-sonnet-5-5', completed_at: now - 5 * 36e5,
+    earlier_threads: [{ engine: 'claude', provider_id: 'claude', engine_session_id: 'claude-personal-2' }],
+  }),
   S('s4', P2, 'Rate limit', 'error', { completed_at: now - 26 * 36e5 }),
   // Its result was not looked at yet.
   S('s5', P2, 'Add request IDs', 'idle', { completion_seq: 2, completed_at: now - 5 * 6e4 }),
@@ -56,7 +61,7 @@ const WORKERS: OrchestrationWorker[] = [
   SESSIONS.push(S(id, P, title, blocked ? 'blocked' : 'working', { engine, model, coordinator_id: 's3', created_at: now - 26e4 }, tree));
   return {
     id: `dispatch-${id}`, worker_session_id: id, title, spec: `${title}. Run the related tests and report back.`,
-    engine, model, branch: branch!, state: blocked ? 'blocked' : 'running', note, result: null, created_at: now - 26e4, started_at: now - 25e4 + index * 7e4, finished_at: null,
+    engine, provider_id: engine, model, branch: branch!, state: blocked ? 'blocked' : 'running', note, result: null, created_at: now - 26e4, started_at: now - 25e4 + index * 7e4, finished_at: null,
     pending: blocked ? [{ id: 'perm_9', tool: 'Bash', input: { command: 'pnpm exec vitest run tests/unit/import.test.ts', description: 'Run the new tests' }, cwd: work_dir, ts: now - 1e4 }] : [],
   };
 });
@@ -67,6 +72,52 @@ const updateWorker = (id: string, change: Partial<OrchestrationWorker>) => {
   void emit('orchestration:changed', {});
 };
 const sessionOf = (id?: string | null) => SESSIONS.find((session) => session.id === id);
+
+const newProvider = (id: string, engine: Provider['engine'], name: string, values: Partial<Provider> = {}): Provider => ({
+  id, engine, name, color: null, enabled: true, removed: false, binary: null, home: null, args: [], env: [], usage: true,
+  models: { hidden: [], favorites: [], order: [], custom: [] }, ...values,
+});
+let providers = [
+  newProvider('claude', 'claude', 'Claude'),
+  newProvider('personal', 'claude', 'Personal', {
+    color: 1, home: '/Users/dev/.claude-personal',
+    models: { hidden: ['claude-opus-4-7', 'claude-opus-4-8'], favorites: ['claude-haiku-5-5'], order: [], custom: ['glm-5'] },
+  }),
+  newProvider('codex', 'codex', 'Codex'),
+];
+const signedOut = (engine: Provider['engine'], home: string): ProviderStatus => ({
+  binary: `/usr/local/bin/${engine}`, managed: false, home, version: engine === 'codex' ? '0.178.0' : '2.1.352', newest: engine === 'codex' ? '0.180.0' : '2.1.352',
+  signed_in: false, account: null, plan: null, method: null, problem: null,
+});
+const signIn = (plan: string, account: string) => ({ signed_in: true, plan, account, method: 'subscription' as const });
+const providerStates: Record<string, ProviderStatus> = {
+  claude: { ...signedOut('claude', '/Users/dev/.claude'), ...signIn('Team', 'dev@example.com') },
+  personal: signedOut('claude', '/Users/dev/.claude-personal'),
+  codex: { ...signedOut('codex', '/Users/dev/.codex'), ...signIn('Plus', 'dev@example.com') },
+};
+const providerOf = (id: string) => {
+  const provider = providers.find((provider) => provider.id === id);
+  if (!provider) throw { code: 'provider_unknown', message: 'Herdsman does not know this provider.' };
+  return provider;
+};
+/** What the backend checks before it starts an agent. */
+const usableProvider = (id: string) => {
+  const provider = providerOf(id);
+  const refuse = (code: string, message: string) => { throw { code, message }; };
+  if (provider.removed) refuse('provider_removed', `${provider.name} was removed. Go on with a model of another provider.`);
+  if (!provider.enabled) refuse('provider_off', `${provider.name} is turned off. Turn it on in Settings → Providers.`);
+  if (!providerStates[id].signed_in) refuse('provider_signed_out', `${provider.name} is not signed in. Sign in under Settings → Providers.`);
+  return provider;
+};
+const providersChanged = () => void emit('providers:changed', {});
+/** A conversation that was held in a terminal with the folder of Personal. */
+const invoices = (query: string, projectId?: string) => {
+  const { enabled, removed } = providerOf('personal');
+  return enabled && !removed && (!projectId || projectId === P.id) && 'collect the invoices'.includes(query.trim().toLowerCase()) ? [{
+    claude_session_id: 'cli-invoices', provider_id: 'personal', session_id: sessionOf('cli-invoices')?.id ?? null, cwd: P.path, title: 'Collect the invoices', snippet: '',
+    updated_at: now - 3e5, project_id: P.id, project_name: P.name,
+  }] : [];
+};
 
 const t = (seq: number, e: Record<string, unknown>) => ({ seq, ts: now, ...e });
 const LOGIN_PROMPT = 'Draw the OAuth login flow, with a comparison table and a chart of failed logins per day, then update the README.';
@@ -139,6 +190,20 @@ const extraEvents: Record<string, Record<string, unknown>[]> = {
     t(3, { ts: now - 2e5, type: 'user_message', text: '[Herdsman] Worker "Split the store slices" has ended. Read its outcome with worker_list, then continue toward the user\'s goal.', source: 'worker' }),
     t(4, { ts: now - 17e4, type: 'assistant_message', message_id: 'c2', blocks: [{ kind: 'text', text: 'The slices are split on `herdsman/store-slices`, and the store tests pass. A new worker now adds regression tests, while "Fix import validation" is still running.' }] }),
   ],
+  'personal-1': [
+    t(1, { ts: now - 4 * 36e5, type: 'session_started', engine: 'claude', provider_id: 'personal', model: 'claude-opus-5-5', cwd: P.path, permission_mode: 'ask', resumed: false }),
+    t(2, { ts: now - 4 * 36e5, type: 'user_message', text: 'Translate the landing page into French.', source: 'app' }),
+    t(3, { ts: now - 4 * 36e5, type: 'assistant_message', message_id: 'p1', blocks: [{ kind: 'text', text: 'The French page is in `src/pages/fr.md`.' }] }),
+  ],
+  'personal-2': [
+    t(1, { ts: now - 6 * 36e5, type: 'session_started', engine: 'claude', provider_id: 'claude', model: 'claude-opus-5-5', cwd: P.path, permission_mode: 'ask', resumed: false }),
+    t(2, { ts: now - 6 * 36e5, type: 'user_message', text: 'The export drops the last row. Plan a fix.', source: 'app' }),
+    t(3, { ts: now - 6 * 36e5, type: 'assistant_message', message_id: 'x1', blocks: [{ kind: 'text', text: '1. Reproduce it with a test.\n2. Fix the loop in `src/session.ts`.' }] }),
+    t(4, { ts: now - 5 * 36e5, type: 'agent_switched', from: 'claude', to: 'claude', from_provider_id: 'claude', to_provider_id: 'personal', model: 'claude-sonnet-5-5', seen_seq: 0 }),
+    t(5, { ts: now - 5 * 36e5, type: 'session_started', engine: 'claude', provider_id: 'personal', model: 'claude-sonnet-5-5', cwd: P.path, permission_mode: 'ask', resumed: false }),
+    t(6, { ts: now - 5 * 36e5, type: 'user_message', text: 'Do step 1.', source: 'app' }),
+    t(7, { ts: now - 5 * 36e5, type: 'assistant_message', message_id: 'x2', blocks: [{ kind: 'text', text: 'The test fails, as expected. Step 2 is next.' }] }),
+  ],
   s5: [
     t(1, { ts: now - 6 * 6e4, type: 'user_message', text: 'Give every request an ID and add it to the logs.', source: 'app' }),
     t(2, { ts: now - 5 * 6e4, type: 'assistant_message', message_id: 'r1', blocks: [{ kind: 'text', text: 'Every request now has an ID, and the log lines name it.' }] }),
@@ -193,6 +258,49 @@ export function installDevMock() {
       switch (cmd) {
         case 'account_usage':
           return a.provider === 'claude' ? claudeUsage() : null;
+        case 'provider_list':
+          return structuredClone(providers);
+        case 'provider_add': {
+          const { engine, name, color, home } = args as Pick<Provider, 'engine' | 'name' | 'color' | 'home'>;
+          if (providers.some((other) => !other.removed && other.name.toLowerCase() === name.trim().toLowerCase())) {
+            throw { code: 'invalid_provider', message: `Another provider has the name ${name.trim()}.` };
+          }
+          const owner = home && providers.find((other) => other.engine === engine && other.home === home);
+          if (owner && !owner.removed) throw { code: 'invalid_provider', message: `This folder belongs to ${owner.name}.` };
+          const added = owner ? Object.assign(owner, { name: name.trim(), color, removed: false, enabled: true })
+            : newProvider(crypto.randomUUID(), engine, name.trim(), { color, home });
+          if (!owner) providers = [...providers, added].sort((x, y) => x.engine.localeCompare(y.engine));
+          providerStates[added.id] ??= home ? signedOut(engine, home) : { ...providerStates[engine] };
+          providersChanged();
+          return structuredClone(added);
+        }
+        case 'provider_change': {
+          const { change } = args as { change: Partial<Provider> };
+          const provider = Object.assign(providerOf(a.id), change);
+          provider.env = provider.env.map((entry) => entry.secret ? { ...entry, value: null } : entry);
+          providersChanged();
+          return structuredClone(provider);
+        }
+        case 'provider_remove': {
+          const provider = providerOf(a.id);
+          const { id, engine, name, color, home } = provider;
+          // Only the name, the color and the folder stay.
+          Object.assign(provider, newProvider(id, engine, name, { color, home, removed: true, enabled: false }));
+          providersChanged();
+          return null;
+        }
+        case 'provider_status':
+          return new Promise((resolve) => setTimeout(() => resolve({ ...providerStates[a.id] }), a.id === 'codex' ? 1500 : 400));
+        case 'provider_sign_in':
+          // As if the user finished in the browser some seconds later.
+          setTimeout(() => Object.assign(providerStates[a.id], signIn('Max', `${providerOf(a.id).name.toLowerCase()}@example.com`)), 6000);
+          return { address: `m${++mockSeq}`, state: 'live' };
+        case 'provider_update':
+          return new Promise((resolve) => setTimeout(() => {
+            const state = providerStates[a.id];
+            state.version = state.newest;
+            resolve(`Updated to ${state.version}.`);
+          }, 2000));
         case 'font_families':
           return ['Andale Mono', 'Arial', 'Avenir Next', 'Courier New', 'DejaVu Sans Mono', 'Georgia', 'Helvetica Neue', 'Inter', 'JetBrains Mono', 'Menlo', 'Monaco', 'SF Mono', 'SF Pro', 'Times New Roman', 'Verdana'];
         case 'theme_files':
@@ -203,8 +311,6 @@ export function installDevMock() {
           return [
             { name: 'hc', path: '/usr/local/bin/hc', status: 'connected', version: 'hc 0.1.21' },
             { name: 'Node.js', path: '/usr/local/bin/node', status: 'detected', version: null },
-            { name: 'Codex', path: '/usr/local/bin/codex', status: 'detected', version: null },
-            { name: 'Claude Code', path: '/usr/local/bin/claude', status: 'detected', version: null },
             { name: 'Neovim', path: '/usr/local/bin/nvim', status: 'detected', version: null },
             { name: 'Git', path: '/usr/bin/git', status: 'detected', version: null },
             { name: 'TypeScript language server', path: null, status: 'missing', version: null },
@@ -333,6 +439,7 @@ export function installDevMock() {
           return WORKTREES[a.projectId] ?? [];
         case 'session_create':
           return (async () => {
+            const { engine } = usableProvider(a.provider);
             const project = projects.find(({ id }) => id === a.projectId)!;
             const { place } = args as { place: Place };
             const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -362,7 +469,7 @@ export function installDevMock() {
             void tell('agent', 'running');
             await wait(800);
             const session = S(crypto.randomUUID(), project, a.title ?? null, 'idle', {
-              engine: a.engine as Session['engine'], model: null, permission_mode: (a.permissionMode ?? 'ask') as Session['permission_mode'], created_at: Date.now(),
+              engine, provider_id: a.provider, model: null, permission_mode: (a.permissionMode ?? 'ask') as Session['permission_mode'], created_at: Date.now(),
             }, tree);
             SESSIONS.push(session);
             sessionsChanged(project.id);
@@ -381,7 +488,7 @@ export function installDevMock() {
         }
         case 'session_close': {
           const session = SESSIONS.find(({ id }) => id === a.id)!;
-          session.listed = false;
+          Object.assign(session, { listed: false, status: 'done' });
           if ((args as { options: { delete_worktree?: boolean } }).options.delete_worktree) {
             WORKTREES[session.project_id] = WORKTREES[session.project_id].filter(({ path }) => path !== session.work_dir);
             session.folder_missing = true;
@@ -396,7 +503,7 @@ export function installDevMock() {
           return SESSIONS.filter((session) => session.listed && session.work_dir === folderOf(a)).map(({ id }) => id);
         }
         case 'model_catalog':
-          return a.engine === 'codex' ? { models: CODEX_MODELS, current: null, default_model: 'codex-preview' }
+          return providerOf(a.provider).engine === 'codex' ? { models: CODEX_MODELS, current: null, default_model: 'codex-preview' }
             : { models: MODELS, current: null, default_model: 'claude-opus-5-5' };
         case 'folder_terminal_list':
           return [...terminals[folderOf(a)] ?? []];
@@ -430,9 +537,11 @@ export function installDevMock() {
           sessionsChanged(session.project_id);
           return { ...session };
         }
-        case 'session_open':
-          setTimeout(() => emit('session:events', { session_id: a.id, closed: !sessionOf(a.id)?.listed, synced: sessionOf(a.id)?.listed, events: [...(a.id === 's1' ? EVENTS : ['s2', 'wk1', 'wk2'].includes(a.id) ? EVENTS.slice(0, 2) : []), ...(extraEvents[a.id] ?? [])] }), 50);
+        case 'session_open': {
+          const closed = sessionOf(a.id)?.status === 'done';
+          setTimeout(() => emit('session:events', { session_id: a.id, closed, synced: !closed, events: [...(a.id === 's1' ? EVENTS : ['s2', 'wk1', 'wk2'].includes(a.id) ? EVENTS.slice(0, 2) : []), ...(extraEvents[a.id] ?? [])] }), 50);
           return null;
+        }
         case 'session_list_models':
           if (sessionOf(a.id)?.engine === 'codex') return { current: 'codex-preview', models: CODEX_MODELS, fast_mode: sessionFast[a.id] ?? false };
           return {
@@ -440,25 +549,32 @@ export function installDevMock() {
             default_reasoning_effort: 'high', fast_mode: sessionFast[a.id] ?? false,
           };
         case 'session_switch_agent': {
-          const { id, engine, model } = args as { id: string; engine: Session['engine']; model: string };
+          const { id, provider, model } = args as { id: string; provider: string; model: string };
+          const { engine } = usableProvider(provider);
           const session = sessionOf(id)!;
           return new Promise((resolve, reject) => setTimeout(() => {
-            // The first try in this session fails, like an agent that is not signed in.
+            // The first try in this session fails, like an agent that does not start.
             if (id === 's5' && !session.earlier_threads.length) {
-              session.earlier_threads = [{ engine, engine_session_id: null }];
-              return reject({ code: 'agent_switch_failed', message: 'The agent did not start, so the session keeps the one it had. Sign in to Codex with codex login.' });
+              session.earlier_threads = [{ engine, provider_id: provider, engine_session_id: null }];
+              return reject({ code: 'agent_switch_failed', message: 'The agent did not start, so the session keeps the one it had. Codex did not answer.' });
             }
-            const from = session.engine;
-            Object.assign(session, { engine, model, reasoning_effort: null, earlier_threads: [{ engine: from, engine_session_id: `${from}-${id}` }] });
+            const { engine: from, provider_id: left, status } = session;
+            Object.assign(session, {
+              engine, provider_id: provider, model, listed: true, status: 'idle', reasoning_effort: from === engine ? session.reasoning_effort : null,
+              earlier_threads: [{ engine: from, provider_id: left, engine_session_id: `${left}-${id}` }],
+            });
             sessionModel[id] = model;
             delete sessionFast[id];
-            const event = { ts: Date.now(), engine, model, permission_mode: session.permission_mode, cwd: session.work_dir };
+            const event = { ts: Date.now(), engine, provider_id: provider, model, permission_mode: session.permission_mode, cwd: session.work_dir };
             const events = [
-              { ...event, seq: ++mockSeq, type: 'agent_switched', from, to: engine, seen_seq: 0 },
+              { ...event, seq: ++mockSeq, type: 'agent_switched', from, to: engine, from_provider_id: left, to_provider_id: provider, seen_seq: 0 },
               { ...event, seq: ++mockSeq, type: 'session_started', resumed: true },
             ];
             (extraEvents[id] ??= []).push(...events);
-            void emit('session:events', { session_id: id, events });
+            // The view of a session whose agent had ended does not get events any more.
+            if (status !== 'done') void emit('session:events', { session_id: id, events });
+            void emit('status:changed', { session_id: id, project_id: session.project_id, state: 'idle' });
+            sessionsChanged(session.project_id);
             resolve({ ...session });
           }, 1200));
         }
@@ -636,13 +752,14 @@ export function installDevMock() {
           const query = a.query.trim().toLowerCase();
           const snippet = query && message.toLowerCase().includes(query) ? message : '';
           const show = (!a.projectId || a.projectId === P2.id) && (title.toLowerCase().includes(query) || !!snippet);
-          return { partial: false, hits: show ? [{
-            claude_session_id: 'cli-review', session_id: sessionOf('cli-review')?.id ?? null, cwd: P2.path, title, snippet,
+          const hits = show && providerOf('claude').enabled ? [{
+            claude_session_id: 'cli-review', provider_id: 'claude', session_id: sessionOf('cli-review')?.id ?? null, cwd: P2.path, title, snippet,
             updated_at: now - 2e5, project_id: P2.id, project_name: P2.name,
-          }] : [] };
+          }] : [];
+          return { partial: false, hits: [...hits, ...invoices(query, a.projectId)] };
         }
         case 'history_codex':
-          return !a.projectId || a.projectId === P.id ? [{
+          return a.provider === 'codex' && (!a.projectId || a.projectId === P.id) ? [{
             id: 'codex-cli-review', cwd: FIX_LOGIN.path, name: 'Review retry behavior',
             preview: 'Check how retries handle expired sessions.', updated_at: now - 1e5, project_name: P.name,
           }] : [];
@@ -662,19 +779,24 @@ export function installDevMock() {
         }
         case 'claude_search': {
           const text = 'Draw the OAuth login flow';
-          if (!text.toLowerCase().includes(a.query.trim().toLowerCase()) || (a.projectId && a.projectId !== P.id)) return [];
+          const found = invoices(a.query, a.projectId);
+          if (!text.toLowerCase().includes(a.query.trim().toLowerCase()) || (a.projectId && a.projectId !== P.id)) return found;
           return [{
-            claude_session_id: 'c1', session_id: 's1', cwd: FIX_LOGIN.path, title: 'Fix login OAuth',
+            claude_session_id: 'c1', provider_id: 'claude', session_id: 's1', cwd: FIX_LOGIN.path, title: 'Fix login OAuth',
             snippet: text, updated_at: now, project_id: P.id, project_name: P.name,
-          }];
+          }, ...found];
         }
-        case 'claude_open': {
-          if (a.claudeSessionId !== 'cli-review') return SESSIONS[0];
-          const session = sessionOf('cli-review')
-            ?? S('cli-review', P2, 'Review CLI changes', 'done', { engine_session_id: 'cli-review', listed: false });
+        case 'claude_open':
+        case 'codex_history_open': {
+          const id = a.claudeSessionId ?? a.threadId;
+          const session = sessionOf(id) ?? S(id, id === 'cli-review' ? P2 : P, a.title ?? (id === 'cli-review' ? 'Review CLI changes' : 'Collect the invoices'),
+            a.threadId ? 'idle' : 'done', { engine: providerOf(a.provider).engine, provider_id: a.provider, engine_session_id: id, listed: !!a.threadId });
           if (!SESSIONS.includes(session)) {
             SESSIONS.push(session);
-            extraEvents[session.id] = [t(3, { type: 'assistant_message', message_id: 'cli', blocks: [{ kind: 'text', text: 'Check the release notes before shipping.' }] })];
+            extraEvents[id] = [
+              t(2, { type: 'user_message', text: session.title, source: 'app' }),
+              t(3, { type: 'assistant_message', message_id: 'cli', blocks: [{ kind: 'text', text: 'This is what the conversation held before.' }] }),
+            ];
           }
           return session;
         }

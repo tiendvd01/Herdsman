@@ -1,14 +1,15 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RightPanel } from '@/components/panels/RightPanel';
 import { Toaster } from '@/components/ui/toast';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { api } from '@/lib/api';
 import { qk } from '@/lib/queries';
 import type { ClaudeHit, CodexHistoryEntry, Project, Session, StoredHistoryEntry } from '@/lib/types';
+import { useProviderStore } from '@/stores/useProviderStore';
 import { useUiStore } from '@/stores/useUiStore';
-import { testSession } from './testSession';
+import { testProvider, testProviders, testSession } from './testSession';
 
 vi.mock('@/lib/api', () => ({
   api: {
@@ -30,7 +31,7 @@ const saved: StoredHistoryEntry = {
 const entry = (values: Partial<Session>, project_name = 'Project'): StoredHistoryEntry =>
   ({ ...saved, project_name, session: { ...saved.session, ...values } });
 const duplicate: ClaudeHit = {
-  claude_session_id: 'c1', session_id: 's1', cwd: '/project', title: 'Original CLI title',
+  claude_session_id: 'c1', provider_id: 'claude', session_id: 's1', cwd: '/project', title: 'Original CLI title',
   snippet: 'A CLI query', updated_at: 25, project_id: 'p1', project_name: 'Project',
 };
 const standalone: ClaudeHit = {
@@ -62,6 +63,7 @@ beforeEach(() => {
   vi.mocked(api.historyCodex).mockResolvedValue([]);
   vi.mocked(api.historyClaudeRunning).mockResolvedValue([]);
   useUiStore.setState({ rightOpen: true, rightTab: 'history', projectId: 'p1', sessionByProject: { p1: null, p2: null }, statuses: {} });
+  useProviderStore.setState(useProviderStore.getInitialState(), true);
 });
 
 function renderPanel() {
@@ -229,7 +231,7 @@ it('browses all projects without a selected one, and selects the project that is
   expect(api.claudeOpen).not.toHaveBeenCalled();
   fireEvent.click(row);
   await waitFor(() => expect(useUiStore.getState()).toMatchObject({ projectId: 'p-new', sessionByProject: { 'p-new': 's-new' } }));
-  expect(api.claudeOpen).toHaveBeenCalledWith('c2');
+  expect(api.claudeOpen).toHaveBeenCalledWith('c2', 'claude');
   // The new project does not narrow the list.
   expect(scope(panel).textContent).toBe('All projects');
   expect(useUiStore.getState().rightTab).toBe('history');
@@ -244,7 +246,7 @@ it('finds a linked Codex session by CLI preview and opens the stored session onc
   ]);
   const panel = renderPanel();
   await within(panel).findByRole('button', { name: /Independent Codex/ });
-  expect(api.historyCodex).toHaveBeenLastCalledWith('p1');
+  expect(api.historyCodex).toHaveBeenLastCalledWith('codex', 'p1');
   fireEvent.change(within(panel).getByRole('searchbox'), { target: { value: 'REVIEW prompt' } });
   await waitFor(() => expect(within(panel).getAllByRole('listitem')).toHaveLength(1));
   const linkedRow = within(panel).getByRole('button', { name: /Managed Codex/ });
@@ -256,10 +258,10 @@ it('finds a linked Codex session by CLI preview and opens the stored session onc
 
 it('lists a session that changed its agent once, whichever conversation is found', async () => {
   const both = entry({
-    engine: 'codex', engine_session_id: 'now', title: 'Went to Codex', earlier_threads: [{ engine: 'claude', engine_session_id: 'c1' }],
+    engine: 'codex', engine_session_id: 'now', title: 'Went to Codex', earlier_threads: [{ engine: 'claude', provider_id: 'claude', engine_session_id: 'c1' }],
   });
   const returned = entry({
-    id: 's2', engine_session_id: 'c3', title: 'Back to Claude', earlier_threads: [{ engine: 'codex', engine_session_id: 'before' }],
+    id: 's2', engine_session_id: 'c3', title: 'Back to Claude', earlier_threads: [{ engine: 'codex', provider_id: 'codex', engine_session_id: 'before' }],
   });
   vi.mocked(api.historyStored).mockImplementation(async (query) => query ? [] : [both, returned]);
   vi.mocked(api.historyClaude).mockResolvedValue({ hits: [duplicate, { ...duplicate, claude_session_id: 'c3', session_id: 's2' }], partial: false });
@@ -310,7 +312,7 @@ it('refreshes history in the current scope without clearing the search', async (
 
   for (const call of [api.historyStored, api.historyClaude, api.historyCodex]) vi.mocked(call).mockClear();
   fireEvent.click(within(panel).getByRole('button', { name: 'Refresh session history' }));
-  await waitFor(() => expect(api.historyCodex).toHaveBeenCalledExactlyOnceWith('p1'));
+  await waitFor(() => expect(api.historyCodex).toHaveBeenCalledExactlyOnceWith('codex', 'p1'));
   expect(vi.mocked(api.historyStored).mock.calls).toEqual([['', 'p1'], ['query', 'p1']]);
   expect(api.historyClaude).toHaveBeenLastCalledWith('query', 'p1');
   expect(search.value).toBe('query');
@@ -325,7 +327,7 @@ it('browses and searches all history sources in the selected project or in all p
   vi.mocked(api.historyStored).mockImplementation(async (_, projectId) => inScope(projectId, [worktree], [worktree, other]));
   vi.mocked(api.historyClaude).mockImplementation(async (_, projectId) =>
     ({ hits: inScope(projectId, [claudeHit], [claudeHit, { ...standalone, claude_session_id: 'c5', title: 'Outside query' }]), partial: false }));
-  vi.mocked(api.historyCodex).mockImplementation(async (projectId) => inScope(projectId, [codexHit], [codexHit]));
+  vi.mocked(api.historyCodex).mockImplementation(async (_, projectId) => inScope(projectId, [codexHit], [codexHit]));
 
   const panel = renderPanel();
   expect(await within(panel).findByText('3 sessions')).toBeTruthy();
@@ -340,7 +342,7 @@ it('browses and searches all history sources in the selected project or in all p
 
   await chooseScope(panel, 'All projects');
   expect(await within(panel).findByText('5 results')).toBeTruthy();
-  expect(api.historyCodex).toHaveBeenLastCalledWith(undefined);
+  expect(api.historyCodex).toHaveBeenLastCalledWith('codex', undefined);
   expect(row(/Worktree session/).getByText('Project › fix-login')).toBeTruthy();
   expect(row(/Other task/).getByText('Second › Project folder')).toBeTruthy();
   expect(row(/Outside query/).getByText('/outside')).toBeTruthy();
@@ -348,7 +350,7 @@ it('browses and searches all history sources in the selected project or in all p
   await chooseScope(panel, 'This project');
   act(() => useUiStore.setState({ projectId: 'p2' }));
   expect(await within(panel).findByText('0 results')).toBeTruthy();
-  expect(api.historyCodex).toHaveBeenLastCalledWith('p2');
+  expect(api.historyCodex).toHaveBeenLastCalledWith('codex', 'p2');
   expect(scope(panel).textContent).toBe('This project');
 });
 
@@ -360,12 +362,81 @@ it('continues a Codex conversation, and says so when that has to happen in the p
   const row = await within(panel).findByRole('button', { name: /CLI Codex conversation/ });
   fireEvent.click(row);
   await waitFor(() => expect(useUiStore.getState().sessionByProject.p1).toBe('s-codex'));
-  expect(api.codexHistoryOpen).toHaveBeenCalledWith(codexOutside.id, codexOutside.cwd, codexOutside.name);
+  expect(api.codexHistoryOpen).toHaveBeenCalledWith(codexOutside.id, codexOutside.cwd, codexOutside.name, 'codex');
   expect(screen.queryByText(/no longer exists/)).toBeNull();
 
   await waitFor(() => expect(row.getAttribute('aria-disabled')).toBe('false'));
   fireEvent.click(row);
   expect(await screen.findByText('The folder of this conversation no longer exists. It continues in the project folder.')).toBeTruthy();
+});
+
+describe('with several accounts of one agent', () => {
+  const work = testProvider({ id: 'codex-work', engine: 'codex', name: 'Codex Work', color: 2 });
+  const rowOf = async (panel: HTMLElement, name: RegExp) => within(panel).findByRole('button', { name });
+  const mark = (row: HTMLElement) => row.querySelector<HTMLElement>('[data-engine]')!;
+
+  it('says in each row to which account it belongs, and opens it there', async () => {
+    useProviderStore.setState({ providers: [...testProviders(), work] });
+    vi.mocked(api.historyStored).mockResolvedValue([
+      saved,
+      // It went from Claude to Personal, and from Codex to the other account.
+      entry({ id: 's2', provider_id: 'personal', engine_session_id: 'c9', title: 'Went home', earlier_threads: [{ engine: 'claude', provider_id: 'claude', engine_session_id: 'c1' }] }),
+      entry({ id: 's3', engine: 'codex', provider_id: 'codex-work', engine_session_id: 'thread-2', title: 'Went to work', earlier_threads: [{ engine: 'codex', provider_id: 'codex', engine_session_id: 'thread-1' }] }),
+    ]);
+    vi.mocked(api.historyClaude).mockResolvedValue({ hits: [{ ...standalone, provider_id: 'personal' }], partial: false });
+    vi.mocked(api.historyCodex).mockImplementation(async (provider) => provider === 'codex'
+      ? [{ ...codexOutside, id: 'thread-1' }] : [{ ...codexOutside, id: 'thread-2' }, { ...codexOutside, id: 'thread-3', name: 'Held at work' }]);
+    vi.mocked(api.claudeOpen).mockResolvedValue(saved.session);
+    vi.mocked(api.codexHistoryOpen).mockResolvedValue({ ...saved.session, work_dir: codexOutside.cwd });
+    const panel = renderPanel();
+    expect(await within(panel).findByText('5 sessions')).toBeTruthy();
+    expect((await rowOf(panel, /Saved session/)).textContent).toContain('Claude Code · Herdsman');
+    const home = await rowOf(panel, /Went home/);
+    expect(home.textContent).toContain('Personal · Herdsman');
+    expect([mark(home).dataset.engine, mark(home).querySelector('span')?.style.background]).toEqual(['claude', 'var(--project-1)']);
+    expect((await rowOf(panel, /Went to work/)).textContent).toContain('Herdsman · Codex Work CLI');
+
+    const held = await rowOf(panel, /Held at work/);
+    expect(held.textContent).toContain('Codex Work CLI');
+    expect(mark(held).querySelector('span')?.style.background).toBe('var(--project-2)');
+    fireEvent.click(held);
+    await waitFor(() => expect(api.codexHistoryOpen).toHaveBeenCalledWith('thread-3', codexOutside.cwd, 'Held at work', 'codex-work'));
+    const outside = await rowOf(panel, /Standalone CLI session/);
+    expect(outside.textContent).toContain('Personal CLI');
+    await waitFor(() => expect(outside.getAttribute('aria-disabled')).toBe('false'));
+    fireEvent.click(outside);
+    await waitFor(() => expect(api.claudeOpen).toHaveBeenCalledWith('c2', 'personal'));
+  });
+
+  it('names the account that cannot be read, and lists what the others have', async () => {
+    useProviderStore.setState({ providers: [...testProviders([]), work, { ...work, id: 'codex-off', name: 'Off', enabled: false }] });
+    vi.mocked(api.historyCodex).mockImplementation(async (provider) => {
+      if (provider === 'codex-work') throw new Error('Nobody is signed in');
+      return [codexOutside];
+    });
+    const panel = renderPanel();
+    expect(await rowOf(panel, /CLI Codex conversation/)).toBeTruthy();
+    expect((await within(panel).findByText(/Codex Work/)).textContent).toBe('Could not load Codex Work CLI history. Error: Nobody is signed in');
+    expect(vi.mocked(api.historyCodex).mock.calls).toEqual([['codex', 'p1'], ['codex-work', 'p1']]);
+  });
+
+  it('asks again for the conversations of Claude when another account is turned on or off', async () => {
+    vi.mocked(api.historyClaude).mockResolvedValueOnce({ hits: [standalone], partial: false });
+    const panel = renderPanel();
+    await rowOf(panel, /Standalone CLI session/);
+    act(() => useProviderStore.setState({ providers: testProviders([], { enabled: false }) }));
+    await waitFor(() => expect(within(panel).queryByText('Standalone CLI session')).toBeNull());
+    expect(api.historyClaude).toHaveBeenCalledTimes(2);
+    // Its colour changes nothing about the conversations.
+    act(() => useProviderStore.setState({ providers: testProviders([], { enabled: false, color: 4 }) }));
+    expect(api.historyClaude).toHaveBeenCalledTimes(2);
+  });
+
+  it('calls Claude by the name that the user gave it', async () => {
+    useProviderStore.setState({ providers: testProviders([], { name: 'Work' }) });
+    vi.mocked(api.historyStored).mockResolvedValue([saved]);
+    expect((await rowOf(renderPanel(), /Saved session/)).textContent).toContain('Work · Herdsman');
+  });
 });
 
 it('keeps Herdsman history visible when Codex history cannot be loaded', async () => {

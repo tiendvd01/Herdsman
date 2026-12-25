@@ -1037,7 +1037,7 @@ it.each([
     const prompt = draft.mock.calls[0]?.[1];
     expect(prompt).toContain('https://github.com/me/a/pull/4');
     expect(native.invoke).toHaveBeenCalledWith('session_create', {
-      projectId: 'a', place: sent, engine: 'claude',
+      projectId: 'a', place: sent, provider: 'claude',
       title: `${button === 'Rebase' ? 'Rebase' : 'Check'} me/a #4`,
     });
     if (button !== 'Rebase') {

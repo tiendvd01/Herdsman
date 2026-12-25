@@ -38,7 +38,7 @@ export function WorkerRosterRow({ sessionId, worker }: { sessionId: string; work
   const open = useOpenWorker(sessionId, worker.id);
   const content = (
     <>
-      <EngineIcon engine={worker.engine} tooltip={false} />
+      <EngineIcon engine={worker.engine} provider={worker.provider_id} />
       <span className="min-w-0 flex-1 truncate text-left" title={worker.title}>{worker.title}</span>
       <Badge variant={worker.state === 'failed' ? 'danger' : worker.state === 'succeeded' ? 'success' : 'outline'}>
         {workerStatusLabel[worker.state]}
@@ -77,7 +77,7 @@ export function WorkerActivity({ sessionId, worker, phase, ts }: {
         <details className="group/worker my-1 overflow-hidden rounded-lg border border-border text-sm" open={started ? undefined : true}>
           <summary className="flex h-10 cursor-pointer list-none items-center gap-2 px-3 hover:bg-accent/50">
             <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground group-open/worker:rotate-90" />
-            <EngineIcon engine={worker.engine} tooltip={false} />
+            <EngineIcon engine={worker.engine} provider={worker.provider_id} />
             <span className="shrink-0 text-muted-foreground">{heading}</span>
             <span className="min-w-0 flex-1 truncate font-semibold" title={worker.title}>{worker.title}</span>
             <time className="shrink-0 text-xs text-muted-foreground" dateTime={new Date(ts).toISOString()}>{clockTime(ts)}</time>

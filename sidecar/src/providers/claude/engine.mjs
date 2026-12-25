@@ -4,15 +4,15 @@ import { accessSync, constants, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { forkSession, getSessionMessages, query } from '@anthropic-ai/claude-agent-sdk';
-import { claudeFailure, createClaudeActivity, trackClaudeTasks } from './claude-activity.mjs';
-import { userQuestions } from './user-question.mjs';
-import { trackClaudeShells } from './claude-shell.mjs';
-import { toolResult } from '../tool-result.mjs';
+import { claudeFailure, createClaudeActivity, trackClaudeTasks } from './activity.mjs';
+import { userQuestions } from '../user-question.mjs';
+import { trackClaudeShells } from './shell.mjs';
+import { toolResult } from '../../tool-result.mjs';
 
 // Chế độ quyền của Herdsman → permissionMode của SDK (research R2).
 export const MODE_MAP = { ask: 'default', accept_edits: 'acceptEdits', auto: 'auto', bypass: 'bypassPermissions' };
 
-function resolveClaudeCodeExecutable() {
+export function resolveClaudeCodeExecutable() {
   if (process.env.HERDSMAN_CLAUDE_PATH) return process.env.HERDSMAN_CLAUDE_PATH;
 
   const executable = process.platform === 'win32' ? 'claude.exe' : 'claude';
@@ -32,7 +32,7 @@ function resolveClaudeCodeExecutable() {
 }
 
 /** Hàng đợi async iterable cho input nhiều lượt. */
-class InputQueue {
+export class InputQueue {
   constructor() {
     this.items = [];
     this.waiters = [];
@@ -58,7 +58,7 @@ class InputQueue {
   }
 }
 
-function modelOptions(list) {
+export function modelOptions(list) {
   return list.map((m) => ({
     value: m.value,
     display_name: m.displayName,
@@ -67,77 +67,6 @@ function modelOptions(list) {
     ...(m.supportsFastMode ? { fast_tier: 'fast' } : {}),
     ...(m.resolvedModel ? { resolved_model: m.resolvedModel } : {}),
   }));
-}
-
-export async function probeClaudeModels(cwd, runQuery = query) {
-  const prompt = new InputQueue();
-  const abortController = new AbortController();
-  const stream = runQuery({
-    prompt,
-    options: {
-      cwd, persistSession: false, abortController,
-      pathToClaudeCodeExecutable: resolveClaudeCodeExecutable(),
-    },
-  });
-  const timeout = setTimeout(() => abortController.abort(), 15_000);
-  try {
-    const models = modelOptions(await stream.supportedModels());
-    const defaultModel = models.find(({ value }) => value === 'default');
-    return { models: models.filter(({ value }) => value !== 'default'), current: null,
-      default_model: defaultModel?.resolved_model ?? null, default_reasoning_efforts: defaultModel?.reasoning_efforts };
-  } finally {
-    clearTimeout(timeout);
-    prompt.close();
-    stream.close();
-  }
-}
-
-export async function probeClaudeUsage(cwd, runQuery = query) {
-  const ts = Date.now();
-  const prompt = new InputQueue();
-  const abortController = new AbortController();
-  const options = {
-    cwd, persistSession: false, settingSources: [], abortController,
-    pathToClaudeCodeExecutable: resolveClaudeCodeExecutable(),
-  };
-  const stream = runQuery({ prompt, options });
-  const timeout = setTimeout(() => abortController.abort(), 15_000);
-  try {
-    const usage = await stream.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true });
-    if (!usage?.rate_limits_available) return null;
-    const limits = {};
-    for (const key of ['five_hour', 'seven_day']) {
-      const window = usage.rate_limits?.[key];
-      if (Number.isFinite(window?.utilization)) {
-        limits[key] = { pct: window.utilization, resets_at: window.resets_at ?? null };
-      }
-    }
-    return Object.keys(limits).length ? { ts, limits } : null;
-  } finally {
-    clearTimeout(timeout);
-    prompt.close();
-    stream.close();
-  }
-}
-
-/**
- * @param {{cwd: string, mode: string, model?: string, inheritedModel?: boolean, fastMode?: boolean, resumeId?: string,
- *   projectSkillsPlugin?: string,
- *   recordedClaudeTodos?: object[],
- *   mcpServers?: Record<string, object>,
- *   mcpDenied?: string[],
- *   herdsmanMcp?: object,
- *   conductorPrompt?: string,
- *   emit: (type: string, fields?: object, opts?: {live?: boolean}) => void,
- *   requestPermission: (tool: string, input: object, extra: object) => Promise<{decision: string, updated_input?: object}>,
- *   onEngineSession: (id: string, model?: string) => void,
- *   onModelFallback: (unavailable: string) => void,
- *   onInitialModelSettled: () => void,
- *   onTurnState: (state: 'working'|'idle'|'error', kind?: 'turn_complete') => void}} ctx
- */
-export async function claudeHasPrompt(cwd, sessionId, id) {
-  const messages = await getSessionMessages(sessionId, { dir: cwd });
-  return messages.some((message) => message.type === 'user' && message.uuid === id);
 }
 
 function findPromptIndex(messages, target, history) {
@@ -182,8 +111,24 @@ function steerUnconfirmed() {
   return Object.assign(new Error('Could not confirm whether Claude received the message.'), { code: 'steer_unconfirmed' });
 }
 
+/**
+ * @param {{cwd: string, binary?: string, args?: string[], mode: string, model?: string, inheritedModel?: boolean, fastMode?: boolean, resumeId?: string,
+ *   projectSkillsPlugin?: string,
+ *   recordedClaudeTodos?: object[],
+ *   mcpServers?: Record<string, object>,
+ *   mcpDenied?: string[],
+ *   herdsmanMcp?: object,
+ *   conductorPrompt?: string,
+ *   emit: (type: string, fields?: object, opts?: {live?: boolean}) => void,
+ *   requestPermission: (tool: string, input: object, extra: object) => Promise<{decision: string, updated_input?: object}>,
+ *   onEngineSession: (id: string, model?: string) => void,
+ *   onModelFallback: (unavailable: string, message: string) => void,
+ *   onInitialModelSettled: () => void,
+ *   onTurnState: (state: 'working'|'idle'|'error', kind?: 'turn_complete') => void}} ctx
+ */
 export function createClaudeEngine(ctx, runQuery = query) {
   const activity = createClaudeActivity(ctx.emit, ctx.recordedClaudeTodos);
+  const mcpServers = { ...ctx.mcpServers, ...(ctx.herdsmanMcp && { herdsman: ctx.herdsmanMcp }) };
   let input = null;
   let q = null;
   let shells;
@@ -248,7 +193,7 @@ export function createClaudeEngine(ctx, runQuery = query) {
     model = undefined;
     contextWindow = undefined;
     lastTurnModel = null;
-    ctx.onModelFallback(first.requested);
+    ctx.onModelFallback(first.requested, `Claude model "${first.requested}" is unavailable. Retrying with Claude’s default model.`);
     if (interrupted) return false;
     first.retrying = true;
     input.push(first.prompt);
@@ -290,7 +235,7 @@ export function createClaudeEngine(ctx, runQuery = query) {
     cancelQueuedOnStop = false;
     const options = {
       cwd: ctx.cwd,
-      pathToClaudeCodeExecutable: ctx.claudeBinary ?? resolveClaudeCodeExecutable(),
+      pathToClaudeCodeExecutable: ctx.binary ?? resolveClaudeCodeExecutable(),
       includePartialMessages: true,
       forwardSubagentText: true,
       permissionMode: MODE_MAP[mode] || 'default',
@@ -316,10 +261,12 @@ export function createClaudeEngine(ctx, runQuery = query) {
         return { behavior: 'deny', message: 'The user denied this request.' };
       },
     };
+    // The SDK puts these in front of its own, and the last one of a flag with a value counts. So the app wins.
+    if (ctx.args) options.executableArgs = ctx.args;
     if (ctx.projectSkillsPlugin) {
       options.plugins = [{ type: 'local', path: ctx.projectSkillsPlugin, skipMcpDiscovery: true }];
     }
-    if (ctx.mcpServers && Object.keys(ctx.mcpServers).length) options.mcpServers = ctx.mcpServers;
+    if (Object.keys(mcpServers).length) options.mcpServers = mcpServers;
     // flag settings, so Claude skips these servers without any config file being edited.
     if (ctx.mcpDenied?.length) options.settings = { deniedMcpServers: ctx.mcpDenied.map((serverName) => ({ serverName })) };
     if (fastMode) options.settings = { ...options.settings, fastMode };
@@ -517,7 +464,7 @@ export function createClaudeEngine(ctx, runQuery = query) {
             if (!freshSessionId) ctx.onEngineSession(msg.session_id, msg.model);
             // say which Herdsman MCP servers could not start; the session keeps going.
             for (const server of Array.isArray(msg.mcp_servers) ? msg.mcp_servers : []) {
-              if (server?.status === 'failed' && ctx.mcpServers && Object.hasOwn(ctx.mcpServers, server.name)) {
+              if (server?.status === 'failed' && Object.hasOwn(mcpServers, server.name)) {
                 ctx.emit('project_skills_warning', { message: `${server.name}: MCP server failed to connect` });
               }
             }
@@ -795,7 +742,7 @@ export function createClaudeEngine(ctx, runQuery = query) {
       if (running) await q.applyFlagSettings({ fastMode: enabled });
       fastMode = enabled;
     },
-    async checkReasoning(effort, selectedModel) {
+    async checkReasoning(effort, selectedModel = model ?? null) {
       const list = await this.listModels();
       const option = list.find(({ value }) => value === (selectedModel ?? 'default')) ??
         list.find(({ resolved_model }) => resolved_model === selectedModel);

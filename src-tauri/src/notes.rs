@@ -108,6 +108,10 @@ fn appended(body: &str, bullets: &str) -> String {
 /// Writes what the user asks for as bullet points and adds them to the end of that day's note.
 #[tauri::command]
 pub async fn note_append(st: St<'_>, note_date: String, instruction: String, model: String) -> AppResult<Note> {
+    append(&st, note_date, &instruction, &model).await
+}
+
+async fn append(st: &AppState, note_date: String, instruction: &str, model: &str) -> AppResult<Note> {
     let model = model.trim();
     if !valid_model(model) {
         return Err(error("assist", "Choose a model for Notes in Settings → Notes."));
@@ -131,14 +135,18 @@ pub async fn note_append(st: St<'_>, note_date: String, instruction: String, mod
         repeat what the note already says, add no headings, introduction or closing remarks. Write in the language \
         of the instruction. Do not use tools.";
     let input = format!("# Note for {note_date}\n{}\n\n# Instruction\n{instruction}\n", current.trim());
-    let mut child = tokio::process::Command::new("claude")
+    let claude = crate::providers::for_task(&st.db.lock(), "claude", None).map_err(|failed| match failed.code.as_str() {
+        "provider_off" => error("assist", "No Claude provider is on. Turn one on in Settings → Providers."),
+        _ => failed,
+    })?;
+    let mut child = crate::providers::command(st, &claude).await?
         .args(["-p", prompt, "--model", model, "--output-format", "text"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .kill_on_drop(true)
         .spawn()
-        .map_err(|_| error("assist", "Could not start Claude Code. Is the claude CLI installed?"))?;
+        .map_err(|_| error("assist", "Could not start Claude Code."))?;
     if let Some(mut stdin) = child.stdin.take() {
         stdin.write_all(input.as_bytes()).await.map_err(|_| error("assist", "Could not reach Claude."))?;
     }
@@ -173,6 +181,33 @@ mod tests {
         let dates: Vec<_> = list(&db).unwrap().into_iter().map(|n| n.note_date).collect();
         assert_eq!(dates, ["2026-12-08", "2026-12-07"]);
         assert!(save(&db, "08/12/2026", "").is_err());
+    }
+
+    #[tokio::test]
+    async fn a_claude_provider_that_is_on_writes_with_its_settings() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path().canonicalize().unwrap();
+        let st = AppState::new(Box::new(|_, _| {}), store::open_memory().unwrap(), dir.join("data"), None, None, "sidecar".into());
+        let claude = dir.join("claude");
+        std::fs::write(&claude, "#!/bin/sh\nenv > \"$0.env\"\ncat > /dev/null\necho '* Ownership moves values'\n").unwrap();
+        std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let change = |change: serde_json::Value| change.as_object().unwrap().clone();
+        let off = change(serde_json::json!({"enabled": false}));
+        crate::providers::change(&st, "claude", off.clone()).await.unwrap();
+        let home = dir.join("personal");
+        let personal = crate::providers::add(&st.db.lock(), "claude", "Personal", None, home.to_str()).unwrap().id;
+        crate::providers::change(&st, &personal, change(serde_json::json!({"binary": claude}))).await.unwrap();
+
+        let note = append(&st, "2026-12-08".into(), "Explain ownership", "haiku").await.unwrap();
+        assert_eq!(note.body, "- Ownership moves values");
+        let env = std::fs::read_to_string(dir.join("claude.env")).unwrap();
+        assert!(env.lines().any(|line| line == format!("CLAUDE_CONFIG_DIR={}", home.display())), "{env}");
+
+        crate::providers::change(&st, &personal, off).await.unwrap();
+        let error = append(&st, "2026-12-08".into(), "Explain borrowing", "haiku").await.unwrap_err();
+        assert_eq!(error.message, "No Claude provider is on. Turn one on in Settings → Providers.");
     }
 
     #[test]

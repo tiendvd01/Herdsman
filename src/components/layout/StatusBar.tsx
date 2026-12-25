@@ -28,7 +28,7 @@ export function StatusBar({ folder, updateVersion, restarting, onRestartToUpdate
   return (
     <footer aria-label="App status" className="shrink-0 text-xs text-foreground">
       <div className="flex h-9 items-center justify-between gap-3 px-4">
-        <div className="flex items-center gap-4">
+        <div className="flex shrink-0 items-center gap-4">
           <span aria-live="polite" className="inline-flex items-center gap-2">
             <span aria-hidden="true" className={cn('size-2.5 rounded-full border-[1.5px] border-edge',
               isError || (data && !connected) ? 'bg-failed' : connected ? 'bg-success' : 'bg-st-idle')} />
@@ -42,17 +42,18 @@ export function StatusBar({ folder, updateVersion, restarting, onRestartToUpdate
             </Tooltip>
           )}
         </div>
-        <div className="flex items-center gap-1">
-          <span className="tabular-nums">v{version}</span>
+        <div className="flex min-w-0 items-center gap-1">
+          <span className="shrink-0 tabular-nums">v{version}</span>
           {updateVersion && (
             <Tooltip content={`Herdsman v${updateVersion} is ready to install`}>
-              <Button variant="ghost" size="xs" className="hover:bg-background/60" disabled={restarting} onClick={onRestartToUpdate}>
+              <Button variant="ghost" size="xs" className="shrink-0 hover:bg-background/60" disabled={restarting} onClick={onRestartToUpdate}>
                 {restarting ? 'Restarting…' : 'Restart to Update'}
               </Button>
             </Tooltip>
           )}
-          <AccountUsage />
-          <Button variant="ghost" size="xs" className="hover:bg-background/60" onClick={() => openInRex(folder)}>
+          {/* Many accounts scroll in here, so that the button after them stays in the window. */}
+          <div className="-m-1 flex min-w-0 gap-1 overflow-x-auto p-1 [scrollbar-width:none]"><AccountUsage /></div>
+          <Button variant="ghost" size="xs" className="shrink-0 hover:bg-background/60" onClick={() => openInRex(folder)}>
             <SquareTerminal data-icon="inline-start" aria-hidden="true" />
             Terminal
           </Button>

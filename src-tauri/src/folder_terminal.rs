@@ -487,9 +487,10 @@ async fn floating_list(hc: &Hc) -> AppResult<Vec<Terminal>> {
     Ok(terminals)
 }
 
-async fn create_floating(hc: &Hc, cwd: &str) -> AppResult<Terminal> {
+/// Without `argv` it runs the shell of the user.
+pub(crate) async fn create_floating(hc: &Hc, argv: &[String], cwd: &str) -> AppResult<Terminal> {
     hc.run(
-        &[],
+        argv,
         cwd,
         &FLOATING_LABELS.map(|(key, value)| (key, value.into())),
     )
@@ -812,7 +813,7 @@ pub(crate) async fn floating_terminal_create(
             .to_string_lossy()
             .into_owned())
     })?;
-    create_floating(hc, &cwd).await
+    create_floating(hc, &[], &cwd).await
 }
 
 async fn owned_floating_terminal(hc: &Hc, address: &str) -> AppResult<Terminal> {
@@ -1082,8 +1083,8 @@ mod tests {
             project.path
         );
         let cwd = terminal_directory(&app, Some(&project.id), Some(&session.id), home).unwrap();
-        let floating = create_floating(hc, &cwd).await.unwrap();
-        let next = create_floating(hc, &project.path).await.unwrap();
+        let floating = create_floating(hc, &[], &cwd).await.unwrap();
+        let next = create_floating(hc, &[], &project.path).await.unwrap();
         assert_eq!(floating_list(hc).await.unwrap().len(), 2);
         assert_eq!(floating.cwd, dir);
         assert_eq!(list(hc, dir, false).await.unwrap().len(), 2);

@@ -40,6 +40,9 @@ async function boot() {
     return;
   }
   const { default: App } = await import('./App');
+  // Before the first render, so that no provider that is off is asked for its models or its usage.
+  const { loadProviders } = await import('./stores/useProviderStore');
+  await loadProviders().catch(console.error);
   const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 2000, refetchOnWindowFocus: true, retry: 1 } } });
   const directory = homeDir().catch(() => undefined);
   root.render(

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { trackClaudeShells } from '../src/engines/claude-shell.mjs';
-import { trackClaudeTasks } from '../src/engines/claude-activity.mjs';
+import { trackClaudeShells } from '../src/providers/claude/shell.mjs';
+import { trackClaudeTasks } from '../src/providers/claude/activity.mjs';
 
 const flush = async () => new Promise((resolve) => setImmediate(resolve));
 

@@ -198,7 +198,7 @@ describe('applyEvent', () => {
     const say = (text: string) => ({ type: 'user_message', text, source: 'app' });
     const answer = (text: string) => ({ type: 'assistant_message', message_id: text, blocks: [{ kind: 'text', text }] });
     const go = (from: string, to: string, model?: string) => ({ type: 'agent_switched', from, to, model, seen_seq: 0 });
-    const lines = () => v.items.flatMap((item) => item.kind === 'notice' ? [item.text] : []);
+    const lines = () => v.items.flatMap((item) => item.kind === 'notice' ? [item.text] : item.kind === 'switch' ? [`${item.from.provider} to ${item.to.provider}`] : []);
 
     // Imported, so it begins before the first start.
     add(say('Imported'), answer('From Claude'), start('claude'));
@@ -209,7 +209,7 @@ describe('applyEvent', () => {
     add(go('claude', 'codex', 'gpt'), start('codex'), say('Go on'), answer('From Codex'));
     expect(v).toMatchObject({ engine: 'codex', model: 'gpt', ctxPct: null, contextTokens: null, lockedSeq: 1 });
     expect(v.usageLimit).toBeUndefined();
-    expect(lines()).toEqual(['Agent resumed — the conversation continues.', 'Switched from Claude to Codex']);
+    expect(lines()).toEqual(['Agent resumed — the conversation continues.', 'claude to codex']);
     expect(v.items.flatMap((item) => item.kind === 'user' || item.kind === 'assistant' ? [item.engine] : [])).toEqual(['claude', 'claude', 'codex', 'codex']);
 
     // Claude gets no message before Codex is back, as when it does not start.
@@ -225,7 +225,46 @@ describe('applyEvent', () => {
 
     const imported = view();
     for (const [index, event] of [answer('From Claude'), go('claude', 'codex')].entries()) applyEvent(imported, ev({ seq: index + 1, ...event }));
-    expect(imported.items[0]).toMatchObject({ kind: 'assistant', engine: 'claude' });
+    expect(imported.items[0]).toMatchObject({ kind: 'assistant', engine: 'claude', provider: 'claude' });
+  });
+
+  it('tells two accounts of one agent apart', () => {
+    const v = view();
+    const log: AgentEvent[] = [];
+    const add = (...events: Record<string, unknown>[]) => {
+      for (const event of events) {
+        log.push(ev({ seq: log.length + 1, ...event }));
+        applyEvent(v, log[log.length - 1]);
+      }
+    };
+    const start = (provider_id?: string) => ({ type: 'session_started', engine: 'claude', provider_id, model: null, permission_mode: 'ask', cwd: '/', resumed: true });
+    const say = (text: string) => ({ type: 'user_message', text, source: 'app' });
+    const go = (from_provider_id: string | undefined, to_provider_id: string) =>
+      ({ type: 'agent_switched', from: 'claude', to: 'claude', from_provider_id, to_provider_id, seen_seq: 0 });
+    const switches = () => v.items.flatMap((item) => item.kind === 'switch' ? [[item.from.provider, item.to.provider]] : []);
+
+    // The log starts before there were added accounts.
+    add(say('Imported'), start(), say('Plan it'), go(undefined, 'personal'), start('personal'));
+    expect(v).toMatchObject({ engine: 'claude', provider: 'personal', lockedSeq: 3 });
+    add(say('Do step 1'));
+    expect(v.items.flatMap((item) => item.kind === 'user' ? [item.provider] : [])).toEqual(['claude', 'claude', 'personal']);
+    expect(switches()).toEqual([['claude', 'personal']]);
+
+    // An account that does not start says why, and leaves no line once the session has the one before again.
+    add(go('personal', 'work'), { type: 'error', code: 'agent', message: 'Claude did not start.', recoverable: true });
+    expect(switches()).toEqual([['claude', 'personal'], ['personal', 'work']]);
+    add(go('work', 'personal'), start('personal'));
+    expect(v).toMatchObject({ provider: 'personal', lockedSeq: 3 });
+    expect(switches()).toEqual([['claude', 'personal']]);
+    expect(v.items.some((item) => item.kind === 'notice' && item.text === 'Claude did not start.')).toBe(true);
+
+    // Two switches without a message between them are one.
+    add(say('Do step 2'), go('personal', 'work'), start('work'), go('work', 'claude'), start());
+    expect(switches()).toEqual([['claude', 'personal'], ['personal', 'claude']]);
+    // The store holds the same, although it works on drafts.
+    useSessionStore.getState().applyEvents('accounts', log);
+    expect(useSessionStore.getState().sessions.accounts.items).toEqual(v.items);
+    useSessionStore.getState().release('accounts');
   });
 
   it('model_changed đổi model và chèn notice một lần', () => {

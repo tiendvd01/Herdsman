@@ -10,7 +10,7 @@ export function NotesSettingsSection() {
       <div className="flex min-w-40 flex-1 flex-col gap-0.5">
         <label htmlFor="notes-model" className="text-sm font-semibold">Default model</label>
         <p id="notes-model-hint" className="text-xs text-muted-foreground">
-          The model the Notes assistant uses, through the <code className="font-mono text-foreground">claude</code> CLI. You can switch it for one note in the dialog.
+          The model the Notes assistant uses. It runs with the first Claude provider that is on in Settings → Providers. You can switch the model for one note in the dialog.
         </p>
       </div>
       <NativeSelect id="notes-model" aria-describedby="notes-model-hint" className="h-8.5 w-48"

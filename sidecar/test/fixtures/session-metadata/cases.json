@@ -1,7 +1,10 @@
 [
   {"valid":true,"text":"{\"engine_session_id\":\"thread-1\"}"},
   {"valid":true,"text":"{\"engine\":\"claude\"}"},
+  {"valid":true,"text":"{\"engine\":\"claude\",\"provider_id\":\"01PERSONAL\"}"},
   {"valid":true,"text":"{\"model\":null,\"extra\":true}"},
   {"valid":false,"text":"{\"engine_session_id\":"},
-  {"valid":false,"text":"{\"engine_session_id\":7}"}
+  {"valid":false,"text":"{\"engine_session_id\":7}"},
+  {"valid":false,"text":"{\"engine\":\"claude\",\"provider_id\":\"\"}"},
+  {"valid":false,"text":"{\"engine\":\"claude\",\"provider_id\":7}"}
 ]

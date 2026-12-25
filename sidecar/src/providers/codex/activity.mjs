@@ -1,4 +1,4 @@
-import { toolResult } from '../tool-result.mjs';
+import { toolResult } from '../../tool-result.mjs';
 
 const COMMAND_OUTPUT_LIMIT = 128 * 1024;
 const HOOK_REVEAL_DELAY_MS = 300;

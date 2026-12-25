@@ -1,4 +1,6 @@
 import { ProjectsSettingsSection } from './ProjectsSettingsSection';
+import { ProvidersSettingsSection } from './ProvidersSettingsSection';
+import { Row } from './Row';
 import { GitHubSettingsSection } from './GitHubSettingsSection';
 import { KeyboardShortcutsSection } from './KeyboardShortcutsSection';
 import { IntegrationsSettingsSection } from './IntegrationsSettingsSection';
@@ -6,7 +8,7 @@ import { effectiveShortcut, shortcutLabel, useShortcutBindings } from '@/lib/key
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { Bell, Check, ChevronDown, Folder, GitPullRequest, Keyboard, Minus, Monitor, Moon, Paintbrush, Plug, Plus, NotebookPen, Search, Sun } from 'lucide-react';
+import { Bell, Bot, Check, ChevronDown, Folder, GitPullRequest, Keyboard, Minus, Monitor, Moon, Paintbrush, Plug, Plus, NotebookPen, Search, Sun } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { api } from '@/lib/api';
 import { toast } from '@/components/ui/toast';
@@ -33,6 +35,7 @@ const SECTIONS = [
   { id: 'keyboard-shortcuts', label: 'Keyboard Shortcuts', Icon: Keyboard, Content: KeyboardShortcutsSection },
   { id: 'notifications', label: 'Notifications', Icon: Bell, Content: NotificationsSection },
   { id: 'projects', label: 'Projects', Icon: Folder, Content: ProjectsSettingsSection },
+  { id: 'providers', label: 'Providers', Icon: Bot, Content: ProvidersSettingsSection },
   { id: 'integrations', label: 'Integrations', Icon: Plug, Content: IntegrationsSettingsSection },
   { id: 'github', label: 'GitHub', Icon: GitPullRequest, Content: GitHubSettingsSection },
   { id: 'notes', label: 'Notes', Icon: NotebookPen, Content: NotesSettingsSection },
@@ -66,23 +69,11 @@ export function SettingsView({ section }: { section: SettingsSection }) {
       <ModuleHeader id="settings-title" title="Settings" />
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
         <div className="mx-auto max-w-[60rem]">
-          {section !== 'projects' && <h2 className="font-display text-[15px] font-extrabold">{label}</h2>}
+          {section !== 'projects' && section !== 'providers' && <h2 className="font-display text-[15px] font-extrabold">{label}</h2>}
           <Content />
         </div>
       </div>
     </section>
-  );
-}
-
-function Row({ label, hint, children }: { label: string; hint?: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-border py-3 [h2+&]:border-t-0">
-      <div className="flex min-w-40 flex-1 flex-col gap-0.5 self-start">
-        <span className="text-sm font-semibold">{label}</span>
-        {hint ? <span className="text-xs text-muted-foreground">{hint}</span> : null}
-      </div>
-      <div className="flex max-w-full shrink-0 flex-col items-end gap-2">{children}</div>
-    </div>
   );
 }
 

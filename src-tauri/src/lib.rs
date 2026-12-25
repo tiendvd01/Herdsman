@@ -6,6 +6,7 @@ mod project_files;
 mod project_actions;
 mod project_icon;
 mod project_settings;
+pub mod providers;
 mod worktree_cleanup;
 mod project_skills;
 mod mcp;
@@ -451,7 +452,7 @@ pub fn run() {
                 use std::os::unix::fs::PermissionsExt;
                 std::fs::set_permissions(&sock_dir, std::fs::Permissions::from_mode(0o700))?;
             }
-            mcp::clean_expired_launch_files(&data_dir.join("sessions"));
+            mcp::clean_expired_launch_files(&data_dir);
             let db = store::open(&data_dir.join("herdsman.db")).map_err(|e| e.message)?;
             let st = Arc::new(AppState {
                 emitter: {
@@ -473,6 +474,8 @@ pub fn run() {
                 secrets: Arc::new(secrets::Keychain),
                 wake: tokio::sync::Notify::new(),
                 starts: Mutex::new(HashMap::new()),
+                provider_secrets: Default::default(),
+                signed_out: Default::default(),
             });
             install_shortcut_menu(app)?;
             #[cfg(target_os = "macos")]
@@ -572,6 +575,13 @@ pub fn run() {
             project_actions::project_action_save,
             project_actions::project_action_delete,
             project_actions::project_action_run,
+            providers::provider_list,
+            providers::provider_add,
+            providers::provider_change,
+            providers::provider_remove,
+            providers::provider_status,
+            providers::provider_sign_in,
+            providers::provider_update,
             orchestration::orchestration_workers,
             orchestration::orchestration_open_worker,
             orchestration::orchestration_stop_worker,

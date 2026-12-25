@@ -23,7 +23,7 @@ afterEach(() => {
 
 const session = testSession({ id: 'parent', title: 'Fix the import' });
 const worker = (id: string, title: string, pending: OrchestrationWorker['pending']): OrchestrationWorker => ({
-  id: `dispatch-${id}`, worker_session_id: id, title, spec: title, engine: 'claude', model: null,
+  id: `dispatch-${id}`, worker_session_id: id, title, spec: title, engine: 'claude', provider_id: 'claude', model: null,
   branch: id, state: 'blocked', pending, note: null, result: null, created_at: 1, started_at: 1, finished_at: null,
 });
 

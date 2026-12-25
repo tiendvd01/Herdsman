@@ -226,9 +226,10 @@ const forkRequests = new Map<string, string>();
 const queuedDrafts = new Map<string, Draft & { id: string }>();
 const unconfirmedSteers = new WeakSet<Draft>();
 
-function UsageLimitBanner({ text, blocked, resetsAt }: { text: string; blocked: boolean; resetsAt?: number }) {
+function UsageLimitBanner({ text, blocked, resetsAt, account }: { text: string; blocked: boolean; resetsAt?: number; account?: string }) {
   // The first sentence names the limit; the percentage after it changes within one usage window.
-  const limit = text.split('.')[0];
+  // Warnings that were dismissed before there were added accounts have no account in their name.
+  const limit = [account, text.split('.')[0]].filter(Boolean).join(': ');
   const dismissed = useUiStore((s) => resetsAt != null && s.dismissedLimits[limit] === resetsAt);
   const [hidden, setHidden] = useState(false);
   useEffect(() => {
@@ -282,6 +283,8 @@ export function Composer({
   onJumpToQuote,
   launch,
   unavailable,
+  ended,
+  onSwitched,
 }: ({
   session: Session;
   status: SessionStatus;
@@ -303,10 +306,14 @@ export function Composer({
   onJumpToQuote?: (rowKey: string) => void;
   /** Why nothing can be sent. The box shows it in place of its hint. */
   unavailable?: string;
+  /** The agent does not run, so it is not asked for its models. */
+  ended?: boolean;
+  /** Set when the agent has ended and another provider can go on. Called once the session has one. */
+  onSwitched?: () => void;
 }) {
   const sessionId = session?.id ?? launch!.draftKey;
   const engine = session?.engine;
-  const modelList = useModelList(sessionId, !!session).data;
+  const modelList = useModelList(sessionId, !!session && !ended).data;
   const reportedModel = useSessionStore((s) => s.sessions[sessionId]?.model);
   const model = (reportedModel === undefined ? session?.model : reportedModel) ?? modelList?.current ?? modelList?.default_model;
   const modelOption = findModel(model, modelList?.models);
@@ -650,9 +657,9 @@ export function Composer({
         // A deleted worktree is made again when its session is continued.
         const current = session.worktree && session.folder_missing && await api.sessionRestoresWorktree(sessionId)
           ? await api.sessionResume(sessionId) : session;
-        const { project_id: projectId, engine, worktree, folder_missing, work_dir: path } = current;
+        const { project_id: projectId, provider_id: provider, worktree, folder_missing, work_dir: path } = current;
         const place = worktree && !folder_missing ? { kind: 'worktree', path } as const : { kind: 'project' } as const;
-        const next = await createSession(qc, { projectId, place, engine, title: clearCommand[1] });
+        const next = await createSession(qc, { projectId, place, provider, title: clearCommand[1] });
         replaceOnView(next.id);
         if (current.listed) await closeSession(qc, current, { keep_children: true });
       } else {
@@ -888,7 +895,7 @@ export function Composer({
       </Dialog>
       {!!queue?.entries.length && (
         <PromptQueue key={sessionId} queue={queue} sessionId={sessionId}
-          blocked={working || stopping || queueUpdating} updating={queueUpdating} ended={!!onNeedResume}
+          blocked={working || stopping || queueUpdating || !!unavailable} updating={queueUpdating || !!unavailable} ended={!!onNeedResume}
           updateQueue={updateQueue} onSelect={setPreview} />
       )}
       {slash.length ? (
@@ -941,7 +948,8 @@ export function Composer({
           </div>
         </div>
       ) : null}
-      {usageLimit && <UsageLimitBanner key={JSON.stringify([sessionId, usageLimit.text, usageLimit.blocked, usageLimit.resetsAt])} {...usageLimit} />}
+      {usageLimit && <UsageLimitBanner key={JSON.stringify([sessionId, usageLimit.text, usageLimit.blocked, usageLimit.resetsAt])} {...usageLimit}
+        account={session && session.provider_id !== session.engine ? session.provider_id : undefined} />}
       <PromptInput
         onSubmit={(event) => { event.preventDefault(); submit(); }}
         top={asking && <QuestionPanel answers={asking} agentName={agentName} keys={visible} className="mx-3 shrink-[100] rounded-t-lg border-b-0" />}
@@ -1143,7 +1151,8 @@ export function Composer({
               >
                 <Slash />
               </Button></>}
-              <ModelSwitcher session={session} mode={mode} disabled={disabled || !!onNeedResume} busy={working || sending} />
+              <ModelSwitcher session={session} mode={mode} disabled={!onSwitched && (disabled || !!onNeedResume)} busy={working || sending}
+                ended={ended} onSwitched={onSwitched} />
             </> : launch.controls}
           </div>
           {asking && asking.index > 0 && (

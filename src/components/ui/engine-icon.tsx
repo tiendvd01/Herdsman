@@ -5,19 +5,28 @@ import codexUrl from '@/assets/engines/codex.svg';
 import { Tooltip } from '@/components/ui/tooltip';
 import type { Engine } from '@/lib/types';
 import { cn } from '@/lib/utils';
-
-export const ENGINE_LABEL: Record<Engine, string> = { claude: 'Claude', codex: 'Codex', echo: 'Echo' };
+import { useProvider } from '@/stores/useProviderStore';
 
 const ENGINE_ICON: Partial<Record<Engine, string>> = { claude: claudeUrl, codex: codexUrl };
 
-export function EngineIcon({ engine, className, tooltip = true }: { engine: Engine; className?: string; tooltip?: boolean }) {
-  const label = ENGINE_LABEL[engine] ?? engine;
+export function EngineIcon({ engine, provider, className, tooltip = true }: {
+  engine: Engine;
+  /** The account that it stands for. Without one it stands for the agent. */
+  provider?: string | null;
+  className?: string;
+  tooltip?: boolean;
+}) {
+  const { name, color } = useProvider(provider, engine);
   const url = ENGINE_ICON[engine];
   const cls = cn('size-3.5 shrink-0', className);
   const icon = (
-    <span role="img" aria-label={label} data-engine={engine} className="inline-flex shrink-0">
+    <span role="img" aria-label={name} data-engine={engine} className="relative inline-flex shrink-0">
       {url ? <img src={url} alt="" aria-hidden="true" draggable={false} className={cls} /> : <Bot aria-hidden="true" className={cls} />}
+      {color && (
+        <span aria-hidden="true" style={{ background: `var(--project-${color})` }}
+          className="absolute -right-0.75 -bottom-0.75 size-2 rounded-full border border-edge" />
+      )}
     </span>
   );
-  return tooltip ? <Tooltip content={label}>{icon}</Tooltip> : icon;
+  return tooltip ? <Tooltip content={name}>{icon}</Tooltip> : icon;
 }

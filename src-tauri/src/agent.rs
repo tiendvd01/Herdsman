@@ -8,7 +8,6 @@ use crate::store::{self, IndexItem, Session};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use crate::agent_runtime::Runtime;
 use std::time::SystemTime;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -29,68 +28,26 @@ const MAX_SOCKET_FRAME_BYTES: usize = 16 * 1024 * 1024;
 const GUI_ACK_TIMEOUT: Duration = Duration::from_secs(5);
 static NEXT_DELIVERY: AtomicU64 = AtomicU64::new(1);
 
-pub async fn codex_probe(st: &AppState, cwd: &str, probe_args: &[&str]) -> AppResult<Value> {
-    let node = st.node.as_ref().ok_or_else(|| AppError::new("node_missing", "Install Node.js to run Codex in Herdsman."))?;
-    let binary = if probe_args == ["history"] {
-        match Runtime::Codex.installed(st) {
-            Some(path) => path,
-            None => return Ok(json!([])),
-        }
-    } else {
-        Runtime::Codex.ensure(st).await?
-    };
-    let script = st.sidecar.with_file_name("engines").join("codex.mjs");
-    let mut args = vec![
-        node.to_string_lossy().into_owned(),
-        script.to_string_lossy().into_owned(),
-        binary.to_string_lossy().into_owned(),
-        cwd.to_owned(),
-    ];
-    args.extend(probe_args.iter().map(|arg| (*arg).to_owned()));
-    let output = st.hc()?.exec_metadata(cwd, &args).await?;
-    if !output.status.success() {
-        let message = String::from_utf8_lossy(&output.stderr);
-        let message = message.lines().last().filter(|line| !line.is_empty())
-            .unwrap_or("Codex is unavailable. Check the installed CLI and run codex login.");
-        return Err(AppError::new("codex_unavailable", message));
-    }
-    Ok(serde_json::from_slice(&output.stdout)?)
-}
-
-pub async fn account_usage(st: &AppState, provider: &str) -> AppResult<Value> {
-    let node = st.node.as_ref().ok_or_else(|| AppError::new("node_missing", "Node.js is unavailable."))?;
-    let mut cmd = tokio::process::Command::new(node);
-    cmd.arg(st.sidecar.with_file_name("account-usage.mjs"))
-        .arg(provider)
-        .current_dir(&st.data_dir)
-        .kill_on_drop(true);
-    if provider == "codex" {
-        let Some(binary) = Runtime::Codex.installed(st) else { return Ok(Value::Null) };
-        cmd.arg(binary);
-    } else if cfg!(target_os = "macos") {
-        let Some(binary) = Runtime::Claude.installed(st) else { return Ok(Value::Null) };
-        cmd.env("HERDSMAN_CLAUDE_PATH", binary);
-    }
-    let output = tokio::time::timeout(Duration::from_secs(35), cmd.output())
-        .await
-        .map_err(|_| AppError::new("timeout", "Account usage request timed out."))??;
-    if !output.status.success() {
-        return Err(AppError::new("usage_unavailable", "Could not read account usage."));
-    }
-    Ok(serde_json::from_slice(&output.stdout)?)
-}
-
-fn prepare_session_storage(st: &AppState, s: &Session, fresh: bool) -> AppResult<bool> {
+/// Returns whether the metadata was recovered, and whether the provider changed since the last start.
+fn prepare_session_storage(st: &AppState, s: &Session, fresh: bool) -> AppResult<(bool, bool)> {
     let dir = st.session_dir(&s.id);
-    crate::session_metadata::follow_switch(&dir, s)?;
-    let recovered = crate::session_metadata::prepare(&dir, &s.engine, s.engine_session_id.as_deref(), s.engine_since_seq, fresh)?;
+    // Skills and servers may have been chosen for another provider by a start that failed.
+    let chosen = dir.join("skills-provider");
+    let claude = s.engine == "claude";
+    let changed = crate::session_metadata::follow_switch(&dir, s)?
+        || (claude && std::fs::read_to_string(&chosen).is_ok_and(|provider| provider != s.provider_id));
+    if claude && (fresh || changed) {
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(&chosen, &s.provider_id)?;
+    }
+    let recovered = crate::session_metadata::prepare(&dir, &s.engine, &s.provider_id, s.engine_session_id.as_deref(), s.engine_since_seq, fresh)?;
     let startup_error = dir.join("metadata-startup-error");
     match std::fs::remove_file(&startup_error) {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(_) => return Err(AppError::new("metadata_write", "Could not clear the previous metadata error. Check storage access and try Resume again.")),
     }
-    Ok(recovered)
+    Ok((recovered, changed))
 }
 
 pub async fn spawn_sidecar(st: &AppState, s: &Session) -> AppResult<Terminal> {
@@ -99,24 +56,29 @@ pub async fn spawn_sidecar(st: &AppState, s: &Session) -> AppResult<Terminal> {
         Err(error) if matches!(error.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused) => {}
         Err(error) => return Err(error.into()),
     }
-    let recovered = prepare_session_storage(st, s, false)?;
+    let (recovered, changed) = prepare_session_storage(st, s, false)?;
     let mut warnings = Vec::new();
     if s.engine == "claude" {
-        warnings = crate::project_skills::prepare_missing(st, s).await;
+        // Skills and servers are chosen again with the folder of the new provider.
+        warnings = if changed { crate::project_skills::prepare(st, s).await } else { crate::project_skills::prepare_missing(st, s).await };
     }
-    spawn_with_skills(st, s, warnings, false, recovered).await
+    spawn_with_skills(st, s, warnings, false, recovered, changed).await
 }
 
 pub async fn spawn_new_sidecar(st: &AppState, s: &Session) -> AppResult<Terminal> {
-    let recovered = prepare_session_storage(st, s, true)?;
+    let (recovered, changed) = prepare_session_storage(st, s, true)?;
     let mut warnings = Vec::new();
     if s.engine == "claude" {
         warnings = crate::project_skills::prepare(st, s).await;
     }
-    spawn_with_skills(st, s, warnings, true, recovered).await
+    spawn_with_skills(st, s, warnings, true, recovered, changed).await
 }
 
-async fn spawn_with_skills(st: &AppState, s: &Session, mut warnings: Vec<String>, fresh: bool, recovered: bool) -> AppResult<Terminal> {
+async fn spawn_with_skills(
+    st: &AppState, s: &Session, mut warnings: Vec<String>, fresh: bool, recovered: bool, changed: bool,
+) -> AppResult<Terminal> {
+    // The settings of an earlier start must not reach this one.
+    let _ = std::fs::remove_file(crate::providers::launch_path(&st.session_dir(&s.id)));
     let hc = st.hc()?;
     let node = st
         .node
@@ -131,6 +93,8 @@ async fn spawn_with_skills(st: &AppState, s: &Session, mut warnings: Vec<String>
         s.work_dir.clone(),
         "--engine".into(),
         s.engine.clone(),
+        "--provider-id".into(),
+        s.provider_id.clone(),
         "--permission-mode".into(),
         s.permission_mode.clone(),
         "--data-dir".into(),
@@ -146,9 +110,11 @@ async fn spawn_with_skills(st: &AppState, s: &Session, mut warnings: Vec<String>
     if let Ok(path) = std::env::var("PATH") {
         argv.extend(["--path".into(), path]);
     }
+    let launch = crate::providers::launch(st, &s.provider_id).await?;
+    if let Some(binary) = &launch.binary {
+        argv.extend(["--binary".into(), binary.to_string_lossy().into()]);
+    }
     if s.engine == "codex" {
-        let codex = Runtime::Codex.ensure(st).await?;
-        argv.extend(["--codex-binary".into(), codex.to_string_lossy().into()]);
         if let Some(model) = &s.model {
             argv.extend(["--model".into(), model.clone()]);
         }
@@ -160,13 +126,9 @@ async fn spawn_with_skills(st: &AppState, s: &Session, mut warnings: Vec<String>
         }
     }
     if s.engine == "claude" {
-        if cfg!(target_os = "macos") {
-            let claude = Runtime::Claude.ensure(st).await?;
-            argv.extend(["--claude-binary".into(), claude.to_string_lossy().into()]);
-        }
         // A session that switched to Claude has no MCP servers chosen for it yet.
-        let first = fresh || (!s.earlier_threads.is_empty() && s.engine_session_id.is_none());
-        warnings.extend(crate::mcp::prepare_launch(st, s, first));
+        let choose = fresh || changed || (!s.earlier_threads.is_empty() && s.engine_session_id.is_none());
+        warnings.extend(crate::mcp::prepare_launch(st, s, choose));
         let plugin = crate::project_skills::plugin_path(&st.session_dir(&s.id));
         if plugin.is_dir() {
             argv.extend(["--project-skills-plugin".into(), plugin.to_string_lossy().into()]);
@@ -202,11 +164,18 @@ async fn spawn_with_skills(st: &AppState, s: &Session, mut warnings: Vec<String>
         ("herdsman.engine", s.engine.clone()),
     ];
     let name = format!("hs-{}", s.id);
-    let term = match hc.run_named(&argv, &s.work_dir, &labels, Some(&name)).await {
+    let started = async {
+        if let Some(file) = crate::providers::write_launch(&st.session_dir(&s.id), &launch)? {
+            argv.extend(["--provider-file".into(), file.to_string_lossy().into()]);
+        }
+        hc.run_named(&argv, &s.work_dir, &labels, Some(&name)).await
+    }.await;
+    let term = match started {
         Ok(term) => term,
         Err(error) => {
-            // The sidecar never started, so nobody will delete the secrets file it was meant to read.
+            // The sidecar never started, so nobody will delete the files with secrets that it was meant to read.
             let _ = std::fs::remove_file(crate::mcp::launch_path(&st.session_dir(&s.id)));
+            let _ = std::fs::remove_file(crate::providers::launch_path(&st.session_dir(&s.id)));
             return Err(error);
         }
     };
@@ -243,14 +212,21 @@ async fn connect(st: &AppState, sid: &str, attempts: u32) -> AppResult<UnixStrea
 
 /// Gửi một lệnh tới sidecar (kết nối riêng, chờ phản hồi có cùng `req`).
 pub async fn command(st: &AppState, sid: &str, cmd: Value) -> AppResult<Value> {
-    send_command(connect(st, sid, 25).await?, sid, cmd).await
+    let provider = store::session_get(&st.db.lock(), sid)?.provider_id;
+    send_command(connect(st, sid, 25).await?, sid, &provider, cmd).await
 }
 
 pub(crate) async fn wait_for_sidecar(st: &AppState, sid: &str) -> AppResult<()> {
-    let stream = connect(st, sid, 25).await?;
-    let (reader, mut writer) = stream.into_split();
-    exchange_agent_hello(&mut BufReader::new(reader), &mut writer, sid).await?;
-    Ok(())
+    let answer = async {
+        let provider = store::session_get(&st.db.lock(), sid)?.provider_id;
+        let (reader, mut writer) = connect(st, sid, 25).await?.into_split();
+        exchange_agent_hello(&mut BufReader::new(reader), &mut writer, sid, &provider).await
+    }.await;
+    if answer.is_err() {
+        // A sidecar that cannot be loaded does not delete the secrets that it was meant to read.
+        let _ = std::fs::remove_file(crate::providers::launch_path(&st.session_dir(sid)));
+    }
+    answer.map(|_| ())
 }
 
 pub fn lock_session_lifecycle(st: &AppState, session: &Session) -> AppResult<File> {
@@ -313,10 +289,12 @@ fn reply_error(reply: &Value) -> AppError {
     AppError::new(code, reply["message"].as_str().unwrap_or(code))
 }
 
+/// `provider` is the one of the session in the database. An agent of another account takes no commands.
 async fn exchange_agent_hello(
     reader: &mut (impl tokio::io::AsyncBufRead + Unpin),
     writer: &mut (impl tokio::io::AsyncWrite + Unpin),
     sid: &str,
+    provider: &str,
 ) -> AppResult<Value> {
     let mut frame = Vec::new();
     let hello = json!({"cmd": "hello", "proto": proto(), "req": 0});
@@ -341,6 +319,10 @@ async fn exchange_agent_hello(
         if reply["session_id"] != sid {
             return Err(AppError::new("agent_session_mismatch", "The agent belongs to a different session. Reconnect to the original session."));
         }
+        // A sidecar from before providers names only its engine.
+        if reply["provider_id"].as_str().or(reply["engine"].as_str()).is_some_and(|owner| owner != provider) {
+            return Err(AppError::new("provider_other", "The agent of this session runs with another account. Resume the session to start it with the right one."));
+        }
         Ok(reply)
     };
     tokio::time::timeout(Duration::from_secs(5), exchange)
@@ -348,7 +330,7 @@ async fn exchange_agent_hello(
         .map_err(|_| AppError::new("timeout", "The agent did not confirm its protocol version."))?
 }
 
-async fn send_command(stream: UnixStream, sid: &str, mut cmd: Value) -> AppResult<Value> {
+async fn send_command(stream: UnixStream, sid: &str, provider: &str, mut cmd: Value) -> AppResult<Value> {
     let timeout_seconds = if matches!(cmd["cmd"].as_str(), Some("side_question" | "edit_prompt")) { 120 } else { 15 };
     let (r, mut w) = stream.into_split();
     let mut reader = BufReader::new(r);
@@ -372,7 +354,7 @@ async fn send_command(stream: UnixStream, sid: &str, mut cmd: Value) -> AppResul
     frame.push(b'\n');
     drop(cmd);
     let wait = async {
-        exchange_agent_hello(&mut reader, &mut w, sid).await?;
+        exchange_agent_hello(&mut reader, &mut w, sid, provider).await?;
         w.write_all(&frame).await?;
         frame = Vec::new();
         if !read_socket_frame(&mut reader, &mut frame).await? {
@@ -405,7 +387,7 @@ pub fn open_view(st: Arc<AppState>, sid: String) {
         if let Err(e) = run_view(st2.clone(), &sid2).await {
             let error = if matches!(e.code.as_str(), "metadata_startup" | "hc_missing") {
                 emit_saved_history(&st2, &sid2).await.err().unwrap_or(e)
-            } else if matches!(e.code.as_str(), "proto_mismatch" | "agent_session_mismatch") {
+            } else if matches!(e.code.as_str(), "proto_mismatch" | "agent_session_mismatch" | "provider_other") {
                 match emit_saved_history(&st2, &sid2).await {
                     Err(error) if error.code == "view_replaced" => error,
                     _ => e,
@@ -642,13 +624,14 @@ async fn run_view(st: Arc<AppState>, sid: &str) -> AppResult<()> {
 
 async fn stream_view(st: &AppState, sid: &str, stream: UnixStream, cursor: &mut u64) -> AppResult<()> {
     let from_seq = *cursor;
+    let provider = store::session_get(&st.db.lock(), sid)?.provider_id;
     let stalled = tokio::sync::Notify::new();
     let (tx, mut rx) = tokio::sync::mpsc::channel::<(Value, usize)>(1);
     let read = async move {
         let (r, mut w) = stream.into_split();
         let mut reader = BufReader::new(r);
         let mut frame = Vec::new();
-        let hello = exchange_agent_hello(&mut reader, &mut w, sid).await?;
+        let hello = exchange_agent_hello(&mut reader, &mut w, sid, &provider).await?;
         st.emit("session:info", json!({"session_id": sid, "info": hello}));
         w.write_all(format!("{}\n", json!({"cmd": "subscribe", "from_seq": from_seq})).as_bytes()).await?;
         while read_socket_frame(&mut reader, &mut frame).await? {
@@ -876,7 +859,7 @@ pub fn index_text(ev: &Value) -> Option<(String, String)> {
     }
 }
 
-fn refresh_session_titles(st: &AppState, claude_projects: Option<&Path>, untitled: &mut HashMap<PathBuf, SystemTime>) -> AppResult<()> {
+fn refresh_session_titles(st: &AppState, untitled: &mut HashMap<PathBuf, SystemTime>) -> AppResult<()> {
     let sessions = store::session_all(&st.db.lock())?;
     let mut checked = HashSet::new();
     let mut changed = false;
@@ -894,10 +877,13 @@ fn refresh_session_titles(st: &AppState, claude_projects: Option<&Path>, untitle
             .filter(|title| !title.is_empty())
             .map(str::to_owned);
         let title = title.or_else(|| {
-            let projects = claude_projects.filter(|_| session.engine == "claude")?;
+            if session.engine != "claude" {
+                return None;
+            }
+            let projects = claude_history::projects_of(&st.db.lock(), &session.provider_id)?;
             let id = session.engine_session_id.as_deref()
                 .or_else(|| meta.as_ref()?["engine_session_id"].as_str())?;
-            let path = claude_history::session_path(projects, id)?;
+            let path = claude_history::session_path(&projects, id)?;
             checked.insert(path.clone());
             let modified = path.metadata().and_then(|file| file.modified()).ok()?;
             if untitled.get(&path) == Some(&modified) {
@@ -921,13 +907,11 @@ fn refresh_session_titles(st: &AppState, claude_projects: Option<&Path>, untitle
 }
 
 pub async fn watch_session_titles(st: Arc<AppState>) {
-    let projects = claude_history::claude_dir().map(|dir| dir.join("projects"));
     let mut untitled = HashMap::new();
     loop {
         let st = st.clone();
-        let projects = projects.clone();
         let result = tokio::task::spawn_blocking(move || {
-            if let Err(error) = refresh_session_titles(&st, projects.as_deref(), &mut untitled) {
+            if let Err(error) = refresh_session_titles(&st, &mut untitled) {
                 eprintln!("Could not refresh conversation titles: {}", error.message);
             }
             untitled
@@ -1282,7 +1266,7 @@ mod tests {
         let (bridge, mut peer) = UnixStream::pair().unwrap();
         let message = json!({"cmd": "prompt", "text": "x".repeat(MAX_COMMAND_BYTES)});
         assert_eq!(
-            send_command(bridge, "test", message).await.unwrap_err().code,
+            send_command(bridge, "test", "claude", message).await.unwrap_err().code,
             "agent_command_too_large"
         );
         assert_eq!(peer.read(&mut [0; 1]).await.unwrap(), 0);
@@ -1290,10 +1274,15 @@ mod tests {
 
     #[tokio::test]
     async fn command_waits_for_version_and_session_identity() {
-        for (version, sid, expected) in [
-            (proto(), "test", None),
-            (proto() + 1, "test", Some("proto_mismatch")),
-            (proto(), "other", Some("agent_session_mismatch")),
+        let owner = |provider: Option<&str>, engine: Option<&str>| json!({"provider_id": provider, "engine": engine});
+        for (version, sid, account, expected) in [
+            (proto(), "test", owner(None, None), None),
+            (proto() + 1, "test", owner(None, None), Some("proto_mismatch")),
+            (proto(), "other", owner(None, None), Some("agent_session_mismatch")),
+            (proto(), "test", owner(Some("personal"), Some("claude")), None),
+            // An agent of another account, such as one that the version before started with the default account.
+            (proto(), "test", owner(Some("claude"), Some("claude")), Some("provider_other")),
+            (proto(), "test", owner(None, Some("claude")), Some("provider_other")),
         ] {
             let (bridge, peer) = UnixStream::pair().unwrap();
             let server = async {
@@ -1301,7 +1290,10 @@ mod tests {
                 let mut commands = BufReader::new(read).lines();
                 let hello: Value = serde_json::from_str(&commands.next_line().await.unwrap().unwrap()).unwrap();
                 assert_eq!(hello, json!({"cmd": "hello", "proto": proto(), "req": 0}));
-                let reply = json!({"type": "hello", "proto": version, "req": 0, "last_seq": 0, "session_id": sid});
+                let mut reply = json!({"type": "hello", "proto": version, "req": 0, "last_seq": 0, "session_id": sid});
+                for (key, value) in account.as_object().unwrap().iter().filter(|(_, value)| !value.is_null()) {
+                    reply[key] = value.clone();
+                }
                 write.write_all(format!("{reply}\n").as_bytes()).await.unwrap();
                 let next = commands.next_line().await.unwrap();
                 if expected.is_none() {
@@ -1312,7 +1304,7 @@ mod tests {
                     assert_eq!(next, None);
                 }
             };
-            let client = send_command(bridge, "test", json!({"cmd": "interrupt"}));
+            let client = send_command(bridge, "test", "personal", json!({"cmd": "interrupt"}));
             let (result, ()) = tokio::time::timeout(Duration::from_secs(3), async { tokio::join!(client, server) }).await.unwrap();
             assert_eq!(result.err().as_ref().map(|error| error.code.as_str()), expected);
         }
@@ -1332,7 +1324,7 @@ mod tests {
             let reply = json!({"type": "background_tasks", "req": 1, "tasks": [{"id": "process", "label": "Run checks", "item_id": "shell"}]});
             write.write_all(format!("{reply}\n").as_bytes()).await.unwrap();
         };
-        let (result, ()) = tokio::join!(send_command(bridge, "test", json!({"cmd": "list_background_tasks"})), server);
+        let (result, ()) = tokio::join!(send_command(bridge, "test", "codex", json!({"cmd": "list_background_tasks"})), server);
         assert_eq!(result.unwrap()["tasks"][0]["item_id"], "shell");
     }
 
@@ -1340,13 +1332,17 @@ mod tests {
     async fn slow_gui_disconnects_and_replay_uses_the_acknowledged_cursor() {
         let dir = tempfile::tempdir().unwrap();
         let (delivery_tx, mut delivery_rx) = tokio::sync::mpsc::unbounded_channel();
+        // The view compares the provider of the agent with the one of the session.
+        let db = store::open_memory().unwrap();
+        let project = store::project_add(&db, "demo", dir.path().to_str().unwrap()).unwrap();
+        store::insert_session_with_id(&db, "test", &store::Folder::project(&project), "echo", "ask", None, None).unwrap();
         let st = AppState::new(
             Box::new(move |event, payload| {
                 if event == "session:events" {
                     delivery_tx.send(payload).unwrap();
                 }
             }),
-            rusqlite::Connection::open_in_memory().unwrap(),
+            db,
             dir.path().into(),
             None,
             None,
@@ -1735,7 +1731,7 @@ mod title_backfill_tests {
                 store::session_set_title(&st.db.lock(), &id, title, from_prompt).unwrap();
             }
             crate::session_metadata::write(&st.session_dir(&id), &json!({"session_title": "Login fix"})).unwrap();
-            refresh_session_titles(&st, None, &mut HashMap::new()).unwrap();
+            refresh_session_titles(&st, &mut HashMap::new()).unwrap();
             let session = store::session_get(&st.db.lock(), &id).unwrap();
             assert_eq!((session.title.as_deref(), session.title_from_prompt), (Some(expected), false));
         }
@@ -1746,16 +1742,19 @@ mod title_backfill_tests {
         let dir = tempfile::tempdir().unwrap();
         let st = AppState::new(Box::new(|_, _| {}), store::open_memory().unwrap(), dir.path().into(), None, None, Default::default());
         let project = store::project_add(&st.db.lock(), "Project", "/project").unwrap();
-        let id = store::session_insert(&st.db.lock(), &store::Folder::project(&project), "claude", "ask", None).unwrap().id;
+        // The transcript is in the folder of the provider of the session.
+        let home = dir.path().join("personal");
+        let personal = crate::providers::add(&st.db.lock(), "claude", "Personal", None, home.to_str()).unwrap().id;
+        let id = store::session_insert(&st.db.lock(), &store::Folder::project(&project), &personal, "ask", None).unwrap().id;
         let prompt = "Đổi icon của app này";
         store::session_set_title(&st.db.lock(), &id, prompt, true).unwrap();
         let engine_id = "01234567-89ab-cdef-0123-456789abcdef";
         crate::session_metadata::write(&st.session_dir(&id), &json!({"engine_session_id": engine_id})).unwrap();
-        let projects = dir.path().join("projects");
+        let projects = home.join("projects");
         std::fs::create_dir_all(projects.join("project")).unwrap();
         let transcript = projects.join("project").join(format!("{engine_id}.jsonl"));
         let title = |untitled: &mut _| {
-            refresh_session_titles(&st, Some(&projects), untitled).unwrap();
+            refresh_session_titles(&st, untitled).unwrap();
             store::session_get(&st.db.lock(), &id).unwrap().title
         };
 
