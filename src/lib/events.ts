@@ -8,7 +8,7 @@ import { runtimeContract } from '../../sidecar/src/runtime-contract.mjs';
 import { toast } from '@/components/ui/toast';
 import { loadProviders } from '@/stores/useProviderStore';
 import { useSessionStore } from '@/stores/useSessionStore';
-import { useUiStore, type StartStep, type StepState } from '@/stores/useUiStore';
+import { useUiStore, type StartStep, type StepState, type WakeStep } from '@/stores/useUiStore';
 import { openSession } from './actions';
 import { api } from './api';
 import { IS_MAC } from './platform';
@@ -146,10 +146,12 @@ export function useBackendEvents() {
         // It is mostly deleted while nobody looks, and the toast goes after some seconds.
         if (!document.hasFocus()) void notify('Worktree deleted', text).catch(console.error);
       }),
-      listen<{ id: string | null; step: StartStep } & StepState>('session:starting', ({ payload: { id, step, state, detail } }) => {
+      listen<{ id: string | null; step: StartStep | WakeStep } & StepState>('session:starting', ({ payload: { id, step, state, detail } }) => {
         const ui = useUiStore.getState();
         const chat = id ? ui.newSessions[id] : undefined;
         if (id && chat?.startedAt) ui.setNewSession(id, { steps: { ...chat.steps, [step]: { state, detail } } });
+        // Otherwise the ID names a session whose agent starts again.
+        else if (id && step !== 'name' && step !== 'fetch' && step !== 'worktree') ui.setWakeStep(id, step, { state, detail });
         // The chat gives way to the session soon after.
         if (state === 'warning') toast(detail);
       }),

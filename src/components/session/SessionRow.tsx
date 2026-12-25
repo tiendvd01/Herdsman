@@ -7,15 +7,17 @@ import { openOriginal, type WorktreePull } from '@/components/layout/PullRequest
 import { Button } from '@/components/ui/button';
 import { EngineIcon } from '@/components/ui/engine-icon';
 import { Spinner } from '@/components/ui/spinner';
+import { toast } from '@/components/ui/toast';
 import { StatusDot } from '@/components/ui/status-dot';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { useDrafts } from '@/components/composer/Composer';
-import { discardDraft, requestClose, showNewSession } from '@/lib/actions';
+import { discardDraft, openSession, requestClose, showNewSession } from '@/lib/actions';
+import { errMsg } from '@/lib/api';
 import { sessionTime, sessionTitle } from '@/lib/sessions';
 import type { Session } from '@/lib/types';
 import { cn, timeAgo, timeShort } from '@/lib/utils';
 import { chatProvider, useProviderStore } from '@/stores/useProviderStore';
-import { NEW_SESSION, shownStatus, useUiStore } from '@/stores/useUiStore';
+import { NEW_SESSION, isAsleep, shownStatus, useUiStore } from '@/stores/useUiStore';
 import { placeIcon, usePlace } from './PlacePicker';
 import { SessionMenu } from './SessionMenu';
 
@@ -52,7 +54,8 @@ export function SessionRow({ session, place, pull, onView, toggle }: {
   const closing = useUiStore((s) => !!s.closing[session.id]);
   const title = sessionTitle(session);
   const time = sessionTime(session);
-  const state = shownStatus(session, live, viewed);
+  const shown = shownStatus(session, live, viewed);
+  const state = shown === 'idle' && isAsleep(session, live) ? 'asleep' : shown;
   const PlaceIcon = session.worktree ? GitBranch : Folder;
   const pullState = pull && PULL_STATE[pull.state === 'OPEN' && pull.isDraft ? 'DRAFT' : pull.state];
   const select = () => useUiStore.getState().showSession(session.project_id, session.id);
@@ -66,7 +69,7 @@ export function SessionRow({ session, place, pull, onView, toggle }: {
           <button type="button" aria-current={onView ? 'page' : undefined} onClick={select} className={titleClass(onView)}>
             <TruncatedText className="min-w-0 flex-1 truncate">{title}</TruncatedText>
             {' '}
-            {closing ? <Spinner label="Closing session" className={BUSY} />
+            {closing ? <Spinner label="Settling session" className={BUSY} />
               : <StatusDot status={state} label={state === 'idle' ? '' : undefined} className={ROBOT} />}
           </button>
           {toggle}
@@ -77,7 +80,7 @@ export function SessionRow({ session, place, pull, onView, toggle }: {
               <span aria-hidden="true">{timeShort(time)}</span>
               <span className="sr-only">{timeAgo(time)}</span>
             </time>
-            <Button data-close-session variant="muted" size="icon-sm" disabled={closing} aria-label={`Close session ${title}`} title="Close session"
+            <Button data-close-session variant="muted" size="icon-sm" disabled={closing} aria-label={`Settle session ${title}`} title="Settle session"
               className={CLOSE} onClick={() => requestClose(qc, session)}>
               <X />
             </Button>
@@ -98,6 +101,33 @@ export function SessionRow({ session, place, pull, onView, toggle }: {
         </div>
       </div>
     } />
+  );
+}
+
+/** A settled session: choosing it shows it, and a message in it brings it back to the list. */
+export function SettledRow({ session, place, onView }: { session: Session; place: string; onView: boolean }) {
+  const qc = useQueryClient();
+  const time = sessionTime(session);
+  const PlaceIcon = session.worktree ? GitBranch : Folder;
+  const select = () => void openSession(qc, session).catch((error) => toast(errMsg(error), 'error'));
+  return (
+    <div data-settled-id={session.id} className={rowClass(onView)}
+      onClick={(event) => { if (!(event.target as Element).closest('button')) select(); }}>
+      <div className="flex h-5 items-center gap-1">
+        <button type="button" aria-current={onView ? 'page' : undefined} onClick={select} className={titleClass(onView)}>
+          <TruncatedText className="min-w-0 flex-1 truncate">{sessionTitle(session)}</TruncatedText>
+        </button>
+        <time dateTime={new Date(time).toISOString()} className="shrink-0 text-xs text-muted-foreground tabular-nums">
+          <span aria-hidden="true">{timeShort(time)}</span>
+          <span className="sr-only">{timeAgo(time)}</span>
+        </time>
+      </div>
+      <div className={SECOND_LINE}>
+        <PlaceIcon aria-hidden="true" className="size-3 shrink-0" />
+        <TruncatedText className="min-w-0 flex-1 truncate">{place}</TruncatedText>
+        <EngineIcon engine={session.engine} provider={session.provider_id} className="size-3" />
+      </div>
+    </div>
   );
 }
 

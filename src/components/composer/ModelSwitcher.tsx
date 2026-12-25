@@ -25,15 +25,19 @@ export function useModelList(sessionId: string, enabled = true) {
   });
 }
 
-/** `busy`: a turn runs or starts, so the reasoning level has to stay. `ended`: the agent does not run, so only another provider can be picked. */
-export function ModelSwitcher({ session, mode, disabled, busy, ended, onSwitched }: {
+/**
+ * `busy`: a turn runs or starts, so the reasoning level has to stay. `ended`: the agent does not run, so only another provider can be picked.
+ * `onWake`: the agent sleeps, and opening the picker wakes it.
+ */
+export function ModelSwitcher({ session, mode, disabled, busy, ended, onSwitched, onWake }: {
   session: Session; mode: PermissionMode; disabled?: boolean; busy?: boolean; ended?: boolean; onSwitched?: () => void;
+  onWake?: () => Promise<void>;
 }) {
   const qc = useQueryClient();
   const provider = useProvider(session.provider_id, session.engine);
   const reported = useSessionStore((s) => agentView(s, session)?.model);
   const hasMessages = useSessionStore((s) => !!s.sessions[session.id]?.items.some(({ kind }) => kind === 'user'));
-  const list = useModelList(session.id, !ended);
+  const list = useModelList(session.id, !ended && !onWake);
   // No model set means the engine default; show which model that actually is.
   const inUse = (reported === undefined ? session.model : reported) ?? list.data?.default_model ?? null;
 
@@ -105,6 +109,7 @@ export function ModelSwitcher({ session, mode, disabled, busy, ended, onSwitched
 
   return (
     <ModelPicker provider={provider} list={list} disabled={disabled}
+      onOpen={onWake && (() => void onWake().catch((error) => toast(errMsg(error), 'error')))}
       locked={!ended ? undefined : provider.removed ? `${provider.name} was removed.` : 'Resume the session to change its model.'}
       pending={changeModel.isPending || changeSpeed.isPending || changingEffort || switchAgent.isPending}
       onSwitch={session.coordinator_id && !(ended && provider.removed) ? undefined : {

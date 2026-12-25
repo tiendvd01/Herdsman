@@ -46,7 +46,7 @@ export function useSessionOnView(projectId: string | null): Session | null | und
   const entry = useUiStore((s) => projectId ? s.sessionByProject[projectId] : undefined);
   const { data: sessions } = useSessionList();
   const listed = entry ? sessions?.find(({ id }) => id === entry) : undefined;
-  // A session that was opened from History is not in the list.
+  // A settled session that was opened from the sidebar or the palette is not in the list.
   const opened = useQuery({
     queryKey: qk.session(entry ?? ''), queryFn: () => api.sessionGet(entry!), enabled: !!entry && !!sessions && !listed,
   });

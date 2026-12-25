@@ -204,7 +204,7 @@ function Worktrees({ projectId }: { projectId: string }) {
       </fieldset>
       <label className="flex max-w-2xl items-center gap-2 text-sm">
         <Checkbox checked={!!settings?.delete_on_close} disabled={!settings} onChange={(event) => save.mutate({ delete_on_close: event.target.checked })} />
-        Preselect “Also delete the worktree” when I close its last session
+        Preselect “Also delete the worktree” when I settle its last session
       </label>
       <form className="flex max-w-2xl flex-col gap-2" onSubmit={(event) => {
         event.preventDefault();

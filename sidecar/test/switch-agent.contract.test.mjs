@@ -329,6 +329,17 @@ test('shutdown_if_idle leaves a busy agent alone and stops an idle one', { timeo
   await s.client().waitFor((event) => event.type === 'status' && event.state === 'done');
 });
 
+test('sleep_if_idle refuses like shutdown_if_idle and ends as asleep', { timeout: 30_000 }, async (t) => {
+  const s = setup(t);
+  await s.start('echo');
+  await s.command({ cmd: 'prompt', text: 'slow answer' });
+  assert.equal((await s.command({ cmd: 'sleep_if_idle' })).code, 'agent_busy');
+  await s.client().waitFor((event) => event.type === 'status' && event.state === 'idle', 10_000);
+  assert.equal((await s.command({ cmd: 'sleep_if_idle' })).type, 'ack');
+  const asleep = await s.client().waitFor((event) => event.type === 'status' && event.state === 'done');
+  assert.equal(asleep.kind, 'asleep');
+});
+
 test('shutdown_if_idle waits for a background task', { timeout: 30_000 }, async (t) => {
   const s = setup(t);
   await s.start('codex');

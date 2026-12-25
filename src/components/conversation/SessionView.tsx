@@ -11,13 +11,14 @@ import type { OrchestrationWorker, Session, UserQuestion } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { ENGINE_LABEL, isOn, TURN_ON, useProvider, useProviderStore } from '@/stores/useProviderStore';
 import { agentView, selectSendingPrompt, useSessionStore, type PermissionReq } from '@/stores/useSessionStore';
-import { useUiStore } from '@/stores/useUiStore';
+import { isAsleep, useUiStore } from '@/stores/useUiStore';
 import { useIsMutating, useQuery, useQueryClient } from '@tanstack/react-query';
 import { qk, useProjects, useWorktrees } from '@/lib/queries';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader } from '@/components/ui/dialog';
 import { StatusDot } from '@/components/ui/status-dot';
 import { toast } from '@/components/ui/toast';
+import { WakeSteps } from '@/components/session/StartSteps';
 import { COLUMN, MessageList, type ConversationQuote } from './MessageList';
 import { EmptySession } from './EmptySession';
 import { SessionTasks } from './SessionTasks';
@@ -55,6 +56,11 @@ export function SessionView({ session, visible = true }: { session: Session; vis
   const answering = !!useOpenQuestions(session.id)?.length;
   const status = useLiveStatus(session);
   const stoppedByRestart = useUiStore((s) => s.statuses[session.id]?.kind === 'stopped_by_restart');
+  // A message wakes a sleeping or a settled session, so neither says that its agent stopped.
+  const asleep = useUiStore((s) => isAsleep(session, s.statuses[session.id]));
+  const quiet = asleep || !session.listed;
+  const wakeSteps = useUiStore((s) => s.waking[session.id]);
+  const wakeFailed = Object.values(wakeSteps ?? {}).some((step) => step?.state === 'failed');
   const [opening, setOpening] = useState(true);
   const [resuming, setResuming] = useState(false);
   const [nonce, setNonce] = useState(0);
@@ -139,7 +145,7 @@ export function SessionView({ session, visible = true }: { session: Session; vis
     title: 'The folder of this session no longer exists',
     text: cannotContinue ? 'The session cannot continue without the project folder.'
       : restores.isLoading ? 'Checking where the session can continue…' : 'The session continues in the project folder.',
-  } : stopped ? {
+  } : stopped && !quiet ? {
     title: stoppedByRestart ? 'The agent stopped when hc restarted'
       : status === 'error' ? 'The agent stopped unexpectedly' : 'The agent is stopped',
     text: 'Resume to continue the conversation.', failed: status === 'error' && !stoppedByRestart,
@@ -153,15 +159,20 @@ export function SessionView({ session, visible = true }: { session: Session; vis
     reopen();
   }
 
-  async function resume() {
-    setResuming(true);
-    try {
-      await resumeAgent();
-    } catch (e) {
-      toast(errMsg(e), 'error');
-    } finally {
-      setResuming(false);
-    }
+  const waking = useRef<Promise<void> | null>(null);
+  /** One start for all who need the agent. The error reaches them, so that a message that needed it stays in the box. */
+  function resume() {
+    waking.current ??= (async () => {
+      useUiStore.getState().setWakeStep(session.id);
+      setResuming(true);
+      try {
+        await resumeAgent();
+      } finally {
+        setResuming(false);
+        waking.current = null;
+      }
+    })();
+    return waking.current;
   }
 
   const isEmpty = view?.loaded && !view.hasItems && !view.hasStream && !workers?.length;
@@ -228,14 +239,17 @@ export function SessionView({ session, visible = true }: { session: Session; vis
               <span className="text-sm font-semibold">{notice.title}</span>
               <span className={cn('text-xs break-words', !notice.failed && 'text-muted-foreground')}>{notice.text}</span>
             </div>
-            {(view?.error || needsResume) && !orphaned && (
-              <Button size="sm" variant="outline" onClick={resume} disabled={resuming || switching}>
+            {(view?.error || (needsResume && !quiet)) && !orphaned && (
+              <Button size="sm" variant="outline" onClick={() => resume().catch((e) => toast(errMsg(e), 'error'))} disabled={resuming || switching}>
                 <RotateCcw /> {resuming ? 'Resuming…' : 'Resume'}
               </Button>
             )}
           </div>
         </div>
       ) : null}
+      {wakeSteps && (resuming || wakeFailed) && (
+        <div className={`${COLUMN} pb-2`}><WakeSteps session={session} steps={wakeSteps} /></div>
+      )}
       <SetupStrip session={session} visible={visible} />
       {!view?.closed && !view?.error && view?.pending.some((p) => !isForMessageBox(p)) && (
         // Above the pinned prompt, which reaches over the requests when a low window leaves the messages no room.
@@ -291,8 +305,8 @@ export function SessionView({ session, visible = true }: { session: Session; vis
         unavailable={cannotContinue ? 'The project folder no longer exists.' : switching ? 'Changing the agent…' : orphaned ? pickProvider : undefined}
         onNeedResume={needsResume ? resume : undefined}
         // Until the conversation is loaded, only the status tells that the agent does not run.
-        ended={stopped || leaves || (over && !view?.loaded)}
-        onSwitched={((stopped && !view?.error) || leaves) && !cannotContinue && !switching && !resuming ? reopen : undefined}
+        ended={leaves || ((stopped || (over && !view?.loaded)) && !asleep)}
+        onSwitched={((stopped && !view?.error && !asleep) || leaves) && !cannotContinue && !switching && !resuming ? reopen : undefined}
         onSend={() => setSendCount((count) => count + 1)}
         agentName={agentName}
         branch={branch && !folderGone && (session.worktree

@@ -114,7 +114,7 @@ export interface ProjectSettings {
   new_worktree: boolean;
   /** What Haiku follows when it names a branch; null for the default instructions. */
   branch_instructions: string | null;
-  /** Preselects deleting the worktree when its last session is closed. */
+  /** Preselects deleting the worktree when its last session is settled. */
   delete_on_close: boolean;
   /** Deletes a worktree when the pull request of its branch is merged. */
   delete_merged: boolean;
@@ -155,8 +155,10 @@ export interface Session {
   earlier_threads: { engine: Engine; provider_id: string; engine_session_id: string | null }[];
   last_seen_seq: number;
   completion_seq?: number;
-  /** In the session list; false once the user closed it. */
+  /** In the session list; false once the user settled it. */
   listed: boolean;
+  /** The agent went to sleep after a quiet time; using it wakes it. */
+  asleep?: boolean;
   /** Session that started this one as a worker. */
   coordinator_id: string | null;
   folder_missing: boolean;
@@ -190,6 +192,8 @@ export interface CodexHistoryEntry {
   updated_at: number;
   /** null when the folder of the conversation belongs to no project. */
   project_name: string | null;
+  /** The session that holds the conversation. */
+  session_id: string | null;
 }
 
 /** Hit in a transcript of Claude Code, not a Herdsman/hc session. */

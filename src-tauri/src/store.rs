@@ -271,6 +271,8 @@ pub struct Session {
     pub completed_at: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub completion_seq: Option<u64>,
+    /// Herdsman ended its idle agent, and a message starts it again. From the log of the session.
+    pub asleep: bool,
 }
 
 const SELECT_SESSION: &str = "SELECT id, project_id, work_dir, worktree, branch, engine, hc_terminal, title, title_from_prompt, status, permission_mode, model, reasoning_effort, engine_session_id, last_seen_seq, indexed_seq, listed, created_at, updated_at, ended_at, (SELECT coordinator_session_id FROM worker_dispatches WHERE worker_session_id = sessions.id), engine_since_seq, (SELECT json_group_array(json_object('engine', engine, 'provider_id', COALESCE(provider_id, engine), 'engine_session_id', engine_session_id) ORDER BY rowid) FROM session_agents WHERE session_id = sessions.id), COALESCE(provider_id, engine) FROM sessions";
@@ -306,6 +308,7 @@ fn s_row(r: &Row) -> rusqlite::Result<Session> {
         coordinator_id: r.get(20)?,
         completed_at: None,
         completion_seq: None,
+        asleep: false,
     })
 }
 

@@ -711,12 +711,15 @@ async function interrupt() {
 }
 
 let shuttingDown = false;
+/** `asleep` when Herdsman ends an idle agent that a message brings back. */
+let shutdownKind;
 let shutdownComplete;
 let shutdownTimedOut = false;
 let shutdownEscalated = false;
-function shutdown(code = 0, drain = false) {
+function shutdown(code = 0, drain = false, kind = undefined) {
   if (!shutdownComplete) {
     shuttingDown = true;
+    shutdownKind = kind;
     shutdownComplete = finishShutdown(code, drain);
   }
   if (!drain) return shutdownComplete;
@@ -731,7 +734,7 @@ async function finishShutdown(code, drain) {
     } else {
       engine.shutdown();
     }
-    setStatus('done');
+    setStatus('done', shutdownKind);
   } catch {
     diagnostic('runtime_shutdown_unconfirmed', log.seq);
     throw Object.assign(new Error('Could not confirm cleanup of all agent tasks.'), { code: 'shutdown_unconfirmed' });
@@ -778,6 +781,7 @@ let rewinding = false;
 
 async function onCommand(cmd) {
   if (shuttingDown && !['shutdown', 'permission_response'].includes(cmd.cmd)) {
+    if (shutdownKind === 'asleep') throw Object.assign(new Error('The agent is going to sleep.'), { code: 'agent_asleep' });
     throw Object.assign(new Error('The agent is stopping.'), { code: 'agent_stopping' });
   }
   if (metadataFailure && !['interrupt', 'shutdown', 'permission_response'].includes(cmd.cmd)) throw metadataFailure;
@@ -1188,7 +1192,8 @@ async function onCommand(cmd) {
       await engine.setFastMode(cmd.enabled);
       saveMeta({ fast_mode: cmd.enabled });
       return;
-    case 'shutdown_if_idle': {
+    case 'shutdown_if_idle':
+    case 'sleep_if_idle': {
       // Reading the context window also holds prompts back, but only for a moment.
       for (let i = 0; i < 60 && preparing; i++) await new Promise((r) => setTimeout(r, 50));
       const requireIdle = () => {
@@ -1202,7 +1207,7 @@ async function onCommand(cmd) {
       if (tasks?.length) throw Object.assign(new Error('A background task of the agent still runs. Stop it or wait for it first.'), { code: 'background_tasks' });
       // A message can have come in meanwhile. From here on, the shutdown refuses it.
       requireIdle();
-      await shutdown(0, true);
+      await shutdown(0, true, cmd.cmd === 'sleep_if_idle' ? 'asleep' : undefined);
       return;
     }
     case 'shutdown':

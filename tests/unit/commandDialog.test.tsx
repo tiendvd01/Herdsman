@@ -12,7 +12,9 @@ import { IS_MAC } from '@/lib/platform';
 import type { SearchHit } from '@/lib/types';
 import { useProviderStore } from '@/stores/useProviderStore';
 import { useUiStore } from '@/stores/useUiStore';
-import { testProviders, testSession } from './testSession';
+import { Toaster } from '@/components/ui/toast';
+import type { CodexHistoryEntry } from '@/lib/types';
+import { testProvider, testProviders, testSession } from './testSession';
 
 vi.mock('@/lib/api', () => ({
   api: {
@@ -31,6 +33,8 @@ vi.mock('@/lib/api', () => ({
     search: vi.fn(),
     claudeSearch: vi.fn(),
     claudeOpen: vi.fn(),
+    historyCodex: vi.fn(),
+    codexHistoryOpen: vi.fn(),
   },
   errMsg: String,
 }));
@@ -59,6 +63,7 @@ beforeEach(() => {
   vi.mocked(api.sessionClose).mockResolvedValue(null);
   vi.mocked(api.search).mockImplementation(async (_, project) => hits.filter((hit) => !project || project === hit.project_id));
   vi.mocked(api.claudeSearch).mockResolvedValue([]);
+  vi.mocked(api.historyCodex).mockResolvedValue([]);
   useUiStore.setState({
     cmdOpen: false, addProjectOpen: false, screen: 'projects', sidebarOpen: true, rightOpen: true,
     projectId: 'p1', sessionByProject: { p1: 's1', p2: 's3' }, collapsed: {}, statuses: {}, closing: {}, closeRequest: null,
@@ -267,13 +272,13 @@ describe('CommandDialog', () => {
     expect((await screen.findByRole('option', { name: /Local/ })).textContent).toContain(digit(1));
     expect(screen.getByRole('option', { name: /Remote/ }).textContent).toContain(digit(2));
     fireEvent.click(screen.getByRole('button', { name: 'Actions' }));
-    await run(/^Close session/);
+    await run(/^Settle session/);
     await waitFor(() => expect(api.sessionClose).toHaveBeenCalledWith('s1', undefined));
     await run(/^New session in Local/);
     expect(useUiStore.getState().sessionByProject.p1).toBeNull();
     fireEvent.keyDown(window, { key: 'k', metaKey: true });
     await screen.findByRole('option', { name: /^New session in Local/ });
-    expect(screen.queryByRole('option', { name: /^Close session/ })).toBeNull();
+    expect(screen.queryByRole('option', { name: /^Settle session/ })).toBeNull();
   });
 
   it('opens the Settings screen from both the command palette and the shortcut', () => {
@@ -406,5 +411,69 @@ describe('CommandDialog', () => {
     expect(await screen.findByText('Old rewrite')).toBeTruthy();
     expect(screen.getByText('Deploy preview')).toBeTruthy();
     expect(api.search).toHaveBeenLastCalledWith('shared', undefined);
+  });
+});
+
+describe('Codex conversations', () => {
+  const thread = (id: string, values: Partial<CodexHistoryEntry> = {}): CodexHistoryEntry => ({
+    id, cwd: '/local', name: `Thread ${id}`, preview: '', updated_at: 0, project_name: 'Local', session_id: null, ...values,
+  });
+  const option = (name: string) => screen.queryByRole('option', { name: new RegExp(name) });
+
+  it('lists them in the project or in all projects, and finds them by name and preview', async () => {
+    vi.mocked(api.historyCodex).mockImplementation(async (_, projectId) =>
+      [thread('a'), thread('b', { name: '', preview: 'Fix the retry' }), ...projectId ? [] : [thread('c', { cwd: '/remote', project_name: 'Remote' })]]);
+    const input = openPalette();
+    expect(await screen.findByRole('option', { name: /Thread a/ })).toBeTruthy();
+    expect(screen.getByText('Codex conversations')).toBeTruthy();
+    expect(option('Thread c')).toBeNull();
+    expect(api.historyCodex).toHaveBeenLastCalledWith('codex', 'p1');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Session scope' }), { target: { value: 'all' } });
+    expect((await screen.findByRole('option', { name: /Thread c/ })).textContent).toBe('Thread cRemote');
+    expect(api.historyCodex).toHaveBeenLastCalledWith('codex', undefined);
+
+    fireEvent.change(input, { target: { value: 'retry' } });
+    expect(await screen.findByRole('option', { name: /Fix the retry/ })).toBeTruthy();
+    expect(option('Thread a')).toBeNull();
+  });
+
+  it('opens the session that holds a thread, and continues another in its project or in the project folder', async () => {
+    render(<Toaster />);
+    vi.mocked(api.historyCodex).mockResolvedValue([thread('listed', { session_id: 's1' }), thread('held', { session_id: 's2' }), thread('own'), thread('moved')]);
+    vi.mocked(api.codexHistoryOpen).mockImplementation(async (id) => testSession({ id: `opened-${id}`, project_id: 'p1', work_dir: id === 'moved' ? '/elsewhere' : '/local' }));
+    openPalette();
+    await screen.findByRole('option', { name: /Thread held/ });
+    // The listed session is in the list of sessions already.
+    expect(option('Thread listed')).toBeNull();
+    fireEvent.click(screen.getByRole('option', { name: /Thread held/ }));
+    await waitFor(() => expect(useUiStore.getState().sessionByProject.p1).toBe('s2'));
+    expect(api.codexHistoryOpen).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(window, { key: 'k', metaKey: true });
+    fireEvent.click(await screen.findByRole('option', { name: /Thread own/ }));
+    await waitFor(() => expect(useUiStore.getState().sessionByProject.p1).toBe('opened-own'));
+    expect(api.codexHistoryOpen).toHaveBeenCalledWith('own', '/local', 'Thread own', 'codex');
+    expect(screen.queryByText(/no longer exists/)).toBeNull();
+
+    fireEvent.keyDown(window, { key: 'k', metaKey: true });
+    fireEvent.click(await screen.findByRole('option', { name: /Thread moved/ }));
+    expect(await screen.findByText('The folder of this conversation no longer exists. It continues in the project folder.')).toBeTruthy();
+  });
+
+  it('names the provider of a thread when there are several, lists a shared thread once, and names one that cannot be read', async () => {
+    const account = (id: string, name: string, color: number) => testProvider({ id, engine: 'codex', name, color, home: `/home/.codex-${id}` });
+    act(() => useProviderStore.setState({ providers: testProviders([account('work', 'Work', 2), account('spare', 'Spare', 3)]) }));
+    try {
+      vi.mocked(api.historyCodex).mockImplementation(async (provider) => {
+        if (provider === 'codex') throw 'Codex is not signed in.';
+        return provider === 'work' ? [thread('shared'), thread('w')] : [thread('shared')];
+      });
+      openPalette();
+      expect((await screen.findByRole('option', { name: /Thread w/ })).textContent).toBe('Thread wWork · Local');
+      expect(screen.getAllByRole('option', { name: /Thread shared/ })).toHaveLength(1);
+      expect((await screen.findByRole('alert')).textContent).toBe('Could not read the Codex conversations of Codex. Codex is not signed in.');
+    } finally {
+      act(() => useProviderStore.setState(useProviderStore.getInitialState(), true));
+    }
   });
 });

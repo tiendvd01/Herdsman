@@ -35,7 +35,6 @@ vi.mock('@/lib/api', () => ({
     removedProjects: vi.fn(async () => []),
     commitChanges: vi.fn(), commitFileDiff: vi.fn(), branchChanges: vi.fn(), branchFileDiff: vi.fn(), projectCheckout: vi.fn(),
     gitBranches: vi.fn(), projectSwitchBranch: vi.fn(),
-    historyClaudeRunning: vi.fn(async () => []),
     sessionOpen: vi.fn(async () => {}), sessionCloseView: vi.fn(async () => {}),
     sessionListModels: vi.fn(async () => ({ models: [] })),
     sessionListCommands: vi.fn(async () => ({ commands: [] })),
@@ -384,7 +383,7 @@ it('groups the current changes and keeps the same diff when switching views', as
   expect(folder('ui').getAttribute('aria-expanded')).toBe('true');
   expect(screen.queryByRole('button', { name: 'lib' })).toBeNull();
   expect(screen.getByRole('heading', { name: 'Changes (1)' })).toBeTruthy();
-  act(() => useUiStore.setState({ rightTab: 'history' }));
+  act(() => useUiStore.setState({ rightTab: 'project-files' }));
   act(() => useUiStore.setState({ rightTab: 'files' }));
   expect(toggle().getAttribute('aria-pressed')).toBe('true');
 });

@@ -130,6 +130,10 @@ pub async fn session_stop_task(
 
 #[tauri::command]
 pub async fn session_background_tasks(st: St<'_>, session_id: String) -> AppResult<serde_json::Value> {
-    let reply = crate::agent::command(&st, &session_id, json!({ "cmd": "list_background_tasks" })).await?;
-    Ok(reply["tasks"].clone())
+    match crate::agent::command(&st, &session_id, json!({ "cmd": "list_background_tasks" })).await {
+        Ok(reply) => Ok(reply["tasks"].clone()),
+        // A sleeping agent runs nothing.
+        Err(error) if error.code == "agent_asleep" => Ok(json!([])),
+        Err(error) => Err(error),
+    }
 }

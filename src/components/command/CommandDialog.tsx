@@ -3,7 +3,7 @@ import { TruncatedText } from '@/components/ui/truncated-text';
 // ⌘K: search in the sessions of a project or of all projects, and application navigation.
 import { useEffect, useId, useRef, useState } from 'react';
 import * as D from '@radix-ui/react-dialog';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ALargeSmall, Folder, FolderPlus, GitBranch, History, Moon, NotebookPen, Paintbrush, PanelLeft, PanelRight, Plus, Search, Settings, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { contentPx, formatZoom } from '@/lib/uiZoom';
 import { isTauri } from '@tauri-apps/api/core';
@@ -19,9 +19,10 @@ import { useSavedProjects, useSessionList } from '@/lib/queries';
 import { sessionPlace, sessionTime, sessionTitle, useView } from '@/lib/sessions';
 import { readProjectOrder } from '@/lib/useNavigationOrder';
 import { toast } from '@/components/ui/toast';
+import type { CodexHistoryEntry, Provider } from '@/lib/types';
 import { cn } from '@/lib/utils';
-import { findProvider, needsName, useProviderStore } from '@/stores/useProviderStore';
-import { useUiStore } from '@/stores/useUiStore';
+import { findProvider, isOn, needsName, useProviderStore } from '@/stores/useProviderStore';
+import { isAsleep, useUiStore } from '@/stores/useUiStore';
 import { isDialogOpen, toggleSidebar } from '@/lib/sidebarShortcuts';
 import { QuickOpenFiles, quickOpenNavigation } from '@/components/files/QuickOpenFiles';
 import { RAIL_SCREENS } from '@/components/layout/NavigationRail';
@@ -34,6 +35,9 @@ import { StatusDot } from '@/components/ui/status-dot';
 const CATEGORIES = ['All', 'Sessions', 'Projects', 'Actions', 'Settings'] as const;
 type Category = (typeof CATEGORIES)[number];
 type Entry = { key: string; group: string; run: () => void; node: React.ReactNode; kbd?: string };
+/** As many as the search of Claude conversations gives. */
+const CONVERSATIONS = 50;
+const codexTitle = ({ id, name, preview }: CodexHistoryEntry) => name.trim() || preview.trim() || `Codex session ${id.slice(0, 8)}`;
 // As wide as the robot of a session.
 const icon = 'mx-1 size-4.5 shrink-0 text-muted-foreground';
 
@@ -245,11 +249,33 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
     gcTime: 0,
   });
 
+  // One question for each Codex provider, so that one that cannot be read holds back no other.
+  const codexProviders = providers.filter((provider) => isOn(provider) && provider.engine === 'codex');
+  const codex = useQueries({
+    queries: codexProviders.map(({ id }) => ({
+      queryKey: ['palette-codex', id, scoped?.id],
+      queryFn: () => api.historyCodex(id, scoped?.id),
+      enabled: showsSessions && scopeKnown,
+      retry: false,
+      staleTime: 30_000,
+    })),
+  });
+
   const ui = useUiStore.getState();
   const entries: Entry[] = [];
   const shows = (kind: Category) => category === 'All' || category === kind;
   const matches = (...fields: (string | null | undefined)[]) =>
     fields.some((field) => field?.toLowerCase().includes(needle));
+
+  async function openCodexConversation(entry: CodexHistoryEntry, provider: Provider) {
+    try {
+      const session = await api.codexHistoryOpen(entry.id, entry.cwd, codexTitle(entry), provider.id);
+      await openSession(qc, session);
+      if (session.work_dir !== entry.cwd) toast('The folder of this conversation no longer exists. It continues in the project folder.');
+    } catch (error) {
+      toast(errMsg(error), 'error');
+    }
+  }
 
   async function openFoundSession(id: string) {
     try {
@@ -270,7 +296,7 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
         key: 's-' + session.id,
         group: 'Sessions',
         run: () => ui.showSession(session.project_id, session.id),
-        node: <><StatusDot status={statuses[session.id]?.state ?? session.status} className="size-6.5" />
+        node: <><StatusDot status={isAsleep(session, statuses[session.id]) ? 'asleep' : statuses[session.id]?.state ?? session.status} className="size-6.5" />
           <ResultText title={sessionTitle(session)} Icon={session.worktree ? GitBranch : Folder}
             detail={[projects.find(({ id }) => id === session.project_id)?.name, sessionPlace(session)].filter(Boolean).join(' › ')} /></>,
       });
@@ -320,9 +346,34 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
     });
   }
 
+  // Two providers that share a folder know the same threads.
+  const threads = new Set<string>();
+  codexProviders.forEach((provider, index) => {
+    const named = needsName(providers, provider);
+    for (const entry of showsSessions ? codex[index]?.data ?? [] : []) {
+      const { session_id: sessionId } = entry;
+      if (threads.size >= CONVERSATIONS || threads.has(entry.id) || (sessionId && found.has(sessionId)) || !matches(entry.name, entry.preview)) continue;
+      threads.add(entry.id);
+      const title = codexTitle(entry);
+      entries.push({
+        key: 'x-' + entry.id,
+        group: 'Codex conversations',
+        run: () => void (sessionId ? openFoundSession(sessionId) : openCodexConversation(entry, provider)),
+        node: <><History aria-hidden="true" className={icon} />
+          <ResultText title={title}
+            mark={named && <span aria-hidden="true" className="flex shrink-0"><EngineIcon engine="codex" provider={provider.id} tooltip={false} /></span>}
+            detail={[named && provider.name, entry.project_name ?? pathLabel(entry.cwd), entry.preview !== title && entry.preview].filter(Boolean).join(' · ')} /></>,
+      });
+    }
+  });
+  const unreadCodex = showsSessions ? codexProviders.flatMap((provider, index) => {
+    const { error } = codex[index] ?? {};
+    return error ? [`Could not read the Codex conversations of ${provider.name}. ${errMsg(error)}`] : [];
+  }) : [];
+
   const commands: { label: string; category?: Category; kbd?: string; Icon: typeof Plus; run: () => void; show?: boolean; keywords?: string }[] = [
     { label: `New session in ${project?.name}`, kbd: hotkey('new-session'), Icon: Plus, run: () => { if (project) showNewSession(project.id); }, show: !!project && !project.closed },
-    { label: 'Close session', kbd: hotkey('close-tab'), Icon: X, run: () => { if (onView) requestClose(qc, onView); }, show: !!onView },
+    { label: 'Settle session', kbd: hotkey('close-tab'), Icon: X, run: () => { if (onView) requestClose(qc, onView); }, show: !!onView },
     { label: 'Quick Open File', kbd: hotkey('quick-open'), Icon: Search, run: openFiles },
     { label: 'Add project', kbd: hotkey('add-project'), Icon: FolderPlus, run: () => { ui.setScreen('projects'); ui.setAddProjectOpen(true); } },
     { label: sidebarOpen ? 'Hide sidebar' : 'Show sidebar', kbd: hotkey('sidebar'), Icon: PanelLeft, run: () => toggleSidebar('left') },
@@ -357,7 +408,7 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
   }
   const searching = showsSessions && !!query && (!searchEnabled || managed.isPending || legacy.isPending);
   const searchError = (searchEnabled && managed.isError) || ((searchEnabled || browsing) && legacy.isError);
-  const offerAllSessions = searchEnabled && !!scoped && !searching && !searchError && found.size === 0 && !legacy.data?.length;
+  const offerAllSessions = searchEnabled && !!scoped && !searching && !searchError && found.size === 0 && !legacy.data?.length && !threads.size;
   const browsePending = (shows('Projects') && projectsQuery.isPending) || (showsSessions && sessionsQuery.isPending);
   const browseError = (shows('Projects') && projectsQuery.isError) || (showsSessions && sessionsQuery.isError);
   const selectedIndex = Math.max(0, entries.findIndex((entry) => entry.key === activeKey));
@@ -462,6 +513,7 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
       </div>
       {searching && <p role="status" className="border-t border-border px-4 py-2 text-xs text-muted-foreground">Searching sessions…</p>}
       {(searchError || browseError) && <p role="alert" className="border-t border-border bg-failed px-4 py-2 text-xs text-failed-foreground">Some results could not be loaded.</p>}
+      {unreadCodex.map((text) => <p key={text} role="alert" className="border-t border-border px-4 py-2 text-xs text-destructive">{text}</p>)}
       {offerAllSessions && (
         <div className="flex shrink-0 items-center gap-2 border-t border-border px-4 py-1.5 text-xs">
           <p role="status" className="min-w-0 flex-1">No sessions in this project.</p>

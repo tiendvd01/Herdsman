@@ -1,0 +1,105 @@
+// The Settled group below the list of sessions: settled sessions, newest first, ten at a time.
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { SessionList } from '@/components/session/SessionList';
+import { TooltipProvider } from '@/components/ui/tooltip';
+import { api } from '@/lib/api';
+import { qk } from '@/lib/queries';
+import type { Project, Session } from '@/lib/types';
+import { useUiStore } from '@/stores/useUiStore';
+import { testSession } from './testSession';
+
+vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => true }));
+vi.mock('@/lib/api', () => ({
+  api: { projectList: vi.fn(), sessionList: vi.fn(), historyStored: vi.fn(), worktreeList: vi.fn() },
+  errMsg: String,
+  errCode: () => undefined,
+}));
+
+const project = { id: 'p1', name: 'Project', path: '/project' } as Project;
+let listed: Session[];
+let settled: Session[];
+let client: QueryClient;
+
+beforeAll(() => {
+  globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
+});
+
+beforeEach(() => {
+  listed = [testSession({ id: 'open', title: 'Open task', created_at: 100 })];
+  // Twelve settled sessions; the newest is "Old task 12".
+  settled = Array.from({ length: 12 }, (_, index) =>
+    testSession({ id: `s${index + 1}`, title: `Old task ${index + 1}`, listed: false, status: 'done', created_at: index + 1 }));
+  vi.mocked(api.projectList).mockResolvedValue([project]);
+  vi.mocked(api.sessionList).mockImplementation(async () => listed);
+  vi.mocked(api.worktreeList).mockResolvedValue([]);
+  // History also has the listed sessions, which the group leaves out.
+  vi.mocked(api.historyStored).mockImplementation(async (_, projectId) =>
+    [...listed, ...settled].filter((session) => session.project_id === projectId).map((session) => ({ session, project_name: 'Project', snippet: null })));
+  useUiStore.setState({ projectId: 'p1', screen: 'projects', sessionByProject: { p1: 'open' }, statuses: {}, newSessions: {}, newSessionChats: {} });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(qk.projects, [project]);
+});
+
+function renderList() {
+  render(<QueryClientProvider client={client}><TooltipProvider><SessionList project={project} /></TooltipProvider></QueryClientProvider>);
+}
+
+const group = () => screen.findByRole('button', { name: /^Settled \d+$/ });
+const titles = () => within(screen.getByRole('list', { name: 'Settled sessions' })).queryAllByRole('button').map((button) => button.textContent);
+const refresh = () => act(async () => { await client.invalidateQueries({ queryKey: qk.allSessions }); });
+
+it('shows the number of settled sessions, collapsed, and ten of them at a time, newest first', async () => {
+  renderList();
+  const toggle = await group();
+  expect(toggle.textContent).toBe('Settled 12');
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.queryByText('Old task 12')).toBeNull();
+  // It is a button, so the keyboard opens it too.
+  expect(toggle.tagName).toBe('BUTTON');
+
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  expect(titles()).toEqual(Array.from({ length: 10 }, (_, index) => `Old task ${12 - index}`));
+  fireEvent.click(screen.getByRole('button', { name: 'Show 2 more' }));
+  expect(titles()).toHaveLength(12);
+  expect(screen.queryByRole('button', { name: /more$/ })).toBeNull();
+  expect(screen.getByRole('button', { name: /^Open task/ })).toBeTruthy();
+});
+
+it('shows a settled session when it is chosen, and leaves it settled', async () => {
+  renderList();
+  fireEvent.click(await group());
+  fireEvent.click(screen.getByRole('button', { name: 'Old task 3' }));
+  await vi.waitFor(() => expect(useUiStore.getState().sessionByProject.p1).toBe('s3'));
+  expect(screen.getByRole('button', { name: 'Old task 3' }).getAttribute('aria-current')).toBe('page');
+  expect(titles()).toContain('Old task 3');
+});
+
+it('follows a session that is settled and one that is continued', async () => {
+  renderList();
+  fireEvent.click(await group());
+  // The open one is settled.
+  const [open] = listed;
+  listed = [];
+  settled = [...settled, { ...open, listed: false, created_at: 200 }];
+  await refresh();
+  expect((await group()).textContent).toBe('Settled 13');
+  expect(titles()[0]).toBe('Open task');
+  // A message continues "Old task 12", which is in the list again.
+  listed = [{ ...settled[11], listed: true }];
+  settled = settled.filter(({ id }) => id !== 's12');
+  await refresh();
+  expect((await group()).textContent).toBe('Settled 12');
+  expect(titles()).not.toContain('Old task 12');
+  expect(screen.getByRole('button', { name: /^Old task 12/ })).toBeTruthy();
+});
+
+it('has no group when nothing is settled', async () => {
+  settled = [];
+  renderList();
+  await screen.findByRole('button', { name: /^Open task/ });
+  await act(async () => {});
+  expect(screen.queryByRole('button', { name: /^Settled \d+$/ })).toBeNull();
+});

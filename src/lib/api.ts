@@ -554,9 +554,6 @@ export const api = {
   search: (query: string, projectId?: string) => invoke<SearchHit[]>('search', { query, projectId }),
   historyStored: (query: string, projectId?: string) =>
     invoke<StoredHistoryEntry[]>('history_stored', { query, projectId }),
-  historyClaude: (query: string, projectId?: string) =>
-    invoke<{ hits: ClaudeHit[]; partial: boolean }>('history_claude', { query, projectId }),
-  historyClaudeRunning: () => invoke<string[]>('history_claude_running'),
   historyCodex: (provider: string, projectId?: string) => invoke<CodexHistoryEntry[]>('history_codex', { provider, projectId }),
   claudeSearch: (query: string, projectId?: string) => invoke<ClaudeHit[]>('claude_search', { query, projectId }),
   codexHistoryOpen: (threadId: string, cwd: string, title: string, provider: string) =>

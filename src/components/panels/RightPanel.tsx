@@ -6,10 +6,9 @@ import { Empty as EmptyState, EmptyDescription, EmptyHeader, EmptyMedia } from '
 import { FileTree } from '@/components/files/FileTree';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { Tooltip } from '@/components/ui/tooltip';
-import { HistoryPanel } from '@/components/history/HistoryPanel';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
-import { Bot, ChevronDown, ChevronUp, FolderTree, GitBranch, GitCompare, History, Maximize2, Minimize2, RefreshCw, X } from 'lucide-react';
+import { Bot, ChevronDown, ChevronUp, FolderTree, GitBranch, GitCompare, Maximize2, Minimize2, RefreshCw, X } from 'lucide-react';
 import { api, errMsg, type GitIndexArea } from '@/lib/api';
 import { qk, useWorktrees } from '@/lib/queries';
 import { sessionPlace, sessionTitle, useView } from '@/lib/sessions';
@@ -38,7 +37,6 @@ const TABS: { id: RightTab; label: string; Icon: typeof Bot }[] = [
   { id: 'project-files', label: 'Files', Icon: FolderTree },
   { id: 'agents', label: 'Agents', Icon: Bot },
   { id: 'files', label: 'Git', Icon: GitBranch },
-  { id: 'history', label: 'History', Icon: History },
 ];
 
 import { BranchFiles, GitHistoryRows, type CompareTarget } from './GitHistoryRows';
@@ -53,7 +51,6 @@ export function RightPanel({ pullRequestsByProject }: { pullRequestsByProject?: 
   const tab = useUiStore((s) => s.rightTab);
   const open = useUiStore((s) => s.rightOpen);
   const visible = useUiStore((s) => s.screen === 'projects');
-  const selectedProjectId = useUiStore((s) => s.projectId);
   const rightWidth = useUiStore((s) => s.rightWidth);
   const wide = rightWidth > RIGHT.def;
   const { right: width, rightMax } = useLayoutWidths();
@@ -139,9 +136,6 @@ export function RightPanel({ pullRequestsByProject }: { pullRequestsByProject?: 
           </TabsContent>
           <TabsContent value="project-files" className="flex min-h-0 flex-1 flex-col overflow-y-auto data-[state=inactive]:hidden">
             {tab === 'project-files' && filesPanel}
-          </TabsContent>
-          <TabsContent value="history" forceMount className="flex min-h-0 flex-1 flex-col overflow-hidden data-[state=inactive]:hidden">
-            <HistoryPanel selectedProjectId={selectedProjectId} selectedSessionId={session?.id} active={tab === 'history'} />
           </TabsContent>
         </Tabs>
         {folder && !session?.folder_missing && <TerminalPanel folder={folder} visible={open && visible} />}

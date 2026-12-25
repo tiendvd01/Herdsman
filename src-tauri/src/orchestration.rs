@@ -338,7 +338,14 @@ pub(crate) async fn watch_outcomes(st: Arc<AppState>) {
 async fn wake_coordinators(st: &AppState) -> AppResult<()> {
     // One try per coordinator, because an agent that hangs takes up to 15 seconds to fail.
     let mut unreachable = Vec::new();
-    while let Some((id, coordinator, command)) = next_wake(st, &unreachable).await? {
+    while let Some((id, coordinator, command, asleep)) = next_wake(st, &unreachable).await? {
+        if asleep {
+            if let Err(error) = crate::commands::resume_session(st, &coordinator).await {
+                eprintln!("Could not wake session {coordinator}: {error}");
+                unreachable.push(coordinator);
+                continue;
+            }
+        }
         if let Err(error) = agent::command(st, &coordinator, command).await {
             // The next pass sends it again. The sidecar drops an ID it already has.
             eprintln!("Could not wake session {coordinator}: {error}");
@@ -356,17 +363,18 @@ async fn wake_coordinators(st: &AppState) -> AppResult<()> {
     Ok(())
 }
 
-/// The oldest outcome that a running coordinator does not know: its dispatch, the coordinator and
-/// the message to send.
+/// The oldest outcome that a running or sleeping coordinator does not know: its dispatch, the coordinator,
+/// the message to send, and whether the coordinator has to wake first.
 async fn next_wake(
     st: &AppState,
     unreachable: &[String],
-) -> AppResult<Option<(String, String, Value)>> {
+) -> AppResult<Option<(String, String, Value, bool)>> {
     // A stop holds this lock until it is recorded. Before that, its worker reads as failed.
     let _lifecycle = crate::folder_terminal::LIFECYCLE.lock().await;
     let db = st.db.lock();
     let mut query = db.prepare(
-        "SELECT dispatch.id, dispatch.title, coordinator.id, coordinator.hc_terminal, coordinator.reasoning_effort
+        "SELECT dispatch.id, dispatch.title, coordinator.id, coordinator.hc_terminal, coordinator.reasoning_effort,
+                coordinator.status = 'done' AND coordinator.listed
          FROM worker_dispatches dispatch
          JOIN sessions coordinator ON coordinator.id = dispatch.coordinator_session_id
          WHERE dispatch.state IN ('succeeded', 'failed') AND dispatch.wake IS NULL
@@ -378,11 +386,11 @@ async fn next_wake(
     while let Some(row) = rows.next()? {
         let (id, title): (String, String) = (row.get(0)?, row.get(1)?);
         let (coordinator, terminal): (String, String) = (row.get(2)?, row.get(3)?);
-        if unreachable.contains(&coordinator)
-            || !terminals
-                .get(&terminal)
-                .is_some_and(|terminal| terminal.state == "live")
-        {
+        let live = terminals.get(&terminal).is_some_and(|terminal| terminal.state == "live");
+        // A coordinator that the user stopped or settled is not asleep, and waits for the user.
+        let asleep = !live && row.get::<_, bool>(5)?
+            && agent::asleep_in_log(&st.session_dir(&coordinator).join("events.ndjson"));
+        if unreachable.contains(&coordinator) || !(live || asleep) {
             continue;
         }
         let command = json!({
@@ -390,7 +398,7 @@ async fn next_wake(
             "text": format!("[Herdsman] Worker \"{title}\" has ended. Read its outcome with worker_list, then continue toward the user's goal."),
             "reasoning_effort": row.get::<_, Option<String>>(4)?,
         });
-        return Ok(Some((id, coordinator, command)));
+        return Ok(Some((id, coordinator, command, asleep)));
     }
     Ok(None)
 }
@@ -1541,6 +1549,71 @@ mod tests {
                 "{end}"
             );
             assert_eq!(wake(&st, &worker).as_deref(), Some("queued"), "{end}");
+        }
+    }
+
+    /// A sleeping coordinator wakes for the outcome of its worker; one that the user stopped or settled waits for the user.
+    #[tokio::test]
+    async fn a_sleeping_coordinator_wakes_for_its_worker_and_an_ended_one_does_not() {
+        let node = std::env::var("HERDSMAN_NODE").ok().map(std::path::PathBuf::from).or_else(|| crate::hc::which_in_login_shell("node"));
+        let (Some(hc), Some(node)) = (crate::hc::find_hc(), node) else {
+            eprintln!("skipped: hc or node unavailable");
+            return;
+        };
+        let tmp = tempfile::Builder::new().prefix("hsw-").tempdir_in("/tmp").unwrap();
+        let work = tmp.path().join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        std::process::Command::new("git").args(["init", "-q"]).current_dir(&work).status().unwrap();
+        let sidecar = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../sidecar/src/index.mjs").canonicalize().unwrap();
+        let st = Arc::new(AppState::new(
+            Box::new(|_, _| {}), store::open_memory().unwrap(), tmp.path().join("data"), Some(crate::hc::Hc { bin: hc }), Some(node), sidecar,
+        ));
+        let project = store::project_add(&st.db.lock(), "demo", work.to_str().unwrap()).unwrap();
+        let mut coordinators = Vec::new();
+        for (index, end) in ["sleep", "stop", "settle"].into_iter().enumerate() {
+            let place = crate::commands::Place::Project;
+            let coordinator = crate::commands::create_session(&st, &project.id, place, "echo", Some("ask"), Some(end), None).await.unwrap();
+            let worker = store::session_insert(&st.db.lock(), &Folder::project(&project), "echo", "ask", Some("Worker")).unwrap();
+            st.db.lock().execute(
+                "INSERT INTO worker_dispatches (id, coordinator_session_id, request_id, worker_session_id, title, spec, engine, branch, state, created_at, finished_at)
+                 VALUES (?1, ?2, ?1, ?3, 'Check the docs', 'Review.', 'claude', 'main', 'succeeded', ?4, ?4)",
+                rusqlite::params![store::new_id(), coordinator.id, worker.id, index as i64],
+            ).unwrap();
+            match end {
+                "sleep" => {}
+                "stop" => crate::commands::stop_session_runtime(&st, &coordinator, None).await.map(|_| ()).unwrap(),
+                _ => crate::commands::close_session(&st, &coordinator.id, Default::default()).await.map(|_| ()).unwrap(),
+            }
+            coordinators.push(coordinator);
+        }
+        assert_eq!(crate::session_sleep::sleep_idle(&st, Duration::ZERO).await.unwrap(), [coordinators[0].id.clone()]);
+        // In the app the hc watcher keeps this map; here the live list stands in for it.
+        let live = st.hc().unwrap().list(&[], false).await.unwrap();
+        *st.terminals.lock() = live.into_iter().map(|terminal| (terminal.address.clone(), terminal)).collect();
+        wake_coordinators(&st).await.unwrap();
+        wake_coordinators(&st).await.unwrap();
+        let wakes = |session: &Session| {
+            let log = std::fs::read_to_string(st.session_dir(&session.id).join("events.ndjson")).unwrap_or_default();
+            log.lines().filter(|line| line.contains("has ended. Read its outcome") && line.contains("\"user_message\"")).count()
+        };
+        // The queued message becomes a turn of the agent that woke.
+        for _ in 0..50 {
+            if wakes(&coordinators[0]) > 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert_eq!(wakes(&coordinators[0]), 1, "the sleeping coordinator gets the message once");
+        for coordinator in &coordinators[1..] {
+            let stored = store::session_get(&st.db.lock(), &coordinator.id).unwrap();
+            assert_eq!((stored.status.as_str(), wakes(coordinator)), ("done", 0), "{:?}", coordinator.title);
+        }
+        for coordinator in &coordinators {
+            let address = store::session_get(&st.db.lock(), &coordinator.id).unwrap().hc_terminal;
+            if let Some(address) = address {
+                let _ = st.hc().unwrap().kill(&address).await;
+                let _ = st.hc().unwrap().rm(&address).await;
+            }
         }
     }
 

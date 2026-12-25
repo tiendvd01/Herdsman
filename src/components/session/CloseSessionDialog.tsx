@@ -1,4 +1,4 @@
-// Asks before a session is closed whose agent runs, or that is the last one in its worktree.
+// Asks before a session is settled whose agent runs, or that is the last one in its worktree.
 import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isNeovimTerminal, terminalName } from '@/components/terminal/TerminalPanel';
@@ -56,13 +56,13 @@ function Question({ session }: { session: Session }) {
   return (
     <ConfirmDialog open onOpenChange={dismiss} destructive={deleteWorktree}
       busy={close.isPending || (deleteWorktree && dirty.isFetching)}
-      title={`Close “${sessionTitle(session)}”?`}
+      title={`Settle “${sessionTitle(session)}”?`}
       description={[
         active && `The agent ${state === 'working' ? 'is working' : 'waits for your answer'} and will be stopped.`,
         last && 'No other session works in this worktree.',
-        session.title && 'The conversation stays in History.',
+        session.title && 'The session stays in Settled, where a message continues it.',
       ].filter(Boolean).join(' ')}
-      confirmLabel={deleteWorktree ? 'Close and delete worktree' : active ? 'Stop and close' : 'Close session'}
+      confirmLabel={deleteWorktree ? 'Settle and delete worktree' : active ? 'Stop and settle' : 'Settle session'}
       onConfirm={() => close.mutate()}
       onCloseAutoFocus={(event) => {
         event.preventDefault();

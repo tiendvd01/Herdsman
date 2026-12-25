@@ -165,9 +165,9 @@ describe('keyboard shortcuts', () => {
 
   it('edits a binding, reports a conflict, and restores the default', async () => {
     render(<KeyboardShortcutsSection />);
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Close Terminal, File or Session' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Change Close Terminal, File or Session shortcut' }));
-    const recorder = screen.getByRole('textbox', { name: 'Record shortcut for Close Terminal, File or Session' });
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Close Terminal or File, Settle Session' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Change Close Terminal or File, Settle Session shortcut' }));
+    const recorder = screen.getByRole('textbox', { name: 'Record shortcut for Close Terminal or File, Settle Session' });
     fireEvent.keyDown(recorder, { ...modifier, code: 'Digit1', key: '1' });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect((await screen.findByRole('alert')).textContent).toMatch(/Switch to Project 1/);
@@ -177,18 +177,18 @@ describe('keyboard shortcuts', () => {
     await waitFor(() => expect(effectiveShortcut('close-tab')).toBe(replacement));
     expect(JSON.parse(localStorage.getItem(storageKey)!)['close-tab']).toBe(replacement);
     expect(matchShortcut(new KeyboardEvent('keydown', { ...modifier, code: 'KeyW' }))).toBeUndefined();
-    fireEvent.click(await screen.findByRole('button', { name: 'Reset Close Terminal, File or Session shortcut' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Reset Close Terminal or File, Settle Session shortcut' }));
     await waitFor(() => expect(matchShortcut(new KeyboardEvent('keydown', { ...modifier, code: 'KeyW' }))).toBe('close-tab'));
   });
 
   it('explains a conflict in the row of the last shortcut and links it to the recorder', async () => {
     render(<KeyboardShortcutsSection />);
-    fireEvent.click(screen.getByRole('button', { name: 'Change Close Terminal, File or Session shortcut' }));
-    const recorder = screen.getByRole('textbox', { name: 'Record shortcut for Close Terminal, File or Session' });
+    fireEvent.click(screen.getByRole('button', { name: 'Change Close Terminal or File, Settle Session shortcut' }));
+    const recorder = screen.getByRole('textbox', { name: 'Record shortcut for Close Terminal or File, Settle Session' });
     fireEvent.keyDown(recorder, { ...modifier, code: 'Digit1', key: '1' });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toMatch(/Switch to Project 1 and Close Terminal, File or Session/);
+    expect(alert.textContent).toMatch(/Switch to Project 1 and Close Terminal or File, Settle Session/);
     expect(alert.closest('li')).toBe(recorder.closest('li'));
     expect(recorder.getAttribute('aria-describedby')).toBe(alert.id);
     expect(screen.getAllByRole('alert')).toHaveLength(1);
@@ -199,10 +199,10 @@ describe('keyboard shortcuts', () => {
     await saveShortcut('close-tab', IS_MAC ? 'Meta+Shift+KeyW' : 'Control+Shift+KeyW');
     await saveShortcut('sidebar', closeDefault);
     render(<KeyboardShortcutsSection />);
-    const reset = screen.getByRole('button', { name: 'Reset Close Terminal, File or Session shortcut' });
+    const reset = screen.getByRole('button', { name: 'Reset Close Terminal or File, Settle Session shortcut' });
     fireEvent.click(reset);
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toMatch(/Toggle Sidebar and Close Terminal, File or Session/);
+    expect(alert.textContent).toMatch(/Toggle Sidebar and Close Terminal or File, Settle Session/);
     expect(alert.closest('li')).toBe(reset.closest('li'));
     expect(effectiveShortcut('close-tab')).not.toBe(closeDefault);
   });
