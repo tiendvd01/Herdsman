@@ -162,8 +162,8 @@ All four are fills with Ink text, for robots, chips and meters.
 ## 3. Typography Rules
 
 ### Hierarchy & Weights
-- **Barlow** 800 for the titles of screens, sessions and panel sections, and for counts. It has no other weight in the app.
-- **Geist** for all other UI text and **Geist Mono** for code, paths, branches, the terminal and key hints. All are bundled.
+- **Barlow** 800 for the titles of screens, sessions and panel sections. It has no other weight in the app.
+- **Geist** for all other UI text, counts included (semibold 600), and **Geist Mono** for code, paths, branches, the terminal and key hints. All are bundled.
 - Titles of screens and sessions: 17px. Sections of a panel: 15px.
 - Conversation text: 14px. Body and controls: 13px, regular for text and medium 500 for controls. Secondary text, chips and the status bar: 12px.
 

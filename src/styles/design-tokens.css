@@ -19,7 +19,7 @@
   --text-xl--line-height: 1.5;
   --font-sans: 'Geist', system-ui, sans-serif;
   --font-mono: 'Geist Mono', ui-monospace, monospace;
-  /* Titles of screens, sessions and panel sections, and counts. Use it with font-extrabold, its only weight. */
+  /* Titles of screens, sessions and panel sections. Use it with font-extrabold, its only weight. */
   --font-display: 'Barlow', 'Arial Narrow', system-ui, sans-serif;
   /* The only shadow of the app. */
   --shadow-sm: 2px 2px 0 var(--shade);
