@@ -1,5 +1,7 @@
 import { useId, type ReactNode, type Ref } from 'react';
+import { ExternalLink } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { GitHubAccountName } from './GitHubAvatar';
 import { GitHubAccountContext } from './GitHubDetailMarkdown';
 
 interface GitHubDetailProps {
@@ -9,6 +11,8 @@ interface GitHubDetailProps {
   number: number;
   title: string;
   headingRef: Ref<HTMLHeadingElement>;
+  /** Opens the item on GitHub. */
+  onOpen: () => void;
   status?: ReactNode;
   metadata?: ReactNode;
   actions: ReactNode;
@@ -19,7 +23,7 @@ interface GitHubDetailProps {
   footer: ReactNode;
 }
 
-export function GitHubDetail({ account, repository, number, title, headingRef, status, metadata, actions, tabAccessory, feedback, tabs, defaultTab = 'summary', footer }: GitHubDetailProps) {
+export function GitHubDetail({ account, repository, number, title, headingRef, onOpen, status, metadata, actions, tabAccessory, feedback, tabs, defaultTab = 'summary', footer }: GitHubDetailProps) {
   const titleId = useId();
   return (
     // A short window (a high zoom) has no room for the text under a fixed header, so there all of it scrolls.
@@ -27,9 +31,15 @@ export function GitHubDetail({ account, repository, number, title, headingRef, s
       <header className="shrink-0 px-4 pt-3 pb-2 sm:px-6">
         <div className="mx-auto flex w-full max-w-[1320px] min-w-0 flex-col gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="min-w-0 font-mono text-xs wrap-anywhere text-muted-foreground">{repository} <span className="text-foreground">#{number}</span></span>
+            <span className="min-w-0 font-mono text-xs wrap-anywhere text-muted-foreground">{repository}{' '}
+              <button type="button" aria-label={`Open #${number} on GitHub`} title="Open on GitHub" onClick={onOpen}
+                className="inline-flex cursor-pointer items-center gap-1.5 hover:text-foreground focus-visible:outline-ring">
+                <span className="underline decoration-dotted underline-offset-4">#{number}</span>
+                <ExternalLink aria-hidden="true" className="size-3.5" />
+              </button>
+            </span>
             {status}
-            <span className="ml-auto min-w-0 truncate text-xs text-muted-foreground">Acting as <strong className="font-semibold text-foreground">@{account}</strong></span>
+            <span className="ml-auto flex min-w-0 items-center gap-1 text-xs whitespace-nowrap text-muted-foreground">Acting as <GitHubAccountName login={account} /></span>
           </div>
           <h2 id={titleId} ref={headingRef} tabIndex={-1} title={title}
             className="line-clamp-3 wrap-anywhere font-display text-[17px] leading-snug font-extrabold outline-none">{title}</h2>

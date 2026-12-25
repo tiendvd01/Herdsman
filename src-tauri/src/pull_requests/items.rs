@@ -25,15 +25,15 @@ query($owner:String!, $name:String!, $number:Int!) {
       ... on Issue {
         id state viewerCanClose viewerCanReopen viewerCanLabel viewerCanAssign
         labels(first:50) { nodes { id name color } }
-        assignees(first:20) { nodes { id login } }
+        assignees(first:20) { nodes { id login avatarUrl(size:48) } }
       }
       ... on PullRequest {
         id state viewerCanClose viewerCanReopen viewerCanLabel viewerCanUpdate
         labels(first:50) { nodes { id name color } }
-        isDraft mergeable headRefOid viewerDidAuthor changedFiles author { login }
-        reviewRequests(first:20) { nodes { requestedReviewer { ... on User { login } ... on Team { name } } } }
-        latestReviews(first:20) { nodes { state author { login } } }
-        comments(last:50) { nodes { id url createdAt body author { login } } }
+        isDraft mergeable headRefOid viewerDidAuthor changedFiles author { login avatarUrl(size:48) }
+        reviewRequests(first:20) { nodes { requestedReviewer { ... on User { login avatarUrl(size:48) } ... on Team { name avatarUrl(size:48) } } } }
+        latestReviews(first:20) { nodes { state author { login avatarUrl(size:48) } } }
+        comments(last:50) { nodes { id url createdAt body author { login avatarUrl(size:48) } } }
       }
     }
   }
@@ -67,7 +67,7 @@ const OPTIONS_QUERY: &str = r#"
 query($owner:String!, $name:String!, $search:String!) {
   repository(owner:$owner,name:$name) {
     labels(first:100,query:$search,orderBy:{field:NAME,direction:ASC}) { nodes { id name color } }
-    assignableUsers(first:50,query:$search) { nodes { id login } }
+    assignableUsers(first:50,query:$search) { nodes { id login avatarUrl(size:48) } }
   }
 }"#;
 
@@ -280,7 +280,6 @@ const ISSUE_FIELDS: &str = r#"
 fragment fields on Issue {
   number title createdAt updatedAt stateReason author { login avatarUrl(size:48) }
   assignees(first:20) { nodes { login avatarUrl(size:48) } }
-  labels(first:10) { nodes { name color } }
   comments { totalCount }
 }"#;
 

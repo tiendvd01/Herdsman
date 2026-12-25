@@ -10,13 +10,15 @@ vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => true, invoke, Channel: c
 
 const upload = (digit: number) => `https://github.com/user-attachments/assets/0b9c1f3e-52a7-4c1d-9e00-7f6a5b4c3d2${digit}`;
 const pasted = (digit: number) => `<img width="1070" height="238" alt="Image" src="${upload(digit)}" />`;
+/** Those of the texts, without the picture of the account above them. */
+const textImages = () => [...screen.getByRole('tabpanel').querySelectorAll('img')];
 const read = () => invoke.mock.calls.filter(([command]) => command === 'github_attachment').map(([, args]) => args as { account: string; url: string });
 
 function renderTexts(...bodies: string[]) {
   const client = new QueryClient();
   const details = (texts: string[]) => (
     <QueryClientProvider client={client}><TooltipProvider>
-      <GitHubDetail account="work" repository="acme/api" number={7} title="Crash" headingRef={null} actions={null} footer={null}
+      <GitHubDetail account="work" repository="acme/api" number={7} title="Crash" headingRef={null} onOpen={() => {}} actions={null} footer={null}
         tabs={[{ id: 'summary', label: 'Summary', content: texts.map((body, index) => <GitHubDetailMarkdown key={index} body={body} />) }]} />
     </TooltipProvider></QueryClientProvider>
   );
@@ -65,7 +67,7 @@ it('shows Markdown and pasted images with the account of the item, and keeps oth
 it.each(['\n', '\r\n'])('keeps the words around a pasted image that have no blank line in between (%j)', async (line) => {
   renderTexts([pasted(1), 'Fish &amp; chips.', '<b>Hidden</b>', pasted(2), 'Last words.', '', '<i>', 'Not shown before.', '', 'End'].join(line));
   await waitFor(() => expect(screen.getAllByRole('button', { name: 'View Image' })).toHaveLength(2));
-  const [first, second] = [...document.images].map((image) => image.closest('button')!);
+  const [first, second] = textImages().map((image) => image.closest('button')!);
   const order = [...first.closest('p')!.childNodes].map((node) => node === first ? 1 : node === second ? 2 : node.textContent!.trim());
   expect(order.filter(Boolean)).toEqual([1, 'Fish & chips.', 2, 'Last words.']);
   expect(screen.getByText('End')).toBeTruthy();
@@ -92,7 +94,7 @@ it('loads public images of GitHub directly and gives a link for every other host
     ...others.slice(1).map((url) => `<img src="${url}">`),
     '![Local](docs/a.png) ![Data](data:image/png;base64,AQID)',
   ].join('\n\n'));
-  expect([...document.images].map((image) => image.src)).toEqual([
+  expect(textImages().map((image) => image.src)).toEqual([
     'https://raw.githubusercontent.com/acme/api/main/logo.png', 'https://user-images.githubusercontent.com/1/old.png',
   ]);
   const links = screen.getAllByRole('link');
@@ -134,12 +136,12 @@ it('puts no button and no second link in a link', async () => {
 
 it('reads an image once for all its places, and leaves it alone when the details refresh', async () => {
   const { update, unmount } = renderTexts(pasted(1), `Again ![Same](${upload(1)})`);
-  await waitFor(() => expect(document.images).toHaveLength(2));
-  const images = [...document.images];
+  await waitFor(() => expect(textImages()).toHaveLength(2));
+  const images = textImages();
   const sources = images.map((image) => image.src);
   update(pasted(1), `Again ![Same](${upload(1)})`, 'A new comment.');
   expect(screen.getByText('A new comment.')).toBeTruthy();
-  expect([...document.images]).toEqual(images);
+  expect(textImages()).toEqual(images);
   expect(images.map((image) => image.src)).toEqual(sources);
   expect(read()).toHaveLength(1);
   expect(URL.revokeObjectURL).not.toHaveBeenCalled();
@@ -155,6 +157,6 @@ it('waits for the new image when a text gets another one in the same place', asy
   expect((await screen.findByRole('button', { name: 'View Next' })).querySelector('img')!.getAttribute('src')).toBe('blob:2');
   update(`![New](${upload(3)})`);
   expect(screen.getByRole('status').textContent).toBe('Loading New…');
-  expect(document.images).toHaveLength(0);
+  expect(textImages()).toHaveLength(0);
   expect((await screen.findByRole('button', { name: 'View New' })).querySelector('img')!.getAttribute('src')).toBe('blob:3');
 });

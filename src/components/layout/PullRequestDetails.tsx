@@ -1,6 +1,6 @@
 import { forwardRef, useState, type ComponentProps } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Activity, ArrowDownToLine, Check, CircleHelp, Clock, ExternalLink, Eye, FolderGit2, GitMerge, GitMergeConflict, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, LoaderCircle, MessageSquareWarning, RefreshCw, X } from 'lucide-react';
+import { Activity, ArrowDownToLine, Check, CircleHelp, Clock, Eye, FolderGit2, GitMerge, GitMergeConflict, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, LoaderCircle, MessageSquareWarning, RefreshCw, X } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { EarTag } from '@/components/ui/ear-tag';
@@ -9,8 +9,9 @@ import { showPullRequestChat } from '@/lib/actions';
 import { errMsg, type PullItem } from '@/lib/api';
 import { AddToChatDialog } from './AddToChatDialog';
 import { CopyGitHubLinkButton } from './CopyGitHubLinkButton';
+import { GitHubAvatar } from './GitHubAvatar';
 import { GitHubDetail } from './GitHubDetail';
-import { GitHubAvatar, ItemFooter, PullRequestActions, PullRequestFields, useGitHubItem } from './GitHubItem';
+import { ItemFooter, PullRequestActions, PullRequestFields, useGitHubItem } from './GitHubItem';
 import { PullRequestCode } from './PullRequestCode';
 import { PullRequestActivityFeedback, PullRequestCi, PullRequestComments, PullRequestDescription, PullRequestReview, PullRequestStatusChip, usePullRequestActivity } from './PullRequestActivity';
 
@@ -147,6 +148,7 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
         number={number}
         title={summary?.title ?? notificationTitle ?? `Pull request #${number}`}
         headingRef={ref}
+        onOpen={onOpen}
         status={state && <PullRequestStatusChip {...state} />}
         metadata={summary && <>
           <PullRequestAuthor author={pull?.author} />
@@ -166,7 +168,6 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
             <PullRequestActions control={control} title={summary.title} base={summary.baseRefName || 'the base branch'} ci={ci}
               reviewDecision={pull?.reviewDecision ?? null} isDraft={summary.isDraft} own={pull?.role === 'authored'} />
           )}
-          <Button variant="outline" size="sm" onClick={onOpen}>Open on GitHub<ExternalLink aria-hidden="true" data-icon="inline-end" /></Button>
           <CopyGitHubLinkButton url={url} label={`${repository} #${number}`} />
         </>}
         tabAccessory={<div className="ml-auto flex min-w-0 items-center gap-1.5">

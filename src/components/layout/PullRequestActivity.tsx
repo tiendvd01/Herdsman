@@ -3,17 +3,18 @@ import { Channel, invoke } from '@tauri-apps/api/core';
 import { Check, ChevronRight, CircleAlert, CircleHelp, Clock, FileText, LoaderCircle, MessageSquare, MessageSquareText, MessageSquareWarning, Minus, X, type LucideIcon } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
-import { errCode, errMsg, type ApiError, type Part, type PullItem } from '@/lib/api';
+import { errCode, errMsg, type ApiError, type GitHubActor, type Part, type PullItem } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { useState, type ComponentProps, type ReactNode } from 'react';
+import { GitHubAvatar } from './GitHubAvatar';
 import { GitHubDetailLink, GitHubDetailMarkdown } from './GitHubDetailMarkdown';
 
 type CheckRun = { id: string; name?: string; context?: string; status?: string; state?: string; conclusion?: string | null; detailsUrl?: string; targetUrl?: string };
 type Step = { number: number; name: string; status: string; conclusion: string | null };
 type Job = Omit<Step, 'number'> & { id: number; steps?: Step[] | null };
 type Workflow = Omit<Job, 'steps'> & { run_attempt: number; html_url: string; jobs: Part<Job[]> };
-type Review = { id: number; body: string; submitted_at?: string; state?: string; user?: { login?: string } | null };
-type Comment = { id: string; body: string; createdAt?: string; author?: { login?: string } | null };
+type Review = { id: number; body: string; submitted_at?: string; state?: string; user?: { login: string; avatar_url?: string } | null };
+type Comment = { id: string; body: string; createdAt?: string; author?: GitHubActor | null };
 /** `line` is a line of the commit `headSha`. */
 export type Thread = { id: string; headSha?: string; path?: string; line?: number | null; diffSide?: 'LEFT' | 'RIGHT'; originalLine?: number | null; isResolved: boolean; isOutdated: boolean; comments: Comment[] };
 export type PullRequestActivity = {
@@ -95,9 +96,10 @@ export function usePullRequestActivity(repository: string, number: number, accou
 
 export type ActivityQuery = ReturnType<typeof usePullRequestActivity>['activity'];
 
-export function PullRequestStatusChip({ value, variant, icon: Icon }: { value: string; variant: ComponentProps<typeof Badge>['variant']; icon: LucideIcon }) {
+export function PullRequestStatusChip({ value, variant, icon: Icon, avatar }: { value: string; variant: ComponentProps<typeof Badge>['variant']; icon: LucideIcon; avatar?: ReactNode }) {
   return (
     <Badge variant={variant} className="h-auto min-h-5 min-w-0 max-w-full shrink font-sans font-medium whitespace-normal">
+      {avatar}
       <Icon aria-hidden="true" />
       <span className="min-w-0 wrap-anywhere">{value}</span>
     </Badge>
@@ -241,10 +243,13 @@ export function PullRequestCi({ query, previousCommit }: { query: ActivityQuery;
   );
 }
 
-export function Metadata({ author, date }: { author?: string; date?: string }) {
+export function Metadata({ author, date }: { author?: GitHubActor | null; date?: string }) {
   return (
-    <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-      <span className="min-w-0 wrap-anywhere">{author || 'Unknown author'}</span>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+      <span className="flex min-w-0 items-center gap-1.5">
+        <GitHubAvatar avatarUrl={author?.avatarUrl} className="size-5" />
+        <span className="min-w-0 wrap-anywhere">{author?.login || 'Unknown author'}</span>
+      </span>
       {date && <time dateTime={date}>{new Date(date).toLocaleString('en')}</time>}
     </div>
   );
@@ -280,7 +285,7 @@ export function PullRequestReview({ query }: { query: ActivityQuery }) {
               {thread.comments.length === 0 && <p className="text-xs text-muted-foreground">No comments are available for this thread.</p>}
               {thread.comments.map((comment) => (
                 <article key={comment.id} className="flex min-w-0 flex-col gap-1 border-l-2 border-border pl-3">
-                  <Metadata author={comment.author?.login} date={comment.createdAt} />
+                  <Metadata author={comment.author} date={comment.createdAt} />
                   <GitHubDetailMarkdown body={comment.body} />
                 </article>
               ))}
@@ -291,7 +296,7 @@ export function PullRequestReview({ query }: { query: ActivityQuery }) {
         {reviews.map((review) => (
           <article key={review.id} className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-surface p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <Metadata author={review.user?.login} date={review.submitted_at} />
+              <Metadata author={review.user && { login: review.user.login, avatarUrl: review.user.avatar_url }} date={review.submitted_at} />
               {review.state && <PullRequestStatusChip {...chipFor(review.state)} />}
             </div>
             <GitHubDetailMarkdown body={review.body} />
@@ -311,7 +316,7 @@ export function PullRequestComments({ comments }: { comments: PullItem['comments
       {comments.map((comment) => (
         <article key={comment.id} className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-surface p-3">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <Metadata author={comment.author?.login} date={comment.createdAt} />
+            <Metadata author={comment.author} date={comment.createdAt} />
             <GitHubDetailLink url={comment.url}>View comment</GitHubDetailLink>
           </div>
           <GitHubDetailMarkdown body={comment.body} />

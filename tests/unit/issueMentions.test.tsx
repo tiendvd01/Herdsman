@@ -133,10 +133,10 @@ it('filters the notifications by what happened and closes the open one on a view
 });
 
 it('lists the open issues of every account and acts on one as the account of its repository', async () => {
-  const issue = { updatedAt: '2026-12-01T02:15:00Z', labels: { nodes: [] }, comments: { totalCount: 0 }, assignees: { nodes: [] }, author: { login: 'carol' } };
+  const issue = { updatedAt: '2026-12-01T02:15:00Z', comments: { totalCount: 0 }, assignees: { nodes: [] }, author: { login: 'carol' } };
   const lists = () => [
     { repository: 'acme/api', account: 'work', issues: { data: [
-      { ...issue, number: 1, title: 'Work for me', assignees: { nodes: [{ login: 'work' }] }, labels: { nodes: [{ name: 'bug', color: 'd73a4a' }] } },
+      { ...issue, number: 1, title: 'Work for me', assignees: { nodes: [{ login: 'work' }] } },
       { ...issue, number: 2, title: 'Work of the other account', assignees: { nodes: [{ login: 'me' }] } },
     ] } },
     { repository: 'me/app', account: 'me', issues: { data: [{ ...issue, number: 3, title: 'Own idea', author: { login: 'Me' } }] } },
@@ -162,7 +162,6 @@ it('lists the open issues of every account and acts on one as the account of its
   expect(await titlesIn(/^Overview/)).toEqual(['Work for me', 'Work of the other account', 'Own idea']);
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'acme/api #1' } });
   expect(titles()).toEqual(['Work for me']);
-  expect(screen.getByText('bug')).toBeTruthy();
 
   fireEvent.click(screen.getByRole('button', { name: /^Work for me.*View issue details/ }));
   const detail = within(screen.getByRole('dialog', { name: 'Issue details' }));
@@ -181,7 +180,7 @@ it('lists the open issues of every account and acts on one as the account of its
 
 it('lists the latest closed issues on demand and keeps the numbers of the open ones', async () => {
   const issue = (number: number, title: string, stateReason: string | null = null) => ({
-    number, title, stateReason, updatedAt: '2026-12-01T02:15:00Z', labels: { nodes: [] }, comments: { totalCount: 0 },
+    number, title, stateReason, updatedAt: '2026-12-01T02:15:00Z', comments: { totalCount: 0 },
     assignees: { nodes: [{ login: 'me' }] }, author: { login: 'carol' },
   });
   let open = [issue(1, 'Open bug')];
@@ -305,7 +304,7 @@ it('opens an issue of the Inbox on the comment with the mention and marks it as 
 
   expect(invoke).toHaveBeenCalledWith('issue_mention_mark_read', { account: 'alice', threadId: '1' });
   expect(detail.getByRole('button', { name: 'Mark org/app #42 as unread' })).toBeTruthy();
-  fireEvent.click(detail.getByRole('button', { name: 'Open on GitHub' }));
+  fireEvent.click(detail.getByRole('button', { name: 'Open #42 on GitHub' }));
   expect(invoke).toHaveBeenCalledWith('issue_mention_open', { repository: 'org/app', number: 42, commentId: 777 });
 
   // The issue is read now, and leaves the list of unread ones when its details close.
@@ -332,7 +331,7 @@ it('keeps the issue preview available when details fail and reloads it on retry'
   fireEvent.click(await screen.findByRole('button', { name: /^Assigned issue.*View issue details/ }));
   const detail = within(screen.getByRole('dialog', { name: 'Issue details' }));
   expect((await detail.findByRole('alert')).textContent).toContain('Could not load the discussion.');
-  expect(detail.getByRole('button', { name: 'Open on GitHub' })).toBeTruthy();
+  expect(detail.getByRole('button', { name: 'Open #28 on GitHub' })).toBeTruthy();
   fail = false;
   fireEvent.click(detail.getByRole('button', { name: 'Refresh details' }));
   expect(await detail.findByText('Updated description')).toBeTruthy();
@@ -341,7 +340,7 @@ it('keeps the issue preview available when details fail and reloads it on retry'
 
 it('shares the unread flag between the views and opens an unread mention on its comment in each', async () => {
   const issue = (number: number, title: string) => ({
-    number, title, createdAt: '2026-11-30T02:15:00Z', updatedAt: '2026-12-01T02:15:00Z', stateReason: null, labels: { nodes: [] },
+    number, title, createdAt: '2026-11-30T02:15:00Z', updatedAt: '2026-12-01T02:15:00Z', stateReason: null,
     comments: { totalCount: 1 }, author: { login: 'alice' }, assignees: { nodes: [{ login: 'alice' }, { login: 'carol' }] },
   });
   invoke.mockImplementation(async (command) => {

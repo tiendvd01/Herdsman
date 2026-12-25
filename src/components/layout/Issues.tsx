@@ -17,7 +17,7 @@ import { useUiStore } from '@/stores/useUiStore';
 import { AddToChatDialog } from './AddToChatDialog';
 import { CopyGitHubLinkButton, copyLinks } from './CopyGitHubLinkButton';
 import { GitHubDetailDrawer } from './GitHubDetailDrawer';
-import { GitHubAvatar, LabelChip } from './GitHubItem';
+import { GitHubAvatar } from './GitHubAvatar';
 import { FilterButtons, GitHubListLayout, listDrawerClass, matchesReadFilter, ReadFilterButtons, type ReadFilter } from './GitHubListLayout';
 import { IssueDetails, type ListedIssue } from './IssueDetails';
 import { keepWhileOffline } from './PullRequestActivity';
@@ -406,7 +406,7 @@ export function IssuesView() {
             </div>
           {!collapsed.has(repository) && <ul aria-label={`Issues in ${repository}`} className="flex flex-col divide-y divide-edge/30 overflow-hidden rounded-lg border-[1.5px] border-edge bg-surface">
             {items.map((issue) => {
-              const { account, number, title, unread, reason, actor, actedAt, createdAt, updatedAt, stateReason, author, labels, comments } = issue;
+              const { account, number, title, unread, reason, actor, actedAt, createdAt, updatedAt, stateReason, author, comments } = issue;
               const key = issueKey(issue);
               const name = `${repository} #${number}`;
               const closedReason = closedReasons[stateReason ?? ''];
@@ -433,7 +433,6 @@ export function IssuesView() {
                       <h3 className={cn('wrap-anywhere text-sm', unread && 'font-bold')}>{title}</h3>
                       {unread && <span role="img" aria-label="Unread" className="size-2.5 shrink-0 rounded-full border-[1.5px] border-edge bg-attention" />}
                       {inbox && <span className="font-mono text-xs text-muted-foreground">#{number}</span>}
-                      {!inbox && labels?.nodes.map((label) => <LabelChip key={label.name} {...label} />)}
                       {closedReason && <Badge>{closedReason}</Badge>}
                     </div>
                     <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">

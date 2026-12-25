@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTrigger } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from '@/components/ui/toast';
+import { accountAvatar, GitHubAvatar } from '@/components/layout/GitHubAvatar';
 import { api, errMsg, type GitHubAccount } from '@/lib/api';
 import { useUiStore } from '@/stores/useUiStore';
 
@@ -16,6 +17,10 @@ function usage({ login, repositories }: GitHubAccount, picked: string | null) {
   if (picked) return login === picked ? 'Used for every repository' : 'Not used';
   if (!repositories) return 'GitHub did not say which repositories it can open';
   return repositories.length > 0 ? `Used for ${repositories.join(', ')}` : 'Not used for any project';
+}
+
+function AccountItem({ login }: { login: string }) {
+  return <SelectItem value={login}><span className="flex items-center gap-2"><GitHubAvatar avatarUrl={accountAvatar(login)} />{login}</span></SelectItem>;
 }
 
 function AddAccountDialog({ onAdded }: { onAdded: () => void }) {
@@ -114,8 +119,8 @@ export function GitHubSettingsSection() {
           <SelectContent>
             <SelectGroup>
               <SelectItem value={automatic}>Automatic</SelectItem>
-              {picked && !logins.includes(picked) && <SelectItem value={picked}>{picked}</SelectItem>}
-              {logins.map((login) => <SelectItem key={login} value={login}>{login}</SelectItem>)}
+              {picked && !logins.includes(picked) && <AccountItem login={picked} />}
+              {logins.map((login) => <AccountItem key={login} login={login} />)}
             </SelectGroup>
           </SelectContent>
         </Select>
@@ -131,8 +136,9 @@ export function GitHubSettingsSection() {
       {logins.length > 0 && (
         <ul aria-label="GitHub accounts" className="flex flex-col divide-y divide-border rounded-lg border border-border">
           {accounts.data?.map((account) => (
-            <li key={account.login} className="flex min-w-0 items-center justify-between gap-3 px-3 py-2">
-              <div className="flex min-w-0 flex-col gap-0.5">
+            <li key={account.login} className="flex min-w-0 items-center gap-3 px-3 py-2">
+              <GitHubAvatar avatarUrl={accountAvatar(account.login)} className="size-8" />
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="truncate text-sm font-medium">@{account.login}</span>
                 <span className="text-xs wrap-anywhere text-muted-foreground">{usage(account, picked)}</span>
               </div>
