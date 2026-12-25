@@ -6,7 +6,8 @@ import { Button } from '@/components/ui/button';
 import { Meter } from '@/components/ui/meter';
 import { Tooltip } from '@/components/ui/tooltip';
 import { api, type SystemUsage } from '@/lib/api';
-import { formatPct } from '@/lib/usageFormat';
+import { formatPct, levelOf } from '@/lib/usageFormat';
+import { cn } from '@/lib/utils';
 import { useUiStore } from '@/stores/useUiStore';
 
 export const useSystemUsage = (refetchInterval: number) => useQuery({
@@ -49,19 +50,28 @@ export function ResourceMeters({ usage, className }: { usage: SystemUsage; class
   );
 }
 
-/** Each share as text. Hovering shows the bars, and a click opens Resources. */
+const LEVEL_TEXT = { normal: '', warn: 'font-semibold text-st-blocked', danger: 'font-semibold text-st-error' };
+
+/** An icon and the share of each. Hovering shows the names and the bars, and a click opens Resources. */
 export function ResourceUsage() {
   const { data } = useSystemUsage(5_000);
   const setScreen = useUiStore((s) => s.setScreen);
   if (!data) return null;
-  const shares = resources(data).map(({ label, pct }) => `${label} ${formatPct(pct)}`);
+  const shares = resources(data);
   return (
     <Tooltip side="top" align="end"
       contentClassName="w-64 rounded-lg border-[1.5px] border-edge bg-popover p-3 text-sm text-popover-foreground shadow-sm"
       content={<ResourceMeters usage={data} className="flex flex-col gap-3" />}>
-      <Button variant="ghost" size="xs" aria-label={`Resources: ${shares.join(', ')}`}
-        className="shrink-0 gap-2 font-normal tabular-nums hover:bg-background/60" onClick={() => setScreen('processes')}>
-        {shares.map((share) => <span key={share}>{share}</span>)}
+      <Button variant="ghost" size="xs" aria-label={`Resources: ${shares.map(({ label, pct }) => `${label} ${formatPct(pct)}`).join(', ')}`}
+        className="shrink-0 gap-3 font-normal tabular-nums hover:bg-background/60" onClick={() => setScreen('processes')}>
+        {shares.map(({ label, Icon, pct }) => {
+          const level = levelOf(pct);
+          return (
+            <span key={label} className={cn('inline-flex items-center gap-1.5', LEVEL_TEXT[level])}>
+              <Icon aria-hidden="true" className={cn(level === 'normal' && 'text-muted-foreground')} />{formatPct(pct)}
+            </span>
+          );
+        })}
       </Button>
     </Tooltip>
   );

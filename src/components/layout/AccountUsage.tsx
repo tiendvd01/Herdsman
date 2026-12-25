@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
 import { queryOptions, useQueries, useQueryClient } from '@tanstack/react-query';
+import { Gauge } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { EngineIcon } from '@/components/ui/engine-icon';
 import { Meter } from '@/components/ui/meter';
@@ -79,7 +80,7 @@ export function AccountUsage() {
           })}
         </div>
       }>
-      <Button variant="ghost" size="xs" className="shrink-0 font-normal hover:bg-background/60">Usage</Button>
+      <Button variant="muted" size="icon-sm" className="shrink-0 hover:bg-background/60" aria-label="Usage"><Gauge aria-hidden="true" /></Button>
     </Tooltip>
   );
 }
