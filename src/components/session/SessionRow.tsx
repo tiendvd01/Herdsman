@@ -97,10 +97,27 @@ export function SessionRow({ session, place, pull, onView, toggle }: {
               <pullState.icon aria-hidden="true" className="size-3" />{pull.number}
             </button>
           )}
-          <EngineIcon engine={session.engine} provider={session.provider_id} className="size-3" />
+          <SessionAgents session={session} />
         </div>
       </div>
     } />
+  );
+}
+
+/** The agents of a session, oldest first: the ones it left fold behind the current one and open on hover. */
+function SessionAgents({ session }: { session: Session }) {
+  // One icon per agent: the accounts of an agent are not told apart here.
+  const earlier = [...new Set(session.earlier_threads
+    .filter((thread) => thread.engine_session_id && thread.engine !== session.engine).map((thread) => thread.engine))];
+  return (
+    <span className="group/agents flex shrink-0 items-center gap-0.5">
+      {earlier.map((engine) => (
+        <span key={engine} className="flex w-1.5 overflow-x-clip transition-[width] group-hover/agents:w-3 motion-reduce:transition-none">
+          <EngineIcon engine={engine} className="size-3" />
+        </span>
+      ))}
+      <EngineIcon engine={session.engine} provider={session.provider_id} className="size-3" />
+    </span>
   );
 }
 
@@ -125,7 +142,7 @@ export function SettledRow({ session, place, onView }: { session: Session; place
       <div className={SECOND_LINE}>
         <PlaceIcon aria-hidden="true" className="size-3 shrink-0" />
         <TruncatedText className="min-w-0 flex-1 truncate">{place}</TruncatedText>
-        <EngineIcon engine={session.engine} provider={session.provider_id} className="size-3" />
+        <SessionAgents session={session} />
       </div>
     </div>
   );
