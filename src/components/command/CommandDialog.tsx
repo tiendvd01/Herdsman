@@ -176,7 +176,7 @@ export function CommandDialog() {
               : document.querySelector<HTMLElement>('main');
             destination?.focus({ preventScroll: true });
           }}
-          className="command-palette fixed left-1/2 top-[min(12%,120px)] z-50 flex max-h-[82%] w-[min(600px,calc(100%-32px))] -translate-x-1/2 flex-col overflow-hidden rounded-xl border-[1.5px] border-edge bg-surface shadow-sm focus:outline-none"
+          className="command-palette fixed inset-x-0 top-[min(12%,120px)] z-50 mx-auto flex max-h-[82%] w-[min(600px,calc(100%-32px))] flex-col overflow-hidden rounded-xl border-[1.5px] border-edge bg-surface shadow-sm focus:outline-none"
         >
           <D.Title className="sr-only">{fileMode ? 'Quick Open File' : 'Command menu'}</D.Title>
           {fileMode
