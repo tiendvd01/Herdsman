@@ -1,12 +1,13 @@
 import { forwardRef, useRef, useState, type ComponentProps } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Activity, ArrowDownToLine, Check, CircleHelp, Clock, ExternalLink, Eye, FolderGit2, GitMerge, GitMergeConflict, GitPullRequest, GitPullRequestArrow, GitPullRequestClosed, GitPullRequestDraft, LoaderCircle, MessageSquarePlus, MessageSquareWarning, RefreshCw, UserRound, X } from 'lucide-react';
+import { Activity, ArrowDownToLine, Check, CircleHelp, Clock, ExternalLink, Eye, FolderGit2, GitMerge, GitMergeConflict, GitPullRequest, GitPullRequestArrow, GitPullRequestClosed, GitPullRequestDraft, LoaderCircle, MessageSquareWarning, RefreshCw, UserRound, X } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { EarTag } from '@/components/ui/ear-tag';
 import { toast } from '@/components/ui/toast';
-import { showPullRequestChat, useAddToChat } from '@/lib/actions';
+import { showPullRequestChat } from '@/lib/actions';
 import { errMsg, type PullItem } from '@/lib/api';
+import { AddToChatMenu } from './AddToChatMenu';
 import { CopyGitHubLinkButton } from './CopyGitHubLinkButton';
 import { GitHubDetail } from './GitHubDetail';
 import { ItemFooter, PullRequestActions, PullRequestFields, useGitHubItem } from './GitHubItem';
@@ -117,7 +118,6 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
   const { item } = control;
   const [rebasing, setRebasing] = useState(false);
   const rebaseButton = useRef<HTMLButtonElement | null>(null);
-  const addToChat = useAddToChat();
   const url = `https://github.com/${repository}/pull/${number}`;
   const listed = pull ?? current?.summary;
   // Each source is read at its own pace, and the first one to say that the pull request is over is right.
@@ -168,9 +168,7 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
           )}
         </>}
         actions={<>
-          <Button size="sm" onClick={() => addToChat(url)}>
-            <MessageSquarePlus aria-hidden="true" data-icon="inline-start" />Add to chat
-          </Button>
+          <AddToChatMenu repository={repository} link={() => url} />
           {rebasable && (
             <Button variant="outline" size="sm" onClick={(event) => {
               rebaseButton.current = event.currentTarget;

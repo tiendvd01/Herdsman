@@ -43,6 +43,10 @@ export function DropdownMenuRadioItem({ className, ...props }: React.ComponentPr
   );
 }
 
+export function DropdownMenuLabel({ className, ...props }: React.ComponentProps<typeof M.Label>) {
+  return <M.Label className={cn('px-2 pt-2 pb-1 text-xs font-semibold text-muted-foreground', className)} {...props} />;
+}
+
 export function DropdownMenuSeparator() {
   return <M.Separator className="my-1 h-px bg-border" />;
 }

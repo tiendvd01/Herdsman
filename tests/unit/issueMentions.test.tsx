@@ -347,14 +347,13 @@ it.each([
   { reason: 'mention', comment: { databaseId: 2, url: 'https://github.com/org/app/issues/42#issuecomment-2' }, anchor: '#issuecomment-2' },
   { reason: 'mention', comment: { databaseId: 3 }, anchor: '#issuecomment-3' },
   { reason: 'mention', comment: null, anchor: '' },
-  { reason: 'mention', comment: 'unavailable', anchor: '' },
+  { reason: 'mention', comment: null, unavailable: true, anchor: '' },
   { reason: 'assign', comment: { databaseId: 2 }, anchor: '' },
-])('adds only the link for a $reason with anchor "$anchor" to the chat on view', async ({ reason, comment, anchor }) => {
+])('adds only the link for a $reason with anchor "$anchor" to the session that the user picks', async ({ reason, comment, unavailable, anchor }) => {
   const ui = useUiStore.getState();
   ui.setGitHubAccount('alice');
-  ui.selectProject('project');
   ui.setScreen('issue-mentions');
-  const session = testSession({ id: 'chat-on-view', project_id: 'project' });
+  const session = testSession({ id: 'picked', project_id: 'project', title: 'Fix the save' });
   invoke.mockImplementation(async (command) => {
     if (command === 'issue_mentions') return [
       { threadId: '1', account: 'alice', repository: 'org/app', number: 42, title: 'Fix the issue', reason, unread: true },
@@ -362,7 +361,7 @@ it.each([
     if (command === 'project_list') return [{ id: 'project', name: 'App' }];
     if (command === 'session_list') return [session];
     if (command === 'issue_mention_context') {
-      if (comment === 'unavailable') throw { message: 'GitHub is unavailable' };
+      if (unavailable) throw { message: 'GitHub is unavailable' };
       return {
         viewer: 'alice', title: 'Fix the issue', body: 'The save button is broken.', comments: [],
         mentionedComment: comment && { ...comment, author: { login: 'bob' }, body: '@alice can you take a look?' },
@@ -379,9 +378,8 @@ it.each([
   }
   render(<QueryClientProvider client={client}><TooltipProvider><View /></TooltipProvider></QueryClientProvider>);
   await openView(/^Inbox/);
-  const add = await screen.findByRole('button', { name: 'Add org/app #42 to chat' });
-  await waitFor(() => expect(client.isFetching()).toBe(0));
-  fireEvent.click(add);
+  fireEvent.keyDown(await screen.findByRole('button', { name: 'Add org/app #42 to chat' }), { key: 'Enter' });
+  fireEvent.click(await screen.findByRole('menuitem', { name: /^Fix the save/ }));
 
   const draft = await screen.findByLabelText<HTMLTextAreaElement>('Message the agent');
   expect(draft.value).toBe(`https://github.com/org/app/issues/42${anchor}`);

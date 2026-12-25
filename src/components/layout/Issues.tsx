@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AtSign, ChevronDown, CircleDot, ExternalLink, Inbox, LayoutGrid, Mail, MailOpen, MessageSquare, MessageSquarePlus, PenLine, RefreshCw, UserRoundCheck } from 'lucide-react';
+import { AtSign, ChevronDown, CircleDot, ExternalLink, Inbox, LayoutGrid, Mail, MailOpen, MessageSquare, PenLine, RefreshCw, UserRoundCheck } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge, Count } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -9,10 +9,10 @@ import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty';
 import { Input } from '@/components/ui/input';
 import { toast } from '@/components/ui/toast';
 import { Tooltip, TooltipProvider } from '@/components/ui/tooltip';
-import { useAddToChat } from '@/lib/actions';
 import { api, errMsg, type IssueMention, type IssueMentionContext, type RepositoryIssues } from '@/lib/api';
 import { IS_MAC } from '@/lib/platform';
 import { useUiStore } from '@/stores/useUiStore';
+import { AddToChatMenu } from './AddToChatMenu';
 import { CopyGitHubLinkButton } from './CopyGitHubLinkButton';
 import { GitHubDetailDrawer } from './GitHubDetailDrawer';
 import { LabelChip } from './GitHubItem';
@@ -160,7 +160,6 @@ export function IssuesView() {
   const query = notified ? mentions : lists;
   const noun = closed ? 'closed issues' : 'issues';
   const [localUnread, setLocalUnread] = useState(readLocalUnread);
-  const addToChat = useAddToChat();
   useEffect(() => setSelected(undefined), [githubAccount]);
 
   function setUnreadLocally(threadId: string, on: boolean) {
@@ -187,12 +186,12 @@ export function IssuesView() {
     if (unread) void markRead(account, threadId);
     else setUnreadLocally(threadId, true);
   }
-  /** Adds to the chat the link of the issue, or of the comment in it that mentions the user. */
-  async function addIssueToChat(issue: ListedIssue) {
+  /** The link of the issue, or of the comment in it that mentions the user. */
+  async function issueLink(issue: ListedIssue) {
     const url = `https://github.com/${issue.repository}/issues/${issue.number}`;
     const mention = issue.reason === 'mention'
       ? (await qc.ensureQueryData(issueDetailOptions(issue)).catch(() => undefined))?.mentionedComment : null;
-    addToChat(mention?.url || (mention?.databaseId != null ? `${url}#issuecomment-${mention.databaseId}` : url));
+    return mention?.url || (mention?.databaseId != null ? `${url}#issuecomment-${mention.databaseId}` : url);
   }
   async function openOnGitHub(issue: ListedIssue, preview?: IssueMentionContext) {
     const { account, repository, number, reason, threadId, unread } = issue;
@@ -249,9 +248,7 @@ export function IssuesView() {
           {activeIssue && (
             <IssueDetails key={activeKey} issue={activeIssue} headingRef={detailTitle}
               actions={<>
-                <Button size="sm" onClick={() => void addIssueToChat(activeIssue)}>
-                  <MessageSquarePlus aria-hidden="true" data-icon="inline-start" />Add to chat
-                </Button>
+                <AddToChatMenu repository={activeIssue.repository} link={() => issueLink(activeIssue)} />
                 {activeIssue.threadId && <IssueReadButton issue={activeIssue} onClick={() => toggleRead(activeIssue)} />}
               </>}
               onOpen={(context) => void openOnGitHub(activeIssue, context)} />
@@ -335,11 +332,7 @@ export function IssuesView() {
                   </div>
                   <div className="relative flex shrink-0 gap-1">
                     {threadId && <IssueReadButton issue={issue} onClick={() => toggleRead(issue)} />}
-                    <Tooltip content="Add to chat">
-                      <Button variant="muted" size="icon-sm" aria-label={`Add ${repository} #${number} to chat`} onClick={() => void addIssueToChat(issue)}>
-                        <MessageSquarePlus aria-hidden="true" />
-                      </Button>
-                    </Tooltip>
+                    <AddToChatMenu repository={repository} link={() => issueLink(issue)} label={`Add ${repository} #${number} to chat`} />
                     <CopyGitHubLinkButton url={`https://github.com/${repository}/issues/${number}`} label={`${repository} #${number}`} />
                     <Tooltip content="Open on GitHub">
                       <Button variant="muted" size="icon-sm" aria-label={`Open ${repository} #${number} on GitHub`} onClick={() => void openOnGitHub(issue)}>
