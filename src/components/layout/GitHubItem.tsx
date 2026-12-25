@@ -1,6 +1,6 @@
 import { useEffect, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CircleDot, CircleX, Clock, GitMerge, GitPullRequest, Plus, UserRoundCheck } from 'lucide-react';
+import { CircleDot, CircleX, Clock, GitMerge, GitPullRequest, Plus, UserRound, UserRoundCheck } from 'lucide-react';
 import { create } from 'zustand';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -12,11 +12,17 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Spinner } from '@/components/ui/spinner';
 import { toast } from '@/components/ui/toast';
-import { api, errMsg, type GitHubItem, type GitHubItemAction, type GitHubLabel, type IssueItem, type MergeMethod, type PullItem } from '@/lib/api';
+import { api, errMsg, type GitHubActor, type GitHubItem, type GitHubItemAction, type GitHubLabel, type IssueItem, type MergeMethod, type PullItem } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { chipFor, pullRequestDetailKey, PullRequestStatusChip } from './PullRequestActivity';
 
 export const issueDetailKey = 'issue-mention-context';
+
+export function GitHubAvatar({ avatarUrl, className }: { avatarUrl?: GitHubActor['avatarUrl']; className?: string }) {
+  return avatarUrl
+    ? <img src={avatarUrl} alt="" loading="lazy" referrerPolicy="no-referrer" className={cn('size-4 shrink-0 rounded-full bg-muted object-cover', className)} />
+    : <UserRound aria-hidden="true" className={cn('size-4 shrink-0', className)} />;
+}
 
 /** What the account may do on a pull request or an issue, and how it does it. */
 export function useGitHubItem<Item extends IssueItem | PullItem>(account: string, repository: string, number: number) {

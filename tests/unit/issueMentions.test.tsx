@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Composer, useDrafts } from '@/components/composer/Composer';
 import { IssuesView, useIssueMentions } from '@/components/layout/Issues';
+import type { IssueMention } from '@/lib/api';
 import { useUiStore } from '@/stores/useUiStore';
 import { testSession } from './testSession';
 
@@ -17,11 +18,18 @@ vi.mock('@/lib/platform', async (importOriginal) => ({
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
   localStorage.clear();
   invoke.mockReset();
   useUiStore.getState().setGitHubAccount(null);
-  useUiStore.setState({ projectId: null, sessionByProject: {}, screen: 'projects' });
+  useUiStore.setState({ projectId: null, sessionByProject: {}, screen: 'projects', issueToOpen: null });
   useDrafts.setState(new Map(), true);
+});
+
+/** The notification of an issue, by default an unread mention in a comment. */
+const notification = (threadId: string, number: number, title: string, more: Partial<IssueMention> = {}): IssueMention => ({
+  threadId, account: 'alice', repository: 'org/app', number, title, reason: 'mention', unread: true,
+  updatedAt: '2026-12-01T02:15:00Z', actor: { login: 'bob' }, actedAt: '2026-12-01T02:15:00Z', commentId: 777, ...more,
 });
 
 /** The screen opens on the issues assigned to the user. */
@@ -29,13 +37,10 @@ async function openView(name: RegExp) {
   fireEvent.mouseDown(await screen.findByRole('tab', { name }), { button: 0, ctrlKey: false });
 }
 
-it('sends one macOS notification for a new unread update to an issue thread', async () => {
+it('sends one macOS notification for a new mention and none for another update of the issue', async () => {
   const client = new QueryClient();
   const now = Date.now();
-  const mention = {
-    threadId: '1', account: 'alice', repository: 'org/app', number: 42, title: 'New issue', reason: 'mention',
-    unread: true, updatedAt: '2026-12-01T02:15:00Z',
-  };
+  const mention = notification('1', 42, 'New issue');
   invoke.mockImplementation(async (command) => command === 'issue_mentions' ? [{ ...mention }] : undefined);
   const { result } = renderHook(() => useIssueMentions(true), {
     wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
@@ -43,17 +48,18 @@ it('sends one macOS notification for a new unread update to an issue thread', as
   await waitFor(() => expect(result.current.data).toEqual([mention]));
   expect(invoke.mock.calls.filter(([command]) => command === 'notify')).toHaveLength(0);
 
-  mention.updatedAt = new Date(now).toISOString();
+  mention.updatedAt = mention.actedAt = new Date(now).toISOString();
   await act(() => client.invalidateQueries({ queryKey: ['issue-mentions'] }));
   await waitFor(() => expect(invoke).toHaveBeenCalledWith('notify', {
-    title: 'GitHub issue mention', body: 'org/app #42 · New issue', sound: false, sessionId: null,
+    title: 'GitHub issue mention', body: 'org/app #42 · New issue', sound: false, sessionId: null, issueThread: '1',
   }));
+  mention.updatedAt = new Date(now + 1000).toISOString();
   await act(() => client.invalidateQueries({ queryKey: ['issue-mentions'] }));
   expect(invoke.mock.calls.filter(([command]) => command === 'notify')).toHaveLength(1);
 
   // An old mention that shows up with a new account or project is not news.
   mention.threadId = '2';
-  mention.updatedAt = new Date(now - 3_600_000).toISOString();
+  mention.actedAt = new Date(now - 3_600_000).toISOString();
   await act(() => client.invalidateQueries({ queryKey: ['issue-mentions'] }));
   await waitFor(() => expect(result.current.data?.[0].threadId).toBe('2'));
   expect(invoke.mock.calls.filter(([command]) => command === 'notify')).toHaveLength(1);
@@ -63,14 +69,10 @@ it('loads mentions for the selected account and opens the issue matching both fi
   useUiStore.getState().setGitHubAccount('alice');
   invoke.mockImplementation(async (command) => {
     if (command === 'issue_mentions') return [
-      { threadId: '1', account: 'alice', repository: 'org/app', number: 42, title: 'New issue', reason: 'mention', unread: true, updatedAt: '2026-12-01T02:15:00Z' },
-      { threadId: '2', account: 'alice', repository: 'org/app', number: 43, title: 'Read issue', reason: 'assign', unread: false, updatedAt: '2026-12-01T02:10:00Z' },
-      { threadId: '3', account: 'alice', repository: 'org/tools', number: 2, title: 'Tools issue', reason: 'mention', unread: true, updatedAt: '2026-12-01T02:00:00Z' },
+      notification('1', 42, 'New issue'),
+      notification('2', 43, 'Read issue', { reason: 'assign', unread: false, commentId: null }),
+      notification('3', 2, 'Tools issue', { repository: 'org/tools' }),
     ];
-    if (command === 'issue_mention_context') return {
-      viewer: 'alice', title: 'New issue', body: '', comments: [],
-      mentionedComment: { databaseId: 777, author: { login: 'bob' }, body: '@alice ping' },
-    };
   });
 
   render(<QueryClientProvider client={new QueryClient()}><IssuesView /></QueryClientProvider>);
@@ -94,35 +96,40 @@ it('loads mentions for the selected account and opens the issue matching both fi
 
   fireEvent.click(await screen.findByRole('button', { name: 'Mark org/app #43 as unread' }));
   expect(screen.getByRole('button', { name: 'Mark org/app #43 as read' })).toBeTruthy();
-  expect(JSON.parse(localStorage.getItem('herdsman-issue-mentions-unread') ?? '[]')).toContain('2');
+  expect(JSON.parse(localStorage.getItem('herdsman-issue-mentions-unread') ?? '[]')).toEqual(['org/app#43']);
 
   fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
   await waitFor(() => expect(invoke.mock.calls.filter(([command]) => command === 'issue_mentions')).toHaveLength(2));
 });
 
-it('filters the notifications by the view in the sidebar and closes the open one on a view change', async () => {
+it('filters the notifications by what happened and closes the open one on a view change', async () => {
   invoke.mockImplementation(async (command) => command === 'issue_mentions' ? [
-    { threadId: '1', account: 'alice', repository: 'org/app', number: 1, title: 'Unread mention', reason: 'mention', unread: true, updatedAt: '2026-12-01T02:15:00Z' },
-    { threadId: '2', account: 'alice', repository: 'org/app', number: 2, title: 'Read mention', reason: 'mention', unread: false, updatedAt: '2026-12-01T02:10:00Z' },
-    { threadId: '3', account: 'alice', repository: 'org/tools', number: 3, title: 'Unread assignment', reason: 'assign', unread: true, updatedAt: '2026-12-01T02:00:00Z' },
+    notification('1', 1, 'Unread mention'),
+    notification('2', 2, 'Read mention', { unread: false }),
+    notification('3', 3, 'Unread assignment', { repository: 'org/tools', reason: 'assign', actor: { login: 'carol' }, commentId: null }),
   ] : null);
   const titles = () => screen.queryAllByRole('listitem').map((item) => within(item).getByRole('heading').textContent);
 
   render(<QueryClientProvider client={new QueryClient()}><IssuesView /></QueryClientProvider>);
   await openView(/^Inbox/);
-  // The counts are the unread issues of each view.
   expect(await screen.findByRole('tab', { name: /^Inbox.*2$/, selected: true })).toBeTruthy();
   expect(titles()).toEqual(['Unread mention', 'Unread assignment']);
-  fireEvent.click(screen.getByRole('button', { name: /^Unread mention.*View issue details/ }));
-  expect(screen.getByRole('dialog', { name: 'Issue details' })).toBeTruthy();
+  const [mentioned, assigned] = screen.getAllByRole('listitem');
+  expect(mentioned.textContent).toContain('Mentionedbob');
+  expect(assigned.textContent).toContain('Assignedcarol');
 
-  await openView(/^Mentioned.*1$/);
-  expect(screen.queryByRole('dialog', { name: 'Issue details' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Mentioned' }));
   expect(titles()).toEqual(['Unread mention']);
-  fireEvent.click(screen.getByRole('button', { name: 'Read' }));
-  expect(titles()).toEqual(['Read mention']);
   fireEvent.click(screen.getByRole('button', { name: 'All' }));
   expect(titles()).toEqual(['Unread mention', 'Read mention']);
+  fireEvent.click(screen.getByRole('button', { name: 'Assigned' }));
+  expect(titles()).toEqual(['Unread assignment']);
+  fireEvent.click(screen.getByRole('button', { name: 'Any activity' }));
+
+  fireEvent.click(screen.getByRole('button', { name: /^Unread mention.*View issue details/ }));
+  expect(screen.getByRole('dialog', { name: 'Issue details' })).toBeTruthy();
+  await openView(/^Overview/);
+  expect(screen.queryByRole('dialog', { name: 'Issue details' })).toBeNull();
 });
 
 it('lists the open issues of every account and acts on one as the account of its repository', async () => {
@@ -161,7 +168,7 @@ it('lists the open issues of every account and acts on one as the account of its
   const detail = within(screen.getByRole('dialog', { name: 'Issue details' }));
   expect(await detail.findByText('Fix it')).toBeTruthy();
   expect(detail.getByText('@work')).toBeTruthy();
-  expect(detail.queryByRole('button', { name: /^Mark/ })).toBeNull();
+  expect(detail.getByRole('button', { name: 'Mark acme/api #1 as unread' })).toBeTruthy();
   expect(invoke).toHaveBeenCalledWith('issue_mention_context', { account: 'work', repository: 'acme/api', number: 1 });
   expect(invoke).toHaveBeenCalledWith('github_item', { account: 'work', repository: 'acme/api', number: 1 });
   fireEvent.click(detail.getByRole('button', { name: 'Back to list' }));
@@ -182,7 +189,7 @@ it('lists the latest closed issues on demand and keeps the numbers of the open o
   let offline = false;
   invoke.mockImplementation(async (command, args) => {
     if (command === 'issue_mentions') return [
-      { threadId: '1', account: 'me', repository: 'me/app', number: 9, title: 'Ping', reason: 'mention', unread: true, updatedAt: '2026-12-01T02:15:00Z' },
+      notification('1', 9, 'Ping', { account: 'me', repository: 'me/app' }),
     ];
     if (command === 'issue_list') return [
       { repository: 'me/app', account: 'me', issues: args.closed && offline ? { error: { code: 'offline', message: 'No answer.' } } : { data: args.closed ? done : open } },
@@ -249,11 +256,8 @@ it('lists the latest closed issues on demand and keeps the numbers of the open o
   expect(screen.getByRole('dialog', { name: 'Issue details' })).toBeTruthy();
 });
 
-it('copies the issue link and keeps the mention unread', async () => {
-  invoke.mockImplementation(async (command) => command === 'issue_mentions' ? [{
-    threadId: '1', account: 'alice', repository: 'org/app', number: 42, title: 'New issue', reason: 'mention',
-    unread: true, updatedAt: '2026-12-01T02:15:00Z',
-  }] : undefined);
+it('copies the link of the comment and keeps the mention unread', async () => {
+  invoke.mockImplementation(async (command) => command === 'issue_mentions' ? [notification('1', 42, 'New issue')] : undefined);
   const writeText = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal('navigator', { clipboard: { writeText } });
 
@@ -262,25 +266,25 @@ it('copies the issue link and keeps the mention unread', async () => {
   const copy = await screen.findByRole('button', { name: 'Copy link for org/app #42' });
   await act(async () => { fireEvent.click(copy); });
 
-  expect(writeText).toHaveBeenCalledWith('https://github.com/org/app/issues/42');
+  expect(writeText).toHaveBeenCalledWith('https://github.com/org/app/issues/42#issuecomment-777');
   expect(screen.getByRole('button', { name: 'Mark org/app #42 as read' })).toBeTruthy();
   expect(invoke).not.toHaveBeenCalledWith('issue_mention_context', expect.anything());
   expect(invoke).not.toHaveBeenCalledWith('issue_mention_mark_read', expect.anything());
 });
 
-it('previews an issue and its mention in Herdsman, then returns focus to the filtered list', async () => {
+it('opens an issue of the Inbox on the comment with the mention and marks it as read', async () => {
   useUiStore.getState().setGitHubAccount('alice');
   invoke.mockImplementation(async (command) => {
-    if (command === 'issue_mentions') return [{
-      threadId: '1', account: 'alice', repository: 'org/app', number: 42, title: 'Broken save button', reason: 'mention',
-      unread: true, updatedAt: '2026-12-01T02:15:00Z',
-    }];
+    if (command === 'issue_mentions') return [notification('1', 42, 'Broken save button')];
     if (command === 'issue_mention_context') return {
       viewer: 'alice', title: 'Broken save button', body: '## Steps to reproduce\n\n1. Select **Save**.',
       comments: [{ databaseId: 778, author: { login: 'carol' }, body: 'Confirmed the behavior.' }],
       mentionedComment: { databaseId: 777, author: { login: 'bob' }, body: '@alice can you take a look?' },
     };
   });
+
+  const shown = vi.fn();
+  Element.prototype.scrollIntoView = function () { shown(this.textContent); };
 
   render(<QueryClientProvider client={new QueryClient()}><IssuesView /></QueryClientProvider>);
   await openView(/^Inbox/);
@@ -291,40 +295,32 @@ it('previews an issue and its mention in Herdsman, then returns focus to the fil
 
   const dialog = screen.getByRole('dialog', { name: 'Issue details' });
   const detail = within(dialog);
-  expect(detail.getByRole('tab', { name: 'Summary', selected: true })).toBeTruthy();
-  expect(await detail.findByRole('heading', { name: 'Steps to reproduce' })).toBeTruthy();
+  const timeline = within(detail.getByRole('tabpanel', { name: 'Timeline' }));
+  expect(await timeline.findByText('@alice can you take a look?')).toBeTruthy();
+  expect(timeline.getByText('Mentions you')).toBeTruthy();
+  expect(timeline.getByText('Confirmed the behavior.')).toBeTruthy();
+  expect(shown).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('@alice can you take a look?'));
   expect(document.activeElement).toBe(detail.getByRole('heading', { name: 'Broken save button' }));
   expect(invoke).toHaveBeenCalledWith('issue_mention_context', { account: 'alice', repository: 'org/app', number: 42 });
 
-  fireEvent.mouseDown(detail.getByRole('tab', { name: 'Timeline' }), { button: 0, ctrlKey: false });
-  const timeline = within(detail.getByRole('tabpanel', { name: 'Timeline' }));
-  expect(timeline.getByText('@alice can you take a look?')).toBeTruthy();
-  expect(timeline.getByText('Mentions you')).toBeTruthy();
-  expect(timeline.getByText('Confirmed the behavior.')).toBeTruthy();
-  expect(invoke.mock.calls.some(([command]) => command === 'issue_mention_open' || command === 'issue_mention_mark_read')).toBe(false);
+  expect(invoke).toHaveBeenCalledWith('issue_mention_mark_read', { account: 'alice', threadId: '1' });
+  expect(detail.getByRole('button', { name: 'Mark org/app #42 as unread' })).toBeTruthy();
+  fireEvent.click(detail.getByRole('button', { name: 'Open on GitHub' }));
+  expect(invoke).toHaveBeenCalledWith('issue_mention_open', { repository: 'org/app', number: 42, commentId: 777 });
 
+  // The issue is read now, and leaves the list of unread ones when its details close.
+  expect(trigger.isConnected).toBe(true);
   fireEvent.keyDown(dialog, { key: 'Escape' });
   expect(screen.queryByRole('dialog', { name: 'Issue details' })).toBeNull();
+  expect(trigger.isConnected).toBe(false);
   expect(search.value).toBe('save');
-  await waitFor(() => expect(document.activeElement).toBe(trigger));
-
-  fireEvent.click(trigger);
-  const reopened = within(screen.getByRole('dialog', { name: 'Issue details' }));
-  fireEvent.click(reopened.getByRole('button', { name: 'Open on GitHub' }));
-  await waitFor(() => expect(invoke).toHaveBeenCalledWith('issue_mention_open', { repository: 'org/app', number: 42, commentId: 777 }));
-  expect(await reopened.findByRole('button', { name: 'Mark org/app #42 as unread' })).toBeTruthy();
-  expect(screen.queryByRole('button', { name: /^Broken save button.*View issue details/ })).toBeNull();
-  fireEvent.click(reopened.getByRole('button', { name: 'Back to list' }));
   await waitFor(() => expect(document.activeElement).toBe(search));
 });
 
 it('keeps the issue preview available when details fail and reloads it on retry', async () => {
   let fail = true;
   invoke.mockImplementation(async (command) => {
-    if (command === 'issue_mentions') return [{
-      threadId: '1', account: 'alice', repository: 'org/app', number: 28, title: 'Assigned issue', reason: 'assign',
-      unread: true, updatedAt: '2026-12-01T02:15:00Z',
-    }];
+    if (command === 'issue_mentions') return [notification('1', 28, 'Assigned issue', { reason: 'assign', commentId: null })];
     if (command === 'issue_mention_context') {
       if (fail) throw { message: 'Could not load the discussion.' };
       return { viewer: 'alice', title: 'Assigned issue', body: 'Updated description', comments: [], mentionedComment: null };
@@ -343,30 +339,85 @@ it('keeps the issue preview available when details fail and reloads it on retry'
   expect(detail.queryByRole('alert')).toBeNull();
 });
 
+it('shares the unread flag between the views and opens an unread mention on its comment in each', async () => {
+  const issue = (number: number, title: string) => ({
+    number, title, createdAt: '2026-11-30T02:15:00Z', updatedAt: '2026-12-01T02:15:00Z', stateReason: null, labels: { nodes: [] },
+    comments: { totalCount: 1 }, author: { login: 'alice' }, assignees: { nodes: [{ login: 'alice' }, { login: 'carol' }] },
+  });
+  invoke.mockImplementation(async (command) => {
+    if (command === 'issue_mentions') return [notification('1', 1, 'New mention')];
+    if (command === 'issue_list') return [{ repository: 'org/app', account: 'alice', issues: { data: [issue(1, 'New mention'), issue(2, 'Quiet issue')] } }];
+    if (command === 'issue_mention_context') return { viewer: 'alice', title: 'New mention', body: '', comments: [], mentionedComment: { databaseId: 777, author: { login: 'bob' }, body: '@alice ping' } };
+  });
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  const unread = () => screen.getAllByRole('listitem').filter((item) => within(item).queryByRole('img', { name: 'Unread' }))
+    .map((item) => within(item).getByRole('heading').textContent);
+  const actions = () => within(screen.getByRole('group', { name: 'Selected issue actions' }));
+
+  render(<QueryClientProvider client={new QueryClient()}><IssuesView /></QueryClientProvider>);
+  await screen.findByRole('heading', { name: 'New mention' });
+  for (const view of [/^Overview/, /^Created by Me/, /^Assigned to Me/]) {
+    await openView(view);
+    await waitFor(() => expect(unread()).toEqual(['New mention']));
+  }
+
+  // The bar offers what fits the selection, and a list copies the links of the issues.
+  expect(screen.queryByRole('group', { name: 'Selected issue actions' })).toBeNull();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Select all issues' }));
+  expect(actions().getByText('2 selected')).toBeTruthy();
+  await act(async () => { fireEvent.click(actions().getByRole('button', { name: 'Copy links' })); });
+  expect(writeText).toHaveBeenCalledWith('https://github.com/org/app/issues/1\nhttps://github.com/org/app/issues/2');
+  fireEvent.click(actions().getByRole('button', { name: 'Mark as read' }));
+  await waitFor(() => expect(unread()).toEqual([]));
+  expect(invoke.mock.calls.filter(([command]) => command === 'issue_mention_mark_read')).toEqual([['issue_mention_mark_read', { account: 'alice', threadId: '1' }]]);
+  expect(screen.queryByRole('group', { name: 'Selected issue actions' })).toBeNull();
+
+  // An issue without a notification takes the flag too.
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Select all issues in org/app' }));
+  fireEvent.click(actions().getByRole('button', { name: 'Mark as unread' }));
+  expect(unread()).toEqual(['New mention', 'Quiet issue']);
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Select org/app #1' }));
+  await openView(/^Overview/);
+  expect(screen.queryByRole('group', { name: 'Selected issue actions' })).toBeNull();
+  expect(unread()).toEqual(['New mention', 'Quiet issue']);
+
+  fireEvent.click(screen.getByRole('button', { name: /^New mention.*View issue details/ }));
+  expect(screen.getByRole('tab', { name: 'Timeline', selected: true })).toBeTruthy();
+  expect(await screen.findByText('@alice ping')).toBeTruthy();
+  expect(unread()).toEqual(['Quiet issue']);
+  fireEvent.click(screen.getByRole('button', { name: 'Back to list' }));
+  fireEvent.click(screen.getByRole('button', { name: /^New mention.*View issue details/ }));
+  expect(screen.getByRole('tab', { name: 'Summary', selected: true })).toBeTruthy();
+});
+
+it('opens the issue of a clicked macOS notification on its comment', async () => {
+  invoke.mockImplementation(async (command) => {
+    if (command === 'issue_mentions') return [notification('1', 1, 'Other'), notification('2', 2, 'Clicked')];
+    if (command === 'issue_mention_context') return { viewer: 'alice', title: 'Clicked', body: '', comments: [], mentionedComment: { databaseId: 777, author: { login: 'bob' }, body: '@alice ping' } };
+  });
+  useUiStore.getState().setIssueToOpen('2');
+  render(<QueryClientProvider client={new QueryClient()}><IssuesView /></QueryClientProvider>);
+  const detail = within(await screen.findByRole('dialog', { name: 'Issue details' }));
+  expect(detail.getByRole('heading', { name: 'Clicked' })).toBeTruthy();
+  expect(await detail.findByText('@alice ping')).toBeTruthy();
+  expect(screen.getByRole('tab', { name: /^Inbox/, selected: true })).toBeTruthy();
+  expect(useUiStore.getState().issueToOpen).toBeNull();
+});
+
 it.each([
-  { reason: 'mention', comment: { databaseId: 2, url: 'https://github.com/org/app/issues/42#issuecomment-2' }, anchor: '#issuecomment-2' },
-  { reason: 'mention', comment: { databaseId: 3 }, anchor: '#issuecomment-3' },
-  { reason: 'mention', comment: null, anchor: '' },
-  { reason: 'mention', comment: null, unavailable: true, anchor: '' },
-  { reason: 'assign', comment: { databaseId: 2 }, anchor: '' },
-])('adds only the link for a $reason with anchor "$anchor" to the session that the user picks', async ({ reason, comment, unavailable, anchor }) => {
+  { reason: 'mention', commentId: 2, anchor: '#issuecomment-2' },
+  { reason: 'mention', commentId: null, anchor: '' },
+  { reason: 'assign', commentId: null, anchor: '' },
+] as const)('adds only the link for a $reason with anchor "$anchor" to the session that the user picks', async ({ reason, commentId, anchor }) => {
   const ui = useUiStore.getState();
   ui.setGitHubAccount('alice');
   ui.setScreen('issue-mentions');
   const session = testSession({ id: 'picked', project_id: 'project', title: 'Fix the save' });
   invoke.mockImplementation(async (command) => {
-    if (command === 'issue_mentions') return [
-      { threadId: '1', account: 'alice', repository: 'org/app', number: 42, title: 'Fix the issue', reason, unread: true },
-    ];
+    if (command === 'issue_mentions') return [notification('1', 42, 'Fix the issue', { reason, commentId })];
     if (command === 'project_list') return [{ id: 'project', name: 'App' }];
     if (command === 'session_list') return [session];
-    if (command === 'issue_mention_context') {
-      if (unavailable) throw { message: 'GitHub is unavailable' };
-      return {
-        viewer: 'alice', title: 'Fix the issue', body: 'The save button is broken.', comments: [],
-        mentionedComment: comment && { ...comment, author: { login: 'bob' }, body: '@alice can you take a look?' },
-      };
-    }
     if (command === 'session_list_models') return { models: [] };
     if (command === 'session_list_commands') return { commands: [] };
   });
@@ -386,6 +437,5 @@ it.each([
 
   const draft = await screen.findByLabelText<HTMLTextAreaElement>('Message the agent');
   expect(draft.value).toBe(`https://github.com/org/app/issues/42${anchor}`);
-  expect(invoke.mock.calls.some(([command]) => command === 'issue_mention_context')).toBe(reason === 'mention');
   expect(invoke.mock.calls.some(([command]) => command === 'session_create' || String(command).startsWith('session_prompt'))).toBe(false);
 });

@@ -367,6 +367,13 @@ it('opens the notified session when its notification is clicked', async () => {
   await waitFor(() => expect(openSession).toHaveBeenCalledWith(expect.anything(), { title: 'Build project', project_id: 'p' }));
 });
 
+it('shows the Issues screen when the notification of an issue is clicked', () => {
+  mountEvents();
+  act(() => listeners.get('notification:open')?.({ payload: { issue_thread: '42' } }));
+  expect(useUiStore.getState()).toMatchObject({ screen: 'issue-mentions', issueToOpen: '42' });
+  expect(openSession).not.toHaveBeenCalled();
+});
+
 it('reads the sessions and branches again when they change and when the window gets the focus, and the branches after a turn', async () => {
   const qc = mountEvents();
   await waitFor(() => expect(listeners.has('sessions:changed')).toBe(true));

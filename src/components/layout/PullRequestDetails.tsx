@@ -1,6 +1,6 @@
 import { forwardRef, useState, type ComponentProps } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Activity, ArrowDownToLine, Check, CircleHelp, Clock, ExternalLink, Eye, FolderGit2, GitMerge, GitMergeConflict, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, LoaderCircle, MessageSquareWarning, RefreshCw, UserRound, X } from 'lucide-react';
+import { Activity, ArrowDownToLine, Check, CircleHelp, Clock, ExternalLink, Eye, FolderGit2, GitMerge, GitMergeConflict, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, LoaderCircle, MessageSquareWarning, RefreshCw, X } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { EarTag } from '@/components/ui/ear-tag';
@@ -10,7 +10,7 @@ import { errMsg, type PullItem } from '@/lib/api';
 import { AddToChatDialog } from './AddToChatDialog';
 import { CopyGitHubLinkButton } from './CopyGitHubLinkButton';
 import { GitHubDetail } from './GitHubDetail';
-import { ItemFooter, PullRequestActions, PullRequestFields, useGitHubItem } from './GitHubItem';
+import { GitHubAvatar, ItemFooter, PullRequestActions, PullRequestFields, useGitHubItem } from './GitHubItem';
 import { PullRequestCode } from './PullRequestCode';
 import { PullRequestActivityFeedback, PullRequestCi, PullRequestComments, PullRequestDescription, PullRequestReview, PullRequestStatusChip, usePullRequestActivity } from './PullRequestActivity';
 
@@ -90,9 +90,7 @@ export function PullRequestAuthor({ author }: { author: PullRequest['author'] })
   if (!author?.login) return null;
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5">
-      {author.avatarUrl
-        ? <img src={author.avatarUrl} alt="" loading="lazy" referrerPolicy="no-referrer" className="size-4 shrink-0 rounded-full bg-muted object-cover" />
-        : <UserRound aria-hidden="true" className="size-4 shrink-0" />}
+      <GitHubAvatar avatarUrl={author.avatarUrl} />
       <span className="truncate" title={author.login}>{author.login}</span>
     </span>
   );

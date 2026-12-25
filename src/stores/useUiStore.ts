@@ -179,6 +179,9 @@ interface UiState {
   setCompletionSound: (enabled: boolean) => void;
   setGitHubAccount: (account: string | null) => void;
   setScreen: (screen: Screen) => void;
+  /** The ID of a GitHub notification whose issue the Issues screen has to open (not persisted). */
+  issueToOpen: string | null;
+  setIssueToOpen: (threadId: string | null) => void;
   zoomIn: () => void;
   zoomOut: () => void;
   zoomReset: () => void;
@@ -316,6 +319,8 @@ export const useUiStore = create<UiState>()(
       noteDialog: null,
       setNoteDialog: (noteDialog) => set({ noteDialog }),
       setScreen: (screen) => set({ screen }),
+      issueToOpen: null,
+      setIssueToOpen: (issueToOpen) => set({ issueToOpen }),
       zoomIn: () => set((s) => ({ zoom: nextZoom(s.zoom, 1), zoomFlash: { kind: 'zoom', at: Date.now() } })),
       zoomOut: () => set((s) => ({ zoom: nextZoom(s.zoom, -1), zoomFlash: { kind: 'zoom', at: Date.now() } })),
       zoomReset: () => set({ zoom: ZOOM_DEFAULT, zoomFlash: { kind: 'zoom', at: Date.now() } }),

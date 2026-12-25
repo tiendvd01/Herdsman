@@ -19,15 +19,15 @@ import { newSessionChats, useUiStore } from '@/stores/useUiStore';
 type Link = () => string | Promise<string>;
 type Choice = { key: string; label: string; note?: string; Icon?: LucideIcon; add: () => Promise<void> };
 
-/** Opens, in the middle of the screen, the selects of a project and of one of its sessions or a new session to put only the link in. With `label`, an icon button of that name. */
-export function AddToChatDialog({ repository, link, label }: { repository: string; link: Link; label?: string }) {
+/** Opens, in the middle of the screen, the selects of a project and of one of its sessions or a new session to put only the link in. With `label`, an icon button of that name. `quiet` when it is not the main action. */
+export function AddToChatDialog({ repository, link, label, quiet }: { repository: string; link: Link; label?: string; quiet?: boolean }) {
   const [open, setOpen] = useState(false);
   const trigger = (
     <DialogTrigger asChild>
       {label ? (
         <Button variant="muted" size="icon-sm" aria-label={label}><MessageSquarePlus aria-hidden="true" /></Button>
       ) : (
-        <Button size="sm"><MessageSquarePlus aria-hidden="true" data-icon="inline-start" />Add to chat</Button>
+        <Button size={quiet ? 'xs' : 'sm'} variant={quiet ? 'outline' : 'default'}><MessageSquarePlus aria-hidden="true" data-icon="inline-start" />Add to chat</Button>
       )}
     </DialogTrigger>
   );
