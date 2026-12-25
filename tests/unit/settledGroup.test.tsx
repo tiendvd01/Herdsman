@@ -12,7 +12,7 @@ import { testSession } from './testSession';
 
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => true }));
 vi.mock('@/lib/api', () => ({
-  api: { projectList: vi.fn(), sessionList: vi.fn(), historyStored: vi.fn(), worktreeList: vi.fn() },
+  api: { projectList: vi.fn(), sessionList: vi.fn(), historyStored: vi.fn(), worktreeList: vi.fn(), sessionResume: vi.fn() },
   errMsg: String,
   errCode: () => undefined,
 }));
@@ -47,7 +47,8 @@ function renderList() {
 }
 
 const group = () => screen.findByRole('button', { name: /^Settled \d+$/ });
-const titles = () => within(screen.getByRole('list', { name: 'Settled sessions' })).queryAllByRole('button').map((button) => button.textContent);
+const titles = () => within(screen.getByRole('list', { name: 'Settled sessions' })).queryAllByRole('button')
+  .filter((button) => !button.hasAttribute('data-unsettle-session')).map((button) => button.textContent);
 const refresh = () => act(async () => { await client.invalidateQueries({ queryKey: qk.allSessions }); });
 
 it('shows the number of settled sessions, collapsed, and ten of them at a time, newest first', async () => {
@@ -92,6 +93,22 @@ it('follows a session that is settled and one that is continued', async () => {
   settled = settled.filter(({ id }) => id !== 's12');
   await refresh();
   expect((await group()).textContent).toBe('Settled 12');
+  expect(titles()).not.toContain('Old task 12');
+  expect(screen.getByRole('button', { name: /^Old task 12/ })).toBeTruthy();
+});
+
+it('brings a settled session back to the list with its Unsettle button', async () => {
+  vi.mocked(api.sessionResume).mockImplementation(async (id) => {
+    const session = { ...settled.find((item) => item.id === id)!, listed: true };
+    listed = [...listed, session];
+    settled = settled.filter((item) => item.id !== id);
+    return session;
+  });
+  renderList();
+  fireEvent.click(await group());
+  fireEvent.click(screen.getByRole('button', { name: 'Unsettle session Old task 12' }));
+  await vi.waitFor(async () => expect((await group()).textContent).toBe('Settled 11'));
+  expect(api.sessionResume).toHaveBeenCalledExactlyOnceWith('s12');
   expect(titles()).not.toContain('Old task 12');
   expect(screen.getByRole('button', { name: /^Old task 12/ })).toBeTruthy();
 });

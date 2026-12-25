@@ -1,7 +1,7 @@
 // A session in the sidebar: a robot that tells its state, its title over where it works, and its time.
 import type { ReactNode } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
-import { Folder, GitBranch, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, SquarePen, X } from 'lucide-react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Archive, ArchiveRestore, Folder, GitBranch, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, SquarePen, X } from 'lucide-react';
 import { PULL_COLOR } from '@/components/layout/PullRequestDetails';
 import { openOriginal, type WorktreePull } from '@/components/layout/PullRequests';
 import { Button } from '@/components/ui/button';
@@ -11,8 +11,8 @@ import { toast } from '@/components/ui/toast';
 import { StatusDot } from '@/components/ui/status-dot';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { useDrafts } from '@/components/composer/Composer';
-import { discardDraft, openSession, requestClose, showNewSession } from '@/lib/actions';
-import { errMsg } from '@/lib/api';
+import { discardDraft, listSession, openSession, requestClose, showNewSession } from '@/lib/actions';
+import { api, errMsg } from '@/lib/api';
 import { sessionTime, sessionTitle } from '@/lib/sessions';
 import type { Session } from '@/lib/types';
 import { cn, timeAgo, timeShort } from '@/lib/utils';
@@ -82,7 +82,7 @@ export function SessionRow({ session, place, pull, onView, toggle }: {
             </time>
             <Button data-close-session variant="muted" size="icon-sm" disabled={closing} aria-label={`Settle session ${title}`} title="Settle session"
               className={CLOSE} onClick={() => requestClose(qc, session)}>
-              <X />
+              <Archive />
             </Button>
           </span>
         </div>
@@ -127,17 +127,30 @@ export function SettledRow({ session, place, onView }: { session: Session; place
   const time = sessionTime(session);
   const PlaceIcon = session.worktree ? GitBranch : Folder;
   const select = () => void openSession(qc, session).catch((error) => toast(errMsg(error), 'error'));
+  // The same start as a message in it: the agent comes back, in a worktree made again if it was deleted.
+  const unsettle = useMutation({
+    mutationFn: async () => listSession(qc, await api.sessionResume(session.id)),
+    onError: (error) => toast(errMsg(error), 'error'),
+  });
+  const title = sessionTitle(session);
   return (
     <div data-settled-id={session.id} className={rowClass(onView)}
       onClick={(event) => { if (!(event.target as Element).closest('button')) select(); }}>
       <div className="flex h-5 items-center gap-1">
         <button type="button" aria-current={onView ? 'page' : undefined} onClick={select} className={titleClass(onView)}>
-          <TruncatedText className="min-w-0 flex-1 truncate">{sessionTitle(session)}</TruncatedText>
+          <TruncatedText className="min-w-0 flex-1 truncate">{title}</TruncatedText>
         </button>
-        <time dateTime={new Date(time).toISOString()} className="shrink-0 text-xs text-muted-foreground tabular-nums">
-          <span aria-hidden="true">{timeShort(time)}</span>
-          <span className="sr-only">{timeAgo(time)}</span>
-        </time>
+        <span className="grid shrink-0 items-center justify-items-end *:col-start-1 *:row-start-1">
+          <time dateTime={new Date(time).toISOString()} className={cn('pointer-events-none text-xs text-muted-foreground tabular-nums',
+            unsettle.isPending ? 'opacity-0' : 'group-hover/row:opacity-0 group-has-[[data-unsettle-session]:focus-visible]/row:opacity-0')}>
+            <span aria-hidden="true">{timeShort(time)}</span>
+            <span className="sr-only">{timeAgo(time)}</span>
+          </time>
+          <Button data-unsettle-session variant="muted" size="icon-sm" disabled={unsettle.isPending} aria-label={`Unsettle session ${title}`} title="Unsettle session"
+            className={cn(CLOSE, unsettle.isPending && 'opacity-100 disabled:opacity-100')} onClick={() => unsettle.mutate()}>
+            {unsettle.isPending ? <Spinner label="Unsettling session" /> : <ArchiveRestore />}
+          </Button>
+        </span>
       </div>
       <div className={SECOND_LINE}>
         <PlaceIcon aria-hidden="true" className="size-3 shrink-0" />

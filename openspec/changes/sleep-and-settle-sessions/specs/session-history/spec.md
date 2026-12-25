@@ -41,6 +41,10 @@ Opening a session from the Settled group or the command palette SHALL select its
 - **WHEN** the user sends a message in that session
 - **THEN** its agent runs again with the earlier conversation, and the session is in the list
 
+#### Scenario: Unsettled from its row
+- **WHEN** the user points at a row of the Settled group and chooses its Unsettle button
+- **THEN** its agent runs again with the earlier conversation, and the session is in the list and no longer in the Settled group
+
 #### Scenario: Session of a closed project
 - **WHEN** the user opens a session whose project was closed
 - **THEN** that project has a tab again and is the selected project
