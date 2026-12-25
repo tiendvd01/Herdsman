@@ -307,8 +307,8 @@ it('opens a separate PR screen, filters content and routes unread events without
   await waitFor(() => expect(screen.getByRole('button', { name: 'Pull Requests' }).textContent).toBe(''));
   fireEvent.click(projects);
   expect(projects.getAttribute('aria-current')).toBe('page');
-  const saved = within(screen.getByRole('region', { name: 'Projects' })).getByRole('list', { name: 'Saved projects' });
-  expect(within(saved).getAllByRole('button')).toHaveLength(3);
+  const saved = within(screen.getByRole('region', { name: 'Projects' })).getByRole('list', { name: 'Open projects' });
+  expect(within(saved).getAllByRole('button')).toHaveLength(2);
   expect(screen.queryByRole('navigation', { name: 'Project sidebar' })).toBeNull();
   expect(screen.queryByRole('region', { name: 'Session on view' })).toBeNull();
   fireEvent.click(within(saved).getByRole('button', { name: /Project A/ }));
@@ -1043,30 +1043,30 @@ it('adds only the link of a pull request to a session or a new session that the 
   const client = new QueryClient();
   render(<QueryClientProvider client={client}><TooltipProvider><AppShell /><Toaster /></TooltipProvider></QueryClientProvider>);
   fireEvent.click(screen.getByRole('button', { name: 'Pull Requests' }));
-  async function openMenu() {
+  async function openPicker() {
     if (!screen.queryByRole('button', { name: 'Add to chat' })) fireEvent.click(await screen.findByRole('button', { name: /^Change in A/ }));
-    fireEvent.keyDown(screen.getByRole('button', { name: 'Add to chat' }), { key: 'Enter' });
-    return screen.findByRole('menu', { name: 'Add to chat' });
+    fireEvent.click(screen.getByRole('button', { name: 'Add to chat' }));
+    return screen.findByRole('dialog', { name: 'Add to chat' });
   }
 
   // Without an open project there is no chat.
   await waitFor(() => expect(client.getQueryData(qk.projects)).toEqual([]));
-  let menu = await openMenu();
-  expect(within(menu).getByRole('menuitem', { name: 'Open a project to add this to its chat.' }).getAttribute('aria-disabled')).toBe('true');
-  fireEvent.keyDown(menu, { key: 'Escape' });
+  let picker = await openPicker();
+  expect(within(picker).getByText('Open a project to add this to its chat.')).toBeTruthy();
+  fireEvent.keyDown(picker, { key: 'Escape' });
 
   projects = [{ id: 'c', name: 'Local Folder', path: '/c' }, { id: 'a', name: 'Project A', path: '/a' }];
   await act(() => client.invalidateQueries({ queryKey: qk.projects }));
-  menu = await openMenu();
+  picker = await openPicker();
   // The projects of the repository come first.
-  expect(within(menu).getAllByRole('group').map((group) => group.getAttribute('aria-label'))).toEqual(['Project A', 'Local Folder']);
-  fireEvent.click(within(menu).getByRole('menuitem', { name: /^Fix the save/ }));
+  expect(within(picker).getAllByRole('group').map((group) => group.getAttribute('aria-label'))).toEqual(['Project A', 'Local Folder']);
+  fireEvent.click(within(picker).getByRole('button', { name: /^Fix the save/ }));
   await waitFor(() => expect(useUiStore.getState()).toMatchObject({ screen: 'projects', projectId: 'a', sessionByProject: { a: 'session-a' } }));
   expect(composer.useDrafts.getState().get('session-a')?.text).toBe('https://github.com/me/a/pull/4');
 
   fireEvent.click(screen.getByRole('button', { name: 'Pull Requests' }));
-  menu = await openMenu();
-  fireEvent.click(within(within(menu).getByRole('group', { name: 'Local Folder' })).getByRole('menuitem', { name: 'New session' }));
+  picker = await openPicker();
+  fireEvent.click(within(within(picker).getByRole('group', { name: 'Local Folder' })).getByRole('button', { name: 'New session' }));
   await waitFor(() => expect(useUiStore.getState()).toMatchObject({ screen: 'projects', projectId: 'c', sessionByProject: { c: null } }));
   expect(composer.useDrafts.getState().get(newSessionChats(useUiStore.getState(), 'c').current)?.text).toBe('https://github.com/me/a/pull/4');
   expect(composer.useDrafts.getState().get('session-c')).toBeUndefined();

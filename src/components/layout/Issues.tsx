@@ -12,7 +12,7 @@ import { Tooltip, TooltipProvider } from '@/components/ui/tooltip';
 import { api, errMsg, type IssueMention, type IssueMentionContext, type RepositoryIssues } from '@/lib/api';
 import { IS_MAC } from '@/lib/platform';
 import { useUiStore } from '@/stores/useUiStore';
-import { AddToChatMenu } from './AddToChatMenu';
+import { AddToChatDialog } from './AddToChatDialog';
 import { CopyGitHubLinkButton } from './CopyGitHubLinkButton';
 import { GitHubDetailDrawer } from './GitHubDetailDrawer';
 import { LabelChip } from './GitHubItem';
@@ -248,7 +248,7 @@ export function IssuesView() {
           {activeIssue && (
             <IssueDetails key={activeKey} issue={activeIssue} headingRef={detailTitle}
               actions={<>
-                <AddToChatMenu repository={activeIssue.repository} link={() => issueLink(activeIssue)} />
+                <AddToChatDialog repository={activeIssue.repository} link={() => issueLink(activeIssue)} />
                 {activeIssue.threadId && <IssueReadButton issue={activeIssue} onClick={() => toggleRead(activeIssue)} />}
               </>}
               onOpen={(context) => void openOnGitHub(activeIssue, context)} />
@@ -332,7 +332,7 @@ export function IssuesView() {
                   </div>
                   <div className="relative flex shrink-0 gap-1">
                     {threadId && <IssueReadButton issue={issue} onClick={() => toggleRead(issue)} />}
-                    <AddToChatMenu repository={repository} link={() => issueLink(issue)} label={`Add ${repository} #${number} to chat`} />
+                    <AddToChatDialog repository={repository} link={() => issueLink(issue)} label={`Add ${repository} #${number} to chat`} />
                     <CopyGitHubLinkButton url={`https://github.com/${repository}/issues/${number}`} label={`${repository} #${number}`} />
                     <Tooltip content="Open on GitHub">
                       <Button variant="muted" size="icon-sm" aria-label={`Open ${repository} #${number} on GitHub`} onClick={() => void openOnGitHub(issue)}>

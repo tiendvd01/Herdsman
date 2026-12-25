@@ -378,8 +378,8 @@ it.each([
   }
   render(<QueryClientProvider client={client}><TooltipProvider><View /></TooltipProvider></QueryClientProvider>);
   await openView(/^Inbox/);
-  fireEvent.keyDown(await screen.findByRole('button', { name: 'Add org/app #42 to chat' }), { key: 'Enter' });
-  fireEvent.click(await screen.findByRole('menuitem', { name: /^Fix the save/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Add org/app #42 to chat' }));
+  fireEvent.click(await within(await screen.findByRole('dialog', { name: 'Add to chat' })).findByRole('button', { name: /^Fix the save/ }));
 
   const draft = await screen.findByLabelText<HTMLTextAreaElement>('Message the agent');
   expect(draft.value).toBe(`https://github.com/org/app/issues/42${anchor}`);
