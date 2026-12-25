@@ -21,7 +21,7 @@ const pull: PullRequest = {
 const base = { id: 'ITEM', viewerCanClose: true, viewerCanReopen: true, viewerCanLabel: true, labels: { nodes: [{ id: 'L1', name: 'bug', color: 'd73a4a' }] } };
 const pullItem: PullItem = {
   ...base, state: 'OPEN', viewerCanUpdate: true, viewerDidAuthor: false, author: { login: 'carol' }, isDraft: false,
-  mergeable: 'MERGEABLE', headRefOid: head, changedFiles: 101,
+  mergeable: 'MERGEABLE', headRefOid: head, changedFiles: 101, reviewDecision: 'REVIEW_REQUIRED', mergedAt: null, mergedBy: null,
   reviewRequests: { nodes: [{ requestedReviewer: { login: 'dave' } }] },
   latestReviews: { nodes: [{ state: 'APPROVED', author: { login: 'erin' } }, { state: 'COMMENTED', author: { login: 'carol' } }] },
   comments: { nodes: [{ id: 'C1', url: 'https://github.com/me/app/pull/4#issuecomment-1', createdAt: '2026-12-01T02:15:00Z', body: 'Looks close.', author: { login: 'erin' } }] },
@@ -54,7 +54,7 @@ function serve(item: IssueItem | PullItem, permission = 'WRITE') {
       assignableUsers: { nodes: [{ id: 'U1', login: 'carol' }, { id: 'U2', login: 'dave' }, { id: 'U3', login: 'frank' }] },
     };
     if (command === 'pull_request_detail') return {
-      headSha: commit, body: 'Keeps drafts.', checks: { data: { state: 'PENDING', items: [] } }, workflows: { data: [] }, reviews: { data: [] }, threads: { data: threads.map((thread) => ({ headSha: commit, ...thread })) },
+      headSha: commit, body: 'Keeps drafts.', summary: { title: pull.title, state: 'open', isDraft: false, baseRefName: 'main', headRefName: 'drafts' }, checks: { data: { state: 'PENDING', items: [] } }, workflows: { data: [] }, reviews: { data: [] }, threads: { data: threads.map((thread) => ({ headSha: commit, ...thread })) },
     };
     if (command === 'pull_request_files') return [
       { filename: 'src/save.ts', previous_filename: 'src/store.ts', status: 'renamed', additions: 1, deletions: 1, patch },
@@ -67,8 +67,8 @@ function serve(item: IssueItem | PullItem, permission = 'WRITE') {
 
 const renderDetails = (details: ReactNode) =>
   render(<QueryClientProvider client={new QueryClient()}><TooltipProvider>{details}<Toaster /></TooltipProvider></QueryClientProvider>);
-const renderPull = (role: PullRequest['role'] = '') => renderDetails(
-  <PullRequestDetails pull={{ ...pull, role }} projectId="p" number={4} repository="me/app" account="me" summaryUpdatedAt={0} onOpen={() => {}} />);
+const renderPull = (role: PullRequest['role'] = '', listed: Partial<PullRequest> = {}) => renderDetails(
+  <PullRequestDetails pull={{ ...pull, role, ...listed }} projectId="p" number={4} repository="me/app" account="me" summaryUpdatedAt={0} onOpen={() => {}} />);
 const renderIssue = () => renderDetails(
   <IssueDetails issue={{ account: 'me', repository: 'me/app', number: 7, title: 'Crash', updatedAt: '2026-12-01T02:15:00Z' }} url="https://github.com/me/app/issues/7" toComment={false} headingRef={createRef()} actions={null} onOpen={() => {}} />);
 
@@ -116,6 +116,31 @@ it('merges the commit on screen after a confirmation, and stays open with the re
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(screen.getByText('Merged')).toBeTruthy();
   for (const name of ['Merge', 'Review', 'Close PR', 'Reopen PR']) expect(screen.queryByRole('button', { name })).toBeNull();
+});
+
+it('says who merged and that it was approved, also for a pull request that no list has', async () => {
+  const merged = { state: 'MERGED', mergedAt: '2026-12-02T02:15:00Z', mergedBy: { login: 'hugo' } } as const;
+  serve({ ...pullItem, ...merged, reviewDecision: 'APPROVED' });
+  // The list was read before the merge.
+  const { unmount } = renderPull('authored', { mergeStateStatus: 'BEHIND' });
+  const article = within(screen.getByRole('article', { name: 'Save drafts' }));
+  expect((await article.findByText('hugo')).closest('span.inline-flex')?.parentElement?.textContent).toMatch(/^Merged by hugo.+/);
+  const progress = within(article.getByLabelText('Pull request progress'));
+  expect(progress.getByText('Approved')).toBeTruthy();
+  expect(progress.queryByText('Base branch')).toBeNull();
+  unmount();
+
+  serve({ ...pullItem, ...merged, reviewDecision: 'APPROVED' });
+  const inbox = renderDetails(
+    <PullRequestDetails projectId="p" number={4} notificationTitle="Save drafts" repository="me/app" account="me" summaryUpdatedAt={0} onOpen={() => {}} />);
+  expect(await within(await screen.findByLabelText('Pull request progress')).findByText('Approved')).toBeTruthy();
+  inbox.unmount();
+
+  // A repository that requires no review has no decision, and the reviewers tell the rest.
+  serve({ ...pullItem, ...merged, reviewDecision: null });
+  renderPull();
+  expect(await screen.findByText('erin: approved')).toBeTruthy();
+  expect(screen.queryByLabelText('Pull request progress')).toBeNull();
 });
 
 it('offers only what the account may do', async () => {
