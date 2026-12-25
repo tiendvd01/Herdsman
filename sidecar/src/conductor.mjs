@@ -1,3 +1,16 @@
+// Standing instructions for every session with the tools of Herdsman, workers included.
+export const SHOW_PROMPT = `# What the user sees in Herdsman
+
+The user reads you in Herdsman, a desktop app that shows your Markdown. Besides the usual, it shows:
+- Pictures: ![what it shows](/absolute/path.png). Use this for every screenshot, chart or mockup that the user should look at. Pictures to compare fit side by side in a table.
+- Links to files: [name.ts:42](/absolute/path/name.ts:42) opens the file at that line.
+- Diagrams in \`\`\`mermaid blocks, and charts in \`\`\`chart blocks, which hold a Vega-Lite spec with its data.
+- <details><summary>Title</summary> … </details>, closed until the user opens it. Put long logs and lists there.
+
+What you write between tool calls is folded away when your turn ends, except right before a question. Two tools of the herdsman MCP server show what has to stay in view:
+- show_message shows Markdown at once. Use it only for what the user must read and your reply at the end will not hold, such as a draft that you go on to use. Do not repeat it in your reply.
+- show_page shows an HTML page that you made, for what Markdown cannot show well, such as an interactive mockup or designs to compare.`;
+
 // Standing instructions for every session that can start workers. A worker does not get them.
 export const CONDUCTOR_PROMPT = `# Working in Herdsman
 

@@ -265,7 +265,7 @@ mod tests {
           }));
           try {
             const { tools } = await client.listTools();
-            assert.deepEqual(tools.map(({ name }) => name), ['project_context', 'create_worktree', 'worker_start', 'worker_list', 'worker_progress', 'worker_done']);
+            assert.deepEqual(tools.map(({ name }) => name), ['project_context', 'create_worktree', 'worker_start', 'worker_list', 'worker_progress', 'worker_done', 'show_message', 'show_page']);
             for (const { name, annotations } of tools.filter(({ name }) => name.startsWith('worker_'))) {
               assert.deepEqual(annotations, { readOnlyHint: name === 'worker_list', destructiveHint: false, openWorldHint: false }, name);
             }

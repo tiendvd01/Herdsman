@@ -18,7 +18,7 @@ import { listenStdin } from './stdin.mjs';
 import { applyLaunch, readPrivateFile } from './launch.mjs';
 import { loadProvider } from './providers/index.mjs';
 import { prepareToolResult } from './tool-result.mjs';
-import { CONDUCTOR_PROMPT } from './conductor.mjs';
+import { CONDUCTOR_PROMPT, SHOW_PROMPT } from './conductor.mjs';
 import { conversationRecord, eventsByAgent, isCommand } from './handoff.mjs';
 import { questionRecord } from './providers/user-question.mjs';
 
@@ -343,7 +343,8 @@ const ctx = {
   mcpServers,
   mcpDenied,
   herdsmanMcp,
-  conductorPrompt: args.conductor ? CONDUCTOR_PROMPT : undefined,
+  instructions: [args.conductor && CONDUCTOR_PROMPT, herdsmanMcp && SHOW_PROMPT].filter(Boolean).join('\n\n'),
+  conductor: args.conductor,
   mode,
   model: currentModel ?? undefined,
   inheritedModel,

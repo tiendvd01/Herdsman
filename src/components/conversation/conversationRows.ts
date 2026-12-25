@@ -1,5 +1,6 @@
 import type { OrchestrationWorker } from '@/lib/types';
 import type { Item } from '@/stores/useSessionStore';
+import { isShown } from './shownByAgent';
 
 export type ItemPosition = { index: number; blockStart?: number; blockEnd?: number };
 type MessageRow = ItemPosition & { kind: 'message'; key: string; turnStart?: number };
@@ -63,6 +64,8 @@ export function conversationRows(items: readonly Item[] = [], workers?: readonly
       if (row.kind === 'turn_summary') continue;
       if (row.kind === 'message') {
         const item = items[row.index];
+        // What the agent showed is work too, but stays.
+        if (item.kind === 'tool' && replyIndex !== undefined) workBeforeReply = true;
         if (item.kind !== 'assistant' || item.asks || i < replyBoundary) continue;
         if ((!workBeforeReply || row.index === replyIndex) &&
           item.blocks.slice(row.blockStart, row.blockEnd).some((block) => block.text.trim())) {
@@ -108,7 +111,7 @@ export function conversationRows(items: readonly Item[] = [], workers?: readonly
         else step(key, { index });
         break;
       case 'tool':
-        step(key, { index });
+        (isShown(item) ? message : step)(key, { index });
         break;
       case 'permission_boundary':
         group = undefined;

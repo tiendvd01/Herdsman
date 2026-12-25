@@ -86,9 +86,9 @@ test('Claude uses the inherited model before submitting the first prompt', { tim
   assert.equal(s.events.find((event) => event.type === 'turn_end').model, 'claude-sonnet');
 });
 
-test('Claude gives the conductor prompt to conductors only, and lets every worker tool but the start pass', async (t) => {
+test('Claude gets the instructions of Herdsman, and may use every tool of it but those that make a worktree', async (t) => {
   const herdsmanMcp = { command: 'node', args: [] };
-  const tools = ['worker_list', 'worker_progress', 'worker_done'].map((name) => `mcp__herdsman__${name}`);
+  const tools = ['worker_list', 'worker_progress', 'worker_done', 'show_message', 'show_page'].map((name) => `mcp__herdsman__${name}`);
   for (const resumeId of [undefined, 'saved-session']) {
     const start = (ctx) => {
       const s = fixture(t, undefined, () => [result()], {}, { resumeId, ...ctx });
@@ -96,12 +96,9 @@ test('Claude gives the conductor prompt to conductors only, and lets every worke
       assert.equal(s.settings.resume, resumeId);
       return s.settings;
     };
-    const conductor = start({ herdsmanMcp, conductorPrompt: 'Conduct workers.' });
-    assert.equal(conductor.systemPrompt, 'Conduct workers.');
-    assert.deepEqual(conductor.allowedTools, tools);
-    const worker = start({ herdsmanMcp });
-    assert.ok(!('systemPrompt' in worker));
-    assert.deepEqual(worker.allowedTools, tools);
+    const session = start({ herdsmanMcp, instructions: 'Show pictures.' });
+    assert.equal(session.systemPrompt, 'Show pictures.');
+    assert.deepEqual(session.allowedTools, tools);
     const plain = start({});
     assert.ok(!('systemPrompt' in plain));
     assert.ok(!('allowedTools' in plain));

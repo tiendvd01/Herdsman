@@ -9,7 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { Client, startSidecar, tmpDataDir } from './helpers.mjs';
 import { probes } from '../src/providers/codex/probes.mjs';
 import { createCodexActivity } from '../src/providers/codex/activity.mjs';
-import { CODEX_WORKER_NOTE, CONDUCTOR_PROMPT } from '../src/conductor.mjs';
+import { CODEX_WORKER_NOTE, CONDUCTOR_PROMPT, SHOW_PROMPT } from '../src/conductor.mjs';
 
 test('Codex hides fast quiet hooks and shows slow hooks, warnings, and failures', ({ mock }) => {
   mock.timers.enable({ apis: ['setTimeout'] });
@@ -990,7 +990,7 @@ test('Codex saves a generated title without adding its turn to the conversation'
   assert.equal(client.events.some((event) => event.message_id === 'title-reply'), false);
 });
 
-test('Codex sends the conductor prompt behind the instructions of the user on every connection of a thread', async (t) => {
+test('Codex gets the instructions of Herdsman behind those of the user on every connection of a thread', async (t) => {
   const dataDir = fs.realpathSync(tmpDataDir());
   const binary = path.join(dataDir, 'codex-fixture');
   fs.writeFileSync(binary, `#!/bin/sh\nexec "${process.execPath}" "${binary}.mjs" "$@"\n`, { mode: 0o700 });
@@ -1008,10 +1008,10 @@ test('Codex sends the conductor prompt behind the instructions of the user on ev
     await stop();
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
-  async function start(sid, conductor) {
+  async function start(sid, options) {
     await stop();
     fs.writeFileSync(log, '');
-    sidecar = await startSidecar({ dataDir, sid, cwd: dataDir, binary, engine: 'codex', conductor });
+    sidecar = await startSidecar({ dataDir, sid, cwd: dataDir, binary, engine: 'codex', ...options });
     client = await Client.connect(sidecar.sock);
     await client.hello();
     await client.subscribe();
@@ -1030,38 +1030,44 @@ test('Codex sends the conductor prompt behind the instructions of the user on ev
   }
 
   fs.writeFileSync(path.join(dataDir, 'own-instructions'), 'Answer in rhymes.');
-  const both = `Answer in rhymes.\n\n${CONDUCTOR_PROMPT}`;
-  await start('s1', true);
+  const both = `Answer in rhymes.\n\n${CONDUCTOR_PROMPT}\n\n${SHOW_PROMPT}`;
+  const conductor = { conductor: true };
+  await start('s1', conductor);
   await submit('high');
   for (let attempt = 0; attempt < 50 && !meta('s1').session_title; attempt++) await delay(20);
   // Going back to the default effort reconnects.
   await submit(null);
   assert.deepEqual(threads(), [['thread/start', both], ['title', undefined], ['thread/resume', both]]);
   assert.deepEqual(notes(), [note, undefined, note]);
-  await start('s1', true);
+  await start('s1', conductor);
   await submit('high');
   assert.deepEqual(threads(), [['thread/resume', both]]);
 
-  await start('plain', false);
+  await start('worker', { herdsmanMcp: true });
+  await submit('high');
+  assert.deepEqual(threads().filter(([method]) => method !== 'title'), [['thread/start', `Answer in rhymes.\n\n${SHOW_PROMPT}`]]);
+  assert.ok(notes().every((context) => context === undefined));
+
+  await start('plain');
   await submit('high');
   assert.deepEqual(threads().filter(([method]) => method !== 'title'), [['thread/start', undefined]]);
   assert.ok(notes().every((context) => context === undefined));
   assert.ok(!requests().some(({ method }) => method === 'config/read'));
 
   fs.unlinkSync(path.join(dataDir, 'own-instructions'));
-  await start('no-own-text', true);
+  await start('no-own-text', conductor);
   await ready();
-  assert.deepEqual(threads(), [['thread/start', CONDUCTOR_PROMPT]]);
+  assert.deepEqual(threads(), [['thread/start', `${CONDUCTOR_PROMPT}\n\n${SHOW_PROMPT}`]]);
 
   fs.writeFileSync(path.join(dataDir, 'config-error'), '');
-  await start('config-error', true);
+  await start('config-error', conductor);
   await submit('high');
   assert.deepEqual(threads().filter(([method]) => method !== 'title'), [['thread/start', undefined]]);
   assert.ok(notes().every((context) => context === undefined));
 
   // A connection lost before thread/start must not leave the session waiting for a thread ID.
   fs.writeFileSync(path.join(dataDir, 'config-crash'), '');
-  await start('config-crash', true);
+  await start('config-crash', conductor);
   await client.waitFor((event) => event.type === 'assistant_message' && event.blocks[0].text.startsWith('Codex disconnected.'));
   assert.ok(!meta('config-crash').assigning_engine_id);
 });

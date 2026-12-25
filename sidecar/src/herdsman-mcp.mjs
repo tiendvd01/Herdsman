@@ -1,12 +1,15 @@
-import { readFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { createConnection } from 'node:net';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 
 const [dataDir, session] = process.argv.slice(2);
-function workerTool(name, description, properties, required, readOnlyHint = false) {
+const PAGE_BYTES = 8 * 1024 * 1024;
+
+function tool(name, description, properties, required, readOnlyHint = false) {
   return {
     name, description,
     inputSchema: { type: 'object', properties, required, additionalProperties: false },
@@ -37,7 +40,7 @@ const tools = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
-  workerTool('worker_start',
+  tool('worker_start',
     'Start one supervised agent (a worker) in a new worktree from the committed tip of the current branch. Up to two can be active. Provide a self-contained task and a stable request ID. Reuse the same request ID if a response is lost. Returns the dispatch immediately. Herdsman wakes this session when the worker finishes, so end the turn instead of waiting.',
     {
       request_id: { type: 'string', maxLength: 100 },
@@ -45,20 +48,58 @@ const tools = [
       spec: { type: 'string', maxLength: 4000 },
       engine: { enum: ['claude', 'codex'] },
     }, ['request_id', 'title', 'spec', 'engine']),
-  workerTool('worker_list',
+  tool('worker_list',
     'List the workers of this session with their state and, once finished, their report. Herdsman wakes this session when a worker finishes, so do not poll. Set wait_for to a dispatch ID only for a result expected within 20 seconds.',
     { wait_for: { type: 'string' } }, [], true),
-  workerTool('worker_progress',
+  tool('worker_progress',
     'Report a progress milestone for the dispatch assigned to this worker session.',
     { dispatch_id: { type: 'string' }, note: { type: 'string', maxLength: 500 } }, ['dispatch_id', 'note']),
-  workerTool('worker_done',
+  tool('worker_done',
     'Finish the dispatch assigned to this worker session and send the result to the coordinator. Include changes, checks, and blockers in the summary.',
     {
       dispatch_id: { type: 'string' },
       outcome: { enum: ['succeeded', 'failed'] },
       summary: { type: 'string', maxLength: 3000 },
     }, ['dispatch_id', 'outcome', 'summary']),
+  tool('show_message',
+    'Show the user a Markdown message at once. It stays in view when the work of your turn is folded away, unlike what you write between tool calls. Use it only for what the user must read and your reply at the end will not hold, such as a draft that you go on to use. Do not repeat it in your reply.',
+    { message: { type: 'string', description: 'The whole message, as Markdown.' } }, ['message'], true),
+  tool('show_page',
+    'Show the user an HTML page that you made, inside the conversation, such as an interactive mockup or designs to compare. Use Markdown for text, tables, diagrams and plain charts. Give either html or path. '
+      + 'The page must hold all it needs: styles and scripts inline, pictures and fonts as data: URLs. It runs apart from the app, without network, files, storage or dialogs. '
+      + 'Its frame is as wide as your reply, about 400 to 1300 px, and has a border and the title below it. So use fluid widths, and leave out a heading with the title, an outer card and a page background. The content sets the height: do not use vh units. '
+      + 'Use the colors and fonts of the app, which follow its light and dark themes. They are CSS variables: --background, --foreground, --surface, --muted, --muted-foreground, --border, --primary, --primary-foreground, --accent, --destructive, --code, --chart-1 to --chart-5, --info, --success, --attention and --failed for states (each with a -foreground for text on it), --radius, --font-sans and --font-mono.',
+    {
+      title: { type: 'string', maxLength: 200 },
+      html: { type: 'string', description: 'The HTML of the page.' },
+      path: { type: 'string', description: 'Absolute path of an .html file, for a page that you wrote or generated on disk. Later changes of the file do not change the page.' },
+    }, ['title'], true),
 ];
+
+/** The tools that need nothing from the app: the conversation shows what is in the call or in the file. */
+const local = {
+  show_message({ message }) {
+    if (typeof message !== 'string' || !message.trim()) throw new Error('Give the message to show.');
+    return { shown: true };
+  },
+  async show_page({ title, html, path }) {
+    if (typeof title !== 'string' || !title.trim()) throw new Error('Give the page a title.');
+    if ((typeof html === 'string') === (typeof path === 'string')) throw new Error('Give either html or path.');
+    let page = html;
+    if (typeof path === 'string') {
+      const file = isAbsolute(path) && /\.html?$/i.test(path) ? await stat(path) : undefined;
+      if (!file?.isFile()) throw new Error('path must be the absolute path of an .html file.');
+      if (file.size > PAGE_BYTES) throw new Error('The page is too large. The limit is 8 MiB.');
+      page = await readFile(path, 'utf8');
+    }
+    if (!page.trim()) throw new Error('The page is empty.');
+    const id = randomUUID().replaceAll('-', '');
+    const dir = join(dataDir, 'sessions', session, 'pages');
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    await writeFile(join(dir, `${id}.html`), page, { mode: 0o600 });
+    return { shown: true, page: `${session}.${id}` };
+  },
+};
 
 async function callHerdsman(method, args) {
   const key = await readFile(join(dataDir, 'sessions', session, 'herdsman-mcp-key'), 'utf8');
@@ -90,7 +131,8 @@ server.setRequestHandler(ListToolsRequestSchema, () => ({ tools }));
 server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
   try {
     if (!tools.some(({ name }) => name === params.name)) throw new Error('Unknown Herdsman tool.');
-    const result = await callHerdsman(params.name, params.arguments ?? {});
+    const result = Object.hasOwn(local, params.name)
+      ? await local[params.name](params.arguments ?? {}) : await callHerdsman(params.name, params.arguments ?? {});
     return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
   } catch (error) {
     return { isError: true, content: [{ type: 'text', text: error.message }] };

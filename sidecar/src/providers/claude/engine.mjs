@@ -118,7 +118,7 @@ function steerUnconfirmed() {
  *   mcpServers?: Record<string, object>,
  *   mcpDenied?: string[],
  *   herdsmanMcp?: object,
- *   conductorPrompt?: string,
+ *   instructions?: string,
  *   emit: (type: string, fields?: object, opts?: {live?: boolean}) => void,
  *   requestPermission: (tool: string, input: object, extra: object) => Promise<{decision: string, updated_input?: object}>,
  *   onEngineSession: (id: string, model?: string) => void,
@@ -270,13 +270,15 @@ export function createClaudeEngine(ctx, runQuery = query) {
     // flag settings, so Claude skips these servers without any config file being edited.
     if (ctx.mcpDenied?.length) options.settings = { deniedMcpServers: ctx.mcpDenied.map((serverName) => ({ serverName })) };
     if (fastMode) options.settings = { ...options.settings, fastMode };
-    if (ctx.conductorPrompt) options.systemPrompt = ctx.conductorPrompt;
+    if (ctx.instructions) options.systemPrompt = ctx.instructions;
     // worker_start is left out, so the permission mode decides whether the user is asked.
     if (ctx.herdsmanMcp) {
       options.allowedTools = [
         'mcp__herdsman__worker_list',
         'mcp__herdsman__worker_progress',
         'mcp__herdsman__worker_done',
+        'mcp__herdsman__show_message',
+        'mcp__herdsman__show_page',
       ];
     }
     if (effort) options.effort = effort;

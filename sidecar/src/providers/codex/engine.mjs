@@ -476,7 +476,7 @@ export function createCodexEngine(ctx) {
   async function readDeveloperInstructions() {
     try {
       const { config } = await rpc.request('config/read', { cwd: ctx.cwd }, 3000);
-      return [config.developer_instructions, ctx.conductorPrompt].filter(Boolean).join('\n\n');
+      return [config.developer_instructions, ctx.instructions].filter(Boolean).join('\n\n');
     } catch (error) {
       if (!rpc.available) throw error;
       // Ours would replace the user's own instructions, which are unknown here.
@@ -485,7 +485,7 @@ export function createCodexEngine(ctx) {
 
   const accountReady = verifyAccount(rpc);
   const initialized = accountReady.then(async () => {
-    if (ctx.conductorPrompt) developerInstructions = await readDeveloperInstructions();
+    if (ctx.instructions) developerInstructions = await readDeveloperInstructions();
     const settings = { cwd: ctx.cwd, model, developerInstructions };
     const importing = !!threadId && !ctx.codexHistoryImported;
     if (importing) {
@@ -863,7 +863,7 @@ export function createCodexEngine(ctx) {
             serviceTier: fastMode === undefined ? undefined : fastTier || 'default',
             clientUserMessageId: submission?.id, ...approval, sandboxPolicy,
             // Codex saves the same context only once, and again after a compaction.
-            ...(ctx.conductorPrompt && developerInstructions
+            ...(ctx.conductor && developerInstructions
               && { additionalContext: { herdsman: { kind: 'application', value: CODEX_WORKER_NOTE } } }),
           });
           const { turn } = await startingTurn.finally(() => { startingTurn = undefined; });

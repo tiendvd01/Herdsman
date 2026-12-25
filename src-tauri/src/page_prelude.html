@@ -1,0 +1,47 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  :root { --radius: 10px }
+  html, body { height: auto !important; min-height: 0 !important }
+  html { padding: 12px; background: var(--background); color: var(--foreground); font: 14px/1.5 var(--font-sans); -webkit-text-size-adjust: 100% }
+  body { margin: 0 }
+  a { color: inherit }
+  code, kbd, pre, samp { font-family: var(--font-mono) }
+</style>
+<script>
+  // Comes before every page that an agent made. The app gives the theme after the # and gets messages back.
+  (() => {
+    const root = document.documentElement;
+    const tell = (message) => parent.postMessage(message, '*');
+    const paint = () => {
+      if (!location.hash.startsWith('#theme=')) return;
+      const theme = JSON.parse(decodeURIComponent(location.hash.slice(7)));
+      for (const [name, value] of Object.entries(theme)) root.style.setProperty(name, value);
+    };
+    paint();
+    addEventListener('hashchange', paint);
+
+    let last = 0;
+    let step = 0;
+    let repeats = 0;
+    new ResizeObserver(() => {
+      // One more: the zoom of the app can make the frame a part of a pixel shorter.
+      const height = Math.ceil(root.getBoundingClientRect().height) + 1;
+      const growth = height - last;
+      // A page that is as tall as its frame and a bit grows by that bit each time that the frame does, for ever.
+      repeats = step > 0 && Math.abs(growth - step) < 2 && Math.abs(innerHeight - last) < 2 ? repeats + 1 : 0;
+      step = growth;
+      if (repeats < 3) tell({ height: last = height });
+    }).observe(root);
+
+    addEventListener('click', (event) => {
+      const link = event.target.closest('a[href]');
+      if (event.defaultPrevented || !link || link.getAttribute('href').startsWith('#')) return;
+      event.preventDefault();
+      tell({ link: link.href });
+    });
+    addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !event.defaultPrevented) tell({ escape: true });
+    });
+  })();
+</script>

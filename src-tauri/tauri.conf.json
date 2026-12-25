@@ -38,7 +38,7 @@
         "connect-src": "'self' ipc: http://ipc.localhost https://ipc.localhost",
         "base-uri": "'none'",
         "object-src": "'none'",
-        "frame-src": "'none'",
+        "frame-src": "herdsman-page:",
         "frame-ancestors": "'none'",
         "form-action": "'none'"
       }

@@ -4,6 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/png" href="/src/assets/herdsman_lightmode.png" />
+    <!-- Keeps the page of an agent from leaving its frame, also in development, where the policy of tauri.conf.json does not apply. -->
+    <meta http-equiv="Content-Security-Policy" content="frame-src herdsman-page:" />
     <title>Herdsman</title>
   </head>
   <body>

@@ -32,6 +32,17 @@ test('the record holds messages, answers and a line for each tool call', () => {
   assert.doesNotMatch(text, /secret thought|long output|inner/i);
 });
 
+test('the record holds what the agent has shown with its tools', () => {
+  const log = logOf(
+    started('claude'), tool('a', 'mcp__herdsman__show_message', { message: '# Draft\n\nHello' }), tool('b', 'mcp__herdsman__show_page', { title: 'Two layouts', html: '<p>A</p>' }),
+    switched('claude', 'codex'), tool('c', 'MCP', { name: 'herdsman/show_message', arguments: { message: 'Second draft' } }),
+    tool('d', 'mcp__herdsman__show_message', { message: 1 }), { type: 'tool_result', tool_use_id: 'd', is_error: true, content: 'Give the message to show.' },
+  );
+  assert.deepEqual(body(record(log).replace('# Draft\n\n', '# Draft\n')), [
+    'Claude: # Draft\nHello', 'Claude used: mcp__herdsman__show_page: Two layouts', 'Codex: Second draft', 'Codex used: mcp__herdsman__show_message (failed)',
+  ]);
+});
+
 test('the record only covers the part that the agent has missed, with the name of each agent', () => {
   const log = logOf(
     started('claude'), user('one'), answer('from Claude'), switched('claude', 'codex'), user('two'), answer('from Codex'), switched('codex', 'claude'),
