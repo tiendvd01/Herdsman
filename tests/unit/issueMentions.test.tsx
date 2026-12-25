@@ -2,11 +2,10 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { Composer } from '@/components/composer/Composer';
+import { Composer, useDrafts } from '@/components/composer/Composer';
 import { IssuesView, useIssueMentions } from '@/components/layout/Issues';
-import { useProviderStore } from '@/stores/useProviderStore';
 import { useUiStore } from '@/stores/useUiStore';
-import { testProvider, testProviders, testSession } from './testSession';
+import { testSession } from './testSession';
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => true, invoke }));
@@ -22,7 +21,7 @@ afterEach(() => {
   invoke.mockReset();
   useUiStore.getState().setGitHubAccount(null);
   useUiStore.setState({ projectId: null, sessionByProject: {}, screen: 'projects' });
-  useProviderStore.setState(useProviderStore.getInitialState(), true);
+  useDrafts.setState(new Map(), true);
 });
 
 /** The screen opens on the issues assigned to the user. */
@@ -348,30 +347,27 @@ it.each([
   { reason: 'mention', comment: { databaseId: 2, url: 'https://github.com/org/app/issues/42#issuecomment-2' }, anchor: '#issuecomment-2' },
   { reason: 'mention', comment: { databaseId: 3 }, anchor: '#issuecomment-3' },
   { reason: 'mention', comment: null, anchor: '' },
+  { reason: 'mention', comment: 'unavailable', anchor: '' },
   { reason: 'assign', comment: { databaseId: 2 }, anchor: '' },
-])('opens an editable draft for $reason with link anchor "$anchor"', async ({ reason, comment, anchor }) => {
+])('adds only the link for a $reason with anchor "$anchor" to the chat on view', async ({ reason, comment, anchor }) => {
   const ui = useUiStore.getState();
   ui.setGitHubAccount('alice');
   ui.selectProject('project');
   ui.setScreen('issue-mentions');
-  const session = testSession({ id: 'issue-check-session', project_id: 'project', engine: 'codex', title: 'Check org/app #42' });
-  let fail = true;
+  const session = testSession({ id: 'chat-on-view', project_id: 'project' });
   invoke.mockImplementation(async (command) => {
     if (command === 'issue_mentions') return [
       { threadId: '1', account: 'alice', repository: 'org/app', number: 42, title: 'Fix the issue', reason, unread: true },
     ];
     if (command === 'project_list') return [{ id: 'project', name: 'App' }];
-    if (command === 'github_projects') return [{ id: 'project', name: 'App', repository: 'org/app' }];
-    if (command === 'worktree_list') return [{ path: '/worktrees/feature', branch: 'feature' }, { path: '/worktrees/bisect', branch: null }];
+    if (command === 'session_list') return [session];
     if (command === 'issue_mention_context') {
-      if (fail) throw { message: 'GitHub is unavailable' };
+      if (comment === 'unavailable') throw { message: 'GitHub is unavailable' };
       return {
-        viewer: 'alice', title: 'Fix the issue', body: 'The save button is broken.',
-        comments: [{ databaseId: 1, author: { login: 'carol' }, body: 'Earlier note' }],
+        viewer: 'alice', title: 'Fix the issue', body: 'The save button is broken.', comments: [],
         mentionedComment: comment && { ...comment, author: { login: 'bob' }, body: '@alice can you take a look?' },
       };
     }
-    if (command === 'session_create') return session;
     if (command === 'session_list_models') return { models: [] };
     if (command === 'session_list_commands') return { commands: [] };
   });
@@ -383,76 +379,12 @@ it.each([
   }
   render(<QueryClientProvider client={client}><TooltipProvider><View /></TooltipProvider></QueryClientProvider>);
   await openView(/^Inbox/);
-  fireEvent.click(await screen.findByRole('button', { name: 'Check with AI for org/app #42' }));
-  await screen.findByRole('option', { name: 'App' });
-  const open = screen.getByRole<HTMLButtonElement>('button', { name: 'Open session' });
-  const place = screen.getByLabelText<HTMLSelectElement>('Where to run');
-  await waitFor(() => expect([...place.options].map((option) => option.text)).toEqual(['Project folder', 'feature', 'bisect']));
-  expect(place.value).toBe('');
-  fireEvent.change(place, { target: { value: '/worktrees/feature' } });
-  expect(place.value).toBe('/worktrees/feature');
-  fireEvent.change(place, { target: { value: '' } });
-  const provider = screen.getByLabelText<HTMLSelectElement>('Provider');
-  const providers = () => [...provider.options].map((option) => option.text);
-  expect([provider.value, providers()]).toEqual(['claude', ['Claude', 'Codex']]);
-  const setProviders = (...values: Parameters<typeof testProviders>) => act(() => useProviderStore.setState({ providers: testProviders(...values) }));
-  setProviders([testProvider(), testProvider({ id: 'gone', name: 'Gone', removed: true })], { enabled: false });
-  expect([provider.value, providers()]).toEqual(['personal', ['Personal', 'Codex']]);
-  setProviders([], { enabled: false }, { enabled: false });
-  expect([providers(), open.disabled]).toEqual([['Turn on a provider under Settings → Providers.'], true]);
-  setProviders();
-  fireEvent.change(provider, { target: { value: 'codex' } });
-  fireEvent.click(open);
-  expect((await screen.findByRole('alert')).textContent).toContain('GitHub is unavailable');
-  expect(invoke.mock.calls.some(([command]) => command === 'session_create')).toBe(false);
-
-  fail = false;
-  fireEvent.click(open);
-  const draft = await screen.findByLabelText<HTMLTextAreaElement>('Message the agent');
-  expect(draft.value.match(/https:\/\/[^\s]+/g)).toEqual([`https://github.com/org/app/issues/42${anchor}`]);
-  expect(draft.value).not.toContain('The save button is broken.');
-  expect(draft.value).not.toContain('@alice can you take a look?');
-  expect(draft.value).not.toContain('Earlier note');
-  expect(invoke).toHaveBeenCalledWith('issue_mention_context', { account: 'alice', repository: 'org/app', number: 42 });
-  expect(invoke).toHaveBeenCalledWith('session_create', {
-    projectId: 'project', place: { kind: 'project' }, provider: 'codex', title: 'Check org/app #42',
-  });
-  expect(useUiStore.getState()).toMatchObject({ projectId: 'project', sessionByProject: { project: session.id } });
-  expect(invoke.mock.calls.some(([command]) => String(command).startsWith('session_prompt'))).toBe(false);
-  fireEvent.change(draft, { target: { value: 'Edited before sending' } });
-  expect(draft.value).toBe('Edited before sending');
-});
-
-const tools = { id: 'tools', name: 'Tools', repository: 'org/tools' };
-const app = { id: 'app', name: 'App', repository: 'org/app' };
-const fork = { id: 'fork', name: 'App fork', repository: 'org/app' };
-
-it.each([
-  { scenario: 'a matching project while another is current', current: 'tools', projects: [tools, app], preselected: 'app' },
-  { scenario: 'two matches with one current', current: 'fork', projects: [app, fork, tools], preselected: 'fork' },
-  { scenario: 'two matches with none current', current: 'tools', projects: [app, fork, tools], preselected: '' },
-  { scenario: 'no match', current: 'tools', projects: [tools], preselected: '' },
-])('preselects the Check with AI project by the issue repository: $scenario', async ({ current, projects, preselected }) => {
-  useUiStore.getState().selectProject(current);
-  invoke.mockImplementation(async (command) => {
-    if (command === 'issue_mentions') return [
-      { threadId: '1', account: 'alice', repository: 'Org/App', number: 42, title: 'Fix the issue', reason: 'mention', unread: true },
-    ];
-    if (command === 'github_projects') return projects;
-    if (command === 'worktree_list') return [];
-  });
-  const client = new QueryClient();
-  render(<QueryClientProvider client={client}><IssuesView /></QueryClientProvider>);
-  await openView(/^Inbox/);
-  fireEvent.click(await screen.findByRole('button', { name: 'Check with AI for Org/App #42' }));
-  const project = screen.getByLabelText<HTMLSelectElement>('Project');
+  const add = await screen.findByRole('button', { name: 'Add org/app #42 to chat' });
   await waitFor(() => expect(client.isFetching()).toBe(0));
-  expect([...project.options].map((option) => option.text)).toEqual(['Choose a project', ...projects.map(({ name }) => name)]);
-  expect(project.value).toBe(preselected);
-  const open = screen.getByRole<HTMLButtonElement>('button', { name: 'Open session' });
-  expect(open.disabled).toBe(!preselected);
+  fireEvent.click(add);
 
-  fireEvent.change(project, { target: { value: 'tools' } });
-  expect(project.value).toBe('tools');
-  await waitFor(() => expect(open.disabled).toBe(false));
+  const draft = await screen.findByLabelText<HTMLTextAreaElement>('Message the agent');
+  expect(draft.value).toBe(`https://github.com/org/app/issues/42${anchor}`);
+  expect(invoke.mock.calls.some(([command]) => command === 'issue_mention_context')).toBe(reason === 'mention');
+  expect(invoke.mock.calls.some(([command]) => command === 'session_create' || String(command).startsWith('session_prompt'))).toBe(false);
 });

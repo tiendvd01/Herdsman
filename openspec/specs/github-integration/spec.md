@@ -6,16 +6,28 @@ Defines how the user finds and handles GitHub pull requests and issues in the ap
 
 ## Requirements
 
-### Requirement: Check with AI preselects the issue's repository
-When the user checks an issue mention with AI, the dialog SHALL preselect the project whose GitHub repository is the issue's repository. When several projects have it, it SHALL prefer the current project. When none has it, or several do and none is current, it SHALL preselect no project and require a choice before a session opens.
+### Requirement: Add to chat adds only the link
+The details of a pull request or an issue, and each row of the Issues screen, SHALL offer "Add to chat". It SHALL add only the link of the item to the end of the message box of the chat on view in the current project, and SHALL show that chat. For a notification about a mention in a comment, the link SHALL be that of the comment, or that of the issue when the comment cannot be read. It SHALL NOT start a session or send anything. When no project is open, it SHALL say so and add nothing.
 
-#### Scenario: Matching project exists
-- **WHEN** the user checks an issue of acme/api-server while another project is open
-- **THEN** the project of acme/api-server is preselected
+#### Scenario: Pull request
+- **WHEN** the user chooses "Add to chat" in the details of pull request acme/api #4
+- **THEN** the message box of the chat on view ends with https://github.com/acme/api/pull/4, and that chat is shown
 
-#### Scenario: No matching project
-- **WHEN** no project has the issue's repository
-- **THEN** no project is preselected and "Open session" stays unavailable until the user picks one
+#### Scenario: Mention in a comment
+- **WHEN** the user adds a notification about a comment that mentions them in issue acme/api #42
+- **THEN** only the link of that comment is added
+
+#### Scenario: Assignment
+- **WHEN** the user adds a notification about their assignment to issue acme/api #42
+- **THEN** only https://github.com/acme/api/issues/42 is added
+
+#### Scenario: Nothing is sent
+- **WHEN** the link is in the message box
+- **THEN** no session starts, and the agent gets nothing before the user sends the message
+
+#### Scenario: No open project
+- **WHEN** no project is open
+- **THEN** the app says to open one, and nothing is added
 
 ### Requirement: Deleting notifications asks first
 The system SHALL ask for confirmation before it deletes pull request notifications. The confirmation SHALL say that deleted notifications do not come back and that new activity still appears.
@@ -35,15 +47,15 @@ A notification title that opens GitHub in the browser SHALL show that it opens a
 - **WHEN** the user looks at a notification in the inbox
 - **THEN** its title carries an external link icon
 
-### Requirement: Check with AI asks where to run
-"Check with AI" SHALL always start a new session. Its dialog SHALL let the user choose the project folder, one of the project's worktrees or, for a pull request of the project's repository, a new worktree unless its branch is already in one of these places. It SHALL preselect the place that has the pull request's branch, otherwise the new worktree, and the project folder for an issue. The request SHALL wait unsent in the message box of the new session.
+### Requirement: Rebase asks where to run
+"Rebase", which an open pull request behind its base branch offers, SHALL always start a new session. Its dialog SHALL let the user choose the project folder, one of the project's worktrees or, for a pull request of the project's repository, a new worktree unless its branch is already in one of these places. It SHALL preselect the place that has the pull request's branch, otherwise the new worktree. The request SHALL wait unsent in the message box of the new session.
 
 #### Scenario: Pull request with a worktree
-- **WHEN** the user checks a pull request whose branch feature/login is checked out in a worktree of the project
+- **WHEN** the user rebases a pull request whose branch feature/login is checked out in a worktree of the project
 - **THEN** that worktree is preselected, and the new session works there
 
 #### Scenario: Pull request without a worktree
-- **WHEN** the user checks a pull request whose branch has no worktree
+- **WHEN** the user rebases a pull request whose branch has no worktree
 - **THEN** a new worktree is preselected, and the new session works in a worktree with the latest commit of the pull request
 
 #### Scenario: Branch in the project folder
@@ -57,10 +69,6 @@ A notification title that opens GitHub in the browser SHALL show that it opens a
 #### Scenario: Pull request from a fork
 - **WHEN** a pull request from a fork has a branch with the same name as a worktree of the project
 - **THEN** that worktree is not preselected, but one with the local branch of this pull request is
-
-#### Scenario: Issue mention
-- **WHEN** the user checks an issue mention
-- **THEN** the project folder is preselected
 
 #### Scenario: Request not sent
 - **WHEN** the new session is on view
@@ -168,7 +176,7 @@ The Issues screen SHALL list the open issues of the repositories of the projects
 
 #### Scenario: Issue without a notification
 - **WHEN** an open issue neither mentions the user nor is assigned to the user
-- **THEN** it is in the list of all issues, and the user can open its details, check it with AI and open it on GitHub
+- **THEN** it is in the list of all issues, and the user can open its details, add it to the chat and open it on GitHub
 
 #### Scenario: One repository fails
 - **WHEN** the issues of one repository cannot be read
