@@ -78,6 +78,15 @@ it('shows a settled session when it is chosen, and leaves it settled', async () 
   expect(titles()).toContain('Old task 3');
 });
 
+it('names the branch of a settled session only when it ran in a worktree', async () => {
+  settled = [testSession({ id: 's1', title: 'In a worktree', listed: false, worktree: true, branch: 'fix/login' }),
+    testSession({ id: 's2', title: 'In the folder', listed: false })];
+  renderList();
+  fireEvent.click(await group());
+  expect(document.querySelector('[data-settled-id="s1"]')!.textContent).toContain('fix/login');
+  expect(document.querySelector('[data-settled-id="s2"]')!.textContent).not.toContain('Project folder');
+});
+
 it('follows a session that is settled and one that is continued', async () => {
   renderList();
   fireEvent.click(await group());

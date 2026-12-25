@@ -190,7 +190,7 @@ consistent 1.45 to 1.5, and titles that wrap in dialogs sit at 1.25.
 ### Navigation
 - The title bar lies on the Ground: the mark, then the open projects as tabs with a letter tile. The selected tab is Paper with an outline. A yellow count says how many sessions wait.
 - The navigation rail is a panel like the others, so its outline sets it apart from the status bar. Open, it names its groups and screens; folded, it shows only the icons. The active screen is Here Violet with an outline.
-- The sidebar lists the sessions of the project: a robot, the title and the time, and below them the branch and the engine. The selected row is Here Violet with an outline. Workers hang on elbow lines under their coordinator.
+- The sidebar lists the sessions of the project: a robot, the title and the time, and below them the branch and the engine. The selected row is Here Violet with an outline. Workers hang on elbow lines under their coordinator. Settled sessions are quiet: one line without a robot, with the engine, the title in Quiet Ink and the time.
 - The side panel has icon tabs (files, agents, Git, history).
 - The status bar lies on the Ground.
 
