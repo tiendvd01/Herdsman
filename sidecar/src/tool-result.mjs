@@ -31,7 +31,13 @@ function contentPart(block) {
   return { kind: 'unsupported', format: typeof block?.type === 'string' ? block.type.slice(0, 80) : 'unknown' };
 }
 
+const isToolReference = (block) => block?.type === 'tool_reference' && typeof block.tool_name === 'string';
+
 export function toolResult(content, structured) {
+  // ToolSearch of Claude answers with the tools that it found.
+  if (Array.isArray(content) && content.length && content.every(isToolReference)) {
+    return { content: content.map(({ tool_name }) => tool_name).join('\n') };
+  }
   const parts = Array.isArray(content) ? content.map(contentPart) : [];
   if (typeof content === 'string') parts.push({ kind: 'text', text: content });
   else if (content != null && !Array.isArray(content)) parts.push({ kind: 'json', value: content });

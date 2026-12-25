@@ -213,6 +213,7 @@ consistent 1.45 to 1.5, and titles that wrap in dialogs sit at 1.25.
 ### Conversation
 - The user's message is a Here Violet bubble with an outline and one tight corner (3px) at the bottom right. The agent's answer is plain text on the panel.
 - Tool calls are quiet cards with a chip for their result, in the color of its state.
+- A tool call is named in words, such as "Skill · claude-api" or "codegraph · explore". Its input and an answer in JSON are lists with a field on each line, and an answer in Markdown is drawn. JSON itself shows only deep inside such a list.
 - The message box is a white card with an outline. Its Send button is the main action, and Stop looks the same with a square. While it takes an answer, the main action is Next or Send answers, in words.
 - A question that has ended is a quiet card: the question in Quiet Ink, and the answer below it in medium weight.
 

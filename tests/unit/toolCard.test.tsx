@@ -1,10 +1,63 @@
 import { expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { RunCommand } from '@/components/conversation/CodeBlock';
 import { ToolCard } from '@/components/conversation/ToolCard';
 import type { Item } from '@/stores/useSessionStore';
 import { HomeDirectory } from '@/lib/homePath';
 import { api } from '@/lib/api';
+
+const fields = () => screen.getAllByRole('term').map((name) => [name.textContent, name.nextElementSibling?.textContent]);
+
+function openTool(tool: string, input: Record<string, unknown>, content = '', is_error = false) {
+  render(<ToolCard item={{ kind: 'tool', key: '1', tool_use_id: 'one', tool, input, steps: 0, ts: 1, result: { content, is_error } }} />, { wrapper: TooltipProvider });
+  const row = screen.getByRole('button');
+  fireEvent.click(row);
+  return row.textContent;
+}
+
+it.each([
+  ['Skill', { skill: 'claude-api', args: 'Which models?' }, 'Skill · claude-apiWhich models?', [['args', 'Which models?']]],
+  ['mcp__codegraph__codegraph_explore', { query: 'ToolCard', maxFiles: 4 }, 'codegraph · exploreToolCard', [['query', 'ToolCard'], ['maxFiles', '4']]],
+  ['MCP', { name: 'codegraph/codegraph_explore', arguments: { query: 'ToolCard' } }, 'codegraph · exploreToolCard', [['query', 'ToolCard']]],
+])('names a call of %s and lists its fields', (tool, input, title, expected) => {
+  expect(openTool(tool, input, 'done')).toContain(title);
+  expect(fields()).toEqual(expected);
+});
+
+it('lists the fields of a JSON answer, also of the objects in it, and keeps line breaks', () => {
+  openTool('mcp__log__day', {}, '{"day":1,"lines":[{"note":"a\\nb"},{"note":"c"}],"tags":["x"]}');
+  expect(fields()).toEqual([['day', '1'], ['lines', 'notea\nbnotec'], ['note', 'a\nb'], ['note', 'c'], ['tags', '["x"]']]);
+});
+
+it('leaves a JSON answer as it is where JavaScript would change a number', () => {
+  const text = '{"id":12345678901234567890}';
+  openTool('mcp__log__day', {}, text);
+  expect(screen.getByText(text)).toBeTruthy();
+});
+
+it('draws the Markdown of a web page without a button that runs its commands', () => {
+  render(<RunCommand.Provider value={vi.fn()}><ToolCard item={{ kind: 'tool', key: '1', tool_use_id: 'one', tool: 'WebFetch', steps: 0, ts: 1,
+    input: { url: 'https://example.com/a' }, result: { content: '## Install\n\n```bash\nrm -rf x\n```', is_error: false } }} /></RunCommand.Provider>, { wrapper: TooltipProvider });
+  fireEvent.click(screen.getByRole('button'));
+  expect(screen.getByRole('heading', { name: 'Install' })).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'https://example.com/a' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Run in terminal' })).toBeNull();
+});
+
+it('says so when a web page gave nothing', () => {
+  openTool('WebFetch', { url: 'https://example.com' });
+  expect(screen.getByText('(no output)')).toBeTruthy();
+});
+
+it('shows the output of a command once and without its color codes', () => {
+  const output = '\x1b[32m✓\x1b[39m 14 passed';
+  const { container } = render(<ToolCard item={{ kind: 'tool', key: '1', tool_use_id: 'one', tool: 'Bash', input: { command: 'test' }, steps: 0, ts: 1,
+    shell: { status: 'success', output }, result: { content: output, is_error: false } }} />, { wrapper: TooltipProvider });
+  fireEvent.click(screen.getByRole('button'));
+  expect(screen.getByLabelText('Shell output').textContent).toBe('✓ 14 passed');
+  expect(container.textContent?.match(/14 passed/g)).toHaveLength(1);
+});
 
 it('shows the complete Bash command as plain text in expanded details', () => {
   const command = '  cd "/a long path"\nprintf "%s" \'<tag>\'  ';
@@ -27,9 +80,8 @@ it('shows what goes into a tool and what comes out in the code size of the setti
     result: { content: 'a.ts:1:x', is_error: false },
   }} />, { wrapper: TooltipProvider });
   fireEvent.click(screen.getByRole('button'));
-  for (const text of [/"pattern": "x"/, 'a.ts:1:x']) {
-    expect(screen.getByText(text).className).toMatch(/text-content-code.*text-muted-foreground/);
-  }
+  expect(screen.getByRole('term').closest('dl')?.className).toMatch(/text-content-code/);
+  expect(screen.getByText('a.ts:1:x').className).toMatch(/text-content-code.*text-muted-foreground/);
 });
 
 it('renders typed results in order under the tool that produced them', () => {
@@ -48,9 +100,9 @@ it('renders typed results in order under the tool that produced them', () => {
   }} />, { wrapper: TooltipProvider });
   fireEvent.click(screen.getByRole('button'));
   expect(screen.getByRole('img', { name: 'Tool result image' }).getAttribute('src')).toBe('data:image/png;base64,AA==');
-  expect(screen.getByText(/"count": 1/)).toBeTruthy();
+  expect(screen.getByRole('term').textContent).toBe('count');
   expect(screen.getByText('Unsupported tool result (audio).')).toBeTruthy();
-  expect(container.textContent).toMatch(/Found results[\s\S]*"count": 1[\s\S]*Unsupported tool result/);
+  expect(container.textContent).toMatch(/Found results[\s\S]*count1[\s\S]*Unsupported tool result/);
   expect(screen.queryByText('legacy preview')).toBeNull();
 });
 
@@ -87,12 +139,12 @@ it('loads large tool results only on demand in bounded chunks and handles a miss
 
 it.each(['Bash', 'Read'])('keeps generic details for %s without a command', (tool) => {
   const input = { file_path: 'notes.txt' };
-  const { container } = render(<ToolCard item={{
+  render(<ToolCard item={{
     kind: 'tool', key: '1', tool_use_id: 'one', tool, input, steps: 0, ts: 1,
   }} />, { wrapper: TooltipProvider });
 
   fireEvent.click(screen.getByRole('button'));
-  expect(container.querySelector('pre')?.textContent).toBe(JSON.stringify(input, null, 2));
+  expect(fields()).toEqual([['file_path', 'notes.txt']]);
 });
 
 it('shows running Bash output as text and keeps the card open on failure', () => {

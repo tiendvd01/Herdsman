@@ -39,6 +39,8 @@ test('preserves ordered Claude and Codex result parts, including structured cont
   assert.deepEqual(toolResult([{ type: 'inputImage', imageUrl: 'https://example.test/demo.png' }]).parts,
     [{ kind: 'unsupported', format: 'image' }]);
   assert.deepEqual(toolResult('old-style text'), { content: 'old-style text' });
+  assert.deepEqual(toolResult([{ type: 'tool_reference', tool_name: 'WebFetch' }, { type: 'tool_reference', tool_name: 'TaskStop' }]),
+    { content: 'WebFetch\nTaskStop' });
 });
 
 test('defers large parts through a private session file with a durable history reference', (t) => {

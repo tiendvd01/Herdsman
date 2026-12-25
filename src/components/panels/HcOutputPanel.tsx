@@ -2,12 +2,11 @@ import { useLayoutEffect, useRef } from 'react';
 import { skipToken, useQuery } from '@tanstack/react-query';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { plainText } from '@/lib/ansi';
 import { api } from '@/lib/api';
 import { isHcShell, type HcShellItem } from '@/lib/hcShell';
 import { useSessionStore } from '@/stores/useSessionStore';
 import { useUiStore } from '@/stores/useUiStore';
-
-const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g;
 
 export function HcOutputPanel({ sessionId }: { sessionId: string }) {
   const items = useSessionStore((s) => s.sessions[sessionId]?.items);
@@ -61,7 +60,7 @@ function HcOutput({ item, sessionId }: { item: HcShellItem; sessionId: string })
     ? item.shell.output || item.result?.content
     : item.result?.content || item.shell?.output;
   const captured = !permission && !data?.text ? recorded : undefined;
-  const text = (data?.text || captured)?.replace(ANSI, '');
+  const text = plainText(data?.text || captured || '');
   useLayoutEffect(() => {
     if (follow.current && pre.current) pre.current.scrollTop = pre.current.scrollHeight;
   }, [text]);

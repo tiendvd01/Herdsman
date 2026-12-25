@@ -5,6 +5,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { toast } from '@/components/ui/toast';
+import { plainText } from '@/lib/ansi';
 import { api, errMsg } from '@/lib/api';
 
 export function SessionLog({ sessionId, terminal }: { sessionId: string; terminal: string | null }) {
@@ -39,10 +40,6 @@ export function SessionLog({ sessionId, terminal }: { sessionId: string; termina
   );
 }
 
-// Strip ANSI/OSC control codes from text read out of hc.
-// eslint-disable-next-line no-control-regex
-const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g;
-
 function TerminalView({ terminal }: { terminal: string }) {
   const ref = useRef<HTMLPreElement>(null);
   const { data, error, isLoading } = useQuery({ queryKey: ['term', terminal], queryFn: () => api.terminalRead(terminal, 1500), refetchInterval: 1000 });
@@ -59,7 +56,7 @@ function TerminalView({ terminal }: { terminal: string }) {
       className="m-0 min-h-0 flex-1 overflow-auto rounded-lg border border-border bg-term-bg px-3 py-3 font-mono text-content-code leading-[1.8] whitespace-pre-wrap [overflow-wrap:anywhere] text-term-fg"
       data-testid="terminal-view"
     >
-      {data.replace(ANSI, '')}
+      {plainText(data)}
     </pre>
   );
 }
