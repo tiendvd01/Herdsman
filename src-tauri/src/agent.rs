@@ -1600,6 +1600,12 @@ mod tests {
     }
 
     #[test]
+    fn an_event_keeps_the_field_order_of_the_agent() {
+        let input = r#"{"skill":"claude-api","args":"Which models?"}"#;
+        assert_eq!(serde_json::from_str::<Value>(input).unwrap().to_string(), input);
+    }
+
+    #[test]
     fn completion_for_status_survives_a_queued_prompt_starting() {
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("events.ndjson");
