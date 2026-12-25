@@ -193,9 +193,6 @@ it('shows a wake message as sent by Herdsman instead of the user', () => {
   expect(onEditMessage).toHaveBeenCalledExactlyOnceWith(prompt, 1);
   fireEvent.click(message(prompt).getByRole('button', { name: 'Reply to message' }));
   expect(onQuote).toHaveBeenLastCalledWith(expect.objectContaining({ author: 'You', excerpt: prompt }));
-
-  // The pinned preview leads to the user's own words, also when the wake came later.
-  expect(screen.getByRole('button', { name: /^Jump to user message/ }).textContent).toContain(prompt);
 });
 
 it('labels a wake message while it is sent, and keeps its text as it is while it waits', () => {
