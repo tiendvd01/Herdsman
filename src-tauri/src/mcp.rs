@@ -562,17 +562,16 @@ pub fn clean_expired_launch_files(data_dir: &Path) {
     }
 }
 
-fn prepare_in(
+/// The servers of a launch, without their secrets.
+fn choose_servers(
     db: &Connection,
-    secrets: &dyn SecretStore,
     project_id: &str,
     work_dir: &Path,
     session: &Path,
     fresh: bool,
     claude_json: Option<&Path>,
-) -> AppResult<Vec<String>> {
-    let file = launch_path(session);
-    let _ = fs::remove_file(&file);
+) -> AppResult<(Vec<Server>, Vec<String>)> {
+    let _ = fs::remove_file(launch_path(session));
     let mut warnings = Vec::new();
     let native: HashSet<String> = if fresh {
         native_servers(work_dir, claude_json).into_iter().map(|s| s.name).collect()
@@ -591,9 +590,13 @@ fn prepare_in(
         }
     }
     let servers = launch_servers(db, project_id, session, &native, fresh, &mut warnings)?;
-    let config = launch_config(&servers, secrets, &mut warnings);
+    Ok((servers, warnings))
+}
+
+fn write_servers(servers: &[Server], secrets: &dyn SecretStore, session: &Path, mut warnings: Vec<String>) -> AppResult<Vec<String>> {
+    let config = launch_config(servers, secrets, &mut warnings);
     if !config.is_empty() {
-        write_private(&file, &Value::Object(config).to_string())?;
+        write_private(&launch_path(session), &Value::Object(config).to_string())?;
     }
     Ok(warnings)
 }
@@ -601,17 +604,14 @@ fn prepare_in(
 /// Writes the MCP launch file for a Claude session. Never fails the launch: problems come back as
 /// warnings, which never contain secret values.
 pub fn prepare_launch(st: &AppState, session: &store::Session, fresh: bool) -> Vec<String> {
-    let db = st.db.lock();
-    let claude_json = crate::providers::claude_json_of(&db, &session.provider_id);
-    let result = prepare_in(
-        &db,
-        &*st.secrets,
-        &session.project_id,
-        Path::new(&session.work_dir),
-        &st.session_dir(&session.id),
-        fresh,
-        claude_json.as_deref(),
-    );
+    let dir = st.session_dir(&session.id);
+    let chosen = {
+        let db = st.db.lock();
+        let claude_json = crate::providers::claude_json_of(&db, &session.provider_id);
+        choose_servers(&db, &session.project_id, Path::new(&session.work_dir), &dir, fresh, claude_json.as_deref())
+    };
+    // The Keychain can wait for the user, which must not hold back everything else that needs the database.
+    let result = chosen.and_then(|(servers, warnings)| write_servers(&servers, &*st.secrets, &dir, warnings));
     result.unwrap_or_else(|_| vec!["Could not attach MCP servers for this session".into()])
 }
 
@@ -619,6 +619,19 @@ pub fn prepare_launch(st: &AppState, session: &store::Session, fresh: bool) -> V
 mod tests {
     use super::*;
     use crate::secrets::MemorySecrets;
+
+    fn prepare_in(
+        db: &Connection,
+        secrets: &dyn SecretStore,
+        project_id: &str,
+        work_dir: &Path,
+        session: &Path,
+        fresh: bool,
+        claude_json: Option<&Path>,
+    ) -> AppResult<Vec<String>> {
+        let (servers, warnings) = choose_servers(db, project_id, work_dir, session, fresh, claude_json)?;
+        write_servers(&servers, secrets, session, warnings)
+    }
 
     fn input(name: &str, transport: &str) -> ServerInput {
         ServerInput {
@@ -816,5 +829,46 @@ mod tests {
         assert_eq!(warnings.len(), 1);
         assert!(warnings[0].starts_with("tools:"));
         assert!(!launch_path(&session).exists());
+    }
+
+    /// A Keychain that writes down whether the database was free while it waited for the user.
+    struct Asking(std::sync::Weak<AppState>, Arc<parking_lot::Mutex<Vec<bool>>>);
+
+    impl SecretStore for Asking {
+        fn get(&self, _: &str) -> AppResult<Option<String>> {
+            self.1.lock().push(self.0.upgrade().unwrap().db.try_lock().is_some());
+            Ok(Some("s3cr3t".into()))
+        }
+
+        fn set(&self, _: &str, _: &str) -> AppResult<()> {
+            Ok(())
+        }
+
+        fn delete(&self, _: &str) -> AppResult<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn the_keychain_waits_without_holding_the_database() {
+        let temp = tempfile::tempdir().unwrap();
+        let (db, project) = db_with_project(temp.path());
+        let free = Arc::new(parking_lot::Mutex::new(Vec::new()));
+        let st = Arc::new_cyclic(|me| {
+            let mut st = AppState::new(Box::new(|_, _| {}), db, temp.path().join("data"), None, None, PathBuf::new());
+            st.secrets = Arc::new(Asking(me.clone(), free.clone()));
+            st
+        });
+        let mut server = input("tools", "stdio");
+        server.env = vec![key("API_TOKEN", Some("s3cr3t"))];
+        let session = {
+            let db = st.db.lock();
+            let id = save(&db, &*st.secrets, server).unwrap();
+            toggle(&db, &project, &id, true).unwrap();
+            let project = store::project_get(&db, &project).unwrap();
+            store::session_insert(&db, &store::Folder::project(&project), "claude", "ask", None).unwrap()
+        };
+        assert!(prepare_launch(&st, &session, true).is_empty());
+        assert_eq!(*free.lock(), [true]);
     }
 }

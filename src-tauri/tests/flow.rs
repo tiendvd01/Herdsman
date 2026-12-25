@@ -1,6 +1,6 @@
 //! Test tích hợp với hc thật + sidecar thật (engine echo, không gọi model).
 //! Bỏ qua khi không có hc/node (CI không có hc).
-use herdsman_lib::{agent, commands, hc, providers, state::AppState, store};
+use herdsman_lib::{agent, commands, error::{AppError, AppResult}, hc, providers, secrets, state::AppState, store};
 use parking_lot::Mutex;
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -18,6 +18,10 @@ fn node() -> Option<PathBuf> {
 }
 
 fn make_state(data_dir: &PathBuf, db: rusqlite::Connection) -> Option<Env> {
+    make_state_with(data_dir, db, Arc::new(secrets::MemorySecrets::default()))
+}
+
+fn make_state_with(data_dir: &PathBuf, db: rusqlite::Connection, keychain: Arc<dyn secrets::SecretStore>) -> Option<Env> {
     let hc_bin = hc::find_hc()?;
     let node = node()?;
     let events: Arc<Mutex<Vec<(String, Value)>>> = Arc::default();
@@ -26,7 +30,7 @@ fn make_state(data_dir: &PathBuf, db: rusqlite::Connection) -> Option<Env> {
     let cursor = Mutex::new(std::collections::HashMap::<String, u64>::new());
     let st = Arc::new_cyclic(|state: &std::sync::Weak<AppState>| {
         let state = state.clone();
-        AppState::new(
+        let mut st = AppState::new(
             Box::new(move |name: &str, payload: Value| {
                 if let (Some(state), Some(id), Some(delivery)) = (
                     state.upgrade(), payload["session_id"].as_str(), payload["delivery_id"].as_str(),
@@ -48,7 +52,9 @@ fn make_state(data_dir: &PathBuf, db: rusqlite::Connection) -> Option<Env> {
             Some(hc::Hc { bin: hc_bin }),
             Some(node),
             sidecar,
-        )
+        );
+        st.secrets = keychain;
+        st
     });
     Some(Env { st, events, data_dir: data_dir.clone() })
 }
@@ -942,17 +948,43 @@ async fn close_and_remove(st: &Arc<AppState>, sid: &str) {
     st.hc().unwrap().rm(&address).await.unwrap();
 }
 
+/// A Keychain that only gives a value while the agent of the session runs, which tells whether a read came before a switch stopped it.
+#[derive(Default)]
+struct AnsweredWhileRunning(secrets::MemorySecrets, Mutex<Option<PathBuf>>);
+
+impl secrets::SecretStore for AnsweredWhileRunning {
+    fn get(&self, account: &str) -> AppResult<Option<String>> {
+        match self.1.lock().as_ref() {
+            Some(socket) if std::os::unix::net::UnixStream::connect(socket).is_err() => {
+                Err(AppError::new("keychain", "The user did not answer."))
+            }
+            _ => self.0.get(account),
+        }
+    }
+
+    fn set(&self, account: &str, value: &str) -> AppResult<()> {
+        self.0.set(account, value)
+    }
+
+    fn delete(&self, account: &str) -> AppResult<()> {
+        self.0.delete(account)
+    }
+}
+
 #[tokio::test]
 async fn a_session_goes_between_two_accounts_of_one_agent() {
     let tmp = tempfile::Builder::new().prefix("hsb-").tempdir_in("/tmp").unwrap();
     let data_dir = tmp.path().canonicalize().unwrap();
-    let Some(env) = make_state(&data_dir, store::open(&data_dir.join("test.db")).unwrap()) else {
+    let keychain = Arc::new(AnsweredWhileRunning::default());
+    let Some(env) = make_state_with(&data_dir, store::open(&data_dir.join("test.db")).unwrap(), keychain.clone()) else {
         eprintln!("skipped: hc or node unavailable");
         return;
     };
     let st = env.st.clone();
     let hcc = st.hc().unwrap().clone();
     let ((a, _), (b, b_dir)) = (codex_account(&st, &data_dir, "A").await, codex_account(&st, &data_dir, "B").await);
+    let secret = json!({"env": [{"name": "TEST_TOKEN", "value": "s3cr3t", "secret": true}]});
+    providers::change(&st, &a, secret.as_object().unwrap().clone()).await.unwrap();
     let work = tempfile::tempdir().unwrap();
     let project = store::project_add(&st.db.lock(), "accounts", work.path().to_str().unwrap()).unwrap();
     let session = store::session_insert(&st.db.lock(), &store::Folder::project(&project), &a, "auto", Some("Plum")).unwrap();
@@ -979,10 +1011,13 @@ async fn a_session_goes_between_two_accounts_of_one_agent() {
     assert_eq!(json!(back.earlier_threads), json!([{"engine": "codex", "provider_id": b, "engine_session_id": second}]));
     assert!(say(&env, id, "go on").await.contains("User: which word?"));
 
-    // B does not start, so the session keeps A.
+    // B does not start, so the session keeps A, whose secret this run of the app has not read yet.
     std::fs::write(b_dir.join("codex.mjs.broken"), "").unwrap();
+    st.provider_secrets.lock().clear();
+    *keychain.1.lock() = Some(st.sock_path(id));
     let error = commands::switch_agent(&st, id, &b, None).await.unwrap_err();
     assert_eq!(error.code, "agent_switch_failed", "{error}");
+    *keychain.1.lock() = None;
     let kept = get();
     assert_eq!((kept.provider_id.as_str(), kept.status.as_str(), json!(kept.engine_session_id)), (a.as_str(), "idle", first.clone()));
     say(&env, id, "still here?").await;
@@ -1016,10 +1051,33 @@ async fn a_session_goes_between_two_accounts_of_one_agent() {
     let started = read_log(&data_dir, id).into_iter().rev().find(|event| event["type"] == "session_started").unwrap();
     assert_eq!(started["provider_id"], a.as_str());
     say(&env, id, "and now?").await;
-    let live = agent::session_terminals(&st, &get()).await.unwrap().into_iter().filter(|terminal| terminal.state == "live").count();
-    assert_eq!(live, 1);
-    close_and_remove(&st, id).await;
+    let live = || async { agent::session_terminals(&st, &get()).await.unwrap().iter().filter(|terminal| terminal.state == "live").count() };
+    assert_eq!(live().await, 1);
     hcc.rm(kept.hc_terminal.as_deref().unwrap()).await.unwrap();
+
+    // A switch replaces such an agent too.
+    let kept = get();
+    let metadata = std::fs::read(st.session_dir(id).join("meta.json")).unwrap();
+    hcc.kill(kept.hc_terminal.as_deref().unwrap()).await.unwrap();
+    let seq = last_seq(&data_dir, id);
+    let other = store::session_switch_agent(&st.db.lock(), &kept, &b, None, None, seq as i64).unwrap();
+    agent::spawn_sidecar(&st, &other).await.unwrap();
+    wait_for(&data_dir, id, |event| event["type"] == "session_started" && event["seq"].as_u64() > Some(seq), 10).await;
+    store::session_undo_switch(&st.db.lock(), &kept, &b, seq as i64).unwrap();
+    std::fs::write(st.session_dir(id).join("meta.json"), metadata).unwrap();
+    let echo = commands::switch_agent(&st, id, "echo", None).await.unwrap();
+    assert_eq!((echo.provider_id.as_str(), live().await), ("echo", 1));
+    hcc.rm(kept.hc_terminal.as_deref().unwrap()).await.unwrap();
+
+    // The agent of a removed account goes on until the session leaves it, and it cannot come back.
+    commands::switch_agent(&st, id, &a, None).await.unwrap();
+    providers::remove(&st, &a).await.unwrap();
+    std::fs::write(b_dir.join("codex.mjs.broken"), "").unwrap();
+    let error = commands::switch_agent(&st, id, &b, None).await.unwrap_err();
+    assert_eq!(error.code, "agent_switch_failed", "{error}");
+    assert!(error.message.starts_with("The agent did not start. Go on with a model of another provider."), "{error}");
+    assert_eq!((get().provider_id.as_str(), live().await), (a.as_str(), 0));
+    close_and_remove(&st, id).await;
 }
 
 #[tokio::test]
@@ -1102,11 +1160,22 @@ async fn a_session_whose_agent_has_ended_goes_on_with_another_account() {
     let meta_path = st.session_dir(id).join("meta.json");
     let stored = || serde_json::from_slice::<Value>(&std::fs::read(&meta_path).unwrap()).unwrap();
     let metadata = stored();
+    // The queue is put back as it was too, because the agent that did not start has already rewritten it.
+    let queue_path = st.session_dir(id).join("prompt-queue.json");
+    let earlier_queue = std::fs::read(&queue_path).ok();
+    let queue = json!({"entries": [{"id": "q1", "text": "two", "attachments": [], "state": "queued", "source": "user", "effort": "max"}],
+        "seen": [], "reason": "Stopped by you.", "engine": "codex"}).to_string();
+    std::fs::write(&queue_path, &queue).unwrap();
     std::fs::write(a_dir.join("codex.mjs.broken"), "").unwrap();
     let error = commands::switch_agent(&st, id, &a, None).await.unwrap_err();
     assert_eq!(error.code, "agent_switch_failed", "{error}");
     assert_eq!((get().provider_id.as_str(), live().await), (b.as_str(), 0));
     assert_eq!(stored(), metadata);
+    assert_eq!(std::fs::read_to_string(&queue_path).unwrap(), queue);
+    match earlier_queue {
+        Some(bytes) => std::fs::write(&queue_path, bytes).unwrap(),
+        None => std::fs::remove_file(&queue_path).unwrap(),
+    }
     std::fs::remove_file(a_dir.join("codex.mjs.broken")).unwrap();
 
     // An edit that B has not finished keeps the session with B, unless B was removed.

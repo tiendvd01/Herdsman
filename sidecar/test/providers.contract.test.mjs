@@ -130,28 +130,31 @@ test('a Codex that cannot start says why, and one without an account says where 
     try {
       await client.hello();
       await client.subscribe();
-      const failure = await client.waitFor((event) => event.type === 'assistant_message' && !event.blocks[0].text.startsWith('Codex disconnected'));
-      return failure.blocks[0].text;
+      await client.waitFor((event) => event.type === 'assistant_message');
+      // A second message about the same end would come at once.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      return client.events.filter((event) => event.type === 'assistant_message').map((event) => event.blocks[0].text);
     } finally {
       client.close();
       await sidecar.stop();
     }
   };
   fs.writeFileSync(`${binary}.mjs.broken`, 'one\ntwo\n\x1b[31merror: unexpected argument\x1b[0m\n\nUsage: codex app-server\nFor more information, try --help.\n');
-  assert.equal(await start('refused', binary),
-    'Codex App Server disconnected. two\nerror: unexpected argument\nUsage: codex app-server\nFor more information, try --help.');
+  assert.deepEqual(await start('refused', binary),
+    ['Codex disconnected. two\nerror: unexpected argument\nUsage: codex app-server\nFor more information, try --help. Resume the session to reconnect.']);
   fs.rmSync(`${binary}.mjs.broken`);
 
   // The last words can come after the end, and something that Codex has started can live on with the same stderr.
   const leaving = path.join(dataDir, 'leaving');
   fs.writeFileSync(leaving, '#!/bin/sh\n(echo "error: no more space" >&2; sleep 8) &\nexit 1\n', { mode: 0o700 });
   const began = Date.now();
-  assert.equal(await start('leaving', leaving), 'Codex App Server disconnected. error: no more space');
+  assert.deepEqual(await start('leaving', leaving), ['Codex disconnected. error: no more space Resume the session to reconnect.']);
   assert.ok(Date.now() - began < 5000);
 
   const missing = path.join(dataDir, 'missing');
-  assert.equal(await start('missing', missing), `Codex App Server disconnected. Could not start ${missing}. Check that the program is there and can be run.`);
+  assert.deepEqual(await start('missing', missing),
+    [`Codex disconnected. Could not start ${missing}. Check that the program is there and can be run. Resume the session to reconnect.`]);
 
   fs.writeFileSync(path.join(home, 'account.json'), JSON.stringify({ account: null, requiresOpenaiAuth: true }));
-  assert.equal(await start('signed-out', binary), 'Codex is not signed in. Sign in under Settings → Providers.');
+  assert.deepEqual(await start('signed-out', binary), ['Codex is not signed in. Sign in under Settings → Providers.']);
 });

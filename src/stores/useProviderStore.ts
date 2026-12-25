@@ -15,14 +15,17 @@ const plain = (engine: Engine, id: string = engine): Provider => ({
 /** In the order of the backend. Until there is a list, it has the two that always exist. */
 export const useProviderStore = create<{ providers: Provider[] }>(() => ({ providers: [plain('claude'), plain('codex')] }));
 
-let requests = 0;
+let latest: Promise<Provider[]>;
 
-export async function loadProviders() {
-  const request = ++requests;
-  const providers = await api.providerList();
-  // Two changes can follow each other so quickly that the first answer comes last.
-  if (request === requests && providers?.length) useProviderStore.setState({ providers });
+/** Two changes can follow each other so quickly that the first answer comes last, so each call waits for the newest one. */
+async function settle(request: Promise<Provider[]>): Promise<void> {
+  const providers = await request.catch((error) => { if (request === latest) throw error; });
+  if (request !== latest) return settle(latest);
+  if (providers?.length) useProviderStore.setState({ providers });
 }
+
+/** Resolves once the store has the newest list, also when a later call asked for it. */
+export const loadProviders = () => settle(latest = api.providerList());
 
 /** Puts a provider that was changed in the list. */
 export const putProvider = (provider: Provider) =>

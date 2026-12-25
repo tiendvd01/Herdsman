@@ -30,7 +30,8 @@ export function ProviderSignIn({ provider: { id, engine, name } }: { provider: P
     // The user is in the browser meanwhile.
     refetchIntervalInBackground: true,
   });
-  const done = !!terminal && !!status?.signed_in && accountOf(status) !== before;
+  // Without a known account before, the one that is found can be the old one, so the CLI has to end first.
+  const done = !!terminal && !!status?.signed_in && accountOf(status) !== before && (ended || before !== accountOf());
 
   function leave() {
     if (current.current?.address) stop(current.current.address);

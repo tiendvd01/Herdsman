@@ -209,7 +209,7 @@ test('a thread of one account is not looked for in another one', { timeout: 30_0
   await s.say('one');
   const first = s.meta().engine_session_id;
   await s.stop();
-  await assert.rejects(s.start('codex', 'work'), /belongs to a different agent/);
+  await assert.rejects(s.start('codex', 'work'), /belongs to another provider/);
   assert.equal(s.meta().engine_session_id, first);
 });
 
@@ -232,7 +232,7 @@ test('a session from before there were providers belongs to the first one of its
 
   await s.stop();
   s.store(meta, events);
-  await assert.rejects(s.start('codex', 'work'), /belongs to a different agent/);
+  await assert.rejects(s.start('codex', 'work'), /belongs to another provider/);
   s.store({ ...meta, provider_id: 'work', engine_session_id: undefined }, events);
   await s.start('codex', 'work');
   const event = await s.client().waitFor(({ type }) => type === 'agent_switched');
@@ -286,6 +286,27 @@ test('waiting messages lose a reasoning level that is of another kind of agent, 
   assert.equal(sent.type, 'user_message', sent.message);
 
   assert.equal(await withQueue(randomUUID(), 'codex', undefined, 'codex'), 'max');
+});
+
+test('a switch that the app takes back leaves the reasoning level of a waiting message', { timeout: 30_000 }, async (t) => {
+  const s = setup(t);
+  const file = (name) => path.join(s.dir, name);
+  const effort = () => JSON.parse(fs.readFileSync(file('prompt-queue.json'), 'utf8')).entries[0].effort;
+  await s.start('echo');
+  await s.command({ cmd: 'prompt', text: 'slow answer' });
+  await s.command({ cmd: 'queue_prompt', id: randomUUID(), text: 'two', reasoning_effort: 'max' });
+  await s.command({ cmd: 'interrupt' });
+  await s.client().waitFor((event) => event.type === 'turn_end');
+  await s.stop();
+  // The app keeps these for the case that the other agent does not start, and the other agent has already written its own.
+  const kept = ['meta.json', 'prompt-queue.json'].map((name) => [name, fs.readFileSync(file(name))]);
+  await s.switchTo('codex', undefined, 'work');
+  assert.equal(effort(), undefined);
+  await s.stop();
+  for (const [name, bytes] of kept) fs.writeFileSync(file(name), bytes);
+  // The log still names the other agent last.
+  await s.start('echo');
+  assert.equal(effort(), 'max');
 });
 
 test('shutdown_if_idle leaves a busy agent alone and stops an idle one', { timeout: 30_000 }, async (t) => {

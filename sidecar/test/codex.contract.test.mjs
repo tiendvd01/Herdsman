@@ -1062,7 +1062,7 @@ test('Codex sends the conductor prompt behind the instructions of the user on ev
   // A connection lost before thread/start must not leave the session waiting for a thread ID.
   fs.writeFileSync(path.join(dataDir, 'config-crash'), '');
   await start('config-crash', true);
-  await client.waitFor((event) => event.type === 'assistant_message' && event.blocks[0].text.startsWith('Codex App Server'));
+  await client.waitFor((event) => event.type === 'assistant_message' && event.blocks[0].text.startsWith('Codex disconnected.'));
   assert.ok(!meta('config-crash').assigning_engine_id);
 });
 

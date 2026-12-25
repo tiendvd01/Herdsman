@@ -34,7 +34,8 @@ export function AddProviderDialog({ onClose, onCloseAutoFocus }: {
     mutationFn: () => api.providerAdd({ engine, name: name.trim(), color, home: home.trim() || null }),
     networkMode: 'always',
     onSuccess: async ({ id }) => {
-      await loadProviders();
+      // The provider is added, also when the list cannot be read again.
+      await loadProviders().catch(console.error);
       onClose(id);
     },
   });

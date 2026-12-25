@@ -129,6 +129,8 @@ describe('the list', () => {
       testProvider({ id: 'shared', name: 'Shared', ...shared }),
       // A variable of the other agent does not choose the account of Claude.
       testProvider({ id: 'mixed', name: 'Mixed', ...shared, env: [{ name: 'OPENAI_API_KEY', value: null, secret: true }] }),
+      // Nor does a model.
+      testProvider({ id: 'model', name: 'Model', ...shared, env: [{ name: 'ANTHROPIC_MODEL', value: 'opus', secret: false }] }),
       testProvider({ id: 'off', name: 'Spare', home: '/home/.claude-spare', enabled: false }),
     ]);
     Object.assign(states, {
@@ -139,6 +141,7 @@ describe('the list', () => {
       unknown: status({ signed_in: null, account: null }),
       shared: status({ managed: true, newest: null }),
       mixed: status(),
+      model: status(),
       off: status(),
     });
     useProviderStore.setState({ providers: structuredClone(providers) });
@@ -153,6 +156,7 @@ describe('the list', () => {
       ['Unknown', 'Sign-in unknown', 'Could not find out who is signed in.'],
       ['Shared', 'Signed in', 'It uses the sign-in of Claude.'],
       ['Mixed', 'Signed in', 'It uses the sign-in of Claude.'],
+      ['Model', 'Signed in', 'It uses the sign-in of Claude.'],
       ['Spare', 'Off', 'Signed in as me@example.com with the Max plan.'],
     ];
     for (const [name, state, text] of cases) {
@@ -262,6 +266,29 @@ describe('sign-in and update', () => {
     expect(api.floatingTerminalStop).toHaveBeenCalledWith('f1');
   });
 
+  it('waits for the CLI to end when the account before is not known', async () => {
+    states.personal = { code: 'provider_failed', message: 'Personal did not answer in time.' };
+    vi.mocked(api.providerSignIn).mockResolvedValue({ address: 'f1', state: 'live' });
+    renderPage();
+    await within(list()).findByRole('button', { name: /^Personal, Could not check/ });
+    const personal = await select('Personal');
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    fireEvent.click(personal.getByRole('button', { name: 'Sign in' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Sign in to Personal' });
+    // The account that was there all along, while the user is still in the browser.
+    states.personal = status({ account: 'old@example.com' });
+    await within(dialog).findByRole('button', { name: 'End f1' });
+    // A check finds it, and the dialog would close 2 seconds later.
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(api.floatingTerminalStop).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'End f1' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(toast).toHaveBeenCalledWith('Signed in to Personal as old@example.com.');
+  });
+
   it('updates the CLI, and shows what it said when that fails', async () => {
     states.codex = status({ binary: '/bin/codex', version: '0.178.0', newest: '0.180.0' });
     vi.mocked(api.providerUpdate).mockRejectedValueOnce({ code: 'provider_failed', message: 'Could not detect the installation.' });
@@ -274,7 +301,9 @@ describe('sign-in and update', () => {
 
     let done = (_: string) => {};
     vi.mocked(api.providerUpdate).mockImplementationOnce(() => new Promise((resolve) => { done = resolve; }));
-    fireEvent.click(codex.getByRole('button', { name: 'Update' }));
+    const update = codex.getByRole('button', { name: 'Update' });
+    update.focus();
+    fireEvent.click(update);
     expect(await codex.findByRole('button', { name: /Updating…/ })).toBeTruthy();
     expect(codex.queryByText('Could not detect the installation.')).toBeNull();
     states.codex = status({ binary: '/bin/codex', version: '0.180.0', newest: '0.180.0' });
@@ -282,6 +311,20 @@ describe('sign-in and update', () => {
     expect(await within(list()).findByRole('button', { name: 'Codex, Signed in' })).toBeTruthy();
     expect(codex.getByText('0.180.0')).toBeTruthy();
     expect(codex.queryByRole('button', { name: 'Update' })).toBeNull();
+    // The button went, so the focus is on the version that took its place.
+    await waitFor(() => expect(document.activeElement).toBe(codex.getByText('0.180.0')));
+  });
+
+  it('ends an update once its own provider is checked, while another one does not answer', async () => {
+    states.codex = status({ binary: '/bin/codex', version: '0.178.0', newest: '0.180.0' });
+    renderPage();
+    const codex = await select('Codex');
+    const check = vi.mocked(api.providerStatus).getMockImplementation()!;
+    vi.mocked(api.providerStatus).mockImplementation((id) => id === 'claude' ? new Promise(() => {}) : check(id));
+    vi.mocked(api.providerUpdate).mockResolvedValueOnce('Codex was installed with Homebrew. Update it there.');
+    fireEvent.click(await codex.findByRole('button', { name: 'Update' }));
+    expect(await codex.findByText('Codex was installed with Homebrew. Update it there.')).toBeTruthy();
+    expect(codex.getByRole<HTMLButtonElement>('button', { name: 'Update' }).disabled).toBe(false);
   });
 });
 
@@ -424,6 +467,8 @@ describe('models', () => {
   const lastModels = () => vi.mocked(api.providerChange).mock.lastCall?.[1].models;
 
   it('lists them in the order of the picker and saves each change at once', async () => {
+    // A frame comes after the render, as in the app. The fake timers of a test before can leave those of jsdom stuck.
+    const frame = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => window.setTimeout(callback));
     renderPage();
     const personal = await select('Personal');
     await personal.findByRole('list', { name: 'Models' });
@@ -458,15 +503,20 @@ describe('models', () => {
     expect(vi.mocked(api.providerChange).mock.calls.length).toBe(saves + 1);
     expect(names()).toContain('kimi-k3');
 
-    fireEvent.click(personal.getByRole('button', { name: 'Remove glm-5' }));
+    const remove = personal.getByRole('button', { name: 'Remove glm-5' });
+    remove.focus();
+    fireEvent.click(remove);
     await waitFor(() => expect(lastModels()?.custom).toEqual(['kimi-k3']));
     expect(lastModels()?.order).not.toContain('glm-5');
+    // Its row went with the button.
+    await waitFor(() => expect(document.activeElement).toBe(id));
     expect(personal.queryByRole('button', { name: 'Remove Opus' })).toBeNull();
 
     fireEvent.change(personal.getByRole('textbox', { name: 'Search models' }), { target: { value: 'SON' } });
     expect(names()).toEqual(['Sonnet']);
     fireEvent.change(personal.getByRole('textbox', { name: 'Search models' }), { target: { value: 'gpt' } });
     expect(personal.getByText('No models match your search.')).toBeTruthy();
+    frame.mockRestore();
   });
 
   it('shows why the models cannot be listed, with the ones the user added', async () => {

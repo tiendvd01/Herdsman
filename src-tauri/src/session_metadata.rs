@@ -154,7 +154,7 @@ pub fn prepare(dir: &Path, engine: &str, provider: &str, db_id: Option<&str>, si
     let missing = matches!(stored, Metadata::Missing);
     if let Metadata::Valid(value) = &stored {
         if owner(value).is_some_and(|saved| saved != provider) {
-            return Err(AppError::new("metadata_identity", "Session metadata belongs to a different agent. Restore the correct metadata and try Resume again."));
+            return Err(AppError::new("metadata_identity", "Session metadata belongs to another provider. Pick a model of that provider to go on with it, or restore the correct metadata and try Resume again."));
         }
         if value["engine_session_id"].is_string() && value["assigning_engine_id"] != true {
             return Ok(false);

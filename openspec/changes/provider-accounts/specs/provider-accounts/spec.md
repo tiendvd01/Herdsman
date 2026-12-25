@@ -172,7 +172,7 @@ A variable SHALL be secret unless the user says otherwise. The app SHALL store t
 - **THEN** the agent does not start, and the app names the variable
 
 ### Requirement: No other account takes the place of a provider's own one
-A provider with its own config folder SHALL only use the sign-in of that folder. A provider with a key, token or address of its own SHALL only use these. A key, token, profile or address for another account, from the environment of the Mac or from a settings file, MUST NOT apply to either of them.
+A provider with its own config folder SHALL only use the sign-in of that folder. A provider with a key or token of its own SHALL only use these, and an address from a settings file MUST NOT apply to it. A key, token, profile or address from the environment of the Mac MUST NOT apply to a provider with its own folder or account variables.
 
 #### Scenario: Key in the environment
 - **WHEN** the environment holds an API key and "Personal" is signed in with a subscription

@@ -502,8 +502,10 @@ pub fn session_switch_agent(
 }
 
 fn insert_earlier_thread(c: &Connection, session: &str, thread: &EarlierThread) -> AppResult<()> {
+    // The version before takes the first row of an engine, which must be the one of the account from the start.
     c.execute(
-        "INSERT INTO session_agents (session_id, engine, provider_id, engine_session_id) VALUES (?1, ?2, ?3, ?4)",
+        "INSERT INTO session_agents (rowid, session_id, engine, provider_id, engine_session_id)
+         VALUES (CASE WHEN ?3 = ?2 THEN (SELECT coalesce(min(rowid), 1) - 1 FROM session_agents) END, ?1, ?2, ?3, ?4)",
         params![session, thread.engine, thread.provider_id, thread.engine_session_id],
     )?;
     Ok(())
@@ -520,7 +522,10 @@ pub fn session_undo_switch(c: &Connection, before: &Session, failed: &str, since
     // The agent that failed stays known, because its metadata can still be in the folder of the session.
     let unused = EarlierThread { engine: engine_of(&tx, failed)?.to_owned(), provider_id: failed.to_owned(), engine_session_id: None };
     let known = before.earlier_threads.iter().any(|thread| thread.provider_id == failed);
-    for thread in before.earlier_threads.iter().chain((!known).then_some(&unused)) {
+    let (built_in, added): (Vec<_>, Vec<_>) = before.earlier_threads.iter().chain((!known).then_some(&unused))
+        .partition(|thread| thread.provider_id == thread.engine);
+    // Each row of a built-in provider goes in front, so they are written in reverse to keep their order.
+    for thread in built_in.into_iter().rev().chain(added) {
         insert_earlier_thread(&tx, &before.id, thread)?;
     }
     tx.commit()?;
@@ -940,7 +945,7 @@ mod tests {
         assert_eq!(accounts(&c, &id), [("codex".into(), None), thread("claude", "first"), thread(&personal, "second")]);
         let back = go(&id, "claude", Some("first"));
         assert_eq!(back.permission_mode, "accept_edits");
-        assert_eq!(accounts(&c, &id), [thread("claude", "first"), thread(&personal, "second"), ("codex".into(), None)]);
+        assert_eq!(accounts(&c, &id), [thread("claude", "first"), ("codex".into(), None), thread(&personal, "second")]);
 
         // The second account does not start, so it has to stay known.
         let id = start("claude", "ask");
@@ -964,6 +969,30 @@ mod tests {
         assert_eq!(accounts(&c, &id), [("codex".into(), None), thread("claude", "first"), thread("claude", "default")]);
         go(&id, "claude", Some("first"));
         assert_eq!(accounts(&c, &id), [thread("claude", "first"), ("codex".into(), None)]);
+
+        // The version before goes on in the first row of Claude that it reads, also after the second account was left last.
+        let id = start("claude", "ask");
+        go(&id, &personal, None);
+        session_set_field(&c, &id, "engine_session_id", Some("second")).unwrap();
+        go(&id, "claude", Some("first"));
+        go(&id, "codex", None);
+        assert_eq!(accounts(&c, &id), [("codex".into(), None), thread("claude", "first"), thread(&personal, "second")]);
+        c.pragma_update(None, "reverse_unordered_selects", "OFF").unwrap();
+        let read: String = c.query_row(
+            "SELECT json_group_array(json_object('engine', engine, 'engine_session_id', engine_session_id)) FROM session_agents WHERE session_id = ?1",
+            [&id], |row| row.get(0),
+        ).unwrap();
+        let rows: Vec<serde_json::Value> = serde_json::from_str(&read).unwrap();
+        assert_eq!(rows.iter().find(|row| row["engine"] == "claude").unwrap()["engine_session_id"], "first");
+
+        // A switch that fails keeps the order of the rows.
+        session_set_field(&c, &id, "engine_session_id", Some("third")).unwrap();
+        let before = go(&id, "echo", None);
+        let kept = accounts(&c, &id);
+        assert_eq!(kept[1..], [thread("codex", "third"), thread("claude", "first"), thread(&personal, "second")]);
+        go(&id, "claude", Some("first"));
+        session_undo_switch(&c, &before, "claude", 4).unwrap();
+        assert_eq!(accounts(&c, &id), kept);
     }
 
     #[test]

@@ -112,7 +112,7 @@ try {
   meta = readMeta(sessionDir);
   const owner = meta?.provider_id ?? meta?.engine;
   if (owner && owner !== providerId) {
-    throw metadataError('metadata_identity', 'Session metadata belongs to a different agent. Restore it and try Resume again.');
+    throw metadataError('metadata_identity', 'Session metadata belongs to another provider. Pick a model of that provider to go on with it, or restore the correct metadata and try Resume again.');
   }
   if (meta?.assigning_engine_id) {
     throw metadataError('metadata_recovery', 'The agent session could not be verified. Try Resume in Herdsman to recover it.');
@@ -564,7 +564,8 @@ let immediatePromptId;
 
 function saveQueue(next, immediateId = immediatePromptId) {
   try {
-    fs.writeFileSync(queueFile + '.tmp', JSON.stringify(next), { mode: 0o600 });
+    // The kind of agent tells a later start whether the reasoning levels in the queue are of its own kind.
+    fs.writeFileSync(queueFile + '.tmp', JSON.stringify({ ...next, engine: args.engine }), { mode: 0o600 });
     fs.renameSync(queueFile + '.tmp', queueFile);
   } catch {
     diagnostic('runtime_queue_write_failed', log.seq);
@@ -1231,7 +1232,8 @@ if (hasSavedQueue) {
     ...entry,
     ...(entry.state === 'dispatching' && { state: 'uncertain' }),
     // Another kind of agent has other reasoning levels, and the user cannot change that of a message in the queue.
-    ...(kindChanged && { effort: undefined }),
+    // The app puts back the queue of a switch that it takes back, so its kind counts and not the last agent in the log.
+    ...((promptQueue.engine ? promptQueue.engine !== args.engine : kindChanged) && { effort: undefined }),
   }));
   try {
     // A message from Herdsman only waits for the user if they stopped the agent.

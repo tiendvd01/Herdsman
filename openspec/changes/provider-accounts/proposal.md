@@ -2,7 +2,7 @@
 
 ## Why
 
-Herdsman knows one Claude and one Codex: the login that each CLI has on this Mac. A second account, a CLI in another place or an endpoint that speaks the same protocol cannot be used, and nothing in the app says whether an agent is signed in, which version runs or that an update exists. When an account reaches its limit, the session can only go to the other agent, not to another account of the same one. T3 Code has a Providers page for this, and the user wants the same here.
+Herdsman knows one Claude and one Codex: the login that each CLI has on this Mac. A second account, a CLI in another place or an endpoint that speaks the same protocol cannot be used, and nothing in the app says whether an agent is signed in, which version runs or that an update exists. When an account reaches its limit, the session can only go to the other agent, not to another account of the same one. A Providers page in Settings should manage these accounts.
 
 ## What Changes
 

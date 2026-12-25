@@ -105,6 +105,7 @@ async function show(session: Session, log: Record<string, unknown>[], { ended, s
     if (command === 'session_list_models') return { models: [], current: null };
     if (command === 'session_list_commands') return { commands: [] };
     if (command === 'session_switch_agent') return new Promise<Session>((done) => { resolve = done; });
+    if (command === 'session_resume') return new Promise(() => {});
     if (['orchestration_workers', 'project_list', 'worktree_list', 'session_background_tasks'].includes(command)) return [];
     return null;
   });
@@ -209,6 +210,26 @@ describe('a session whose agent has ended', () => {
     expect(removeQueued().disabled).toBe(false);
     expect(screen.queryByText('Personal was removed')).toBeNull();
     expect(screen.getByText('Switched from Personal to Claude')).toBeTruthy();
+  });
+
+  it('keeps the picker off while it resumes', async () => {
+    await show(ended(), log, { ended: true });
+    fireEvent.click(await screen.findByRole('button', { name: 'Resume' }));
+    expect(await screen.findByRole('button', { name: /Resuming…/ })).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: /^Model: / }).disabled).toBe(true);
+  });
+
+  it('goes on from the picker when the agent of a removed provider cannot be reached', async () => {
+    useProviderStore.setState({ providers: testProviders([testProvider({ removed: true })]) });
+    // The agent is idle, but runs with another account.
+    const { count, events } = await show(testSession({ provider_id: 'personal', model: 'claude-opus-5-5' }), [start('personal'), say('Plan it')]);
+    const refused = 'The agent of this session runs with another account. Resume the session to start it with the right one.';
+    events([], { closed: true, error: refused });
+    expect(await screen.findByText(refused)).toBeTruthy();
+    openPicker();
+    expect(rail('Claude').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(await screen.findByRole('option', { name: /Opus/ }));
+    await waitFor(() => expect(count('session_switch_agent')).toBe(1));
   });
 
   it('asks to turn a provider on when there is no other one', async () => {

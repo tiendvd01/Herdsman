@@ -39,7 +39,7 @@ Alternatives: rows in `settings` (any page can read and write these through `set
 `engine` stays the kind, and about 60 places that ask what an agent can do stay as they are. New is the account:
 
 - `sessions.provider_id`, nullable, read as `COALESCE(provider_id, engine)`. A trigger sets it to NULL when an update changes `engine` and leaves `provider_id` alone. Only the previous version does that, and it runs the default account.
-- `session_agents` is rebuilt with a nullable `provider_id` and a plain index instead of the primary key `(session_id, engine)`. With the old key, going from A over B to Codex fails after the agent has stopped. A unique index would refuse what the previous version writes. The new code deletes the row of a provider before it inserts one and reads the rows in the order of their age.
+- `session_agents` is rebuilt with a nullable `provider_id` and a plain index instead of the primary key `(session_id, engine)`. With the old key, going from A over B to Codex fails after the agent has stopped. A unique index would refuse what the previous version writes. The new code deletes the row of a provider before it inserts one and reads the rows in the order of their age. The row of a provider from the start gets the lowest rowid, because the previous version goes on with the first row of a kind, which must be the thread of the default account.
 - `meta.json` gets `provider_id`, `session_started` gets `provider_id`, `agent_switched` gets `from_provider_id` and `to_provider_id`, and the hello of the sidecar gets `provider_id`. `engine`, `from` and `to` keep their meaning. `usage_snapshot.provider` is an enum of kinds and stays: another value makes a log unreadable, also for the previous version.
 - The hc label `herdsman.engine` stays the kind, because it decides which terminal belongs to a session.
 
@@ -47,7 +47,7 @@ Alternative: put the provider id into `engine`. Every check for a kind would the
 
 ### Every connection to an agent checks the account
 
-`exchange_agent_hello` already compares the session. It now also compares the provider, with the engine where the hello has none. So messages, wakes and views refuse an agent of another account, which can run after a failed way back or because the previous version resumed the session. Resuming stops such an agent and starts the right one. A check on resume alone would not help, because messages do not go through it.
+`exchange_agent_hello` already compares the session. It now also compares the provider, with the engine where the hello has none. So messages, wakes and views refuse an agent of another account, which can run after a failed way back or because the previous version resumed the session. Resuming stops such an agent and starts the right one, and a switch stops it too. A check on resume alone would not help, because messages do not go through it.
 
 ### The folder of a provider never changes
 
@@ -117,18 +117,18 @@ Alternatives: classes with inheritance (the engines share almost nothing but the
 
 `session_switch_agent` takes a provider id. Compared with today:
 
-1. "Same agent" compares provider ids. Before the locks, the launch of the new provider is resolved and its sign-in is checked, for both kinds. Nothing has stopped yet when one of them fails.
+1. "Same agent" compares provider ids. Before the locks, the launch of the new provider is resolved and its sign-in is checked, for both kinds, without the newest version from the registry. Nothing has stopped yet when one of them fails. The launch of the current provider is resolved there too when its agent runs, because a failed switch starts it again under the lock.
 2. The earlier thread is looked for with the provider that the session goes to, in its folder. Between two accounts it is the record that moves, never the transcript: Claude Code refuses to go on with the session of another account in recent versions, and Codex encrypts its reasoning for one account.
 3. The mode is only mapped when the kind changes. Within a kind the effort goes along, and the check whether the model has it stays.
-4. `follow_switch`, `prepare` and the check in the sidecar compare provider ids. `follow_switch` says whether the provider changed, and MCP servers and skills are chosen again then, with the folder of the new provider, also on the way back. `engine_since_seq` keeps out what the earlier account said about itself, as before.
+4. `follow_switch`, `prepare` and the check in the sidecar compare provider ids. `follow_switch` says whether the provider changed, and MCP servers and skills are chosen again then, with the folder of the new provider, also on the way back. The folder of the session notes in `skills-provider` for which Claude provider they were chosen, so that a start of another provider that failed leaves no choice behind. `engine_since_seq` keeps out what the earlier account said about itself, as before.
 
 New is the switch of a session whose agent has ended:
 
 5. Its folder is brought back first, as when it is resumed, and `follow_switch` runs for the provider in the database, because the app may have ended in the middle of an earlier switch. The thread is taken from `meta.json` only when that names the provider that leaves.
 6. While `meta.json` holds an unfinished edit, the switch is refused with the advice to resume once, unless the provider was removed.
 7. A conversation from History and a fork have neither an engine in `meta.json` nor an agent in the log until they run. `follow_switch` therefore recognises metadata without a provider by its thread, and notes the provider that left as `previous` in the new metadata. The sidecar writes `agent_switched` from that note when the log names no agent.
-8. After the start the session is listed and its view opened again, as after a resume. Messages in the queue wait for the user, as after a restart, and lose their effort when the kind changes.
-9. When the new agent does not start, the database and `meta.json` are put back and the session stays ended. The window leaves out a last switch line whose provider is not the one of the session.
+8. After the start the session is listed and its view opened again, as after a resume. Messages in the queue wait for the user, as after a restart, and lose their effort when the kind changes. The queue notes the kind that saved it, which decides this.
+9. When the new agent does not start, the database, `meta.json` and the queue are put back and the session stays ended. An agent of a removed provider is not started again. The window leaves out a last switch line whose provider is not the one of the session.
 
 The record names agents by their kind. The text is compared with the stored transcript when a message is edited, so a renamed account must not change it, and the name of an account is nobody's business but the user's.
 
@@ -151,7 +151,7 @@ The folders of all Claude providers that are on, without duplicates, are read in
 ### State, sign-in and update
 
 - `status` runs the CLI for its version and its account and asks the npm registry for the newest version, all at once. The registry gets 5 s and may fail; Claude is compared with the tag `stable`, which every kind of installation can reach. The probe has 35 s, and nothing ends the CLI earlier.
-- Signing in runs `claude auth login` or `codex login` in a floating terminal of hc, shown in a dialog. The CLIs open the browser themselves and may ask for a code, which a terminal covers without code for each of them. While the dialog is open the state is checked every 3 s, and the dialog closes when the account is there. It is only offered where the provider has a sign-in of its own: for the two from the start and with a folder.
+- Signing in runs `claude auth login` or `codex login` in a floating terminal of hc, shown in a dialog. The CLIs open the browser themselves and may ask for a code, which a terminal covers without code for each of them. While the dialog is open the state is checked every 3 s, and the dialog closes when the account is there. It is only offered where the provider has a sign-in of its own: for the two from the start and with a folder. The file with the settings of the sign-in is deleted by the probe when it reads it, and by the backend 30 s after the terminal started, in case the terminal ended first. When the account before the sign-in is not known, the dialog waits for the CLI to end.
 - Updating runs `<program> update` with the variables of the user but without the folder of the provider. The CLI knows how it was installed. Programs below `runtimes/` in the data folder are pinned by the app and offer no update.
 
 ### The window keeps the providers in a small store
@@ -199,6 +199,8 @@ Sidecar: `--engine <kind> --provider-id <id> --binary <path> --provider-file <pa
 ## Risks / Trade-offs
 
 - [The previous version opens a session of an added account] → It starts it with the default account, where the thread is not found. It cannot be told about providers. Rows that it writes stay right, and this version refuses to talk to such an agent.
+- [The previous version undoes a failed switch of a session of an added account] → `meta.json` still names that account while the database names the default one, and Resume refuses with the advice to pick a model of that provider, which goes on with its thread.
+- [A Claude provider has only an address of its own, or only a folder] → A settings file, also that of a repository, can still send its requests to another address. `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST` would also make the CLI leave out the sign-in of the folder, so it is only set with a key or token of the provider.
 - [The previous version runs at the same time and answers the tools of agents, because the first app that starts owns their socket] → It starts workers with the default account. As with every new field of these tools today.
 - [An agent, a hook or an MCP server can read and print the variables of its provider] → The app does not store or show a secret itself, but it cannot keep it from the program that needs it. Claude Code could hide variables from commands, but then a `claude` that an agent starts would use the default account.
 - [Launch arguments of Claude use an SDK option that is documented for the JavaScript runtime only] → A contract test holds the order, and the SDK version is pinned.

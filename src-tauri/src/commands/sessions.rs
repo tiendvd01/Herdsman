@@ -981,6 +981,11 @@ pub async fn switch_agent(st: &AppState, id: &str, provider: &str, model: Option
     // They can wait for a download, the user or the network, so they come before the locks. Nothing has stopped when one fails.
     crate::providers::launch(st, provider).await?;
     crate::providers::require_sign_in(st, provider).await?;
+    let current = store::session_get(&st.db.lock(), id)?;
+    if agent::session_terminals(st, &current).await.is_ok_and(|terms| matches!(live_session_terminal(&terms), Ok(Some(_)))) {
+        // A failed switch starts this agent again under the lock, where a dialog of macOS would hold back every session.
+        let _ = crate::providers::launch(st, &current.provider_id).await;
+    }
     let _lifecycle = crate::folder_terminal::LIFECYCLE.lock().await;
     let mut before = store::session_get(&st.db.lock(), id)?;
     let _session_lock = agent::lock_session_lifecycle(st, &before)?;
@@ -1001,6 +1006,10 @@ pub async fn switch_agent(st: &AppState, id: &str, provider: &str, model: Option
             Err(error) if error.code == "unknown_command" => {
                 return Err(AppError::new("unsupported", "Restart this session to change its agent."));
             }
+            // It runs with another account and takes no commands, so it ends through hc as on a resume.
+            Err(error) if error.code == "provider_other" => {
+                stop_session_runtime(st, &before, None).await?;
+            }
             Err(error) => return Err(error),
         }
     }
@@ -1012,6 +1021,8 @@ pub async fn switch_agent(st: &AppState, id: &str, provider: &str, model: Option
     crate::session_metadata::follow_switch(&dir, &before)?;
     // Whatever goes wrong from here on, the session gets its agent back.
     let metadata = crate::session_metadata::stored(&dir).unwrap_or_default();
+    // The new agent drops reasoning levels of another kind of agent from the queue when it starts.
+    let queue = std::fs::read(dir.join("prompt-queue.json")).ok();
     let editing = |meta: &Value| ["pending_claude_rewind", "pending_codex_rewind"].iter().any(|key| !meta[*key].is_null());
     if ended && !removed && metadata.as_ref().is_some_and(editing) {
         return Err(AppError::new("edit_unfinished", "An edited message is not finished yet. Resume the session once, then change its agent."));
@@ -1039,10 +1050,15 @@ pub async fn switch_agent(st: &AppState, id: &str, provider: &str, model: Option
                 // Has more than the database, such as the speed.
                 let _ = crate::session_metadata::write(&dir, &metadata);
             }
-            // An agent that had ended stays so.
-            let started = if ended { Ok(()) } else { start_other_agent(st, &restored).await };
-            set_running(st, &restored, !ended && started.is_ok())?;
+            if let Some(queue) = &queue {
+                let _ = std::fs::write(dir.join("prompt-queue.json"), queue);
+            }
+            // An agent that had ended stays so, and one of a removed provider cannot start again.
+            let restart = !ended && !removed;
+            let started = if restart { start_other_agent(st, &restored).await } else { Ok(()) };
+            set_running(st, &restored, restart && started.is_ok())?;
             return Err(AppError::new("agent_switch_failed", match started {
+                _ if removed => format!("The agent did not start. Go on with a model of another provider. {}", error.message),
                 Ok(()) => format!("The agent did not start, so the session keeps the one it had. {}", error.message),
                 Err(_) => format!("The agent did not start. Resume the session to go on with the one it had. {}", error.message),
             }));

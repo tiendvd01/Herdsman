@@ -3,14 +3,14 @@ import { run } from '../../launch.mjs';
 import { InputQueue, modelOptions, resolveClaudeCodeExecutable } from './engine.mjs';
 
 /** Asks a CLI that gets no message, and ends it with the answer. */
-async function askClaude({ binary, args, cwd }, runQuery, options, question) {
+async function askClaude({ chosen, args, cwd }, runQuery, options, question) {
   const prompt = new InputQueue();
   const abortController = new AbortController();
   const stream = runQuery({
     prompt,
     options: {
       cwd, persistSession: false, abortController, ...options,
-      pathToClaudeCodeExecutable: binary ?? resolveClaudeCodeExecutable(),
+      pathToClaudeCodeExecutable: chosen ?? resolveClaudeCodeExecutable(),
       ...(args && { executableArgs: args }),
     },
   });

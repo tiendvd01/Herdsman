@@ -47,6 +47,24 @@ describe('loadProviders', () => {
     expect(names()).toEqual(['Claude', 'Personal', 'Codex']);
   });
 
+  it('ends each call with the newest list, also when an older answer failed', async () => {
+    let older = (_: Error) => {};
+    let newer = (_: Provider[]) => {};
+    vi.spyOn(api, 'providerList')
+      .mockReturnValueOnce(new Promise((_, reject) => { older = reject; }))
+      .mockReturnValueOnce(new Promise((resolve) => { newer = resolve; }));
+    let ended = false;
+    // As the dialog that added a provider, while the event of the change loads the list again.
+    const first = loadProviders().then(() => { ended = true; });
+    const second = loadProviders();
+    older(new Error('No database'));
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(ended).toBe(false);
+    newer(testProviders());
+    await Promise.all([first, second]);
+    expect(names()).toEqual(['Claude', 'Personal', 'Codex']);
+  });
+
   it('loads after each change', async () => {
     let list = testProviders();
     mockWindows('main');

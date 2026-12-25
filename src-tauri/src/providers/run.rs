@@ -16,6 +16,10 @@ use std::path::{Path, PathBuf};
 pub(crate) const LAUNCH_FILE: &str = "provider-launch";
 const PROBE_SECONDS: u32 = 35;
 const UPDATE_SECONDS: u32 = 600;
+/// How long the CLI of a sign-in has to read its settings, which it deletes then itself.
+const SIGN_IN_READ: std::time::Duration = std::time::Duration::from_secs(if cfg!(test) { 1 } else { 30 });
+/// Names under the prefixes of an account that choose no account, such as a model.
+const NOT_ACCOUNT: [&str; 6] = ["ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_*", "ANTHROPIC_SMALL_FAST_MODEL*", "ANTHROPIC_LOG", "ANTHROPIC_BETAS", "OPENAI_LOG"];
 
 /// What an agent of a provider gets beside the environment of hc. Without `Debug`, because `env` can hold secrets.
 #[derive(Default, Serialize)]
@@ -129,7 +133,9 @@ fn environment(runtime: Runtime, home: Option<&str>, mut env: BTreeMap<String, S
         Runtime::Claude => ["ANTHROPIC_*", "CLAUDE_CODE_OAUTH_*", "CLAUDE_CODE_USE_*", "CLAUDE_SECURESTORAGE_CONFIG_DIR"],
         Runtime::Codex => ["OPENAI_*", "CODEX_ACCESS_TOKEN", "CODEX_API_KEY", "CODEX_SQLITE_HOME"],
     };
-    let own_account = env.keys().any(|name| account.iter().any(|pattern| matches(pattern, name)));
+    let own_account = env.keys().any(|name| {
+        account.iter().any(|pattern| matches(pattern, name)) && !NOT_ACCOUNT.iter().any(|pattern| matches(pattern, name))
+    });
     let own_key = ["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"].iter().any(|name| env.get(*name).is_some_and(|value| !value.is_empty()));
     // What the user set themselves stays.
     let mut set = |name: &str, value: &str| { env.entry(name.to_owned()).or_insert_with(|| value.to_owned()); };
@@ -282,12 +288,18 @@ fn managed(st: &AppState, program: &Path) -> bool {
 }
 
 pub async fn status(st: &AppState, id: &str) -> AppResult<Status> {
+    status_with(st, id, true).await
+}
+
+/// `newest` asks the registry for the newest version too, which can wait for the network.
+async fn status_with(st: &AppState, id: &str, newest: bool) -> AppResult<Status> {
     let provider = active(&st.db.lock(), id)?;
     let Some(program) = installed_program(st, &provider)? else {
         return Ok(Status { home: provider.home(), ..Status::default() });
     };
     let launch = launch_with(st, &provider, Some(program.clone()), true).await?;
-    let mut status: Status = serde_json::from_value(ask(st, &provider, &launch, &data_dir(st), &["status"], PROBE_SECONDS).await?)?;
+    let question: &[&str] = if newest { &["status"] } else { &["status", "quick"] };
+    let mut status: Status = serde_json::from_value(ask(st, &provider, &launch, &data_dir(st), question, PROBE_SECONDS).await?)?;
     status.managed = managed(st, &program);
     if status.managed {
         status.newest = None;
@@ -304,7 +316,7 @@ pub async fn status(st: &AppState, id: &str) -> AppResult<Status> {
 
 /// Refuses a provider to which nobody is signed in. What cannot be found out does not keep an agent from starting.
 pub async fn require_sign_in(st: &AppState, id: &str) -> AppResult<()> {
-    if id == ECHO || !status(st, id).await.is_ok_and(|status| status.signed_in == Some(false)) {
+    if id == ECHO || !status_with(st, id, false).await.is_ok_and(|status| status.signed_in == Some(false)) {
         return Ok(());
     }
     let provider = get(&st.db.lock(), id)?;
@@ -326,6 +338,12 @@ pub async fn sign_in(st: &AppState, id: &str) -> AppResult<Terminal> {
     let started = crate::folder_terminal::create_floating(hc, &argv, &user_home().to_string_lossy()).await;
     if started.is_err() {
         let _ = std::fs::remove_file(&file);
+    } else {
+        // A terminal that stops before the CLI has read the file would leave its secrets on the disk.
+        tokio::spawn(async move {
+            tokio::time::sleep(SIGN_IN_READ).await;
+            let _ = std::fs::remove_file(file);
+        });
     }
     started
 }
@@ -438,6 +456,10 @@ mod tests {
         for runtime in [Runtime::Claude, Runtime::Codex] {
             assert_eq!(variables(runtime, None, &[]), (json!({}), vec![]));
             assert_eq!(variables(runtime, None, &[("HTTPS_PROXY", "proxy")]), (json!({"HTTPS_PROXY": "proxy"}), vec![]));
+        }
+        // A model chooses no account.
+        for name in ["ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_SMALL_FAST_MODEL"] {
+            assert_eq!(variables(Runtime::Claude, None, &[(name, "opus")]).1, Vec::<&str>::new(), "{name}");
         }
     }
 
@@ -676,6 +698,11 @@ mod tests {
             "account": "me@example.test", "plan": null, "method": "subscription", "problem": null,
         }));
         assert!(st.signed_out.lock().contains(&provider.id));
+        assert_eq!(app.argv().unwrap().last().unwrap(), "status");
+        // The check before a start does not wait for the newest version.
+        assert_eq!(require_sign_in(st, &provider.id).await.unwrap_err().code, "provider_signed_out");
+        let argv = app.argv().unwrap();
+        assert_eq!(argv[argv.len() - 2..], ["status", "quick"]);
         for (known, out) in [(json!(true), false), (json!(false), true), (json!(null), false)] {
             app.answer(0, &answer(known), "");
             status(st, &provider.id).await.unwrap();
@@ -706,7 +733,9 @@ mod tests {
         assert!(file.file_name().unwrap().to_str().unwrap().starts_with(LAUNCH_FILE), "the sweep finds it");
         let handed: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
         assert_eq!(handed, launch(st, &provider.id).await.ok().unwrap().for_probe());
-        std::fs::remove_file(file).unwrap();
+        // Also when the terminal stops before the CLI has read it.
+        tokio::time::sleep(SIGN_IN_READ * 2).await;
+        assert!(!file.exists());
 
         app.answer(0, r#"{"error": {"kind": "busy", "message": "no"}}"#, "");
         assert_eq!(sign_in(st, &provider.id).await.unwrap_err().code, "hc_busy");

@@ -1,5 +1,5 @@
 // The settings of one provider. Switches and models are saved at once, texts with their button.
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useMutation, useMutationState, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { open } from '@tauri-apps/plugin-dialog';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -59,9 +59,11 @@ function accountText({ binary, signed_in, account, plan, method }: ProviderStatu
 
 /** Names of variables that choose an account, by agent, as the backend counts them. */
 const ACCOUNT: Partial<Record<Engine, RegExp>> = {
-  claude: /^(ANTHROPIC_|CLAUDE_CODE_OAUTH_|CLAUDE_CODE_USE_)/,
-  codex: /^(OPENAI_|CODEX_ACCESS_TOKEN$|CODEX_API_KEY$)/,
+  claude: /^(ANTHROPIC_|CLAUDE_CODE_OAUTH_|CLAUDE_CODE_USE_|CLAUDE_SECURESTORAGE_CONFIG_DIR$)/,
+  codex: /^(OPENAI_|CODEX_ACCESS_TOKEN$|CODEX_API_KEY$|CODEX_SQLITE_HOME$)/,
 };
+/** Names under those prefixes that choose no account, such as a model. */
+const NOT_ACCOUNT = /^(ANTHROPIC_MODEL$|ANTHROPIC_DEFAULT_|ANTHROPIC_SMALL_FAST_MODEL|ANTHROPIC_LOG$|ANTHROPIC_BETAS$|OPENAI_LOG$)/;
 
 function State({ provider, status: { data, isPending, error } }: { provider: Provider; status: Status }) {
   const { id, engine, home, env } = provider;
@@ -71,8 +73,11 @@ function State({ provider, status: { data, isPending, error } }: { provider: Pro
     mutationKey: ['provider-update', id],
     mutationFn: () => api.providerUpdate(id),
     networkMode: 'always',
-    // Other providers can run the same program.
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['provider-status'] }),
+    // Other providers can run the same program, but the update only waits for its own check.
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['provider-status'] });
+      return qc.refetchQueries({ queryKey: ['provider-status', id] }, { cancelRefetch: false });
+    },
   });
   // An update takes a while, so it is found again after another provider was on view.
   const updates = useMutationState({ filters: { mutationKey: ['provider-update', id] }, select: ({ state }) => state });
@@ -82,20 +87,27 @@ function State({ provider, status: { data, isPending, error } }: { provider: Pro
   const said = last?.error ? errMsg(last.error) : !updating && outdated && String(last?.data ?? '');
   const problem = error ? errMsg(error) : data?.problem;
   const unknown = isPending ? 'Checking…' : undefined;
+  const version = useRef<HTMLSpanElement>(null);
+  const wasOutdated = useRef(outdated);
+  useEffect(() => {
+    // The Update button goes once the version is current, and the focus would go with it.
+    if (wasOutdated.current && !outdated && (document.activeElement ?? document.body) === document.body) version.current?.focus();
+    wasOutdated.current = outdated;
+  }, [outdated]);
   return (
     <>
       <Row label="Account" hint={<>
         {data ? accountText(data) : unknown ?? 'Could not find out who is signed in.'}
-        {id !== engine && !home && !env.some(({ name }) => ACCOUNT[engine]?.test(name)) && ` It uses the sign-in of ${main.name}.`}
+        {id !== engine && !home && !env.some(({ name }) => ACCOUNT[engine]?.test(name) && !NOT_ACCOUNT.test(name)) && ` It uses the sign-in of ${main.name}.`}
       </>}>
         {(id === engine || home) && <ProviderSignIn provider={provider} />}
       </Row>
-      <Row label="Version" hint={!data ? unknown ?? 'Could not find out the version.'
+      <Row label="Version" hint={<span ref={version} tabIndex={-1} className="outline-none">{!data ? unknown ?? 'Could not find out the version.'
         : !data.binary ? 'Not installed. Herdsman downloads it when it is first needed.' : <>
           {data.version ?? 'Unknown'}
           {outdated && `. Version ${data.newest} is available. Agents that run keep theirs.`}
           {data.managed && '. Downloaded by Herdsman. An installation of your own takes its place.'}
-        </>}>
+        </>}</span>}>
         {outdated && (
           <Button size="sm" variant="outline" disabled={updating} onClick={() => update()}>
             {updating && <Spinner data-icon="inline-start" />}{updating ? 'Updating…' : 'Update'}
@@ -231,7 +243,7 @@ function Remove({ provider: { id, name, home }, onRemoved }: { provider: Provide
     mutationFn: () => api.providerRemove(id),
     networkMode: 'always',
     onSuccess: async () => {
-      await loadProviders();
+      await loadProviders().catch(console.error);
       onRemoved();
     },
     onError: (error) => toast(errMsg(error), 'error'),

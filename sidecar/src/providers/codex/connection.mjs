@@ -34,7 +34,7 @@ export function connectCodex({ binary = 'codex', args = [], cwd, herdsmanMcp, pa
       reject(Object.assign(new Error(`Codex App Server disconnected. ${reason}`), { disconnected: true }));
     }
     requests.clear();
-    onExit();
+    onExit(reason);
   }
   // Its last words can come after its end. A program that it has started can hold the pipe for longer, so nothing waits for that.
   const end = () => { ending ??= setTimeout(disconnected, 200); };

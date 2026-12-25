@@ -751,18 +751,24 @@ mod tests {
             let personal = crate::providers::add(&db, "claude", "Personal", None, root.join("personal").to_str()).unwrap().id;
             (store::session_insert(&db, &store::Folder::project(&project), &work, "ask", None).unwrap(), personal)
         };
-        // Only the second account has a skill of this name itself.
-        write_skill(&root.join("personal/skills"), "herdsman-test-review", "OWN");
+        // Only the first account has a skill of this name itself.
+        write_skill(&root.join("work/skills"), "herdsman-test-review", "OWN");
         let plugin = plugin_path(&st.session_dir(&session.id));
         // Without hc the start ends after the skills are staged.
         assert_eq!(crate::agent::spawn_new_sidecar(&st, &session).await.unwrap_err().code, "hc_missing");
-        assert!(plugin.is_dir());
+        assert!(!plugin.exists(), "the skill of the account wins");
         let meta = serde_json::json!({"engine": "claude", "provider_id": session.provider_id, "engine_session_id": "work-thread"});
         crate::session_metadata::write(&st.session_dir(&session.id), &meta).unwrap();
         let before = store::Session { engine_session_id: Some("work-thread".into()), ..session };
         let after = store::session_switch_agent(&st.db.lock(), &before, &personal, None, None, 0).unwrap();
         assert_eq!(crate::agent::spawn_sidecar(&st, &after).await.unwrap_err().code, "hc_missing");
-        assert!(!plugin.exists(), "the skill of the account wins");
+        assert!(plugin.is_dir());
+
+        // The second account does not start, so the session goes back with its metadata.
+        let restored = store::session_undo_switch(&st.db.lock(), &before, &personal, 0).unwrap();
+        crate::session_metadata::write(&st.session_dir(&restored.id), &meta).unwrap();
+        assert_eq!(crate::agent::spawn_sidecar(&st, &restored).await.unwrap_err().code, "hc_missing");
+        assert!(!plugin.exists(), "the skills of the account that failed do not stay");
     }
 
     #[test]

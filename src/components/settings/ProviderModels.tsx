@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Star, X } from 'lucide-react';
 import { useModelCatalog } from '@/components/composer/ModelPicker';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -24,6 +24,7 @@ export function ProviderModels({ provider, installed }: { provider: Provider; in
   const [search, setSearch] = useState('');
   const [added, setAdded] = useState('');
   const [refused, setRefused] = useState('');
+  const modelInput = useRef<HTMLInputElement>(null);
   const all = pickerModels({ models: catalog.data?.models ?? [], current: null }, { ...provider.models, hidden: [] });
   const values = all.map(({ value }) => value);
   const byDefault = findModel(catalog.data?.default_model, all);
@@ -85,10 +86,15 @@ export function ProviderModels({ provider, installed }: { provider: Provider; in
                 </div>
                 {custom.includes(value) && (
                   <Button variant="muted" size="icon-sm" aria-label={`Remove ${name}`} title="Remove"
-                    onClick={() => change((models) => ({
-                      hidden: without(models.hidden, value), favorites: without(models.favorites, value),
-                      order: without(models.order, value), custom: without(models.custom, value),
-                    }))}><X aria-hidden="true" /></Button>
+                    onClick={(event) => {
+                      const row = event.currentTarget.closest('li');
+                      change((models) => ({
+                        hidden: without(models.hidden, value), favorites: without(models.favorites, value),
+                        order: without(models.order, value), custom: without(models.custom, value),
+                      }));
+                      // The button goes, and its row too unless the CLI lists the model.
+                      requestAnimationFrame(() => (row?.isConnected ? row.querySelector('button') : modelInput.current)?.focus());
+                    }}><X aria-hidden="true" /></Button>
                 )}
                 <Button variant={favorite ? 'secondary' : 'muted'} size="icon-sm" aria-label={`Favorite ${name}`} aria-pressed={favorite} title="Favorite"
                   onClick={() => mark('favorites', value, !favorite)}><Star aria-hidden="true" className={cn(favorite && 'fill-current')} /></Button>
@@ -107,7 +113,7 @@ export function ProviderModels({ provider, installed }: { provider: Provider; in
         if (added.trim()) add();
       }}>
         <div className="flex flex-wrap gap-2">
-          <Input className="min-w-44 flex-1 font-mono" aria-label="Model ID" aria-describedby={refused ? `${id}-added` : undefined} placeholder="ID of a model that is not listed" value={added}
+          <Input ref={modelInput} className="min-w-44 flex-1 font-mono" aria-label="Model ID" aria-describedby={refused ? `${id}-added` : undefined} placeholder="ID of a model that is not listed" value={added}
             onChange={(event) => { setAdded(event.target.value); setRefused(''); }} />
           <Button type="submit" variant="outline" disabled={!added.trim()}>Add model</Button>
         </div>

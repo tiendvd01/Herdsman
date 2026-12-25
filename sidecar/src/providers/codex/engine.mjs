@@ -170,13 +170,13 @@ export function createCodexEngine(ctx) {
   function connect() {
     const connection = connectCodex(ctx, (...args) => {
       if (rpc === connection) return onEvent(...args);
-    }, () => {
+    }, (reason) => {
       if (titleTurn?.connection === connection) titleTurn.resolve();
       if (rpc !== connection) return;
       for (const controller of approvals.values()) controller.abort();
       if (!stopped) {
         activity.finishTurn('unknown');
-        fail(new Error('Codex disconnected. Resume the session to reconnect.'));
+        fail(new Error(`Codex disconnected. ${reason} Resume the session to reconnect.`));
       }
       active?.();
     });
@@ -540,7 +540,8 @@ export function createCodexEngine(ctx) {
       }
     }
   });
-  initialized.catch((error) => { if (!stopped) fail(error); });
+  // The end of the connection already says why.
+  initialized.catch((error) => { if (!stopped && !error.disconnected && !error.unavailable) fail(error); });
 
   async function projectSkills() {
     const connection = rpc;

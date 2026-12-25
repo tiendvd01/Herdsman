@@ -72,6 +72,11 @@ test('the state of Claude says who is signed in, also when the CLI ends with an 
     assert.deepEqual(answer, { version: '2.1.358', newest: '9.8.7', ...expected, home: s.home, problem: null }, reason);
   }
   assert.equal(s.asked(), 'https://registry.npmjs.org/@anthropic-ai/claude-code/stable');
+  // The check before a start does not wait for the registry.
+  fs.rmSync(`${path.join(s.dir, 'registry.json')}.url`);
+  const quick = s.ask('status', {}, 'quick');
+  assert.deepEqual([quick.answer?.newest, quick.answer?.signed_in], [null, false], quick.reason);
+  assert.ok(!fs.existsSync(`${path.join(s.dir, 'registry.json')}.url`));
   // These commands refuse the arguments that a session gets.
   assert.deepEqual([...new Set(s.calls().map(({ args }) => args.join(' ')))].sort(), ['--version', 'auth status --json']);
 });
@@ -138,6 +143,9 @@ test('models, usage and conversations are asked with the arguments of the user',
     default_model: 'claude-big', default_reasoning_efforts: [{ value: 'low' }, { value: 'high' }],
   });
   assert.deepEqual(claude.ask('usage').answer.limits, { seven_day: { pct: 7, resets_at: null } });
+  // Where the app names no program, the probe looks for one as a session does, not on the PATH alone.
+  const own = claude.ask('models', { binary: undefined, path: claude.home, env: { ...claude.launch.env, HERDSMAN_CLAUDE_PATH: claude.binary } });
+  assert.equal(own.answer?.default_model, 'claude-big', own.reason);
   assert.ok(claude.calls().every(({ args }) => args[0] === '--of-the-user'));
   assert.deepEqual(claude.ask('running').answer, [{ sessionId: 'running-1', kind: 'interactive' }]);
   assert.deepEqual(claude.calls().at(-1).args, ['agents', '--json']);

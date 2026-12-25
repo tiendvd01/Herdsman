@@ -126,6 +126,8 @@ export function SessionView({ session, visible = true }: { session: Session; vis
   const stopped = !opening && !!view?.closed && over;
   // Nobody can start the agent of a provider that was removed, but the session can go on with another one.
   const orphaned = stopped && provider.removed && !cannotContinue;
+  // A view of a removed provider that failed, for example on an agent of another account, is left like an ended one.
+  const leaves = provider.removed && !!view?.error;
   // An agent that still runs in a folder that is gone starts again with the next message, where the notice says.
   const moves = !opening && !view?.closed && folderGone && !busy;
   const needsResume = (stopped || moves) && !cannotContinue && !orphaned;
@@ -289,8 +291,8 @@ export function SessionView({ session, visible = true }: { session: Session; vis
         unavailable={cannotContinue ? 'The project folder no longer exists.' : switching ? 'Changing the agent…' : orphaned ? pickProvider : undefined}
         onNeedResume={needsResume ? resume : undefined}
         // Until the conversation is loaded, only the status tells that the agent does not run.
-        ended={stopped || (over && !view?.loaded)}
-        onSwitched={stopped && !cannotContinue && !switching && !view?.error ? reopen : undefined}
+        ended={stopped || leaves || (over && !view?.loaded)}
+        onSwitched={((stopped && !view?.error) || leaves) && !cannotContinue && !switching && !resuming ? reopen : undefined}
         onSend={() => setSendCount((count) => count + 1)}
         agentName={agentName}
         branch={branch && !folderGone && (session.worktree

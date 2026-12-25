@@ -31,7 +31,15 @@ static NEXT_DELIVERY: AtomicU64 = AtomicU64::new(1);
 /// Returns whether the metadata was recovered, and whether the provider changed since the last start.
 fn prepare_session_storage(st: &AppState, s: &Session, fresh: bool) -> AppResult<(bool, bool)> {
     let dir = st.session_dir(&s.id);
-    let changed = crate::session_metadata::follow_switch(&dir, s)?;
+    // Skills and servers may have been chosen for another provider by a start that failed.
+    let chosen = dir.join("skills-provider");
+    let claude = s.engine == "claude";
+    let changed = crate::session_metadata::follow_switch(&dir, s)?
+        || (claude && std::fs::read_to_string(&chosen).is_ok_and(|provider| provider != s.provider_id));
+    if claude && (fresh || changed) {
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(&chosen, &s.provider_id)?;
+    }
     let recovered = crate::session_metadata::prepare(&dir, &s.engine, &s.provider_id, s.engine_session_id.as_deref(), s.engine_since_seq, fresh)?;
     let startup_error = dir.join("metadata-startup-error");
     match std::fs::remove_file(&startup_error) {

@@ -700,19 +700,20 @@ pub(crate) async fn call(
             }
             // Refuse now. The coordinator would end its turn and wait for a worker that cannot start.
             base_branch(&session).await?;
-            // After the reservation, so that a repeated request gets its worker.
-            let (worker, is_new) = reserve(&st.db.lock(), &session.id, &input)?;
-            let receipt = serde_json::to_value(&worker)?;
-            if is_new {
+            // After the reservation, so that a repeated request gets its worker. One lock, so that no repeat sees a row that goes again.
+            let (worker, provider) = {
+                let db = st.db.lock();
+                let (worker, is_new) = reserve(&db, &session.id, &input)?;
                 // The account of the coordinator when it has this agent.
-                let provider = crate::providers::for_task(&st.db.lock(), &input.engine, Some(&session.provider_id));
-                let provider = match provider {
-                    Ok(provider) => provider,
-                    Err(error) => {
-                        fail(st, &worker.id, AppError::new(&error.code, error.message.clone()));
-                        return Err(error);
-                    }
-                };
+                let provider = is_new.then(|| crate::providers::for_task(&db, &input.engine, Some(&session.provider_id))).transpose();
+                if provider.is_err() {
+                    // No worker is made, so nothing tells the coordinator later that one ended.
+                    db.execute("DELETE FROM worker_dispatches WHERE id = ?1", [&worker.id])?;
+                }
+                (worker, provider?)
+            };
+            let receipt = serde_json::to_value(&worker)?;
+            if let Some(provider) = provider {
                 changed(st);
                 let st = st.clone();
                 tokio::spawn(async move {
@@ -930,10 +931,12 @@ mod tests {
         set(accounts[2].clone(), json!({"enabled": false})).await;
         let error = start("off", "claude").await.unwrap_err();
         assert_eq!((error.code.as_str(), error.message.as_str()), ("provider_off", "Claude is turned off in Herdsman. No Claude provider is on."));
-        let off: Vec<_> = list(&st, &st.db.lock(), &coordinator.id).unwrap().into_iter().filter(|worker| worker.state != "failed").collect();
-        assert!(off.is_empty(), "the request ends as a start that failed");
+        let ids: Vec<_> = list(&st, &st.db.lock(), &coordinator.id).unwrap().into_iter().map(|worker| json!(worker.id)).collect();
+        assert_eq!(ids.len(), 2, "no worker is made");
         // A repeated request gets its worker, also when no provider has its agent any more.
         assert_eq!(start("other", "claude").await.unwrap()["id"], other);
+        set(accounts[2].clone(), json!({"enabled": true})).await;
+        assert!(!ids.contains(&start("off", "claude").await.unwrap()["id"]), "the request starts once the agent is on");
     }
 
     #[tokio::test]

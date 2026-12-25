@@ -16,7 +16,8 @@ async function readLaunch() {
     const launch = action === 'login' ? readPrivateFile(argument) : JSON.parse(await text(process.stdin));
     if (launch.path) process.env.PATH = launch.path;
     applyLaunch(launch);
-    return { binary: launch.binary ?? engine, args: launch.args, cwd: process.cwd() };
+    // `chosen` stays empty when the app names no program, so that an agent can look for its own as in a session.
+    return { binary: launch.binary ?? engine, chosen: launch.binary, args: launch.args, cwd: process.cwd() };
   } catch {
     // What a parser says can quote the text, which holds secrets.
     throw new Error('Could not read the settings of the provider. Try again.');
@@ -36,15 +37,15 @@ async function newestVersion(release) {
   return typeof version === 'string' ? version : null;
 }
 
-/** Asks for everything at once. A part that fails does not take the others with it. */
-async function status(launch, probes) {
-  const [version, account, newest] = await Promise.allSettled([
-    readVersion(launch.binary), probes.account(launch), newestVersion(probes.release),
+/** Asks for everything at once. A part that fails does not take the others with it. `newest` waits for the network. */
+async function status(launch, probes, newest) {
+  const [version, account, latest] = await Promise.allSettled([
+    readVersion(launch.binary), probes.account(launch), newest ? newestVersion(probes.release) : null,
   ]);
   const { plan, ...found } = account.value ?? { signed_in: null, account: null, method: null, home: null };
   const failed = [version, account].find((part) => part.status === 'rejected');
   return {
-    version: version.value ?? null, newest: newest.value ?? null, ...found,
+    version: version.value ?? null, newest: latest.value ?? null, ...found,
     plan: plan ? plan[0].toUpperCase() + plan.slice(1).replaceAll('_', ' ') : null,
     problem: failed ? reason(failed.reason) : null,
   };
@@ -70,7 +71,8 @@ try {
   const { probes } = await loadProvider(engine);
   const actions = {
     ...probes, update,
-    status: () => status(launch, probes),
+    // The check before a start only needs the account.
+    status: (_, argument) => status(launch, probes, argument !== 'quick'),
     login: () => login(launch, probes),
   };
   if (!probes || typeof actions[action] !== 'function') throw new Error(`The agent "${engine}" does not answer "${action}".`);
