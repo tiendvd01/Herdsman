@@ -371,7 +371,6 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
               <PullRequestDetails
                 key={`${detailKey}-${detail.start?.since}`}
                 ref={title}
-                projectId={detail.projectId}
                 account={detail.account}
                 summaryUpdatedAt={tracker.summaryUpdatedAt}
                 pull={detail.pull}

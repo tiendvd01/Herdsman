@@ -68,7 +68,7 @@ function serve(item: IssueItem | PullItem, permission = 'WRITE') {
 const renderDetails = (details: ReactNode) =>
   render(<QueryClientProvider client={new QueryClient()}><TooltipProvider>{details}<Toaster /></TooltipProvider></QueryClientProvider>);
 const renderPull = (role: PullRequest['role'] = '', listed: Partial<PullRequest> = {}) => renderDetails(
-  <PullRequestDetails pull={{ ...pull, role, ...listed }} projectId="p" number={4} repository="me/app" account="me" summaryUpdatedAt={0} onOpen={() => {}} />);
+  <PullRequestDetails pull={{ ...pull, role, ...listed }} number={4} repository="me/app" account="me" summaryUpdatedAt={0} onOpen={() => {}} />);
 const renderIssue = () => renderDetails(
   <IssueDetails issue={{ account: 'me', repository: 'me/app', number: 7, title: 'Crash', updatedAt: '2026-12-01T02:15:00Z' }} url="https://github.com/me/app/issues/7" toComment={false} headingRef={createRef()} actions={null} onOpen={() => {}} />);
 
@@ -132,7 +132,7 @@ it('says who merged and that it was approved, also for a pull request that no li
 
   serve({ ...pullItem, ...merged, reviewDecision: 'APPROVED' });
   const inbox = renderDetails(
-    <PullRequestDetails projectId="p" number={4} notificationTitle="Save drafts" repository="me/app" account="me" summaryUpdatedAt={0} onOpen={() => {}} />);
+    <PullRequestDetails number={4} notificationTitle="Save drafts" repository="me/app" account="me" summaryUpdatedAt={0} onOpen={() => {}} />);
   expect(await within(await screen.findByLabelText('Pull request progress')).findByText('Approved')).toBeTruthy();
   inbox.unmount();
 

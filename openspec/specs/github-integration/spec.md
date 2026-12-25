@@ -240,62 +240,9 @@ In the lists of all issues, of those assigned to the user and of those the user 
 - **WHEN** an issue was closed as not planned
 - **THEN** its row in the closed list says so
 
-### Requirement: An open pull request can be opened in a worktree
-The details of an open pull request SHALL offer "Open in worktree". It SHALL show a new session chat of the project whose place is the pull request, and SHALL create nothing before the user sends the first message. The user SHALL be able to choose another place there.
+### Requirement: A branch without a reachable pull request branch offers no push
+When a branch follows only the copy that the repository has of a pull request, the app SHALL offer no push for it, because a push would not update the pull request.
 
-#### Scenario: Open and send
-- **WHEN** the user chooses "Open in worktree" for pull request 12 and sends a message
-- **THEN** a session starts in a worktree that has the latest commit of the pull request
-- **AND** the actions that prepare new worktrees run in it
-
-#### Scenario: Nothing sent
-- **WHEN** the user chooses "Open in worktree" and goes elsewhere without a message
-- **THEN** no worktree, branch or remote was created
-
-#### Scenario: Code of someone else
-- **WHEN** the chat shows a pull request as its place
-- **THEN** it says that the actions that prepare new worktrees will run on the code of the pull request
-
-### Requirement: The worktree of a pull request has its branch
-The app SHALL fetch the head of the pull request. A pull request of the same repository SHALL use a local branch with the name of its head branch, and one from a fork a branch `pr-<number>-<head branch>`. The branch SHALL have the head branch as its upstream when that can be fetched, also when it existed before, so that a push from the app updates the pull request. The app MUST NOT offer a push that goes elsewhere. A worktree that has this branch SHALL be used instead of a new one.
-
-#### Scenario: Same repository
-- **WHEN** pull request 12 comes from feature/login of the same repository
-- **THEN** the session works on the local branch feature/login with the upstream origin/feature/login
-
-#### Scenario: Fork
-- **WHEN** pull request 12 comes from the branch patch of a fork
-- **THEN** the session works on the local branch pr-12-patch, whose upstream is that branch of the fork
-
-#### Scenario: Fork cannot be fetched
-- **WHEN** the fork was deleted or the user has no access to it
-- **THEN** the session starts from the head that the base repository has
-- **AND** the app says that a push does not update the pull request, and offers none
-
-#### Scenario: Worktree exists
-- **WHEN** a worktree of the project has the branch of the pull request
-- **THEN** the session works there, and no other worktree is created
-
-#### Scenario: Local branch is behind
-- **WHEN** the local branch exists without commits of its own and the pull request has newer ones
-- **THEN** the worktree has the latest commit of the pull request
-
-#### Scenario: Pull request was rewritten
-- **WHEN** the author force-pushed the pull request, also to take commits back, and the local branch has nothing that the user committed or pushed
-- **THEN** the worktree has the latest commit of the pull request, and the app says at which commit it was before
-
-#### Scenario: Ignored file in the way
-- **WHEN** the pull request adds a file that is an ignored file of the user in the worktree
-- **THEN** the file of the user stays, and the app says that the branch was not updated
-
-#### Scenario: Agent at work
-- **WHEN** another session works in the worktree of the pull request, which has newer commits
-- **THEN** its files do not change, and the app says that the worktree does not have the latest state
-
-#### Scenario: Local branch has commits of its own
-- **WHEN** the local branch and the pull request have both moved on
-- **THEN** the local branch keeps its commits, and the app says that it was not updated
-
-#### Scenario: Branch of the project folder
-- **WHEN** the branch is checked out in the project folder
-- **THEN** no session starts, and the app says why
+#### Scenario: Fork cannot be reached
+- **WHEN** the checked out branch follows the copy of pull request 12, whose fork was deleted
+- **THEN** the app offers no push

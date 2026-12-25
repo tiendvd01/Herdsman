@@ -19,7 +19,6 @@ use accounts::{Accounts, Signed};
 
 pub mod accounts;
 pub mod attachments;
-pub(crate) mod checkout;
 pub mod detail;
 pub mod items;
 pub mod mentions;
