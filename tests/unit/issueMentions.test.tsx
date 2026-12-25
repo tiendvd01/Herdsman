@@ -361,9 +361,11 @@ it('shares the unread flag between the views and opens an unread mention on its 
     await waitFor(() => expect(unread()).toEqual(['New mention']));
   }
 
-  // The bar offers what fits the selection, and a list copies the links of the issues.
+  // The bar comes with the first selected issue and offers what fits the selection. A list copies the links of the issues.
   expect(screen.queryByRole('group', { name: 'Selected issue actions' })).toBeNull();
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Select all issues' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Select org/app #1' }));
+  expect(actions().getByText('1 selected')).toBeTruthy();
+  fireEvent.click(actions().getByRole('checkbox', { name: 'Select all issues' }));
   expect(actions().getByText('2 selected')).toBeTruthy();
   await act(async () => { fireEvent.click(actions().getByRole('button', { name: 'Copy links' })); });
   expect(writeText).toHaveBeenCalledWith('https://github.com/org/app/issues/1\nhttps://github.com/org/app/issues/2');
