@@ -26,10 +26,6 @@ vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ onCloseReq
 vi.mock('@/components/layout/Sidebar', () => ({ Sidebar: () => <nav aria-label="Project sidebar" /> }));
 vi.mock('@/components/session/SessionPane', () => ({ SessionPane: () => <section aria-label="Session on view" /> }));
 vi.mock('@/components/panels/RightPanel', () => ({ RightPanel: () => <aside aria-label="Right panel" /> }));
-vi.mock('@/components/settings/SettingsView', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@/components/settings/SettingsView')>(),
-  SettingsView: ({ section }: { section: string }) => <><h1>Settings</h1><h2>Settings: {section}</h2></>,
-}));
 vi.mock('@/components/settings/ProjectSkillsSection', () => ({ ProjectSkillsSection: ({ projectId }: { projectId: string }) => <p>Project skill configuration: {projectId}</p> }));
 vi.mock('@/components/layout/ZoomIndicator', () => ({ ZoomIndicator: () => null }));
 vi.mock('@/lib/zoomShortcuts', () => ({ useZoomEffect: () => {} }));
@@ -326,24 +322,18 @@ it('opens a separate PR screen, filters content and routes unread events without
   }
 });
 
-it('keeps module headings in main and shows the Settings heading once', () => {
+it('opens Settings over the session on view and keeps module headings in main', () => {
   useUiStore.getState().setScreen('projects');
   useUiStore.getState().showSession('a', 'session-a');
-  native.invoke.mockResolvedValue({ projects: {}, notifications: [] });
+  native.invoke.mockImplementation(async (command) => command === 'theme_files' ? [] : { projects: {}, notifications: [] });
   render(<QueryClientProvider client={new QueryClient()}><TooltipProvider><AppShell /></TooltipProvider></QueryClientProvider>);
 
   fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
-  expect(screen.getByRole('button', { name: 'Settings', current: 'page' })).toBeTruthy();
-  const main = screen.getByRole('main');
-  const settingsNav = screen.getByRole('navigation', { name: 'Settings sections' });
-  expect(main.contains(settingsNav)).toBe(false);
-  expect(main.contains(screen.getByRole('heading', { name: 'Settings' }))).toBe(true);
-  expect(within(settingsNav.parentElement!).queryByText('Settings')).toBeNull();
-  expect(main.contains(screen.getByRole('heading', { name: 'Settings: appearance' }))).toBe(true);
-  fireEvent.click(within(settingsNav).getByRole('button', { name: 'Notifications' }));
-  expect(main.contains(screen.getByRole('heading', { name: 'Settings: notifications' }))).toBe(true);
+  const settings = screen.getByRole('dialog', { name: 'Settings Appearance' });
+  expect(useUiStore.getState()).toMatchObject({ screen: 'projects', sessionByProject: { a: 'session-a' } });
+  fireEvent.keyDown(settings, { key: 'Escape' });
   expect(screen.queryByRole('dialog')).toBeNull();
-  expect(screen.queryByRole('region', { name: 'Session on view' })).toBeNull();
+  expect(screen.getByRole('region', { name: 'Session on view' })).toBeTruthy();
 
   fireEvent.click(screen.getByRole('button', { name: 'Skills' }));
   expect(screen.getByRole('button', { name: 'Skills', current: 'page' })).toBeTruthy();
@@ -354,7 +344,6 @@ it('keeps module headings in main and shows the Settings heading once', () => {
   fireEvent.click(picker.getByRole('button', { name: 'Project B' }));
   expect(screen.getByRole('main').contains(screen.getByText('Project skill configuration: b'))).toBe(true);
   expect(useUiStore.getState()).toMatchObject({ projectId: 'a', sessionByProject: { a: 'session-a' } });
-  expect(screen.queryByRole('navigation', { name: 'Settings sections' })).toBeNull();
 
   fireEvent.click(screen.getByRole('button', { name: 'Pull Requests' }));
   expect(screen.queryByRole('navigation', { name: 'Select project' })).toBeNull();
@@ -368,7 +357,7 @@ it('keeps module headings in main and shows the Settings heading once', () => {
   expect(within(pullRequests).getByRole('button', { name: /Refresh/ })).toBeTruthy();
 
   fireEvent.click(screen.getByRole('button', { name: 'Projects' }));
-  expect(main.contains(screen.getByRole('heading', { name: 'Projects' }))).toBe(true);
+  expect(screen.getByRole('main').contains(screen.getByRole('heading', { name: 'Projects' }))).toBe(true);
 });
 
 it('keeps readable details through an offline refresh and removes them when access is lost', async () => {

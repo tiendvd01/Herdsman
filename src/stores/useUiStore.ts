@@ -11,7 +11,7 @@ export type Theme = 'system' | 'light' | 'dark';
 /** theme ids picked for Light and for Dark (built-in `light`/`paper`/`dark` or a custom theme file name). */
 export const isThemeId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 64;
 /** `project-list` shows every saved project, `projects` the one whose tab is selected. */
-export type Screen = 'project-list' | 'projects' | 'pull-requests' | 'issue-mentions' | 'notes' | 'skills' | 'mcp' | 'dashboard' | 'hc-terminals' | 'processes' | 'settings';
+export type Screen = 'project-list' | 'projects' | 'pull-requests' | 'issue-mentions' | 'notes' | 'skills' | 'mcp' | 'dashboard' | 'hc-terminals' | 'processes';
 export type RightTab = 'agents' | 'files' | 'project-files';
 
 interface LiveStatus {
@@ -179,6 +179,9 @@ interface UiState {
   setCompletionSound: (enabled: boolean) => void;
   setGitHubAccount: (account: string | null) => void;
   setScreen: (screen: Screen) => void;
+  /** Settings are a dialog over the screen on view (not persisted). */
+  settingsOpen: boolean;
+  setSettingsOpen: (open: boolean) => void;
   /** The ID of a GitHub notification whose issue the Issues screen has to open (not persisted). */
   issueToOpen: string | null;
   setIssueToOpen: (threadId: string | null) => void;
@@ -201,7 +204,7 @@ export const useUiStore = create<UiState>()(
       sessionByProject: {},
       newSessions: {},
       newSessionChats: {},
-      selectProject: (projectId) => set({ projectId, screen: 'projects' }),
+      selectProject: (projectId) => set({ projectId, screen: 'projects', settingsOpen: false }),
       showSession: (projectId, sessionId) => {
         get().selectProject(projectId);
         get().setSessionOnView(projectId, sessionId);
@@ -318,7 +321,9 @@ export const useUiStore = create<UiState>()(
       setNotesModel: (notesModel) => set({ notesModel }),
       noteDialog: null,
       setNoteDialog: (noteDialog) => set({ noteDialog }),
-      setScreen: (screen) => set({ screen }),
+      setScreen: (screen) => set({ screen, settingsOpen: false }),
+      settingsOpen: false,
+      setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
       issueToOpen: null,
       setIssueToOpen: (issueToOpen) => set({ issueToOpen }),
       zoomIn: () => set((s) => ({ zoom: nextZoom(s.zoom, 1), zoomFlash: { kind: 'zoom', at: Date.now() } })),

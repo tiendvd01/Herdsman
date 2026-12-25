@@ -129,7 +129,7 @@ export function useBackendEvents() {
         }
         const title = asks ? 'Agent has a question'
           : state === 'error' && kind === 'stopped_by_restart' ? 'Agent stopped when hc restarted' : NOTIFY[state];
-        const viewingSession = ui.screen === 'projects' && !!ui.projectId && ui.sessionByProject[ui.projectId] === session_id;
+        const viewingSession = ui.screen === 'projects' && !ui.settingsOpen && !!ui.projectId && ui.sessionByProject[ui.projectId] === session_id;
         if (title && (asks || prev !== state) && (!document.hasFocus() || !viewingSession)) {
           void sessionTitle().then((body) => notify(title, body, undefined, session_id)).catch(console.error);
         }

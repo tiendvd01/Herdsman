@@ -46,7 +46,6 @@ export function ProjectsSettingsSection() {
 
   return (
     <div className="flex flex-col gap-3">
-      <h2 className="font-display text-[15px] font-extrabold">Projects</h2>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-muted-foreground">Manage project folders and their settings.</p>
         <Button size="sm" onClick={() => setAdding(true)}><Plus data-icon="inline-start" /> Add or reopen project</Button>

@@ -8,7 +8,7 @@ import { effectiveShortcut, shortcutLabel, useShortcutBindings } from '@/lib/key
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { Bell, Bot, Check, ChevronDown, Folder, GitPullRequest, Keyboard, Minus, Monitor, Moon, Paintbrush, Plug, Plus, NotebookPen, Search, Sun } from 'lucide-react';
+import { Bell, Bot, Check, ChevronDown, Folder, GitPullRequest, Keyboard, Minus, Monitor, Moon, Paintbrush, Plug, Plus, NotebookPen, Search, Sun, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { api } from '@/lib/api';
 import { toast } from '@/components/ui/toast';
@@ -24,11 +24,10 @@ import { cssVars } from '@/theme/resolve';
 import { Tooltip } from '@/components/ui/tooltip';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
+import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { NotesSettingsSection } from './NotesSettingsSection';
-import { ModuleHeader } from '@/components/layout/ModuleHeader';
-import { SidebarLayout } from '@/components/layout/SidebarLayout';
 
 const SECTIONS = [
   { id: 'appearance', label: 'Appearance', Icon: Paintbrush, Content: AppearanceSection },
@@ -40,40 +39,66 @@ const SECTIONS = [
   { id: 'github', label: 'GitHub', Icon: GitPullRequest, Content: GitHubSettingsSection },
   { id: 'notes', label: 'Notes', Icon: NotebookPen, Content: NotesSettingsSection },
 ] as const;
-export type SettingsSection = (typeof SECTIONS)[number]['id'];
+type SettingsSection = (typeof SECTIONS)[number]['id'];
 
-export function SettingsSidebar({ section, onSelect }: {
-  section: SettingsSection;
-  onSelect: (section: SettingsSection) => void;
-}) {
+/** Lies over the screen on view, which stays as it was. */
+export function SettingsDialog() {
+  const open = useUiStore((s) => s.settingsOpen);
+  const setOpen = useUiStore((s) => s.setSettingsOpen);
+  const opener = useRef<Element | null>(null);
   return (
-    <SidebarLayout className="mr-2 w-57 px-0">
-      <nav aria-label="Settings sections" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-2">
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogContent hideClose aria-describedby={undefined} overlayClassName="bg-scrim/60 backdrop-blur-sm"
+        className="h-[min(860px,calc(100%-4rem))] max-h-none w-[min(1200px,calc(100%-6rem))] bg-background text-foreground"
+        bodyClassName="flex-1 flex-row gap-0 overflow-hidden p-0"
+        onEscapeKeyDown={(event) => {
+          // While a shortcut is recorded, Esc only ends the recording.
+          if (document.querySelector('[data-record-shortcut]')) event.preventDefault();
+        }}
+        onOpenAutoFocus={() => { opener.current = document.activeElement; }}
+        onCloseAutoFocus={(event) => {
+          // The dialog has no trigger, so it would leave the focus nowhere.
+          event.preventDefault();
+          const target = opener.current?.isConnected ? opener.current : document.querySelector('main');
+          if (target instanceof HTMLElement) target.focus({ preventScroll: true });
+        }}>
+        <SettingsView />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function SettingsView() {
+  const [section, setSection] = useState<SettingsSection>('appearance');
+  const { label, Content } = SECTIONS.find((item) => item.id === section) ?? SECTIONS[0];
+  return (
+    <>
+      <nav aria-label="Settings sections" className="flex w-57 shrink-0 flex-col gap-0.5 overflow-y-auto border-r-[1.5px] border-edge bg-sidebar p-2 text-sidebar-foreground">
         {SECTIONS.map(({ id, label, Icon }) => (
           <Button key={id} variant="ghost" size="sm"
-            aria-current={section === id ? 'page' : undefined} onClick={() => onSelect(id)}
+            aria-current={section === id ? 'page' : undefined} onClick={() => setSection(id)}
             className="h-8.5 shrink-0 justify-start gap-2 px-2 aria-[current]:border-edge aria-[current]:bg-selected aria-[current]:font-semibold">
             <Icon aria-hidden="true" />
             {label}
           </Button>
         ))}
       </nav>
-    </SidebarLayout>
-  );
-}
-
-export function SettingsView({ section }: { section: SettingsSection }) {
-  const { label, Content } = SECTIONS.find((item) => item.id === section) ?? SECTIONS[0];
-  return (
-    <section aria-labelledby="settings-title" className="flex min-h-0 flex-1 flex-col">
-      <ModuleHeader id="settings-title" title="Settings" />
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
-        <div className="mx-auto max-w-[1320px]">
-          {section !== 'projects' && section !== 'providers' && <h2 className="font-display text-[15px] font-extrabold">{label}</h2>}
-          <Content />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex h-panel-bar shrink-0 items-center justify-between gap-2 border-b-[1.5px] border-edge pr-3 pl-6">
+          <DialogTitle className="flex items-center gap-2 font-display text-[17px] font-extrabold">
+            Settings <span aria-hidden="true" className="font-normal text-muted-foreground">/</span> {label}
+          </DialogTitle>
+          <DialogClose asChild>
+            <Button variant="muted" size="icon-sm" aria-label="Close"><X aria-hidden="true" /></Button>
+          </DialogClose>
+        </header>
+        <div key={section} className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+          <div className="mx-auto max-w-[820px]">
+            <Content />
+          </div>
         </div>
       </div>
-    </section>
+    </>
   );
 }
 

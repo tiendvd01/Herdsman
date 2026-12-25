@@ -6,11 +6,12 @@ import { cn } from '@/lib/utils';
 export const Dialog = D.Root;
 export const DialogTrigger = D.Trigger;
 export const DialogClose = D.Close;
+export const DialogTitle = D.Title;
 
-export function DialogContent({ className, bodyClassName, children, hideClose, ...props }: React.ComponentProps<typeof D.Content> & { bodyClassName?: string; hideClose?: boolean }) {
+export function DialogContent({ className, bodyClassName, overlayClassName, children, hideClose, ...props }: React.ComponentProps<typeof D.Content> & { bodyClassName?: string; overlayClassName?: string; hideClose?: boolean }) {
   return (
     <D.Portal>
-      <D.Overlay className="fixed inset-0 z-50 bg-scrim" />
+      <D.Overlay className={cn('fixed inset-0 z-50 bg-scrim', overlayClassName)} />
       <D.Content
         className={cn(
           'fixed inset-0 z-50 m-auto flex h-fit max-h-[calc(100%_-_2rem)] w-[min(480px,calc(100%-32px))] flex-col overflow-hidden border-[1.5px] border-edge rounded-xl bg-popover text-popover-foreground shadow-sm focus:outline-none',

@@ -278,16 +278,16 @@ describe('CommandDialog', () => {
     expect(screen.queryByRole('option', { name: /^Settle session/ })).toBeNull();
   });
 
-  it('opens the Settings screen from both the command palette and the shortcut', () => {
+  it('opens Settings over the screen on view from both the command palette and the shortcut', () => {
     const input = openPalette();
     fireEvent.change(input, { target: { value: 'Open settings' } });
     fireEvent.click(screen.getByRole('option', { name: /Open settings/i }));
-    expect(useUiStore.getState().screen).toBe('settings');
-    expect(useUiStore.getState().cmdOpen).toBe(false);
+    expect(useUiStore.getState()).toMatchObject({ settingsOpen: true, screen: 'projects', cmdOpen: false });
 
     act(() => useUiStore.getState().setScreen('skills'));
+    expect(useUiStore.getState().settingsOpen).toBe(false);
     fireEvent.keyDown(window, { key: ',', code: 'Comma', metaKey: true });
-    expect(useUiStore.getState().screen).toBe('settings');
+    expect(useUiStore.getState()).toMatchObject({ settingsOpen: true, screen: 'skills' });
   });
 
   it('opens every rail screen with one command each', () => {

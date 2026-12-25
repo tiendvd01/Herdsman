@@ -113,6 +113,16 @@ describe('keyboard shortcuts', () => {
     expect(useUiStore.getState().closeRequest?.id).toBe('s1');
   });
 
+  it('changes the theme in Settings, where the other shortcuts do nothing', () => {
+    useUiStore.setState({ projectId: 'p1', sessionByProject: { p1: 's1' }, theme: 'system' });
+    renderWith(<div role="dialog" data-state="open" />);
+    press('KeyL', { shiftKey: true });
+    expect(useUiStore.getState().theme).not.toBe('system');
+    press('KeyN');
+    expect(useUiStore.getState().sessionByProject).toEqual({ p1: 's1' });
+    useUiStore.setState({ theme: 'system' });
+  });
+
   it('shows the new session chat from any screen, where nothing closes', () => {
     useUiStore.setState({ projectId: 'p1', sessionByProject: { p1: 's1' }, screen: 'pull-requests' });
     renderWith();

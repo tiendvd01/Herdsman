@@ -25,7 +25,7 @@ import { readProjectOrder } from '@/lib/useNavigationOrder';
 import { ProjectPickerSidebar } from './ProjectPickerSidebar';
 import { StatusBar } from './StatusBar';
 import { NavigationRail } from './NavigationRail';
-import { SettingsSidebar, SettingsView, type SettingsSection } from '@/components/settings/SettingsView';
+import { SettingsDialog } from '@/components/settings/SettingsView';
 import { ProjectBar } from '@/components/project/ProjectBar';
 import { ProjectsView } from '@/components/project/ProjectsView';
 import { CloseSessionDialog } from '@/components/session/CloseSessionDialog';
@@ -60,7 +60,6 @@ export function AppShell() {
   const pullRequests = usePullRequests();
   const mentionsUnread = useIssueMentions(true).data?.filter(({ unread }) => unread).length ?? 0;
   const screen = useUiStore((s) => s.screen);
-  const [settingsSection, setSettingsSection] = useState<SettingsSection>('appearance');
   const projectsVisible = screen === 'projects';
   const pullRequestsVisible = screen === 'pull-requests';
   const skillsVisible = screen === 'skills';
@@ -83,10 +82,6 @@ export function AppShell() {
   useEffect(() => {
     if (projectSettingsVisible && projectQuery.isSuccess) setSkillsSelection(skillsProjectId);
   }, [projectSettingsVisible, projectQuery.isSuccess, skillsProjectId]);
-
-  useEffect(() => {
-    if (screen !== 'settings') setSettingsSection('appearance');
-  }, [screen]);
 
   function reviewFiles(finish: () => void) {
     if (installingUpdate.current) return;
@@ -147,7 +142,6 @@ export function AppShell() {
             onSelect={setSkillsSelection}
           />
         )}
-        {screen === 'settings' && <SettingsSidebar section={settingsSection} onSelect={setSettingsSection} />}
         <main tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 flex-col outline-none">
           <div className="relative flex min-h-0 flex-1 flex-col">
           {/* Keep the chat laid out (not display:none) so its virtualized list keeps measurements and scroll when switching screens. */}
@@ -164,7 +158,6 @@ export function AppShell() {
               {screen === 'dashboard' && <DashboardView />}
               {screen === 'hc-terminals' && <HcTerminals />}
               {screen === 'processes' && <ProcessManager />}
-              {screen === 'settings' && <SettingsView section={settingsSection} />}
               {skillsVisible && (
                 <section aria-labelledby="skills-title" className="flex min-h-0 flex-1 flex-col">
                   <ModuleHeader id="skills-title" title="Skills" />
@@ -198,6 +191,7 @@ export function AppShell() {
         </div>
         <ZoomIndicator />
       </div>
+      <SettingsDialog />
       <UnsavedEditsDialog />
       <CloseSessionDialog />
       <StatusBar folder={terminalFolder}

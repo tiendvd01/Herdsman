@@ -35,7 +35,6 @@ export function ProvidersSettingsSection() {
 
   return (
     <div className="@container flex flex-col gap-3">
-      <h2 className="font-display text-[15px] font-extrabold">Providers</h2>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-muted-foreground">
           The accounts that sessions run with. <span role="status">{checkedAt ? `Checked at ${clockTime(checkedAt)}.` : 'Checking…'}</span>
