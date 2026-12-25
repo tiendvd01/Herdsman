@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines the actions of a project: the shell commands that the user saves for it, how they run in the folder of a session, how they prepare a new worktree, and the CodeGraph action that the app can fill in.
+Defines the actions of a project: the shell commands that the user saves for it, how they run in the folder of a session, and how they prepare a new worktree.
 
 ## Requirements
 
@@ -145,33 +145,3 @@ A worker SHALL get its task only after every automatic action of its worktree ha
 #### Scenario: User closes the worker during the setup
 - **WHEN** the user closes the session of a worker while an automatic action is running
 - **THEN** the worker does not get its task
-
-### Requirement: The app can fill in an action for the CodeGraph index
-While the user adds an action, the app SHALL offer to fill in the action "CodeGraph index", which is set to run automatically in new worktrees, unless the project has an action with that command. The user SHALL be able to change it before saving. The app MUST NOT add this action or build an index on its own.
-
-#### Scenario: Fill in the action
-- **WHEN** the user chooses "Add action", lets the app fill in "CodeGraph index" and saves
-- **THEN** the project has the action, and it runs in the next new worktree
-
-#### Scenario: Action exists
-- **WHEN** the project has the action and the user chooses "Add action"
-- **THEN** the app does not offer to fill it in
-
-#### Scenario: Project without the action
-- **WHEN** a project does not have the action and the user starts a session on a new branch
-- **THEN** no index is built in the new worktree
-
-### Requirement: The CodeGraph action builds or refreshes the index
-The action "CodeGraph index" SHALL build the index of a folder that has none and refresh the index of a folder that has one. It MUST NOT add files of the index to the Git status.
-
-#### Scenario: New worktree
-- **WHEN** a project has the action and the user starts a session on a new branch
-- **THEN** the index of the new worktree is built, and Git reports no change because of it
-
-#### Scenario: Index exists
-- **WHEN** the user runs the action in a folder that has an index
-- **THEN** the index is refreshed
-
-#### Scenario: CLI is not installed
-- **WHEN** the CodeGraph CLI is not installed and the action runs
-- **THEN** the action fails, and its terminal shows the reason

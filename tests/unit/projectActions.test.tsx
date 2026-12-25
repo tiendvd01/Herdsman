@@ -122,23 +122,6 @@ it('brings a deleted action back with Undo', async () => {
   expect(actions).toEqual([SETUP]);
 });
 
-it('fills in the CodeGraph action, unless the project has it', async () => {
-  const { unmount } = renderWithQuery(<ActionDialog projectId="p1" onClose={vi.fn()} />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Fill in “CodeGraph index”' }));
-  expect(nameField().value).toBe('CodeGraph index');
-  expect(editor().state.sliceDoc()).toMatch(/^codegraph init .* && codegraph sync$/);
-  expect(screen.getByRole<HTMLInputElement>('checkbox').checked).toBe(true);
-  fireEvent.click(button('Save'));
-  await waitFor(() => expect(actions).toHaveLength(1));
-  unmount();
-
-  const listed = vi.mocked(api.projectActionList).mock.results.length;
-  renderWithQuery(<ActionDialog projectId="p1" onClose={vi.fn()} />);
-  await waitFor(() => expect(vi.mocked(api.projectActionList).mock.results.length).toBeGreaterThan(listed));
-  await act(async () => {});
-  expect(screen.queryByRole('button', { name: /Fill in/ })).toBeNull();
-});
-
 async function openMenu() {
   fireEvent.keyDown(await screen.findByRole('button', { name: 'All actions' }), { key: 'Enter' });
   return within(await screen.findByRole('menu'));

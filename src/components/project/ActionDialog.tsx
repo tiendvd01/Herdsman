@@ -12,11 +12,8 @@ import { Input, Label } from '@/components/ui/input';
 import { toast } from '@/components/ui/toast';
 import { api, errMsg } from '@/lib/api';
 import { codeHighlightStyle, languageForFile } from '@/lib/highlightCode';
-import { qk, useProjectActions } from '@/lib/queries';
+import { qk } from '@/lib/queries';
 import type { ProjectAction } from '@/lib/types';
-
-/** Builds the index of a folder that has none, else refreshes it. The index ignores itself in Git. */
-const CODEGRAPH = { name: 'CodeGraph index', command: 'codegraph init --yes --local-only && codegraph sync', on_worktree_create: true };
 
 const shellEditorLanguage = new Compartment();
 const shellEditorReadOnly = new Compartment();
@@ -97,7 +94,6 @@ export function ActionDialog({ projectId, action, onClose }: { projectId: string
   const id = useId();
   const qc = useQueryClient();
   const editor = useRef<EditorView | null>(null);
-  const actions = useProjectActions(projectId);
   const [draft, setDraft] = useState<Omit<ProjectAction, 'id'>>(action ?? { name: '', command: '', on_worktree_create: false });
   const change = (values: Partial<typeof draft>) => setDraft((draft) => ({ ...draft, ...values }));
   const refresh = () => qc.invalidateQueries({ queryKey: qk.projectActions(projectId) });
@@ -118,12 +114,6 @@ export function ActionDialog({ projectId, action, onClose }: { projectId: string
   const complete = !!draft.name.trim() && !!draft.command.trim();
   const error = save.error ?? remove.error;
 
-  function fillIn() {
-    change(CODEGRAPH);
-    const view = editor.current;
-    view?.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: CODEGRAPH.command } });
-  }
-
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
       <DialogContent>
@@ -132,9 +122,6 @@ export function ActionDialog({ projectId, action, onClose }: { projectId: string
           event.preventDefault();
           if (complete && !busy) save.mutate();
         }}>
-          {!action && actions.isSuccess && !actions.data.some(({ command }) => command === CODEGRAPH.command) && (
-            <Button size="xs" variant="outline" className="self-start" onClick={fillIn}>Fill in “{CODEGRAPH.name}”</Button>
-          )}
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${id}-name`}>Name</Label>
             <Input id={`${id}-name`} autoFocus autoComplete="off" value={draft.name} disabled={busy} placeholder="Dev server"
