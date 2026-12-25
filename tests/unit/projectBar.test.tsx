@@ -76,6 +76,17 @@ it('marks the selected project and shows another one from any screen', async () 
   expect(useUiStore.getState()).toMatchObject({ projectId: 'p2', screen: 'projects' });
 });
 
+it('selects no project while the list of projects shows, and keeps a tab reachable', async () => {
+  useUiStore.setState({ screen: 'project-list' });
+  renderBar();
+  const local = await tab('Local');
+  expect(screen.getAllByRole('tab').map((each) => each.getAttribute('aria-selected'))).toEqual(['false', 'false']);
+  expect(local.tabIndex).toBe(0);
+  fireEvent.click(local);
+  expect((await tab('Local')).getAttribute('aria-selected')).toBe('true');
+  expect(useUiStore.getState().screen).toBe('projects');
+});
+
 it('selects the first project when the selected one is not open', async () => {
   useUiStore.setState({ projectId: 'closed', screen: 'notes' });
   renderBar();
