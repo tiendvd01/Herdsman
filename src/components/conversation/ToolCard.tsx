@@ -4,7 +4,7 @@ import { usePathLabel } from '@/lib/homePath';
 import { TruncatedText } from '@/components/ui/truncated-text';
 // A tool call as a collapsible card; Edit/Write show their diff.
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Bot, Check, ChevronDown, Clock, FileText, Globe, Pencil, Search, SquareTerminal, Wrench, X } from 'lucide-react';
+import { Bot, Check, ChevronDown, Clock, FileText, Globe, GraduationCap, Pencil, Plug, Search, SquareTerminal, Wrench, X } from 'lucide-react';
 import type { Item } from '@/stores/useSessionStore';
 import { cn } from '@/lib/utils';
 import { Diff, DiffStat, diffStats } from './Diff';
@@ -13,7 +13,9 @@ import { Badge } from '@/components/ui/badge';
 import { Spinner } from '@/components/ui/spinner';
 import { WebLink } from './WebLink';
 import type { Disclosure } from './ActivityTrace';
-import { ToolResultContent } from './ToolResultContent';
+import { ToolResultContent, ToolText } from './ToolResultContent';
+import { readTool, ToolFields } from './ToolFields';
+import { plainText } from '@/lib/ansi';
 
 type ToolItem = Extract<Item, { kind: 'tool' }>;
 
@@ -30,6 +32,8 @@ const ICON: Record<string, typeof Wrench> = {
   WebSearch: Globe,
   Task: Bot,
   Agent: Bot,
+  Skill: GraduationCap,
+  ToolSearch: Search,
 };
 
 const MONO = new Set(['Bash', 'Read', 'Edit', 'MultiEdit', 'Write', 'Grep', 'Glob', 'WebFetch']);
@@ -113,7 +117,8 @@ export function ToolCard({ item, disconnected = false, action, openFile, session
   const pathLabel = usePathLabel();
   const diff = useMemo(() => toolDiff(item.tool, item.input), [item.tool, item.input]);
   const [expanded, setExpanded] = useState<boolean | null>(null);
-  const Icon = ICON[item.tool] ?? Wrench;
+  const call = readTool(item.tool, item.input);
+  const Icon = ICON[item.tool] ?? (call.mcp ? Plug : Wrench);
   const shell = item.shell;
   const shellStatus = disconnected && shell?.status === 'running' ? 'unknown' : shell?.status;
   const permission = shell?.permission;
@@ -132,16 +137,17 @@ export function ToolCard({ item, disconnected = false, action, openFile, session
   const result = item.result;
   const sources = useMemo(() => item.tool === 'WebSearch' ? searchSources(result) : [], [item.tool, result]);
   const typedResult = !!(result?.parts?.length || result?.content_ref);
+  const shellOutput = plainText(shell?.output ?? '');
   const finalOutput = shell && !shell.background && shellStatus !== 'running'
-    ? (item.result?.content || (item.previewOutput ? shell.output : undefined)) : undefined;
+    ? (plainText(item.result?.content ?? '') || (item.previewOutput ? shellOutput : undefined)) : undefined;
   const liveOutput = item.previewOutput && finalOutput ? undefined
-    : shell?.output && !finalOutput?.includes(shell.output.trimEnd()) ? shell.output : undefined;
+    : shellOutput && !finalOutput?.includes(shellOutput.trimEnd()) ? shellOutput : undefined;
   const ended = !!finalOutput || (!pending && !!item.result) ||
     shellStatus === 'success' || shellStatus === 'failed' || shellStatus === 'interrupted';
   const emptyOutput = label === 'Denied' || label === 'Cancelled' ? 'Command did not run.'
     : ended ? '(no output)'
     : shellStatus === 'unknown' ? 'No output recorded.' : 'Waiting for output…';
-  const summary = toolSummary(item.tool, item.input, pathLabel);
+  const summary = toolSummary(item.tool, call.input, pathLabel);
   const command = item.tool === 'Bash' ? summary : '';
   const log = useRef<HTMLPreElement>(null);
   const follow = useRef(true);
@@ -157,7 +163,7 @@ export function ToolCard({ item, disconnected = false, action, openFile, session
   const target = useFileLinkTarget(linkPath);
   const output = item.result?.content ?? '';
   const preview = !open && !hideOutput && item.previewOutput
-    ? ((finalOutput ?? shell?.output)?.split('\n', 3).join('\n').trimEnd() ?? '') : '';
+    ? (finalOutput ?? shellOutput).split('\n', 3).join('\n').trimEnd() : '';
   const showFullShellOutput = (!!disclosure || liveDetails) && item.tool === 'Bash';
   const resultText = output.length > 8000 && !showFullShellOutput
     ? output.slice(0, 8000) + (item.tool === 'Bash' ? '\n… (output truncated)' : '\n…')
@@ -176,7 +182,7 @@ export function ToolCard({ item, disconnected = false, action, openFile, session
     <>
       <TraceIcon><Icon /></TraceIcon>
       <TraceTitle className="shrink-0 text-sm font-semibold text-foreground">
-        {item.tool}
+        {call.name}
         {agentName ? ` · ${agentName}` : ''}
       </TraceTitle>
     </>
@@ -249,18 +255,12 @@ export function ToolCard({ item, disconnected = false, action, openFile, session
               ) : null}
               <Diff file={diff.file} lines={diff.lines} bare />
             </>
-          ) : (
-            <pre
-              tabIndex={command ? 0 : undefined}
-              aria-label={command ? 'Shell command' : undefined}
-              className={cn(
-                'm-0 max-h-48 overflow-auto whitespace-pre-wrap px-3 py-2 font-mono text-content-code',
-                command ? 'break-words text-foreground' : 'text-muted-foreground',
-              )}
-            >
-              {command || JSON.stringify(item.input, null, 2)}
+          ) : command ? (
+            <pre tabIndex={0} aria-label="Shell command"
+              className="m-0 max-h-48 overflow-auto whitespace-pre-wrap break-words px-3 py-2 font-mono text-content-code text-foreground">
+              {command}
             </pre>
-          )}
+          ) : <ToolFields values={call.input} />}
           {item.previewOutput && (typeof item.input.cwd === 'string' || shell?.duration_ms != null || shell?.exit_code != null) ? (
             <div className="flex flex-wrap gap-x-3 break-all px-3 py-2 font-mono text-xs text-muted-foreground">
               {typeof item.input.cwd === 'string' ? <span>{pathLabel(item.input.cwd)}</span> : null}
@@ -289,17 +289,12 @@ export function ToolCard({ item, disconnected = false, action, openFile, session
               ) : null}
             </div>
           ) : !typedResult && result && (!diff || result.content) ? (
-            <pre
-              className={cn(
-                'm-0 max-h-64 overflow-auto border-t border-border px-3 py-2 font-mono text-content-code whitespace-pre-wrap',
-                error ? 'bg-danger-bg' : 'text-muted-foreground',
-              )}
-            >
-              {renderText(resultText)}
-            </pre>
+            <div className={cn('border-t border-border', error && 'bg-danger-bg')}>
+              <ToolText tool={item.tool} text={resultText} whole={output} error={error} renderText={renderText} sessionId={sessionId} openFile={openFile} />
+            </div>
           ) : null}
           {!hideOutput && typedResult && result ? (
-            <ToolResultContent key={result.content_ref?.id ?? item.key} result={result} sessionId={sessionId} renderText={renderText} />
+            <ToolResultContent key={result.content_ref?.id ?? item.key} tool={item.tool} result={result} sessionId={sessionId} openFile={openFile} renderText={renderText} />
           ) : null}
         </div>
       ) : null}
