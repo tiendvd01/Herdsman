@@ -37,6 +37,7 @@ import { clockTime, cn } from '@/lib/utils';
 import type { ChatAttachment, OrchestrationWorker, Provider } from '@/lib/types';
 import { ImagePreview, ImageThumbnail, UnavailableImage, type ImageSelection } from './ImagePreview';
 import { Markdown } from './Markdown';
+import { hasPictures, SelectImage, ToolImages } from './SessionImages';
 import { splitWebLinks, WebLink } from './WebLink';
 import { FileLink, fileParts, fileReference, type OpenFile } from './fileLinks';
 import { ToolCard } from './ToolCard';
@@ -493,64 +494,66 @@ export function MessageList({ sessionId, visible = true, projectId, provider, wo
           if (previewScrollTop.current === null) updateScroll(e.currentTarget);
         }}
       >
-        <div ref={innerRef} style={{ height: v.getTotalSize(), position: 'relative' }}>
-          {rows.map((row) => {
-            const entry = conversation[row.index];
-            const previous = conversation[row.index - 1];
-            const previousKind = previous?.kind === 'message' ? items?.[previous.index]?.kind : previous?.kind;
-            const startsReply = previousKind === undefined || previousKind === 'user';
-            const kind = entry?.kind === 'message' ? items?.[entry.index]?.kind : undefined;
-            const animateIn = !reducedMotion && stick.current && appended && row.index >= previousCount
-              && (kind === 'user' || (kind === 'assistant' && !lastConversation.hasStreamText));
-            return (
-              <div
-                key={row.key}
-                data-index={row.index}
-                ref={v.measureElement}
-                style={{ position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${row.start}px)` }}
-              >
-                <motion.div
-                  className={ROW_COLUMN}
-                  initial={animateIn ? { opacity: 0.65, y: 4 } : false}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={interfaceTransition(reducedMotion)}
+        <SelectImage.Provider value={selectImage}>
+          <div ref={innerRef} style={{ height: v.getTotalSize(), position: 'relative' }}>
+            {rows.map((row) => {
+              const entry = conversation[row.index];
+              const previous = conversation[row.index - 1];
+              const previousKind = previous?.kind === 'message' ? items?.[previous.index]?.kind : previous?.kind;
+              const startsReply = previousKind === undefined || previousKind === 'user';
+              const kind = entry?.kind === 'message' ? items?.[entry.index]?.kind : undefined;
+              const animateIn = !reducedMotion && stick.current && appended && row.index >= previousCount
+                && (kind === 'user' || (kind === 'assistant' && !lastConversation.hasStreamText));
+              return (
+                <div
+                  key={row.key}
+                  data-index={row.index}
+                  ref={v.measureElement}
+                  style={{ position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${row.start}px)` }}
                 >
-                  {entry?.kind === 'turn_summary' ? (
-                    <TurnSummary end={entry.end} collapsible={entry.collapsible} open={disclosures.get(entry.key) ?? false}
-                      onToggle={() => setOpen(entry.key, !disclosures.get(entry.key))} />
-                  ) : entry?.kind === 'worker' ? (
-                    <WorkerActivity sessionId={sessionId} worker={entry.worker} phase={entry.phase} ts={entry.ts} />
-                  ) : entry?.kind === 'activity' ? (
-                    <ActivityGroup transcript={transcript} row={entry} sessionId={sessionId} startsReply={startsReply} working={working}
-                      disclosures={disclosures} setOpen={setOpen}
-                      onSelect={selectImage} openFile={openFile} />
-                  ) : entry ? (
-                    <Row transcript={transcript} sessionId={sessionId} index={entry.index} blockStart={entry.blockStart} blockEnd={entry.blockEnd}
-                      turnStart={entry.turnStart} workDir={workDir} startsReply={startsReply} onSelect={selectImage} openFile={openFile} onEditMessage={onEditMessage} lockedSeq={lockedSeq}
-                      rowKey={entry.key} agentName={agentName} onCite={transcript ? undefined : onCite} onFileDiffOpen={preserveScrollOnFileOpen}
-                      onJumpToCitation={transcript ? undefined : jumpFromCard}
-                      onFork={transcript ? undefined : onFork} open={disclosures.get(entry.key)} setOpen={setOpen} />
-                  ) : sending && row.index === count ? (
-                    <Message>
-                      <MessageContent>
-                        <ItemView item={{ kind: 'user', key: String(row.key), source: sending.source ?? 'app', ts: 0,
-                          text: sending.text, images: sending.attachments }}
-                          sessionId={sessionId} onSelect={selectImage} openFile={openFile} onJumpToCitation={jumpFromCard} sending />
-                      </MessageContent>
-                    </Message>
-                  ) : (
-                    <Message>
-                      <MessageContent>
-                        <StreamRow transcript={transcript} sessionId={sessionId} visible={visible} show={hasStream || working} working={working} agentName={agentName} openFile={openFile}
-                          animateReply={stick.current && !reducedMotion && lastConversation.sessionId === sessionId && !lastConversation.hasStreamText} />
-                      </MessageContent>
-                    </Message>
-                  )}
-                </motion.div>
-              </div>
-            );
-          })}
-        </div>
+                  <motion.div
+                    className={ROW_COLUMN}
+                    initial={animateIn ? { opacity: 0.65, y: 4 } : false}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={interfaceTransition(reducedMotion)}
+                  >
+                    {entry?.kind === 'turn_summary' ? (
+                      <TurnSummary end={entry.end} collapsible={entry.collapsible} open={disclosures.get(entry.key) ?? false}
+                        onToggle={() => setOpen(entry.key, !disclosures.get(entry.key))} />
+                    ) : entry?.kind === 'worker' ? (
+                      <WorkerActivity sessionId={sessionId} worker={entry.worker} phase={entry.phase} ts={entry.ts} />
+                    ) : entry?.kind === 'activity' ? (
+                      <ActivityGroup transcript={transcript} row={entry} sessionId={sessionId} startsReply={startsReply} working={working}
+                        disclosures={disclosures} setOpen={setOpen}
+                        onSelect={selectImage} openFile={openFile} />
+                    ) : entry ? (
+                      <Row transcript={transcript} sessionId={sessionId} index={entry.index} blockStart={entry.blockStart} blockEnd={entry.blockEnd}
+                        turnStart={entry.turnStart} workDir={workDir} startsReply={startsReply} onSelect={selectImage} openFile={openFile} onEditMessage={onEditMessage} lockedSeq={lockedSeq}
+                        rowKey={entry.key} agentName={agentName} onCite={transcript ? undefined : onCite} onFileDiffOpen={preserveScrollOnFileOpen}
+                        onJumpToCitation={transcript ? undefined : jumpFromCard}
+                        onFork={transcript ? undefined : onFork} open={disclosures.get(entry.key)} setOpen={setOpen} />
+                    ) : sending && row.index === count ? (
+                      <Message>
+                        <MessageContent>
+                          <ItemView item={{ kind: 'user', key: String(row.key), source: sending.source ?? 'app', ts: 0,
+                            text: sending.text, images: sending.attachments }}
+                            sessionId={sessionId} onSelect={selectImage} openFile={openFile} onJumpToCitation={jumpFromCard} sending />
+                        </MessageContent>
+                      </Message>
+                    ) : (
+                      <Message>
+                        <MessageContent>
+                          <StreamRow transcript={transcript} sessionId={sessionId} visible={visible} show={hasStream || working} working={working} agentName={agentName} openFile={openFile}
+                            animateReply={stick.current && !reducedMotion && lastConversation.sessionId === sessionId && !lastConversation.hasStreamText} />
+                        </MessageContent>
+                      </Message>
+                    )}
+                  </motion.div>
+                </div>
+              );
+            })}
+          </div>
+        </SelectImage.Provider>
         <ImagePreview image={selection} onClose={closeImage} />
       </MessageScrollerViewport>
       {onCite && selectionAction && (
@@ -750,6 +753,7 @@ function ActivityGroup({ transcript, row, sessionId, startsReply, working, discl
     return ids;
   }));
   const statuses = items.map((item) => item ? stepStatus(item, working && !blocked, row.closed, waiting) : 'unknown');
+  const pictures = items.filter((item): item is Extract<Item, { kind: 'tool' }> => item?.kind === 'tool' && hasPictures(item));
   const disclosure = (key: string): Disclosure => ({ open: disclosures.get(key), onOpenChange: (open) => setOpen(key, open) });
 
   return (
@@ -767,6 +771,11 @@ function ActivityGroup({ transcript, row, sessionId, startsReply, working, discl
             );
           })}
         </ActivityTrace>
+        {pictures.length > 0 && (
+          <div role="group" aria-label="Images the agent looked at" className="flex flex-wrap items-start gap-2">
+            {pictures.map((item) => <ToolImages key={item.key} sessionId={sessionId} item={item} />)}
+          </div>
+        )}
       </MessageContent>
     </Message>
   );
