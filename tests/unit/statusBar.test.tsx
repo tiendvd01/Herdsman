@@ -89,14 +89,34 @@ it('shows CPU, memory and disk in short, with their bars on hover, and opens Res
   );
 
   const button = await screen.findByRole('button', { name: 'Resources: CPU 12%, Memory 38%, Disk 75%' });
-  expect(button.textContent).toBe('CPU 12%Memory 38%Disk 75%');
-  expect(button.querySelector('[style]')).toBeNull();
+  expect(button.textContent).toBe('12%38%75%');
+  expect(button.querySelectorAll('svg')).toHaveLength(3);
   fireEvent.focus(button);
   const tooltip = await screen.findByRole('tooltip');
   expect(tooltip.textContent).toBe('CPU12%8 logical CPUsMemory38%6.0 GiB / 16.0 GiBDisk75%128.0 GiB free of 512.0 GiB');
   expect(document.querySelectorAll('[data-state] [style*="width"]')).toHaveLength(3);
   fireEvent.click(button);
   expect(useUiStore.getState().screen).toBe('processes');
+  usage.mockRestore();
+  appInfo.mockRestore();
+});
+
+it('marks a share that runs high: yellow from 80%, red from 95%', async () => {
+  const appInfo = vi.spyOn(api, 'appInfo').mockImplementation(() => new Promise(() => {}));
+  const usage = vi.spyOn(api, 'systemUsage').mockResolvedValue({
+    cpu_percent: 79, logical_cpus: 8, used_memory_bytes: 80, total_memory_bytes: 100, disk_available_bytes: 5, disk_total_bytes: 100,
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <TooltipProvider>
+        <StatusBar folder={null} />
+      </TooltipProvider>
+    </QueryClientProvider>,
+  );
+
+  expect((await screen.findByText('79%')).className).not.toMatch(/text-st-/);
+  expect(screen.getByText('80%').className).toContain('text-st-blocked');
+  expect(screen.getByText('95%').className).toContain('text-st-error');
   usage.mockRestore();
   appInfo.mockRestore();
 });

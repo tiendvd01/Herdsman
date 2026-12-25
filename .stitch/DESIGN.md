@@ -192,7 +192,7 @@ consistent 1.45 to 1.5, and titles that wrap in dialogs sit at 1.25.
 - The navigation rail is a panel like the others, so its outline sets it apart from the status bar. Every screen has its icon in a small tile in the color of its group: sky for Work, orange for Agents, lime for Monitor, and grey for Settings, which sits below a hairline with the button that folds the rail. The tiles are light tints with Ink icons; in dark themes the icon has the color and the tile is a dark tint of it. Open, the rail names its groups in Quiet Ink and shows a yellow count of what is unread; folded, it shows only the tiles, with hairlines between the groups and a yellow dot. The active screen is Here Violet with an outline.
 - The sidebar lists the sessions of the project: a robot, the title and the time, and below them the branch and the engine. The selected row is Here Violet with an outline. Workers hang on elbow lines under their coordinator. Settled sessions are quiet: one line without a robot, with the engine, the title in Quiet Ink and the time.
 - The side panel has icon tabs (files, agents, Git, history).
-- The status bar lies on the Ground.
+- The status bar lies on the Ground and says as much as it can with icons; the words are in the tooltips. On the left, the dot of hc and a robot with a count for the sessions that work and that wait. On the right, CPU, memory and disk as an icon in Quiet Ink and a percentage, both yellow from 80% and red from 95%, then the buttons for usage and the terminal, then the version in Quiet Ink, with short hairlines between the three.
 
 ### Inputs & Forms
 - White or Well fill, 1.5px ink outline, 8px radius, a leading search icon, a trailing key hint.

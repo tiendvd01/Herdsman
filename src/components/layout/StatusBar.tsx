@@ -1,5 +1,6 @@
 import { AlertTriangle, SquareTerminal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { StatusDot } from '@/components/ui/status-dot';
 import { Tooltip } from '@/components/ui/tooltip';
 import { openInRex } from '@/lib/actions';
 import { useAppInfo } from '@/lib/queries';
@@ -8,6 +9,21 @@ import { useUiStore } from '@/stores/useUiStore';
 import { AccountUsage } from './AccountUsage';
 import { ResourceUsage } from './ResourceUsage';
 import { version } from '../../../src-tauri/tauri.conf.json';
+
+const divider = <span aria-hidden="true" className="mx-1 h-3.5 w-px shrink-0 bg-edge/30 first:hidden" />;
+
+/** The robot of the state and how many sessions have it; the words are in the tooltip and for screen readers. */
+function SessionCount({ status, count, text }: { status: 'working' | 'blocked'; count: number; text: string }) {
+  return (
+    <Tooltip side="top" content={text}>
+      <span className="inline-flex items-center gap-1.5 tabular-nums">
+        <StatusDot status={status} label="" />
+        <span aria-hidden="true">{count}</span>
+        <span className="sr-only">{text}</span>
+      </span>
+    </Tooltip>
+  );
+}
 
 export function StatusBar({ folder, updateVersion, restarting, onRestartToUpdate }: {
   folder: Parameters<typeof openInRex>[0];
@@ -46,8 +62,8 @@ export function StatusBar({ folder, updateVersion, restarting, onRestartToUpdate
               <span className="sr-only">{label}</span>
             </span>
           </Tooltip>
-          {connected && !isError && running > 0 && <span>{running} running</span>}
-          {connected && !isError && waiting > 0 && <span>{waiting} waiting</span>}
+          {connected && !isError && running > 0 && <SessionCount status="working" count={running} text={`${running} running`} />}
+          {connected && !isError && waiting > 0 && <SessionCount status="blocked" count={waiting} text={`${waiting} waiting`} />}
           {data && !data.node_path && (
             <Tooltip content="Node.js not found — agents cannot run">
               <AlertTriangle className="size-3.5 text-destructive" aria-label="Node.js not found" />
@@ -55,7 +71,16 @@ export function StatusBar({ folder, updateVersion, restarting, onRestartToUpdate
           )}
         </div>
         <div className="flex min-w-0 items-center gap-1">
-          <span className="shrink-0 tabular-nums">v{version}</span>
+          <ResourceUsage />
+          {divider}
+          <AccountUsage />
+          <Tooltip side="top" content="Terminal">
+            <Button variant="muted" size="icon-sm" className="shrink-0 hover:bg-background/60" aria-label="Terminal" onClick={() => openInRex(folder)}>
+              <SquareTerminal aria-hidden="true" />
+            </Button>
+          </Tooltip>
+          {divider}
+          <span className="shrink-0 tabular-nums text-muted-foreground">v{version}</span>
           {updateVersion && (
             <Tooltip content={`Herdsman v${updateVersion} is ready to install`}>
               <Button variant="ghost" size="xs" className="shrink-0 hover:bg-background/60" disabled={restarting} onClick={onRestartToUpdate}>
@@ -63,12 +88,6 @@ export function StatusBar({ folder, updateVersion, restarting, onRestartToUpdate
               </Button>
             </Tooltip>
           )}
-          <ResourceUsage />
-          <AccountUsage />
-          <Button variant="ghost" size="xs" className="shrink-0 hover:bg-background/60" onClick={() => openInRex(folder)}>
-            <SquareTerminal data-icon="inline-start" aria-hidden="true" />
-            Terminal
-          </Button>
         </div>
       </div>
     </footer>

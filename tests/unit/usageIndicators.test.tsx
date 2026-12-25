@@ -96,7 +96,7 @@ describe('UsageIndicators', () => {
     expect(screen.getByRole('status', { name: /^Context used 42%/ }).getAttribute('data-level')).toBe('normal');
     expect(screen.queryByText('83%')).toBeNull();
     const usage = screen.getByRole('button', { name: 'Usage' });
-    expect(usage.textContent).toBe('Usage');
+    expect(usage.textContent).toBe('');
     fireEvent.focus(usage);
     expect((await screen.findByRole('tooltip')).textContent)
       .toMatch(/^ClaudeSession \(5h\)83%Resets in 2hWeek96%Resets in .+CodexSession \(5h\)41%Resets in 3h$/);
