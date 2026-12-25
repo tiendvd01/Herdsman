@@ -33,7 +33,7 @@ portable-pty = "0.9"
 shell-words = "1"
 # MCP secrets in Keychain
 keyring = { version = "3", features = ["apple-native"] }
-sysinfo = { version = "0.39", default-features = false, features = ["system"] }
+sysinfo = { version = "0.39", default-features = false, features = ["system", "disk"] }
 
 # list installed font families for Settings → Appearance.
 [target.'cfg(target_os = "macos")'.dependencies]

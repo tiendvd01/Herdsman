@@ -17,7 +17,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 it('opens the folder on view in Rex and reports launch errors', async () => {
   const appInfo = vi.spyOn(api, 'appInfo').mockImplementation(() => new Promise(() => {}));
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
-  const info = { hc_connected: true, hc_path: '/bin/hc', node_path: '/bin/node' };
+  const info = { hc_connected: true, hc_version: 'hc 0.1.23', hc_path: '/bin/hc', node_path: '/bin/node' };
   const open = vi.spyOn(api, 'openInRex')
     .mockResolvedValueOnce(undefined)
     .mockRejectedValueOnce({ message: 'Could not open the folder in Rex.' });
@@ -37,7 +37,12 @@ it('opens the folder on view in Rex and reports launch errors', async () => {
   act(() => { client.setQueryData(qk.appInfo, { ...info, hc_connected: false }); });
   expect(await screen.findByText('hc not connected')).toBeTruthy();
   act(() => { client.setQueryData(qk.appInfo, info); });
-  expect(await screen.findByText('hc connected')).toBeTruthy();
+  const hc = (await screen.findByText('hc connected')).parentElement!;
+  // Only "hc" and the dot show; the state and the version are in the tooltip.
+  expect(hc.querySelector('[aria-hidden="true"]:not(:empty)')?.textContent).toBe('hc');
+  fireEvent.focus(hc);
+  expect((await screen.findByRole('tooltip')).textContent).toBe('hc connectedVersion 0.1.23/bin/hc');
+  fireEvent.blur(hc);
   expect(screen.queryByText(/^(Development|Production)$/)).toBeNull();
   const button = screen.getByRole('button', { name: 'Terminal' });
   fireEvent.click(button);
@@ -65,5 +70,33 @@ it.each([
   );
 
   expect(screen.getAllByText(/^\d+ (running|waiting)$/).map((node) => node.textContent)).toEqual(expected);
+  appInfo.mockRestore();
+});
+
+it('shows CPU, memory and disk in short, with their bars on hover, and opens Resources on click', async () => {
+  const appInfo = vi.spyOn(api, 'appInfo').mockImplementation(() => new Promise(() => {}));
+  const usage = vi.spyOn(api, 'systemUsage').mockResolvedValue({
+    cpu_percent: 12.4, logical_cpus: 8, used_memory_bytes: 6 * 1024 ** 3, total_memory_bytes: 16 * 1024 ** 3,
+    disk_available_bytes: 128 * 1024 ** 3, disk_total_bytes: 512 * 1024 ** 3,
+  });
+  useUiStore.setState({ screen: 'projects' });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <TooltipProvider>
+        <StatusBar folder={null} />
+      </TooltipProvider>
+    </QueryClientProvider>,
+  );
+
+  const button = await screen.findByRole('button', { name: 'Resources: CPU 12%, Memory 38%, Disk 75%' });
+  expect(button.textContent).toBe('CPU 12%Memory 38%Disk 75%');
+  expect(button.querySelector('[style]')).toBeNull();
+  fireEvent.focus(button);
+  const tooltip = await screen.findByRole('tooltip');
+  expect(tooltip.textContent).toBe('CPU12%8 logical CPUsMemory38%6.0 GiB / 16.0 GiBDisk75%128.0 GiB free of 512.0 GiB');
+  expect(document.querySelectorAll('[data-state] [style*="width"]')).toHaveLength(3);
+  fireEvent.click(button);
+  expect(useUiStore.getState().screen).toBe('processes');
+  usage.mockRestore();
   appInfo.mockRestore();
 });

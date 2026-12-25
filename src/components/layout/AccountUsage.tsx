@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
 import { queryOptions, useQueries, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
@@ -22,6 +22,7 @@ export const usageQuery = (provider: string) => queryOptions({
   retry: false,
 });
 
+/** One button; hovering shows the limits of each account that is on and whose usage may be read. */
 export function AccountUsage() {
   const client = useQueryClient();
   const desktop = isTauri();
@@ -30,14 +31,13 @@ export function AccountUsage() {
   const usage = useQueries({
     queries: providers.map(({ id }) => ({ ...usageQuery(id), enabled: desktop })),
   });
+  const refresh = useCallback(() => {
+    if (desktop) for (const { id } of providers) void client.fetchQuery(usageQuery(id)).catch(() => {});
+  }, [client, desktop, providers]);
   useEffect(() => {
-    if (!desktop) return;
-    const refresh = () => {
-      for (const { id } of providers) void client.fetchQuery(usageQuery(id)).catch(() => {});
-    };
     window.addEventListener('focus', refresh);
     return () => window.removeEventListener('focus', refresh);
-  }, [client, desktop, providers]);
+  }, [refresh]);
   const limits = useSessionStore((s) => s.limits);
   const [, refreshClock] = useState(0);
   useEffect(() => {
@@ -45,45 +45,41 @@ export function AccountUsage() {
     const timer = window.setInterval(() => refreshClock((tick) => tick + 1), 60_000);
     return () => window.clearInterval(timer);
   }, [limits, providers]);
+  if (!providers.length) return null;
   const now = Date.now();
 
-  return providers.map(({ id, engine, name }, index) => {
-    const unavailable = desktop && (usage[index].isError || usage[index].data === null);
-    const snapshot = unavailable ? undefined : limits[id];
-    const session = limitView(snapshot?.five_hour, snapshot?.five_hour?.ts ?? now, now);
-    const week = limitView(snapshot?.seven_day, snapshot?.seven_day?.ts ?? now, now);
-    const windows = [
-      { label: 'Session (5h)', view: session },
-      { label: 'Week', view: week },
-    ];
-    const summary = (session?.pct ?? -1) > (week?.pct ?? -1) ? `${session?.text} 5h` : `${week?.text ?? '—'} 7d`;
-    return (
-      <Tooltip key={id} side="top" align="end"
-        onOpenChange={(open) => {
-          if (open && desktop) void client.fetchQuery(usageQuery(id)).catch(() => {});
-        }}
-        contentClassName="w-64 rounded-lg border-[1.5px] border-edge bg-popover p-3 text-sm text-popover-foreground shadow-sm"
-        content={
-          <div className="flex flex-col gap-3">
-            <div className="flex items-center gap-2 font-medium"><EngineIcon engine={engine} provider={id} tooltip={false} />{name}</div>
-            {windows.every(({ view }) => !view) && <span>Usage data unavailable.</span>}
-            {windows.map(({ label, view }) => view && (
-              <div key={label} className="flex flex-col gap-1">
-                <div className="flex items-baseline justify-between gap-2">
-                  <span>{label}</span>
-                  <span className="tabular-nums text-muted-foreground">{view.text}</span>
-                </div>
-                <Meter pct={view.pct ?? 0} />
-                {view.resetText && <span className="text-xs text-muted-foreground">Resets in {view.resetText}</span>}
+  return (
+    <Tooltip side="top" align="end" onOpenChange={(open) => { if (open) refresh(); }}
+      contentClassName="max-h-(--radix-tooltip-content-available-height) w-64 overflow-y-auto rounded-lg border-[1.5px] border-edge bg-popover p-3 text-sm text-popover-foreground shadow-sm"
+      content={
+        <div className="flex flex-col divide-y divide-border">
+          {providers.map(({ id, engine, name }, index) => {
+            const unavailable = desktop && (usage[index].isError || usage[index].data === null);
+            const snapshot = unavailable ? undefined : limits[id];
+            const windows = [
+              { label: 'Session (5h)', view: limitView(snapshot?.five_hour, snapshot?.five_hour?.ts ?? now, now) },
+              { label: 'Week', view: limitView(snapshot?.seven_day, snapshot?.seven_day?.ts ?? now, now) },
+            ];
+            return (
+              <div key={id} className="flex flex-col gap-3 py-3 first:pt-0 last:pb-0">
+                <div className="flex items-center gap-2 font-medium"><EngineIcon engine={engine} provider={id} tooltip={false} />{name}</div>
+                {windows.every(({ view }) => !view) && <span>Usage data unavailable.</span>}
+                {windows.map(({ label, view }) => view && (
+                  <div key={label} className="flex flex-col gap-1">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span>{label}</span>
+                      <span className="tabular-nums text-muted-foreground">{view.text}</span>
+                    </div>
+                    <Meter pct={view.pct ?? 0} />
+                    {view.resetText && <span className="text-xs text-muted-foreground">Resets in {view.resetText}</span>}
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-        }>
-        <Button variant="ghost" size="xs" className="font-normal hover:bg-background/60" aria-label={`${name} usage ${summary}`}>
-          <EngineIcon engine={engine} provider={id} tooltip={false} />
-          <span className="tabular-nums">{summary}</span>
-        </Button>
-      </Tooltip>
-    );
-  });
+            );
+          })}
+        </div>
+      }>
+      <Button variant="ghost" size="xs" className="shrink-0 font-normal hover:bg-background/60">Usage</Button>
+    </Tooltip>
+  );
 }

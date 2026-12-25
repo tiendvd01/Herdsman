@@ -6,6 +6,7 @@ import { useAppInfo } from '@/lib/queries';
 import { cn } from '@/lib/utils';
 import { useUiStore } from '@/stores/useUiStore';
 import { AccountUsage } from './AccountUsage';
+import { ResourceUsage } from './ResourceUsage';
 import { version } from '../../../src-tauri/tauri.conf.json';
 
 export function StatusBar({ folder, updateVersion, restarting, onRestartToUpdate }: {
@@ -29,11 +30,22 @@ export function StatusBar({ folder, updateVersion, restarting, onRestartToUpdate
     <footer aria-label="App status" className="shrink-0 text-xs text-foreground">
       <div className="flex h-9 items-center justify-between gap-3 px-4">
         <div className="flex shrink-0 items-center gap-4">
-          <span aria-live="polite" className="inline-flex items-center gap-2">
-            <span aria-hidden="true" className={cn('size-2.5 rounded-full border-[1.5px] border-edge',
-              isError || (data && !connected) ? 'bg-failed' : connected ? 'bg-success' : 'bg-st-idle')} />
-            {label}
-          </span>
+          <Tooltip side="top" align="start" content={
+            <span className="flex flex-col gap-0.5">
+              <span className="font-semibold">{label}</span>
+              {data?.hc_version && <span>Version {data.hc_version.replace(/^hc\s+/, '')}</span>}
+              {data?.hc_path && <span className="break-all">{data.hc_path}</span>}
+            </span>
+          }>
+            {/* The dot says the state; the words are in the tooltip and for screen readers. */}
+            <span tabIndex={0} aria-live="polite"
+              className="inline-flex items-center gap-1.5 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <span aria-hidden="true" className={cn('size-2.5 rounded-full border-[1.5px] border-edge',
+                isError || (data && !connected) ? 'bg-failed' : connected ? 'bg-success' : 'bg-st-idle')} />
+              <span aria-hidden="true">hc</span>
+              <span className="sr-only">{label}</span>
+            </span>
+          </Tooltip>
           {connected && !isError && running > 0 && <span>{running} running</span>}
           {connected && !isError && waiting > 0 && <span>{waiting} waiting</span>}
           {data && !data.node_path && (
@@ -51,8 +63,8 @@ export function StatusBar({ folder, updateVersion, restarting, onRestartToUpdate
               </Button>
             </Tooltip>
           )}
-          {/* Many accounts scroll in here, so that the button after them stays in the window. */}
-          <div className="-m-1 flex min-w-0 gap-1 overflow-x-auto p-1 [scrollbar-width:none]"><AccountUsage /></div>
+          <ResourceUsage />
+          <AccountUsage />
           <Button variant="ghost" size="xs" className="shrink-0 hover:bg-background/60" onClick={() => openInRex(folder)}>
             <SquareTerminal data-icon="inline-start" aria-hidden="true" />
             Terminal

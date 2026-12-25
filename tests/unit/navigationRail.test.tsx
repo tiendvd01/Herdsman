@@ -18,7 +18,7 @@ it('shows the screens in three named groups, with Settings apart at the bottom',
   expect(groups.map(names)).toEqual([
     ['Projects', 'Pull Requests', 'Issues', 'Notes'],
     ['Skills', 'MCP'],
-    ['Dashboard', 'HC Terminals', 'Process Manager'],
+    ['Dashboard', 'HC Terminals', 'Resources'],
   ]);
   const settings = screen.getByRole('button', { name: 'Settings' });
   expect(settings.closest('[role="group"]')).toBeNull();
