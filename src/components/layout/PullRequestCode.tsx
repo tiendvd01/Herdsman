@@ -77,7 +77,7 @@ function LineThread({ thread, replying, onReply, onClose }: { thread: Thread; re
     }>
       {thread.comments.map((comment) => (
         <article key={comment.id} className="flex min-w-0 flex-col gap-1 border-l-2 border-border pl-3">
-          <Metadata author={comment.author?.login} date={comment.createdAt} />
+          <Metadata author={comment.author} date={comment.createdAt} />
           <GitHubDetailMarkdown body={comment.body} />
         </article>
       ))}

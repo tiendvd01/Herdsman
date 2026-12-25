@@ -1,11 +1,12 @@
 import { useEffect, useId, useRef, type ReactNode, type RefObject } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AtSign, CircleCheck, CircleDot, ExternalLink, FileText, MessageSquareText, RefreshCw, UserRound, UserRoundCheck } from 'lucide-react';
+import { AtSign, CircleCheck, CircleDot, FileText, MessageSquareText, RefreshCw, UserRoundCheck } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { api, errMsg, type GitHubIssue, type IssueComment, type IssueItem, type IssueMention } from '@/lib/api';
 import { CopyGitHubLinkButton } from './CopyGitHubLinkButton';
+import { GitHubAvatar } from './GitHubAvatar';
 import { GitHubDetail } from './GitHubDetail';
 import { GitHubDetailLink, GitHubDetailMarkdown } from './GitHubDetailMarkdown';
 import { IssueFields, issueDetailKey, ItemFooter, useGitHubItem } from './GitHubItem';
@@ -66,6 +67,7 @@ export function IssueDetails({ issue, url, toComment, headingRef, actions, onOpe
       number={number}
       title={context?.title ?? issue.title}
       headingRef={headingRef}
+      onOpen={onOpen}
       status={<>
         {state === 'OPEN' && <Badge variant="success"><CircleDot aria-hidden="true" />Open</Badge>}
         {state === 'CLOSED' && <Badge variant="merged"><CircleCheck aria-hidden="true" />Closed</Badge>}
@@ -75,7 +77,6 @@ export function IssueDetails({ issue, url, toComment, headingRef, actions, onOpe
       metadata={Number.isFinite(date.getTime()) && <time dateTime={updatedAt}>Updated {dateFormat.format(date)}</time>}
       actions={<>
         {actions}
-        <Button size="sm" variant="outline" onClick={onOpen}>Open on GitHub<ExternalLink aria-hidden="true" data-icon="inline-end" /></Button>
         <CopyGitHubLinkButton url={url} label={`${repository} #${number}`} />
       </>}
       tabAccessory={(
@@ -110,7 +111,7 @@ export function IssueDetails({ issue, url, toComment, headingRef, actions, onOpe
                       data-mentioned={highlighted ? '' : undefined}>
                       <span aria-hidden="true" className="absolute top-4 -left-4 size-1.5 rounded-full bg-muted-foreground ring-2 ring-background" />
                       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-                        <UserRound aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+                        <GitHubAvatar avatarUrl={comment.author?.avatarUrl} className="size-5 text-muted-foreground" />
                         <span className="min-w-0 font-medium wrap-anywhere">{comment.author?.login ?? 'Unknown author'}</span>
                         {highlighted && <Badge variant="warn">Mentions you</Badge>}
                         <GitHubDetailLink url={comment.url}>View comment</GitHubDetailLink>

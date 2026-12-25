@@ -130,7 +130,7 @@ export interface IssueMentionContext {
 export interface IssueComment {
   databaseId?: number | null;
   url?: string;
-  author: { login: string } | null;
+  author: GitHubActor | null;
   body: string;
 }
 
@@ -166,7 +166,7 @@ export type MergeMethod = 'SQUASH' | 'MERGE' | 'REBASE';
 
 interface Nodes<T> { nodes: T[] }
 export interface GitHubLabel { id: string; name: string; color: string }
-export interface GitHubPerson { id: string; login: string }
+export interface GitHubPerson extends GitHubActor { id: string }
 
 interface ItemBase {
   id: string;
@@ -186,15 +186,15 @@ export interface PullItem extends ItemBase {
   state: 'OPEN' | 'CLOSED' | 'MERGED';
   viewerCanUpdate: boolean;
   viewerDidAuthor: boolean;
-  author: { login: string } | null;
+  author: GitHubActor | null;
   isDraft: boolean;
   mergeable: 'MERGEABLE' | 'CONFLICTING' | 'UNKNOWN';
   headRefOid: string;
   changedFiles: number;
-  reviewRequests: Nodes<{ requestedReviewer: { login?: string; name?: string } | null }>;
-  latestReviews: Nodes<{ state: string; author: { login: string } | null }>;
+  reviewRequests: Nodes<{ requestedReviewer: { login?: string; name?: string; avatarUrl?: string | null } | null }>;
+  latestReviews: Nodes<{ state: string; author: GitHubActor | null }>;
   /** The latest 50. */
-  comments: Nodes<{ id: string; url: string; createdAt: string; body: string; author: { login: string } | null }>;
+  comments: Nodes<{ id: string; url: string; createdAt: string; body: string; author: GitHubActor | null }>;
 }
 
 /** What the account may do on a pull request or an issue, with its labels and people. */
@@ -238,7 +238,6 @@ export interface GitHubIssue {
   stateReason: 'COMPLETED' | 'NOT_PLANNED' | 'DUPLICATE' | 'REOPENED' | null;
   author: GitHubActor | null;
   assignees: Nodes<GitHubActor>;
-  labels: Nodes<Omit<GitHubLabel, 'id'>>;
   comments: { totalCount: number };
 }
 

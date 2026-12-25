@@ -1,6 +1,6 @@
 import { useEffect, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CircleDot, CircleX, Clock, GitMerge, GitPullRequest, Plus, UserRound, UserRoundCheck } from 'lucide-react';
+import { CircleDot, CircleX, Clock, GitMerge, GitPullRequest, Plus, UserRoundCheck } from 'lucide-react';
 import { create } from 'zustand';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -14,15 +14,10 @@ import { Spinner } from '@/components/ui/spinner';
 import { toast } from '@/components/ui/toast';
 import { api, errMsg, type GitHubActor, type GitHubItem, type GitHubItemAction, type GitHubLabel, type IssueItem, type MergeMethod, type PullItem } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { GitHubAccountName, GitHubAvatar } from './GitHubAvatar';
 import { chipFor, pullRequestDetailKey, PullRequestStatusChip } from './PullRequestActivity';
 
 export const issueDetailKey = 'issue-mention-context';
-
-export function GitHubAvatar({ avatarUrl, className }: { avatarUrl?: GitHubActor['avatarUrl']; className?: string }) {
-  return avatarUrl
-    ? <img src={avatarUrl} alt="" loading="lazy" referrerPolicy="no-referrer" className={cn('size-4 shrink-0 rounded-full bg-muted object-cover', className)} />
-    : <UserRound aria-hidden="true" className={cn('size-4 shrink-0', className)} />;
-}
 
 /** What the account may do on a pull request or an issue, and how it does it. */
 export function useGitHubItem<Item extends IssueItem | PullItem>(account: string, repository: string, number: number) {
@@ -120,7 +115,7 @@ function MergeButton({ control, title, base, ci, reviewDecision }: PullRequestAc
       </DialogTrigger>
       <DialogContent hideClose={busy}>
         <DialogHeader title="Merge pull request" description={`#${number} ${title}`} />
-        <p className="text-sm wrap-anywhere">Merge into <code className="font-mono text-xs">{base}</code> as <strong>@{account}</strong>?</p>
+        <p className="text-sm wrap-anywhere">Merge into <code className="font-mono text-xs">{base}</code> as <GitHubAccountName login={account} />?</p>
         <div className="flex flex-col gap-2">
           <Label htmlFor="merge-method">Method</Label>
           <NativeSelect id="merge-method" value={method} disabled={busy} onChange={(event) => setPicked(event.target.value as MergeMethod)}>
@@ -179,7 +174,7 @@ function ReviewButton({ control, title }: { control: Control<PullItem>; title: s
           onChange={(event) => setBody(event.target.value)} />
         {refused && <Alert variant="destructive"><AlertDescription>{refused}</AlertDescription></Alert>}
         <DialogFooter className="items-center">
-          <span className="mr-auto text-xs text-muted-foreground">As @{account}</span>
+          <span className="mr-auto flex min-w-0 items-center gap-1 text-xs text-muted-foreground">As <GitHubAccountName login={account} /></span>
           <DialogClose asChild><Button variant="outline" disabled={busy}>Cancel</Button></DialogClose>
           <Button disabled={busy || (!approve && !body.trim())} onClick={() => void submit()}>{busy ? 'Sending…' : verdict.label}</Button>
         </DialogFooter>
@@ -280,7 +275,7 @@ export function ItemFooter<Item extends IssueItem | PullItem>({ control, pull }:
   );
 }
 
-export function LabelChip({ name, color }: { name: string; color: string }) {
+function LabelChip({ name, color }: { name: string; color: string }) {
   return (
     <Badge className="min-w-0 max-w-full">
       <LabelDot color={color} />
@@ -293,6 +288,8 @@ function LabelDot({ color }: { color: string }) {
   return <span aria-hidden="true" className="size-2 shrink-0 rounded-full" style={{ backgroundColor: `#${color}` }} />;
 }
 
+type Option = GitHubLabel & Pick<GitHubActor, 'avatarUrl'>;
+
 /** A list of the labels or the people of the repository. `on` names those that the item has. */
 function Picker<Item extends IssueItem | PullItem>({ control, kind, label, on, hidden, fixed, onToggle }: {
   control: Control<Item>;
@@ -302,7 +299,7 @@ function Picker<Item extends IssueItem | PullItem>({ control, kind, label, on, h
   hidden?: string;
   /** Those that are on stay on. */
   fixed?: boolean;
-  onToggle: (option: GitHubLabel, on: boolean) => Promise<string | undefined>;
+  onToggle: (option: Option, on: boolean) => Promise<string | undefined>;
 }) {
   const { account, repository, busy } = control;
   const [open, setOpen] = useState(false);
@@ -320,8 +317,8 @@ function Picker<Item extends IssueItem | PullItem>({ control, kind, label, on, h
     staleTime: 60_000,
     placeholderData: keepPreviousData,
   });
-  const found: GitHubLabel[] | undefined = kind === 'labels' ? data?.labels.nodes
-    : data?.assignableUsers.nodes.map(({ id, login }) => ({ id, name: login, color: '' }));
+  const found: Option[] | undefined = kind === 'labels' ? data?.labels.nodes
+    : data?.assignableUsers.nodes.map(({ id, login, avatarUrl }) => ({ id, name: login, avatarUrl, color: '' }));
   const options = found?.filter(({ name }) => name !== hidden);
   return (
     <Popover open={open} onOpenChange={(next) => {
@@ -348,7 +345,7 @@ function Picker<Item extends IssueItem | PullItem>({ control, kind, label, on, h
                       <Checkbox checked={checked} disabled={fixed && checked} onChange={() => void onToggle(option, !checked).then((reason) => {
                         if (reason) toast(reason, 'error');
                       })} />
-                      {option.color && <LabelDot color={option.color} />}
+                      {kind === 'labels' ? <LabelDot color={option.color} /> : <GitHubAvatar avatarUrl={option.avatarUrl} />}
                       <span className="min-w-0 truncate">{option.name}</span>
                     </label>
                   </li>
@@ -394,11 +391,11 @@ export function IssueFields({ control }: { control: Control<IssueItem> }) {
   return (
     <dl aria-label="Issue fields" className="flex min-w-0 flex-col">
       <Field label="Assignees">
-        {people.length > 0 ? people.map(({ id, login }) => <Badge key={id}>{login}</Badge>) : none}
+        {people.length > 0 ? people.map(({ id, login, avatarUrl }) => <Badge key={id}><GitHubAvatar avatarUrl={avatarUrl} />{login}</Badge>) : none}
         {item.viewerCanAssign && (
           <Picker control={control} kind="assignableUsers" label="Edit assignees" on={people.map(({ login }) => login)}
-            onToggle={({ id, name }, on) => act({ type: 'assignee', id, on }, ({ assignees: { nodes } }) => ({
-              assignees: { nodes: on ? [...nodes, { id, login: name }] : nodes.filter((person) => person.id !== id) },
+            onToggle={({ id, name, avatarUrl }, on) => act({ type: 'assignee', id, on }, ({ assignees: { nodes } }) => ({
+              assignees: { nodes: on ? [...nodes, { id, login: name, avatarUrl }] : nodes.filter((person) => person.id !== id) },
             }))} />
         )}
       </Field>
@@ -411,23 +408,27 @@ export function PullRequestFields({ control }: { control: Control<PullItem> }) {
   const { data, item, act } = control;
   if (!item) return null;
   const author = item.author?.login;
-  const requested = item.reviewRequests.nodes.flatMap(({ requestedReviewer }) => requestedReviewer?.login ?? requestedReviewer?.name ?? []);
+  const requested = item.reviewRequests.nodes.flatMap(({ requestedReviewer: reviewer }) => {
+    const name = reviewer?.login ?? reviewer?.name;
+    return name ? [{ name, avatarUrl: reviewer?.avatarUrl }] : [];
+  });
+  const requestedNames = requested.map(({ name }) => name);
   // A request after a review asks for another one. The author answers reviews with reviews too.
   const reviewed = item.latestReviews.nodes.flatMap(({ state, author: reviewer }) =>
-    reviewer && reviewer.login !== author && !requested.includes(reviewer.login) ? [{ login: reviewer.login, state }] : []);
+    reviewer && reviewer.login !== author && !requestedNames.includes(reviewer.login) ? [{ ...reviewer, state }] : []);
   return (
     <dl aria-label="Pull request fields" className="flex min-w-0 flex-col">
       <Field label="Reviewers">
         {requested.length + reviewed.length === 0 && none}
-        {requested.map((name) => <PullRequestStatusChip key={name} value={`${name}: requested`} variant="muted" icon={Clock} />)}
-        {reviewed.map(({ login, state }) => {
+        {requested.map(({ name, avatarUrl }) => <PullRequestStatusChip key={name} avatar={<GitHubAvatar avatarUrl={avatarUrl} />} value={`${name}: requested`} variant="muted" icon={Clock} />)}
+        {reviewed.map(({ login, avatarUrl, state }) => {
           const chip = chipFor(state);
-          return <PullRequestStatusChip key={login} {...chip} value={`${login}: ${chip.value.toLowerCase()}`} />;
+          return <PullRequestStatusChip key={login} {...chip} avatar={<GitHubAvatar avatarUrl={avatarUrl} />} value={`${login}: ${chip.value.toLowerCase()}`} />;
         })}
         {item.state === 'OPEN' && (canWrite(data) || data?.viewerPermission === 'TRIAGE') && (
-          <Picker control={control} kind="assignableUsers" label="Request a review" on={requested} hidden={author} fixed
-            onToggle={({ id, name }) => act({ type: 'reviewer', id }, ({ reviewRequests: { nodes } }) => ({
-              reviewRequests: { nodes: [...nodes, { requestedReviewer: { login: name } }] },
+          <Picker control={control} kind="assignableUsers" label="Request a review" on={requestedNames} hidden={author} fixed
+            onToggle={({ id, name, avatarUrl }) => act({ type: 'reviewer', id }, ({ reviewRequests: { nodes } }) => ({
+              reviewRequests: { nodes: [...nodes, { requestedReviewer: { login: name, avatarUrl } }] },
             }))} />
         )}
       </Field>

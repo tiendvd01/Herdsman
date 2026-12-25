@@ -244,6 +244,32 @@ it('shows the changes in the Code tab and the conversation in the Timeline', asy
   expect(invoke).toHaveBeenCalledWith('open_web_url', { url: 'https://github.com/me/app/pull/4#issuecomment-1' });
 });
 
+it('shows the picture of a person at each name, and an icon when it does not load', async () => {
+  const picture = (name: string) => ({ login: name, avatarUrl: `https://avatars.githubusercontent.com/${name}` });
+  const pictureAt = (name: HTMLElement) => name.parentElement!.querySelector('img');
+  threads = [{ ...thread('kept', 7, 'RIGHT'), comments: [{ id: 'kept-1', body: 'Why?', author: picture('gina') }] }];
+  serve({
+    ...pullItem, reviewRequests: { nodes: [{ requestedReviewer: picture('dave') }] },
+    latestReviews: { nodes: [{ state: 'APPROVED', author: picture('erin') }] },
+    comments: { nodes: [{ ...pullItem.comments.nodes[0], author: picture('hugo') }] },
+  });
+  renderPull();
+  const shown = async (text: string) => pictureAt(await screen.findByText(text))?.getAttribute('src');
+  expect(await shown('dave: requested')).toBe(picture('dave').avatarUrl);
+  expect(await shown('erin: approved')).toBe(picture('erin').avatarUrl);
+  expect(await shown('@me')).toBe('https://github.com/me.png?size=80');
+  openTab('Timeline');
+  expect(await shown('gina')).toBe(picture('gina').avatarUrl);
+  expect(await shown('hugo')).toBe(picture('hugo').avatarUrl);
+  openTab('Code');
+  expect(await shown('gina')).toBe(picture('gina').avatarUrl);
+
+  const gina = screen.getByText('gina');
+  fireEvent.error(pictureAt(gina)!);
+  expect(pictureAt(gina)).toBeNull();
+  expect(gina.parentElement!.querySelector('svg')).toBeTruthy();
+});
+
 /** Opens the Code tab, which has a deleted line 8 before an added line 8. */
 async function openCode() {
   await enabled('Merge');

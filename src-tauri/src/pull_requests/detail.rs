@@ -161,7 +161,7 @@ query($owner:String!, $name:String!, $number:Int!, $endCursor:String) {
           id path line diffSide originalLine isResolved isOutdated
           comments(first:100) {
             totalCount
-            nodes { id body createdAt author { login } }
+            nodes { id body createdAt author { login avatarUrl(size:48) } }
           }
         }
       }
@@ -176,7 +176,7 @@ query($id:ID!, $endCursor:String) {
     ... on PullRequestReviewThread {
       comments(first:100,after:$endCursor) {
         pageInfo { endCursor hasNextPage }
-        nodes { id body createdAt author { login } }
+        nodes { id body createdAt author { login avatarUrl(size:48) } }
       }
     }
   }
