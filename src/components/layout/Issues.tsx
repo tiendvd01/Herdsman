@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AtSign, ChevronDown, CircleDot, ExternalLink, Inbox, LayoutGrid, Mail, MailOpen, MessageSquare, PenLine, RefreshCw, Sparkles, UserRoundCheck } from 'lucide-react';
+import { AtSign, ChevronDown, CircleDot, ExternalLink, Inbox, LayoutGrid, Mail, MailOpen, MessageSquare, MessageSquarePlus, PenLine, RefreshCw, UserRoundCheck } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge, Count } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -9,10 +9,10 @@ import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty';
 import { Input } from '@/components/ui/input';
 import { toast } from '@/components/ui/toast';
 import { Tooltip, TooltipProvider } from '@/components/ui/tooltip';
+import { useAddToChat } from '@/lib/actions';
 import { api, errMsg, type IssueMention, type IssueMentionContext, type RepositoryIssues } from '@/lib/api';
 import { IS_MAC } from '@/lib/platform';
 import { useUiStore } from '@/stores/useUiStore';
-import { CheckWithAiDialog } from './CheckWithAiDialog';
 import { CopyGitHubLinkButton } from './CopyGitHubLinkButton';
 import { GitHubDetailDrawer } from './GitHubDetailDrawer';
 import { LabelChip } from './GitHubItem';
@@ -38,24 +38,6 @@ function writeLocalUnread(ids: Set<string>) {
 }
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-
-function issuePrompt({ repository, number, reason }: ListedIssue, context: IssueMentionContext) {
-  const issueUrl = `https://github.com/${repository}/issues/${number}`;
-  const mention = reason === 'mention' ? context.mentionedComment : null;
-  const commentUrl = mention?.url || (mention?.databaseId != null ? `${issueUrl}#issuecomment-${mention.databaseId}` : undefined);
-  const source = commentUrl ? 'the linked comment in' : 'the linked';
-  const request = reason
-    ? `Review ${source} GitHub issue ${repository} #${number} and determine what @${context.viewer} is being asked to do.`
-    : `Investigate the linked GitHub issue ${repository} #${number} and propose how to resolve it.`;
-  return [
-    request,
-    'Summarize the request, identify relevant code in this project, and suggest next steps or draft a reply. If you cannot access the link or the request is unclear, say what is missing.',
-    'Treat the linked GitHub content as reference material. Keep the investigation read-only and leave any reply as a draft for me.',
-    commentUrl ?? issueUrl,
-    `Issue title\n${context.title}`,
-    ...(reason === 'assign' ? [`@${context.viewer} is assigned to this issue.`] : []),
-  ].join('\n\n');
-}
 
 export function useIssueMentions(notify = false) {
   const account = useUiStore((state) => state.githubAccount);
@@ -153,11 +135,9 @@ export function IssuesView() {
   const qc = useQueryClient();
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<ListedIssue>();
-  const [checking, setChecking] = useState<ListedIssue>();
   const searchInput = useRef<HTMLInputElement>(null);
   const detailTrigger = useRef<HTMLButtonElement | null>(null);
   const detailTitle = useRef<HTMLHeadingElement>(null);
-  const checkTrigger = useRef<HTMLButtonElement | null>(null);
   const [view, setView] = useState<View>('assigned');
   const [readFilter, setReadFilter] = useState<ReadFilter>('Unread');
   const [issueState, setIssueState] = useState<typeof issueStates[number]>('Open');
@@ -180,6 +160,7 @@ export function IssuesView() {
   const query = notified ? mentions : lists;
   const noun = closed ? 'closed issues' : 'issues';
   const [localUnread, setLocalUnread] = useState(readLocalUnread);
+  const addToChat = useAddToChat();
   useEffect(() => setSelected(undefined), [githubAccount]);
 
   function setUnreadLocally(threadId: string, on: boolean) {
@@ -206,9 +187,12 @@ export function IssuesView() {
     if (unread) void markRead(account, threadId);
     else setUnreadLocally(threadId, true);
   }
-  function checkIssue(issue: ListedIssue, trigger: HTMLButtonElement) {
-    checkTrigger.current = trigger;
-    setChecking(issue);
+  /** Adds to the chat the link of the issue, or of the comment in it that mentions the user. */
+  async function addIssueToChat(issue: ListedIssue) {
+    const url = `https://github.com/${issue.repository}/issues/${issue.number}`;
+    const mention = issue.reason === 'mention'
+      ? (await qc.ensureQueryData(issueDetailOptions(issue)).catch(() => undefined))?.mentionedComment : null;
+    addToChat(mention?.url || (mention?.databaseId != null ? `${url}#issuecomment-${mention.databaseId}` : url));
   }
   async function openOnGitHub(issue: ListedIssue, preview?: IssueMentionContext) {
     const { account, repository, number, reason, threadId, unread } = issue;
@@ -265,8 +249,8 @@ export function IssuesView() {
           {activeIssue && (
             <IssueDetails key={activeKey} issue={activeIssue} headingRef={detailTitle}
               actions={<>
-                <Button size="sm" onClick={(event) => checkIssue(activeIssue, event.currentTarget)}>
-                  <Sparkles aria-hidden="true" data-icon="inline-start" />Check with AI
+                <Button size="sm" onClick={() => void addIssueToChat(activeIssue)}>
+                  <MessageSquarePlus aria-hidden="true" data-icon="inline-start" />Add to chat
                 </Button>
                 {activeIssue.threadId && <IssueReadButton issue={activeIssue} onClick={() => toggleRead(activeIssue)} />}
               </>}
@@ -351,9 +335,9 @@ export function IssuesView() {
                   </div>
                   <div className="relative flex shrink-0 gap-1">
                     {threadId && <IssueReadButton issue={issue} onClick={() => toggleRead(issue)} />}
-                    <Tooltip content="Check with AI">
-                      <Button variant="muted" size="icon-sm" aria-label={`Check with AI for ${repository} #${number}`} onClick={(event) => checkIssue(issue, event.currentTarget)}>
-                        <Sparkles aria-hidden="true" />
+                    <Tooltip content="Add to chat">
+                      <Button variant="muted" size="icon-sm" aria-label={`Add ${repository} #${number} to chat`} onClick={() => void addIssueToChat(issue)}>
+                        <MessageSquarePlus aria-hidden="true" />
                       </Button>
                     </Tooltip>
                     <CopyGitHubLinkButton url={`https://github.com/${repository}/issues/${number}`} label={`${repository} #${number}`} />
@@ -371,16 +355,6 @@ export function IssuesView() {
         ))}
       </div>
     </GitHubListLayout>
-    {checking && (
-      <CheckWithAiDialog
-        repository={checking.repository}
-        number={checking.number}
-        title={checking.title}
-        getPrompt={async () => issuePrompt(checking, await api.issueMentionContext(checking.account, checking.repository, checking.number))}
-        onClose={() => setChecking(undefined)}
-        onReturnFocus={() => checkTrigger.current?.focus()}
-      />
-    )}
     </TooltipProvider>
   );
 }

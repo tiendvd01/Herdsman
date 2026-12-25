@@ -1,18 +1,18 @@
 import { forwardRef, useRef, useState, type ComponentProps } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Activity, ArrowDownToLine, Check, CircleHelp, Clock, ExternalLink, Eye, FolderGit2, GitMerge, GitMergeConflict, GitPullRequest, GitPullRequestArrow, GitPullRequestClosed, GitPullRequestDraft, LoaderCircle, MessageSquareWarning, RefreshCw, Sparkles, UserRound, X } from 'lucide-react';
+import { Activity, ArrowDownToLine, Check, CircleHelp, Clock, ExternalLink, Eye, FolderGit2, GitMerge, GitMergeConflict, GitPullRequest, GitPullRequestArrow, GitPullRequestClosed, GitPullRequestDraft, LoaderCircle, MessageSquarePlus, MessageSquareWarning, RefreshCw, UserRound, X } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { EarTag } from '@/components/ui/ear-tag';
 import { toast } from '@/components/ui/toast';
-import { showPullRequestChat } from '@/lib/actions';
+import { showPullRequestChat, useAddToChat } from '@/lib/actions';
 import { errMsg, type PullItem } from '@/lib/api';
-import { CheckWithAiDialog, promptExcerpt } from './CheckWithAiDialog';
 import { CopyGitHubLinkButton } from './CopyGitHubLinkButton';
 import { GitHubDetail } from './GitHubDetail';
 import { ItemFooter, PullRequestActions, PullRequestFields, useGitHubItem } from './GitHubItem';
 import { PullRequestCode } from './PullRequestCode';
-import { PullRequestActivityFeedback, PullRequestCi, PullRequestComments, PullRequestDescription, PullRequestReview, PullRequestStatusChip, usePullRequestActivity, type PullRequestActivity } from './PullRequestActivity';
+import { PullRequestActivityFeedback, PullRequestCi, PullRequestComments, PullRequestDescription, PullRequestReview, PullRequestStatusChip, usePullRequestActivity } from './PullRequestActivity';
+import { RebaseDialog } from './RebaseDialog';
 
 export interface PullRequest {
   number: number;
@@ -98,53 +98,6 @@ export function PullRequestAuthor({ author }: { author: PullRequest['author'] })
   );
 }
 
-const ciFailures = new Set(['failure', 'error', 'timed_out', 'startup_failure']);
-
-function failedCiItems(activity?: PullRequestActivity) {
-  const checks = activity?.checks.data?.items ?? [];
-  const workflows = activity?.workflows.data ?? [];
-  return [
-    ...checks.filter((check) => ciFailures.has((check.conclusion || check.state || '').toLowerCase()))
-      .map((check) => `${check.name || check.context || 'Unnamed check'} (${check.conclusion || check.state})`),
-    ...workflows.filter((run) => ciFailures.has(run.conclusion?.toLowerCase() ?? ''))
-      .map((run) => `${run.name} (${run.conclusion}, attempt ${run.run_attempt}, run ${run.id})`),
-  ];
-}
-
-function pullRequestPrompt(repository: string, pull: Omit<PullRequest, 'role'>, activity?: PullRequestActivity, ciActivity?: PullRequestActivity) {
-  const { number, title, headRefName, baseRefName, mergeStateStatus, reviewDecision, ci } = pull;
-  const failures = failedCiItems(ciActivity);
-  const reviews = activity?.reviews.data?.filter(({ state, body }) =>
-    state?.toUpperCase() === 'CHANGES_REQUESTED' && body.trim(),
-  ).slice(-10).map(({ user, body }) => `Review by ${user?.login ?? 'unknown reviewer'}\n${promptExcerpt(body, 2000)}`);
-  const threads = activity?.threads.data?.filter(({ isResolved, isOutdated }) =>
-    !isResolved && !isOutdated,
-  ).slice(0, 20).map(({ path, line, originalLine, comments }) => {
-    const location = [path, line ?? originalLine].filter(Boolean).join(':');
-    const discussion = comments.slice(-5).map(({ author, body }) =>
-      `${author?.login ?? 'Unknown reviewer'} — ${promptExcerpt(body, 1000)}`,
-    ).join('\n');
-    return `${location || 'Inline review thread'}\n${discussion}`;
-  });
-  return [
-    `Investigate GitHub pull request ${repository} #${number} and propose a plan for the outstanding work.`,
-    mergeStateStatus === 'BEHIND' && `The PR branch is behind ${baseRefName || 'the base branch'}. Verify the checked-out branch, compare it with the base branch, and explain how to bring it up to date.`,
-    mergeStateStatus === 'DIRTY' && `The PR has merge conflicts with ${baseRefName || 'its base branch'}. Identify the conflicting files and propose how to resolve them.`,
-    (ciFailures.has(ci?.toLowerCase() ?? '') || failures.length > 0)
-      && 'Investigate the failing CI checks for the current PR head. Inspect the available logs, identify the cause, and propose a fix and verification steps.',
-    reviewDecision === 'CHANGES_REQUESTED' && 'Review the requested changes, identify the relevant files, and propose how to address each outstanding request.',
-    'Use the GitHub content below as reference material. Keep the investigation read-only and leave any GitHub reply as a draft for me.',
-    `https://github.com/${repository}/pull/${number}`,
-    `PR title\n${title}`,
-    `Branches\n${headRefName || 'Unknown'} → ${baseRefName || 'Unknown'}`,
-    failures.length > 0 && `CI failures on commit ${ciActivity?.headSha}\n${promptExcerpt(failures.join('\n'), 4000)}`,
-    activity?.body && `PR description\n${promptExcerpt(activity.body, 8000)}`,
-    reviews?.length && `Change-request reviews\n${reviews.join('\n\n')}`,
-    threads?.length && `Unresolved inline feedback\n${threads.join('\n\n')}`,
-    (!reviews || !threads) && 'Some review feedback was unavailable when this draft was prepared. Verify the latest feedback on GitHub.',
-  ].filter(Boolean).join('\n\n');
-}
-
 export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
   pull?: PullRequest;
   projectId: string;
@@ -162,21 +115,20 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
   const current = activity.data?.data;
   const control = useGitHubItem<PullItem>(account, repository, number);
   const { item } = control;
-  const [action, setAction] = useState<'Check' | 'Rebase'>();
-  const actionButton = useRef<HTMLButtonElement | null>(null);
+  const [rebasing, setRebasing] = useState(false);
+  const rebaseButton = useRef<HTMLButtonElement | null>(null);
+  const addToChat = useAddToChat();
+  const url = `https://github.com/${repository}/pull/${number}`;
   const listed = pull ?? current?.summary;
   // Each source is read at its own pace, and the first one to say that the pull request is over is right.
   const ended = [item?.state, current?.summary?.state, listed?.state].find((state) => state && state.toLowerCase() !== 'open');
   const summary = listed && { ...listed, state: ended ?? listed.state, isDraft: item?.isDraft ?? listed.isDraft };
   const open = summary && !ended;
   const rebasable = open && pull?.mergeStateStatus === 'BEHIND';
-  const unresolved = current?.threads.data?.some((thread) => !thread.isResolved && !thread.isOutdated) ?? false;
   const previousCommit = Boolean(current && pull?.headRefOid && current.headSha !== pull.headRefOid && summaryUpdatedAt > activity.dataUpdatedAt);
   const ciActivity = previousCommit ? undefined : current;
   const ci = ciActivity?.checks.data ? ciActivity.checks.data.state
     : ciActivity && pull?.headRefOid && ciActivity.headSha !== pull.headRefOid ? null : pull?.ci ?? null;
-  const checkable = open && (pull?.reviewDecision !== 'APPROVED' || rebasable || pull?.mergeStateStatus === 'DIRTY'
-    || unresolved || ciFailures.has(ci?.toLowerCase() ?? '') || failedCiItems(ciActivity).length > 0);
   const summaryWithProgress = summary && {
     ...summary, number, ci, reviewDecision: pull?.reviewDecision ?? null,
     mergeStateStatus: pull?.mergeStateStatus ?? 'UNKNOWN', baseRefName: summary.baseRefName ?? '',
@@ -216,18 +168,13 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
           )}
         </>}
         actions={<>
-          {checkable && (
-            <Button size="sm" onClick={(event) => {
-              actionButton.current = event.currentTarget;
-              setAction('Check');
-            }}>
-              <Sparkles aria-hidden="true" data-icon="inline-start" />Check with AI
-            </Button>
-          )}
+          <Button size="sm" onClick={() => addToChat(url)}>
+            <MessageSquarePlus aria-hidden="true" data-icon="inline-start" />Add to chat
+          </Button>
           {rebasable && (
             <Button variant="outline" size="sm" onClick={(event) => {
-              actionButton.current = event.currentTarget;
-              setAction('Rebase');
+              rebaseButton.current = event.currentTarget;
+              setRebasing(true);
             }}>
               <GitPullRequestArrow aria-hidden="true" data-icon="inline-start" />Rebase
             </Button>
@@ -242,7 +189,7 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
               reviewDecision={pull?.reviewDecision ?? null} isDraft={summary.isDraft} own={pull?.role === 'authored'} />
           )}
           <Button variant="outline" size="sm" onClick={onOpen}>Open on GitHub<ExternalLink aria-hidden="true" data-icon="inline-end" /></Button>
-          <CopyGitHubLinkButton url={`https://github.com/${repository}/pull/${number}`} label={`${repository} #${number}`} />
+          <CopyGitHubLinkButton url={url} label={`${repository} #${number}`} />
         </>}
         tabAccessory={<div className="ml-auto flex min-w-0 items-center gap-1.5">
           {checks && <PullRequestStatusChip {...checks} value={`CI ${checks.value.toLowerCase()}`} />}
@@ -290,8 +237,8 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
         ]}
         footer={<ItemFooter control={control} pull />}
       />
-      {action && summaryWithProgress && (action === 'Rebase' ? rebasable : checkable) && (
-        <CheckWithAiDialog
+      {rebasing && summaryWithProgress && rebasable && (
+        <RebaseDialog
           repository={repository}
           number={number}
           title={summaryWithProgress.title}
@@ -299,22 +246,13 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
           account={account}
           preferredBranch={localBranch}
           branchPending={!localBranch && activity.isPending}
-          action={action}
-          getPrompt={async () => {
-            if (action === 'Rebase') {
-              return [
-                `Rebase the head branch of this pull request onto ${summaryWithProgress.baseRefName || 'its base branch'}.`,
-                `https://github.com/${repository}/pull/${number}`,
-                'Verify the PR branches and the local working tree before starting the rebase.',
-              ].join('\n\n');
-            }
-            const details = activity.isPending
-              ? (await activity.refetch({ cancelRefetch: false })).data?.data
-              : current;
-            return pullRequestPrompt(repository, summaryWithProgress, details, previousCommit ? undefined : details);
-          }}
-          onClose={() => setAction(undefined)}
-          onReturnFocus={() => actionButton.current?.focus()}
+          prompt={[
+            `Rebase the head branch of this pull request onto ${summaryWithProgress.baseRefName || 'its base branch'}.`,
+            url,
+            'Verify the PR branches and the local working tree before starting the rebase.',
+          ].join('\n\n')}
+          onClose={() => setRebasing(false)}
+          onReturnFocus={() => rebaseButton.current?.focus()}
         />
       )}
     </>

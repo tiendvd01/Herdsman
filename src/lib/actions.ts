@@ -3,11 +3,11 @@ import { isTauri } from '@tauri-apps/api/core';
 import type { QueryClient } from '@tanstack/react-query';
 import { api, errCode, errMsg, type PromptQueueAction } from './api';
 import { qk, sessionListQuery } from './queries';
-import { isLastInWorktree } from './sessions';
+import { isLastInWorktree, useNewSessionChats, useView } from './sessions';
 import type { ClaudeHit, FolderRef, Place, Project, Session } from './types';
 import { useFileStore } from '@/stores/useFileStore';
 import { NEW_SESSION, newSessionChats, newSessionKey, useUiStore, type Theme } from '@/stores/useUiStore';
-import { clearComposerDraft, moveComposerDraft, useDrafts } from '@/components/composer/Composer';
+import { appendComposerDraft, clearComposerDraft, moveComposerDraft, useDrafts } from '@/components/composer/Composer';
 import { toast } from '@/components/ui/toast';
 
 const showError = (error: unknown) => toast(errMsg(error), 'error');
@@ -52,6 +52,19 @@ export async function showPullRequestChat(qc: QueryClient, projectId: string, pu
   showNewSession(projectId);
   const ui = useUiStore.getState();
   ui.setNewSession(newSessionChats(ui, projectId).current, { place: { kind: 'pull_request', ...pull } });
+}
+
+/** Adds text to the end of the message box of the chat on view, and shows that chat. */
+export function useAddToChat() {
+  const { project, session } = useView();
+  const chat = useNewSessionChats(project?.id ?? '').current;
+  return (text: string) => {
+    if (!project || session === undefined) return toast('Open a project to add this to its chat.', 'error');
+    const key = session?.id ?? chat;
+    appendComposerDraft(key, text);
+    useUiStore.getState().setScreen('projects');
+    requestAnimationFrame(() => document.getElementById(`composer-${key}`)?.focus());
+  };
 }
 
 /** Discards a draft, which Undo brings back. */

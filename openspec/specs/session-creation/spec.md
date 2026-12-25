@@ -188,8 +188,8 @@ The new session chat SHALL start with Claude, or with the first provider that is
 - **WHEN** a draft is meant for "Personal" and the user turns "Personal" off
 - **THEN** the draft says so, and it can be sent after the user has picked another provider
 
-#### Scenario: Check a pull request with AI
-- **WHEN** the user lets an agent check a pull request
+#### Scenario: Rebase a pull request
+- **WHEN** the user lets an agent rebase a pull request
 - **THEN** the dialog offers every provider that is on by its name
 
 ### Requirement: A signed-out account does not use up the first message
