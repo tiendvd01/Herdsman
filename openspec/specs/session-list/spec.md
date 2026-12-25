@@ -167,3 +167,14 @@ Only a draft SHALL have a row: a new session chat with a message. The row SHALL 
 #### Scenario: Start failed
 - **WHEN** the session of a draft could not start
 - **THEN** its row is marked as failed, and its chat shows the reason
+
+### Requirement: A row tells the providers of one agent apart
+The row of a session, of a worker and of a draft SHALL show the colour of its provider next to the mark of the agent when the provider has one, and SHALL name the provider on hover and to assistive technology.
+
+#### Scenario: Provider with a colour
+- **WHEN** a session runs with the Claude provider "Personal", which is violet
+- **THEN** its row shows the mark of Claude with a violet dot, and names "Personal" on hover
+
+#### Scenario: Nothing set up
+- **WHEN** the user has not added or changed a provider
+- **THEN** the rows look as before
