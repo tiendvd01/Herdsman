@@ -166,8 +166,12 @@ mod mac_notifications {
     use std::sync::OnceLock;
     use tauri::{Emitter, Manager};
 
-    /// Request identifiers carry the session so a click can open it: `session:<id>:<unique>`.
-    const SESSION_PREFIX: &str = "session:";
+    /// What a click on a notification opens: a session, or an issue by the ID of its GitHub notification.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub enum Target<'a> {
+        Session(&'a str),
+        Issue(&'a str),
+    }
 
     static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
 
@@ -175,25 +179,38 @@ mod mac_notifications {
         let _ = APP.set(app);
     }
 
-    pub fn request_id(session_id: Option<&str>, unique: &str) -> String {
-        match session_id {
-            Some(session) if !session.is_empty() && !session.contains(':') => format!("{SESSION_PREFIX}{session}:{unique}"),
-            _ => unique.to_string(),
+    /// Request identifiers carry the target: `session:<id>:<unique>` or `issue:<id>:<unique>`.
+    pub fn request_id(target: Option<Target>, unique: &str) -> String {
+        match target {
+            Some(Target::Session(id) | Target::Issue(id)) if id.is_empty() || id.contains(':') => unique.to_string(),
+            Some(Target::Session(id)) => format!("session:{id}:{unique}"),
+            Some(Target::Issue(id)) => format!("issue:{id}:{unique}"),
+            None => unique.to_string(),
         }
     }
 
-    pub fn session_from_request_id(id: &str) -> Option<&str> {
-        id.strip_prefix(SESSION_PREFIX)?.split(':').next().filter(|s| !s.is_empty())
+    pub fn target_from_request_id(request: &str) -> Option<Target<'_>> {
+        let mut parts = request.split(':');
+        let (kind, id) = (parts.next()?, parts.next().filter(|id| !id.is_empty())?);
+        match kind {
+            "session" => Some(Target::Session(id)),
+            "issue" => Some(Target::Issue(id)),
+            _ => None,
+        }
     }
 
-    fn open_session(session_id: Option<String>) {
+    fn open(target: Option<Target>) {
         let Some(app) = APP.get() else { return };
         if let Some(window) = app.get_webview_window("main") {
             let _ = window.unminimize();
             let _ = window.show();
             let _ = window.set_focus();
-            if let Some(session_id) = session_id {
-                let _ = window.emit("notification:open", serde_json::json!({ "session_id": session_id }));
+            if let Some(target) = target {
+                let payload = match target {
+                    Target::Session(id) => serde_json::json!({ "session_id": id }),
+                    Target::Issue(id) => serde_json::json!({ "issue_thread": id }),
+                };
+                let _ = window.emit("notification:open", payload);
             }
         }
     }
@@ -227,7 +244,7 @@ mod mac_notifications {
                 handler: &block2::DynBlock<dyn Fn()>,
             ) {
                 let id = response.notification().request().identifier().to_string();
-                open_session(session_from_request_id(&id).map(str::to_owned));
+                open(target_from_request_id(&id));
                 handler.call(());
             }
         }
@@ -249,11 +266,13 @@ mod mac_notifications {
         use super::*;
 
         #[test]
-        fn request_id_round_trips_the_session() {
-            assert_eq!(session_from_request_id(&request_id(Some("abc"), "u1")), Some("abc"));
+        fn request_id_round_trips_the_target() {
+            for target in [Target::Session("abc"), Target::Issue("123")] {
+                assert_eq!(target_from_request_id(&request_id(Some(target), "u1")), Some(target));
+            }
             assert_eq!(request_id(None, "u1"), "u1");
-            assert_eq!(request_id(Some("a:b"), "u1"), "u1");
-            assert_eq!(session_from_request_id("u1"), None);
+            assert_eq!(request_id(Some(Target::Session("a:b")), "u1"), "u1");
+            assert_eq!(target_from_request_id("u1"), None);
         }
     }
 }
@@ -261,7 +280,7 @@ mod mac_notifications {
 /// Shows a notification through `UNUserNotificationCenter`. Returns false when the app is not
 /// bundled, so the caller can fall back to the notification plugin.
 #[tauri::command]
-fn notify(title: String, body: String, sound: bool, session_id: Option<String>) -> bool {
+fn notify(title: String, body: String, sound: bool, session_id: Option<String>, issue_thread: Option<String>) -> bool {
     #[cfg(target_os = "macos")]
     {
         use block2::RcBlock;
@@ -281,7 +300,9 @@ fn notify(title: String, body: String, sound: bool, session_id: Option<String>) 
         if sound {
             content.setSound(Some(&UNNotificationSound::defaultSound()));
         }
-        let id = NSString::from_str(&mac_notifications::request_id(session_id.as_deref(), &store::new_id()));
+        use mac_notifications::Target;
+        let target = session_id.as_deref().map(Target::Session).or(issue_thread.as_deref().map(Target::Issue));
+        let id = NSString::from_str(&mac_notifications::request_id(target, &store::new_id()));
         let request = UNNotificationRequest::requestWithIdentifier_content_trigger(&id, &content, None);
         let on_result = RcBlock::new(|error: *mut NSError| {
             if !error.is_null() {
@@ -293,7 +314,7 @@ fn notify(title: String, body: String, sound: bool, session_id: Option<String>) 
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (title, body, sound, session_id);
+        let _ = (title, body, sound, session_id, issue_thread);
         false
     }
 }

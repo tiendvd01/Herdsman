@@ -201,6 +201,7 @@ consistent 1.45 to 1.5, and titles that wrap in dialogs sit at 1.25.
 ### Status
 - **Robots** show the state of a session or an agent by their color and their eyes: upright eyes on blue work, round eyes on yellow wait, smiling eyes on green are done, crossed eyes on red have failed, and flat eyes on grey rest.
 - **Chips** are flat fills without an outline, so they do not look like buttons.
+- An unread issue has a bold title and a yellow dot with an outline, the same in every view. In the Inbox its chip (Mentioned or Assigned) is yellow too, and grey once it is read.
 - **Ear tags** (an outlined label with a hole at its round end) name the branch or the file that something works on, in headers and cards.
 - Usage meters are green on a Well track, yellow from 80% and red from 95%. The progress of an agent has the color of its state.
 - Charts start with blue, then violet, amber and green.

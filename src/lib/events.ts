@@ -134,8 +134,13 @@ export function useBackendEvents() {
           void sessionTitle().then((body) => notify(title, body, undefined, session_id)).catch(console.error);
         }
       }),
-      listen<{ session_id: string }>('notification:open', (e) => {
-        const sessionId = e.payload?.session_id;
+      listen<{ session_id?: string; issue_thread?: string }>('notification:open', (e) => {
+        const { session_id: sessionId, issue_thread: issueThread } = e.payload ?? {};
+        if (issueThread) {
+          const ui = useUiStore.getState();
+          ui.setIssueToOpen(issueThread);
+          ui.setScreen('issue-mentions');
+        }
         if (typeof sessionId !== 'string' || !sessionId) return;
         void api.sessionGet(sessionId).then((session) => openSession(qc, session)).catch(console.error);
       }),

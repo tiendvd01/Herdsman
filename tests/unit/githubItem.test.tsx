@@ -63,7 +63,7 @@ const renderDetails = (details: ReactNode) =>
 const renderPull = (role: PullRequest['role'] = '') => renderDetails(
   <PullRequestDetails pull={{ ...pull, role }} projectId="p" number={4} repository="me/app" account="me" summaryUpdatedAt={0} onOpen={() => {}} />);
 const renderIssue = () => renderDetails(
-  <IssueDetails issue={{ account: 'me', repository: 'me/app', number: 7, title: 'Crash', updatedAt: '2026-12-01T02:15:00Z' }} headingRef={createRef()} actions={null} onOpen={() => {}} />);
+  <IssueDetails issue={{ account: 'me', repository: 'me/app', number: 7, title: 'Crash', updatedAt: '2026-12-01T02:15:00Z' }} url="https://github.com/me/app/issues/7" toComment={false} headingRef={createRef()} actions={null} onOpen={() => {}} />);
 
 const enabled = async (name: string) => {
   const button = await screen.findByRole<HTMLButtonElement>('button', { name });

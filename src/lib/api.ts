@@ -141,11 +141,19 @@ export interface IssueMention {
   repository: string;
   number: number;
   title: string;
-  /** Why GitHub notified the viewer: a direct @-mention or an assignment. */
+  /** What somebody did last that calls the user: a direct @-mention or an assignment. */
   reason: 'mention' | 'assign';
   unread: boolean;
   updatedAt: string;
+  /** Who did it, or null when GitHub does not tell. */
+  actor: GitHubActor | null;
+  actedAt: string;
+  /** The comment with the mention. Null for an assignment and for a mention in the description. */
+  commentId: number | null;
 }
+
+/** Somebody on GitHub, as a list shows them. */
+export interface GitHubActor { login: string; avatarUrl?: string | null }
 
 /** An account that GitHub CLI is signed in to. */
 export interface GitHubAccount {
@@ -225,10 +233,11 @@ export interface PullRequestFile {
 export interface GitHubIssue {
   number: number;
   title: string;
+  createdAt: string;
   updatedAt: string;
   stateReason: 'COMPLETED' | 'NOT_PLANNED' | 'DUPLICATE' | 'REOPENED' | null;
-  author: { login: string } | null;
-  assignees: Nodes<{ login: string }>;
+  author: GitHubActor | null;
+  assignees: Nodes<GitHubActor>;
   labels: Nodes<Omit<GitHubLabel, 'id'>>;
   comments: { totalCount: number };
 }
@@ -423,8 +432,9 @@ export const api = {
   terminalFontData: (family: string) => invoke<ArrayBuffer>('terminal_font_data', { family }),
   themeFiles: () => invoke<ThemeFile[]>('theme_files'),
   notificationsRequestPermission: () => invoke<void>('notifications_request_permission'),
-  notify: (title: string, body: string, sound: boolean, sessionId?: string) =>
-    invoke<boolean>('notify', { title, body, sound, sessionId: sessionId ?? null }),
+  /** A click on it opens the session, or the issue of the GitHub notification `issueThread`. */
+  notify: (title: string, body: string, sound: boolean, sessionId?: string, issueThread?: string) =>
+    invoke<boolean>('notify', { title, body, sound, sessionId: sessionId ?? null, issueThread }),
   settingsGet: (key: string) => invoke<string | null>('settings_get', { key }),
   settingsSet: (key: string, value: string) => invoke<void>('settings_set', { key, value }),
 

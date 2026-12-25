@@ -15,10 +15,11 @@ interface GitHubDetailProps {
   tabAccessory?: ReactNode;
   feedback?: ReactNode;
   tabs: { id: string; label: string; content: ReactNode }[];
+  defaultTab?: string;
   footer: ReactNode;
 }
 
-export function GitHubDetail({ account, repository, number, title, headingRef, status, metadata, actions, tabAccessory, feedback, tabs, footer }: GitHubDetailProps) {
+export function GitHubDetail({ account, repository, number, title, headingRef, status, metadata, actions, tabAccessory, feedback, tabs, defaultTab = 'summary', footer }: GitHubDetailProps) {
   const titleId = useId();
   return (
     // A short window (a high zoom) has no room for the text under a fixed header, so there all of it scrolls.
@@ -36,7 +37,7 @@ export function GitHubDetail({ account, repository, number, title, headingRef, s
           <div className="mt-0.5 flex flex-wrap items-center gap-2">{actions}</div>
         </div>
       </header>
-      <Tabs defaultValue="summary" className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <Tabs defaultValue={defaultTab} className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="shrink-0 border-b border-border px-4 sm:px-6">
           <div className="mx-auto flex w-full max-w-[1320px] min-w-0 flex-wrap items-center justify-between gap-x-3">
             <TabsList variant="line" aria-label="Detail sections">

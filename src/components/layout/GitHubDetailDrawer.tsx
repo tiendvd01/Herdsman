@@ -32,7 +32,7 @@ export function GitHubDetailDrawer({ kind, itemKey, headingRef, triggerRef, fall
   if (!visible) return null;
 
   return (
-    <div ref={area} className={cn('pointer-events-none z-10 min-h-0 overflow-hidden', className)}>
+    <div ref={area} className={cn('pointer-events-none z-10 min-h-0 overflow-clip', className)}>
       <Dialog modal={false} open={!!itemKey} onOpenChange={(open) => {
         if (open || !itemKey) return;
         setClosingContent(children);

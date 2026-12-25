@@ -1,10 +1,10 @@
-import { useId, type ReactNode, type RefObject } from 'react';
-import { queryOptions, useQuery } from '@tanstack/react-query';
+import { useEffect, useId, useRef, type ReactNode, type RefObject } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { AtSign, CircleCheck, CircleDot, ExternalLink, FileText, MessageSquareText, RefreshCw, UserRound, UserRoundCheck } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { api, errMsg, type GitHubIssue, type IssueComment, type IssueItem, type IssueMention, type IssueMentionContext } from '@/lib/api';
+import { api, errMsg, type GitHubIssue, type IssueComment, type IssueItem, type IssueMention } from '@/lib/api';
 import { CopyGitHubLinkButton } from './CopyGitHubLinkButton';
 import { GitHubDetail } from './GitHubDetail';
 import { GitHubDetailLink, GitHubDetailMarkdown } from './GitHubDetailMarkdown';
@@ -12,18 +12,9 @@ import { IssueFields, issueDetailKey, ItemFooter, useGitHubItem } from './GitHub
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
-/** An issue in a list. In the lists of notifications it comes with the one about it. */
-export type ListedIssue = Omit<IssueMention, 'threadId' | 'reason' | 'unread'>
-  & Partial<Pick<IssueMention, 'threadId' | 'reason' | 'unread'>>
-  & Partial<Pick<GitHubIssue, 'author' | 'labels' | 'comments' | 'stateReason'>>;
-
-export function issueDetailOptions({ account, repository, number }: ListedIssue) {
-  return queryOptions({
-    queryKey: [issueDetailKey, account, repository, number],
-    queryFn: () => api.issueMentionContext(account, repository, number),
-    retry: false,
-  });
-}
+/** An issue of a repository, of the notifications of the user, or of both. */
+export type ListedIssue = Pick<IssueMention, 'account' | 'repository' | 'number' | 'title' | 'updatedAt'>
+  & Partial<IssueMention & GitHubIssue>;
 
 function sameComment(first: IssueComment, second: IssueComment) {
   if (first.databaseId != null && second.databaseId != null) return first.databaseId === second.databaseId;
@@ -33,16 +24,24 @@ function sameComment(first: IssueComment, second: IssueComment) {
 
 interface IssueDetailsProps {
   issue: ListedIssue;
+  /** The link to copy. */
+  url: string;
+  /** Starts at the comment that mentions the user. */
+  toComment: boolean;
   headingRef: RefObject<HTMLHeadingElement>;
   actions: ReactNode;
-  onOpen: (context?: IssueMentionContext) => void;
+  onOpen: () => void;
 }
 
-export function IssueDetails({ issue, headingRef, actions, onOpen }: IssueDetailsProps) {
+export function IssueDetails({ issue, url, toComment, headingRef, actions, onOpen }: IssueDetailsProps) {
   const { account, repository, number, reason, updatedAt } = issue;
   const control = useGitHubItem<IssueItem>(account, repository, number);
   const state = control.item?.state;
-  const query = useQuery(issueDetailOptions(issue));
+  const query = useQuery({
+    queryKey: [issueDetailKey, account, repository, number],
+    queryFn: () => api.issueMentionContext(account, repository, number),
+    retry: false,
+  });
   const context = query.isError ? undefined : query.data;
   const descriptionId = useId();
   const commentsId = useId();
@@ -50,6 +49,14 @@ export function IssueDetails({ issue, headingRef, actions, onOpen }: IssueDetail
   const recentComments = context?.comments ?? [];
   const comments = mentioned && !recentComments.some((comment) => sameComment(comment, mentioned))
     ? [mentioned, ...recentComments] : recentComments;
+  const highlightedComment = useRef<HTMLLIElement>(null);
+  const following = useRef(toComment);
+  /** Images above the comment move it while they load, so it is followed until the user scrolls. */
+  function showComment() {
+    if (following.current) highlightedComment.current?.scrollIntoView?.({ block: 'center' });
+  }
+  const stopFollowing = () => { following.current = false; };
+  useEffect(showComment, [mentioned?.databaseId]);
   const date = new Date(updatedAt);
   const refreshLabel = query.isFetching ? 'Refreshing details…' : 'Refresh details';
   return (
@@ -68,8 +75,8 @@ export function IssueDetails({ issue, headingRef, actions, onOpen }: IssueDetail
       metadata={Number.isFinite(date.getTime()) && <time dateTime={updatedAt}>Updated {dateFormat.format(date)}</time>}
       actions={<>
         {actions}
-        <Button size="sm" variant="outline" onClick={() => onOpen(context)}>Open on GitHub<ExternalLink aria-hidden="true" data-icon="inline-end" /></Button>
-        <CopyGitHubLinkButton url={`https://github.com/${repository}/issues/${number}`} label={`${repository} #${number}`} />
+        <Button size="sm" variant="outline" onClick={onOpen}>Open on GitHub<ExternalLink aria-hidden="true" data-icon="inline-end" /></Button>
+        <CopyGitHubLinkButton url={url} label={`${repository} #${number}`} />
       </>}
       tabAccessory={(
         <Button variant="ghost" size="icon-sm" className="ml-auto" aria-label={refreshLabel} title={refreshLabel}
@@ -90,14 +97,16 @@ export function IssueDetails({ issue, headingRef, actions, onOpen }: IssueDetail
           </section>
         </> },
         { id: 'timeline', label: 'Timeline', content: context && (
-          <section aria-labelledby={commentsId} className="flex min-w-0 flex-col gap-3">
+          <section aria-labelledby={commentsId} className="flex min-w-0 flex-col gap-3"
+            onLoadCapture={showComment} onWheel={stopFollowing} onPointerDown={stopFollowing} onKeyDown={stopFollowing}>
             <h3 id={commentsId} className="flex items-center gap-2 font-display text-[15px] font-extrabold"><MessageSquareText aria-hidden="true" className="size-4" />Recent comments</h3>
             {comments.length === 0 ? <p className="text-sm text-muted-foreground">No comments yet.</p> : (
               <ol className="flex min-w-0 flex-col gap-3 border-l border-border pl-3">
                 {comments.map((comment, index) => {
                   const highlighted = mentioned && sameComment(comment, mentioned);
                   return (
-                    <li key={comment.databaseId ?? comment.url ?? `comment-${index}`} className="relative flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-surface p-3 data-[mentioned]:bg-muted"
+                    <li key={comment.databaseId ?? comment.url ?? `comment-${index}`} ref={highlighted ? highlightedComment : undefined}
+                      className="relative flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-surface p-3 data-[mentioned]:border-attention data-[mentioned]:bg-[color-mix(in_srgb,var(--attention)_12%,var(--surface))] data-[mentioned]:shadow-[0_0_0_1px_var(--attention)]"
                       data-mentioned={highlighted ? '' : undefined}>
                       <span aria-hidden="true" className="absolute top-4 -left-4 size-1.5 rounded-full bg-muted-foreground ring-2 ring-background" />
                       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs">
@@ -115,6 +124,7 @@ export function IssueDetails({ issue, headingRef, actions, onOpen }: IssueDetail
           </section>
         ) },
       ]}
+      defaultTab={toComment ? 'timeline' : undefined}
       footer={<ItemFooter control={control} pull={false} />}
     />
   );

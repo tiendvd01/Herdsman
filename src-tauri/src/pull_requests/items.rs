@@ -278,8 +278,8 @@ query($owner:String!, $name:String!, $login:String!) {
 
 const ISSUE_FIELDS: &str = r#"
 fragment fields on Issue {
-  number title updatedAt stateReason author { login }
-  assignees(first:20) { nodes { login } }
+  number title createdAt updatedAt stateReason author { login avatarUrl(size:48) }
+  assignees(first:20) { nodes { login avatarUrl(size:48) } }
   labels(first:10) { nodes { name color } }
   comments { totalCount }
 }"#;
