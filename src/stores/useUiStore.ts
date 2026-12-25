@@ -4,13 +4,14 @@ import { persist } from 'zustand/middleware';
 import type { PermissionMode, Session, SessionStatus } from '@/lib/types';
 import { clampWidth, COMPOSER, LEFT, RIGHT } from '@/lib/layout';
 import { DEFAULT_FONT } from '@/lib/fonts';
+import type { UsagePeriod } from '@/lib/usageSummary';
 import { clampContentStep, clampZoom, CONTENT_STEP, nextZoom, normalizeCodeFontSize, ZOOM_DEFAULT } from '@/lib/uiZoom';
 
 export type Theme = 'system' | 'light' | 'dark';
 /** theme ids picked for Light and for Dark (built-in `light`/`paper`/`dark` or a custom theme file name). */
 export const isThemeId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 64;
 /** `project-list` shows every saved project, `projects` the one whose tab is selected. */
-export type Screen = 'project-list' | 'projects' | 'pull-requests' | 'issue-mentions' | 'notes' | 'skills' | 'mcp' | 'hc-terminals' | 'processes' | 'settings';
+export type Screen = 'project-list' | 'projects' | 'pull-requests' | 'issue-mentions' | 'notes' | 'skills' | 'mcp' | 'dashboard' | 'hc-terminals' | 'processes' | 'settings';
 export type RightTab = 'agents' | 'files' | 'project-files';
 
 interface LiveStatus {
@@ -142,6 +143,9 @@ interface UiState {
   cmdOpen: boolean;
   addProjectOpen: boolean;
   screen: Screen;
+  /** What the Dashboard shows; kept while the app runs. A null provider means all of them. */
+  dashboard: { period: UsagePeriod; provider: string | null };
+  setDashboard: (change: Partial<UiState['dashboard']>) => void;
   terminalNames: Record<string, string>;
   setTerminalName: (address: string, name?: string) => void;
   /** The side panel shows its terminals in place of its tabs. */
@@ -267,6 +271,8 @@ export const useUiStore = create<UiState>()(
       cmdOpen: false,
       addProjectOpen: false,
       screen: 'projects',
+      dashboard: { period: '7d', provider: null },
+      setDashboard: (change) => set((s) => ({ dashboard: { ...s.dashboard, ...change } })),
       terminalNames: {},
       setTerminalName: (address, name) => set((s) => {
         const terminalNames = { ...s.terminalNames };

@@ -30,6 +30,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0020_project_actions.sql"),
     include_str!("../migrations/0021_session_agents.sql"),
     include_str!("../migrations/0022_providers.sql"),
+    include_str!("../migrations/0023_usage.sql"),
 ];
 
 pub fn now_ms() -> i64 {
@@ -915,6 +916,35 @@ mod tests {
         assert!(!c.prepare("PRAGMA foreign_key_check").unwrap().exists([]).unwrap());
         c.execute("DELETE FROM sessions WHERE id = 'first'", []).unwrap();
         assert_eq!(c.query_row("SELECT group_concat(session_id) FROM session_agents", [], |row| row.get::<_, String>(0)).unwrap(), "second");
+    }
+
+    #[test]
+    fn usage_rows_outlive_their_session_and_its_cursor_does_not() {
+        let c = Connection::open_in_memory().unwrap();
+        c.pragma_update(None, "foreign_keys", "ON").unwrap();
+        for sql in &MIGRATIONS[..22] {
+            c.execute_batch(sql).unwrap();
+        }
+        c.execute_batch(
+            "INSERT INTO projects (id, name, path, created_at) VALUES ('project', 'demo', '/demo', 1);
+             INSERT INTO sessions (id, project_id, work_dir, worktree, engine, permission_mode, created_at, updated_at)
+               VALUES ('session', 'project', '/demo', 0, 'claude', 'ask', 1, 1);",
+        ).unwrap();
+        migrate(&c).unwrap();
+        assert_eq!(c.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0)).unwrap(), 23);
+        for _ in 0..2 {
+            c.execute(
+                "INSERT OR IGNORE INTO usage_turns (session_id, seq, model, project_id, provider_id, engine, ended_at,
+                   input_tokens, cache_read_tokens, cache_write_tokens, output_tokens)
+                 VALUES ('session', 4, 'claude-opus', 'project', 'claude', 'claude', 100, 1, 2, 3, 4)",
+                [],
+            ).unwrap();
+        }
+        c.execute("INSERT INTO usage_cursors (session_id, provider_id, totals) VALUES ('session', 'claude', '{}')", []).unwrap();
+        let count = |table: &str| c.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| row.get::<_, i64>(0)).unwrap();
+        assert_eq!(count("usage_turns"), 1);
+        c.execute("DELETE FROM sessions WHERE id = 'session'", []).unwrap();
+        assert_eq!((count("usage_turns"), count("usage_cursors")), (1, 0));
     }
 
     #[test]

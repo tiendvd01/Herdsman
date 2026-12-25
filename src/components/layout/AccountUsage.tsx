@@ -10,7 +10,7 @@ import { isOn, useProviderStore } from '@/stores/useProviderStore';
 import { useSessionStore } from '@/stores/useSessionStore';
 import { api } from '@/lib/api';
 
-const usageQuery = (provider: string) => queryOptions({
+export const usageQuery = (provider: string) => queryOptions({
   queryKey: ['account-usage', provider],
   queryFn: async () => {
     const snapshot = await api.accountUsage(provider);

@@ -145,6 +145,7 @@ test('Claude stop ends a self-started turn when the CLI never sends its result',
   await s.engine.interrupt();
   await s.waitForTurns(2);
   assert.equal(s.events.filter((event) => event.type === 'turn_end')[1].interrupted, true);
+  assert.equal('model_usage' in s.events.filter((event) => event.type === 'turn_end')[1], false);
   assert.deepEqual(s.states, [
     { state: 'idle', kind: 'turn_complete' },
     { state: 'working', kind: undefined },
@@ -356,6 +357,23 @@ test('Claude reports context tokens against the window used for its percentage',
   assert.deepEqual(s.events.find((event) => event.type === 'usage_snapshot'), {
     type: 'usage_snapshot', context_pct: 80, context_tokens: { used: 800, max: 1000 }, limits: null,
   });
+});
+
+test('Claude passes the cumulative usage of each model on with the turn end, and leaves it out when there is none', async (t) => {
+  const counts = (inputTokens, outputTokens) => ({ inputTokens, outputTokens, cacheReadInputTokens: 300, cacheCreationInputTokens: 20, contextWindow: 1000, costUSD: 1 });
+  const s = fixture(t, undefined, (_model, turn) => turn === 1
+    ? [{ ...result(), modelUsage: { 'claude-default': counts(100, 10), 'claude-haiku': { inputTokens: 5 } } }]
+    : [result()]);
+  s.engine.prompt('with a subagent');
+  await s.waitForTurns(1);
+  s.engine.prompt('without usage');
+  await s.waitForTurns(2);
+  const [first, second] = s.events.filter((event) => event.type === 'turn_end');
+  assert.deepEqual(first.model_usage, {
+    'claude-default': { inputTokens: 100, outputTokens: 10, cacheReadInputTokens: 300, cacheCreationInputTokens: 20 },
+    'claude-haiku': { inputTokens: 5, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 },
+  });
+  assert.equal('model_usage' in second, false);
 });
 
 test('Claude falls back to the last main-loop response when context usage is unavailable', async (t) => {

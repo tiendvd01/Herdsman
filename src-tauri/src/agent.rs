@@ -773,11 +773,17 @@ fn persist_events(st: &AppState, sid: &str, events: &[Value]) {
     let mut max_seq = session.last_seen_seq;
     let mut items: Vec<(i64, String, String)> = Vec::new();
     let mut rewinds = Vec::new();
+    let mut agent = crate::usage::Agent::of(&session);
     for ev in events {
         let seq = safe_integer(&ev["seq"]).unwrap_or(0) as i64;
         max_seq = max_seq.max(seq);
         // Event đã thấy (phát lại khi mở lại view) không được ghi đè trạng thái hiện tại.
         let fresh = seq > session.last_seen_seq;
+        if fresh {
+            if let Err(error) = crate::usage::record(&db, &session, &mut agent, seq, ev) {
+                eprintln!("Could not record the usage of session {sid}: {error}");
+            }
+        }
         // What an earlier agent said about itself is not true for the present one.
         let present = seq > session.engine_since_seq;
         match if fresh { ev.get("type").and_then(|t| t.as_str()).unwrap_or("") } else { "" } {
@@ -1772,6 +1778,27 @@ mod tests {
         persist_events(&st, &session.id, &[json!({"type": "engine_session", "seq": 6, "ts": 1, "engine_session_id": "codex-1", "model": "gpt-luna"})]);
         let seen = store::session_get(&st.db.lock(), &session.id).unwrap();
         assert_eq!((seen.engine_session_id.as_deref(), seen.model.as_deref()), (Some("codex-1"), Some("gpt-luna")));
+    }
+
+    #[test]
+    fn new_turn_ends_are_counted_once_for_the_dashboard() {
+        let dir = tempfile::tempdir().unwrap();
+        let st = AppState::new(Box::new(|_, _| {}), store::open_memory().unwrap(), dir.path().into(), None, None, Default::default());
+        let session = {
+            let db = st.db.lock();
+            let project = store::project_add(&db, "demo", dir.path().to_str().unwrap()).unwrap();
+            store::session_insert(&db, &store::Folder::project(&project), "codex", "ask", None).unwrap()
+        };
+        let events = [
+            json!({"type": "session_started", "seq": 1, "ts": 1, "engine": "codex", "model": null, "cwd": "/demo", "permission_mode": "ask", "resumed": false}),
+            json!({"type": "turn_end", "seq": 2, "ts": 2, "interrupted": false, "model": "gpt-5", "usage": {"input_tokens": 9, "output_tokens": 1}}),
+        ];
+        persist_events(&st, &session.id, &events);
+        // A view that opens again replays what the app has already seen.
+        persist_events(&st, &session.id, &events);
+        let tokens: (i64, i64) = st.db.lock()
+            .query_row("SELECT COUNT(*), SUM(input_tokens) FROM usage_turns", [], |row| Ok((row.get(0)?, row.get(1)?))).unwrap();
+        assert_eq!(tokens, (1, 9));
     }
 
     #[test]

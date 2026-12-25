@@ -99,7 +99,7 @@
     "status": { "state": "$state", "kind?": "string|null" },
     "usage_snapshot": { "provider?": ["claude", "codex"], "context_pct?": "number|null", "context_tokens?": "$context|null", "limits?": "$limits|null" },
     "turn_usage": { "output_tokens": "integer" },
-    "turn_end": { "interrupted": "boolean", "is_error?": "boolean", "usage?": "$usage|null", "cost_usd?": "number|null", "duration_ms?": "number|null", "completed_at?": "number", "cost_scope?": ["session", "turn"], "model?": "string|null" },
+    "turn_end": { "interrupted": "boolean", "is_error?": "boolean", "usage?": "$usage|null", "cost_usd?": "number|null", "duration_ms?": "number|null", "completed_at?": "number", "cost_scope?": ["session", "turn"], "model?": "string|null", "model_usage?": "object|null" },
     "project_skills_warning": { "message": "string" },
     "codex_history_turn": { "codex_turn_id": "string" },
     "codex_history_imported": {},

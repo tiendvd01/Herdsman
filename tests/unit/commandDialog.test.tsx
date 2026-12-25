@@ -302,6 +302,9 @@ describe('CommandDialog', () => {
     fireEvent.change(input, { target: { value: 'open settings' } });
     expect(screen.getAllByRole('option', { name: /open settings/i })).toHaveLength(1);
 
+    fireEvent.change(input, { target: { value: 'dash' } });
+    expect(screen.getByRole('option', { name: 'Open Dashboard' })).toBeTruthy();
+
     fireEvent.change(input, { target: { value: 'pull' } });
     fireEvent.click(screen.getByRole('option', { name: 'Open Pull Requests' }));
     expect(useUiStore.getState()).toMatchObject({ screen: 'pull-requests', cmdOpen: false });
