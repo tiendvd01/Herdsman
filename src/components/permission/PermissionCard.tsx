@@ -9,7 +9,9 @@ import { Button } from '@/components/ui/button';
 import { EarTag } from '@/components/ui/ear-tag';
 import { StatusDot } from '@/components/ui/status-dot';
 import { toast } from '@/components/ui/toast';
+import { CopyButton } from '@/components/conversation/CopyButton';
 import { Diff } from '@/components/conversation/Diff';
+import { Markdown } from '@/components/conversation/Markdown';
 import { toolDiff } from '@/components/conversation/lineDiff';
 import { COLUMN } from '@/components/conversation/MessageList';
 import { useComposerFocusOnClose } from './useComposerFocusOnClose';
@@ -19,6 +21,7 @@ function askTitle(agent: string, tool: string) {
   if (tool === 'Write') return `${agent} wants to write a file`;
   if (tool === 'Bash') return `${agent} wants to run a command`;
   if (tool === 'WebFetch' || tool === 'WebSearch') return `${agent} wants to access the web`;
+  if (tool === 'ExitPlanMode') return `${agent} proposes a plan`;
   return `${agent} wants to use ${tool}`;
 }
 
@@ -34,6 +37,7 @@ export function PermissionCard({ sessionId, req, agentName = 'Agent', focusSessi
   const cardRef = useComposerFocusOnClose<HTMLDivElement>(focusSessionId);
   const diff = useMemo(() => toolDiff(req.tool, req.input), [req.tool, req.input]);
   const command = typeof req.input.command === 'string' ? req.input.command : null;
+  const plan = req.tool === 'ExitPlanMode' && typeof req.input.plan === 'string' ? req.input.plan : null;
   const pathLabel = usePathLabel();
   const where = pathLabel(diff?.file || req.cwd || '');
 
@@ -72,7 +76,7 @@ export function PermissionCard({ sessionId, req, agentName = 'Agent', focusSessi
             <pre className="m-0 rounded-md border border-border bg-term-bg px-3 py-2 font-mono text-content-code leading-[1.7] whitespace-pre-wrap wrap-anywhere text-term-fg first-letter:text-term-fg/80">$ {command}</pre>
             {typeof req.input.description === 'string' ? <p className="text-sm text-muted-foreground">{req.input.description}</p> : null}
           </div>
-        ) : (
+        ) : plan ? <div className="px-4 py-3"><Markdown text={plan} /></div> : (
           <pre className="m-0 max-h-48 overflow-auto px-3 py-2 font-mono text-content-code whitespace-pre-wrap">
             {JSON.stringify(req.input, null, 2)}
           </pre>
@@ -80,11 +84,12 @@ export function PermissionCard({ sessionId, req, agentName = 'Agent', focusSessi
         {/* Keeps the answer in reach when a low window makes a worker's card scroll. At 0, rounding leaves a line of the command below it. */}
         <ItemActions className="sticky -bottom-px flex-wrap border-t border-border bg-background p-3 [@media(max-height:30rem)]:py-1.5">
           <Button onClick={() => decide('allow')} disabled={!!busy}>
-            {busy === 'allow' ? 'Allowing…' : 'Allow'}
+            {plan ? 'Approve plan' : busy === 'allow' ? 'Allowing…' : 'Allow'}
           </Button>
           <Button variant="outline" onClick={() => decide('deny')} disabled={!!busy}>
-            {busy === 'deny' ? 'Denying…' : 'Deny'}
+            {plan ? 'Keep planning' : busy === 'deny' ? 'Denying…' : 'Deny'}
           </Button>
+          {plan && <CopyButton what="plan" className="ml-auto h-9" copy={() => navigator.clipboard.writeText(plan)} />}
         </ItemActions>
       </div>
     </div>

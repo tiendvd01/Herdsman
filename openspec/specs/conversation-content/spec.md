@@ -34,3 +34,17 @@ Long lines of a code block SHALL wrap until the user turns that off for the bloc
 #### Scenario: Folder is gone
 - **WHEN** the folder of the session no longer exists
 - **THEN** its shell blocks do not offer to run
+
+### Requirement: A long message is cut off
+A message of the user that is longer than about a dozen lines SHALL show its start, with a button that shows all of it. The choice SHALL last while the conversation is open. Find and a jump to a citation SHALL show all of a message that they lead to.
+
+#### Scenario: Pasted log
+- **WHEN** the user sends a log of 60 lines
+- **THEN** the conversation shows its first lines and "Show full message"
+
+### Requirement: A plan stays in the conversation
+A plan that an agent proposes SHALL show as it reads, with a button to copy it. While the user is asked about it, the request SHALL show it. Afterwards it SHALL stay in the conversation when the work of its turn is folded, and a long one SHALL be cut off like a long message.
+
+#### Scenario: Approved plan
+- **WHEN** the user approves a plan and the agent finishes the work
+- **THEN** the plan is still on view between the message of the user and the answer

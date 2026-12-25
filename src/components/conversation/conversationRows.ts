@@ -100,7 +100,8 @@ export function conversationRows(items: readonly Item[] = [], workers?: readonly
         break;
       }
       case 'activity':
-        if (item.sections.some((section) => section.trim()) || item.steps?.length) step(key, { index });
+        // The user decides about a plan, so it stays in the conversation.
+        if (item.sections.some((section) => section.trim()) || item.steps?.length) (item.activity === 'plan' ? message : step)(key, { index });
         break;
       case 'activity_status':
         if (item.subagent || item.agentId) message(key, { index });

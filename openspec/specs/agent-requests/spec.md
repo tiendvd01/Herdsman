@@ -18,6 +18,13 @@ The system SHALL keep the message box and its Stop control inside the window whi
 - **WHEN** a session asks to write a file in a 960×600 window
 - **THEN** the message box and Stop are fully visible and the request's buttons can be reached
 
+### Requirement: A plan is shown as it reads
+When Claude asks to leave its plan mode, the request SHALL show the plan with its headings, lists and tables, and its buttons SHALL read "Approve plan" and "Keep planning".
+
+#### Scenario: Plan with a table
+- **WHEN** Claude proposes a plan that has a table
+- **THEN** the request shows the table, and not the input of the tool
+
 ### Requirement: The task summary does not cover requests
 The system SHALL show the list of a session's background tasks and subagents without covering pending requests or the message box.
 

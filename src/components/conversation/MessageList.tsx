@@ -8,7 +8,7 @@ import { conversationRows, type ActivityRow, type ItemPosition } from './convers
 import { skipToken, useQuery } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { saveSessionScroll, sessionScroll } from '@/lib/sessionScroll';
-import { Activity, AlertCircle, Bot, Check, ChevronDown, ChevronRight, Copy, FileIcon, GitFork, Info, MessageCircleQuestionMark, Pencil, Quote, Reply, SquareTerminal, Terminal, TriangleAlert } from 'lucide-react';
+import { Activity, AlertCircle, Bot, Check, ChevronDown, ChevronRight, Copy, FileIcon, GitFork, Info, ListTodo, MessageCircleQuestionMark, Pencil, Quote, Reply, SquareTerminal, Terminal, TriangleAlert } from 'lucide-react';
 import { ENGINE_LABEL, findProvider, useProviderStore } from '@/stores/useProviderStore';
 import { selectSendingPrompt, useSessionStore, type Item, type SessionView } from '@/stores/useSessionStore';
 import { api, errMsg } from '@/lib/api';
@@ -19,6 +19,8 @@ import { Attachment, AttachmentContent, AttachmentDescription, AttachmentMedia, 
 import { Bubble, BubbleContent } from '@/components/ui/bubble';
 import { Message, MessageContent, MessageFooter } from '@/components/ui/message';
 import { CitationCard } from './CitationCard';
+import { CopyButton } from './CopyButton';
+import { Fold } from './Fold';
 import { CITATION_CONTEXT, CITATION_TEXT_MAX, citationsPlainText, readCitations, type Citation } from '@/lib/citations';
 import { MessageScroller, MessageScrollerButton, MessageScrollerViewport, useMessageScroller } from './MessageScroller';
 import { Reasoning } from './Reasoning';
@@ -67,6 +69,8 @@ function findableText(message: string) {
   const { text, citations } = readCitations(message);
   return [...citations.flatMap(({ comment }) => comment ? [comment] : []), text].join('\n');
 }
+
+const planText = ({ sections }: Extract<Item, { kind: 'activity' }>) => sections.filter(Boolean).join('\n\n');
 
 type SelectionAction = { citation: Omit<Citation, 'id'>; left: number; top: number };
 
@@ -269,6 +273,7 @@ export function MessageList({ sessionId, visible = true, projectId, provider, wo
       stick.current = false;
       parentRef.current?.focus({ preventScroll: true });
       setCited({ rowKey, text });
+      setOpen(rowKey, true);
       const index = conversation.indexOf(row);
       if (index !== -1) v.scrollToIndex(index, { align: 'center' });
       else if (row.foldKey) {
@@ -351,6 +356,7 @@ export function MessageList({ sessionId, visible = true, projectId, provider, wo
         ? item.blocks.slice(row.blockStart, row.blockEnd).map((block) => block.text).join('')
         : item?.kind === 'question' ? item.questions.flatMap(({ question, answers = [] }) => [question, ...answers]).join('\n')
         : item?.kind === 'user' ? findableText(item.text)
+        : item?.kind === 'activity' ? planText(item)
         : item?.kind === 'notice' ? item.text : item?.kind === 'switch' ? switchLine(item, providers) : '';
       findText(text, needle).forEach((_, occurrence) => found.push({ key: row.key, foldKey: row.foldKey, occurrence }));
     });
@@ -367,6 +373,8 @@ export function MessageList({ sessionId, visible = true, projectId, provider, wo
   const occurrence = match?.occurrence;
   useLayoutEffect(() => {
     if (matchFold) setOpen(matchFold, true);
+    // The match can be in the part of a long message that is cut off.
+    if (matchKey) setOpen(matchKey, true);
   }, [matchFold, matchKey, occurrence, query, setOpen]);
   useLayoutEffect(() => {
     if (matchRow < 0) return;
@@ -888,7 +896,7 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
                 ))}
               </ul>
             )}
-            {renderText(text)}
+            <Fold text={text} what="message" disclosure={disclosure}>{renderText(text)}</Fold>
           </BubbleContent>
           {sending && (
             <span role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -913,7 +921,7 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
         </div>
       );
     case 'activity': {
-      const text = item.sections.filter(Boolean).join('\n\n');
+      const text = planText(item);
       if (item.activity === 'checklist') {
         if (!text && !item.steps?.length) return null;
         return (
@@ -934,9 +942,9 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
           </Reasoning>
         );
       }
-      const thinking = item.activity === 'thinking';
+      if (item.activity === 'plan') return <Plan sessionId={sessionId} text={text} openFile={openFile} disclosure={disclosure} />;
       return (
-        <Reasoning title={thinking ? 'Thinking' : 'Proposed plan'} defaultOpen={thinking} disclosure={disclosure} status={status}>
+        <Reasoning title="Thinking" defaultOpen disclosure={disclosure} status={status}>
           <Markdown sessionId={sessionId} text={text} openFile={openFile} />
         </Reasoning>
       );
@@ -1004,6 +1012,22 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
     case 'switch':
       return <SwitchNotice item={item} />;
   }
+}
+
+function Plan({ sessionId, text, openFile, disclosure }: { sessionId: string; text: string; openFile: OpenFile; disclosure?: Disclosure }) {
+  // Until the user decides, the request shows the plan.
+  const asked = useSessionStore((s) => s.sessions[sessionId]?.pending.some(({ tool, input }) => tool === 'ExitPlanMode' && input.plan === text));
+  if (asked) return null;
+  return (
+    <section aria-label="Plan" className="mt-2 rounded-lg border border-border bg-surface px-3 py-2">
+      <div data-find-ignore="" className="flex items-center gap-2 text-sm font-semibold">
+        <ListTodo aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        <span className="flex-1">Plan</span>
+        <CopyButton what="plan" copy={() => navigator.clipboard.writeText(text)} />
+      </div>
+      <Fold text={text} what="plan" disclosure={disclosure}><Markdown sessionId={sessionId} text={text} openFile={openFile} /></Fold>
+    </section>
+  );
 }
 
 function SwitchNotice({ item }: { item: Extract<Item, { kind: 'switch' }> }) {
