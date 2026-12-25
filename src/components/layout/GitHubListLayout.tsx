@@ -1,8 +1,13 @@
-import type { ReactNode, Ref } from 'react';
-import type { LucideIcon } from 'lucide-react';
+import { useState, type ReactNode, type Ref } from 'react';
+import { ChevronDown, FolderGit2, Mail, MailOpen, type LucideIcon } from 'lucide-react';
+import { ProjectIcon } from '@/components/project/ProjectsView';
 import { Count } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tooltip } from '@/components/ui/tooltip';
+import { useGitHubProjects, useProjects } from '@/lib/queries';
+import { cn } from '@/lib/utils';
 
 interface GitHubListLayoutProps<View extends string> {
   kind: 'Pull request' | 'Issue';
@@ -94,5 +99,153 @@ export function FilterButtons<Filter extends string>({ label, filters, value, di
         </Button>
       ))}
     </div>
+  );
+}
+
+export const dot = <span aria-hidden="true">·</span>;
+
+/** Which cards of a list are folded. */
+export function useFolds() {
+  const [folded, setFolded] = useState<Set<string>>(() => new Set());
+  return {
+    folded,
+    toggle: (key: string) => setFolded((old) => {
+      const next = new Set(old);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    }),
+  };
+}
+type Folds = ReturnType<typeof useFolds>;
+
+export interface Selection {
+  keys: Set<string>;
+  /** Something in the list is selected, so every row shows its box. */
+  active: boolean;
+  onChange: (keys: string[], on: boolean) => void;
+}
+
+interface SelectBoxProps {
+  label: string;
+  keys: string[];
+  selection: Selection;
+  className?: string;
+}
+
+/** Selects the items of `keys`, or clears them. */
+export function SelectBox({ label, keys, selection, className }: SelectBoxProps) {
+  const count = keys.filter((key) => selection.keys.has(key)).length;
+  const all = count > 0 && count === keys.length;
+  return (
+    <Checkbox aria-label={label} className={className} checked={all}
+      ref={(input) => { if (input) input.indeterminate = count > 0 && !all; }}
+      onChange={(event) => selection.onChange(keys, event.target.checked)} />
+  );
+}
+
+/** The icon of a `group`. Its box takes the place under the pointer, with the focus and while something is selected. */
+function SelectIcon({ icon, className, ...box }: SelectBoxProps & { icon: ReactNode }) {
+  const selecting = box.selection.active;
+  return (
+    <label className={cn('relative z-1 -m-2 grid shrink-0 cursor-pointer place-items-center p-2 *:col-start-1 *:row-start-1', className)}>
+      <span className={cn('pointer-events-none grid h-5 w-4.5 place-items-center', selecting ? 'opacity-0' : 'group-hover:opacity-0 group-has-focus-visible:opacity-0')}>{icon}</span>
+      <SelectBox {...box} className={selecting ? undefined : 'opacity-0 group-hover:opacity-100 group-has-focus-visible:opacity-100'} />
+    </label>
+  );
+}
+
+/** The icon of the project, or of the first one that has the repository. */
+function RepositoryIcon({ repository, projectId }: { repository: string; projectId?: string }) {
+  const first = useGitHubProjects().data?.find((project) => project.repository.toLowerCase() === repository.toLowerCase())?.id;
+  const project = useProjects().data?.find((item) => item.id === (projectId ?? first));
+  return project ? <ProjectIcon project={project} className="size-4.5 text-xs" /> : <FolderGit2 aria-hidden="true" className="size-4 text-muted-foreground" />;
+}
+
+interface RepositoryCardProps {
+  noun: 'Issues' | 'Pull requests';
+  repository: string;
+  projectId?: string;
+  /** The keys of its rows. */
+  keys: string[];
+  selection: Selection;
+  /** The repositories or projects whose rows are folded. */
+  folds: Folds;
+  children: ReactNode;
+}
+
+/** The rows of a repository under a band that folds them. */
+export function RepositoryCard({ noun, repository, projectId, keys, selection, folds, children }: RepositoryCardProps) {
+  const expanded = !folds.folded.has(projectId ?? repository);
+  const titleId = `${noun}-${projectId ?? repository}`.replace(' ', '-').toLowerCase();
+  return (
+    <section aria-labelledby={titleId} className="overflow-hidden rounded-lg border-[1.5px] border-edge bg-surface">
+      <div className="group relative flex min-h-9 items-center gap-3 bg-code px-3 hover:bg-accent">
+        <SelectIcon icon={<RepositoryIcon repository={repository} projectId={projectId} />} label={`Select all ${noun.toLowerCase()} in ${repository}`} keys={keys} selection={selection} />
+        <h2 id={titleId} className="min-w-0 flex-1 text-sm font-semibold">
+          <button type="button" aria-expanded={expanded} onClick={() => folds.toggle(projectId ?? repository)}
+            className="flex w-full min-w-0 cursor-pointer items-center gap-2 text-left after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring">
+            <span className="wrap-anywhere">{repository}</span>
+            <Count>{keys.length}</Count>
+            <ChevronDown aria-hidden="true" className={`ml-auto size-4 shrink-0 text-muted-foreground transition-transform ${expanded ? '' : '-rotate-90'}`} />
+          </button>
+        </h2>
+      </div>
+      {expanded && <ul aria-label={`${noun} in ${repository}`} className="flex flex-col divide-y divide-edge/30 border-t border-edge/30">{children}</ul>}
+    </section>
+  );
+}
+
+interface GitHubRowProps {
+  /** Its place in the selection. */
+  rowKey: string;
+  /** The repository and the number. */
+  name: string;
+  label: string;
+  icon: ReactNode;
+  title: string;
+  unread: boolean;
+  /** Its details are on view. */
+  open: boolean;
+  selection: Selection;
+  /** After the title. */
+  titleNote?: ReactNode;
+  metadata: ReactNode;
+  /** At the end of the row, where the actions take its place. */
+  summary?: ReactNode;
+  actions: ReactNode;
+  onOpen: (trigger: HTMLButtonElement) => void;
+}
+
+export function GitHubRow({ rowKey, name, label, icon, title, unread, open, selection, titleNote, metadata, summary, actions, onOpen }: GitHubRowProps) {
+  return (
+    <li className="group relative flex min-w-0 items-center gap-3 p-3 outline-edge hover:bg-muted has-checked:bg-selected has-aria-expanded:z-10 has-aria-expanded:bg-selected has-aria-expanded:outline-[1.5px]">
+      <button type="button" aria-label={label} aria-haspopup="dialog" aria-expanded={open} data-github-detail-trigger
+        className="absolute inset-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        onClick={(event) => onOpen(event.currentTarget)} />
+      <SelectIcon icon={icon} label={`Select ${name}`} keys={[rowKey]} selection={selection} className="self-start" />
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <h3 className={cn('wrap-anywhere text-sm', unread && 'font-bold')}>{title}</h3>
+          {unread && <span role="img" aria-label="Unread" className="size-2.5 shrink-0 rounded-full border-[1.5px] border-edge bg-attention" />}
+          {titleNote}
+        </div>
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">{metadata}</div>
+      </div>
+      <div className="grid shrink-0 items-center justify-items-end">
+        {summary && <div className="col-start-1 row-start-1 flex items-center gap-3 text-xs text-muted-foreground group-hover:invisible group-has-focus-visible:invisible">{summary}</div>}
+        <div className="pointer-events-none relative col-start-1 row-start-1 flex gap-1 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-has-focus-visible:pointer-events-auto group-has-focus-visible:opacity-100">{actions}</div>
+      </div>
+    </li>
+  );
+}
+
+export function ReadButton({ unread, name, disabled, onClick }: { unread: boolean; name: string; disabled?: boolean; onClick: () => void }) {
+  const Icon = unread ? MailOpen : Mail;
+  return (
+    <Tooltip content={unread ? 'Mark as read' : 'Mark as unread'}>
+      <Button variant="muted" size="icon-sm" disabled={disabled} aria-label={`Mark ${name} as ${unread ? 'read' : 'unread'}`} onClick={onClick}>
+        <Icon aria-hidden="true" />
+      </Button>
+    </Tooltip>
   );
 }

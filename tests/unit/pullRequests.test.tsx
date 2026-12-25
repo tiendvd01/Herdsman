@@ -6,6 +6,7 @@ import { AppShell } from '@/components/layout/AppShell';
 import { Toaster } from '@/components/ui/toast';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { qk } from '@/lib/queries';
+import type { PullRequestUpdate } from '@/lib/api';
 import { newSessionChats, useUiStore } from '@/stores/useUiStore';
 import { testSession } from './testSession';
 
@@ -49,6 +50,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   native.invoke.mockReset();
   native.mac = false;
+  localStorage.removeItem('herdsman-pull-request-inbox-unread');
   composer.useDrafts.setState(new Map(), true);
 });
 
@@ -63,130 +65,87 @@ async function filterByProject(name: string) {
   fireEvent.click(await screen.findByRole('option', { name }));
 }
 
-it('filters and updates only selected PR notifications in the current scope', async () => {
-  useUiStore.getState().setScreen('projects');
-  useUiStore.getState().showSession('a', 'session-a');
-  const a = { id: 'a', name: 'Project A' };
-  const b = { id: 'b', name: 'Project B' };
-  const snapshot = {
-    projects: {
-      a: { account: 'developer', repository: 'me/shared', pulls: [] },
-      b: { account: 'developer', repository: 'me/shared', pulls: [] },
-    },
-    notifications: [
-      { account: 'developer', repository: 'me/shared', projects: [a, b], event: { key: 'shared', title: 'Shared change', number: 1, kind: 'New comment', read: true } },
-      { account: 'developer', repository: 'me/a', projects: [a], event: { key: 'same', title: 'Change A', number: 2, kind: 'New comment', read: true } },
-      { account: 'developer', repository: 'me/b', projects: [b], event: { key: 'same', title: 'Change B', number: 3, kind: 'New comment', read: true } },
-    ],
+/** A pull request in the notifications of GitHub. */
+function update(threadId: string, number: number, title: string, more: Partial<PullRequestUpdate> = {}): PullRequestUpdate {
+  return {
+    threadId, number, title, account: 'developer', repository: 'me/a', reason: 'comment', unread: true, updatedAt: '2026-12-05T02:00:00Z',
+    actor: { login: 'reviewer' }, actedAt: '2026-12-05T02:00:00Z', commentId: 7, lastReadAt: null, state: 'OPEN', isDraft: false, ...more,
   };
-  let fail = true;
-  native.invoke.mockImplementation(async (command, params) => {
-    if (command === 'pull_requests_refresh') return structuredClone(snapshot);
-    if (command !== 'pull_requests_set_read' && command !== 'pull_requests_dismiss') return;
-    if (fail) {
-      // Fails after the confirmation has closed, while the Delete button is still disabled.
-      if (command === 'pull_requests_dismiss') await new Promise((resolve) => setTimeout(resolve, 20));
-      throw new Error('Write failed');
-    }
-    const selected = ({ repository, event }: typeof snapshot.notifications[number]) =>
-      params.eventsByRepository[repository]?.includes(event.key);
-    if (command === 'pull_requests_dismiss') {
-      snapshot.notifications = snapshot.notifications.filter((item) => !selected(item));
-    } else {
-      for (const item of snapshot.notifications.filter(selected)) item.event.read = params.read;
-    }
-  });
-  render(<QueryClientProvider client={new QueryClient()}><TooltipProvider><AppShell /><Toaster /></TooltipProvider></QueryClientProvider>);
-  fireEvent.click(screen.getByRole('button', { name: 'Pull Requests' }));
-  await screen.findByRole('tab', { name: /^Inbox.*0/ });
-  chooseView(/^Inbox/);
-  await filterByProject('Project A');
-  const list = within(await screen.findByRole('region', { name: 'Inbox' }));
-  const filter = within(list.getByRole('group', { name: 'Filter notifications' }));
-  expect(filter.getByRole('button', { name: 'Unread', pressed: true })).toBeTruthy();
-  await list.findByText('No unread PR notifications.');
-  fireEvent.click(filter.getByRole('button', { name: 'Read' }));
-  const selectAll = () => list.getByRole<HTMLInputElement>('checkbox', { name: 'Select all visible notifications' });
-  fireEvent.click(list.getByRole('checkbox', { name: /^Select Change A/ }));
-  expect(selectAll().indeterminate).toBe(true);
-  const markUnread = list.getByRole<HTMLButtonElement>('button', { name: 'Mark as unread' });
-  fireEvent.click(markUnread);
-  const error = await screen.findByRole('alert');
-  expect(error.textContent).toContain('Try again');
-  fireEvent.click(within(error).getByRole('button', { name: 'Dismiss' }));
-  expect(markUnread.disabled).toBe(false);
-  expect(list.getByRole<HTMLInputElement>('checkbox', { name: /^Select Change A/ }).checked).toBe(true);
+}
 
-  fail = false;
-  fireEvent.click(markUnread);
-  expect(native.invoke).toHaveBeenLastCalledWith('pull_requests_set_read', {
-    account: 'developer', read: false, eventsByRepository: { 'me/a': ['same'] },
-  });
-  await screen.findByRole('button', { name: 'Pull Requests, 1 unread' });
-  expect(list.queryByRole('button', { name: /^Change A/ })).toBeNull();
-  fireEvent.click(filter.getByRole('button', { name: 'Unread' }));
-  fireEvent.click(selectAll());
-  expect(selectAll().checked).toBe(true);
-  expect(list.queryByRole('button', { name: /^Shared change/ })).toBeNull();
-  fireEvent.click(list.getByRole('button', { name: 'Mark as read' }));
-  expect(native.invoke).toHaveBeenLastCalledWith('pull_requests_set_read', {
-    account: 'developer', read: true, eventsByRepository: { 'me/a': ['same'] },
-  });
-  await list.findByText('No unread PR notifications.');
+it('lists a pull request once in the Inbox and keeps its read state in every view', async () => {
+  const pull = { isDraft: false, reviewDecision: null, ci: null, mergeStateStatus: 'CLEAN', baseRefName: 'main', role: 'authored' };
+  const inbox = [
+    update('11', 4, 'Own change', { reason: 'changes_requested' }),
+    update('12', 5, 'Merged change', { reason: 'approved', unread: false, state: 'MERGED' }),
+    update('13', 6, 'Change in B', { repository: 'me/b', account: 'work', reason: 'review_requested' }),
+    update('14', 7, 'Unknown state', { repository: 'me/b', account: 'work', reason: 'mention', state: null, actor: null }),
+    update('15', 8, 'Of another project', { repository: 'me/other' }),
+  ];
+  native.invoke.mockImplementation(async (command) => command === 'pull_requests_refresh' ? {
+    projects: {
+      a: { account: 'developer', repository: 'me/a', pulls: [{ ...pull, number: 4, title: 'Own change' }] },
+      b: { account: 'work', repository: 'me/b', pulls: [] },
+    },
+  } : command === 'pull_request_inbox' ? structuredClone(inbox) : undefined);
+  renderDetailsShell();
+  const own = () => screen.getByRole('button', { name: /^Own change/ }).closest('li')!;
+  await waitFor(() => expect(within(own()).getByRole('img', { name: 'Unread' })).toBeTruthy());
+  chooseView(/^Inbox.*3/);
+  const titles = () => screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent);
+  expect(titles()).toEqual(['Own change', 'Change in B', 'Unknown state']);
+  expect(own().textContent).toContain('Changes requestedreviewer');
+  expect(within(own()).getByText('Changes requested').classList.contains('bg-attention')).toBe(true);
+  expect(screen.getByRole('img', { name: 'State not known' })).toBeTruthy();
 
-  fireEvent.click(filter.getByRole('button', { name: 'All' }));
-  fireEvent.click(selectAll());
-  await filterByProject('All projects');
-  expect(selectAll().checked).toBe(false);
-  expect(list.queryByRole('button', { name: 'Delete' })).toBeNull();
-  fireEvent.click(list.getByRole('checkbox', { name: /^Select Change B/ }));
-  const deleteSelected = list.getByRole('button', { name: 'Delete' });
-  fireEvent.click(deleteSelected);
-  const dismissed = () => native.invoke.mock.calls.filter(([command]) => command === 'pull_requests_dismiss');
-  let confirmation = within(screen.getByRole('alertdialog', { name: 'Delete notification?' }));
-  expect(confirmation.getByText('Deleted notifications do not come back. New pull request activity still appears in the inbox.')).toBeTruthy();
-  fireEvent.click(confirmation.getByRole('button', { name: 'Cancel' }));
-  await waitFor(() => expect(document.activeElement).toBe(deleteSelected));
-  expect(dismissed()).toHaveLength(0);
-  expect(list.getByRole<HTMLInputElement>('checkbox', { name: /^Select Change B/ }).checked).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Reviewed' }));
+  expect(titles()).toEqual(['Own change']);
+  fireEvent.click(screen.getByRole('button', { name: 'All' }));
+  expect(titles()).toEqual(['Own change', 'Merged change']);
+  expect(screen.getByRole('img', { name: 'Merged' })).toBeTruthy();
+  // What was read is grey, whatever it was.
+  expect(screen.getByText('Approved').classList.contains('bg-secondary')).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Any activity' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Unread' }));
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search pull requests' }), { target: { value: 'me/b' } });
+  expect(titles()).toEqual(['Change in B', 'Unknown state']);
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search pull requests' }), { target: { value: '' } });
 
-  fail = true;
-  fireEvent.click(deleteSelected);
-  fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
-  const deleteError = await screen.findByRole('alert');
-  expect(deleteError.textContent).toContain('Could not delete notifications');
-  await waitFor(() => expect(document.activeElement).toBe(deleteSelected));
-  expect(list.getByRole<HTMLInputElement>('checkbox', { name: /^Select Change B/ }).checked).toBe(true);
-  fireEvent.click(within(deleteError).getByRole('button', { name: 'Dismiss' }));
-  fail = false;
-  native.invoke.mockClear();
+  // Each account reads its own notifications.
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Select me/a #4' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Select all pull requests in me/b' }));
+  const actions = within(screen.getByRole('group', { name: 'Selected pull request actions' }));
+  expect(actions.getByText('3 selected')).toBeTruthy();
+  fireEvent.click(actions.getByRole('button', { name: 'Mark as read' }));
+  await screen.findByText('No pull requests match your filters.');
+  await waitFor(() => expect(native.invoke.mock.calls.filter(([command]) => command === 'issue_mention_mark_read').map(([, args]) => args)).toEqual([
+    { account: 'developer', threadId: '11' }, { account: 'work', threadId: '13' }, { account: 'work', threadId: '14' },
+  ]));
+  expect(screen.queryByRole('group', { name: 'Selected pull request actions' })).toBeNull();
 
-  fireEvent.click(deleteSelected);
-  expect(dismissed()).toHaveLength(0);
-  fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
-  expect(screen.queryByRole('alertdialog')).toBeNull();
-  expect(native.invoke).toHaveBeenLastCalledWith('pull_requests_dismiss', {
-    account: 'developer', eventsByRepository: { 'me/b': ['same'] },
-  });
-  await waitFor(() => expect(list.queryByRole('button', { name: /^Change B/ })).toBeNull());
-  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-  await screen.findByRole('button', { name: 'Refresh' });
-  expect(list.queryByRole('button', { name: /^Change B/ })).toBeNull();
-  expect(list.getByRole('button', { name: /^Change A/ })).toBeTruthy();
-
-  fireEvent.click(list.getByRole('checkbox', { name: /^Select Shared change/ }));
-  fireEvent.click(list.getByRole('button', { name: 'Delete: Change A' }));
-  expect(dismissed()).toHaveLength(1);
-  confirmation = within(screen.getByRole('alertdialog', { name: 'Delete notification?' }));
-  fireEvent.click(confirmation.getByRole('button', { name: 'Delete' }));
-  expect(native.invoke).toHaveBeenLastCalledWith('pull_requests_dismiss', {
-    account: 'developer', eventsByRepository: { 'me/a': ['same'] },
-  });
-  await waitFor(() => expect(list.queryByRole('button', { name: /^Change A/ })).toBeNull());
-  expect(list.getByRole<HTMLInputElement>('checkbox', { name: /^Select Shared change/ }).checked).toBe(true);
+  // GitHub cannot take that back, so the mark stays in the app.
+  chooseView(/^Overview/);
+  expect(within(own()).queryByRole('img', { name: 'Unread' })).toBeNull();
+  fireEvent.click(within(own()).getByRole('button', { name: 'Mark me/a #4 as unread' }));
+  expect(within(own()).getByRole('img', { name: 'Unread' })).toBeTruthy();
+  expect(localStorage.getItem('herdsman-pull-request-inbox-unread')).toBe('["me/a#4"]');
+  expect(screen.getByRole('tab', { name: /^Inbox.*1/ })).toBeTruthy();
 });
 
-it('opens a separate PR screen, filters content and routes unread events without changing what is on view', async () => {
+it('says why the Inbox cannot be read', async () => {
+  native.invoke.mockImplementation(async (command) => {
+    if (command === 'pull_requests_refresh') return detailFixture();
+    if (command === 'pull_request_inbox') throw { code: 'access', message: 'GitHub access is unavailable.' };
+  });
+  renderDetailsShell();
+  await screen.findByRole('button', { name: /^Change in A/ });
+  expect(screen.queryByText('GitHub access is unavailable.')).toBeNull();
+  chooseView(/^Inbox/);
+  expect(await screen.findByText('GitHub access is unavailable.')).toBeTruthy();
+  expect(screen.queryByText(/No news/)).toBeNull();
+});
+
+it('opens a separate PR screen and filters content without changing what is on view', async () => {
   useUiStore.getState().setScreen('projects');
   useUiStore.getState().showSession('a', 'session-a');
   const pr = { number: 4, isDraft: false, reviewDecision: null, ci: 'FAILURE', mergeStateStatus: 'BEHIND', baseRefName: 'main', headRefName: 'feature/work', updatedAt: '2026-11-25T09:30:00Z' };
@@ -199,13 +158,9 @@ it('opens a separate PR screen, filters content and routes unread events without
           author: { login: 'contributor', avatarUrl: 'https://avatars.githubusercontent.com/u/2' } },
       ] },
     },
-    notifications: [
-      { account: 'developer', repository: 'me/b', projects: [{ id: 'b', name: 'Project B' }],
-        event: { key: 'same-key', title: 'Requested change', number: 4, kind: 'Review requested', read: false } },
-      { account: 'developer', repository: 'me/a', projects: [{ id: 'a', name: 'Project A' }],
-        event: { key: 'same-key', title: 'Own change', number: 4, kind: 'New comment', read: false } },
-    ],
-  } : undefined);
+  } : command === 'pull_request_inbox' ? [
+    update('1', 4, 'Requested change', { repository: 'me/b', reason: 'review_requested' }), update('2', 4, 'Own change'),
+  ] : undefined);
   render(<QueryClientProvider client={new QueryClient()}><TooltipProvider><AppShell /></TooltipProvider></QueryClientProvider>);
 
   const icon = await screen.findByRole('button', { name: 'Pull Requests, 2 unread' });
@@ -232,11 +187,11 @@ it('opens a separate PR screen, filters content and routes unread events without
   expect(screen.getByRole('tab', { name: /^Authored by Me/, selected: true })).toBeTruthy();
   expect(screen.queryByRole('button', { name: /^Contributor change/ })).toBeNull();
   chooseView(/^Overview/);
-  expect(screen.getByRole('button', { name: 'me/a', expanded: true })).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'me/b', expanded: true })).toBeTruthy();
-  const ownRow = within(screen.getByRole('table', { name: 'me/a' })).getByRole('button', { name: /^Own change/ });
-  expect(within(ownRow).getByText('CI failed')).toBeTruthy();
-  expect(ownRow.querySelector('time')?.dateTime).toBe('2026-11-25T09:30:00Z');
+  expect(screen.getByRole('button', { name: 'me/a1', expanded: true })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'me/b2', expanded: true })).toBeTruthy();
+  const ownRow = within(screen.getByRole('list', { name: 'Pull requests in me/a' })).getByRole('button', { name: /^Own change/ });
+  expect(within(ownRow.closest('li')!).getByText('CI failed')).toBeTruthy();
+  expect(ownRow.closest('li')!.querySelector('time')?.dateTime).toBe('2026-11-25T09:30:00Z');
   const prPanel = screen.getByRole('tabpanel', { name: 'Overview' });
   prPanel.scrollTop = 180;
   fireEvent.click(ownRow);
@@ -253,14 +208,14 @@ it('opens a separate PR screen, filters content and routes unread events without
   expect(prPanel.scrollTop).toBe(180);
   await waitFor(() => expect(document.activeElement).toBe(ownRow));
   const overview = within(prPanel);
-  const toggleA = overview.getByRole('button', { name: 'me/a', expanded: true });
+  const toggleA = overview.getByRole('button', { name: 'me/a1', expanded: true });
   fireEvent.click(toggleA);
   expect(toggleA.getAttribute('aria-expanded')).toBe('false');
-  expect(overview.queryByRole('table', { name: 'me/a' })).toBeNull();
-  expect(within(overview.getByRole('table', { name: 'me/b' })).getByRole('button', { name: /^Requested change/ })).toBeTruthy();
+  expect(overview.queryByRole('list', { name: 'Pull requests in me/a' })).toBeNull();
+  expect(within(overview.getByRole('list', { name: 'Pull requests in me/b' })).getByRole('button', { name: /^Requested change/ })).toBeTruthy();
   const contributorRow = overview.getByRole('button', { name: /^Contributor change/ });
-  expect(within(contributorRow).getByText('contributor')).toBeTruthy();
-  expect(contributorRow.querySelector('img')?.getAttribute('src')).toBe('https://avatars.githubusercontent.com/u/2');
+  expect(within(contributorRow.closest('li')!).getByText('contributor')).toBeTruthy();
+  expect(contributorRow.closest('li')!.querySelector('img')?.getAttribute('src')).toBe('https://avatars.githubusercontent.com/u/2');
   fireEvent.click(contributorRow);
   const article = screen.getByRole('article', { name: 'Contributor change' });
   expect(within(article).getByText('contributor')).toBeTruthy();
@@ -282,22 +237,23 @@ it('opens a separate PR screen, filters content and routes unread events without
   expect(screen.getByRole('button', { name: /^Requested change/ })).toBeTruthy();
   chooseView(/^Overview/);
   const reopenedOverview = within(screen.getByRole('tabpanel', { name: 'Overview' }));
-  fireEvent.click(reopenedOverview.getByRole('button', { name: 'me/a', expanded: false }));
-  expect(within(reopenedOverview.getByRole('table', { name: 'me/a' })).getByRole('button', { name: /^Own change/ })).toBeTruthy();
-  chooseView(/^Inbox.*2/);
-  fireEvent.click(screen.getByRole('button', { name: /^Requested change.*Open on GitHub/ }));
-  await screen.findByRole('button', { name: 'Pull Requests, 1 unread' });
+  fireEvent.click(reopenedOverview.getByRole('button', { name: 'me/a1', expanded: false }));
+  expect(within(reopenedOverview.getByRole('list', { name: 'Pull requests in me/a' })).getByRole('button', { name: /^Own change/ })).toBeTruthy();
+  // The own change was opened from the list, so it is read in the Inbox too.
+  chooseView(/^Inbox.*1/);
   expect(icon.querySelector('[data-slot="unread-dot"]')).toBeTruthy();
+  const requestedRow = screen.getByRole('button', { name: /^Requested change/ });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Open me/b #4 on GitHub' })); });
   expect(native.invoke).toHaveBeenCalledWith('pull_request_open', { repository: 'me/b', number: 4 });
-  expect(picker.textContent).toBe('All projects');
-  expect(screen.getByRole('tab', { name: /^Inbox.*1/, selected: true })).toBeTruthy();
-  expect(screen.queryByRole('article')).toBeNull();
+  await screen.findByRole('button', { name: 'Pull Requests' });
+  expect(requestedRow.isConnected).toBe(false);
+  expect(icon.textContent).toBe('');
 
+  fireEvent.click(screen.getByRole('button', { name: 'Read' }));
+  expect(screen.getByRole('button', { name: /^Requested change/ })).toBeTruthy();
   await filterByProject('Project A');
   expect(screen.queryByRole('button', { name: /^Requested change/ })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: /^Own change.*Open on GitHub/ }));
-  expect(native.invoke).toHaveBeenCalledWith('pull_request_open', { repository: 'me/a', number: 4 });
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Pull Requests' }).textContent).toBe(''));
+  expect(screen.getByRole('button', { name: /^Own change/ })).toBeTruthy();
   fireEvent.click(projects);
   expect(projects.getAttribute('aria-current')).toBe('page');
   const saved = within(screen.getByRole('region', { name: 'Projects' })).getByRole('list', { name: 'Open projects' });
@@ -325,7 +281,7 @@ it('opens a separate PR screen, filters content and routes unread events without
 it('opens Settings over the session on view and keeps module headings in main', () => {
   useUiStore.getState().setScreen('projects');
   useUiStore.getState().showSession('a', 'session-a');
-  native.invoke.mockImplementation(async (command) => command === 'theme_files' ? [] : { projects: {}, notifications: [] });
+  native.invoke.mockImplementation(async (command) => command === 'theme_files' ? [] : command === 'pull_request_inbox' ? [] : { projects: {} });
   render(<QueryClientProvider client={new QueryClient()}><TooltipProvider><AppShell /></TooltipProvider></QueryClientProvider>);
 
   fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
@@ -368,7 +324,6 @@ it('keeps readable details through an offline refresh and removes them when acce
       a: { account: 'developer', repository: 'me/a', pulls: [{ number: 4, title: 'Private change', role: 'authored', isDraft: true,
         reviewDecision: null, ci: null, mergeStateStatus: 'UNKNOWN', baseRefName: 'main' }] },
     },
-    notifications: [],
   };
   let failure: { code: string; message: string } | undefined;
   native.invoke.mockImplementation(async (command) => {
@@ -398,181 +353,108 @@ it('keeps readable details through an offline refresh and removes them when acce
   expect(screen.queryByText('Private change')).toBeNull();
 });
 
-it('lists Inbox events once in time order and opens merged PRs without choosing a project', async () => {
-  useUiStore.getState().setScreen('projects');
-  useUiStore.getState().showSession('a', 'session-a');
-  native.invoke.mockImplementation(async (command) => command === 'pull_requests_refresh' ? {
-    projects: { a: { account: 'developer', repository: 'me/shared', pulls: [] }, b: { account: 'developer', repository: 'me/shared', pulls: [] } },
-    notifications: [
-      { account: 'developer', repository: 'me/shared', projects: [{ id: 'a', name: 'Project A' }, { id: 'b', name: 'Project B' }],
-        event: { key: 'done', title: 'No longer tracked', number: 4, kind: 'New comment', read: false, at: '2026-12-12T11:00:00Z' } },
-      { account: 'developer', repository: 'me/shared', projects: [{ id: 'b', name: 'Project B' }],
-        event: { key: 'older', title: 'Older change', number: 3, kind: 'Approved', read: false, at: '2026-12-11T11:00:00Z' } },
-      { account: 'developer', repository: 'me/shared', projects: [{ id: 'a', name: 'Project A' }],
-        event: { key: 'oldest', title: 'Oldest change', number: 2, kind: 'Approved', read: false, at: '2026-12-10T11:00:00Z' } },
-    ],
-  } : undefined);
-  render(<QueryClientProvider client={new QueryClient()}><TooltipProvider><AppShell /></TooltipProvider></QueryClientProvider>);
-  fireEvent.click(await screen.findByRole('button', { name: 'Pull Requests, 3 unread' }));
-  expect(screen.queryByRole('region', { name: 'Inbox' })).toBeNull();
-  chooseView(/^Inbox/);
-  const inbox = within(screen.getByRole('region', { name: 'Inbox' }));
-  const titles = () => inbox.getAllByRole('button', { name: /Open on GitHub/ }).map((button) => button.textContent);
-  expect(titles()).toEqual(['No longer tracked', 'Older change', 'Oldest change']);
-  for (const name of ['No longer tracked · #4', 'Older change · #3', 'Oldest change · #2']) {
-    const title = inbox.getByRole('button', { name: `${name} · Open on GitHub (Unread)` });
-    expect(title.querySelector('svg.lucide-external-link')?.getAttribute('aria-hidden')).toBe('true');
-  }
-  await filterByProject('Project A');
-  expect(titles()).toEqual(['No longer tracked', 'Oldest change']);
-  await filterByProject('All projects');
-  const notification = inbox.getByRole('button', { name: /^No longer tracked.*Open on GitHub/ });
-  expect(notification.hasAttribute('aria-expanded')).toBe(false);
-  fireEvent.click(notification);
-  expect(native.invoke).toHaveBeenCalledWith('pull_request_open', { repository: 'me/shared', number: 4 });
-  await screen.findByRole('button', { name: 'Pull Requests, 2 unread' });
-  expect(native.invoke.mock.calls.some(([command]) => command === 'pull_request_detail')).toBe(false);
-  expect(screen.queryByRole('group', { name: 'Choose a project' })).toBeNull();
-  expect(screen.getByRole('tab', { name: /^Inbox/, selected: true })).toBeTruthy();
-});
-
-it.each([false, true])('delivers new PR notifications on the Projects screen (macOS: %s)', async (mac) => {
-  native.mac = mac;
+it('tells macOS about news, and a click on that opens the pull request in the Inbox', async () => {
+  native.mac = true;
   useUiStore.getState().setScreen('projects');
   useUiStore.getState().showSession('a', 'session-a');
   const client = new QueryClient();
-  const snapshot = {
-    projects: {
-      a: { account: 'developer', repository: 'me/a', pulls: [] },
-      b: { account: 'developer', repository: 'me/b', pulls: [] },
-    },
-  };
-  const notifications = [{ account: 'developer', repository: 'me/b', projects: [{ id: 'b', name: 'Project B' }],
-    event: { key: 'review', title: 'Check permissions', number: 9, kind: 'Review requested', read: false } }];
+  // It is in no list, such as one that was merged long ago.
+  const news = update('9', 9, 'Check permissions', { repository: 'me/b', reason: 'review_requested', actedAt: new Date().toISOString() });
   let hasUpdate = false;
-  native.invoke.mockImplementation(async (command) => command === 'pull_requests_refresh'
-    ? { ...snapshot, notifications: hasUpdate ? notifications : [] } : undefined);
-  render(<QueryClientProvider client={client}><TooltipProvider><AppShell /><Toaster /></TooltipProvider></QueryClientProvider>);
-  const navigation = within(screen.getByRole('navigation', { name: 'Views' }));
-  fireEvent.click(navigation.getByRole('button', { name: 'Pull Requests' }));
-  await screen.findByRole('tab', { name: /^Inbox.*0/ });
-  fireEvent.click(navigation.getByRole('button', { name: 'Projects' }));
-  expect(screen.getByRole('region', { name: 'Projects' })).toBeTruthy();
+  native.invoke.mockImplementation(async (command) => command === 'pull_requests_refresh' ? detailFixture()
+    : command === 'pull_request_inbox' ? (hasUpdate ? [{ ...news }] : []) : undefined);
+  render(<QueryClientProvider client={client}><TooltipProvider><AppShell /></TooltipProvider></QueryClientProvider>);
+  await waitFor(() => expect(client.getQueryData(['pull-request-inbox', null])).toEqual([]));
   hasUpdate = true;
-  await act(() => client.invalidateQueries({ queryKey: ['pull-requests'] }));
-  if (mac) {
-    await waitFor(() => expect(native.invoke).toHaveBeenCalledWith('notify', {
-      title: 'Pull request · Review requested', body: 'me/b #9 · Check permissions', sound: false, sessionId: null,
-    }));
-    expect(screen.queryByRole('button', { name: 'View' })).toBeNull();
-    await act(() => client.invalidateQueries({ queryKey: ['pull-requests'] }));
-    expect(native.invoke.mock.calls.filter(([command]) => command === 'notify')).toHaveLength(1);
-    return;
-  }
-  fireEvent.click(await screen.findByRole('button', { name: 'View' }));
-  expect(screen.getByRole('article', { name: 'Check permissions' })).toBeTruthy();
-  const description = screen.getByRole('region', { name: 'Description' });
-  expect(await within(description).findByText('Details are unavailable.')).toBeTruthy();
-  expect(native.invoke.mock.calls.some(([command]) => command === 'pull_request_open')).toBe(false);
-  expect(screen.getByRole('combobox', { name: 'Filter by project' }).textContent).toBe('Project B');
-  await waitFor(() => expect(screen.getByRole('tab', { name: /^Inbox.*0/ })).toBeTruthy());
-  fireEvent.click(screen.getByRole('button', { name: 'Back to list' }));
-  expect(screen.getByRole('tab', { name: 'Overview', selected: true })).toBeTruthy();
-});
-
-it('shows event chips in Inbox and keeps type chips on toasts', async () => {
-  useUiStore.getState().setScreen('projects');
-  useUiStore.getState().showSession('a', 'session-a');
-  const client = new QueryClient();
-  const cases = [
-    ['Review requested', 'Warning'],
-    ['Changes requested', 'Warning'],
-    ['Base branch update required', 'Warning'],
-    ['Approved', 'Approved'],
-    ['New comment', 'Info'],
-    ['New review', 'Info'],
-    ['Unknown event', 'Info'],
-    ['CI failed', 'Error'],
-  ];
-  const chipColors: Record<string, string> = {
-    Warning: 'bg-attention',
-    Approved: 'bg-success',
-    Info: 'bg-secondary',
-    Error: 'bg-failed',
-  };
-  const notifications = cases.map(([kind], index) => ({
-    account: 'developer',
-    repository: 'me/a',
-    projects: [{ id: 'a', name: 'Project A' }],
-    event: { key: String(index), title: `Change ${index}`, number: index + 1, kind, read: false },
+  await act(() => client.invalidateQueries({ queryKey: ['pull-request-inbox'] }));
+  await waitFor(() => expect(native.invoke).toHaveBeenCalledWith('notify', {
+    title: 'Pull request · Review requested', body: 'me/b #9 · Check permissions', sound: false, sessionId: null, pullThread: '9',
   }));
-  let visible = 0;
-  native.invoke.mockImplementation(async (command) => command === 'pull_requests_refresh' ? {
-    projects: { a: { account: 'developer', repository: 'me/a', pulls: [] }, b: { account: 'developer', repository: 'me/b', pulls: [] } },
-    notifications: notifications.slice(0, visible),
-  } : undefined);
-  render(<QueryClientProvider client={client}><TooltipProvider><AppShell /><Toaster /></TooltipProvider></QueryClientProvider>);
-  fireEvent.click(screen.getByRole('button', { name: 'Pull Requests' }));
-  await screen.findByRole('tab', { name: /^Inbox.*0/ });
-  chooseView(/^Inbox/);
-  const section = screen.getByRole('region', { name: 'Inbox' });
+  await act(() => client.invalidateQueries({ queryKey: ['pull-request-inbox'] }));
+  expect(native.invoke.mock.calls.filter(([command]) => command === 'notify')).toHaveLength(1);
 
-  for (const [index, [kind, label]] of cases.entries()) {
-    visible += 1;
-    await act(() => client.invalidateQueries({ queryKey: ['pull-requests'] }));
-    const toast = await screen.findByRole('status');
-    expect(within(toast).getByText(label, { exact: true })).toBeTruthy();
-    expect(toast.textContent).toContain(kind);
-    fireEvent.click(within(toast).getByRole('button', { name: 'Dismiss' }));
-    const title = within(section).getByRole('button', { name: new RegExp(`^Change ${index} ·`) });
-    expect(within(title.closest('li')!).getByText(kind, { exact: true }).classList.contains(chipColors[label])).toBe(true);
-  }
-
+  act(() => {
+    useUiStore.getState().setPullToOpen('9');
+    useUiStore.getState().setScreen('pull-requests');
+  });
+  const article = await screen.findByRole('article', { name: 'Check permissions' });
+  expect(within(article).getByRole('tab', { name: 'Timeline', selected: true })).toBeTruthy();
+  expect(screen.getByRole('tab', { name: /^Inbox/, selected: true })).toBeTruthy();
+  expect(useUiStore.getState().pullToOpen).toBeNull();
+  await waitFor(() => expect(native.invoke).toHaveBeenCalledWith('issue_mention_mark_read', { account: 'developer', threadId: '9' }));
+  // It has become read, and stays in the list of unread ones until its details close.
+  expect(screen.getByRole('button', { name: /^Check permissions/ })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Back to list' }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: /^Check permissions/ })).toBeNull());
 });
 
-it('reads and changes each repository as its own account', async () => {
-  useUiStore.getState().setScreen('projects');
-  useUiStore.getState().showSession('a', 'session-a');
-  const client = new QueryClient();
-  const pull = { number: 4, role: 'authored', isDraft: false, reviewDecision: null, ci: null, mergeStateStatus: 'CLEAN', baseRefName: 'main' };
-  const event = (account: string, id: string, key: string) => ({
-    account, repository: `me/${id}`, projects: [{ id, name: `Project ${id}` }],
-    event: { key, title: `Change ${key}`, number: 4, kind: 'New comment', read: false },
+it('opens a pull request of the Inbox at what is new in the Timeline', async () => {
+  const at = (hour: number) => `2026-12-05T0${hour}:00:00Z`;
+  const review = (id: number, hour: number, login: string, state: string, body = '') => ({ id, submitted_at: at(hour), user: { login }, state, body });
+  const inbox = [
+    update('1', 4, 'Change in A', { reason: 'changes_requested', actedAt: at(5), lastReadAt: at(3) }),
+    update('2', 4, 'Change in B', { repository: 'me/b', reason: 'assign', commentId: null }),
+  ];
+  const scrolledTo: (string | null)[] = [];
+  const scroll = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) { scrolledTo.push(this.textContent); });
+  native.invoke.mockImplementation(async (command) => {
+    if (command === 'pull_requests_refresh') return detailFixture();
+    if (command === 'pull_request_inbox') return structuredClone(inbox);
+    if (command === 'github_events') return [
+      { __typename: 'ReviewRequestedEvent', id: 'E1', createdAt: at(1), actor: { login: 'developer' }, requestedReviewer: { login: 'reviewer' } },
+      { __typename: 'LabeledEvent', id: 'E2', createdAt: at(6), actor: { login: 'reviewer' }, label: { name: 'bug' } },
+    ];
+    if (command === 'pull_request_detail') return {
+      ...emptyDetail,
+      reviews: { data: [review(1, 2, 'reviewer', 'APPROVED'), review(2, 5, 'reviewer', 'CHANGES_REQUESTED', 'Two things first.'), review(3, 7, 'developer', 'COMMENTED', 'I am on it.')] },
+      threads: { data: [
+        // Written before the last read and published with the review after it.
+        { id: 'T1', path: 'src/a.ts', line: 3, isResolved: false, comments: [{ id: 'c1', author: { login: 'reviewer' }, createdAt: at(2), publishedAt: at(4), body: 'This is empty.' }] },
+      ] },
+    };
   });
-  const snapshot = {
+  try {
+    renderDetailsShell();
+    await screen.findByRole('button', { name: 'Pull Requests, 2 unread' });
+    chooseView(/^Inbox.*2/);
+    fireEvent.click(screen.getByRole('button', { name: /^Change in A/ }));
+    const activity = within(await screen.findByRole('region', { name: 'Activity' }));
+    await activity.findByText(/added the/);
+    const entries = activity.getAllByRole('listitem');
+    expect(entries.map((entry) => [entry.textContent?.match(/requested a review|Approved|This is empty|Two things first|added the|I am on it/)?.[0], entry.hasAttribute('data-marked')])).toEqual([
+      ['requested a review', false], ['Approved', false], ['This is empty', true], ['Two things first', true], ['added the', false], ['I am on it', false],
+    ]);
+    expect(activity.getAllByText('New')).toHaveLength(2);
+    expect(scrolledTo[scrolledTo.length - 1]).toContain('This is empty.');
+    fireEvent.click(screen.getByRole('button', { name: 'Back to list' }));
+
+    // An assignment is no entry to go to.
+    fireEvent.click(screen.getByRole('button', { name: /^Change in B/ }));
+    expect(screen.getByRole('tab', { name: 'Summary', selected: true })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to list' }));
+
+    // From another list a read pull request opens as usual.
+    chooseView(/^Authored by Me/);
+    fireEvent.click(screen.getByRole('button', { name: /^Change in A/ }));
+    expect(screen.getByRole('tab', { name: 'Summary', selected: true })).toBeTruthy();
+  } finally {
+    scroll.mockRestore();
+  }
+});
+
+it('reads each repository as its own account', async () => {
+  const pull = { number: 4, role: 'authored', isDraft: false, reviewDecision: null, ci: null, mergeStateStatus: 'CLEAN', baseRefName: 'main' };
+  native.invoke.mockImplementation(async (command) => command === 'pull_requests_refresh' ? {
     projects: {
       a: { account: 'me', repository: 'me/a', pulls: [{ ...pull, title: 'Change in A' }] },
       b: { account: 'work', repository: 'me/b', pulls: [{ ...pull, title: 'Change in B' }] },
     },
-    notifications: [event('me', 'a', '1'), event('work', 'b', '1')],
-  };
-  native.invoke.mockImplementation(async (command) => command === 'pull_requests_refresh' ? structuredClone(snapshot) : undefined);
-  render(<QueryClientProvider client={client}><TooltipProvider><AppShell /><Toaster /></TooltipProvider></QueryClientProvider>);
-  fireEvent.click(await screen.findByRole('button', { name: 'Pull Requests, 2 unread' }));
-  chooseView(/^Inbox/);
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible notifications' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Mark as read' }));
-  await screen.findByRole('button', { name: 'Pull Requests' });
-  expect(native.invoke.mock.calls.filter(([command]) => command === 'pull_requests_set_read').map(([, args]) => args)).toEqual([
-    { account: 'me', read: true, eventsByRepository: { 'me/a': ['1'] } },
-    { account: 'work', read: true, eventsByRepository: { 'me/b': ['1'] } },
-  ]);
-
-  // Another account reads the repository from now on. Only what happens after that is news.
-  snapshot.projects.b.account = 'new';
-  snapshot.notifications = [event('new', 'b', '2')];
-  await act(() => client.invalidateQueries({ queryKey: ['pull-requests'] }));
-  await screen.findByRole('button', { name: 'Pull Requests, 1 unread' });
-  expect(screen.queryByRole('status')).toBeNull();
-  snapshot.notifications = [event('new', 'b', '2'), event('new', 'b', '3')];
-  await act(() => client.invalidateQueries({ queryKey: ['pull-requests'] }));
-  expect((await screen.findByRole('status')).textContent).toContain('Change 3');
-
-  chooseView(/^Authored by Me/);
-  fireEvent.click(screen.getByRole('button', { name: /^Change in B/ }));
-  expect(within(screen.getByRole('article', { name: 'Change in B' })).getByText('@new')).toBeTruthy();
-  await waitFor(() => expect(native.invoke).toHaveBeenCalledWith('pull_request_detail', expect.objectContaining({ repository: 'me/b', account: 'new' })));
-  expect(native.invoke).toHaveBeenCalledWith('github_item', { account: 'new', repository: 'me/b', number: 4 });
+  } : undefined);
+  renderDetailsShell();
+  fireEvent.click(await screen.findByRole('button', { name: /^Change in B/ }));
+  expect(within(screen.getByRole('article', { name: 'Change in B' })).getByText('@work')).toBeTruthy();
+  await waitFor(() => expect(native.invoke).toHaveBeenCalledWith('pull_request_detail', expect.objectContaining({ repository: 'me/b', account: 'work' })));
+  expect(native.invoke).toHaveBeenCalledWith('github_item', { account: 'work', repository: 'me/b', number: 4 });
 });
 
 const emptyDetail = {
@@ -588,7 +470,6 @@ function detailFixture() {
   const pull = { number: 4, isDraft: false, reviewDecision: 'REVIEW_REQUIRED', ci: 'PENDING',
     mergeStateStatus: 'CLEAN', baseRefName: 'main', role: 'authored', headRefOid: emptyDetail.headSha };
   return {
-    notifications: [],
     projects: {
       a: { account: 'developer', repository: 'me/a', pulls: [{ ...pull, title: 'Change in A' }] },
       b: { account: 'developer', repository: 'me/b', pulls: [{ ...pull, title: 'Change in B' }] },
@@ -635,7 +516,7 @@ it('resizes and expands the PR detail drawer while keeping the list available', 
   expect(pull.isConnected).toBe(true);
 });
 
-it('filters each project by PR state and opens a historical PR', async () => {
+it('filters every project by PR state and opens a historical PR', async () => {
   const snapshot = detailFixture();
   const { a, b } = snapshot.projects;
   native.invoke.mockImplementation(async (command) => command === 'pull_requests_refresh' ? {
@@ -652,27 +533,28 @@ it('filters each project by PR state and opens a historical PR', async () => {
     },
   } : undefined);
   renderDetailsShell();
-  const filters = within(await screen.findByRole('group', { name: 'PR status for me/a' }));
+  await screen.findByRole('button', { name: /^Change in A/ });
+  const filters = within(screen.getByRole('group', { name: 'Pull request state' }));
   expect(filters.getByRole('button', { name: 'Open', pressed: true })).toBeTruthy();
   fireEvent.click(filters.getByRole('button', { name: 'Merged' }));
-  expect(screen.queryByRole('button', { name: /^Change in A/ })).toBeNull();
-  expect(screen.getByRole('button', { name: /^Change in B/ })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /^Change in/ })).toBeNull();
+  expect(screen.getByText('Only the latest merged pull requests, not all of them.')).toBeTruthy();
+  // A repository without one does not show.
+  expect(screen.queryByRole('region', { name: /^me\/b/ })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: /^Merged by me/ }));
   const detail = within(screen.getByRole('article', { name: 'Merged by me' }));
   expect(detail.getByText('Merged')).toBeTruthy();
   expect(detail.getByRole('button', { name: 'Add to chat' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Back to list' }));
-  const projectFilter = () => within(screen.getByRole('group', { name: 'PR status for me/a' }));
-  expect(projectFilter().getByRole('button', { name: 'Merged', pressed: true })).toBeTruthy();
-  fireEvent.click(projectFilter().getByRole('button', { name: 'Closed' }));
-  expect(screen.getByText('No recently closed pull requests.')).toBeTruthy();
+  fireEvent.click(filters.getByRole('button', { name: 'Closed' }));
+  expect(screen.getByText('No closed pull requests authored by you.')).toBeTruthy();
 
   chooseView(/^Overview/);
-  expect(projectFilter().getByRole('button', { name: 'Open', pressed: true })).toBeTruthy();
-  fireEvent.click(projectFilter().getByRole('button', { name: 'Closed' }));
   expect(screen.getByRole('button', { name: /^Closed by contributor/ })).toBeTruthy();
   expect(screen.queryByRole('button', { name: /^Merged by me/ })).toBeNull();
-  expect(within(screen.getByRole('group', { name: 'PR status for me/b' })).getByRole('button', { name: 'Open', pressed: true })).toBeTruthy();
+  chooseView(/^Review Requested/);
+  expect(screen.queryByRole('group', { name: 'Pull request state' })).toBeNull();
+  expect(screen.getByText('No pull requests awaiting your review.')).toBeTruthy();
 });
 
 it('copies the PR link and keeps the list open', async () => {
@@ -770,10 +652,9 @@ it('shows Markdown, review activity and CI steps in the PR detail tabs', async (
 
   chooseView(/^Timeline$/);
   expect(drawer.queryByRole('region', { name: 'Description' })).toBeNull();
-  const review = within(drawer.getByRole('region', { name: 'Review Comments' }));
+  const review = within(drawer.getByRole('region', { name: 'Activity' }));
   expect(review.getByText('Review summary text')).toBeTruthy();
-  expect(review.getByText('src/main.rs:5').closest('details')?.nextElementSibling?.textContent).toContain('src/old.rs:9');
-  expect(review.getByText('Please split this check.').nextElementSibling).toBeNull();
+  expect(review.getByText('src/main.rs:5').closest('li')?.nextElementSibling?.textContent).toContain('src/old.rs:9');
   expect(review.getByText('I will update it.')).toBeTruthy();
   expect(review.getByText('Outdated')).toBeTruthy();
 
@@ -853,7 +734,7 @@ it('shows open HC terminals apart from Resources, which lists the share of each 
   let terminals = [shell, { ...shell, address: agent.address, kind: 'session', name: agent.name }];
   let entries = [agent, leftover];
   native.invoke.mockImplementation(async (command) => {
-    if (command === 'pull_requests_refresh') return { projects: {}, notifications: [] };
+    if (command === 'pull_requests_refresh') return command === 'pull_request_inbox' ? [] : { projects: {} };
     if (command === 'issue_mentions') return [];
     if (command === 'hc_terminal_list') return terminals;
     if (command === 'managed_process_list') return { processes: entries, total_memory_bytes: 8 * 1024 ** 3 };

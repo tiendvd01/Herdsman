@@ -135,22 +135,32 @@ export interface IssueComment {
   body: string;
 }
 
-export interface IssueMention {
+/** An issue or a pull request that GitHub notified the user about. */
+export interface InboxItem<Reason extends string = string> {
   threadId: string;
   /** The account that GitHub notified. */
   account: string;
   repository: string;
   number: number;
   title: string;
-  /** What somebody did last that calls the user: a direct @-mention or an assignment. */
-  reason: 'mention' | 'assign';
+  /** What somebody did last that calls the user. */
+  reason: Reason;
   unread: boolean;
   updatedAt: string;
   /** Who did it, or null when GitHub does not tell. */
   actor: GitHubActor | null;
   actedAt: string;
-  /** The comment with the mention. Null for an assignment and for a mention in the description. */
+  /** The comment, when that is what somebody did. Null also for a mention in the description. */
   commentId: number | null;
+}
+
+export type IssueMention = InboxItem<'mention' | 'assign'>;
+
+export interface PullRequestUpdate extends InboxItem<'mention' | 'assign' | 'review_requested' | 'approved' | 'changes_requested' | 'comment'> {
+  lastReadAt: string | null;
+  /** Null when GitHub does not tell. */
+  state: 'OPEN' | 'CLOSED' | 'MERGED' | null;
+  isDraft: boolean;
 }
 
 /** Somebody on GitHub, as a list shows them. */
@@ -412,6 +422,7 @@ export const api = {
   appInfo: () => invoke<AppInfo>('app_info'),
   binaryIntegrations: () => invoke<BinaryIntegration[]>('binary_integrations'),
   issueMentions: (githubAccount: string | null) => invoke<IssueMention[]>('issue_mentions', { githubAccount }),
+  pullRequestInbox: (githubAccount: string | null) => invoke<PullRequestUpdate[]>('pull_request_inbox', { githubAccount }),
   issueMentionContext: (account: string, repository: string, number: number) =>
     invoke<IssueMentionContext>('issue_mention_context', { account, repository, number }),
   issueMentionMarkRead: (account: string, threadId: string) =>
@@ -445,9 +456,9 @@ export const api = {
   terminalFontData: (family: string) => invoke<ArrayBuffer>('terminal_font_data', { family }),
   themeFiles: () => invoke<ThemeFile[]>('theme_files'),
   notificationsRequestPermission: () => invoke<void>('notifications_request_permission'),
-  /** A click on it opens the session, or the issue of the GitHub notification `issueThread`. */
-  notify: (title: string, body: string, sound: boolean, sessionId?: string, issueThread?: string) =>
-    invoke<boolean>('notify', { title, body, sound, sessionId: sessionId ?? null, issueThread }),
+  /** A click on it opens the session, or the issue or the pull request of a GitHub notification. */
+  notify: (title: string, body: string, sound: boolean, sessionId?: string, thread?: { issueThread: string } | { pullThread: string }) =>
+    invoke<boolean>('notify', { title, body, sound, sessionId: sessionId ?? null, ...thread }),
   settingsGet: (key: string) => invoke<string | null>('settings_get', { key }),
   settingsSet: (key: string, value: string) => invoke<void>('settings_set', { key, value }),
 

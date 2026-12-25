@@ -12,47 +12,61 @@ use std::{
 use tauri::State;
 use crate::state::AppState;
 
+/// What the notifications of GitHub are about.
+#[derive(Clone, Copy, PartialEq)]
+enum Subject {
+    Issue,
+    PullRequest,
+}
+
+/// An issue or a pull request that GitHub notified the user about.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct IssueMention {
+pub struct InboxItem {
     thread_id: String,
     account: String,
     repository: String,
     number: u64,
     title: String,
-    /// `mention` or `assign`: what called the user last.
+    /// What called the user last, one of `Action`.
     reason: String,
     unread: bool,
     updated_at: String,
-    /// Who mentioned or assigned the user, when GitHub tells.
+    /// Who did it, when GitHub tells.
     actor: Option<Value>,
     acted_at: String,
     /// The comment with the mention. A mention in the description has none.
     comment_id: Option<u64>,
-    #[serde(skip)]
     last_read_at: Option<String>,
+    /// Of a pull request, when GitHub tells.
+    state: Option<String>,
+    is_draft: bool,
 }
 
-/// The notification of an issue. Its reason can be any one of GitHub.
-fn issue_thread(thread: &Value, repositories: &HashSet<String>, account: &str) -> Option<IssueMention> {
+/// The notification of an issue or a pull request. Its reason can be any one of GitHub.
+fn inbox_thread(thread: &Value, about: Subject, repositories: &HashSet<String>, account: &str) -> Option<InboxItem> {
+    let (kind, path_part) = match about {
+        Subject::Issue => ("Issue", "/issues/"),
+        Subject::PullRequest => ("PullRequest", "/pulls/"),
+    };
     let subject = &thread["subject"];
-    if subject["type"] != "Issue" {
+    if subject["type"] != kind {
         return None;
     }
     let repository = repository_name(thread["repository"]["full_name"].as_str()?)?;
     if !repositories.contains(&repository) {
         return None;
     }
-    let issue = subject["url"].as_str()?;
-    let path = issue.strip_prefix("https://api.github.com/repos/")?;
-    let (repo, number) = path.rsplit_once("/issues/")?;
+    let url = subject["url"].as_str()?;
+    let path = url.strip_prefix("https://api.github.com/repos/")?;
+    let (repo, number) = path.rsplit_once(path_part)?;
     let number = number.parse().ok()?;
     if number == 0 || !repo.eq_ignore_ascii_case(&repository) {
         return None;
     }
 
     let updated_at = thread["updated_at"].as_str()?.to_owned();
-    Some(IssueMention {
+    Some(InboxItem {
         thread_id: thread["id"].as_str()?.to_owned(),
         account: account.to_owned(),
         repository,
@@ -65,20 +79,23 @@ fn issue_thread(thread: &Value, repositories: &HashSet<String>, account: &str) -
         actor: None,
         comment_id: None,
         last_read_at: thread["last_read_at"].as_str().map(str::to_owned),
+        state: None,
+        is_draft: false,
     })
 }
 
-/// A mention or an assignment of the user.
+/// What somebody else did that calls the user.
 #[derive(Clone)]
 struct Action {
+    /// `mention` or `assign`, and in a pull request also `review_requested`, `approved`, `changes_requested` or `comment`.
     reason: &'static str,
     actor: Value,
     at: String,
     comment_id: Option<u64>,
 }
 
-const ACTION_FIELDS: &str = r#"
-fragment action on Issue {
+const ISSUE_FIELDS: &str = r#"
+fragment item on Issue {
   createdAt body author { ...who }
   timelineItems(last: 100, since: $since, itemTypes: [ISSUE_COMMENT, ASSIGNED_EVENT]) {
     nodes {
@@ -90,21 +107,56 @@ fragment action on Issue {
 fragment who on Actor { login avatarUrl(size: 48) }
 "#;
 
-/// The latest mention or assignment of the user by somebody else.
-fn latest_action(issue: &Value, account: &str, since: &str) -> Option<Action> {
-    let events = issue["timelineItems"]["nodes"].as_array();
-    std::iter::once(issue)
-        .chain(events.into_iter().flatten())
+/// The reviews are read apart, because the timeline leaves out the answers to a thread.
+const PULL_FIELDS: &str = r#"
+fragment item on PullRequest {
+  state isDraft createdAt body author { ...who }
+  timelineItems(last: 100, since: $since, itemTypes: [ISSUE_COMMENT, ASSIGNED_EVENT, REVIEW_REQUESTED_EVENT]) {
+    nodes {
+      ... on IssueComment { databaseId createdAt body author { ...who } }
+      ... on AssignedEvent { createdAt actor { ...who } assignee { ... on User { login } } }
+      ... on ReviewRequestedEvent { createdAt actor { ...who } requestedReviewer { ... on User { login } ... on Team { name } } }
+    }
+  }
+  reviews(last: 50) { nodes { submittedAt state body author { ...who } } }
+}
+fragment who on Actor { login avatarUrl(size: 48) }
+"#;
+
+/// What an event says to the user, and who did it.
+fn action_of<'a>(event: &'a Value, thread: &InboxItem, about: Subject) -> Option<(&'static str, &'a Value)> {
+    let account = &thread.account;
+    if same_account(&event["assignee"]["login"], account) {
+        return Some(("assign", &event["actor"]));
+    }
+    let reviewer = &event["requestedReviewer"];
+    // GitHub does not tell here whether the user is in a team, but the notification does.
+    if same_account(&reviewer["login"], account) || reviewer["name"].is_string() && thread.reason == "review_requested" {
+        return Some(("review_requested", &event["actor"]));
+    }
+    let mentioned = mentions(event["body"].as_str().unwrap_or_default(), account);
+    let reason = match event["state"].as_str() {
+        Some("APPROVED") => "approved",
+        Some("CHANGES_REQUESTED") => "changes_requested",
+        _ if mentioned => "mention",
+        // Everything that is said in a pull request of the user, not only what names them.
+        Some("COMMENTED") => "comment",
+        _ if about == Subject::PullRequest && event["databaseId"].is_u64() => "comment",
+        _ => return None,
+    };
+    Some((reason, &event["author"]))
+}
+
+/// The latest thing that somebody else did and that calls the user.
+fn latest_action(item: &Value, thread: &InboxItem, about: Subject, since: &str) -> Option<Action> {
+    let nodes = |list: &str| item[list]["nodes"].as_array().into_iter().flatten();
+    std::iter::once(item)
+        .chain(nodes("timelineItems"))
+        .chain(nodes("reviews"))
         .filter_map(|event| {
-            let (reason, actor) = if same_account(&event["assignee"]["login"], account) {
-                ("assign", &event["actor"])
-            } else if mentions(event["body"].as_str().unwrap_or_default(), account) {
-                ("mention", &event["author"])
-            } else {
-                return None;
-            };
-            let at = event["createdAt"].as_str()?;
-            (at >= since && !same_account(&actor["login"], account)).then(|| Action {
+            let (reason, actor) = action_of(event, thread, about)?;
+            let at = event["createdAt"].as_str().or_else(|| event["submittedAt"].as_str())?;
+            (at >= since && !same_account(&actor["login"], &thread.account)).then(|| Action {
                 reason,
                 actor: actor.clone(),
                 at: at.to_owned(),
@@ -114,34 +166,52 @@ fn latest_action(issue: &Value, account: &str, since: &str) -> Option<Action> {
         .max_by(|a, b| a.at.cmp(&b.at))
 }
 
-/// The latest action in each of the issues. None for an issue that GitHub does not give.
-async fn read_actions(gh: &GitHubCli, account: &str, since: &str, issues: &[&IssueMention]) -> AppResult<Vec<Option<Option<Action>>>> {
-    let list: String = issues
+/// What GitHub tells about the item of a notification.
+#[derive(Clone)]
+struct Known {
+    action: Option<Action>,
+    state: Option<String>,
+    is_draft: bool,
+}
+
+/// What there is to know of each item. None for one that GitHub does not give.
+async fn read_items(gh: &GitHubCli, about: Subject, account: &str, since: &str, threads: &[&InboxItem]) -> AppResult<Vec<Option<Known>>> {
+    let (field, fields) = match about {
+        Subject::Issue => ("issue", ISSUE_FIELDS),
+        Subject::PullRequest => ("pullRequest", PULL_FIELDS),
+    };
+    let list: String = threads
         .iter()
         .enumerate()
-        .map(|(index, issue)| {
-            let (owner, name) = issue.repository.split_once('/').expect("validated repository");
-            format!("i{index}: repository(owner: \"{owner}\", name: \"{name}\") {{ issue(number: {}) {{ ...action }} }}\n", issue.number)
+        .map(|(index, thread)| {
+            let (owner, name) = thread.repository.split_once('/').expect("validated repository");
+            format!("i{index}: repository(owner: \"{owner}\", name: \"{name}\") {{ item: {field}(number: {}) {{ ...item }} }}\n", thread.number)
         })
         .collect();
     let mut cmd = gh.command();
     cmd.args(["api", "--hostname", "github.com", "graphql", "-f"])
-        .arg(format!("query=query($since: DateTime!) {{ viewer {{ login }}\n{list}}}{ACTION_FIELDS}"))
+        .arg(format!("query=query($since: DateTime!) {{ viewer {{ login }}\n{list}}}{fields}"))
         .args(["-f", &format!("since={since}")]);
     let output = command(cmd).await?;
-    // An issue that is gone fails the command, but the answer has the others.
+    // An item that is gone fails the command, but the answer has the others.
     let page: Value = serde_json::from_slice(&output.stdout).map_err(|_| failure(&output.stderr))?;
     verify_viewer(&page, account)?;
-    Ok((0..issues.len())
-        .map(|index| {
-            let issue = &page["data"][format!("i{index}")]["issue"];
-            issue.is_object().then(|| latest_action(issue, account, since))
+    Ok(threads
+        .iter()
+        .enumerate()
+        .map(|(index, thread)| {
+            let item = &page["data"][format!("i{index}")]["item"];
+            item.is_object().then(|| Known {
+                action: latest_action(item, thread, about, since),
+                state: item["state"].as_str().map(str::to_owned),
+                is_draft: item["isDraft"].as_bool().unwrap_or_default(),
+            })
         })
         .collect())
 }
 
-/// The latest action by the ID of the notification, with the time of the update that it was read for.
-static ACTIONS: Mutex<BTreeMap<String, (String, Option<Action>)>> = Mutex::new(BTreeMap::new());
+/// What is known by the ID of the notification, with the time of the update that it was read for.
+static KNOWN: Mutex<BTreeMap<String, (String, Known)>> = Mutex::new(BTreeMap::new());
 
 fn minutes_ago(minutes: i64) -> String {
     chrono::DateTime::from_timestamp_millis(crate::store::now_ms() - minutes * 60_000)
@@ -150,64 +220,82 @@ fn minutes_ago(minutes: i64) -> String {
         .to_string()
 }
 
-/// Keeps the issues in which somebody mentioned or assigned the user, with who did it last.
-async fn with_actions(gh: &GitHubCli, account: &str, since: &str, threads: Vec<IssueMention>) -> Vec<IssueMention> {
-    let mut actions: BTreeMap<String, Option<Action>> = {
-        let known = ACTIONS.lock().unwrap();
+/// Keeps the threads in which somebody called the user, with who did it last.
+async fn with_actions(gh: &GitHubCli, about: Subject, account: &str, since: &str, threads: Vec<InboxItem>) -> Vec<InboxItem> {
+    let mut items: BTreeMap<String, Known> = {
+        let known = KNOWN.lock().unwrap();
         threads
             .iter()
             .filter_map(|thread| {
-                let (updated_at, action) = known.get(&thread.thread_id)?;
-                (*updated_at == thread.updated_at).then(|| (thread.thread_id.clone(), action.clone()))
+                let (updated_at, item) = known.get(&thread.thread_id)?;
+                (*updated_at == thread.updated_at).then(|| (thread.thread_id.clone(), item.clone()))
             })
             .collect()
     };
-    let unknown: Vec<&IssueMention> = threads.iter().filter(|thread| !actions.contains_key(&thread.thread_id)).collect();
+    let unknown: Vec<&InboxItem> = threads.iter().filter(|thread| !items.contains_key(&thread.thread_id)).collect();
     // The timeline can be behind a fresh notification, so that one is read again the next time.
     let settled = minutes_ago(2);
-    for issues in unknown.chunks(25) {
-        let found = match read_actions(gh, account, since, issues).await {
+    for threads in unknown.chunks(25) {
+        let found = match read_items(gh, about, account, since, threads).await {
             Ok(found) => found,
             Err(e) => {
-                eprintln!("[herdsman] could not read who mentioned or assigned the user: {}", e.message);
+                eprintln!("[herdsman] could not read who called the user on GitHub: {}", e.message);
                 break;
             }
         };
-        let mut known = ACTIONS.lock().unwrap();
-        for (issue, action) in issues.iter().zip(found) {
-            let Some(action) = action else { continue };
-            if issue.updated_at < settled {
-                known.insert(issue.thread_id.clone(), (issue.updated_at.clone(), action.clone()));
+        let mut known = KNOWN.lock().unwrap();
+        for (thread, item) in threads.iter().zip(found) {
+            let Some(item) = item else { continue };
+            if thread.updated_at < settled {
+                known.insert(thread.thread_id.clone(), (thread.updated_at.clone(), item.clone()));
             }
-            actions.insert(issue.thread_id.clone(), action);
+            items.insert(thread.thread_id.clone(), item);
         }
     }
     threads
         .into_iter()
         .filter_map(|mut thread| {
-            let Some(action) = actions.remove(&thread.thread_id) else {
+            let Some(item) = items.remove(&thread.thread_id) else {
                 // Without an answer the reason of the notification has to do.
-                return matches!(thread.reason.as_str(), "mention" | "assign").then_some(thread);
+                let called = matches!(thread.reason.as_str(), "mention" | "assign") || about == Subject::PullRequest && thread.reason == "review_requested";
+                return called.then_some(thread);
             };
-            let action = action?;
-            // A later comment without a mention also makes the notification unread.
+            let action = item.action?;
+            // A later event that does not call the user also makes the notification unread.
             thread.unread &= thread.last_read_at.as_ref().is_none_or(|read| action.at > *read);
             thread.reason = action.reason.to_owned();
             thread.actor = Some(action.actor).filter(Value::is_object);
             thread.acted_at = action.at;
             thread.comment_id = action.comment_id;
+            thread.state = item.state;
+            thread.is_draft = item.is_draft;
             Some(thread)
         })
         .collect()
 }
 
+/// The issues in which somebody mentioned or assigned the user in the last 30 days.
 #[tauri::command]
 pub async fn issue_mentions(
     st: State<'_, Arc<AppState>>,
     accounts: State<'_, Accounts>,
     github_account: Option<String>,
-) -> AppResult<Vec<IssueMention>> {
-    let repositories = project_repositories(&st).await?;
+) -> AppResult<Vec<InboxItem>> {
+    inbox(&st, &accounts, github_account, Subject::Issue).await
+}
+
+/// The pull requests of the last 30 days in which somebody reviewed, commented, or asked something of the user.
+#[tauri::command]
+pub async fn pull_request_inbox(
+    st: State<'_, Arc<AppState>>,
+    accounts: State<'_, Accounts>,
+    github_account: Option<String>,
+) -> AppResult<Vec<InboxItem>> {
+    inbox(&st, &accounts, github_account, Subject::PullRequest).await
+}
+
+async fn inbox(st: &AppState, accounts: &Accounts, github_account: Option<String>, about: Subject) -> AppResult<Vec<InboxItem>> {
+    let repositories = project_repositories(st).await?;
     if repositories.is_empty() {
         return Ok(Vec::new());
     }
@@ -220,15 +308,15 @@ pub async fn issue_mentions(
     }
     let since = minutes_ago(30 * 24 * 60);
     let endpoint = format!("notifications?all=true&participating=true&per_page=100&since={since}");
-    let mut mentions = Vec::new();
+    let mut items = Vec::new();
     for (account, (gh, repositories)) in inboxes {
         let pages = api(&gh, &[&endpoint, "--paginate", "--slurp"]).await?;
         let pages: Vec<Vec<Value>> = serde_json::from_value(pages)?;
-        let threads = pages.iter().flatten().filter_map(|thread| issue_thread(thread, &repositories, &account)).collect();
-        mentions.extend(with_actions(&gh, &account, &since, threads).await);
+        let threads = pages.iter().flatten().filter_map(|thread| inbox_thread(thread, about, &repositories, &account)).collect();
+        items.extend(with_actions(&gh, about, &account, &since, threads).await);
     }
-    mentions.sort_by(|a, b| b.acted_at.cmp(&a.acted_at));
-    Ok(mentions)
+    items.sort_by(|a, b| b.acted_at.cmp(&a.acted_at));
+    Ok(items)
 }
 
 #[tauri::command]
@@ -364,13 +452,13 @@ mod tests {
         assert!(!mentions("org/@alice", "alice"));
     }
 
-    fn thread(id: &str, number: u64, reason: &str, last_read_at: Option<&str>) -> IssueMention {
+    fn thread(id: &str, number: u64, reason: &str, last_read_at: Option<&str>) -> InboxItem {
         let thread = json!({
             "id": id, "reason": reason, "unread": true, "updated_at": "2026-12-05T00:00:00Z", "last_read_at": last_read_at,
             "repository": { "full_name": "org/repo" },
             "subject": { "type": "Issue", "title": "Fix issue", "url": format!("https://api.github.com/repos/org/repo/issues/{number}") }
         });
-        issue_thread(&thread, &HashSet::from(["org/repo".to_owned()]), "me").unwrap()
+        inbox_thread(&thread, Subject::Issue, &HashSet::from(["org/repo".to_owned()]), "me").unwrap()
     }
 
     #[test]
@@ -384,14 +472,14 @@ mod tests {
         };
         let latest = |body: &str, events: Vec<Value>| {
             let issue = json!({ "createdAt": "2026-12-02T00:00:00Z", "body": body, "author": { "login": "bob" }, "timelineItems": { "nodes": events } });
-            latest_action(&issue, "Me", since).map(|action| (action.reason, action.actor["login"].as_str().unwrap().to_owned(), action.comment_id))
+            latest_action(&issue, &thread("1", 1, "mention", None), Subject::Issue, since).map(|action| (action.reason, action.actor["login"].as_str().unwrap().to_owned(), action.comment_id))
         };
         assert_eq!(latest("Hi @me", vec![]), Some(("mention", "bob".into(), None)));
         assert_eq!(latest("Hi @me", vec![comment(7, 3, "carol", "@me look"), comment(8, 4, "carol", "Any news?"), comment(9, 5, "me", "I am @me")]), Some(("mention", "carol".into(), Some(7))));
         assert_eq!(latest("", vec![comment(7, 3, "carol", "@me look"), assigned(4, "dave", "me"), assigned(5, "dave", "erin")]), Some(("assign", "dave".into(), None)));
         assert_eq!(latest("", vec![assigned(4, "me", "me"), comment(8, 5, "carol", "Any news?")]), None);
         let old = json!({ "createdAt": "2026-11-01T00:00:00Z", "body": "@me", "author": { "login": "bob" } });
-        assert!(latest_action(&old, "me", since).is_none());
+        assert!(latest_action(&old, &thread("1", 1, "mention", None), Subject::Issue, since).is_none());
     }
 
     #[cfg(unix)]
@@ -403,12 +491,12 @@ mod tests {
         // One issue is gone, so the command fails and still gives the others.
         fs::write(&path, "#!/bin/sh\ncd \"$(dirname \"$0\")\" && echo call >> calls && cat reply && exit 1\n").unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
-        let mentioned = json!({ "issue": {
+        let mentioned = json!({ "item": {
             "createdAt": "2026-12-01T00:00:00Z", "body": "", "author": { "login": "bob" },
             "timelineItems": { "nodes": [{ "databaseId": 7, "createdAt": "2026-12-03T00:00:00Z", "body": "@me look", "author": { "login": "carol" } }] }
         } });
-        let quiet = json!({ "issue": { "createdAt": "2026-12-01T00:00:00Z", "body": "", "author": { "login": "bob" }, "timelineItems": { "nodes": [] } } });
-        let reply = json!({ "data": { "viewer": { "login": "me" }, "i0": mentioned, "i1": mentioned, "i2": quiet, "i3": { "issue": null }, "i4": { "issue": null } } });
+        let quiet = json!({ "item": { "createdAt": "2026-12-01T00:00:00Z", "body": "", "author": { "login": "bob" }, "timelineItems": { "nodes": [] } } });
+        let reply = json!({ "data": { "viewer": { "login": "me" }, "i0": mentioned, "i1": mentioned, "i2": quiet, "i3": { "item": null }, "i4": { "item": null } } });
         fs::write(dir.path().join("reply"), reply.to_string()).unwrap();
         let gh = GitHubCli { path, token: None };
         let threads = || vec![
@@ -418,7 +506,7 @@ mod tests {
             thread("904", 4, "assign", None),
             thread("905", 5, "comment", None),
         ];
-        let list = with_actions(&gh, "me", "2026-11-20T00:00:00Z", threads()).await;
+        let list = with_actions(&gh, Subject::Issue, "me", "2026-11-20T00:00:00Z", threads()).await;
         let shown: Vec<_> = list.iter().map(|item| (item.number, item.reason.as_str(), item.unread, item.comment_id, item.acted_at.as_str())).collect();
         assert_eq!(shown, [
             (1, "mention", true, Some(7), "2026-12-03T00:00:00Z"),
@@ -429,9 +517,34 @@ mod tests {
 
         // The next time only the issues without an answer are read again.
         fs::write(dir.path().join("reply"), json!({ "data": { "viewer": { "login": "me" } } }).to_string()).unwrap();
-        assert_eq!(with_actions(&gh, "me", "2026-11-20T00:00:00Z", threads()).await.len(), 3);
-        with_actions(&gh, "me", "2026-11-20T00:00:00Z", threads().into_iter().take(3).collect()).await;
+        assert_eq!(with_actions(&gh, Subject::Issue, "me", "2026-11-20T00:00:00Z", threads()).await.len(), 3);
+        with_actions(&gh, Subject::Issue, "me", "2026-11-20T00:00:00Z", threads().into_iter().take(3).collect()).await;
         assert_eq!(fs::read_to_string(dir.path().join("calls")).unwrap().lines().count(), 2);
+    }
+
+    #[test]
+    fn finds_what_somebody_did_last_in_a_pull_request() {
+        let since = "2026-12-01T00:00:00Z";
+        let at = |day: u32| format!("2026-12-{day:02}T00:00:00Z");
+        let comment = |day, author: &str, body: &str| json!({ "databaseId": 7, "createdAt": at(day), "author": { "login": author }, "body": body });
+        let review = |day, author: &str, state: &str, body: &str| json!({ "submittedAt": at(day), "state": state, "author": { "login": author }, "body": body });
+        let request = |day, reviewer: Value| json!({ "createdAt": at(day), "actor": { "login": "bob" }, "requestedReviewer": reviewer });
+        let latest = |notified_for: &str, events: Vec<Value>| {
+            let (reviews, events): (Vec<_>, Vec<_>) = events.into_iter().partition(|event| event["submittedAt"].is_string());
+            let pull = json!({ "state": "OPEN", "createdAt": at(1), "body": "Change", "author": { "login": "bob" }, "timelineItems": { "nodes": events }, "reviews": { "nodes": reviews } });
+            latest_action(&pull, &thread("1", 1, notified_for, None), Subject::PullRequest, since)
+                .map(|action| (action.reason, action.actor["login"].as_str().unwrap().to_owned(), action.at))
+        };
+        assert_eq!(latest("author", vec![]), None);
+        assert_eq!(latest("author", vec![comment(2, "carol", "Nice"), comment(3, "me", "Thanks")]), Some(("comment", "carol".into(), at(2))));
+        assert_eq!(latest("author", vec![comment(2, "carol", "@me look")]), Some(("mention", "carol".into(), at(2))));
+        assert_eq!(latest("author", vec![comment(2, "carol", "Nice"), review(3, "carol", "APPROVED", "@me good")]), Some(("approved", "carol".into(), at(3))));
+        assert_eq!(latest("author", vec![review(3, "carol", "CHANGES_REQUESTED", "")]), Some(("changes_requested", "carol".into(), at(3))));
+        // The answer to a thread is a review without a text.
+        assert_eq!(latest("author", vec![review(3, "carol", "COMMENTED", ""), review(4, "carol", "DISMISSED", "")]), Some(("comment", "carol".into(), at(3))));
+        assert_eq!(latest("author", vec![request(2, json!({ "login": "me" })), request(3, json!({ "login": "erin" }))]), Some(("review_requested", "bob".into(), at(2))));
+        assert_eq!(latest("author", vec![request(2, json!({ "name": "core" }))]), None);
+        assert_eq!(latest("review_requested", vec![request(2, json!({ "name": "core" }))]), Some(("review_requested", "bob".into(), at(2))));
     }
 
     #[test]
@@ -448,18 +561,21 @@ mod tests {
                 "url": "https://api.github.com/repos/Org/Repo/issues/42"
             }
         });
-        assert!(issue_thread(&thread, &HashSet::from(["other/repo".to_owned()]), "me").is_none());
+        assert!(inbox_thread(&thread, Subject::Issue, &HashSet::from(["other/repo".to_owned()]), "me").is_none());
         let repositories = HashSet::from(["org/repo".to_owned()]);
-        let item = issue_thread(&thread, &repositories, "me").unwrap();
+        let item = inbox_thread(&thread, Subject::Issue, &repositories, "me").unwrap();
         assert_eq!(
             (item.thread_id.as_str(), item.account.as_str(), item.repository.as_str(), item.number, item.unread),
             ("123", "me", "org/repo", 42, true)
         );
 
         thread["subject"]["type"] = json!("PullRequest");
-        assert!(issue_thread(&thread, &repositories, "me").is_none());
+        assert!(inbox_thread(&thread, Subject::Issue, &repositories, "me").is_none());
+        assert!(inbox_thread(&thread, Subject::PullRequest, &repositories, "me").is_none());
+        thread["subject"]["url"] = json!("https://api.github.com/repos/Org/Repo/pulls/42");
+        assert_eq!(inbox_thread(&thread, Subject::PullRequest, &repositories, "me").unwrap().number, 42);
         thread["subject"]["type"] = json!("Issue");
         thread["subject"]["url"] = json!("https://api.github.com/repos/Other/Repo/issues/42");
-        assert!(issue_thread(&thread, &repositories, "me").is_none());
+        assert!(inbox_thread(&thread, Subject::Issue, &repositories, "me").is_none());
     }
 }

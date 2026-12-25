@@ -1,11 +1,30 @@
 use super::{
     accounts::signed_in_as, api, error, graphql, repository_name, verify_viewer, GitHubCli,
-    DETAILS_QUERY,
 };
 use crate::error::{AppError, AppResult};
 use serde::Serialize;
 use serde_json::{json, Value};
 use tauri::ipc::Channel;
+
+const DETAILS_QUERY: &str = r#"
+query($owner:String!, $name:String!, $number:Int!, $endCursor:String) {
+  viewer { login }
+  repository(owner:$owner,name:$name) {
+    pullRequest(number:$number) {
+      number title state isDraft reviewDecision mergeStateStatus baseRefName headRefName updatedAt headRefOid
+      statusCheckRollup {
+        state
+        contexts(first:100,after:$endCursor) {
+          pageInfo { endCursor hasNextPage }
+          nodes {
+            ... on CheckRun { id name detailsUrl status conclusion completedAt }
+            ... on StatusContext { id context targetUrl state createdAt }
+          }
+        }
+      }
+    }
+  }
+}"#;
 
 #[derive(Serialize)]
 #[serde(untagged)]
@@ -161,7 +180,7 @@ query($owner:String!, $name:String!, $number:Int!, $endCursor:String) {
           id path line diffSide originalLine isResolved isOutdated
           comments(first:100) {
             totalCount
-            nodes { id body createdAt author { login avatarUrl(size:48) } }
+            nodes { id body createdAt publishedAt author { login avatarUrl(size:48) } }
           }
         }
       }
@@ -176,7 +195,7 @@ query($id:ID!, $endCursor:String) {
     ... on PullRequestReviewThread {
       comments(first:100,after:$endCursor) {
         pageInfo { endCursor hasNextPage }
-        nodes { id body createdAt author { login avatarUrl(size:48) } }
+        nodes { id body createdAt publishedAt author { login avatarUrl(size:48) } }
       }
     }
   }
@@ -286,10 +305,13 @@ async fn read_detail(
                 reviews
                     .into_iter()
                     .filter(|review| {
-                        review["state"].as_str() != Some("PENDING")
-                            && review["body"]
-                                .as_str()
-                                .is_some_and(|body| !body.trim().is_empty())
+                        // A review without a text only holds its threads, but a verdict counts on its own.
+                        let has_text = review["body"].as_str().is_some_and(|body| !body.trim().is_empty());
+                        match review["state"].as_str() {
+                            Some("PENDING") => false,
+                            Some("APPROVED" | "CHANGES_REQUESTED") => true,
+                            _ => has_text,
+                        }
                     })
                     .collect()
             })
@@ -361,7 +383,7 @@ esac
         );
         write(
             "reviews",
-            json!([[{"id":1,"body":"Review summary","state":"APPROVED"},{"id":2,"body":"Draft","state":"PENDING"}]]),
+            json!([[{"id":1,"body":"Review summary","state":"COMMENTED"},{"id":2,"body":"Draft","state":"PENDING"},{"id":3,"body":"","state":"APPROVED"},{"id":4,"body":"","state":"COMMENTED"}]]),
         );
         write(
             "threads",
@@ -412,6 +434,7 @@ esac
         assert_eq!(detail["threads"]["data"][0]["comments"][1]["id"], "second");
         assert_eq!(detail["threads"]["data"][1]["id"], "resolved");
         assert_eq!(detail["threads"]["data"][1]["headSha"], HEAD);
-        assert_eq!(detail["reviews"]["data"].as_array().unwrap().len(), 1);
+        let reviews: Vec<_> = detail["reviews"]["data"].as_array().unwrap().iter().map(|review| review["id"].as_u64()).collect();
+        assert_eq!(reviews, [Some(1), Some(3)]);
     }
 }

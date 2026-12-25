@@ -1,79 +1,43 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, CircleCheck, CircleX, ExternalLink, GitPullRequest, GitPullRequestArrow, Inbox, Info, LayoutGrid, Mail, MailOpen, RefreshCw, ScanEye, Trash2, TriangleAlert } from 'lucide-react';
+import { AtSign, Check, Copy, ExternalLink, Eye, GitPullRequest, GitPullRequestArrow, Inbox, LayoutGrid, Mail, MailOpen, MessageSquare, MessageSquareWarning, RefreshCw, ScanEye, UserRoundCheck } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty';
+import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from '@/components/ui/toast';
-import { api, errCode, errMsg } from '@/lib/api';
-import { IS_MAC } from '@/lib/platform';
+import { Tooltip, TooltipProvider } from '@/components/ui/tooltip';
+import { api, errCode, errMsg, type PullRequestUpdate } from '@/lib/api';
 import { useGitHubProjects } from '@/lib/queries';
 import { readProjectOrder } from '@/lib/useNavigationOrder';
 import { cn } from '@/lib/utils';
 import { useUiStore } from '@/stores/useUiStore';
-import { CopyGitHubLinkButton } from './CopyGitHubLinkButton';
+import { AddToChatDialog } from './AddToChatDialog';
+import { CopyGitHubLinkButton, copyLinks } from './CopyGitHubLinkButton';
 import { GitHubDetailDrawer } from './GitHubDetailDrawer';
-import { GitHubListLayout, listDrawerClass, matchesReadFilter, ReadFilterButtons, type ReadFilter } from './GitHubListLayout';
-import { PullRequestStatusChip, pullRequestDetailKey } from './PullRequestActivity';
-import { PULL_COLOR, PullRequestAuthor, PullRequestDetails, PullRequestUpdated, pullRequestProgress, type PullRequest } from './PullRequestDetails';
-
-interface Notification {
-  repository: string;
-  account: string;
-  projects: { id: string; name: string }[];
-  event: { key: string; title: string; number: number; kind: string; read: boolean; at?: string };
-}
-
-type NotificationAction = 'read' | 'unread' | 'delete';
-
-function notificationKey({ account, repository, event }: Notification) {
-  return JSON.stringify([account, repository, event.key]);
-}
+import { dot, FilterButtons, GitHubListLayout, GitHubRow, listDrawerClass, matchesReadFilter, ReadButton, ReadFilterButtons, RepositoryCard, SelectBox, useFolds, type ReadFilter } from './GitHubListLayout';
+import { Ago } from './GitHubTimeline';
+import { PullRequestStatusChip, pullRequestDetailKey, type TimelineStart } from './PullRequestActivity';
+import { PULL_COLOR, PullRequestAuthor, PullRequestDetails, pullRequestProgress, type PullRequest } from './PullRequestDetails';
+import { useInbox, useInboxRead } from './useInbox';
 
 /** A repository as one account reads it. */
 function sourceKey({ account, repository }: { account?: string; repository?: string }) {
   return `${account}:${repository}`;
 }
 
-const notificationTypes = {
-  warning: { label: 'Warning', variant: 'warn', Icon: TriangleAlert },
-  approved: { label: 'Approved', variant: 'success', Icon: CircleCheck },
-  info: { label: 'Info', variant: 'outline', Icon: Info },
-  error: { label: 'Error', variant: 'danger', Icon: CircleX },
+const reasons = {
+  review_requested: { label: 'Review requested', activity: 'Review requested', variant: 'warn', Icon: Eye },
+  changes_requested: { label: 'Changes requested', activity: 'Reviewed', variant: 'warn', Icon: MessageSquareWarning },
+  approved: { label: 'Approved', activity: 'Reviewed', variant: 'success', Icon: Check },
+  mention: { label: 'Mentioned', activity: 'Commented', variant: 'warn', Icon: AtSign },
+  comment: { label: 'Commented', activity: 'Commented', variant: 'outline', Icon: MessageSquare },
+  assign: { label: 'Assigned', activity: undefined, variant: 'warn', Icon: UserRoundCheck },
 } as const;
-
-const notificationTypeByEvent = new Map<string, keyof typeof notificationTypes>([
-  ['Review requested', 'warning'],
-  ['Changes requested', 'warning'],
-  ['Base branch update required', 'warning'],
-  ['Approved', 'approved'],
-  ['CI failed', 'error'],
-]);
-
-function getNotificationType(kind: string) {
-  return notificationTypes[notificationTypeByEvent.get(kind) ?? 'info'];
-}
-
-function NotificationTypeBadge({ kind }: { kind: string }) {
-  const { label, variant, Icon } = getNotificationType(kind);
-  return <Badge variant={variant}><Icon aria-hidden="true" />{label}</Badge>;
-}
-
-const notificationTimeFormatter = new Intl.DateTimeFormat('en', {
-  month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
-});
-
-function NotificationTime({ at }: { at?: string }) {
-  if (!at) return null;
-  const date = new Date(at);
-  if (!Number.isFinite(date.getTime())) return null;
-  return <time dateTime={at} title={date.toLocaleString('en')}>{notificationTimeFormatter.format(date)}</time>;
-}
+const activities = ['Any activity', 'Review requested', 'Reviewed', 'Commented'] as const;
 
 export type WorktreePull = {
   number: number;
@@ -85,7 +49,6 @@ export type WorktreePull = {
 interface Snapshot {
   error?: string;
   projects: Record<string, { repository?: string; account?: string; error?: string; stale?: boolean; pulls: PullRequest[]; recentPulls?: PullRequest[]; worktreePulls?: WorktreePull[] }>;
-  notifications: Notification[];
 }
 
 const queryKey = ['pull-requests'] as const;
@@ -94,10 +57,10 @@ const views = [
   { key: 'overview', label: 'Overview', Icon: LayoutGrid },
   { key: 'authored', label: 'Authored by Me', Icon: GitPullRequestArrow },
   { key: 'requested', label: 'Review Requested', Icon: ScanEye },
-  { key: 'notifications', label: 'Inbox', Icon: Inbox },
+  { key: 'inbox', label: 'Inbox', Icon: Inbox },
 ] as const;
 type ContentView = typeof views[number]['key'];
-type Target = { projectId: string; repository: string; number: number; account: string; notificationTitle?: string };
+type Target = { projectId: string; repository: string; number: number; account: string; notificationTitle?: string; start?: TimelineStart };
 
 function rowId(projectId: string, repository: string, number: number) {
   return `pull-request-${projectId}-${repository}-${number}`;
@@ -113,21 +76,30 @@ export async function openOriginal(repository: string, number: number) {
   }
 }
 
+const inboxName = 'pull-request-inbox';
+const notifyUpdate = ({ reason, repository, number, title, threadId }: PullRequestUpdate) =>
+  api.notify(`Pull request · ${reasons[reason].label}`, `${repository} #${number} · ${title}`, false, undefined, { pullThread: threadId });
+
+/** What the Timeline of a pull request starts at. An assignment and a mention in the description are not in it. */
+function startOf({ reason, commentId, unread, lastReadAt, actedAt }: PullRequestUpdate, isUnread: boolean): TimelineStart | undefined {
+  if (reason === 'assign' || (reason === 'mention' && commentId == null)) return undefined;
+  return { since: Date.parse((unread && lastReadAt) || actedAt), unread: isUnread };
+}
+
 export function usePullRequests() {
   const projectQuery = useGitHubProjects();
   const { data: projects = [], isSuccess } = projectQuery;
   const githubAccount = useUiStore((s) => s.githubAccount);
   const accountQueryKey = [...queryKey, githubAccount] as const;
   const screen = useUiStore((s) => s.screen);
-  const setScreen = useUiStore((s) => s.setScreen);
   const [projectFilter, setProjectFilter] = useState(allProjects);
   const [view, setView] = useState<ContentView>('authored');
   const [target, setTarget] = useState<Target>();
-  const [choice, setChoice] = useState<Notification>();
-  const [updatingNotifications, setUpdatingNotifications] = useState(false);
   const client = useQueryClient();
-  const previous = useRef<{ sources: Set<string>; keys: Set<string> }>();
-  const openNotification = useRef<(item: Notification) => void>();
+  const inbox = useInbox(inboxName, api.pullRequestInbox, notifyUpdate);
+  const read = useInboxRead(inboxName, inbox.data);
+  const pullToOpen = useUiStore((s) => s.pullToOpen);
+  const setPullToOpen = useUiStore((s) => s.setPullToOpen);
   const query = useQuery({
     queryKey: accountQueryKey,
     queryFn: async (): Promise<Snapshot> => {
@@ -135,7 +107,7 @@ export function usePullRequests() {
         return await invoke<Snapshot>('pull_requests_refresh', { githubAccount });
       } catch (error) {
         if (errCode(error) === 'offline') throw error;
-        return { error: errMsg(error), projects: {}, notifications: [] };
+        return { error: errMsg(error), projects: {} };
       }
     },
     enabled: isTauri() && isSuccess,
@@ -151,7 +123,6 @@ export function usePullRequests() {
 
   useEffect(() => {
     setTarget(undefined);
-    setChoice(undefined);
   }, [githubAccount]);
 
   const data = query.data;
@@ -173,7 +144,6 @@ export function usePullRequests() {
     if (screen !== 'pull-requests') {
       setView('authored');
       setTarget(undefined);
-      setChoice(undefined);
     }
   }, [screen]);
 
@@ -191,150 +161,60 @@ export function usePullRequests() {
     if (target && !hasDetail) setTarget(undefined);
   }, [target, hasDetail]);
 
-  const notifications = (data?.notifications ?? []).flatMap((item) => {
-    const eligible = item.projects.filter((candidate) => projects.some((project) => project.id === candidate.id));
-    return eligible.length ? [{ ...item, projects: eligible }] : [];
-  });
-  const unread = notifications.filter(({ event }) => !event.read).length;
-  const visibleNotifications = notifications.filter((item) =>
-    projectId === allProjects || item.projects.some((project) => project.id === projectId));
-  async function updateNotifications(items: Notification[], action: NotificationAction) {
-    if (updatingNotifications || !items.length) return false;
-    const selected = new Set(items.map(notificationKey));
-    const accounts: Record<string, Record<string, string[]>> = {};
-    for (const { account, repository, event } of items) ((accounts[account] ??= {})[repository] ??= []).push(event.key);
-
-    setUpdatingNotifications(true);
-    try {
-      const read = action === 'read';
-      for (const [account, eventsByRepository] of Object.entries(accounts)) {
-        if (action === 'delete') await invoke('pull_requests_dismiss', { account, eventsByRepository });
-        else await invoke('pull_requests_set_read', { account, eventsByRepository, read });
-      }
-      if (useUiStore.getState().githubAccount !== githubAccount) return false;
-      await client.cancelQueries({ queryKey: accountQueryKey, exact: true });
-      client.setQueryData<Snapshot>(accountQueryKey, (snapshot) => snapshot && {
-        ...snapshot,
-        notifications: snapshot.notifications.flatMap((notification) => {
-          if (!selected.has(notificationKey(notification))) return [notification];
-          return action === 'delete' ? [] : [{ ...notification, event: { ...notification.event, read } }];
-        }),
-      });
-      if (action === 'delete') setChoice((current) => current && selected.has(notificationKey(current)) ? undefined : current);
-      return true;
-    } catch (error) {
-      const message = action === 'delete' ? 'delete notifications' : `mark notifications as ${action}`;
-      toast(`Could not ${message}. Try again. ${errMsg(error)}`, 'error');
-      return false;
-    } finally {
-      setUpdatingNotifications(false);
-    }
+  const unread = inbox.data?.filter(read.isUnread).length ?? 0;
+  /** Like an issue: from the Inbox, or when it is unread, a pull request opens at the news. */
+  function openDetail(id: string, item: { repository: string; number: number; title: string }, from: ContentView = view) {
+    const account = data?.projects[id]?.account;
+    if (!account) return;
+    const update = read.find(item);
+    const isUnread = read.isUnread(item);
+    const start = update && (from === 'inbox' || isUnread) ? startOf(update, isUnread) : undefined;
+    setTarget({ projectId: id, repository: item.repository, number: item.number, account, notificationTitle: item.title, start });
+    // An opened pull request counts as read everywhere.
+    if (isUnread) void read.markRead([item]);
   }
-
-  async function showNotification(item: Notification, destination?: string, fromToast = false) {
-    const id = destination ?? item.projects.find((project) => project.id === projectId)?.id
-      ?? (item.projects.length === 1 ? item.projects[0].id : undefined);
-    setScreen('pull-requests');
-    if (fromToast) setView(id ? 'overview' : 'notifications');
-    if (!id) {
-      setProjectFilter(allProjects);
-      setTarget(undefined);
-      setChoice(item);
-      return;
-    }
-    setChoice(undefined);
-    setProjectFilter(id);
-    setTarget({ projectId: id, repository: item.repository, number: item.event.number, account: item.account, notificationTitle: item.event.title });
-    await markNotificationRead(item);
-  }
-
-  async function markNotificationRead(item: Notification) {
-    const { account, repository, event } = item;
-    if (event.read || useUiStore.getState().githubAccount !== githubAccount) return;
-    try {
-      await invoke('pull_requests_read', { account, repository, eventKey: event.key });
-      await client.cancelQueries({ queryKey: accountQueryKey, exact: true });
-      client.setQueryData<Snapshot>(accountQueryKey, (snapshot) => snapshot && {
-        ...snapshot,
-        notifications: snapshot.notifications.map((notification) => notificationKey(notification) === notificationKey(item)
-          ? { ...notification, event: { ...notification.event, read: true } } : notification),
-      });
-    } catch (error) {
-      toast(errMsg(error), 'error');
-    }
-  }
-
   useEffect(() => {
-    openNotification.current = (item) => {
-      const latest = notifications.find((candidate) => notificationKey(candidate) === notificationKey(item));
-      if (latest) void showNotification(latest, undefined, true);
-    };
-  });
-  useEffect(() => {
-    if (!data) return;
-    const last = previous.current;
-    const keys = new Set(last?.keys);
-    for (const item of data.notifications) {
-      const key = notificationKey(item);
-      // What another account finds in a repository that it reads from now on is not news.
-      if (last?.sources.has(sourceKey(item)) && !keys.has(key) && !item.event.read) {
-        const name = item.projects.map((project) => project.name).join(', ');
-        if (IS_MAC) {
-          void api.notify(`Pull request · ${item.event.kind}`, `${item.repository} #${item.event.number} · ${item.event.title}`, false)
-            .catch((error) => console.error('Could not send pull request notification', error));
-        } else {
-          toast(`${name} · #${item.event.number} ${item.event.title} · ${item.event.kind}`, 'info', {
-            label: 'View',
-            run: () => openNotification.current?.(item),
-          }, <NotificationTypeBadge kind={item.event.kind} />);
-        }
-      }
-      keys.add(key);
-    }
-    previous.current = { sources: new Set(Object.values(data.projects).map(sourceKey)), keys };
-  }, [data]);
+    if (!pullToOpen || !inbox.data || !data) return;
+    setPullToOpen(null);
+    setProjectFilter(allProjects);
+    setView('inbox');
+    const update = inbox.data.find(({ threadId }) => threadId === pullToOpen);
+    const project = update && projects.find(({ id }) => data.projects[id]?.repository === update.repository);
+    if (project) openDetail(project.id, update, 'inbox');
+  }, [pullToOpen, inbox.data, data]);
 
-  return { projectQuery, projects, projectId, projectLists, view, unread, detail, choice, showNotification,
-    openNotificationOnGitHub: async (item: Notification) => {
-      if (await openOriginal(item.repository, item.event.number)) await markNotificationRead(item);
-    },
-    githubAccount, updatingNotifications, updateNotifications,
+  return { projectQuery, projects, projectId, projectLists, view, unread, detail, inbox, read,
+    githubAccount,
     worktreePullsByProject: data && !data.error ? data.projects : undefined,
     selectView: (next: ContentView) => {
       setView(next);
       setTarget(undefined);
-      setChoice(undefined);
     },
-    openDetail: (id: string, repository: string, number: number) => {
-      const account = data?.projects[id]?.account;
-      if (!account) return;
-      setTarget({ projectId: id, repository, number, account });
-      setChoice(undefined);
-    },
+    openDetail,
     closeDetail: () => setTarget(undefined),
-    notifications: visibleNotifications,
     selectProject: (id: string) => {
       setProjectFilter(id);
       setTarget(undefined);
-      setChoice(undefined);
     },
     error,
     stale,
     summaryUpdatedAt: query.dataUpdatedAt,
-    loading: query.isFetching,
+    loading: query.isFetching || inbox.isFetching,
     refresh: () => {
       void projectQuery.refetch();
       void query.refetch();
+      void inbox.refetch();
     },
   };
 }
 
 type Tracker = ReturnType<typeof usePullRequests>;
 
-const emptyPulls = {
+const empty = {
   overview: 'No open pull requests to track.',
   authored: 'No open pull requests authored by you.',
   requested: 'No pull requests awaiting your review.',
+  inbox: 'No news in your pull requests in the last 30 days.',
 };
 
 const pullStates = ['Open', 'Merged', 'Closed'] as const;
@@ -344,9 +224,25 @@ function messageFor(error: string, stale?: boolean) {
   return stale ? `Showing last known data. ${error}` : error;
 }
 
+interface Row {
+  key: string;
+  projectId: string;
+  account: string;
+  repository: string;
+  number: number;
+  title: string;
+  /** The Inbox can have one that no list has. */
+  pull?: PullRequest;
+  update?: PullRequestUpdate;
+  unread: boolean;
+}
+
+const nameOf = ({ repository, number }: Row) => `${repository} #${number}`;
+const linkOf = ({ repository, number }: Row) => `https://github.com/${repository}/pull/${number}`;
+
 export function PullRequestsView({ tracker }: { tracker: Tracker }) {
-  const { detail, projects, projectLists, projectId, notifications, choice, view } = tracker;
-  const viewLabel = views.find(({ key }) => key === view)?.label;
+  const { detail, projects, projectLists, projectId, view, read } = tracker;
+  const inbox = view === 'inbox';
   const projectsById = new Map(projects.map((project) => [project.id, project]));
   const projectOptions = readProjectOrder([...projectsById.keys()]).map((id) => projectsById.get(id)!);
   const projectNames = new Set<string>();
@@ -355,76 +251,88 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
     if (projectNames.has(name)) duplicateNames.add(name);
     projectNames.add(name);
   }
-  const [notificationFilter, setNotificationFilter] = useState<ReadFilter>('Unread');
-  const [selection, setSelection] = useState<Set<string>>(new Set());
-  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
-  const [projectStates, setProjectStates] = useState<Record<string, PullState>>({});
-  const toggleProject = (id: string) => setCollapsed((old) => {
-    const next = new Set(old);
-    if (!next.delete(id)) next.add(id);
-    return next;
-  });
-  const filteredNotifications = notifications.filter(({ event }) => matchesReadFilter(notificationFilter, event.read));
-  const selectedNotifications = filteredNotifications.filter((item) => selection.has(notificationKey(item)));
-  const allSelected = filteredNotifications.length > 0 && selectedNotifications.length === filteredNotifications.length;
+  const [readFilter, setReadFilter] = useState<ReadFilter>('Unread');
+  const [activity, setActivity] = useState<typeof activities[number]>('Any activity');
+  const [pullState, setPullState] = useState<PullState>('Open');
+  const [search, setSearch] = useState('');
+  const folds = useFolds();
+  const [selection, setSelection] = useState<Set<string>>(() => new Set());
+  useEffect(() => setSelection(new Set()), [projectId, tracker.githubAccount, view, readFilter, activity, pullState]);
+  // Only open pull requests wait for a review.
+  const state = view === 'requested' ? 'Open' : pullState;
 
-  useEffect(() => {
-    setSelection(new Set());
-  }, [tracker.projectId, tracker.githubAccount, view]);
-
-  async function updateSelection(action: NotificationAction) {
-    if (await tracker.updateNotifications(selectedNotifications, action)) setSelection(new Set());
-  }
-  const [deleting, setDeleting] = useState<{ items: Notification[]; fromSelection: boolean }>();
-  const deleteTrigger = useRef<HTMLButtonElement | null>(null);
-  function confirmDelete(trigger: HTMLButtonElement, items: Notification[], fromSelection: boolean) {
-    deleteTrigger.current = trigger;
-    setDeleting({ items, fromSelection });
-  }
-  // The opener is disabled while the delete runs, so focus goes back to it once it is enabled again.
-  const [refocusDelete, setRefocusDelete] = useState(false);
-  useEffect(() => {
-    if (!refocusDelete || tracker.updatingNotifications) return;
-    setRefocusDelete(false);
-    deleteTrigger.current?.focus();
-  }, [refocusDelete, tracker.updatingNotifications]);
-  async function deleteNotifications() {
-    if (!deleting) return;
-    setDeleting(undefined);
-    const deleted = await tracker.updateNotifications(deleting.items, 'delete');
-    if (deleted && deleting.fromSelection) setSelection(new Set());
-    if (!deleted) setRefocusDelete(true);
-  }
   const scroll = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
-  const listTitle = useRef<HTMLHeadingElement>(null);
-  const destination = useRef<HTMLButtonElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
   const detailTrigger = useRef<HTMLButtonElement | null>(null);
-  const detailRowId = detail && rowId(detail.projectId, detail.repository, detail.number);
-  const detailKey = detail && `${detailRowId}:${detail.account}`;
+  const detailKey = detail && `${rowId(detail.projectId, detail.repository, detail.number)}:${detail.account}`;
+
   const desktop = isTauri();
   const canShowSnapshot = desktop && (!tracker.error || tracker.stale);
   const waiting = desktop && (tracker.projectQuery.isPending || (!tracker.error && projectLists.some(({ current }) => !current)));
   const loaded = !waiting && projectLists.some(({ current }) => current?.repository && (!current.error || current.stale));
-  const showNotifications = canShowSnapshot && (waiting || loaded || notifications.length > 0)
-    && projectLists.length > 0 && view === 'notifications';
+  const updates = (tracker.inbox.data ?? []).filter(({ repository }) => projectLists.some(({ current }) => current?.repository === repository));
   const counts = {
     overview: undefined,
     authored: loaded ? projectLists.reduce((total, { current }) => total + (current?.pulls.filter((pr) => pr.role === 'authored').length ?? 0), 0) : undefined,
     requested: loaded ? projectLists.reduce((total, { current }) => total + (current?.pulls.filter((pr) => pr.role === 'requested').length ?? 0), 0) : undefined,
-    notifications: loaded ? notifications.filter(({ event }) => !event.read).length : undefined,
+    inbox: tracker.inbox.data && updates.filter(read.isUnread).length,
   };
 
   useLayoutEffect(() => {
     if (scroll.current) scroll.current.scrollTop = 0;
   }, [view, projectId]);
 
-  useLayoutEffect(() => {
-    if (choice) destination.current?.focus();
-  }, [choice]);
+  const term = search.trim().toLowerCase();
+  const matches = (repository: string, number: number, title: string) => `${repository} #${number} ${title}`.toLowerCase().includes(term);
+  const isDetail = (item: { account: string; repository: string }, number: number) => detail?.account === item.account && detail.repository === item.repository && detail.number === number;
+  /** The rows of each card, by the project, or in the Inbox by the repository. */
+  const cards = new Map<string, Row[]>();
+  const add = (card: string, row: Row) => cards.set(card, [...cards.get(card) ?? [], row]);
+  if (!canShowSnapshot) {
+    // Nothing to list.
+  } else if (inbox) {
+    for (const update of updates) {
+      const { account, repository, number, title, reason } = update;
+      const unread = read.isUnread(update);
+      // The open pull request has become read, and stays in the list until its details close.
+      if (!(matchesReadFilter(readFilter, !unread) || isDetail(update, number)) || !matches(repository, number, title)
+        || (activity !== 'Any activity' && reasons[reason].activity !== activity)) continue;
+      const project = projectLists.find(({ current }) => current?.repository === repository)!;
+      const pull = [...project.current!.pulls, ...project.current!.recentPulls ?? []].find((item) => item.number === number);
+      add(repository, { key: rowId(project.id, repository, number), projectId: project.id, account, repository, number, title, pull, update, unread });
+    }
+  } else {
+    for (const { id, current } of projectLists) {
+      const { account, repository } = current ?? {};
+      if (!current || !account || !repository || (current.error && !current.stale)) continue;
+      for (const pull of (state === 'Open' ? current.pulls : current.recentPulls) ?? []) {
+        if ((view !== 'overview' && pull.role !== view) || (state !== 'Open' && pull.state?.toLowerCase() !== state.toLowerCase())
+          || !matches(repository, pull.number, pull.title)) continue;
+        const item = { repository, number: pull.number };
+        add(id, { key: rowId(id, repository, pull.number), projectId: id, account, ...item, title: pull.title, pull, update: read.find(item), unread: read.isUnread(item) });
+      }
+    }
+  }
+  const rows = [...cards.values()].flat();
+  const chosen = rows.filter(({ key }) => selection.has(key));
+  const chosenUnread = chosen.some(({ unread }) => unread);
+  const chosenLinks = [...new Set(chosen.map(linkOf))];
+  const selecting = {
+    keys: selection,
+    active: chosen.length > 0,
+    onChange: (keys: string[], on: boolean) => setSelection((old) => {
+      const next = new Set(old);
+      for (const key of keys) {
+        if (on) next.add(key);
+        else next.delete(key);
+      }
+      return next;
+    }),
+  };
 
   return (
-    <>
+    <TooltipProvider delayDuration={300}>
       <GitHubListLayout kind="Pull request" titleId="pull-requests-title" title="Pull Requests" Icon={GitPullRequest}
         views={views.map((item) => ({ ...item, count: counts[item.key], attention: item.key === 'requested' }))}
         view={view} onViewChange={tracker.selectView} scrollRef={scroll}
@@ -449,6 +357,7 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
               </SelectContent>
             </Select>
           )}
+          {desktop && <Input ref={searchInput} aria-label="Search pull requests" type="search" placeholder="Search pull requests…" className="h-8 w-64 min-w-0" value={search} onChange={(event) => setSearch(event.target.value)} />}
           <Button variant="outline" size="sm" className="shrink-0" disabled={tracker.loading || !desktop} onClick={tracker.refresh}>
             <RefreshCw aria-hidden="true" data-icon="inline-start" className={tracker.loading ? 'motion-safe:animate-spin' : undefined} />
             {tracker.loading ? 'Refreshing…' : 'Refresh'}
@@ -456,11 +365,11 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
         </>}
         drawer={
           <GitHubDetailDrawer kind="Pull request" itemKey={detailKey} headingRef={title}
-            triggerRef={detailTrigger} fallbackFocusRef={listTitle}
+            triggerRef={detailTrigger} fallbackFocusRef={searchInput}
             className={listDrawerClass} onClose={tracker.closeDetail}>
             {detail && (
               <PullRequestDetails
-                key={detailKey}
+                key={`${detailKey}-${detail.start?.since}`}
                 ref={title}
                 projectId={detail.projectId}
                 account={detail.account}
@@ -470,268 +379,127 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
                 notificationTitle={detail.notificationTitle}
                 repository={detail.repository}
                 snapshotWarning={detail.error ? messageFor(detail.error, true) : undefined}
+                readButton={<ReadButton unread={read.isUnread(detail)} name={`${detail.repository} #${detail.number}`} onClick={() => read.toggle(detail)} />}
+                start={detail.start}
                 onOpen={() => void openOriginal(detail.repository, detail.number)}
               />
             )}
           </GitHubDetailDrawer>
         }>
-          {tracker.error && (
-            <Alert variant={tracker.stale ? 'default' : 'destructive'} className="mb-4">
-              <AlertDescription>{messageFor(tracker.error, tracker.stale)}</AlertDescription>
-            </Alert>
-          )}
-            <div className="flex min-w-0 flex-col gap-4">
-              <h2 ref={listTitle} tabIndex={-1} className="sr-only">{viewLabel} list</h2>
-              {tracker.projectQuery.isError && (
-                <Alert variant="destructive">
-                  <AlertDescription className="flex flex-wrap items-center gap-2">
-                    Could not load projects.
-                    <Button variant="outline" size="xs" onClick={() => void tracker.projectQuery.refetch()}>Retry</Button>
-                  </AlertDescription>
-                </Alert>
-              )}
-              {desktop && tracker.projectQuery.isPending && <p role="status" className="text-sm text-muted-foreground">Loading projects…</p>}
-              {!tracker.projectQuery.isPending && !tracker.projectQuery.isError && projectLists.length === 0 && (
-                <Empty><EmptyMedia><GitPullRequest /></EmptyMedia><EmptyDescription>Add a project with a GitHub origin to see its pull requests.</EmptyDescription></Empty>
-              )}
-              {!desktop && (
-                <Empty><EmptyMedia><GitPullRequest /></EmptyMedia><EmptyDescription>Pull requests are available in the desktop app.</EmptyDescription></Empty>
-              )}
-              {canShowSnapshot && view !== 'notifications' && projectLists.length > 0 && (
-                <div className="flex min-w-0 flex-col">
-                  {projectLists.map(({ id, name, current }) => {
-                    const repository = current?.repository;
-                    const expanded = !collapsed.has(id);
-                    const headingId = `pull-project-name-${id}`;
-                    const panelId = `pull-project-list-${id}`;
-                    const filterKey = `${view}:${id}`;
-                    const state = view === 'requested' ? 'Open' : projectStates[filterKey] ?? 'Open';
-                    const source = state === 'Open' ? current?.pulls : current?.recentPulls;
-                    const pulls = source?.filter((pr) => (view === 'overview' || pr.role === view)
-                      && (state === 'Open' || pr.state?.toLowerCase() === state.toLowerCase())) ?? [];
-                    const available = repository && current && (!current.error || current.stale);
-                    return (
-                      <section key={id} aria-labelledby={headingId} className={cn('min-w-0', expanded && 'mb-4 last:mb-0')}>
-                        <h3 className="mb-1">
-                          <button type="button" aria-expanded={expanded} aria-controls={panelId} aria-labelledby={headingId}
-                            onClick={() => toggleProject(id)}
-                            className="group flex h-8 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-3 text-left hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
-                            <ChevronRight aria-hidden="true" className="size-4 shrink-0 motion-safe:transition-transform group-aria-expanded:rotate-90" />
-                            <span id={headingId} title={name} className="truncate text-sm font-semibold">{repository ?? name}</span>
-                          </button>
-                        </h3>
-                        <div id={panelId} hidden={!expanded} className="overflow-hidden rounded-lg border-[1.5px] border-edge bg-surface">
-                          {expanded && <>
-                            {current?.error && (
-                              <Alert variant={current.stale ? 'default' : 'destructive'} className="m-3 w-auto">
-                                <AlertDescription>{messageFor(current.error, current.stale)}</AlertDescription>
-                              </Alert>
-                            )}
-                            {!current && <p role="status" className="px-3 py-3 text-sm text-muted-foreground">Loading pull requests…</p>}
-                            {available && view !== 'requested' && (
-                              <div role="group" aria-label={`PR status for ${repository}`} className="flex flex-wrap gap-1 border-b border-border bg-code px-3 py-1.5">
-                                {pullStates.map((option) => (
-                                  <Button key={option} size="xs" variant={state === option ? 'secondary' : 'ghost'} aria-pressed={state === option}
-                                    onClick={() => setProjectStates((previous) => ({ ...previous, [filterKey]: option }))}>
-                                    {option}
-                                  </Button>
-                                ))}
-                              </div>
-                            )}
-                            {available && (pulls.length === 0 ? (
-                              <p className="px-3 py-3 text-sm text-muted-foreground">
-                                {state === 'Open' ? emptyPulls[view] : `No recently ${state.toLowerCase()} pull requests.`}
-                              </p>
-                            ) : (
-                              <table aria-labelledby={headingId} className="w-full table-fixed">
-                                <tbody className="divide-y divide-border">
-                                  {pulls.map((pr) => {
-                                    const idForRow = rowId(id, repository, pr.number);
-                                    const [{ icon: StateIcon, value: state }, ...progress] = pullRequestProgress(pr);
-                                    return (
-                                      <tr key={pr.number} className="outline-edge hover:bg-muted has-aria-expanded:bg-selected has-aria-expanded:outline-[1.5px]">
-                                        <td className="p-0">
-                                          <button type="button" id={idForRow} aria-haspopup="dialog" aria-expanded={detailRowId === idForRow} data-github-detail-trigger
-                                            className="flex w-full min-w-0 cursor-pointer items-start gap-2 px-3 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                                            onClick={(event) => {
-                                              detailTrigger.current = event.currentTarget;
-                                              tracker.openDetail(id, repository, pr.number);
-                                            }}>
-                                            <StateIcon aria-hidden="true" className={cn('mt-0.5 size-4 shrink-0', PULL_COLOR[state])} />
-                                            <span className="flex min-w-0 flex-1 flex-col gap-1">
-                                              <span className="line-clamp-2 wrap-anywhere text-sm font-semibold">{pr.title}</span>
-                                              <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                                                <span className="font-mono">#{pr.number}</span>
-                                                <span className="sr-only">{state}</span>
-                                                <PullRequestAuthor author={pr.author} />
-                                                <PullRequestUpdated updatedAt={pr.updatedAt} />
-                                                {progress.map(({ label, ...status }) => {
-                                                  if (status.value === 'No update reported') return null;
-                                                  const text = label === 'CI' || status.value === 'Unknown' ? `${label} ${status.value.toLowerCase()}` : status.value;
-                                                  return <PullRequestStatusChip key={label} {...status} value={text} />;
-                                                })}
-                                              </span>
-                                            </span>
-                                          </button>
-                                        </td>
-                                        <td className="w-10 p-0">
-                                          <CopyGitHubLinkButton url={`https://github.com/${repository}/pull/${pr.number}`} label={`${repository} #${pr.number}`} />
-                                        </td>
-                                      </tr>
-                                    );
-                                  })}
-                                </tbody>
-                              </table>
-                            ))}
-                          </>}
-                        </div>
-                      </section>
-                    );
-                  })}
+        <div className="flex min-w-0 flex-col gap-3">
+          {canShowSnapshot && projectLists.length > 0 && (
+            <div className="flex min-h-8 flex-wrap items-center gap-2">
+              {inbox && <>
+                <ReadFilterButtons label="Read status" value={readFilter} onChange={setReadFilter} />
+                <FilterButtons label="Activity" filters={activities} value={activity} onChange={setActivity} />
+              </>}
+              {/* Keeps the line, so that the rows do not move when the actions for the selection come. */}
+              {view === 'requested' && <p className="text-xs text-muted-foreground">Open pull requests that wait for your review.</p>}
+              {!inbox && view !== 'requested' && <FilterButtons label="Pull request state" filters={pullStates} value={pullState} onChange={setPullState} />}
+              {!inbox && state !== 'Open' && (rows.length > 0 || term) && <p className="text-xs text-muted-foreground">Only the latest {state.toLowerCase()} pull requests, not all of them.</p>}
+              {chosen.length > 0 && (
+                <div role="group" aria-label="Selected pull request actions" className="ml-auto flex flex-wrap items-center gap-2">
+                  <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold tabular-nums">
+                    <SelectBox label="Select all pull requests" keys={rows.map(({ key }) => key)} selection={selecting} />
+                    {chosen.length} selected
+                  </label>
+                  <Button variant="outline" size="xs" onClick={() => {
+                    if (chosenUnread) void read.markRead(chosen);
+                    else read.markUnread(chosen);
+                    setSelection(new Set());
+                  }}>
+                    {chosenUnread ? <MailOpen aria-hidden="true" data-icon="inline-start" /> : <Mail aria-hidden="true" data-icon="inline-start" />}
+                    {chosenUnread ? 'Mark as read' : 'Mark as unread'}
+                  </Button>
+                  <AddToChatDialog quiet repository={chosen[0].repository} link={() => chosenLinks.join('\n')} />
+                  <Button variant="outline" size="xs" onClick={() => void copyLinks(...chosenLinks)}>
+                    <Copy aria-hidden="true" data-icon="inline-start" />{chosenLinks.length > 1 ? 'Copy links' : 'Copy link'}
+                  </Button>
                 </div>
               )}
-              {canShowSnapshot && view === 'notifications' && projectLists.map(({ id, name, current }) => current?.error && (
-                <Alert key={id} variant={current?.stale ? 'default' : 'destructive'}>
-                  <AlertDescription>{name} · {messageFor(current.error, current.stale)}</AlertDescription>
-                </Alert>
-              ))}
-              {showNotifications && (
-                <section aria-labelledby="pull-request-inbox-title" className="flex min-w-0 flex-col">
-                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                    <h3 id="pull-request-inbox-title" className="sr-only">Inbox</h3>
-                    <ReadFilterButtons label="Filter notifications" value={notificationFilter} disabled={tracker.updatingNotifications}
-                      onChange={(filter) => {
-                        if (filter === notificationFilter) return;
-                        setNotificationFilter(filter);
-                        setSelection(new Set());
-                      }} />
-                  </div>
-                  {choice && (
-                    <div role="group" aria-label="Choose a project" className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2">
-                      <span className="text-xs text-muted-foreground">{choice.event.title}</span>
-                      {choice.projects.map((project, i) => (
-                        <Button key={project.id} ref={i === 0 ? destination : undefined} variant="outline" size="xs"
-                          onClick={() => void tracker.showNotification(choice, project.id)}>
-                          {project.name}
-                        </Button>
-                      ))}
-                    </div>
-                  )}
-                  {filteredNotifications.length > 0 && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-t-lg border-[1.5px] border-b border-edge border-b-border bg-code px-3 py-1.5">
-                      <label className="flex min-h-7 cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-                        <Checkbox aria-label="Select all visible notifications"
-                          checked={allSelected}
-                          disabled={tracker.updatingNotifications}
-                          ref={(input) => { if (input) input.indeterminate = selectedNotifications.length > 0 && !allSelected; }}
-                          onChange={(event) => setSelection(new Set(event.target.checked ? filteredNotifications.map(notificationKey) : []))} />
-                        {selectedNotifications.length > 0 ? `${selectedNotifications.length} selected` : 'Select all'}
-                      </label>
-                      {selectedNotifications.length > 0 && (
-                        <div role="group" aria-label="Selected notification actions" className="flex flex-wrap gap-1">
-                          <Button variant="ghost" size="xs" disabled={tracker.updatingNotifications || selectedNotifications.every(({ event }) => event.read)}
-                            onClick={() => void updateSelection('read')}>Mark as read</Button>
-                          <Button variant="ghost" size="xs" disabled={tracker.updatingNotifications || selectedNotifications.every(({ event }) => !event.read)}
-                            onClick={() => void updateSelection('unread')}>Mark as unread</Button>
-                          <Button variant="ghost" size="xs" disabled={tracker.updatingNotifications}
-                            onClick={({ currentTarget }) => confirmDelete(currentTarget, selectedNotifications, true)}>Delete</Button>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                  {filteredNotifications.length === 0 && (
-                    <Empty>
-                      <EmptyMedia><Inbox /></EmptyMedia>
-                      <EmptyDescription>{waiting ? 'Loading notifications…' : notificationFilter === 'All' ? 'No PR notifications.' : `No ${notificationFilter.toLowerCase()} PR notifications.`}</EmptyDescription>
-                    </Empty>
-                  )}
-                  {filteredNotifications.length > 0 && (
-                    <ul className="@container min-w-0 divide-y divide-border overflow-hidden rounded-b-lg border-[1.5px] border-t-0 border-edge bg-surface">
-                      {filteredNotifications.map((item) => {
-                        const { event, repository } = item;
-                        const { variant, Icon } = getNotificationType(event.kind);
-                        const key = notificationKey(item);
-
-                        return (
-                          <li key={key} className="group has-checked:bg-selected">
-                            <div className="flex min-w-0 items-center gap-2 px-3 py-2 @max-[22rem]:grid @max-[22rem]:grid-cols-[auto_minmax(0,1fr)] @max-[22rem]:items-start">
-                              <Checkbox aria-label={`Select ${event.title} · ${repository}#${event.number}`}
-                                checked={selection.has(key)}
-                                disabled={tracker.updatingNotifications}
-                                onChange={(input) => {
-                                  const checked = input.target.checked;
-                                  setSelection((current) => {
-                                    const next = new Set(current);
-                                    if (checked) next.add(key);
-                                    else next.delete(key);
-                                    return next;
-                                  });
-                                }} />
-                              <div className="flex min-w-0 flex-1 flex-col items-start gap-1 @[42rem]:flex-row @[42rem]:items-center @[42rem]:gap-3">
-                                <button type="button"
-                                  aria-label={`${event.title} · #${event.number} · Open on GitHub${event.read ? '' : ' (Unread)'}`}
-                                  className={`inline-flex min-h-6 min-w-0 max-w-full cursor-pointer items-center gap-1 rounded-sm text-left text-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring @[42rem]:flex-1 ${event.read ? 'font-normal' : 'font-semibold'}`}
-                                  title={event.title}
-                                  onClick={() => void tracker.openNotificationOnGitHub(item)}>
-                                  <span className="min-w-0 truncate @max-[22rem]:line-clamp-2 @max-[22rem]:wrap-anywhere @max-[22rem]:whitespace-normal">{event.title}</span>
-                                  <ExternalLink aria-hidden="true" className="size-3.5 shrink-0" />
-                                </button>
-                                <div className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 @[42rem]:max-w-[45%] @[42rem]:flex-nowrap">
-                                  <span className="min-w-0 truncate font-mono text-xs text-muted-foreground" title={`${repository}#${event.number}`}>
-                                    {repository}#{event.number}
-                                  </span>
-                                  <Badge variant={variant} className="h-auto min-h-5 max-w-full whitespace-normal">
-                                    <Icon aria-hidden="true" />{event.kind}
-                                  </Badge>
-                                  {event.at && (
-                                    <span className="text-xs text-muted-foreground @[42rem]:hidden"><NotificationTime at={event.at} /></span>
-                                  )}
-                                </div>
-                                {!event.read && <span className="sr-only">Unread</span>}
-                              </div>
-                              <div className="grid shrink-0 items-center @max-[22rem]:col-start-2 @max-[22rem]:justify-self-end @[42rem]:w-32">
-                                {event.at && (
-                                  <span className="col-start-1 row-start-1 hidden text-right text-xs tabular-nums text-muted-foreground group-hover:invisible group-focus-within:invisible @[42rem]:block">
-                                    <NotificationTime at={event.at} />
-                                  </span>
-                                )}
-                                <div role="group" aria-label="Notification actions"
-                                  className="pointer-events-none col-start-1 row-start-1 flex items-center justify-end gap-0.5 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 @max-[22rem]:pointer-events-auto @max-[22rem]:opacity-100">
-                                  <Button variant="muted" size="icon-sm" disabled={tracker.updatingNotifications}
-                                    aria-label={`${event.read ? 'Mark as unread' : 'Mark as read'}: ${event.title}`} title={event.read ? 'Mark as unread' : 'Mark as read'}
-                                    onClick={() => void tracker.updateNotifications([item], event.read ? 'unread' : 'read')}>
-                                    {event.read ? <Mail /> : <MailOpen />}
-                                  </Button>
-                                  <Button variant="muted" size="icon-sm" disabled={tracker.updatingNotifications}
-                                    aria-label={`Delete: ${event.title}`} title="Delete"
-                                    onClick={({ currentTarget }) => confirmDelete(currentTarget, [item], false)}>
-                                    <Trash2 />
-                                  </Button>
-                                </div>
-                              </div>
-                            </div>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
-                </section>
-              )}
             </div>
+          )}
+          {tracker.error && (
+            <Alert variant={tracker.stale ? 'default' : 'destructive'}><AlertDescription>{messageFor(tracker.error, tracker.stale)}</AlertDescription></Alert>
+          )}
+          {tracker.projectQuery.isError && (
+            <Alert variant="destructive">
+              <AlertDescription className="flex flex-wrap items-center gap-2">
+                Could not load projects.
+                <Button variant="outline" size="xs" onClick={() => void tracker.projectQuery.refetch()}>Retry</Button>
+              </AlertDescription>
+            </Alert>
+          )}
+          {canShowSnapshot && projectLists.map(({ id, name, current }) => current?.error && (
+            <Alert key={id} variant={current.stale ? 'default' : 'destructive'}>
+              <AlertDescription>{current.repository ?? name} · {messageFor(current.error, current.stale)}</AlertDescription>
+            </Alert>
+          ))}
+          {inbox && tracker.inbox.isError && (
+            <Alert variant={tracker.inbox.data ? 'default' : 'destructive'}><AlertDescription>{errMsg(tracker.inbox.error)}</AlertDescription></Alert>
+          )}
+          {(waiting || (inbox && tracker.inbox.isLoading)) && <p role="status" className="text-sm text-muted-foreground">Loading pull requests…</p>}
+          {(!desktop || (rows.length === 0 && !waiting && !tracker.projectQuery.isError && (projectLists.length === 0 || (loaded && (!inbox || tracker.inbox.data))))) && (
+            <Empty>
+              <EmptyMedia><GitPullRequest aria-hidden="true" /></EmptyMedia>
+              <EmptyDescription>
+                {!desktop ? 'Pull requests are available in the desktop app.' :
+                  projectLists.length === 0 ? 'Add a project with a GitHub origin to see its pull requests.' :
+                    term || (inbox && (readFilter !== 'All' || activity !== 'Any activity')) ? 'No pull requests match your filters.' :
+                      empty[view].replace('open', state.toLowerCase())}
+              </EmptyDescription>
+            </Empty>
+          )}
+          {[...cards].map(([card, items]) => (
+            <RepositoryCard key={card} noun="Pull requests" repository={items[0].repository} projectId={inbox ? undefined : card} keys={items.map(({ key }) => key)} selection={selecting} folds={folds}>
+              {items.map((row) => {
+                const { key, number, title, pull, update, unread } = row;
+                const name = nameOf(row);
+                const known = pull ?? (update?.state ? { ...update, state: update.state, reviewDecision: null, ci: null, mergeStateStatus: 'UNKNOWN', baseRefName: '' } : undefined);
+                const [status, ...progress] = known ? pullRequestProgress(known) : [];
+                const StateIcon = status?.icon ?? GitPullRequest;
+                const type = inbox && update ? reasons[update.reason] : undefined;
+                return (
+                  <GitHubRow key={key} rowKey={key} name={name} label={`${title} · ${name} · View pull request details`} title={title} unread={unread} selection={selecting}
+                    open={isDetail(row, number) && detail!.projectId === row.projectId}
+                    icon={<StateIcon role="img" aria-label={status?.value ?? 'State not known'} className={cn('size-4 shrink-0', status ? PULL_COLOR[status.value] : 'text-muted-foreground')} />}
+                    onOpen={(trigger) => {
+                      detailTrigger.current = trigger;
+                      tracker.openDetail(row.projectId, row);
+                    }}
+                    titleNote={inbox && <span className="font-mono text-xs text-muted-foreground">#{number}</span>}
+                    metadata={update && type ? <>
+                      <Badge variant={unread ? type.variant : 'outline'}><type.Icon aria-hidden="true" />{type.label}</Badge>
+                      {update.actor && <span className="flex min-w-0 font-medium text-foreground"><PullRequestAuthor author={update.actor} /></span>}
+                      <Ago at={update.actedAt} />
+                    </> : pull && <>
+                      <span className="font-mono">#{number}</span>
+                      {dot}
+                      {view !== 'authored' && pull.author && <span className="flex min-w-0 font-medium text-foreground"><PullRequestAuthor author={pull.author} /></span>}
+                      {pull.updatedAt && <span className="mr-1">updated <Ago at={pull.updatedAt} /></span>}
+                      {progress.map(({ label, ...status }) => {
+                        if (status.value === 'No update reported' || status.value === 'Unknown') return null;
+                        return <PullRequestStatusChip key={label} {...status} value={label === 'CI' ? `CI ${status.value.toLowerCase()}` : status.value} />;
+                      })}
+                    </>}
+                    actions={<>
+                      <ReadButton unread={unread} name={name} onClick={() => read.toggle(row)} />
+                      <AddToChatDialog repository={row.repository} link={() => linkOf(row)} label={`Add ${name} to chat`} />
+                      <CopyGitHubLinkButton url={linkOf(row)} label={name} />
+                      <Tooltip content="Open on GitHub">
+                        <Button variant="muted" size="icon-sm" aria-label={`Open ${name} on GitHub`} onClick={async () => {
+                          if (await openOriginal(row.repository, number)) void read.markRead([row]);
+                        }}>
+                          <ExternalLink aria-hidden="true" />
+                        </Button>
+                      </Tooltip>
+                    </>} />
+                );
+              })}
+            </RepositoryCard>
+          ))}
+        </div>
       </GitHubListLayout>
-      <ConfirmDialog
-        open={!!deleting}
-        onOpenChange={(open) => { if (!open) setDeleting(undefined); }}
-        title={deleting?.items.length === 1 ? 'Delete notification?' : `Delete ${deleting?.items.length} notifications?`}
-        description="Deleted notifications do not come back. New pull request activity still appears in the inbox."
-        confirmLabel="Delete"
-        destructive
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          deleteTrigger.current?.focus();
-        }}
-        onConfirm={() => void deleteNotifications()}
-      />
-    </>
+    </TooltipProvider>
   );
 }

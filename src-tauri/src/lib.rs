@@ -166,11 +166,12 @@ mod mac_notifications {
     use std::sync::OnceLock;
     use tauri::{Emitter, Manager};
 
-    /// What a click on a notification opens: a session, or an issue by the ID of its GitHub notification.
+    /// What a click on a notification opens: a session, or an issue or a pull request by the ID of its GitHub notification.
     #[derive(Clone, Copy, Debug, PartialEq)]
     pub enum Target<'a> {
         Session(&'a str),
         Issue(&'a str),
+        Pull(&'a str),
     }
 
     static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
@@ -179,12 +180,13 @@ mod mac_notifications {
         let _ = APP.set(app);
     }
 
-    /// Request identifiers carry the target: `session:<id>:<unique>` or `issue:<id>:<unique>`.
+    /// Request identifiers carry the target, such as `session:<id>:<unique>`.
     pub fn request_id(target: Option<Target>, unique: &str) -> String {
         match target {
-            Some(Target::Session(id) | Target::Issue(id)) if id.is_empty() || id.contains(':') => unique.to_string(),
+            Some(Target::Session(id) | Target::Issue(id) | Target::Pull(id)) if id.is_empty() || id.contains(':') => unique.to_string(),
             Some(Target::Session(id)) => format!("session:{id}:{unique}"),
             Some(Target::Issue(id)) => format!("issue:{id}:{unique}"),
+            Some(Target::Pull(id)) => format!("pull:{id}:{unique}"),
             None => unique.to_string(),
         }
     }
@@ -195,6 +197,7 @@ mod mac_notifications {
         match kind {
             "session" => Some(Target::Session(id)),
             "issue" => Some(Target::Issue(id)),
+            "pull" => Some(Target::Pull(id)),
             _ => None,
         }
     }
@@ -209,6 +212,7 @@ mod mac_notifications {
                 let payload = match target {
                     Target::Session(id) => serde_json::json!({ "session_id": id }),
                     Target::Issue(id) => serde_json::json!({ "issue_thread": id }),
+                    Target::Pull(id) => serde_json::json!({ "pull_thread": id }),
                 };
                 let _ = window.emit("notification:open", payload);
             }
@@ -267,7 +271,7 @@ mod mac_notifications {
 
         #[test]
         fn request_id_round_trips_the_target() {
-            for target in [Target::Session("abc"), Target::Issue("123")] {
+            for target in [Target::Session("abc"), Target::Issue("123"), Target::Pull("456")] {
                 assert_eq!(target_from_request_id(&request_id(Some(target), "u1")), Some(target));
             }
             assert_eq!(request_id(None, "u1"), "u1");
@@ -280,7 +284,7 @@ mod mac_notifications {
 /// Shows a notification through `UNUserNotificationCenter`. Returns false when the app is not
 /// bundled, so the caller can fall back to the notification plugin.
 #[tauri::command]
-fn notify(title: String, body: String, sound: bool, session_id: Option<String>, issue_thread: Option<String>) -> bool {
+fn notify(title: String, body: String, sound: bool, session_id: Option<String>, issue_thread: Option<String>, pull_thread: Option<String>) -> bool {
     #[cfg(target_os = "macos")]
     {
         use block2::RcBlock;
@@ -301,7 +305,9 @@ fn notify(title: String, body: String, sound: bool, session_id: Option<String>, 
             content.setSound(Some(&UNNotificationSound::defaultSound()));
         }
         use mac_notifications::Target;
-        let target = session_id.as_deref().map(Target::Session).or(issue_thread.as_deref().map(Target::Issue));
+        let target = session_id.as_deref().map(Target::Session)
+            .or(issue_thread.as_deref().map(Target::Issue))
+            .or(pull_thread.as_deref().map(Target::Pull));
         let id = NSString::from_str(&mac_notifications::request_id(target, &store::new_id()));
         let request = UNNotificationRequest::requestWithIdentifier_content_trigger(&id, &content, None);
         let on_result = RcBlock::new(|error: *mut NSError| {
@@ -314,7 +320,7 @@ fn notify(title: String, body: String, sound: bool, session_id: Option<String>, 
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (title, body, sound, session_id, issue_thread);
+        let _ = (title, body, sound, session_id, issue_thread, pull_thread);
         false
     }
 }
@@ -535,14 +541,12 @@ pub fn run() {
             pull_requests::accounts::github_sign_out,
             pull_requests::attachments::github_attachment,
             pull_requests::mentions::issue_mentions,
+            pull_requests::mentions::pull_request_inbox,
             pull_requests::mentions::issue_mention_open,
             pull_requests::mentions::issue_mention_mark_read,
             pull_requests::mentions::issue_mention_context,
             pull_requests::github_projects,
             pull_requests::pull_requests_refresh,
-            pull_requests::pull_requests_read,
-            pull_requests::pull_requests_set_read,
-            pull_requests::pull_requests_dismiss,
             pull_requests::pull_request_open,
             pull_requests::detail::pull_request_detail,
             pull_requests::items::github_item,

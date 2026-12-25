@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode, type RefObject } from 'react';
+import { useId, type ReactNode, type RefObject } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AtSign, CircleCheck, CircleDot, FileText, MessageSquareText, RefreshCw, UserRoundCheck } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -6,11 +6,10 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { api, errMsg, type GitHubIssue, type IssueComment, type IssueItem, type IssueMention } from '@/lib/api';
 import { CopyGitHubLinkButton } from './CopyGitHubLinkButton';
-import { GitHubAvatar } from './GitHubAvatar';
 import { GitHubDetail } from './GitHubDetail';
-import { GitHubDetailLink, GitHubDetailMarkdown } from './GitHubDetailMarkdown';
+import { GitHubDetailMarkdown } from './GitHubDetailMarkdown';
 import { IssueFields, issueDetailKey, ItemFooter, useGitHubItem } from './GitHubItem';
-import { Ago, byDate, dateFormat, GitHubEventLine, useGitHubEvents } from './GitHubTimeline';
+import { byDate, dateFormat, GitHubEventLine, GitHubTimeline, TimelineAuthor, TimelineEntry, useGitHubEvents } from './GitHubTimeline';
 
 /** An issue of a repository, of the notifications of the user, or of both. */
 export type ListedIssue = Pick<IssueMention, 'account' | 'repository' | 'number' | 'title' | 'updatedAt'>
@@ -51,14 +50,7 @@ export function IssueDetails({ issue, url, toComment, headingRef, actions, onOpe
   const comments = mentioned && !recentComments.some((comment) => sameComment(comment, mentioned))
     ? [mentioned, ...recentComments] : recentComments;
   const timeline = [...comments, ...events.data ?? []].sort(byDate);
-  const highlightedComment = useRef<HTMLLIElement>(null);
-  const following = useRef(toComment);
-  /** Images and events above the comment move it while they load, so it is followed until the user scrolls. */
-  function showComment() {
-    if (following.current) highlightedComment.current?.scrollIntoView?.({ block: 'center' });
-  }
-  const stopFollowing = () => { following.current = false; };
-  useEffect(showComment, [mentioned?.databaseId, events.data]);
+  const isMention = (entry: typeof timeline[number]) => !!mentioned && !('__typename' in entry) && sameComment(entry, mentioned);
   const date = new Date(updatedAt);
   const refreshLabel = query.isFetching ? 'Refreshing details…' : 'Refresh details';
   return (
@@ -99,38 +91,22 @@ export function IssueDetails({ issue, url, toComment, headingRef, actions, onOpe
           </section>
         </> },
         { id: 'timeline', label: 'Timeline', content: context && (
-          <section aria-labelledby={timelineId} className="flex min-w-0 flex-col gap-3"
-            onLoadCapture={showComment} onWheel={stopFollowing} onPointerDown={stopFollowing} onKeyDown={stopFollowing}>
+          <section aria-labelledby={timelineId} className="flex min-w-0 flex-col gap-3">
             <h3 id={timelineId} className="flex items-center gap-2 font-display text-[15px] font-extrabold"><MessageSquareText aria-hidden="true" className="size-4" />Recent activity</h3>
             {events.isError && <p className="text-xs text-muted-foreground">Only comments are shown. {errMsg(events.error)}</p>}
             {timeline.length === 0 ? <p className="text-sm text-muted-foreground">No comments yet.</p> : (
-              <ol className="flex min-w-0 flex-col gap-3 border-l border-border pl-3">
+              <GitHubTimeline start={toComment ? timeline.findIndex(isMention) : undefined}>
                 {timeline.map((entry, index) => {
-                  if ('__typename' in entry) return (
-                    <li key={entry.id} className="relative min-w-0 px-3">
-                      <span aria-hidden="true" className="absolute top-1.75 -left-4 size-1.5 rounded-full bg-muted-foreground ring-2 ring-background" />
-                      <GitHubEventLine event={entry} />
-                    </li>
-                  );
-                  const comment = entry;
-                  const highlighted = mentioned && sameComment(comment, mentioned);
+                  if ('__typename' in entry) return <TimelineEntry key={entry.id} line><GitHubEventLine event={entry} /></TimelineEntry>;
+                  const mark = isMention(entry) ? 'Mentions you' : undefined;
                   return (
-                    <li key={comment.databaseId ?? comment.url ?? `comment-${index}`} ref={highlighted ? highlightedComment : undefined}
-                      className="relative flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-surface p-3 data-[mentioned]:border-attention data-[mentioned]:bg-[color-mix(in_srgb,var(--attention)_12%,var(--surface))] data-[mentioned]:shadow-[0_0_0_1px_var(--attention)]"
-                      data-mentioned={highlighted ? '' : undefined}>
-                      <span aria-hidden="true" className="absolute top-4 -left-4 size-1.5 rounded-full bg-muted-foreground ring-2 ring-background" />
-                      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-                        <GitHubAvatar avatarUrl={comment.author?.avatarUrl} className="size-5 text-muted-foreground" />
-                        <span className="min-w-0 font-medium wrap-anywhere">{comment.author?.login ?? 'Unknown author'}</span>
-                        <span className="text-muted-foreground"><Ago at={comment.createdAt} /></span>
-                        {highlighted && <Badge variant="warn">Mentions you</Badge>}
-                        <GitHubDetailLink url={comment.url}>View comment</GitHubDetailLink>
-                      </div>
-                      <GitHubDetailMarkdown body={comment.body} />
-                    </li>
+                    <TimelineEntry key={entry.databaseId ?? entry.url ?? `comment-${index}`} mark={mark}>
+                      <TimelineAuthor author={entry.author} at={entry.createdAt} mark={mark} url={entry.url} />
+                      <GitHubDetailMarkdown body={entry.body} />
+                    </TimelineEntry>
                   );
                 })}
-              </ol>
+              </GitHubTimeline>
             )}
           </section>
         ) },
