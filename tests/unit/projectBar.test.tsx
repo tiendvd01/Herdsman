@@ -173,6 +173,14 @@ it('leaves only the button for projects when the last one is closed', async () =
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add or reopen a project' })));
 });
 
+it('lets another project close while the queries still reload after a close', async () => {
+  vi.mocked(api.projectDelete).mockImplementation(async () => { vi.mocked(api.projectList).mockReturnValue(new Promise(() => {})); });
+  renderBar();
+  fireEvent.click(await screen.findByRole('button', { name: 'Close project Remote' }));
+  await waitFor(() => expect(screen.queryByRole('tab', { name: /^Remote/ })).toBeNull());
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Close project Local' }).disabled).toBe(false));
+});
+
 it('closes a project at once, offers Undo, and reopens it from Closed projects', async () => {
   vi.mocked(api.projectDelete).mockImplementation(async () => {
     vi.mocked(api.projectList).mockResolvedValue([local]);
