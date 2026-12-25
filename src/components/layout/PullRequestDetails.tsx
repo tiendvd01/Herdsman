@@ -1,12 +1,9 @@
-import { forwardRef, useState, type ComponentProps, type ReactNode } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
-import { Activity, ArrowDownToLine, Check, CircleHelp, Clock, Eye, FolderGit2, GitMerge, GitMergeConflict, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, LoaderCircle, MessageSquareWarning, RefreshCw, X } from 'lucide-react';
+import { forwardRef, type ComponentProps, type ReactNode } from 'react';
+import { Activity, ArrowDownToLine, Check, CircleHelp, Clock, Eye, GitMerge, GitMergeConflict, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, LoaderCircle, MessageSquareWarning, RefreshCw, X } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { EarTag } from '@/components/ui/ear-tag';
-import { toast } from '@/components/ui/toast';
-import { showPullRequestChat } from '@/lib/actions';
-import { errMsg, type PullItem } from '@/lib/api';
+import type { PullItem } from '@/lib/api';
 import { AddToChatDialog } from './AddToChatDialog';
 import { CopyGitHubLinkButton } from './CopyGitHubLinkButton';
 import { GitHubAvatar } from './GitHubAvatar';
@@ -101,7 +98,6 @@ export function PullRequestAuthor({ author }: { author: PullRequest['author'] })
 
 export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
   pull?: PullRequest;
-  projectId: string;
   number: number;
   notificationTitle?: string;
   repository: string;
@@ -112,7 +108,7 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
   /** Opens the Timeline there. */
   start?: TimelineStart;
   onOpen: () => void;
-}>(function PullRequestDetails({ pull, projectId, number, notificationTitle, repository, account, summaryUpdatedAt, snapshotWarning, readButton, start, onOpen }, ref) {
+}>(function PullRequestDetails({ pull, number, notificationTitle, repository, account, summaryUpdatedAt, snapshotWarning, readButton, start, onOpen }, ref) {
   const { activity, body } = usePullRequestActivity(repository, number, account);
   const current = activity.data?.data;
   const control = useGitHubItem<PullItem>(account, repository, number);
@@ -134,18 +130,6 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
     mergeStateStatus: pull?.mergeStateStatus ?? 'UNKNOWN', baseRefName: summary.baseRefName ?? '',
   };
   const [state, checks, ...progress] = summaryWithProgress ? pullRequestProgress(summaryWithProgress) : [];
-  const qc = useQueryClient();
-  const [opening, setOpening] = useState(false);
-  async function openInWorktree(branch: string) {
-    setOpening(true);
-    try {
-      await showPullRequestChat(qc, projectId, { number, branch, account });
-    } catch (error) {
-      toast(errMsg(error), 'error');
-    } finally {
-      setOpening(false);
-    }
-  }
   const refreshLabel = activity.isFetching ? 'Refreshing details…' : 'Refresh details';
   return (
     <>
@@ -170,11 +154,6 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
         </>}
         actions={<>
           <AddToChatDialog repository={repository} link={() => url} />
-          {open && summary.headRefName && (
-            <Button variant="outline" size="sm" disabled={opening} onClick={() => void openInWorktree(summary.headRefName!)}>
-              <FolderGit2 aria-hidden="true" data-icon="inline-start" />Open in worktree
-            </Button>
-          )}
           {open && (
             <PullRequestActions control={control} title={summary.title} base={summary.baseRefName || 'the base branch'} ci={ci}
               reviewDecision={reviewDecision} isDraft={summary.isDraft} own={pull?.role === 'authored'} />

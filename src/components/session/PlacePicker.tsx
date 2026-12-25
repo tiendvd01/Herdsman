@@ -1,7 +1,7 @@
 // Where a new session runs: the project folder, a worktree, or a new worktree for a new or an existing branch.
 import { useEffect, useId, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronDown, Folder, FolderGit2, GitBranch, GitCommitHorizontal, GitPullRequest, type LucideIcon } from 'lucide-react';
+import { ChevronDown, Folder, FolderGit2, GitBranch, GitCommitHorizontal, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input, Label } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -19,7 +19,7 @@ const NEW_WORKTREE: Choice = { kind: 'new', base: '' };
 const COMMIT = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
 
 const ICONS: Record<Choice['kind'], LucideIcon> = {
-  project: Folder, new: FolderGit2, branch: GitBranch, worktree: GitBranch, pull_request: GitPullRequest,
+  project: Folder, new: FolderGit2, branch: GitBranch, worktree: GitBranch,
 };
 export const placeIcon = ({ kind }: Choice) => ICONS[kind];
 
@@ -63,13 +63,6 @@ export function usePlace(projectId: string, chosen: Choice | undefined, pickingB
   function resolve(): Result {
     if (!chosen && settings.isPending) return { hint: 'Loading the settings of the project…' };
     if (choice.kind === 'project') return { place: choice, hint: 'The agent works in the project folder.' };
-    if (choice.kind === 'pull_request') {
-      const { number, account } = choice;
-      return {
-        place: { kind: 'pull_request', number, account },
-        hint: `The agent works in a worktree of pull request #${number}. The actions that prepare new worktrees run on its code.`,
-      };
-    }
     if (choice.kind === 'worktree') {
       return worktrees && !tree ? problem('This worktree no longer exists.') : { place: choice, hint: 'The agent works in this worktree.' };
     }
@@ -97,7 +90,6 @@ export function usePlace(projectId: string, chosen: Choice | undefined, pickingB
   }
 
   const label = choice.kind === 'project' ? 'Project folder' : choice.kind === 'new' ? 'New worktree'
-    : choice.kind === 'pull_request' ? `#${choice.number} ${choice.branch}`
     : choice.kind === 'branch' ? branch : tree?.branch ?? folderName(choice.path);
   const retry = () => { void branches.refetch(); void trees.refetch(); };
   return {
@@ -169,11 +161,7 @@ function Trigger({ label, text, disabled, children }: { label: string; text: str
 function Places({ where, onChange, onDone }: { where: Where; onChange: PickerProps['onChange']; onDone: () => void }) {
   const { choice, info, worktrees = [] } = where;
   const base = 'base' in choice ? choice.base : '';
-  // Only the place itself names its pull request, so it stays an option while the user looks at others.
-  const [opened] = useState(choice);
-  const pull = opened.kind === 'pull_request' ? opened : undefined;
   const options: Option<Choice>[] = [
-    ...(pull ? [{ key: `#${pull.number}`, label: `#${pull.number} ${pull.branch}`, note: 'Pull request', icon: GitPullRequest, value: pull }] : []),
     { key: 'Project folder', label: 'Project folder', note: info?.current, also: info?.current, icon: Folder, value: PROJECT_FOLDER },
     { key: 'New worktree', label: 'New worktree', note: 'New branch', icon: FolderGit2, value: { kind: 'new', base } },
     ...worktrees.map(({ path, branch }) => ({ key: path, label: branch ?? folderName(path), note: 'Worktree', icon: GitBranch, value: { kind: 'worktree' as const, path } })),
@@ -184,7 +172,7 @@ function Places({ where, onChange, onDone }: { where: Where; onChange: PickerPro
   function type(value: string) {
     const branch = value.trim();
     const existing = !!info?.branches.includes(branch);
-    onChange(branch ? { kind: 'branch', branch, base: existing ? '' : base, existing } : pull);
+    onChange(branch ? { kind: 'branch', branch, base: existing ? '' : base, existing } : undefined);
   }
 
   return (

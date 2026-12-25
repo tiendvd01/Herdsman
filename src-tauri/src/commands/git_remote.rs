@@ -14,7 +14,7 @@ use tokio::process::Command;
 type St<'a> = State<'a, Arc<AppState>>;
 
 /// Gets the latest commit of a remote branch, which is named with its remote.
-pub(crate) async fn fetch_branch(dir: &Path, name: &str) -> AppResult<()> {
+pub(super) async fn fetch_branch(dir: &Path, name: &str) -> AppResult<()> {
     /// Two fetches of the same branch at the same time fail, because one finds the ref changed.
     static FETCHING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _fetching = FETCHING.lock().await;
@@ -27,7 +27,7 @@ pub(crate) async fn fetch_branch(dir: &Path, name: &str) -> AppResult<()> {
 }
 
 /// The commit from which a branch starts, as the repository has it now.
-pub(crate) async fn resolve_base(dir: &Path, base: &BaseRef) -> AppResult<String> {
+pub(super) async fn resolve_base(dir: &Path, base: &BaseRef) -> AppResult<String> {
     let unavailable = || AppError::new("base_not_found", format!("The start point '{}' is unavailable.", base.label()));
     let reference = match base {
         BaseRef::Local { name } => format!("refs/heads/{name}"),
@@ -244,7 +244,7 @@ async fn require_current(dir: &Path, branch: &str, head: &str) -> AppResult<()> 
     }
 }
 
-pub(crate) async fn network_git(dir: &Path, args: &[&str]) -> AppResult<String> {
+async fn network_git(dir: &Path, args: &[&str]) -> AppResult<String> {
     let mut command = Command::new("git");
     command
         .arg("-C")

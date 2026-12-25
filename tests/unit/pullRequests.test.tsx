@@ -788,25 +788,6 @@ it('shows open HC terminals apart from Resources, which lists the share of each 
   expect(native.invoke).toHaveBeenCalledWith('managed_process_stop', { address: 'hc:agent', createdMs: 42 });
 });
 
-it('opens a pull request in a worktree', async () => {
-  const snapshot = detailFixture();
-  native.invoke.mockImplementation(async (command) => {
-    if (command === 'pull_requests_refresh') return {
-      ...snapshot, projects: { ...snapshot.projects, a: { ...snapshot.projects.a, pulls: [{ ...snapshot.projects.a.pulls[0], headRefName: 'feature' }] } },
-    };
-    if (command === 'pull_request_detail') return { ...emptyDetail, body: 'Improve the save flow.' };
-  });
-  renderDetailsShell();
-  fireEvent.click(await screen.findByRole('button', { name: /^Change in A/ }));
-  await screen.findByText('Improve the save flow.');
-  fireEvent.click(screen.getByRole('button', { name: 'Open in worktree' }));
-  await waitFor(() => expect(useUiStore.getState()).toMatchObject({ screen: 'projects', projectId: 'a', sessionByProject: { a: null } }));
-  const ui = useUiStore.getState();
-  expect(ui.newSessions[newSessionChats(ui, 'a').current]?.place).toEqual({ kind: 'pull_request', number: 4, branch: 'feature', account: 'developer' });
-  // Nothing is made before the first message.
-  expect(native.invoke.mock.calls.some(([command]) => command === 'session_create')).toBe(false);
-});
-
 it('adds only the link of a pull request to a session or a new session that the user picks', async () => {
   let projects: unknown[] = [];
   native.invoke.mockImplementation(async (command) => {
