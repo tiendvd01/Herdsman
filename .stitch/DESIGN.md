@@ -154,7 +154,7 @@ All four are fills with Ink text, for robots, chips and meters.
 - **Git**: added #22683a on #e6f3e8, deleted #a42e26 on #fbe7e5, changed #223e76 on #d9e8fe.
 
 ### Identity
-- **Projects**: the letter tile is teal #74e0d9, orange #fbbb87, pink #fdb0d4, lime #bfd58b, sky #8ed5fe or violet #d3bdfe, with an Ink letter. A project keeps its color when tabs move or close. The colors are the same in every theme. In the list of projects, the favicon or logo of a project takes the place of its letter.
+- **Projects**: the letter tile is teal #74e0d9, orange #fbbb87, pink #fdb0d4, lime #bfd58b, sky #8ed5fe or violet #d3bdfe, with an Ink letter. A project keeps its color when tabs move or close. The colors are the same in every theme. On its tab and in the list of projects, the favicon or logo of a project takes the place of its letter.
 - **Providers**: the mark of an account is the logo of its agent with a dot at its lower right in one of the six project colors and an Ink outline. A provider without a color shows the plain logo, and its name is in the tooltip.
 - Engine logos and file icons have their own colors. The lines of the Git graph are blue, orange, green, purple and red, and the names of branches have the tint of their line.
 - Pull requests: open is green, a draft grey, merged purple and closed red, in lists, session rows and details.
@@ -188,7 +188,7 @@ consistent 1.45 to 1.5, and titles that wrap in dialogs sit at 1.25.
 - A question of the session's own agent is not a card. It has the same band and body, but it sits on the top edge of the message box, 11px narrower on each side and without a shadow, because the box takes the answer. The options are quiet rows with a key hint, and the picked ones are Here Violet with an outline.
 
 ### Navigation
-- The title bar lies on the Ground: the mark, then the open projects as tabs with a letter tile. The selected tab is Paper with an outline. A yellow count says how many sessions wait.
+- The title bar lies on the Ground: the mark, then the open projects as tabs with their logo or letter tile. The selected tab is Paper with an outline. A yellow count says how many sessions wait.
 - The navigation rail is a panel like the others, so its outline sets it apart from the status bar. Open, it names its groups and screens; folded, it shows only the icons. The active screen is Here Violet with an outline.
 - The sidebar lists the sessions of the project: a robot, the title and the time, and below them the branch and the engine. The selected row is Here Violet with an outline. Workers hang on elbow lines under their coordinator. Settled sessions are quiet: one line without a robot, with the engine, the title in Quiet Ink and the time.
 - The side panel has icon tabs (files, agents, Git, history).

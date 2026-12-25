@@ -14,6 +14,7 @@ vi.mock('@/lib/api', () => ({
     projectList: vi.fn(),
     removedProjects: vi.fn(),
     projectDelete: vi.fn(),
+    projectIcon: vi.fn(),
     projectRestore: vi.fn(),
     projectRename: vi.fn(),
     sessionList: vi.fn(),
@@ -31,6 +32,7 @@ const seen = testSession({ id: 'seen' });
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(api.projectList).mockResolvedValue([local, remote]);
+  vi.mocked(api.projectIcon).mockResolvedValue(new ArrayBuffer(0));
   vi.mocked(api.removedProjects).mockResolvedValue([]);
   vi.mocked(api.sessionList).mockResolvedValue([]);
   vi.mocked(api.sessionGet).mockRejectedValue('Session not found');
