@@ -72,7 +72,7 @@ export function DashboardView() {
         </NativeSelect>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
-        <div className="mx-auto flex max-w-5xl flex-col gap-6">
+        <div className="mx-auto flex max-w-[1320px] flex-col gap-6">
           <Limits providers={providers.filter((p) => isOn(p) && p.usage && (!provider || p.id === provider))} />
           {report.isError && <p role="alert" className="text-sm text-st-error">Could not read the usage: {String((report.error as { message?: string })?.message ?? report.error)}</p>}
           {summary && (summary.totals.sessions === 0

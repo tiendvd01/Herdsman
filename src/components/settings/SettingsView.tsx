@@ -68,7 +68,7 @@ export function SettingsView({ section }: { section: SettingsSection }) {
     <section aria-labelledby="settings-title" className="flex min-h-0 flex-1 flex-col">
       <ModuleHeader id="settings-title" title="Settings" />
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
-        <div className="mx-auto max-w-[60rem]">
+        <div className="mx-auto max-w-[1320px]">
           {section !== 'projects' && section !== 'providers' && <h2 className="font-display text-[15px] font-extrabold">{label}</h2>}
           <Content />
         </div>

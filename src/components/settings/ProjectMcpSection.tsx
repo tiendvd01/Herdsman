@@ -56,7 +56,7 @@ export function ProjectMcpSection({ projectId }: { projectId: string }) {
   const error = failed ? errMsg(failed.error) : '';
 
   return (
-    <div className="mx-auto flex w-full max-w-[60rem] flex-col gap-3">
+    <div className="mx-auto flex w-full max-w-[1320px] flex-col gap-3">
       <div className="flex flex-wrap gap-2">
         <Input className="min-w-44 flex-1" aria-label="Search MCP servers" placeholder="Search MCP servers" value={search} onChange={(e) => setSearch(e.target.value)} />
         <Button variant="outline" disabled={catalog.isFetching} onClick={() => void catalog.refetch()}>

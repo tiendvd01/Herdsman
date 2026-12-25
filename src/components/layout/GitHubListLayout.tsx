@@ -54,7 +54,8 @@ export function GitHubListLayout<View extends string>({ kind, titleId, title, Ic
           </TabsList>
         </aside>
 
-        <TabsContent ref={scrollRef} value={view} className="tile col-start-2 row-start-2 grid min-h-0 min-w-0 grid-cols-[minmax(0,59rem)] content-start justify-center overflow-x-hidden overflow-y-auto rounded-t-none border-t-0 px-4 py-4 sm:px-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+        {/* As wide as the text of a conversation: COLUMN less its padding. */}
+        <TabsContent ref={scrollRef} value={view} className="tile col-start-2 row-start-2 grid min-h-0 min-w-0 grid-cols-[minmax(0,1320px)] content-start justify-center overflow-x-hidden overflow-y-auto rounded-t-none border-t-0 px-4 py-4 sm:px-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
           {children}
         </TabsContent>
 

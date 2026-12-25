@@ -258,7 +258,7 @@ export function ItemFooter<Item extends IssueItem | PullItem>({ control, pull }:
       event.preventDefault();
       void send();
     }}>
-      <div className="mx-auto flex w-full max-w-4xl min-w-0 items-end gap-2">
+      <div className="mx-auto flex w-full max-w-[1320px] min-w-0 items-end gap-2">
         {error && !item ? <p className="min-w-0 flex-1 text-xs wrap-anywhere text-muted-foreground">Actions are unavailable. {errMsg(error)}</p> : <>
           <textarea aria-label="Comment" rows={4} className={cn(textarea, 'flex-1 resize-none', !draft && 'h-8 py-1')} disabled={!item} {...field} />
           <Button type="submit" variant="outline" size="sm" disabled={!item || busy || !draft.trim()}>Comment</Button>
