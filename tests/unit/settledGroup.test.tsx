@@ -103,3 +103,32 @@ it('has no group when nothing is settled', async () => {
   await act(async () => {});
   expect(screen.queryByRole('button', { name: /^Settled \d+$/ })).toBeNull();
 });
+
+it('shows every agent that a session ran with, once and oldest first, and leaves out one that never ran', async () => {
+  listed = [testSession({
+    id: 'open', title: 'Open task', engine: 'codex', provider_id: 'codex',
+    earlier_threads: [
+      { engine: 'claude', provider_id: 'claude', engine_session_id: 'c1' },
+      // Another account of an agent that is already shown, and one of the current agent.
+      { engine: 'claude', provider_id: 'personal', engine_session_id: 'p1' },
+      { engine: 'codex', provider_id: 'work', engine_session_id: 'w1' },
+      { engine: 'echo', provider_id: 'echo', engine_session_id: null },
+    ],
+  })];
+  renderList();
+  await screen.findByRole('button', { name: /^Open task/ });
+  const row = document.querySelector('[data-session-id="open"]')!;
+  expect([...row.querySelectorAll('[data-engine]')].map((icon) => icon.getAttribute('aria-label'))).toEqual(['Claude', 'Codex']);
+});
+
+it('moves a session whose agent works to the Working shelf, and back to the list when it stops', async () => {
+  listed = [testSession({ id: 'open', title: 'Open task', created_at: 100 }), testSession({ id: 'busy', title: 'Busy task', status: 'working', created_at: 50 })];
+  renderList();
+  const shelf = await screen.findByRole('list', { name: 'Working sessions' });
+  expect(within(shelf).getByRole('button', { name: /^Busy task/ })).toBeTruthy();
+  expect(screen.getAllByRole('button', { name: /^Busy task/ })).toHaveLength(1);
+  expect(screen.getByRole('button', { name: /^Working \d+$/ }).textContent).toBe('Working 1');
+  act(() => useUiStore.getState().setStatus('busy', { state: 'idle' }));
+  expect(screen.queryByRole('list', { name: 'Working sessions' })).toBeNull();
+  expect(screen.getByRole('button', { name: /^Busy task/ })).toBeTruthy();
+});

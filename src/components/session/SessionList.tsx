@@ -68,6 +68,46 @@ export function SessionList({ project, pulls }: { project: Project; pulls?: Proj
   const groups = sessionGroups((list.data ?? []).filter(({ project_id, title, created_at }) =>
     project_id === project.id && (title || created_at < startedAt)));
   const withoutRow = onView === null && !rows.includes(current);
+  // A session whose agent works moves to the Working shelf near the bottom, as in T3 Code, and comes back when it stops.
+  const working = groups.filter(({ session }) => (statuses[session.id]?.state ?? session.status) === 'working');
+  const listedGroups = groups.filter((group) => !working.includes(group));
+  const [workingOpen, setWorkingOpen] = useState(true);
+
+  function groupItem({ session, workers }: (typeof groups)[number]) {
+    const { id } = session;
+    const open = !collapsed[id];
+    const states = workers.map((worker) => statuses[worker.id]?.state ?? worker.status);
+    const waiting = states.includes('blocked');
+    // One that waits for an answer is still in the middle of its task.
+    const active = states.filter((state) => state === 'working' || state === 'blocked').length;
+    const activeLabel = `${active} active worker${active === 1 ? '' : 's'}`;
+    return (
+      <li key={id}>
+        {row(session, workers.length > 0 && (
+          <>
+            <Button variant="muted" size="icon-sm" className="size-5 shrink-0 focus-visible:ring-inset focus-visible:ring-offset-0 [&_svg]:size-3.5"
+              aria-label={`${open ? 'Collapse' : 'Expand'} workers of ${sessionTitle(session)}`}
+              aria-expanded={open} aria-controls={`workers-${id}`} onClick={() => setCollapsed(id, open)}>
+              <ChevronRight aria-hidden="true" className={cn(open && 'rotate-90')} />
+            </Button>
+            {!open && waiting && <StatusDot status="blocked" label="A worker waits for an answer" />}
+            {active > 0 && (
+              <Count title={activeLabel} className="bg-info text-info-foreground">
+                <span aria-hidden="true">{active}</span>
+                <span className="sr-only">{activeLabel}</span>
+              </Count>
+            )}
+          </>
+        ))}
+        {workers.length > 0 && (
+          <ul id={`workers-${id}`} hidden={!open} aria-label={`Workers of ${sessionTitle(session)}`}
+            className="my-0.5 ml-6 flex flex-col gap-0.5 pl-1 [--robot:--spacing(6)]">
+            {workers.map((worker) => <li key={worker.id} className={ELBOW}>{row(worker)}</li>)}
+          </ul>
+        )}
+      </li>
+    );
+  }
 
   return (
     <>
@@ -75,7 +115,7 @@ export function SessionList({ project, pulls }: { project: Project; pulls?: Proj
         aria-current={withoutRow ? 'page' : undefined} onClick={() => showNewSession(project.id)}>
         <Plus aria-hidden="true" /> New session
       </Button>
-      <nav aria-label="Sessions" className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2 pb-2 [--robot:--spacing(7)]">
+      <nav aria-label="Sessions" className="-mx-2 flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-2 [--robot:--spacing(7)]">
         {list.isPending ? <p role="status" className="p-2 text-xs text-muted-foreground">Loading sessions…</p>
           : !list.data ? (
             <div role="alert" className="flex flex-col items-start gap-2 p-2 text-xs text-destructive">
@@ -87,53 +127,53 @@ export function SessionList({ project, pulls }: { project: Project; pulls?: Proj
           {rows.map((chat) => (
             <li key={chat}><NewSessionRow projectId={project.id} chat={chat} onView={chat === onViewChat} /></li>
           ))}
-          {rows.length > 0 && groups.length > 0 && <li aria-hidden="true" className="mx-2 my-1 h-px bg-sidebar-border/60" />}
-          {groups.map(({ session, workers }) => {
-            const { id } = session;
-            const open = !collapsed[id];
-            const states = workers.map((worker) => statuses[worker.id]?.state ?? worker.status);
-            const waiting = states.includes('blocked');
-            // One that waits for an answer is still in the middle of its task.
-            const active = states.filter((state) => state === 'working' || state === 'blocked').length;
-            const activeLabel = `${active} active worker${active === 1 ? '' : 's'}`;
-            return (
-              <li key={id}>
-                {row(session, workers.length > 0 && (
-                  <>
-                    <Button variant="muted" size="icon-sm" className="size-5 shrink-0 focus-visible:ring-inset focus-visible:ring-offset-0 [&_svg]:size-3.5"
-                      aria-label={`${open ? 'Collapse' : 'Expand'} workers of ${sessionTitle(session)}`}
-                      aria-expanded={open} aria-controls={`workers-${id}`} onClick={() => setCollapsed(id, open)}>
-                      <ChevronRight aria-hidden="true" className={cn(open && 'rotate-90')} />
-                    </Button>
-                    {!open && waiting && <StatusDot status="blocked" label="A worker waits for an answer" />}
-                    {active > 0 && (
-                      <Count title={activeLabel} className="bg-info text-info-foreground">
-                        <span aria-hidden="true">{active}</span>
-                        <span className="sr-only">{activeLabel}</span>
-                      </Count>
-                    )}
-                  </>
-                ))}
-                {workers.length > 0 && (
-                  <ul id={`workers-${id}`} hidden={!open} aria-label={`Workers of ${sessionTitle(session)}`}
-                    className="my-0.5 ml-6 flex flex-col gap-0.5 pl-1 [--robot:--spacing(6)]">
-                    {workers.map((worker) => <li key={worker.id} className={ELBOW}>{row(worker)}</li>)}
-                  </ul>
-                )}
-              </li>
-            );
-          })}
+          {rows.length > 0 && listedGroups.length > 0 && <li aria-hidden="true" className="mx-2 my-1 h-px bg-sidebar-border/60" />}
+          {listedGroups.map(groupItem)}
         </ul>
-        <SettledGroup projectId={project.id} onView={onView?.id} place={(session) => sessionPlace(session, worktrees)} />
+        {working.length > 0 && (
+          <Shelf label="Working" count={working.length} open={workingOpen} onToggle={() => setWorkingOpen(!workingOpen)}
+            list={`working-${project.id}`} className="mt-auto">
+            {workingOpen && working.map(groupItem)}
+          </Shelf>
+        )}
+        <SettledGroup projectId={project.id} onView={onView?.id} place={(session) => sessionPlace(session, worktrees)}
+          className={working.length ? undefined : 'mt-auto'} />
       </nav>
     </>
+  );
+}
+
+/** A section near the bottom of the sidebar, below the sessions: a header that opens and closes its list. */
+function Shelf({ label, count, open, onToggle, list, className, children, after }: {
+  label: string;
+  count: number;
+  open: boolean;
+  onToggle: () => void;
+  /** The ID of its list. */
+  list: string;
+  className?: string;
+  children: ReactNode;
+  /** Below the list. */
+  after?: ReactNode;
+}) {
+  return (
+    <div className={cn('flex flex-col gap-0.5 pt-2', className)}>
+      <button type="button" aria-expanded={open} aria-controls={list} onClick={onToggle}
+        className="flex h-7 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sidebar-ring">
+        <ChevronRight aria-hidden="true" className={cn('size-3.5', open && 'rotate-90')} />
+        {label}{' '}
+        <Count className="ml-auto">{count}</Count>
+      </button>
+      <ul id={list} hidden={!open} aria-label={`${label} sessions`} className="flex flex-col gap-0.5">{children}</ul>
+      {after}
+    </div>
   );
 }
 
 const SETTLED_PAGE = 10;
 
 /** The settled sessions of the project, newest first, below the list. Collapsed at first. */
-function SettledGroup({ projectId, onView, place }: { projectId: string; onView?: string; place: (session: Session) => string }) {
+function SettledGroup({ projectId, onView, place, className }: { projectId: string; onView?: string; place: (session: Session) => string; className?: string }) {
   const { data: settled = [] } = useQuery({
     queryKey: [...qk.historySessions, projectId, 'browse'],
     queryFn: () => api.historyStored('', projectId),
@@ -145,21 +185,13 @@ function SettledGroup({ projectId, onView, place }: { projectId: string; onView?
   if (!settled.length) return null;
   const more = Math.min(SETTLED_PAGE, settled.length - shown);
   return (
-    <div className="mt-2 flex flex-col gap-0.5">
-      <button type="button" aria-expanded={open} aria-controls={`settled-${projectId}`} onClick={() => setOpen(!open)}
-        className="flex h-7 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sidebar-ring">
-        <ChevronRight aria-hidden="true" className={cn('size-3.5', open && 'rotate-90')} />
-        Settled{' '}
-        <Count className="ml-auto">{settled.length}</Count>
-      </button>
-      <ul id={`settled-${projectId}`} hidden={!open} aria-label="Settled sessions" className="flex flex-col gap-0.5">
-        {open && settled.slice(0, shown).map((session) => (
-          <li key={session.id}><SettledRow session={session} place={place(session)} onView={session.id === onView} /></li>
-        ))}
-      </ul>
-      {open && more > 0 && (
+    <Shelf label="Settled" count={settled.length} open={open} onToggle={() => setOpen(!open)} list={`settled-${projectId}`} className={className}
+      after={open && more > 0 && (
         <Button variant="ghost" size="xs" className="self-start" onClick={() => setShown(shown + SETTLED_PAGE)}>Show {more} more</Button>
-      )}
-    </div>
+      )}>
+      {open && settled.slice(0, shown).map((session) => (
+        <li key={session.id}><SettledRow session={session} place={place(session)} onView={session.id === onView} /></li>
+      ))}
+    </Shelf>
   );
 }
