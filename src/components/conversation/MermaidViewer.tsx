@@ -179,7 +179,7 @@ export function MermaidViewer({ svg, open, onOpenChange }: { svg: string; open: 
         <D.Content
           data-testid="mermaid-viewer"
           aria-describedby={undefined}
-          className="fixed inset-y-4 left-1/2 z-50 flex w-4/5 -translate-x-1/2 flex-col overflow-hidden rounded-xl border-[1.5px] border-edge bg-popover shadow-sm focus:outline-none"
+          className="fixed inset-x-0 inset-y-4 z-50 mx-auto flex w-4/5 flex-col overflow-hidden rounded-xl border-[1.5px] border-edge bg-popover shadow-sm focus:outline-none"
         >
           <Stage svg={svg} onClose={() => onOpenChange(false)} />
         </D.Content>
