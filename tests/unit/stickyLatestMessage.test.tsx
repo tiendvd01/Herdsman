@@ -13,8 +13,6 @@ import { useSessionStore } from '@/stores/useSessionStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { testSession } from './testSession';
 
-const jumpLabel = /^Jump to user message/;
-
 function userMessage(seq: number, text: string, images?: Extract<AgentEvent, { type: 'user_message' }>['images']): AgentEvent {
   return { type: 'user_message', seq, ts: seq, text, source: 'app', images };
 }
@@ -392,124 +390,6 @@ it.each([true, false])('clears a closed session even when its chat unmounts afte
   }
 });
 
-it.each(['Codex', 'Claude'])('previews only the user message above the %s viewport and jumps back to it', async (agentName) => {
-  const sessionId = agentName.toLowerCase();
-  useSessionStore.getState().applyEvents(sessionId, [...replies(1, 2), userMessage(3, 'Review this change'), ...replies(4, 17)]);
-  const { container } = render(<MessageList sessionId={sessionId} working={false} agentName={agentName} />);
-  const viewport = container.querySelector<HTMLElement>('[data-slot="message-scroller-viewport"]')!;
-
-  scroll(viewport, 0);
-  expect(screen.queryByRole('button', { name: jumpLabel })).toBeNull();
-  scroll(viewport, 359);
-  expect(screen.queryByRole('button', { name: jumpLabel })).toBeNull();
-  scroll(viewport, 360);
-  expect(screen.getByRole('button', { name: jumpLabel }).textContent).toContain('Review this change');
-  // The rendered row can still be visible when the virtualizer reports it above the viewport.
-  const prompt = viewport.querySelector<HTMLElement>('[data-index="2"]')!;
-  const rect = vi.spyOn(prompt, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, -119, 0, 120));
-  scroll(viewport, 360);
-  expect(screen.queryByRole('button', { name: jumpLabel })).toBeNull();
-  rect.mockRestore();
-  scroll(viewport, 1560);
-  expect(screen.queryByText('Review this change', { selector: 'div' })).toBeNull();
-
-  fireEvent.click(screen.getByRole('button', { name: jumpLabel }));
-  expect(viewport.scrollTop).toBe(240);
-  fireEvent.scroll(viewport);
-  await waitFor(() => expect(screen.queryByRole('button', { name: jumpLabel })).toBeNull());
-  expect(screen.getByText('Review this change')).toBeTruthy();
-  expect(document.activeElement).toBe(viewport);
-  fireEvent.click(screen.getByRole('button', { name: 'Jump to latest' }));
-  expect(viewport.scrollTop).toBeGreaterThan(240);
-  expect(screen.queryByRole('button', { name: 'Jump to latest' })).toBeNull();
-});
-
-it('follows the turn at the top of the viewport and handles image-only prompts', () => {
-  const { applyEvents } = useSessionStore.getState();
-  applyEvents('codex', [userMessage(1, 'Old prompt'), ...replies(2, 18)]);
-  applyEvents('claude', [userMessage(1, '', [{ media_type: 'image/png' }]), ...replies(2, 18)]);
-  const queryClient = new QueryClient();
-  const view = (sessionId: string) => (
-    <QueryClientProvider client={queryClient}>
-      <MessageList sessionId={sessionId} working={false} agentName={sessionId} />
-    </QueryClientProvider>
-  );
-  const { container, rerender } = render(view('codex'));
-  const viewport = container.querySelector<HTMLElement>('[data-slot="message-scroller-viewport"]')!;
-  scroll(viewport, 1080);
-  expect(screen.getByRole('button', { name: jumpLabel }).textContent).toContain('Old prompt');
-
-  act(() => applyEvents('codex', [userMessage(20, 'New prompt'), ...replies(21, 7)]));
-  expect(screen.getByRole('button', { name: jumpLabel }).textContent).toContain('Old prompt');
-  expect(viewport.scrollTop).toBe(1080);
-  scroll(viewport, 2280);
-  expect(screen.queryByRole('button', { name: jumpLabel })).toBeNull();
-  scroll(viewport, 2400);
-  expect(screen.getByRole('button', { name: jumpLabel }).textContent).toContain('New prompt');
-
-  scroll(viewport, 1080);
-  expect(screen.getByRole('button', { name: jumpLabel }).textContent).toContain('Old prompt');
-
-  rerender(view('claude'));
-  expect(screen.getByRole('button', { name: jumpLabel }).textContent).toContain('1 image');
-  act(() => useSessionStore.getState().reset('claude'));
-  expect(screen.queryByRole('button', { name: jumpLabel })).toBeNull();
-});
-
-it('keeps the original prompt in view after jumping to it near the bottom', () => {
-  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
-    if (this.dataset.index === '2') return 40;
-    if (this.dataset.index === '6') return 20;
-    return this.hasAttribute('data-index') ? 120 : 360;
-  });
-  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(660);
-  const { applyEvents } = useSessionStore.getState();
-  applyEvents('codex', [...replies(1, 2), userMessage(3, 'Nearby prompt'), ...replies(4, 3)]);
-  render(<MessageList sessionId="codex" working agentName="Codex" />);
-  const viewport = screen.getByRole('region', { name: 'Conversation' });
-
-  scroll(viewport, 0);
-  scroll(viewport, 290);
-  fireEvent.click(screen.getByRole('button', { name: jumpLabel }));
-  expect(viewport.scrollTop).toBe(240);
-  fireEvent.scroll(viewport);
-  act(() => applyEvents('codex', [{ type: 'delta', seq: 7, ts: 7, message_id: 'live', text: 'More' }]));
-  expect(viewport.scrollTop).toBe(240);
-});
-
-it('does not resume following the latest message when its session returns near the bottom', () => {
-  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
-    if (this.dataset.index === '2') return 40;
-    if (this.dataset.index === '6') return 20;
-    return this.hasAttribute('data-index') ? 120 : 360;
-  });
-  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(660);
-  const ui = useUiStore.getState();
-  const { applyEvents } = useSessionStore.getState();
-  applyEvents('codex', [...replies(1, 2), userMessage(3, 'Nearby prompt'), ...replies(4, 3)]);
-  const view = <MessageList sessionId="codex" projectId="project-a" working agentName="Codex" />;
-  const viewport = () => screen.getByRole('region', { name: 'Conversation' });
-  ui.showSession('project-a', 'codex');
-  const { rerender, unmount } = render(view);
-  try {
-    scroll(viewport(), 0);
-    scroll(viewport(), 290);
-    fireEvent.click(screen.getByRole('button', { name: jumpLabel }));
-    expect(viewport().scrollTop).toBe(240);
-    ui.showSession('project-a', 'claude');
-    rerender(null);
-    ui.showSession('project-a', 'codex');
-    rerender(view);
-    expect(viewport().scrollTop).toBe(240);
-    fireEvent.scroll(viewport());
-    act(() => applyEvents('codex', replies(7, 1)));
-    expect(viewport().scrollTop).toBe(240);
-  } finally {
-    unmount();
-    useUiStore.setState({ projectId: ui.projectId, sessionByProject: ui.sessionByProject });
-  }
-});
-
 it('highlights each matching phrase separately and navigates beyond the virtualized viewport', () => {
   const highlights = new Map<string, Set<Range>>();
   vi.stubGlobal('CSS', { ...globalThis.CSS, highlights });
@@ -547,7 +427,7 @@ it('highlights each matching phrase separately and navigates beyond the virtuali
   expect(document.activeElement).toBe(viewport);
 });
 
-it('updates live text without measuring the sticky preview until Find needs the stream', () => {
+it('updates live text and counts Find matches in the stream', () => {
   const { applyEvents } = useSessionStore.getState();
   applyEvents('codex', [
     userMessage(1, 'Review the needle'),
@@ -555,11 +435,9 @@ it('updates live text without measuring the sticky preview until Find needs the 
   ]);
   render(<MessageList sessionId="codex" working agentName="Codex" />);
   const viewport = screen.getByRole('region', { name: 'Conversation' });
-  const previewMeasure = vi.spyOn(viewport, 'getBoundingClientRect');
 
   act(() => applyEvents('codex', [{ type: 'delta', seq: 3, ts: 3, message_id: 'live', text: ' with a needle' }]));
   expect(screen.getByText('Starting with a needle')).toBeTruthy();
-  expect(previewMeasure).not.toHaveBeenCalled();
 
   act(() => { openFindInView(viewport); });
   const input = screen.getByRole('searchbox', { name: 'Find in conversation' });

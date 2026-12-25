@@ -8,7 +8,7 @@ import { conversationRows, type ActivityRow, type ItemPosition } from './convers
 import { skipToken, useQuery } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { saveSessionScroll, sessionScroll } from '@/lib/sessionScroll';
-import { Activity, AlertCircle, ArrowUp, Bot, Check, ChevronDown, ChevronRight, Copy, FileIcon, GitFork, Info, MessageCircleQuestionMark, Pencil, Quote, Reply, SquareTerminal, Terminal, TriangleAlert } from 'lucide-react';
+import { Activity, AlertCircle, Bot, Check, ChevronDown, ChevronRight, Copy, FileIcon, GitFork, Info, MessageCircleQuestionMark, Pencil, Quote, Reply, SquareTerminal, Terminal, TriangleAlert } from 'lucide-react';
 import { ENGINE_LABEL, findProvider, useProviderStore } from '@/stores/useProviderStore';
 import { selectSendingPrompt, useSessionStore, type Item, type SessionView } from '@/stores/useSessionStore';
 import { api, errMsg } from '@/lib/api';
@@ -96,15 +96,8 @@ export function MessageList({ sessionId, visible = true, projectId, provider, wo
   const providers = useProviderStore((s) => s.providers);
   const [disclosures, setDisclosures] = useState<Map<string, boolean>>(() => new Map());
   useEffect(() => setDisclosures(new Map()), [sessionId]);
-  const { conversation, userMessageIndices } = useMemo(() => {
-    const conversation = history.filter((row) => !row.foldKey || disclosures.get(row.foldKey));
-    const userMessageIndices: number[] = [];
-    conversation.forEach((row, index) => {
-      const item = row.kind === 'message' ? items?.[row.index] : undefined;
-      if (item?.kind === 'user' && item.source !== 'worker') userMessageIndices.push(index);
-    });
-    return { conversation, userMessageIndices };
-  }, [disclosures, history, items]);
+  const conversation = useMemo(
+    () => history.filter((row) => !row.foldKey || disclosures.get(row.foldKey)), [disclosures, history]);
   const sending = useSessionStore((s) => transcript ? undefined : selectSendingPrompt(s, sessionId));
   const count = conversation.length;
   const streamIndex = count + Number(!!sending);
@@ -413,42 +406,6 @@ export function MessageList({ sessionId, visible = true, projectId, provider, wo
     }
     return () => { highlight.delete(range); };
   }, [items, matchMounted, matchRow, matchedStreamText, occurrence, query]);
-  const [hiddenMessageIndex, setHiddenMessageIndex] = useState<number | null>(null);
-  const lastPreviewIndex = useRef<number | null>(null);
-  function showPreview(index: number | null) {
-    if (lastPreviewIndex.current === index) return;
-    lastPreviewIndex.current = index;
-    setHiddenMessageIndex(index);
-  }
-  function updatePreview() {
-    if (transcript) return;
-    const viewport = parentRef.current;
-    const firstRow = rows[0];
-    const lastRow = rows[rows.length - 1];
-    if (!viewport || !firstRow || !lastRow) {
-      showPreview(null);
-      return;
-    }
-
-    const viewportTop = viewport.getBoundingClientRect().top + viewport.clientTop;
-    for (let position = userMessageIndices.length - 1; position >= 0; position--) {
-      const index = userMessageIndices[position];
-      if (index > lastRow.index) continue;
-      if (index < firstRow.index) {
-        showPreview(index);
-        return;
-      }
-
-      const rect = innerRef.current?.querySelector(`[data-index="${index}"]`)?.getBoundingClientRect();
-      if (!rect || rect.top > viewportTop) continue;
-      showPreview(rect.bottom <= viewportTop ? index : null);
-      return;
-    }
-    showPreview(null);
-  }
-  useLayoutEffect(updatePreview);
-  const pinnedRow = hiddenMessageIndex === null ? undefined : conversation[hiddenMessageIndex];
-  const pinnedMessage = pinnedRow?.kind === 'message' ? items?.[pinnedRow.index] : undefined;
 
   return (
     <MessageScroller ref={findScope} data-find-in-view="">
@@ -460,32 +417,6 @@ export function MessageList({ sessionId, visible = true, projectId, provider, wo
           onMove={(direction) => setMatchIndex((currentMatch + direction + matches.length) % matches.length)}
           onClose={() => { setFinding(false); parentRef.current?.focus({ preventScroll: true }); }} />
       )}
-      {!finding && pinnedMessage?.kind === 'user' && hiddenMessageIndex !== null && (
-        <div className={`${COLUMN} pointer-events-none absolute inset-x-0 top-0 z-10 bg-background pt-1.5 [@container(max-height:2.5rem)]:hidden`}>
-          <Button
-            variant="outline"
-            size="sm"
-            className="pointer-events-auto w-full justify-start font-normal"
-            title="Jump to user message"
-            onClick={() => {
-              releaseReadingAnchor();
-              const el = parentRef.current;
-              if (el) {
-                updateScroll(el);
-                el.focus({ preventScroll: true });
-              }
-              stick.current = false;
-              v.scrollToIndex(hiddenMessageIndex, { align: 'start' });
-            }}
-          >
-            <ArrowUp aria-hidden="true" data-icon="inline-start" className="text-muted-foreground" />
-            <span className="sr-only">Jump to user message:</span>
-            <span className="truncate">{pinnedMessage.text.trim() || (pinnedMessage.images.length
-              ? attachmentCountLabel(pinnedMessage.images)
-              : 'User message')}</span>
-          </Button>
-        </div>
-      )}
       <MessageScrollerViewport
         ref={parentRef}
         aria-label={transcript ? 'Subagent conversation' : 'Conversation'}
@@ -493,7 +424,6 @@ export function MessageList({ sessionId, visible = true, projectId, provider, wo
         onPointerDown={releaseReadingAnchor}
         onKeyDown={releaseReadingAnchor}
         onScroll={(e) => {
-          updatePreview();
           if (readingAnchor.current) restoreScroll(e.currentTarget);
           if (previewScrollTop.current === null) updateScroll(e.currentTarget);
         }}
