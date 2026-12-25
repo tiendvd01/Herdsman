@@ -1,4 +1,4 @@
-import { cloneElement, isValidElement, useContext, type ReactNode } from 'react';
+import { cloneElement, createContext, isValidElement, useContext, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { SidebarContextMenu } from '@/components/layout/SidebarContextMenu';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
@@ -6,9 +6,13 @@ import { toast } from '@/components/ui/toast';
 import { api, errMsg } from '@/lib/api';
 import { HomeDirectory, usePathLabel } from '@/lib/homePath';
 import { IS_MAC } from '@/lib/platform';
-import type { FilePosition } from '@/stores/useFileStore';
+import type { Folder } from '@/lib/types';
+import { useFileStore, type FilePosition } from '@/stores/useFileStore';
 
 export type OpenFile = (path: string, position?: FilePosition) => void;
+
+/** The folder of the session on view, from which its relative paths start. */
+export const SessionFolder = createContext<Folder | null>(null);
 
 export function fileReference(reference: string) {
   const match = /^(.+?):([1-9]\d*)(?::([1-9]\d*))?$/.exec(reference);
@@ -61,7 +65,22 @@ export function FileLinkButton({ sessionId, path, position, open, className, chi
   className: string;
   children: ReactNode;
 }) {
+  const folder = useContext(SessionFolder);
   const openInHerdsman = () => position ? open(path, position) : open(path);
+  const full = path.startsWith('/') || !folder ? path : `${folder.path}/${path.replace(/^\.\//, '')}`;
+  const inFolder = folder && full.startsWith(`${folder.path}/`) ? full.slice(folder.path.length + 1) : undefined;
+
+  async function openChanges() {
+    if (!folder?.sessionId || !inFolder) return;
+    try {
+      const status = await api.gitIndexStatus(folder);
+      const area = (['conflicts', 'unstaged', 'staged'] as const).find((area) => status?.[area].some((change) => change.path === inFolder));
+      if (area) useFileStore.getState().openChanges(folder.sessionId, folder, inFolder, { area });
+      else toast('This file has no uncommitted changes.');
+    } catch (error) {
+      toast(errMsg(error), 'error');
+    }
+  }
   const link = (
     <button type="button" role="link" aria-haspopup="menu" className={className} onClick={openInHerdsman}>
       {children}
@@ -77,6 +96,12 @@ export function FileLinkButton({ sessionId, path, position, open, className, chi
         </DropdownMenuItem>
       )}
       <DropdownMenuItem onSelect={openInHerdsman}>Open in Herdsman</DropdownMenuItem>
+      {inFolder && <DropdownMenuItem onSelect={() => void openChanges()}>Open changes</DropdownMenuItem>}
+      <DropdownMenuItem onSelect={() => {
+        navigator.clipboard.writeText(full).then(() => toast('Path copied'), () => toast('Could not copy path. Try again.', 'error'));
+      }}>
+        Copy path
+      </DropdownMenuItem>
     </SidebarContextMenu>
   );
 }

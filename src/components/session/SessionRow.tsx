@@ -1,9 +1,9 @@
 // A session in the sidebar: a robot that tells its state, its title over where it works, and its time.
 import type { ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Archive, ArchiveRestore, Folder, GitBranch, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, SquarePen, X } from 'lucide-react';
-import { PULL_COLOR } from '@/components/layout/PullRequestDetails';
+import { Archive, ArchiveRestore, Folder, GitBranch, SquarePen, X } from 'lucide-react';
 import { openOriginal, type WorktreePull } from '@/components/layout/PullRequests';
+import { PULL_COLOR, PULL_STATE } from '@/components/layout/pullState';
 import { Button } from '@/components/ui/button';
 import { EngineIcon } from '@/components/ui/engine-icon';
 import { Spinner } from '@/components/ui/spinner';
@@ -20,13 +20,6 @@ import { chatProvider, useProviderStore } from '@/stores/useProviderStore';
 import { NEW_SESSION, isAsleep, shownStatus, useUiStore } from '@/stores/useUiStore';
 import { placeIcon, usePlace } from './PlacePicker';
 import { SessionMenu } from './SessionMenu';
-
-const PULL_STATE = {
-  OPEN: { label: 'Open', icon: GitPullRequest },
-  DRAFT: { label: 'Draft', icon: GitPullRequestDraft },
-  MERGED: { label: 'Merged', icon: GitMerge },
-  CLOSED: { label: 'Closed', icon: GitPullRequestClosed },
-} as const;
 
 // The first column is the place of the robot. The list sets its width.
 const rowClass = (onView: boolean) => cn('group/row relative grid cursor-pointer select-none grid-cols-[var(--robot)_minmax(0,1fr)] gap-x-2 gap-y-0.5 rounded-md border-[1.5px] border-transparent px-2 py-1.5 transition-colors *:col-start-2 motion-reduce:transition-none hover:bg-muted data-menu-open:bg-accent',

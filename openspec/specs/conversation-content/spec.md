@@ -59,3 +59,20 @@ A picture that a reply names by the path of a file SHALL show in the reply, also
 #### Scenario: Screenshots that the agent checked
 - **WHEN** an agent has read three screenshots
 - **THEN** three thumbnails show below its steps, until the work of the turn is folded
+
+### Requirement: Links open where the user works
+A link to a pull request or an issue SHALL show its kind, and the state of a pull request that the app knows. When the repository is one of a project, choosing the link SHALL open the item in the app, and with Cmd or Ctrl on GitHub. A link that points into an item, such as to a comment, SHALL open on GitHub. The menu of such a link SHALL offer both places and the address.
+
+The menu of a file SHALL offer to open the file, to open its uncommitted changes when it is in the folder of the session, to copy its whole path, and on macOS to reveal it in Finder.
+
+#### Scenario: Pull request of a project
+- **WHEN** a reply links to a merged pull request of an open project and the user chooses it
+- **THEN** the link reads "Merged" and the Pull Requests screen shows its details
+
+#### Scenario: Another repository
+- **WHEN** the repository of the link belongs to no project
+- **THEN** the browser opens the link
+
+#### Scenario: File without changes
+- **WHEN** the user chooses "Open changes" for a file that has none
+- **THEN** the app says so

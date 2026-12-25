@@ -406,6 +406,17 @@ it('opens the issue of a clicked macOS notification on its comment', async () =>
   expect(useUiStore.getState().issueToOpen).toBeNull();
 });
 
+it('opens the issue of a link in the conversation before any list is read', async () => {
+  invoke.mockImplementation((command) => command === 'issue_mention_context'
+    ? Promise.resolve({ viewer: 'alice', title: 'Linked', body: '', comments: [], mentionedComment: null }) : new Promise(() => {}));
+  useUiStore.getState().setIssueToOpen({ account: 'alice', repository: 'me/app', number: 7 });
+  render(<QueryClientProvider client={new QueryClient()}><IssuesView /></QueryClientProvider>);
+  const detail = within(await screen.findByRole('dialog', { name: 'Issue details' }));
+  expect(await detail.findByRole('heading', { name: 'Linked' })).toBeTruthy();
+  expect(invoke).toHaveBeenCalledWith('issue_mention_context', { account: 'alice', repository: 'me/app', number: 7 });
+  expect(useUiStore.getState().issueToOpen).toBeNull();
+});
+
 it.each([
   { reason: 'mention', commentId: 2, anchor: '#issuecomment-2' },
   { reason: 'mention', commentId: null, anchor: '' },

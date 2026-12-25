@@ -47,14 +47,6 @@ const reviewStatus: Record<string, Status> = {
   REVIEW_REQUIRED: { value: 'Review required', variant: 'muted', icon: Eye },
 };
 
-/** The colour of the number or the icon of a pull request, by its state. */
-export const PULL_COLOR: Record<string, string> = {
-  Open: 'text-diff-add-fg',
-  Draft: 'text-muted-foreground',
-  Merged: 'text-[color:color-mix(in_srgb,var(--git-graph-purple),var(--foreground))]',
-  Closed: 'text-destructive',
-};
-
 /** The review and the base branch are left out when there is nothing to tell. Yellow only for what the user can act on, such as a requested review or the own branch that is behind. Blue only for what runs. */
 export function pullRequestProgress(pr: Omit<PullRequest, 'role'> & { role?: PullRequest['role'] }) {
   const status = pr.state?.toLowerCase();

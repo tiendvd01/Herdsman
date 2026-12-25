@@ -10,8 +10,8 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from '@/components/ui/toast';
 import { Tooltip, TooltipProvider } from '@/components/ui/tooltip';
-import { api, errCode, errMsg, type PullRequestUpdate } from '@/lib/api';
-import { useGitHubProjects } from '@/lib/queries';
+import { api, errMsg, type PullRequestUpdate } from '@/lib/api';
+import { pullRequestsQuery, qk, useGitHubProjects } from '@/lib/queries';
 import { readProjectOrder } from '@/lib/useNavigationOrder';
 import { cn } from '@/lib/utils';
 import { useUiStore } from '@/stores/useUiStore';
@@ -21,7 +21,8 @@ import { GitHubDetailDrawer } from './GitHubDetailDrawer';
 import { dot, FilterButtons, GitHubListLayout, GitHubRow, listDrawerClass, matchesReadFilter, ReadButton, ReadFilterButtons, RepositoryCard, SelectBox, useFolds, type ReadFilter } from './GitHubListLayout';
 import { Ago } from './GitHubTimeline';
 import { PullRequestStatusChip, pullRequestDetailKey, type TimelineStart } from './PullRequestActivity';
-import { PULL_COLOR, PullRequestAuthor, PullRequestDetails, pullRequestProgress, type PullRequest } from './PullRequestDetails';
+import { PullRequestAuthor, PullRequestDetails, pullRequestProgress, type PullRequest } from './PullRequestDetails';
+import { PULL_COLOR } from './pullState';
 import { useInbox, useInboxRead } from './useInbox';
 
 /** A repository as one account reads it. */
@@ -46,12 +47,11 @@ export type WorktreePull = {
   isDraft: boolean;
 };
 
-interface Snapshot {
+export interface PullRequestSnapshot {
   error?: string;
   projects: Record<string, { repository?: string; account?: string; error?: string; stale?: boolean; pulls: PullRequest[]; recentPulls?: PullRequest[]; worktreePulls?: WorktreePull[] }>;
 }
 
-const queryKey = ['pull-requests'] as const;
 export const allProjects = 'all';
 const views = [
   { key: 'overview', label: 'Overview', Icon: LayoutGrid },
@@ -90,7 +90,6 @@ export function usePullRequests() {
   const projectQuery = useGitHubProjects();
   const { data: projects = [], isSuccess } = projectQuery;
   const githubAccount = useUiStore((s) => s.githubAccount);
-  const accountQueryKey = [...queryKey, githubAccount] as const;
   const screen = useUiStore((s) => s.screen);
   const [projectFilter, setProjectFilter] = useState(allProjects);
   const [view, setView] = useState<ContentView>('authored');
@@ -101,15 +100,7 @@ export function usePullRequests() {
   const pullToOpen = useUiStore((s) => s.pullToOpen);
   const setPullToOpen = useUiStore((s) => s.setPullToOpen);
   const query = useQuery({
-    queryKey: accountQueryKey,
-    queryFn: async (): Promise<Snapshot> => {
-      try {
-        return await invoke<Snapshot>('pull_requests_refresh', { githubAccount });
-      } catch (error) {
-        if (errCode(error) === 'offline') throw error;
-        return { error: errMsg(error), projects: {} };
-      }
-    },
+    ...pullRequestsQuery(githubAccount),
     enabled: isTauri() && isSuccess,
     refetchInterval: 60_000,
     refetchIntervalInBackground: true,
@@ -118,7 +109,7 @@ export function usePullRequests() {
   });
   const projectRepositories = projects.map(({ id, repository }) => `${id}:${repository}`).sort().join(',');
   useEffect(() => {
-    if (isSuccess && isTauri()) void client.invalidateQueries({ queryKey });
+    if (isSuccess && isTauri()) void client.invalidateQueries({ queryKey: qk.pullRequests });
   }, [projectRepositories, isSuccess, client]);
 
   useEffect(() => {
@@ -174,12 +165,22 @@ export function usePullRequests() {
     if (isUnread) void read.markRead([item]);
   }
   useEffect(() => {
-    if (!pullToOpen || !inbox.data || !data) return;
+    if (!pullToOpen || !data) return;
+    const projectOf = (repository: string) => projects.find(({ id }) => data.projects[id]?.repository === repository);
+    if (typeof pullToOpen !== 'string') {
+      setPullToOpen(null);
+      setProjectFilter(allProjects);
+      setView('overview');
+      const project = projectOf(pullToOpen.repository);
+      if (project) openDetail(project.id, { ...pullToOpen, title: `Pull request #${pullToOpen.number}` }, 'overview');
+      return;
+    }
+    if (!inbox.data) return;
     setPullToOpen(null);
     setProjectFilter(allProjects);
     setView('inbox');
     const update = inbox.data.find(({ threadId }) => threadId === pullToOpen);
-    const project = update && projects.find(({ id }) => data.projects[id]?.repository === update.repository);
+    const project = update && projectOf(update.repository);
     if (project) openDetail(project.id, update, 'inbox');
   }, [pullToOpen, inbox.data, data]);
 

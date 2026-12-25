@@ -38,7 +38,8 @@ import type { ChatAttachment, OrchestrationWorker, Provider } from '@/lib/types'
 import { ImagePreview, ImageThumbnail, UnavailableImage, type ImageSelection } from './ImagePreview';
 import { Markdown } from './Markdown';
 import { hasPictures, SelectImage, ToolImages } from './SessionImages';
-import { splitWebLinks, WebLink } from './WebLink';
+import { ConversationLink } from './ConversationLink';
+import { splitWebLinks } from './WebLink';
 import { FileLink, fileParts, fileReference, type OpenFile } from './fileLinks';
 import { ToolCard } from './ToolCard';
 import { WorkerActivity } from './WorkerActivity';
@@ -860,7 +861,7 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
     case 'user': {
       const { text, citations } = readCitations(item.text);
       const renderText = (text: string) => splitWebLinks(text).map((part, index) => index % 2
-        ? <WebLink key={index} href={part}><span className="underline underline-offset-2">{part}</span></WebLink>
+        ? <ConversationLink key={index} href={part}><span className="underline underline-offset-2">{part}</span></ConversationLink>
         : fileParts(part).map(({ text, path }, i) => path
           ? <FileLink sessionId={sessionId} key={`${index}-${i}`} {...fileReference(path)} open={openFile}>{text}</FileLink>
           : text));

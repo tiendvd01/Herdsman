@@ -388,6 +388,18 @@ it('tells macOS about news, and a click on that opens the pull request in the In
   await waitFor(() => expect(screen.queryByRole('button', { name: /^Check permissions/ })).toBeNull());
 });
 
+it('opens the pull request of a link in the conversation, also when no list has it', async () => {
+  native.invoke.mockImplementation(async (command) => command === 'pull_requests_refresh' ? detailFixture() : undefined);
+  render(<QueryClientProvider client={new QueryClient()}><TooltipProvider><AppShell /></TooltipProvider></QueryClientProvider>);
+  act(() => {
+    useUiStore.getState().setPullToOpen({ account: 'developer', repository: 'me/b', number: 9 });
+    useUiStore.getState().setScreen('pull-requests');
+  });
+  expect(await screen.findByRole('article', { name: 'Pull request #9' })).toBeTruthy();
+  expect(screen.getByRole('tab', { name: /^Overview/, selected: true })).toBeTruthy();
+  expect(useUiStore.getState().pullToOpen).toBeNull();
+});
+
 it('opens a pull request of the Inbox at what is new in the Timeline', async () => {
   const at = (hour: number) => `2026-12-05T0${hour}:00:00Z`;
   const review = (id: number, hour: number, login: string, state: string, body = '') => ({ id, submitted_at: at(hour), user: { login }, state, body });

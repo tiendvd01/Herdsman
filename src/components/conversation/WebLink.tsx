@@ -7,12 +7,23 @@ export function splitWebLinks(text: string) {
   return text.split(/(\bhttps?:\/\/[^\s<>"'()]+(?:\([^\s<>"'()]*\)[^\s<>"'()]*)*)(?<![.,!?;:])/gi);
 }
 
-export function WebLink({ href, className, children }: { href?: string; className?: string; children: ReactNode }) {
+export function openWeb(url: string) {
+  if (isTauri()) void api.openWebUrl(url).catch((error) => toast(errMsg(error), 'error'));
+  else window.open(url, '_blank', 'noreferrer');
+}
+
+/** `onOpen` takes the place of the browser, which Cmd or Ctrl still opens. */
+export function WebLink({ href, className, onOpen, children }: { href?: string; className?: string; onOpen?: () => void; children: ReactNode }) {
   return (
     <a href={href} className={className} target="_blank" rel="noreferrer noopener" onClick={(event) => {
+      if (onOpen && !event.metaKey && !event.ctrlKey) {
+        event.preventDefault();
+        onOpen();
+        return;
+      }
       if (!href || !/^https?:\/\//i.test(href) || !isTauri()) return;
       event.preventDefault();
-      void api.openWebUrl(href).catch((error) => toast(errMsg(error), 'error'));
+      openWeb(href);
     }}>
       {children}
     </a>

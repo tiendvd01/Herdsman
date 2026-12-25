@@ -14,6 +14,7 @@ import { CopyButton } from './CopyButton';
 import { Mermaid } from './Mermaid';
 import { Chart } from './Chart';
 import { FileImage } from './SessionImages';
+import { ConversationLink } from './ConversationLink';
 import { WebLink } from './WebLink';
 import { FileLink, fileReference, type OpenFile, markdownFilePath, rehypeFileLinks } from './fileLinks';
 import { insightDetails, openedDetails, remarkDetails } from './markdownDetails';
@@ -62,9 +63,7 @@ function makeComponents(streaming: boolean, sessionId?: string, openFile?: OpenF
       const path = openFile && markdownFilePath(href);
       return path && sessionId && openFile ? (
         <FileLink sessionId={sessionId} {...fileReference(path)} open={openFile}>{children}</FileLink>
-      ) : (
-        <WebLink href={href}>{children}</WebLink>
-      );
+      ) : sessionId ? <ConversationLink href={href}>{children}</ConversationLink> : <WebLink href={href}>{children}</WebLink>;
     },
     pre: ({ node, children }) => {
       const code = node?.children[0];
