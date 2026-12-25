@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { bucketStarts, providerColors, SERIES, summarizeUsage } from '@/lib/usageSummary';
+import { bucketStarts, providerColors, summarizeUsage } from '@/lib/usageSummary';
+import { SERIES } from '@/theme/roles';
 import type { UsageRow } from '@/lib/types';
 
 // Local times, so that the test holds in every time zone with whole-hour offsets.
