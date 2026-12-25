@@ -37,6 +37,8 @@ export function ProjectBar() {
   const closing = useUiStore((s) => s.closing);
   const projectId = useUiStore((s) => s.projectId);
   const addOpen = useUiStore((s) => s.addProjectOpen);
+  // The list of projects stands above the tabs, so no tab is selected while it shows.
+  const listShown = useUiStore((s) => s.screen === 'project-list');
   const reorder = useNavigationOrder('projects', projects.map(({ id }) => id), 'horizontal', isSuccess);
   const projectsById = new Map(projects.map((project) => [project.id, project]));
   const bar = useRef<HTMLElement>(null);
@@ -111,7 +113,7 @@ export function ProjectBar() {
             <div ref={track} className="flex gap-0.5 py-0.5"
               style={{ minWidth: `calc(var(--spacing) * ${reorder.order.length * 28.5})` }}>
               {reorder.order.map((id) => (
-                <ProjectTab key={id} project={projectsById.get(id)!} selected={id === projectId} reorder={reorder}
+                <ProjectTab key={id} project={projectsById.get(id)!} selected={id === projectId && !listShown} tabStop={id === projectId} reorder={reorder}
                   sessions={sessions.filter((session) => session.project_id === id && !closing[session.id])}
                   closing={close.isPending} onClose={close.mutate} />
               ))}
@@ -126,9 +128,11 @@ export function ProjectBar() {
   );
 }
 
-function ProjectTab({ project, selected, reorder, sessions, closing, onClose }: {
+function ProjectTab({ project, selected, tabStop, reorder, sessions, closing, onClose }: {
   project: Project;
   selected: boolean;
+  /** The tab that the Tab key reaches, also while none is selected. */
+  tabStop: boolean;
   reorder: ReturnType<typeof useNavigationOrder>;
   sessions: Session[];
   closing: boolean;
@@ -146,7 +150,7 @@ function ProjectTab({ project, selected, reorder, sessions, closing, onClose }: 
         <div {...reorder.row(project.id)} className={cn(reorder.indicator,
           'flex h-8 min-w-28 max-w-60 shrink items-center rounded-md border-[1.5px] border-transparent pr-0.5 transition-colors motion-reduce:transition-none hover:bg-background/60 data-menu-open:bg-background/60',
           selected && 'sticky inset-x-0 z-10 border-edge bg-background hover:bg-background data-menu-open:bg-background')}>
-          <button type="button" role="tab" aria-selected={selected} tabIndex={selected ? 0 : -1} {...reorder.item(project.id)}
+          <button type="button" role="tab" aria-selected={selected} tabIndex={tabStop ? 0 : -1} {...reorder.item(project.id)}
             className={cn('flex h-full min-w-0 flex-1 touch-none items-center gap-1.5 rounded-md pr-0.5 pl-1.5 text-left text-xs focus-visible:outline-2 focus-visible:outline-sidebar-ring focus-visible:-outline-offset-2',
               selected ? 'font-semibold' : 'font-medium')}
             onClick={() => selectProject(project.id)}>
@@ -162,7 +166,7 @@ function ProjectTab({ project, selected, reorder, sessions, closing, onClose }: 
             <Attention states={sessions.map((session) => shownStatus(session, statuses[session.id], viewed[session.id]))} />
           </button>
           <Button variant="ghost" size="icon-sm" className="size-6 shrink-0 focus-visible:ring-inset focus-visible:ring-offset-0 [&_svg]:size-3"
-            aria-label={`Close project ${project.name}`} tabIndex={selected ? 0 : -1} disabled={closing} onClick={() => onClose(project)}>
+            aria-label={`Close project ${project.name}`} tabIndex={tabStop ? 0 : -1} disabled={closing} onClick={() => onClose(project)}>
             <X />
           </Button>
         </div>
