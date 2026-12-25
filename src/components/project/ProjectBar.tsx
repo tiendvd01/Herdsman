@@ -80,7 +80,8 @@ export function ProjectBar() {
         label: 'Undo',
         run: () => void reopenSavedProject(qc, id).catch((error) => toast(errMsg(error), 'error')),
       });
-      await qc.invalidateQueries();
+      // Not awaited: every close button stays disabled until this mutation settles.
+      void qc.invalidateQueries();
     },
     onError: (error) => toast(errMsg(error), 'error'),
   });
