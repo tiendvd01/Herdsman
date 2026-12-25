@@ -27,25 +27,29 @@ it('shows the screens in three named groups, with Settings apart at the bottom',
   expect(names(screen.getByRole('navigation', { name: 'Views' })).slice(-2)).toEqual(['Settings', 'Collapse navigation']);
 });
 
-it('starts open with named groups, and separates them with lines while folded', () => {
+it('names the groups while open, and separates them with lines while folded', () => {
   const { container } = renderRail();
   const dividers = () => container.querySelectorAll('[data-slot="rail-divider"]').length;
   expect(headings()).toEqual(['Work', 'Agents', 'Monitor']);
-  expect(dividers()).toBe(3);
+  expect(dividers()).toBe(0);
 
   fireEvent.click(screen.getByRole('button', { name: 'Collapse navigation' }));
   expect(headings()).toEqual([]);
-  expect(dividers()).toBe(3);
+  expect(dividers()).toBe(2);
 
   fireEvent.click(screen.getByRole('button', { name: 'Expand navigation' }));
   expect(headings()).toEqual(['Work', 'Agents', 'Monitor']);
-  expect(dividers()).toBe(3);
+  expect(dividers()).toBe(0);
 });
 
-it('keeps the unread mark and the Settings shortcut', () => {
+it('shows how much is unread, as a dot while folded, and keeps the Settings shortcut', () => {
   renderRail(2);
   const work = screen.getByRole('group', { name: 'Work' });
   const pulls = within(work).getByRole('button', { name: 'Pull Requests, 2 unread' });
+  expect(within(pulls).getByText('2')).toBeTruthy();
+  expect(pulls.querySelector('[data-slot="unread-dot"]')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Collapse navigation' }));
+  expect(within(pulls).queryByText('2')).toBeNull();
   expect(pulls.querySelector('[data-slot="unread-dot"]')).not.toBeNull();
 
   act(() => useUiStore.getState().setScreen('settings'));
