@@ -31,3 +31,18 @@ it('renders a reviewable diff before accepting an edit', () => {
   expect(screen.getByTestId('diff').textContent).toContain('after');
   expect(screen.getByRole('button', { name: 'Allow' })).toBeTruthy();
 });
+
+it('shows a plan as it reads, with words of its own on the buttons', () => {
+  const send = vi.mocked(api.sessionPermission);
+  send.mockReset().mockResolvedValue(undefined);
+  render(<PermissionCard sessionId="session" agentName="Claude" req={{
+    id: 'plan', tool: 'ExitPlanMode', input: { plan: '# Keep the last row\n\n- Write a test', planFilePath: '/plans/a.md' }, cwd: '', ts: 0,
+  }} />, { wrapper: TooltipProvider });
+  const card = screen.getByRole('alertdialog', { name: 'Claude proposes a plan' });
+  expect(within(card).getByRole('heading', { name: 'Keep the last row' })).toBeTruthy();
+  expect(card.textContent).not.toContain('planFilePath');
+  expect(within(card).getByRole('button', { name: 'Copy plan' })).toBeTruthy();
+  expect(within(card).getByRole('button', { name: 'Approve plan' })).toBeTruthy();
+  fireEvent.click(within(card).getByRole('button', { name: 'Keep planning' }));
+  expect(send).toHaveBeenCalledExactlyOnceWith('session', 'plan', 'deny');
+});
