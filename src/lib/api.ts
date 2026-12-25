@@ -293,18 +293,25 @@ export interface BinaryIntegration {
   version: string | null;
 }
 
-export interface ProcessUsage {
+interface ProcessUsage {
   pid: number;
-  name: string;
-  command: string | null;
   cpu_percent: number | null;
   memory_bytes: number;
 }
 
 interface ProcessSnapshot {
   processes: ManagedProcess[];
-  logical_cpus: number;
   total_memory_bytes: number;
+}
+
+/** The whole machine; the disk is the one that holds the app's data. */
+export interface SystemUsage {
+  cpu_percent: number;
+  logical_cpus: number;
+  used_memory_bytes: number;
+  total_memory_bytes: number;
+  disk_available_bytes: number;
+  disk_total_bytes: number;
 }
 
 export interface ManagedProcess {
@@ -315,8 +322,6 @@ export interface ManagedProcess {
   session: Session | null;
   cwd: string;
   pid: number | null;
-  command: string | null;
-  launch_command: string | null;
   created_ms: number | null;
   usage: ProcessUsage[];
 }
@@ -335,6 +340,7 @@ export const api = {
   managedProcessList: () => invoke<ProcessSnapshot>('managed_process_list'),
   managedProcessStop: (address: string, createdMs: number | null) =>
     invoke<void>('managed_process_stop', { address, createdMs }),
+  systemUsage: () => invoke<SystemUsage>('system_usage'),
   openWebUrl: (url: string) => invoke<void>('open_web_url', { url }),
   /** Opens the home folder without a folder. */
   openInRex: (folder: FolderRef | null) =>

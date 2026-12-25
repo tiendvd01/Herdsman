@@ -27,7 +27,7 @@ export const RAIL_SCREENS = [
   { id: 'mcp', name: 'MCP', Icon: Plug, group: 'agents' },
   { id: 'dashboard', name: 'Dashboard', Icon: LayoutDashboard, group: 'monitor' },
   { id: 'hc-terminals', name: 'HC Terminals', Icon: Terminal, group: 'monitor' },
-  { id: 'processes', name: 'Process Manager', Icon: Activity, group: 'monitor' },
+  { id: 'processes', name: 'Resources', Icon: Activity, group: 'monitor' },
   { id: 'settings', name: 'Settings', Icon: Settings, group: 'settings' },
 ] satisfies { id: Screen; name: string; Icon: typeof Folders; group: RailGroup }[];
 

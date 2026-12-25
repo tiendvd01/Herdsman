@@ -6,7 +6,12 @@ use crate::{agent, folder_terminal};
 use rusqlite::Connection;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
-use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, MINIMUM_CPU_UPDATE_INTERVAL};
+use std::path::Path;
+use std::time::Instant;
+use sysinfo::{
+    DiskRefreshKind, Disks, Pid, ProcessRefreshKind, ProcessesToUpdate, System,
+    MINIMUM_CPU_UPDATE_INTERVAL,
+};
 
 #[derive(Serialize)]
 pub(crate) struct ManagedProcess {
@@ -17,8 +22,6 @@ pub(crate) struct ManagedProcess {
     session: Option<Session>,
     cwd: String,
     pid: Option<u32>,
-    command: Option<String>,
-    launch_command: Option<String>,
     created_ms: Option<u64>,
     usage: Vec<ProcessUsage>,
 }
@@ -26,8 +29,6 @@ pub(crate) struct ManagedProcess {
 #[derive(Serialize)]
 struct ProcessUsage {
     pid: u32,
-    name: String,
-    command: Option<String>,
     cpu_percent: Option<f64>,
     memory_bytes: u64,
 }
@@ -35,8 +36,56 @@ struct ProcessUsage {
 #[derive(Serialize)]
 pub(crate) struct ProcessSnapshot {
     processes: Vec<ManagedProcess>,
-    logical_cpus: usize,
     total_memory_bytes: u64,
+}
+
+#[derive(Serialize)]
+pub(crate) struct SystemUsage {
+    cpu_percent: f32,
+    logical_cpus: usize,
+    used_memory_bytes: u64,
+    total_memory_bytes: u64,
+    disk_available_bytes: u64,
+    disk_total_bytes: u64,
+}
+
+/// CPU usage is the change since the last refresh, so one `System` stays between two calls.
+static SYSTEM: parking_lot::Mutex<Option<(System, Instant)>> = parking_lot::Mutex::new(None);
+
+/// The whole machine. The disk is the one that holds `data_dir`.
+fn sample_system(data_dir: &Path) -> SystemUsage {
+    let mut sampled = SYSTEM.lock();
+    let (system, refreshed) = sampled.get_or_insert_with(|| {
+        let mut system = System::new();
+        system.refresh_cpu_usage();
+        (system, Instant::now())
+    });
+    std::thread::sleep(MINIMUM_CPU_UPDATE_INTERVAL.saturating_sub(refreshed.elapsed()));
+    system.refresh_cpu_usage();
+    system.refresh_memory();
+    *refreshed = Instant::now();
+    let disks = Disks::new_with_refreshed_list_specifics(DiskRefreshKind::nothing().with_storage());
+    let disk = disks
+        .list()
+        .iter()
+        .filter(|disk| data_dir.starts_with(disk.mount_point()))
+        .max_by_key(|disk| disk.mount_point().as_os_str().len());
+    SystemUsage {
+        cpu_percent: system.global_cpu_usage(),
+        logical_cpus: system.cpus().len(),
+        used_memory_bytes: system.used_memory(),
+        total_memory_bytes: system.total_memory(),
+        disk_available_bytes: disk.map_or(0, |disk| disk.available_space()),
+        disk_total_bytes: disk.map_or(0, |disk| disk.total_space()),
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn system_usage(st: St<'_>) -> AppResult<SystemUsage> {
+    let data_dir = st.data_dir.clone();
+    tokio::task::spawn_blocking(move || sample_system(&data_dir))
+        .await
+        .map_err(|error| AppError::new("system_usage", error.to_string()))
 }
 
 #[derive(Serialize)]
@@ -120,16 +169,6 @@ fn sample_usage(mut processes: Vec<ManagedProcess>) -> ProcessSnapshot {
         }
     }
 
-    let owned_pids: Vec<_> = owned.iter().map(|&(pid, _, _)| pid).collect();
-    if !owned_pids.is_empty() {
-        system.refresh_processes_specifics(
-            ProcessesToUpdate::Some(&owned_pids),
-            false,
-            ProcessRefreshKind::nothing()
-                .with_cmd(sysinfo::UpdateKind::Always)
-                .without_tasks(),
-        );
-    }
     for (pid, index, started) in owned {
         let Some(process) = system
             .process(pid)
@@ -143,20 +182,13 @@ fn sample_usage(mut processes: Vec<ManagedProcess>) -> ProcessSnapshot {
                 .then(|| raw_cpu / logical_cpus as f64);
         processes[index].usage.push(ProcessUsage {
             pid: pid.as_u32(),
-            name: process.name().to_string_lossy().into_owned(),
-            command: (!process.cmd().is_empty())
-                .then(|| shell_words::join(process.cmd().iter().map(|arg| arg.to_string_lossy()))),
             cpu_percent,
             memory_bytes: process.memory(),
         });
     }
-    for row in &mut processes {
-        row.usage.sort_by_key(|process| process.pid);
-    }
 
     ProcessSnapshot {
         processes,
-        logical_cpus,
         total_memory_bytes: system.total_memory(),
     }
 }
@@ -284,16 +316,6 @@ fn managed_rows(db: &Connection, terms: Vec<Terminal>) -> AppResult<Vec<ManagedP
                 session,
                 cwd: term.cwd,
                 pid: term.pid,
-                command: term
-                    .foreground
-                    .map(|foreground| foreground.name)
-                    .or_else(|| {
-                        std::path::Path::new(term.argv.first()?)
-                            .file_name()?
-                            .to_str()
-                            .map(str::to_owned)
-                    }),
-                launch_command: (!term.argv.is_empty()).then(|| shell_words::join(&term.argv)),
                 created_ms: term.created_ms,
                 usage: Vec::new(),
             })
@@ -356,8 +378,6 @@ mod tests {
             session: None,
             cwd: String::new(),
             pid: Some(pid),
-            command: None,
-            launch_command: None,
             created_ms: None,
             usage: Vec::new(),
         };
@@ -369,7 +389,6 @@ mod tests {
         let _ = child.kill();
         let _ = child.wait();
 
-        assert!(snapshot.logical_cpus > 0);
         assert!(snapshot.total_memory_bytes > 0);
         let root = &snapshot.processes[0].usage;
         assert!(root.iter().any(|usage| usage.pid == parent
@@ -380,10 +399,24 @@ mod tests {
         assert!(!root.iter().any(|usage| usage.pid == child.id()));
         let child_usage = &snapshot.processes[1].usage[0];
         assert_eq!(child_usage.pid, child.id());
-        let argv = shell_words::split(child_usage.command.as_deref().unwrap()).unwrap();
-        assert!(argv[0].ends_with("sleep"));
-        assert_eq!(argv[1..], ["15"]);
+        assert!(child_usage.memory_bytes > 0);
         assert!(snapshot.processes[2].usage.is_empty());
+    }
+
+    #[test]
+    fn samples_the_cpu_the_memory_and_the_disk_of_the_data_folder() {
+        for _ in 0..2 {
+            let usage = sample_system(&std::env::temp_dir());
+            assert!((0.0..=100.0).contains(&usage.cpu_percent));
+            assert!(usage.logical_cpus > 0);
+            assert!(
+                usage.used_memory_bytes > 0 && usage.used_memory_bytes <= usage.total_memory_bytes
+            );
+            assert!(
+                usage.disk_available_bytes > 0
+                    && usage.disk_available_bytes <= usage.disk_total_bytes
+            );
+        }
     }
 
     #[test]

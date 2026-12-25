@@ -540,6 +540,7 @@ pub fn run() {
             folder_terminal::folder_terminal_open_neovim,
             process_manager::managed_process_list,
             process_manager::managed_process_stop,
+            process_manager::system_usage,
             process_manager::hc_terminal_list,
             folder_terminal::folder_terminal_list,
             folder_terminal::folder_terminal_stop,

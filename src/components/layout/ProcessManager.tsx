@@ -1,20 +1,19 @@
 import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Activity, Bot, Cpu, MemoryStick, RefreshCw, TriangleAlert } from 'lucide-react';
+import { Activity, Bot, TriangleAlert } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from '@/components/ui/empty';
-import { Input } from '@/components/ui/input';
-import { Meter } from '@/components/ui/meter';
 import { Spinner } from '@/components/ui/spinner';
 import { toast } from '@/components/ui/toast';
 import { openSession } from '@/lib/actions';
-import { api, errMsg, type ManagedProcess, type ProcessUsage } from '@/lib/api';
+import { api, errMsg, type ManagedProcess } from '@/lib/api';
 import { qk } from '@/lib/queries';
 import { sessionPlace } from '@/lib/sessions';
 import { ModuleHeader } from './ModuleHeader';
+import { formatBytes, ResourceMeters, useSystemUsage } from './ResourceUsage';
 
 const processKey = ['managed-processes'] as const;
 const groups = [
@@ -22,125 +21,35 @@ const groups = [
   { title: 'Leftover agent processes', Icon: TriangleAlert, matches: (p: ManagedProcess) => p.leftover },
 ] as const;
 
-const metrics = { CPU: Cpu, Memory: MemoryStick };
-
-function sumUsage(usage: ProcessUsage[]) {
-  return usage.reduce((total, process) => ({
-    cpu: total.cpu + (process.cpu_percent ?? 0),
-    memory: total.memory + process.memory_bytes,
-    cpuSamples: total.cpuSamples + Number(process.cpu_percent != null),
-  }), { cpu: 0, memory: 0, cpuSamples: 0 });
-}
-
 function formatPercent(percent: number | null) {
   if (percent == null) return '—';
   return percent > 0 && percent < 0.1 ? '<0.1%' : `${percent.toFixed(1)}%`;
 }
 
-function formatMemory(bytes: number) {
-  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(2)} GiB`;
-  if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(1)} MiB`;
-  return `${Math.round(bytes / 1024)} KiB`;
+/** What the processes of one agent session take of the whole machine. */
+function sessionShare({ usage }: ManagedProcess, totalMemory: number) {
+  const cpu = usage.flatMap(({ cpu_percent }) => cpu_percent ?? []);
+  const memory = usage.reduce((sum, process) => sum + process.memory_bytes, 0);
+  return {
+    cpu: cpu.length ? cpu.reduce((sum, value) => sum + value, 0) : null,
+    memory: usage.length && totalMemory ? memory / totalMemory * 100 : null,
+    memoryBytes: usage.length ? memory : null,
+  };
 }
 
-function UsageSummary({ rows, logicalCpus, totalMemory }: {
-  rows: ManagedProcess[];
-  logicalCpus: number;
-  totalMemory: number;
-}) {
-  const usage = rows.flatMap((row) => row.usage);
-  const measured = rows.filter((row) => row.usage.length > 0).length;
-  const total = sumUsage(usage);
-  const cpu = logicalCpus && (total.cpuSamples || !rows.length) ? total.cpu : null;
-  const memory = measured || !rows.length ? total.memory : null;
-  const memoryShare = totalMemory > 0 && memory != null ? memory / totalMemory * 100 : null;
-
-  return (
-    <section aria-label="Total resource usage" className="flex flex-col gap-2 rounded-lg border border-border bg-surface p-3">
-      <h2 className="font-display text-[15px] font-extrabold">Total resource usage</h2>
-      <div className="grid grid-cols-2 gap-6">
-        <UsageMeter label="CPU" value={cpu}
-          detail={logicalCpus > 0 ? `of total CPU · ${logicalCpus} logical CPUs` : 'CPU capacity unavailable'} />
-        <UsageMeter label="Memory" value={memoryShare}
-          detail={memory != null && totalMemory > 0 ? `${formatMemory(memory)} / ${formatMemory(totalMemory)}` : 'Memory usage unavailable'} />
-      </div>
-      {(measured < rows.length || total.cpuSamples < usage.length) && (
-        <p className="text-xs text-muted-foreground">
-          Partial measurements · {measured} of {rows.length} sessions sampled
-          {total.cpuSamples < usage.length && ` · CPU available for ${total.cpuSamples} of ${usage.length} processes`}
-        </p>
-      )}
-    </section>
-  );
-}
-
-function UsageMeter({ label, value, detail }: { label: keyof typeof metrics; value: number | null; detail: string }) {
-  const Icon = metrics[label];
-  return (
-    <div className="flex min-w-0 flex-col gap-1.5">
-      <div className="flex flex-wrap items-center justify-between gap-x-2 text-xs">
-        <span className="inline-flex items-center gap-1.5 font-semibold"><Icon className="size-4" aria-hidden="true" />{label}</span>
-        <span className="font-mono text-sm font-semibold tabular-nums">{formatPercent(value)}</span>
-      </div>
-      <Meter pct={value ?? 0} />
-      <p className="text-xs text-muted-foreground">{detail}</p>
-    </div>
-  );
-}
-
-function RuntimeUsage({ usage, pid, launchCommand }: {
-  usage: ProcessUsage[];
-  pid: number | null;
-  launchCommand: string | null;
-}) {
-  const total = sumUsage(usage);
-  const root = usage.find((process) => process.pid === pid);
-  const children = usage.filter((process) => process.pid !== pid);
-  return (
-    <div className="flex basis-full flex-col gap-2">
-      <div className="flex flex-wrap gap-2">
-        <Badge><Cpu aria-hidden="true" />CPU <span className="font-mono tabular-nums">{formatPercent(total.cpuSamples ? total.cpu : null)}</span></Badge>
-        <Badge><MemoryStick aria-hidden="true" />Memory <span className="font-mono tabular-nums">{usage.length ? formatMemory(total.memory) : '—'}</span></Badge>
-      </div>
-      {!root?.command && launchCommand && <span className="text-xs text-muted-foreground">Launch command</span>}
-      <ProcessCommand command={root?.command ?? launchCommand} />
-      {children.length > 0 && (
-        <details open className="text-xs text-muted-foreground">
-          <summary className="cursor-pointer">{usage.length} processes</summary>
-          <ul className="mt-2 flex flex-col gap-2 border-l border-border pl-3">
-            {usage.map((process) => (
-              <li key={process.pid} className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                <span className="min-w-0 flex-1 break-all text-foreground">{process.name} · PID {process.pid}</span>
-                <span className="font-mono tabular-nums">CPU {formatPercent(process.cpu_percent)}</span>
-                <span className="font-mono tabular-nums">Memory {formatMemory(process.memory_bytes)}</span>
-                {process.pid !== pid && <ProcessCommand command={process.command} />}
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-    </div>
-  );
-}
-
-function ProcessCommand({ command }: { command: string | null }) {
-  return command
-    ? <code className="block min-w-0 basis-full whitespace-pre-wrap break-all rounded-md border border-border bg-code px-2 py-1 font-mono text-xs text-foreground">{command}</code>
-    : <span className="basis-full text-xs text-muted-foreground">Command unavailable</span>;
-}
-
+/** The Resources screen: the whole machine, then the share of each agent session. */
 export function ProcessManager() {
   const client = useQueryClient();
+  const system = useSystemUsage(3000);
   const processes = useQuery({
     queryKey: processKey,
     queryFn: api.managedProcessList,
     refetchInterval: 3000,
     retry: false,
   });
-  const [search, setSearch] = useState('');
   const [target, setTarget] = useState<ManagedProcess>();
   const stopButton = useRef<HTMLButtonElement | null>(null);
-  const searchInput = useRef<HTMLInputElement>(null);
+  const content = useRef<HTMLDivElement>(null);
   const stop = useMutation({
     mutationFn: (p: ManagedProcess) => api.managedProcessStop(p.address, p.created_ms),
     onSuccess: async (_, p) => {
@@ -156,62 +65,52 @@ export function ProcessManager() {
     onSettled: () => client.invalidateQueries({ queryKey: processKey }),
   });
 
-  const query = search.trim().toLowerCase();
-  const allRows = processes.data?.processes ?? [];
-  const rows = allRows.filter((p) => !query || [
-    p.name, p.project, p.session && sessionPlace(p.session),
-    p.address, p.cwd, p.pid?.toString(), p.command, p.launch_command,
-  ].some((value) => value?.toLowerCase().includes(query)) || p.usage.some((process) =>
-    process.name.toLowerCase().includes(query) || process.command?.toLowerCase().includes(query)
-    || String(process.pid).includes(query)));
+  const rows = processes.data?.processes ?? [];
+  const totalMemory = processes.data?.total_memory_bytes ?? 0;
 
   return (
-    <section aria-labelledby="process-manager-title" className="flex min-h-0 flex-1 flex-col">
-      <ModuleHeader id="process-manager-title" title="Process Manager" />
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-code px-4 py-2">
-        <Input ref={searchInput} aria-label="Search processes" placeholder="Search processes…" value={search}
-          className="h-8 min-w-36 max-w-sm flex-1 bg-surface" onChange={(event) => setSearch(event.target.value)} />
-        <Button variant="outline" size="icon" aria-label="Refresh processes" title="Refresh processes"
-          disabled={processes.isFetching} onClick={() => void processes.refetch()}>
-          <RefreshCw aria-hidden="true" />
-        </Button>
-      </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+    <section aria-labelledby="resources-title" className="flex min-h-0 flex-1 flex-col">
+      <ModuleHeader id="resources-title" title="Resources" />
+      <div ref={content} tabIndex={-1} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 outline-none">
+        {system.data && (
+          <section aria-label="System" className="rounded-lg border border-border bg-surface p-3">
+            <ResourceMeters usage={system.data} className="grid gap-6 sm:grid-cols-3" />
+          </section>
+        )}
         {processes.isPending && <Spinner label="Loading processes" className="text-muted-foreground" />}
         {processes.isError && <Alert variant="destructive"><AlertDescription>{errMsg(processes.error)}</AlertDescription></Alert>}
-        {processes.data && (
-          <UsageSummary rows={allRows} logicalCpus={processes.data.logical_cpus} totalMemory={processes.data.total_memory_bytes} />
-        )}
         {processes.isSuccess && rows.length === 0 && (
           <Empty>
             <EmptyHeader>
               <EmptyMedia><Activity aria-hidden="true" /></EmptyMedia>
-              <EmptyDescription>{query ? 'No matching processes.' : 'No agent sessions are running.'}</EmptyDescription>
+              <EmptyDescription>No agent sessions are running.</EmptyDescription>
             </EmptyHeader>
           </Empty>
         )}
-        <div className="flex flex-col gap-4">
-          {groups.map(({ title, Icon, matches }) => {
-            const entries = rows.filter(matches);
-            if (!entries.length) return null;
-            return (
-              <section key={title} aria-label={title} className="overflow-hidden rounded-lg border-[1.5px] border-edge bg-surface">
-                <h2 className="flex items-center gap-2 border-b border-border bg-code px-3 py-2 font-display text-[15px] font-extrabold">
-                  <Badge className="font-extrabold"><Icon aria-hidden="true" />{entries.length}</Badge>
-                  {title}
-                </h2>
-                <ul className="divide-y divide-border">
-                  {entries.map((p) => (
-                    <li key={`${p.address}:${p.created_ms}`} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-3">
-                      <div className="flex min-w-40 flex-1 flex-col gap-0.5">
-                        <span className="break-all text-sm font-semibold">{p.name}</span>
-                        <p className="truncate text-xs text-muted-foreground" title={p.cwd}>
-                          {[p.project, p.session && sessionPlace(p.session), p.cwd].filter(Boolean).join(' · ')}
-                        </p>
-                        <p className="truncate font-mono text-xs text-muted-foreground">
-                          {[p.pid != null && `PID ${p.pid}`, p.command].filter(Boolean).join(' · ')}
-                        </p>
+        {groups.map(({ title, Icon, matches }) => {
+          const entries = rows.filter(matches);
+          if (!entries.length) return null;
+          return (
+            <section key={title} aria-label={title} className="overflow-hidden rounded-lg border-[1.5px] border-edge bg-surface">
+              <h2 className="flex items-center gap-2 border-b border-border bg-code px-3 py-2 font-display text-[15px] font-extrabold">
+                <Badge className="font-extrabold"><Icon aria-hidden="true" />{entries.length}</Badge>
+                {title}
+              </h2>
+              <ul className="divide-y divide-border">
+                {entries.map((p) => {
+                  const share = sessionShare(p, totalMemory);
+                  return (
+                    <li key={`${p.address}:${p.created_ms}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
+                      <div className="flex min-w-40 flex-1 flex-col">
+                        <span className="truncate text-sm font-semibold">{p.name}</span>
+                        <span className="truncate text-xs text-muted-foreground" title={p.cwd}>
+                          {[p.project, p.session && sessionPlace(p.session)].filter(Boolean).join(' · ') || p.cwd}
+                        </span>
                       </div>
+                      <span className="w-24 font-mono text-xs tabular-nums">CPU {formatPercent(share.cpu)}</span>
+                      <span className="w-28 font-mono text-xs tabular-nums" title={share.memoryBytes == null ? undefined : formatBytes(share.memoryBytes)}>
+                        Memory {formatPercent(share.memory)}
+                      </span>
                       {p.session && !p.leftover && (
                         <Button size="sm" variant="ghost" onClick={() => {
                           void openSession(client, p.session!).catch((error) => toast(errMsg(error), 'error'));
@@ -223,14 +122,13 @@ export function ProcessManager() {
                           stopButton.current = event.currentTarget;
                           setTarget(p);
                         }}>Stop session</Button>
-                      <RuntimeUsage usage={p.usage} pid={p.pid} launchCommand={p.launch_command} />
                     </li>
-                  ))}
-                </ul>
-              </section>
-            );
-          })}
-        </div>
+                  );
+                })}
+              </ul>
+            </section>
+          );
+        })}
       </div>
       <ConfirmDialog open={!!target} onOpenChange={(open) => { if (!open && !stop.isPending) setTarget(undefined); }}
         title="Stop agent session?" description={target && `Stop ${target.name} and any work running in this session?`}
@@ -239,7 +137,7 @@ export function ProcessManager() {
           event.preventDefault();
           const button = stopButton.current;
           if (button?.isConnected && !button.disabled) button.focus();
-          else searchInput.current?.focus();
+          else content.current?.focus();
         }}
         onConfirm={() => { if (target) stop.mutate(target); }} />
     </section>
