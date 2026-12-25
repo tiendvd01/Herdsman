@@ -34,6 +34,7 @@ import { ProjectMcpSection } from '@/components/settings/ProjectMcpSection';
 import { ProjectSkillsSection } from '@/components/settings/ProjectSkillsSection';
 import { useUiStore } from '@/stores/useUiStore';
 import { NotesView } from '@/components/notes/NotesView';
+import { DashboardView } from '@/components/dashboard/DashboardView';
 
 export function AppShell() {
   useZoomEffect();
@@ -160,6 +161,7 @@ export function AppShell() {
             <div className="tile flex min-h-0 flex-1 flex-col">
               {screen === 'project-list' && <ProjectsView />}
               {screen === 'notes' && <NotesView />}
+              {screen === 'dashboard' && <DashboardView />}
               {screen === 'hc-terminals' && <HcTerminals />}
               {screen === 'processes' && <ProcessManager />}
               {screen === 'settings' && <SettingsView section={settingsSection} />}

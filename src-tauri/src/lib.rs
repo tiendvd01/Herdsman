@@ -30,6 +30,7 @@ mod session_metadata;
 pub mod session_sleep;
 pub mod state;
 pub mod store;
+mod usage;
 
 use parking_lot::Mutex;
 use state::AppState;
@@ -615,6 +616,7 @@ pub fn run() {
             commands::sessions::session_list_models,
             commands::sessions::session_list_commands,
             commands::sessions::account_usage,
+            usage::usage_report,
             commands::sessions::session_set_model,
             commands::sessions::session_set_fast_mode,
             commands::sessions::session_switch_agent,

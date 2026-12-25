@@ -41,6 +41,8 @@
     { "value": { "type": "user_message", "text": "Legacy image", "images": [{ "media_type": "image/png" }], "source": "app", "seq": 2, "ts": 20 }, "disposition": "known" },
     { "value": { "type": "tool_result", "tool_use_id": "t1", "is_error": false, "content": "Legacy text", "seq": 3, "ts": 30 }, "disposition": "known" },
     { "value": { "type": "turn_end", "interrupted": false, "usage": { "input_tokens": 4, "output_tokens": 2 }, "cost_usd": null, "duration_ms": null, "seq": 4, "ts": 40 }, "disposition": "known" },
+    { "value": { "type": "turn_end", "interrupted": false, "usage": null, "model_usage": { "claude-opus": { "inputTokens": 4, "outputTokens": 2, "cacheReadInputTokens": 10, "cacheCreationInputTokens": 1 } }, "seq": 4, "ts": 40 }, "disposition": "known" },
+    { "value": { "type": "turn_end", "interrupted": false, "model_usage": [], "seq": 4, "ts": 40 }, "disposition": "invalid" },
     { "value": { "type": "tool_result", "tool_use_id": "t1", "is_error": false, "content": "Preview", "parts": [{ "kind": "image", "media_type": "image/png", "data_b64": "AA==" }, { "kind": "json", "value": null }, { "kind": "future_media", "provider_field": 1 }], "seq": 2, "ts": 20 }, "disposition": "known" },
     { "value": { "type": "tool_result", "tool_use_id": "t1", "is_error": false, "content": "Preview", "parts": [{ "kind": "text", "text": 7 }], "seq": 2, "ts": 20 }, "disposition": "invalid" },
     { "value": { "type": "tool_result", "tool_use_id": "t1", "is_error": false, "content": "Preview", "content_ref": { "id": "f1", "bytes": 50 }, "seq": 2, "ts": 20 }, "disposition": "known" },

@@ -3,6 +3,7 @@ import { Channel, invoke } from '@tauri-apps/api/core';
 import { sessionScroll } from './sessionScroll';
 import type {
   AccountUsageSnapshot,
+  UsageRow,
   AgentEvent,
   ModelList,
   ModelOption,
@@ -536,6 +537,8 @@ export const api = {
   sessionFork: (id: string, requestId: string, throughSeq?: number) => invoke<Session>('session_fork', { id, requestId, throughSeq }),
   sessionListCommands: (id: string) => invoke<{ commands: SlashCommandInfo[] }>('session_list_commands', { id }),
   accountUsage: (provider: string) => invoke<AccountUsageSnapshot | null>('account_usage', { provider }),
+  /** The tokens of agent turns since a time, by hour, session, provider and model. */
+  usageReport: (since: number) => invoke<UsageRow[]>('usage_report', { since }),
   sessionSetModel: (id: string, model: string) => invoke<void>('session_set_model', { id, model }),
   sessionSetFastMode: (id: string, enabled: boolean) => invoke<void>('session_set_fast_mode', { id, enabled }),
   /** Gives the session to another provider, or leaves it as it is and says why. */

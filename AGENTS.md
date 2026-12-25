@@ -27,6 +27,10 @@ Run only the tests related to your change, not a full suite each time: full runs
 
 Use short imperative commit subjects, such as “Add session history side panel.” In pull requests, explain the user-facing change and list the checks you ran. Link related issues when available and include screenshots for visible UI changes.
 
+## Worktrees
+
+A git worktree of this project builds its own Rust `target/` and installs its own `node_modules`, which take several gigabytes. Work in the main checkout unless a worktree is really needed. When you create one, remove it with `git worktree remove` as soon as its work is merged or dropped, in the same task.
+
 ## Code Navigation
 
 If `.codegraph/` exists at the repository root, use `codegraph_explore` or `codegraph explore "<symbol or question>"` before text search or file reads when locating or understanding code. If the index is absent, use normal repository search.

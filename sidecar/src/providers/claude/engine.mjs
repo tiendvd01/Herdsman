@@ -427,6 +427,11 @@ export function createClaudeEngine(ctx, runQuery = query) {
         ...(msg.total_cost_usd != null && { cost_scope: 'session' }),
         duration_ms: msg.duration_ms ?? null,
         model: lastTurnModel ?? model ?? undefined,
+        // Cumulative within the conversation and with subagents and compaction; the app counts the difference to the last turn.
+        ...(msg.modelUsage && { model_usage: Object.fromEntries(Object.entries(msg.modelUsage).map(([name, m]) => [name, {
+          inputTokens: m.inputTokens ?? 0, outputTokens: m.outputTokens ?? 0,
+          cacheReadInputTokens: m.cacheReadInputTokens ?? 0, cacheCreationInputTokens: m.cacheCreationInputTokens ?? 0,
+        }])) }),
       });
       const completed = !interrupted && !isError && !unconfirmedSteer;
       unconfirmedSteer = false;

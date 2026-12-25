@@ -3,10 +3,36 @@
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
 import { emit } from '@tauri-apps/api/event';
 import type { GitIndexStatus, TerminalRef } from './api';
-import type { AccountUsageSnapshot, OrchestrationWorker, Place, Project, ProjectAction, ProjectSettings, Provider, ProviderStatus, Session, SessionStatus, UserQuestion, Worktree } from './types';
+import type { AccountUsageSnapshot, OrchestrationWorker, Place, Project, ProjectAction, ProjectSettings, Provider, ProviderStatus, Session, SessionStatus, UsageRow, UserQuestion, Worktree } from './types';
 import { useSessionStore } from '@/stores/useSessionStore';
 
 const now = Date.now();
+/** Token rows of the Dashboard for 90 days: three providers, a removed project and one deleted for good. */
+const usageRows = (since: number): UsageRow[] => {
+  const kinds = [
+    { provider_id: 'claude', engine: 'claude', model: 'claude-opus-5-5', scale: 1 },
+    { provider_id: 'claude', engine: 'claude', model: 'claude-haiku-5-5', scale: 0.3 },
+    { provider_id: 'personal', engine: 'claude', model: 'claude-sonnet-5-5', scale: 0.6 },
+    { provider_id: 'codex', engine: 'codex', model: 'codex-preview', scale: 0.5 },
+  ];
+  const places = [
+    { project_id: 'p1', project_name: 'herdsman', project_removed: false },
+    { project_id: 'p2', project_name: 'api-server', project_removed: false },
+    { project_id: 'p3', project_name: 'docs-site', project_removed: true },
+    { project_id: 'p-gone', project_name: null, project_removed: false },
+  ];
+  const rows: UsageRow[] = [];
+  const top = Math.floor(Date.now() / 36e5) * 36e5;
+  for (let hour = top, step = 0; hour >= since && step < 90 * 24; hour -= 36e5, step++) {
+    if ((step * 7) % 5 > 1) continue;
+    const kind = kinds[step % kinds.length];
+    const place = places[(step >> 3) % places.length];
+    const base = Math.round(((step * 2654435761) % 1000 + 200) * 40 * kind.scale);
+    rows.push({ hour, session_id: `usage-${place.project_id}-${step % 9}`, ...place, provider_id: kind.provider_id, engine: kind.engine, model: kind.model,
+      input_tokens: Math.round(base * 0.1), cache_read_tokens: Math.round(base * 0.8), cache_write_tokens: Math.round(base * 0.05), output_tokens: Math.round(base * 0.05) });
+  }
+  return rows;
+};
 const claudeUsage = (): AccountUsageSnapshot => ({ ts: Date.now(), limits: {
   five_hour: { pct: 83, resets_at: new Date(now + 2 * 3600e3 + 600e3).toISOString() },
   seven_day: { pct: 12, resets_at: new Date(now + 3 * 86400e3).toISOString() },
@@ -262,6 +288,8 @@ export function installDevMock() {
     (cmd, args) => {
       const a = (args ?? {}) as Record<string, string>;
       switch (cmd) {
+        case 'usage_report':
+          return usageRows(Number(a.since));
         case 'account_usage':
           return a.provider === 'claude' ? claudeUsage() : null;
         case 'provider_list':

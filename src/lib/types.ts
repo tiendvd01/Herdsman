@@ -315,6 +315,24 @@ export interface AccountUsageSnapshot {
   ts: number;
   limits: UsageLimits;
 }
+/** The tokens of one session, provider and model in one UTC hour, as `usage_report` returns them. */
+export interface UsageRow {
+  /** The start of the hour, in milliseconds. */
+  hour: number;
+  session_id: string;
+  project_id: string;
+  /** Null when the project was deleted for good. */
+  project_name: string | null;
+  project_removed: boolean;
+  provider_id: string;
+  engine: string;
+  model: string;
+  /** Without cache reads and cache writes. */
+  input_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  output_tokens: number;
+}
 
 export interface ChatAttachment {
   kind?: 'file';
