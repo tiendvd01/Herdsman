@@ -34,11 +34,12 @@ export function ImagePreview({ image, onClose }: { image: ImageSelection | null;
   );
 }
 
-export function ImageThumbnail({ src, label, caption, className, onSelect }: {
+export function ImageThumbnail({ src, label, caption, className, imageClassName, onSelect }: {
   src: string;
   label: string;
   caption?: string;
   className?: string;
+  imageClassName?: string;
   onSelect: (image: ImageSelection) => void;
 }) {
   const [failedSrc, setFailedSrc] = useState<string>();
@@ -50,7 +51,7 @@ export function ImageThumbnail({ src, label, caption, className, onSelect }: {
       className={cn('inline-flex shrink-0 cursor-pointer overflow-hidden rounded-md border-[1.5px] border-edge focus-visible:outline-offset-1', className)}
       onClick={(event) => onSelect({ src, label, trigger: event.currentTarget })}
     >
-      <img src={src} alt="" className={cn('object-cover', caption ? 'size-5 rounded-sm' : 'size-full')} onError={() => setFailedSrc(src)} />
+      <img src={src} alt="" className={cn('object-cover', caption ? 'size-5 rounded-sm' : 'size-full', imageClassName)} onError={() => setFailedSrc(src)} />
       {caption && <TruncatedText className="max-w-[160px] truncate font-mono">{caption}</TruncatedText>}
     </button>
   );

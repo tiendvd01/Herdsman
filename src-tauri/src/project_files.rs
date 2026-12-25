@@ -8,6 +8,7 @@ use std::process::{Command, Stdio};
 
 const QUICK_OPEN_LIMIT: usize = 100;
 const MAX_BYTES: usize = 2 * 1024 * 1024;
+const MAX_PICTURE_BYTES: u64 = 20 * 1024 * 1024;
 static SAVE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[derive(Serialize)]
@@ -348,6 +349,21 @@ pub fn read_reference(
     Ok((shown, document))
 }
 
+/// The bytes of a picture that a message names, also outside the folder.
+pub fn read_picture(root: &Path, reference: &Path) -> AppResult<Vec<u8>> {
+    let (path, _) = resolve_reference(root, reference, true)?;
+    let extension = path.extension().and_then(|name| name.to_str()).unwrap_or_default().to_ascii_lowercase();
+    if !crate::project_icon::TYPES.contains(&extension.as_str()) {
+        return Err(AppError::new("unsupported_file", "This file is not a picture."));
+    }
+    let mut bytes = Vec::new();
+    open_file(&path)?.take(MAX_PICTURE_BYTES + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_PICTURE_BYTES {
+        return Err(AppError::new("unsupported_file", "Pictures larger than 20 MiB cannot be shown."));
+    }
+    Ok(bytes)
+}
+
 pub fn read_absolute(path: &Path) -> AppResult<Document> {
     if !path.is_absolute() {
         return Err(AppError::new(
@@ -551,6 +567,27 @@ mod tests {
             assert!(read_reference(&root, Path::new("alias.txt"), false).is_err());
             assert!(!reference_exists(&root, Path::new("alias.txt"), false));
         }
+    }
+
+    #[test]
+    fn reads_pictures_anywhere_and_nothing_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("root");
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("in.PNG"), b"in").unwrap();
+        let outside = dir.path().join("out.webp");
+        fs::write(&outside, b"out").unwrap();
+        fs::write(root.join("key.txt"), b"secret").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(root.join("key.txt"), root.join("alias.png")).unwrap();
+        fs::File::create(root.join("huge.png")).unwrap().set_len(MAX_PICTURE_BYTES + 1).unwrap();
+
+        assert_eq!(read_picture(&root, Path::new("in.PNG")).unwrap(), b"in");
+        assert_eq!(read_picture(&root, &outside).unwrap(), b"out");
+        for name in ["key.txt", "alias.png", "huge.png"] {
+            assert_eq!(read_picture(&root, Path::new(name)).unwrap_err().code, "unsupported_file", "{name}");
+        }
+        assert!(read_picture(&root, Path::new("missing.png")).is_err());
     }
 
     #[test]

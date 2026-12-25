@@ -48,3 +48,14 @@ A plan that an agent proposes SHALL show as it reads, with a button to copy it. 
 #### Scenario: Approved plan
 - **WHEN** the user approves a plan and the agent finishes the work
 - **THEN** the plan is still on view between the message of the user and the answer
+
+### Requirement: Pictures show in the conversation
+A picture that a reply names by the path of a file SHALL show in the reply, also when the file is outside the folder of the session. What an agent looked at SHALL show as thumbnails below its steps, without opening a step. Choosing a picture SHALL show it in full. When a file is gone, its place SHALL say so.
+
+#### Scenario: Before and after
+- **WHEN** a reply has a table with a picture in each cell
+- **THEN** both pictures show side by side in the table
+
+#### Scenario: Screenshots that the agent checked
+- **WHEN** an agent has read three screenshots
+- **THEN** three thumbnails show below its steps, until the work of the turn is folded

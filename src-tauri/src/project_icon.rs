@@ -51,7 +51,7 @@ const PAGES: &[&str] = &[
     "frontend/index.html",
 ];
 
-const TYPES: [&str; 8] = ["svg", "png", "ico", "jpg", "jpeg", "webp", "gif", "avif"];
+pub(crate) const TYPES: [&str; 8] = ["svg", "png", "ico", "jpg", "jpeg", "webp", "gif", "avif"];
 const MAX_BYTES: u64 = 2 * 1024 * 1024;
 /// The icon of a page is in its head.
 const PAGE_BYTES: u64 = 128 * 1024;

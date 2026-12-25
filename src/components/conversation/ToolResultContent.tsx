@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button';
 import { api } from '@/lib/api';
 import type { ToolContentRef, ToolResult, ToolResultPart } from '@/lib/types';
 
-const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+export const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 const CHUNK_BYTES = 128 * 1024;
 const MAX_BYTES = 8 * 1024 * 1024;
 
@@ -23,7 +23,8 @@ function Parts({ parts, renderText }: { parts: ToolResultPart[]; renderText: (te
   });
 }
 
-async function readParts(sessionId: string, reference: ToolContentRef): Promise<ToolResultPart[]> {
+/** The whole result of a tool, which is stored beside the events when it is long. */
+export async function readParts(sessionId: string, reference: ToolContentRef): Promise<ToolResultPart[]> {
   const { id, bytes } = reference;
   if (!Number.isSafeInteger(bytes) || bytes <= 0 || bytes > MAX_BYTES) throw new Error('Invalid tool result');
   const buffer = new Uint8Array(bytes);

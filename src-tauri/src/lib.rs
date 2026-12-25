@@ -687,6 +687,7 @@ pub fn run() {
             commands::files::editor_lsp_close,
             commands::files::session_file_read,
             commands::files::session_file_exists,
+            commands::files::session_file_image,
             commands::files::session_file_reveal,
             commands::files::absolute_file_read,
             commands::files::absolute_files_search,

@@ -180,6 +180,17 @@ pub async fn session_file_read(
 }
 
 #[tauri::command]
+pub async fn session_file_image(st: St<'_>, session_id: String, path: String) -> AppResult<tauri::ipc::Response> {
+    let session = store::session_get(&st.db.lock(), &session_id)?;
+    tokio::task::spawn_blocking(move || {
+        crate::project_files::read_picture(Path::new(&session.work_dir), Path::new(&path))
+    })
+    .await
+    .map_err(|error| AppError::new("file_task", error.to_string()))?
+    .map(tauri::ipc::Response::new)
+}
+
+#[tauri::command]
 pub async fn session_file_reveal(st: St<'_>, session_id: String, path: String) -> AppResult<()> {
     let session = store::session_get(&st.db.lock(), &session_id)?;
     tokio::task::spawn_blocking(move || {

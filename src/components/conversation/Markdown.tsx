@@ -13,6 +13,7 @@ import { CodeBlock } from './CodeBlock';
 import { CopyButton } from './CopyButton';
 import { Mermaid } from './Mermaid';
 import { Chart } from './Chart';
+import { FileImage } from './SessionImages';
 import { WebLink } from './WebLink';
 import { FileLink, fileReference, type OpenFile, markdownFilePath, rehypeFileLinks } from './fileLinks';
 import { insightDetails, openedDetails, remarkDetails } from './markdownDetails';
@@ -97,6 +98,10 @@ function makeComponents(streaming: boolean, sessionId?: string, openFile?: OpenF
       </summary>
     ),
     input: ({ checked }) => <TaskBox checked={checked} />,
+    img: ({ src, alt }) => {
+      const path = markdownFilePath(src);
+      return path && sessionId ? <FileImage sessionId={sessionId} path={path} alt={alt} /> : <img src={src} alt={alt} />;
+    },
   };
 }
 
