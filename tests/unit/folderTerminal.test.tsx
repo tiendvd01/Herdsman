@@ -200,10 +200,9 @@ describe('terminals of the folder on view', () => {
     await waitFor(() => expect(vi.mocked(api.projectActionRun)).toHaveBeenLastCalledWith(folder('s3', WORKTREE), 'dev'));
   });
 
-  it('keeps the terminals of a worktree apart, and Neovim out of both lists', async () => {
+  it('keeps the terminals of a worktree apart', async () => {
     vi.mocked(api.folderTerminalList).mockImplementation(async (folder) => pathOf(folder) === PROJECT ? [
       { address: 'existing', state: 'live' },
-      { address: 'nvim', state: 'live', labels: { 'herdsman.nvim_socket': '/tmp/nvim' } },
     ] : []);
     vi.mocked(api.folderTerminalCreate).mockResolvedValueOnce({ address: 'worktree-shell', state: 'live' });
     renderPane();

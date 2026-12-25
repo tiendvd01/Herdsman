@@ -14,14 +14,9 @@ import { api, errMsg, type TerminalRef } from '@/lib/api';
 import { qk } from '@/lib/queries';
 import type { Folder } from '@/lib/types';
 import { useUiStore } from '@/stores/useUiStore';
-import { useFileStore } from '@/stores/useFileStore';
 import { cn } from '@/lib/utils';
 
 const TerminalView = lazy(() => import('./TerminalView'));
-
-export function isNeovimTerminal(terminal: TerminalRef) {
-  return !!terminal.labels?.['herdsman.nvim_socket'];
-}
 
 /** The name that the user gave a terminal, else that of its action, else its place among the terminals. */
 export const terminalName = ({ address, labels }: TerminalRef, names: Record<string, string>, place: number) =>
@@ -43,24 +38,6 @@ export async function cacheTerminal(client: QueryClient, { path }: Folder, termi
   void client.invalidateQueries({ queryKey });
 }
 
-/** Opens files in the one Neovim of a folder, which the drawer of the given view then shows. */
-export function useNeovim() {
-  const client = useQueryClient();
-  const open = useMutation({
-    mutationFn: ({ folder, path }: { view: string; folder: Folder; path: string }) => api.folderTerminalOpenNeovim(folder, path),
-    onSuccess: async (terminal, { view, folder }) => {
-      await cacheTerminal(client, folder, terminal);
-      useFileStore.getState().openNeovim(view, folder, terminal.address);
-    },
-    onError: (error) => toast(errMsg(error), 'error'),
-  });
-  return {
-    opening: open.isPending,
-    open: (view: string, folder: Folder, path: string) =>
-      useFileStore.getState().leave(view, () => open.mutate({ view, folder, path })),
-  };
-}
-
 function useFolderTerminals(folder: Folder, visible: boolean) {
   const queryKey = qk.folderTerminals(folder.path);
   const createKey = [...queryKey, 'create'];
@@ -75,7 +52,7 @@ function useFolderTerminals(folder: Folder, visible: boolean) {
     // terminals:changed and hc:connection refresh the list; each request starts an hc process.
     refetchInterval: ({ state }) => state.error ? 1000 : false,
   });
-  const terminals = list.isError ? [] : (list.data ?? []).filter((terminal) => !isNeovimTerminal(terminal));
+  const terminals = list.isError ? [] : list.data ?? [];
   const active = terminals.find(({ address }) => address === selected)?.address ?? terminals[0]?.address;
   const create = useMutation({
     mutationKey: createKey,
@@ -104,7 +81,7 @@ function useFolderTerminals(folder: Folder, visible: boolean) {
   return { terminals, active, setSelected, list, create, close, creating };
 }
 
-/** The terminals of a folder, which all its sessions share. Neovim is in the drawer instead. */
+/** The terminals of a folder, which all its sessions share. */
 export function TerminalPanel({ folder, visible }: { folder: Folder; visible: boolean }) {
   const { terminals, active, setSelected, list, create, close, creating } = useFolderTerminals(folder, visible);
   const id = useId();

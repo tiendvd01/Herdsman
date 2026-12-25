@@ -36,7 +36,6 @@ If Herdsman was open while you installed Node.js or `hc`, reopen it.
 | --- | --- | --- |
 | GitHub CLI (`gh`) | Pull requests and issues in the app | `brew install gh`, then `gh auth login` |
 | TypeScript language server | Type information on hover in the file editor | `npm install -g typescript-language-server typescript` |
-| Neovim | Opening files in Neovim | `brew install neovim` |
 
 **Settings → Integrations** shows which of these tools Herdsman found. The Claude and Codex CLIs are under **Settings → Providers**.
 

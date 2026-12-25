@@ -14,7 +14,7 @@ import { openFindInView } from '@/lib/findInView';
 import { IS_MAC } from '@/lib/platform';
 import { runZoomAction } from '@/lib/zoomShortcuts';
 import { api, errMsg } from '@/lib/api';
-import { cycleTheme, openClaudeConversation, openInNeovim, openInZed, openProject, openSession, requestClose, showNewSession } from '@/lib/actions';
+import { cycleTheme, openClaudeConversation, openInZed, openProject, openSession, requestClose, showNewSession } from '@/lib/actions';
 import { useSavedProjects, useSessionList } from '@/lib/queries';
 import { sessionPlace, sessionTime, sessionTitle, useView } from '@/lib/sessions';
 import { readProjectOrder } from '@/lib/useNavigationOrder';
@@ -89,7 +89,6 @@ export function CommandDialog() {
     }
     const onKey = (e: KeyboardEvent) => {
       if (e.isComposing || e.defaultPrevented || document.querySelector('[data-record-shortcut]')) return;
-      if (e.target instanceof Element && e.target.closest('[data-neovim-terminal]') && !(IS_MAC && e.metaKey)) return;
       const find = (e.code === 'KeyF' || e.key?.toLowerCase() === 'f') && !e.altKey && !e.shiftKey
         && (IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey);
       if (find && !isDialogOpen() && openFindInView(e.target)) {
@@ -103,7 +102,7 @@ export function CommandDialog() {
       if (!id) return;
       const { session, folder } = latest.current;
       const hasFolder = ui.screen === 'projects' && !!folder && !session?.folder_missing;
-      if ((id === 'open-in-zed' || id === 'open-in-neovim' || id === 'workspace-terminal') && !hasFolder) return;
+      if ((id === 'open-in-zed' || id === 'workspace-terminal') && !hasFolder) return;
       const zoom = id === 'in' || id === 'out' || id === 'reset' || id.startsWith('text-');
       const dialog = isDialogOpen();
       const insidePalette = ui.cmdOpen && (id === 'palette' || id === 'quick-open' || id === 'settings');
@@ -125,7 +124,6 @@ export function CommandDialog() {
         case 'new-session': if (ui.projectId) showNewSession(ui.projectId); break;
         case 'new-note': ui.setNoteDialog({}); break;
         case 'open-in-zed': if (folder) openInZed(folder); break;
-        case 'open-in-neovim': if (folder) openInNeovim(folder); break;
         case 'theme': cycleTheme(); break;
         case 'sidebar': toggleSidebar('left'); break;
         case 'side-panel': toggleSidebar('right'); break;

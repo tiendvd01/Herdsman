@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines the centre of the screen of a project, which shows one session with its title line and menu, and the drawer over the conversation in which the files, changes, Neovim and log of that session open.
+Defines the centre of the screen of a project, which shows one session with its title line and menu, and the drawer over the conversation in which the files, changes and log of that session open.
 
 ## Requirements
 
@@ -18,7 +18,7 @@ The screen of a project SHALL show one session at a time in its centre, without 
 - **THEN** the same part of the conversation is on view
 
 ### Requirement: Files open in a drawer over the conversation
-A file, the changes of a file, Neovim and the log of a session SHALL open in a drawer at the right side of the centre, over the conversation and one at a time. When the drawer closes, the conversation SHALL be where it was, and the focus SHALL return to the control that opened the drawer.
+A file, the changes of a file and the log of a session SHALL open in a drawer at the right side of the centre, over the conversation and one at a time. When the drawer closes, the conversation SHALL be where it was, and the focus SHALL return to the control that opened the drawer.
 
 #### Scenario: File from the conversation
 - **WHEN** the user chooses a file that the agent named in the conversation
@@ -37,7 +37,7 @@ A file, the changes of a file, Neovim and the log of a session SHALL open in a d
 - **THEN** the drawer shows that file
 
 ### Requirement: Esc closes the drawer
-Esc SHALL close the drawer, like its close button. While the focus is in the message box, in a terminal or in Neovim, Esc SHALL keep the meaning that it has there. When something inside the drawer can be closed with Esc, Esc SHALL close that first.
+Esc SHALL close the drawer, like its close button. While the focus is in the message box or in a terminal, Esc SHALL keep the meaning that it has there. When something inside the drawer can be closed with Esc, Esc SHALL close that first.
 
 #### Scenario: Reading a file
 - **WHEN** the drawer shows a file with the focus in it and the user presses Esc
@@ -70,13 +70,6 @@ What the drawer shows SHALL belong to the session in which it was opened. Select
 - **THEN** the drawer of the first session is not shown, and nothing is asked
 - **AND** the file is on view again with its edits when the user returns
 
-### Requirement: Neovim keeps its unsaved buffers
-The drawer SHALL NOT close Neovim, or replace it with something else, while Neovim has unsaved buffers. It SHALL stay open and say why.
-
-#### Scenario: Unsaved buffer
-- **WHEN** Neovim has an unsaved buffer and the user chooses the close button of the drawer
-- **THEN** Neovim stays open and the app says that there are unsaved changes
-
 ### Requirement: Terminals belong to a folder
 Terminals SHALL open in the side panel only, and all sessions that work in the same folder SHALL share them. The terminals of a worktree SHALL end when the user closes the last session of the worktree, and the app SHALL say so before. Those of the project folder SHALL keep running when a session is closed.
 
@@ -93,7 +86,7 @@ Terminals SHALL open in the side panel only, and all sessions that work in the s
 - **THEN** the terminal keeps running and is in the side panel of the new session chat
 
 ### Requirement: The actions of a session are in its menu
-A menu beside the title SHALL offer to open the folder of the session in Zed, in Neovim and in a terminal, to view the log, to rename the session and to close it. The context menu of a row in the list SHALL offer the same actions. Both SHALL open with the keyboard.
+A menu beside the title SHALL offer to open the folder of the session in Zed and in a terminal, to view the log, to rename the session and to close it. The context menu of a row in the list SHALL offer the same actions. Both SHALL open with the keyboard.
 
 #### Scenario: View the log
 - **WHEN** the user chooses "View log" in the menu of a session

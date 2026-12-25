@@ -1,21 +1,15 @@
-// Shows a file, changes, Neovim or the log of a session over its conversation.
-import { lazy, Suspense, useEffect, useRef, type ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { FileText, SquareTerminal, X } from 'lucide-react';
+// Shows a file, changes or the log of a session over its conversation.
+import { useEffect, useRef, type ReactNode } from 'react';
+import { FileText, X } from 'lucide-react';
 import { SessionLog } from '@/components/conversation/SessionLog';
 import { useDrawerWidth } from '@/components/layout/useDrawerWidth';
 import { Button } from '@/components/ui/button';
-import { Spinner } from '@/components/ui/spinner';
-import { api } from '@/lib/api';
-import { qk } from '@/lib/queries';
 import type { Folder, Session } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { useFileStore, type DrawerItem } from '@/stores/useFileStore';
 import { FileChanges } from './FileChanges';
 import { FileEditor } from './FileEditor';
 import { filePanelHeader } from './fileRows';
-
-const TerminalView = lazy(() => import('@/components/terminal/TerminalView'));
 
 export function FileDrawer({ view, session, folder, visible }: {
   /** undefined while it is not known what is on view. */
@@ -52,8 +46,8 @@ export function FileDrawer({ view, session, folder, visible }: {
     taken.current = opened;
     const focused = document.activeElement;
     if (!focused?.closest('[data-drawer]')) openers.current.set(view, focused);
-    if (item?.kind !== 'neovim') panel.current?.focus({ preventScroll: true });
-  }, [opened, view, item]);
+    panel.current?.focus({ preventScroll: true });
+  }, [opened, view]);
 
   useEffect(() => {
     if (view === undefined || !item || !visible) return;
@@ -69,12 +63,12 @@ export function FileDrawer({ view, session, folder, visible }: {
   }, [view, item, visible]);
 
   if (view === undefined || !item) return null;
-  const name = item.kind === 'neovim' ? 'Neovim' : item.kind === 'log' ? 'Log' : item.name;
+  const name = item.kind === 'log' ? 'Log' : item.name;
   const controls = (
     <>
       {expandButton}
       <Button variant="ghost" size="icon-sm" data-close-drawer="" aria-label={`Close ${name}`}
-        title={item.kind === 'neovim' ? 'Close Neovim' : `Close ${name} (Esc)`} onClick={() => useFileStore.getState().close(view)}>
+        title={`Close ${name} (Esc)`} onClick={() => useFileStore.getState().close(view)}>
         <X aria-hidden="true" />
       </Button>
     </>
@@ -88,7 +82,6 @@ export function FileDrawer({ view, session, folder, visible }: {
         {resizeHandle}
         {item.kind === 'file' ? <FileEditor key={item.id} view={view} file={item} folder={folder} controls={controls} />
           : item.kind === 'changes' ? <FileChanges key={item.id} item={item} controls={controls} />
-          : item.kind === 'neovim' ? <Neovim key={item.id} view={view} item={item} visible={visible} controls={controls} />
           : session && (
             <>
               <Header icon={<FileText />} name="Log" controls={controls} />
@@ -107,30 +100,5 @@ function Header({ icon, name, controls }: { icon: ReactNode; name: string; contr
       <h2 className="min-w-0 flex-1 truncate font-display text-[15px] font-extrabold">{name}</h2>
       {controls}
     </header>
-  );
-}
-
-function Neovim({ view, item, visible, controls }: {
-  view: string;
-  item: Extract<DrawerItem, { kind: 'neovim' }>;
-  visible: boolean;
-  controls: ReactNode;
-}) {
-  const { folder, address } = item;
-  const opened = useFileStore((s) => s.opened);
-  const { data: terminals, isFetching } = useQuery({
-    queryKey: qk.folderTerminals(folder.path), queryFn: () => api.folderTerminalList(folder),
-  });
-  const ended = !!terminals && !isFetching && !terminals.some((terminal) => terminal.address === address && terminal.state === 'live');
-  useEffect(() => {
-    if (ended) useFileStore.getState().release(view);
-  }, [ended, view]);
-  return (
-    <>
-      <Header icon={<SquareTerminal />} name="Neovim" controls={controls} />
-      <Suspense fallback={<Spinner label="Opening Neovim" className="m-3 text-muted-foreground" />}>
-        <TerminalView folder={folder} address={address} live visible={visible} neovim focusRequest={opened} />
-      </Suspense>
-    </>
   );
 }

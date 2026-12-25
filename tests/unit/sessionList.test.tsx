@@ -30,7 +30,6 @@ vi.mock('@/lib/api', () => ({
     folderTerminalStop: vi.fn(),
     openInRex: vi.fn(),
     openInZed: vi.fn(),
-    openNeovimInRex: vi.fn(),
     gitBranches: vi.fn(),
     projectSettingsGet: vi.fn(),
     sessionCreate: vi.fn(),
@@ -67,7 +66,6 @@ beforeEach(() => {
   vi.mocked(api.folderTerminalList).mockResolvedValue([]);
   vi.mocked(api.openInRex).mockResolvedValue(undefined);
   vi.mocked(api.openInZed).mockResolvedValue(undefined);
-  vi.mocked(api.openNeovimInRex).mockResolvedValue(undefined);
   vi.mocked(api.projectSettingsGet).mockResolvedValue({
     new_worktree: false, branch_instructions: null, default_branch_instructions: '', delete_on_close: false, delete_merged: false, delete_after_days: null,
   });
@@ -449,8 +447,6 @@ describe('menu', () => {
     const folder = { projectId: 'p1', sessionId: 'b', path: LOGIN.path };
     fireEvent.click((await openMenu('Second')).getByRole('menuitem', { name: 'Open in Zed' }));
     expect(api.openInZed).toHaveBeenCalledWith(folder);
-    fireEvent.click((await openMenu('Second')).getByRole('menuitem', { name: 'Open in Neovim' }));
-    expect(api.openNeovimInRex).toHaveBeenCalledWith(folder);
     fireEvent.click((await openMenu('Second')).getByRole('menuitem', { name: 'Open in Terminal' }));
     expect(api.openInRex).toHaveBeenCalledWith(folder);
     expect((await title('First')).getAttribute('aria-current')).toBe('page');
@@ -470,7 +466,7 @@ describe('menu', () => {
     list({ title: 'First', ...inLogin, folder_missing: true });
     renderSidebar();
     const menu = await openMenu('First');
-    for (const name of ['Open in Zed', 'Open in Neovim', 'Open in Terminal']) {
+    for (const name of ['Open in Zed', 'Open in Terminal']) {
       expect(menu.getByRole('menuitem', { name }).getAttribute('aria-disabled')).toBe('true');
     }
     expect(menu.getByRole('menuitem', { name: 'Settle session' }).getAttribute('aria-disabled')).toBeNull();
@@ -546,33 +542,19 @@ describe('closing', () => {
       { address: 't1', state: 'live' },
       { address: 't2', state: 'live' },
       { address: 't3', state: 'live', labels: { 'herdsman.action': 'setup', 'herdsman.action_name': 'Worktree setup' } },
-      { address: 'nvim', state: 'live', labels: { 'herdsman.nvim_socket': '/tmp/nvim' } },
     ]);
     useUiStore.setState({ terminalNames: { t1: 'Dev server' } });
     list({ id: 'a', title: 'Final task', ...inLogin }, { id: 'b', title: 'Other task' });
     renderSidebar();
     await close('Final task');
     const dialog = within(screen.getByRole('alertdialog'));
-    expect(await dialog.findByText('Dev server, Terminal 2, Worktree setup, Neovim')).toBeTruthy();
+    expect(await dialog.findByText('Dev server, Terminal 2, Worktree setup')).toBeTruthy();
     expect(dialog.getByRole<HTMLInputElement>('checkbox').checked).toBe(false);
     fireEvent.click(dialog.getByRole('button', { name: 'Settle session' }));
     await closed('Final task');
-    const folder = { projectId: 'p1', sessionId: 'a', path: LOGIN.path };
-    expect(api.folderTerminalStop).toHaveBeenCalledExactlyOnceWith(folder, 'nvim');
+    expect(api.folderTerminalStop).not.toHaveBeenCalled();
     expect(api.sessionClose).toHaveBeenCalledWith('a', undefined);
     expect(api.worktreeDirtyFiles).not.toHaveBeenCalled();
-  });
-
-  it('keeps the session when Neovim has unsaved changes', async () => {
-    vi.mocked(api.folderTerminalList).mockResolvedValue([{ address: 'nvim', state: 'live', labels: { 'herdsman.nvim_socket': '/tmp/nvim' } }]);
-    vi.mocked(api.folderTerminalStop).mockRejectedValue('Save the changes in Neovim first.');
-    list({ title: 'Final task', ...inLogin });
-    renderSidebar();
-    await close('Final task');
-    fireEvent.click(screen.getByRole('button', { name: 'Settle session' }));
-    expect(await screen.findByText('Save the changes in Neovim first.')).toBeTruthy();
-    expect(api.sessionClose).not.toHaveBeenCalled();
-    expect(screen.getByRole('alertdialog')).toBeTruthy();
   });
 
   it('preselects deleting the worktree when the project says so', async () => {

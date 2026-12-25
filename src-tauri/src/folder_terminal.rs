@@ -7,9 +7,7 @@ use parking_lot::Mutex;
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
 use std::collections::HashMap;
 use std::io::{Read, Write};
-use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
@@ -126,152 +124,6 @@ pub(crate) async fn folder_terminal_create(
     create(st.hc()?, &folder).await
 }
 
-const NVIM_SOCKET: &str = "herdsman.nvim_socket";
-const NVIM_NATIVE_TUI: &str = "herdsman.nvim_native_tui";
-
-fn find_neovim(terminals: Vec<Terminal>) -> Option<(Terminal, String)> {
-    terminals.into_iter().find_map(|terminal| {
-        if terminal.label(NVIM_NATIVE_TUI) != Some("1") {
-            return None;
-        }
-        let socket = terminal.label(NVIM_SOCKET)?.to_owned();
-        Some((terminal, socket))
-    })
-}
-
-async fn wait_for_neovim(socket: &str) -> AppResult<()> {
-    tokio::time::timeout(Duration::from_secs(5), async {
-        while tokio::net::UnixStream::connect(socket).await.is_err() {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .map_err(|_| AppError::new("nvim_timeout", "Neovim did not open its connection."))
-}
-
-async fn open_neovim_buffer(bin: &Path, socket: &str, path: &str) -> AppResult<()> {
-    wait_for_neovim(socket).await?;
-    let json = serde_json::to_string(path)?.replace('\'', "''");
-    let open = format!("execute('hide buffer ' . bufadd(json_decode('{json}')))");
-    let output = tokio::time::timeout(
-        Duration::from_secs(10),
-        tokio::process::Command::new(bin)
-            .args(["--server", socket, "--remote-expr", &open])
-            .kill_on_drop(true)
-            .output(),
-    )
-    .await
-    .map_err(|_| AppError::new("nvim_timeout", "Neovim did not respond."))??;
-    if !output.status.success() {
-        return Err(AppError::new(
-            "nvim_open",
-            String::from_utf8_lossy(&output.stderr).trim(),
-        ));
-    }
-    Ok(())
-}
-
-pub(crate) fn neovim_on_path() -> Option<std::path::PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
-
-    // App startup already imports the login shell PATH.
-    std::env::split_paths(&std::env::var_os("PATH")?)
-        .filter(|dir| dir.is_absolute())
-        .map(|dir| dir.join("nvim"))
-        .find(|bin| {
-            bin.metadata().is_ok_and(|metadata| {
-                metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
-            })
-        })
-}
-
-async fn start_neovim(hc: &Hc, folder: &Folder, bin: &Path, path: &str) -> AppResult<Terminal> {
-    // Unix sockets have a short path limit and Neovim's RPC must stay private to this user.
-    let socket_dir = tempfile::Builder::new()
-        .prefix("herdsman-nvim-")
-        .tempdir_in("/tmp")?;
-    let socket = socket_dir.path().join("nvim");
-    let socket = socket.to_string_lossy();
-    let cleanup = concat!(
-        "lua local socket = vim.v.servername; vim.api.nvim_create_autocmd('VimLeave', { callback = function() ",
-        "if vim.fn.serverstop(socket) == 1 then vim.fn.delete(vim.fn.fnamemodify(socket, ':h'), 'd') end end })",
-    );
-    // hc runs programs with the server's environment. Use Herdsman's login-shell PATH for LSP tools.
-    let mut argv = vec!["/usr/bin/env".into()];
-    if let Ok(path) = std::env::var("PATH") {
-        argv.push(format!("PATH={path}"));
-    }
-    argv.extend([
-        bin.to_string_lossy().into_owned(),
-        "--embed".into(),
-        "--listen".into(),
-        socket.to_string(),
-        "--cmd".into(),
-        cleanup.into(),
-        "--".into(),
-        path.into(),
-    ]);
-    // hc owns the editor across app restarts. A remote UI attachment only owns its viewer.
-    let mut labels = labels(folder);
-    labels.extend([
-        (NVIM_SOCKET, socket.to_string()),
-        (NVIM_NATIVE_TUI, "1".into()),
-    ]);
-    let mut terminal = hc.run(&argv, &folder.work_dir, &labels).await?;
-    if let Err(error) = wait_for_neovim(&socket).await {
-        if let Err(cleanup) = stop(hc, terminal.clone()).await {
-            let _ = socket_dir.keep();
-            return Err(AppError::new(
-                "nvim_start_cleanup",
-                format!(
-                    "{} Could not stop terminal {}: {}",
-                    error.message, terminal.address, cleanup.message
-                ),
-            ));
-        }
-        return Err(error);
-    }
-    terminal
-        .labels
-        .insert(NVIM_SOCKET.into(), socket.into_owned());
-    terminal.labels.insert(NVIM_NATIVE_TUI.into(), "1".into());
-    let _ = socket_dir.keep();
-    Ok(terminal)
-}
-
-#[tauri::command]
-pub(crate) async fn folder_terminal_open_neovim(
-    st: St<'_>,
-    project_id: String,
-    session_id: Option<String>,
-    path: String,
-) -> AppResult<Terminal> {
-    let lifecycle = LIFECYCLE.lock().await;
-    let folder = file_root(&st.db.lock(), &project_id, session_id.as_deref())?;
-    let (path, _) =
-        crate::project_files::resolve_inside(Path::new(&folder.work_dir), Path::new(&path))?;
-    if !path.is_file() {
-        return Err(AppError::new("unsupported_file", "Choose a regular file."));
-    }
-    let path = path
-        .to_str()
-        .ok_or_else(|| AppError::new("invalid_path", "Choose a UTF-8 file path."))?;
-    let hc = st.hc()?;
-    let bin = neovim_on_path().ok_or_else(|| {
-        AppError::new(
-            "nvim_unavailable",
-            "Install Neovim and make nvim available on your shell PATH.",
-        )
-    })?;
-    let terminal = find_neovim(list(hc, &folder.work_dir, false).await?);
-    let Some((terminal, socket)) = terminal else {
-        return start_neovim(hc, &folder, &bin, path).await;
-    };
-    drop(lifecycle);
-    open_neovim_buffer(&bin, &socket, path).await?;
-    Ok(terminal)
-}
-
 #[tauri::command]
 pub(crate) async fn folder_terminal_list(
     st: St<'_>,
@@ -280,46 +132,6 @@ pub(crate) async fn folder_terminal_list(
 ) -> AppResult<Vec<Terminal>> {
     let folder = file_root(&st.db.lock(), &project_id, session_id.as_deref())?;
     list(st.hc()?, &folder.work_dir, false).await
-}
-
-async fn close_neovim(hc: &Hc, dir: &str, address: &str) -> AppResult<()> {
-    let _lifecycle = LIFECYCLE.lock().await;
-    let terminal = owned_terminal(hc, dir, address).await?;
-    if terminal.state != "live" {
-        return hc.rm(address).await;
-    }
-    let socket = terminal
-        .label(NVIM_SOCKET)
-        .ok_or_else(|| AppError::new("nvim_unavailable", "Neovim socket is missing."))?;
-    let bin = neovim_on_path().ok_or_else(|| {
-        AppError::new("nvim_unavailable", "Neovim is no longer available on PATH.")
-    })?;
-    wait_for_neovim(socket).await?;
-    tokio::time::timeout(Duration::from_secs(5), async {
-        let output = tokio::process::Command::new(bin)
-            .args([
-                "--server",
-                socket,
-                "--remote-expr",
-                "execute('try | qall | catch | echo v:exception | endtry')",
-            ])
-            .kill_on_drop(true)
-            .output()
-            .await?;
-        let message = String::from_utf8_lossy(&output.stdout);
-        if output.status.success() && !message.trim().is_empty() {
-            return Err(AppError::new("nvim_close", message.trim()));
-        }
-
-        // A successful :qall disconnects the RPC client before it can get a reply.
-        while hc.get(address).await?.state == "live" {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-        Ok(())
-    })
-    .await
-    .map_err(|_| AppError::new("nvim_timeout", "Neovim did not exit."))??;
-    hc.rm(address).await
 }
 
 #[tauri::command]
@@ -331,11 +143,7 @@ pub(crate) async fn folder_terminal_stop(
 ) -> AppResult<()> {
     let folder = file_root(&st.db.lock(), &project_id, session_id.as_deref())?;
     let hc = st.hc()?;
-    let terminal = owned_terminal(hc, &folder.work_dir, &address).await?;
-    if terminal.label(NVIM_NATIVE_TUI) == Some("1") {
-        return close_neovim(hc, &folder.work_dir, &address).await;
-    }
-    stop(hc, terminal).await
+    stop(hc, owned_terminal(hc, &folder.work_dir, &address).await?).await
 }
 
 fn size(rows: u16, cols: u16) -> PtySize {
@@ -376,15 +184,6 @@ fn hc_attach_command(hc: &Hc, address: &str) -> CommandBuilder {
     cmd
 }
 
-async fn neovim_attach_command(bin: &Path, socket: &str) -> AppResult<CommandBuilder> {
-    wait_for_neovim(socket).await?;
-    // Let Neovim draw directly into the PTY of its view at the current dimensions.
-    let mut cmd = CommandBuilder::new(bin);
-    cmd.args(["--server", socket, "--remote-ui"]);
-    cmd.env("COLORTERM", "truecolor");
-    Ok(cmd)
-}
-
 async fn start_view(
     hc: &Hc,
     viewers: &Viewers,
@@ -397,17 +196,7 @@ async fn start_view(
     if terminal.state != "live" {
         return Err(AppError::new("terminal_ended", "The terminal has ended."));
     }
-    let cmd = if terminal.label(NVIM_NATIVE_TUI) == Some("1") {
-        let socket = terminal
-            .label(NVIM_SOCKET)
-            .ok_or_else(|| AppError::new("nvim_unavailable", "Neovim socket is missing."))?;
-        let bin = neovim_on_path().ok_or_else(|| {
-            AppError::new("nvim_unavailable", "Neovim is no longer available on PATH.")
-        })?;
-        neovim_attach_command(&bin, socket).await?
-    } else {
-        hc_attach_command(hc, &terminal.address)
-    };
+    let cmd = hc_attach_command(hc, &terminal.address);
 
     let key = (window.label().to_owned(), id);
     let mut entries = viewers.entries.lock();
@@ -629,165 +418,6 @@ const REX_SCRIPT: &str = r#"on run argv
 end run"#;
 
 #[tauri::command]
-pub(crate) async fn open_neovim_in_rex(
-    st: St<'_>,
-    project_id: String,
-    session_id: Option<String>,
-) -> AppResult<()> {
-    static REX_NEOVIM_LIFECYCLE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-    let _lifecycle = REX_NEOVIM_LIFECYCLE.lock().await;
-    let folder = file_root(&st.db.lock(), &project_id, session_id.as_deref())?;
-    let cwd = Path::new(&folder.work_dir)
-        .canonicalize()
-        .map_err(|_| AppError::new("invalid_path", "The folder is unavailable."))?;
-    let app_path = rex_neovim_output(
-        tokio::process::Command::new("/usr/bin/osascript")
-            .args(["-e", r#"POSIX path of (path to application "Rex")"#]),
-    )
-    .await?;
-    let rex = Path::new(app_path.trim_end_matches('\n'))
-        .join("Contents/Helpers/Rex Server.rex/Contents/MacOS/rex");
-    let editor_pids = tokio::task::spawn_blocking({
-        let cwd = cwd.clone();
-        move || neovim_terminal_pids(&cwd)
-    })
-    .await
-    .map_err(|error| AppError::new("rex_unavailable", error.to_string()))?;
-    let args = serde_json::to_string(&serde_json::json!({ "editor_pids": editor_pids }))?;
-    let session = rex_neovim_output(
-        tokio::process::Command::new(rex)
-            .env_remove("REX_SERVER")
-            .env_remove("REX_SESSION")
-            .env_remove("REX_BLOCK")
-            .args(["do", "-e", REX_FIND_NEOVIM, "--args", &args, "--json"]),
-    )
-    .await?;
-    let session: String = serde_json::from_str(&session)?;
-    let mut show = tokio::process::Command::new("/usr/bin/osascript");
-    show.args(["-e", REX_NEOVIM_SCRIPT, "--", &session]);
-    if session.is_empty() {
-        let name = store::project_get(&st.db.lock(), &project_id)?.name;
-        let bin = neovim_on_path().ok_or_else(|| {
-            AppError::new(
-                "nvim_unavailable",
-                "Install Neovim and make nvim available on your shell PATH.",
-            )
-        })?;
-        show.arg(name).arg(cwd).arg(bin);
-    }
-    rex_neovim_output(&mut show).await?;
-    Ok(())
-}
-
-fn neovim_terminal_pids(cwd: &Path) -> std::collections::HashSet<u32> {
-    use sysinfo::{ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System, UpdateKind};
-
-    let mut system = System::new();
-    system.refresh_processes_specifics(
-        ProcessesToUpdate::All,
-        true,
-        ProcessRefreshKind::nothing().with_cwd(UpdateKind::Always).without_tasks(),
-    );
-    let mut pids = std::collections::HashSet::new();
-    for editor in system.processes().values().filter(|process| {
-        process.name() == "nvim"
-            && process.cwd() == Some(cwd)
-            && !matches!(process.status(), ProcessStatus::Dead | ProcessStatus::Zombie)
-    }) {
-        pids.insert(editor.pid().as_u32());
-        // Rex may report the terminal's login process while Neovim is running below it.
-        let mut child = editor;
-        while let Some(parent_id) = child.parent() {
-            let Some(parent) = system.process(parent_id) else {
-                break;
-            };
-            if parent.start_time() > child.start_time() || !pids.insert(parent_id.as_u32()) {
-                break;
-            }
-            if parent.name() == "login" {
-                break;
-            }
-            child = parent;
-        }
-    }
-    pids
-}
-
-async fn rex_neovim_output(command: &mut tokio::process::Command) -> AppResult<String> {
-    let output = tokio::time::timeout(Duration::from_secs(15), command.kill_on_drop(true).output())
-        .await
-        .map_err(|_| AppError::new("rex_unavailable", "Rex did not respond."))?
-        .map_err(|error| AppError::new("rex_unavailable", format!("Could not launch Rex: {error}")))?;
-    if !output.status.success() {
-        return Err(AppError::new(
-            "rex_unavailable",
-            format!(
-                "Could not open Neovim in Rex: {}",
-                String::from_utf8_lossy(&output.stderr).trim()
-            ),
-        ));
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
-}
-
-const REX_FIND_NEOVIM: &str = r#"
-local editor_pids = {}
-for _, pid in ipairs(rex.args.editor_pids) do editor_pids[pid] = true end
-if next(editor_pids) == nil then return "" end
-
-local terminal = "com.superlogical.terminal"
-local host = assert(rex.call("server.status")).host_id
-local sessions = assert(rex.call("session.list")).sessions or {}
-
-for _, session in ipairs(sessions) do
-  local session_id = session.session_id
-  if rex.session.attach{session_id = session_id} then
-    local listing = rex.session.list_blocks{session_id = session_id}
-    for _, block in ipairs(listing and listing.blocks or {}) do
-      if block.placement == "placed" and block.creator_name == terminal and block.host_id == host then
-        local target = {session_id = session_id, block_id = block.block_id}
-        local process = rex.block.call(terminal, "process", target)
-        if process and not process.last_exit and process.child
-          and editor_pids[process.child.pid] and rex.session.focus_block(target) then
-          return session_id
-        end
-      end
-    end
-  end
-end
-return ""
-"#;
-
-const REX_NEOVIM_SCRIPT: &str = r#"on run argv
-  set targetSession to item 1 of argv
-  if targetSession is not "" then
-    tell application "Rex"
-      repeat with s in sessions
-        if remote of s is false and ((id of s) is targetSession or (id of s) ends with ("/" & targetSession)) then
-          show s
-          return
-        end if
-      end repeat
-    end tell
-    error "The Neovim session has closed."
-  end if
-  set sessionName to item 2 of argv
-  set folderPath to item 3 of argv
-  set editorCommand to "exec " & quoted form of (item 4 of argv) & " ."
-  tell application "Rex"
-    activate
-    repeat with s in sessions
-      if name of s is sessionName and remote of s is false then
-        show s
-        run command editorCommand in s at folderPath
-        return
-      end if
-    end repeat
-    new session named sessionName at folderPath running editorCommand
-  end tell
-end run"#;
-
-#[tauri::command]
 pub(crate) async fn floating_terminal_create(
     window: WebviewWindow,
     app: AppHandle,
@@ -919,9 +549,7 @@ pub(crate) async fn folder_terminal_detach(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hc::{shell_quote, TestCore};
-    use std::os::unix::fs::PermissionsExt;
-    use std::path::Path;
+    use crate::hc::TestCore;
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
 
@@ -1132,156 +760,5 @@ mod tests {
         assert!(list(hc, dir, true).await.unwrap().is_empty());
         assert_eq!(hc.get(&project_terminal.address).await.unwrap().state, "live");
         stop(hc, project_terminal).await.unwrap();
-
-        verify_neovim_reuses_terminal(hc, &main, &folder).await;
-    }
-
-    async fn verify_neovim_reuses_terminal(hc: &Hc, project: &Folder, worktree: &Folder) {
-        let Some(nvim) = neovim_on_path() else {
-            eprintln!("skipping Neovim terminal contract because nvim is unavailable");
-            return;
-        };
-        let root = Path::new(&worktree.work_dir);
-        let launcher = root.join("nvim-clean");
-        std::fs::write(
-            &launcher,
-            format!(
-                "#!/bin/sh\nexec {} --clean --cmd 'set directory=.' \"$@\"\n",
-                shell_quote(&nvim)
-            ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let first = root.join("first.ts");
-        let second = root.join("O'Brien | #second.ts");
-        std::fs::write(&first, "// NATIVE-PTY-CONTENT\nconst first = 1;\n").unwrap();
-        std::fs::write(&second, "const second = 2;\n").unwrap();
-
-        let terminal = start_neovim(hc, worktree, &launcher, first.to_str().unwrap())
-            .await
-            .unwrap();
-        let listed = list(hc, &worktree.work_dir, false).await.unwrap();
-        assert_eq!(listed.len(), 1);
-        assert_eq!(listed[0].address, terminal.address);
-        assert_eq!(listed[0].label(NVIM_NATIVE_TUI), Some("1"));
-        let mut previous = listed[0].clone();
-        previous.address = "previous".into();
-        previous.labels.remove(NVIM_NATIVE_TUI);
-        assert!(find_neovim(vec![previous.clone()]).is_none());
-        let (selected, socket) = find_neovim(vec![previous, listed[0].clone()]).unwrap();
-        assert_eq!(selected.address, terminal.address);
-        let socket = socket.as_str();
-        assert!(list(hc, &project.work_dir, false).await.unwrap().is_empty());
-        let command = neovim_attach_command(&nvim, socket).await.unwrap();
-        let (viewer, reader) = attach(command, size(29, 143)).unwrap();
-        let screen = wait_for_output(reader);
-        expect_output(&screen, "NATIVE-PTY-CONTENT");
-        let editor_pid: u32 = neovim_expr(&nvim, socket, "getpid()").await.parse().unwrap();
-        assert_eq!(selected.pid, Some(editor_pid));
-        assert_eq!(
-            neovim_expr(&nvim, socket, "printf('%dx%d', &lines, &columns)").await,
-            "29x143"
-        );
-        viewer.master.resize(size(31, 169)).unwrap();
-        viewer.writer.lock().write_all(b"j").unwrap();
-        tokio::time::timeout(Duration::from_secs(5), async {
-            loop {
-                let state = neovim_expr(
-                    &nvim,
-                    socket,
-                    "printf('%dx%d:%d', &lines, &columns, line('.'))",
-                )
-                .await;
-                if state == "31x169:2" {
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(50)).await;
-            }
-        })
-        .await
-        .expect("Neovim should receive the PTY resize and key input");
-
-        drop(viewer);
-        drop(screen);
-        let (reattached, _) = find_neovim(list(hc, &worktree.work_dir, false).await.unwrap()).unwrap();
-        assert_eq!(reattached.pid, Some(editor_pid));
-        open_neovim_buffer(&nvim, socket, second.to_str().unwrap())
-            .await
-            .unwrap();
-        let command = neovim_attach_command(&nvim, socket).await.unwrap();
-        let (mut viewer, reader) = attach(command, size(36, 151)).unwrap();
-        let screen = wait_for_output(reader);
-        expect_output(&screen, "second");
-        assert_eq!(
-            neovim_expr(&nvim, socket, "resolve(expand('%:p')) . ':' . getline(1)").await,
-            format!(
-                "{}:const second = 2;",
-                second.canonicalize().unwrap().display()
-            )
-        );
-
-        let saved_line = "// REOPENED-SAVED-CHANGE";
-        neovim_expr(&nvim, socket, &format!("setline(1, '{saved_line}')")).await;
-        let swap = neovim_expr(&nvim, socket, "swapname('%')").await;
-        let swap = Path::new(&swap);
-        assert!(swap.is_file());
-        let error = close_neovim(hc, &worktree.work_dir, &terminal.address)
-            .await
-            .unwrap_err();
-        assert!(error.message.contains("E37"), "{}", error.message);
-        assert_eq!(hc.get(&terminal.address).await.unwrap().state, "live");
-        assert_eq!(neovim_expr(&nvim, socket, "getline(1)").await, saved_line);
-
-        neovim_expr(&nvim, socket, "execute('write')").await;
-        close_neovim(hc, &worktree.work_dir, &terminal.address)
-            .await
-            .unwrap();
-        tokio::time::timeout(Duration::from_secs(5), async {
-            while viewer.child.try_wait().unwrap().is_none() {
-                tokio::time::sleep(Duration::from_millis(50)).await;
-            }
-        })
-        .await
-        .expect("the remote UI should exit when its Neovim server stops");
-        assert!(!swap.exists());
-        assert!(!Path::new(socket).parent().unwrap().exists());
-        assert!(list(hc, &worktree.work_dir, true).await.unwrap().is_empty());
-
-        let reopened = start_neovim(hc, worktree, &launcher, second.to_str().unwrap())
-            .await
-            .unwrap();
-        let socket = reopened.label(NVIM_SOCKET).unwrap();
-        let command = neovim_attach_command(&nvim, socket).await.unwrap();
-        let (_viewer, reader) = attach(command, size(36, 151)).unwrap();
-        let screen = wait_for_output(reader);
-        expect_output(&screen, saved_line);
-        close_neovim(hc, &worktree.work_dir, &reopened.address)
-            .await
-            .unwrap();
-        assert!(list(hc, &worktree.work_dir, true).await.unwrap().is_empty());
-
-        // A process that stays alive without opening the RPC socket must be rolled back.
-        let stalled = root.join("nvim-stalled");
-        std::fs::write(&stalled, "#!/bin/sh\nexec sleep 60\n").unwrap();
-        std::fs::set_permissions(&stalled, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let error = start_neovim(hc, worktree, &stalled, second.to_str().unwrap())
-            .await
-            .unwrap_err();
-        assert_eq!(error.code, "nvim_timeout");
-        assert!(list(hc, &worktree.work_dir, true).await.unwrap().is_empty());
-    }
-
-    async fn neovim_expr(nvim: &Path, socket: &str, expr: &str) -> String {
-        let output = tokio::process::Command::new(nvim)
-            .args(["--server", socket, "--remote-expr", expr])
-            .output()
-            .await
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        String::from_utf8(output.stdout).unwrap()
     }
 }

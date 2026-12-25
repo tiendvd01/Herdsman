@@ -30,16 +30,6 @@ function renderWith(children?: React.ReactNode) {
 }
 
 describe('keyboard shortcuts', () => {
-  it('keeps a custom binding that already uses the Neovim default', async () => {
-    const chord = effectiveShortcut('open-in-neovim', {});
-    await saveShortcut('sidebar', chord);
-    expect(effectiveShortcut('open-in-neovim')).toBe('');
-    expect(matchShortcut(new KeyboardEvent('keydown', { ...modifier, code: 'KeyE', shiftKey: true }))).toBe('sidebar');
-    await expect(saveShortcut('open-in-neovim', chord)).rejects.toThrow('Shortcut conflict');
-    await saveShortcut('open-in-neovim', chord.replace('KeyE', 'KeyI'));
-    expect(matchShortcut(new KeyboardEvent('keydown', { ...modifier, code: 'KeyI', shiftKey: true }))).toBe('open-in-neovim');
-  });
-
   it('leaves New Session unassigned when a shortcut from before the update uses its keys', async () => {
     const chord = effectiveShortcut('new-session', {});
     expect(chord).toBe(IS_MAC ? 'Meta+KeyN' : 'Control+KeyN');

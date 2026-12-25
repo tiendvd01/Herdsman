@@ -26,7 +26,6 @@ vi.mock('@/lib/api', () => ({
     absoluteFileRead: vi.fn(),
     projectRestore: vi.fn(),
     openInZed: vi.fn(),
-    openNeovimInRex: vi.fn(),
     sessionList: vi.fn(),
     sessionGet: vi.fn(),
     sessionClose: vi.fn(),
@@ -57,7 +56,6 @@ beforeEach(() => {
   vi.mocked(api.appInfo).mockResolvedValue({ hc_connected: true } as Awaited<ReturnType<typeof api.appInfo>>);
   vi.mocked(api.projectList).mockResolvedValue(projects);
   vi.mocked(api.openInZed).mockResolvedValue(undefined);
-  vi.mocked(api.openNeovimInRex).mockResolvedValue(undefined);
   vi.mocked(api.sessionList).mockResolvedValue([login, deploy]);
   vi.mocked(api.sessionGet).mockImplementation(async (id) => [login, closedSession, deploy].find((session) => session.id === id)!);
   vi.mocked(api.sessionClose).mockResolvedValue(null);
@@ -154,7 +152,6 @@ it('finds saved sessions for a closed project and reopens the project when selec
 describe('CommandDialog', () => {
   it.each([
     ['Zed', { code: 'KeyG' }, api.openInZed],
-    ['Neovim', { code: 'KeyE', shiftKey: true }, api.openNeovimInRex],
   ] as const)('opens the folder on view in %s and ignores held keys', (_, keys, open) => {
     renderDialog();
     const shortcut = { ...keys, metaKey: IS_MAC, ctrlKey: !IS_MAC };

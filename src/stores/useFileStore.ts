@@ -33,7 +33,6 @@ export type ChangesItem = DiffTarget & { kind: 'changes'; id: string; folder: Fo
 export type DrawerItem =
   | FileItem
   | ChangesItem
-  | { kind: 'neovim'; id: string; folder: Folder; address: string }
   | { kind: 'log'; id: string };
 
 export const isDirty = (item: DrawerItem | undefined) =>
@@ -50,7 +49,6 @@ interface FileState {
   openFile: (view: string, folder: FolderRef | null, path: string, position?: FilePosition) => Promise<void>;
   openSessionFile: (sessionId: string, reference: string, isCurrent: () => boolean, position?: FilePosition) => Promise<void>;
   openChanges: (view: string, folder: Folder, path: string, target: DiffTarget) => void;
-  openNeovim: (view: string, folder: Folder, address: string) => void;
   openLog: (view: string) => void;
   close: (view: string) => void;
   /** Closes the drawer without a question: its session is closed, or what it showed has ended. */
@@ -77,15 +75,7 @@ export const useFileStore = create<FileState>((set, get) => {
   }
 
   function replace(view: string, item?: DrawerItem) {
-    get().leave(view, () => {
-      const current = get().items[view];
-      if (current?.kind !== 'neovim') return put(view, item);
-      // Neovim ends with the drawer. It refuses to while it has unsaved buffers, and says so.
-      api.folderTerminalStop(current.folder, current.address).then(() => {
-        const now = get().items[view];
-        if (!now || now === current) put(view, item);
-      }, (error) => toast(errMsg(error), 'error'));
-    });
+    get().leave(view, () => put(view, item));
   }
 
   return {
@@ -130,11 +120,6 @@ export const useFileStore = create<FileState>((set, get) => {
     },
     openChanges: (view, folder, path, target) =>
       replace(view, { kind: 'changes', id: crypto.randomUUID(), folder, path, name: folderName(path), ...target }),
-    openNeovim: (view, folder, address) => {
-      const current = get().items[view];
-      if (current?.kind === 'neovim' && current.address === address) set({ opened: { view } });
-      else replace(view, { kind: 'neovim', id: crypto.randomUUID(), folder, address });
-    },
     openLog: (view) => {
       if (get().items[view]?.kind === 'log') set({ opened: { view } });
       else replace(view, { kind: 'log', id: crypto.randomUUID() });

@@ -14,21 +14,16 @@ import { CODE_FONT_SIZE } from '@/lib/uiZoom';
 import { withAlpha } from '@/theme/color';
 import { useUiStore } from '@/stores/useUiStore';
 import { Button } from '@/components/ui/button';
-import { IS_MAC } from '@/lib/platform';
-import { forwardNeovimText } from './neovimInput';
 
 let nextFontAlias = 0;
 
-export default function TerminalView({ folder, address, live, visible = true, onCloseWindow, focusRequest, neovim }: {
+export default function TerminalView({ folder, address, live, visible = true, onCloseWindow }: {
   /** undefined for a floating terminal, which belongs to no folder. */
   folder?: Folder;
   address: string;
   live: boolean;
   visible?: boolean;
   onCloseWindow?: () => Promise<void>;
-  /** The terminal takes the focus again whenever this changes. */
-  focusRequest?: object | null;
-  neovim?: boolean;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const renderer = useRef<{ terminal: Terminal; fit: FitAddon; search: SearchAddon }>();
@@ -90,9 +85,6 @@ export default function TerminalView({ folder, address, live, visible = true, on
       terminal.loadAddon(search);
       terminal.open(element);
       terminal.textarea?.setAttribute('spellcheck', 'false');
-      if (neovim && IS_MAC) {
-        terminal.attachCustomKeyEventHandler((event) => forwardNeovimText(event, (text) => terminal.input(text)));
-      }
     } catch (error) {
       terminal.dispose();
       throw error;
@@ -149,7 +141,7 @@ export default function TerminalView({ folder, address, live, visible = true, on
       void attachment.then(() => api.folderTerminalDetach(id)).catch(() => {});
     };
     // The path, because another session of the same folder shows the same terminal.
-  }, [folder?.path, address, attempt, onCloseWindow, neovim]);
+  }, [folder?.path, address, attempt, onCloseWindow]);
 
   useEffect(() => {
     if (!visible) return;
@@ -159,7 +151,7 @@ export default function TerminalView({ folder, address, live, visible = true, on
     } else {
       renderer.current?.terminal.focus();
     }
-  }, [visible, folder?.path, address, attempt, focusRequest]);
+  }, [visible, folder?.path, address, attempt]);
 
   useEffect(() => {
     const view = renderer.current;
@@ -242,7 +234,7 @@ export default function TerminalView({ folder, address, live, visible = true, on
           }} />
       )}
       <div className="flex min-h-0 flex-1 flex-col p-2">
-        <div ref={container} aria-label="Terminal" data-neovim-terminal={neovim || undefined} style={{ fontFamily, fontSize }}
+        <div ref={container} aria-label="Terminal" style={{ fontFamily, fontSize }}
           className="terminal-viewport min-h-0 flex-1 overflow-hidden font-mono" />
       </div>
       {!live || error ? (

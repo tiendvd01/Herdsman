@@ -6,7 +6,7 @@ import { SidebarContextMenu } from '@/components/layout/SidebarContextMenu';
 import { RenameDialog } from '@/components/project/RenameDialog';
 import { Button, Kbd } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { openInNeovim, openInRex, openInZed, requestClose } from '@/lib/actions';
+import { openInRex, openInZed, requestClose } from '@/lib/actions';
 import { api } from '@/lib/api';
 import { effectiveShortcut, shortcutLabel, useShortcutBindings } from '@/lib/keyboardShortcuts';
 import { qk } from '@/lib/queries';
@@ -26,7 +26,7 @@ export function SessionMenu({ session, onView, row }: { session: Session; onView
   const gone = session.folder_missing;
   const label = `Options for session ${sessionTitle(session)}`;
 
-  const editor = (name: string, id: 'open-in-zed' | 'open-in-neovim', open: typeof openInZed) => {
+  const editor = (name: string, id: 'open-in-zed', open: typeof openInZed) => {
     const shortcut = onView && !gone ? effectiveShortcut(id, bindings) : undefined;
     return (
       <DropdownMenuItem disabled={gone} aria-keyshortcuts={shortcut && shortcutLabel(shortcut, true)} onSelect={() => open(folder)}>
@@ -46,7 +46,6 @@ export function SessionMenu({ session, onView, row }: { session: Session; onView
     <>
       <DropdownMenuGroup>
         {editor('Open in Zed', 'open-in-zed', openInZed)}
-        {editor('Open in Neovim', 'open-in-neovim', openInNeovim)}
         <DropdownMenuItem disabled={gone} onSelect={() => openInRex(folder)}>Open in Terminal</DropdownMenuItem>
       </DropdownMenuGroup>
       <DropdownMenuSeparator />
