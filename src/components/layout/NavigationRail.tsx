@@ -33,6 +33,9 @@ export const RAIL_SCREENS = [
   { id: 'settings', name: 'Settings', Icon: Settings, group: 'settings' },
 ] satisfies { id: Screen; name: string; Icon: typeof Folders; group: RailGroup }[];
 
+/** A button in the padding and the outline of the panel, with the ground on both sides. */
+const FOLDED = '(var(--spacing) * 18.5 + 3px)';
+
 export function NavigationRail({ unread, mentionsUnread = 0 }: { unread: number; mentionsUnread?: number }) {
   const screen = useUiStore((s) => s.screen);
   const setScreen = useUiStore((s) => s.setScreen);
@@ -54,16 +57,15 @@ export function NavigationRail({ unread, mentionsUnread = 0 }: { unread: number;
   const toggleLabel = expanded ? 'Collapse navigation' : 'Expand navigation';
   const ToggleIcon = expanded ? PanelLeftClose : PanelLeftOpen;
   return (
-    // The rail scrolls, so the focus ring of its first and last button needs room above and below. That room leaves clicks to the title bar.
     <motion.div
-      className="pointer-events-none relative -my-1.5 shrink-0"
+      className="relative shrink-0 px-2"
       // The open fraction is animated, so dragging the handle changes the width at once.
-      style={{ width: `calc(var(--spacing) * 14.5 + (${railWidth}px - var(--spacing) * 14.5) * var(--rail-open, 0))` }}
+      style={{ width: `calc(${FOLDED} + (${railWidth}px - ${FOLDED}) * var(--rail-open, 0))` }}
       initial={false}
       animate={{ '--rail-open': expanded ? 1 : 0 }}
       transition={interfaceTransition(reduced, !expanded)}
     >
-      <nav aria-label="Views" className="flex h-full flex-col overflow-y-auto px-2 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:pointer-events-auto">
+      <nav aria-label="Views" className="tile flex h-full flex-col overflow-y-auto bg-sidebar p-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {RAIL_GROUPS.map(({ id: group, label }, index) => (
           <div key={group} role={label && 'group'} aria-label={label} className={cn('flex flex-col', group === 'settings' && 'mt-auto')}>
             {/* The first group gets its heading only in the open rail; the others keep their height, so the buttons stay in place. */}
@@ -84,7 +86,7 @@ export function NavigationRail({ unread, mentionsUnread = 0 }: { unread: number;
                 const current = screen === id || (id === 'project-list' && screen === 'projects');
                 return (
                   <Tooltip key={id} content={count > 0 ? `${name}, unread notifications` : name} side="right">
-                    <Button variant="ghost" size="sm" className={cn('h-10.5 min-h-7 min-w-0 justify-start gap-0 px-0 hover:bg-background/60 active:bg-background [&_svg]:size-4.5',
+                    <Button variant="ghost" size="sm" className={cn('h-10.5 min-h-7 min-w-0 justify-start gap-0 px-0 [&_svg]:size-4.5',
                         current && 'border-edge bg-selected hover:bg-selected active:bg-selected')}
                       aria-label={count > 0 ? `${name}, ${count} unread` : name} aria-current={current ? 'page' : undefined}
                       aria-keyshortcuts={id === 'settings' ? shortcutLabel(settingsKey, true) : undefined}
@@ -113,13 +115,13 @@ export function NavigationRail({ unread, mentionsUnread = 0 }: { unread: number;
         ))}
         <Tooltip content={toggleLabel} side="right">
           <Button variant="ghost" size="icon" aria-label={toggleLabel} aria-expanded={expanded}
-            className="mt-1 size-10.5 min-h-7 shrink-0 self-end hover:bg-background/60 [&_svg]:size-4.5" onClick={() => setExpanded((value) => !value)}>
+            className="mt-1 size-10.5 min-h-7 shrink-0 self-end [&_svg]:size-4.5" onClick={() => setExpanded((value) => !value)}>
             <ToggleIcon aria-hidden="true" />
           </Button>
         </Tooltip>
       </nav>
       {expanded && (
-        <ResizeHandle side="left" label="Resize navigation" className="pointer-events-auto" value={railWidth} min={RAIL.min} max={RAIL.max}
+        <ResizeHandle side="left" label="Resize navigation" className="right-0" value={railWidth} min={RAIL.min} max={RAIL.max}
           onChange={setRailWidth} onReset={() => setRailWidth(RAIL.def)} />
       )}
     </motion.div>
