@@ -10,8 +10,7 @@ import { GitHubAvatar } from './GitHubAvatar';
 import { GitHubDetail } from './GitHubDetail';
 import { GitHubDetailLink, GitHubDetailMarkdown } from './GitHubDetailMarkdown';
 import { IssueFields, issueDetailKey, ItemFooter, useGitHubItem } from './GitHubItem';
-
-const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+import { Ago, byDate, dateFormat, GitHubEventLine, useGitHubEvents } from './GitHubTimeline';
 
 /** An issue of a repository, of the notifications of the user, or of both. */
 export type ListedIssue = Pick<IssueMention, 'account' | 'repository' | 'number' | 'title' | 'updatedAt'>
@@ -43,21 +42,23 @@ export function IssueDetails({ issue, url, toComment, headingRef, actions, onOpe
     queryFn: () => api.issueMentionContext(account, repository, number),
     retry: false,
   });
+  const events = useGitHubEvents(account, repository, number);
   const context = query.isError ? undefined : query.data;
   const descriptionId = useId();
-  const commentsId = useId();
+  const timelineId = useId();
   const mentioned = reason === 'mention' ? context?.mentionedComment : null;
   const recentComments = context?.comments ?? [];
   const comments = mentioned && !recentComments.some((comment) => sameComment(comment, mentioned))
     ? [mentioned, ...recentComments] : recentComments;
+  const timeline = [...comments, ...events.data ?? []].sort(byDate);
   const highlightedComment = useRef<HTMLLIElement>(null);
   const following = useRef(toComment);
-  /** Images above the comment move it while they load, so it is followed until the user scrolls. */
+  /** Images and events above the comment move it while they load, so it is followed until the user scrolls. */
   function showComment() {
     if (following.current) highlightedComment.current?.scrollIntoView?.({ block: 'center' });
   }
   const stopFollowing = () => { following.current = false; };
-  useEffect(showComment, [mentioned?.databaseId]);
+  useEffect(showComment, [mentioned?.databaseId, events.data]);
   const date = new Date(updatedAt);
   const refreshLabel = query.isFetching ? 'Refreshing details…' : 'Refresh details';
   return (
@@ -98,12 +99,20 @@ export function IssueDetails({ issue, url, toComment, headingRef, actions, onOpe
           </section>
         </> },
         { id: 'timeline', label: 'Timeline', content: context && (
-          <section aria-labelledby={commentsId} className="flex min-w-0 flex-col gap-3"
+          <section aria-labelledby={timelineId} className="flex min-w-0 flex-col gap-3"
             onLoadCapture={showComment} onWheel={stopFollowing} onPointerDown={stopFollowing} onKeyDown={stopFollowing}>
-            <h3 id={commentsId} className="flex items-center gap-2 font-display text-[15px] font-extrabold"><MessageSquareText aria-hidden="true" className="size-4" />Recent comments</h3>
-            {comments.length === 0 ? <p className="text-sm text-muted-foreground">No comments yet.</p> : (
+            <h3 id={timelineId} className="flex items-center gap-2 font-display text-[15px] font-extrabold"><MessageSquareText aria-hidden="true" className="size-4" />Recent activity</h3>
+            {events.isError && <p className="text-xs text-muted-foreground">Only comments are shown. {errMsg(events.error)}</p>}
+            {timeline.length === 0 ? <p className="text-sm text-muted-foreground">No comments yet.</p> : (
               <ol className="flex min-w-0 flex-col gap-3 border-l border-border pl-3">
-                {comments.map((comment, index) => {
+                {timeline.map((entry, index) => {
+                  if ('__typename' in entry) return (
+                    <li key={entry.id} className="relative min-w-0 px-3">
+                      <span aria-hidden="true" className="absolute top-1.75 -left-4 size-1.5 rounded-full bg-muted-foreground ring-2 ring-background" />
+                      <GitHubEventLine event={entry} />
+                    </li>
+                  );
+                  const comment = entry;
                   const highlighted = mentioned && sameComment(comment, mentioned);
                   return (
                     <li key={comment.databaseId ?? comment.url ?? `comment-${index}`} ref={highlighted ? highlightedComment : undefined}
@@ -113,6 +122,7 @@ export function IssueDetails({ issue, url, toComment, headingRef, actions, onOpe
                       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs">
                         <GitHubAvatar avatarUrl={comment.author?.avatarUrl} className="size-5 text-muted-foreground" />
                         <span className="min-w-0 font-medium wrap-anywhere">{comment.author?.login ?? 'Unknown author'}</span>
+                        <span className="text-muted-foreground"><Ago at={comment.createdAt} /></span>
                         {highlighted && <Badge variant="warn">Mentions you</Badge>}
                         <GitHubDetailLink url={comment.url}>View comment</GitHubDetailLink>
                       </div>

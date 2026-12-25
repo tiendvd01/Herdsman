@@ -8,7 +8,7 @@ import type { Thread } from '@/components/layout/PullRequestActivity';
 import { PullRequestDetails, type PullRequest } from '@/components/layout/PullRequestDetails';
 import { Toaster } from '@/components/ui/toast';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import type { GitHubItemAction, IssueItem, PullItem } from '@/lib/api';
+import type { GitHubEvent, GitHubItemAction, IssueItem, PullItem } from '@/lib/api';
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => true, invoke, Channel: class {} }));
@@ -36,11 +36,18 @@ let commit = head;
 let threads: Thread[] = [];
 const savePatch = '@@ -7,2 +7,2 @@\n keep\n-old line\n+new line';
 let patch = savePatch;
+let events: GitHubEvent[] = [];
+/** Why GitHub refuses to list the events. */
+let eventsRefusal: string | undefined;
 const sent = () => invoke.mock.calls.filter(([command]) => command === 'github_item_action').map(([, args]) => args as { account: string; id: string; action: GitHubItemAction });
 
 function serve(item: IssueItem | PullItem, permission = 'WRITE') {
   invoke.mockImplementation(async (command) => {
     if (command === 'github_item') return { ...repository, viewerPermission: permission, item };
+    if (command === 'github_events') {
+      if (eventsRefusal) throw { code: 'offline', message: eventsRefusal };
+      return events;
+    }
     if (command === 'github_item_action' && refusal) throw { code: 'refused', message: refusal };
     if (command === 'github_item_options') return {
       labels: { nodes: [{ id: 'L1', name: 'bug', color: 'd73a4a' }, { id: 'L2', name: 'docs', color: '0075ca' }] },
@@ -53,7 +60,7 @@ function serve(item: IssueItem | PullItem, permission = 'WRITE') {
       { filename: 'src/save.ts', previous_filename: 'src/store.ts', status: 'renamed', additions: 1, deletions: 1, patch },
       { filename: 'logo.png', previous_filename: null, status: 'added', additions: 0, deletions: 0, patch: null },
     ];
-    if (command === 'issue_mention_context') return { viewer: 'me', title: 'Crash', body: 'It crashes.', comments: [], mentionedComment: null };
+    if (command === 'issue_mention_context') return { viewer: 'me', title: 'Crash', body: 'It crashes.', comments: [{ databaseId: 1, createdAt: '2026-12-02T02:15:00Z', body: 'Same here.', author: { login: 'erin' } }], mentionedComment: null };
     return null;
   });
 }
@@ -77,6 +84,8 @@ beforeEach(() => {
   commit = head;
   threads = [];
   patch = savePatch;
+  events = [];
+  eventsRefusal = undefined;
   useCommentDrafts.setState({}, true);
 });
 afterEach(() => {
@@ -235,13 +244,47 @@ it('shows the changes in the Code tab and the conversation in the Timeline', asy
   expect(changes.getByRole('link', { name: 'See all on GitHub' }).getAttribute('href')).toBe('https://github.com/me/app/pull/4/files');
 
   openTab('Timeline');
-  const comments = within(screen.getByRole('region', { name: 'Comments' }));
+  const comments = within(screen.getByRole('region', { name: 'Activity' }));
   expect(comments.getByText('Looks close.')).toBeTruthy();
   const link = comments.getByRole('link', { name: 'View comment' });
   expect(link.getAttribute('href')).toBe('https://github.com/me/app/pull/4#issuecomment-1');
   // The web view of the app opens no new window, so the backend opens the browser.
   fireEvent.click(link);
   expect(invoke).toHaveBeenCalledWith('open_web_url', { url: 'https://github.com/me/app/pull/4#issuecomment-1' });
+});
+
+it('shows what people did between the comments, in the order of time', async () => {
+  const did = (day: number, event: object) => ({ id: `E${day}`, createdAt: `2026-12-0${day}T01:00:00Z`, actor: { login: 'hugo' }, ...event }) as GitHubEvent;
+  const source = { number: 9, url: 'https://github.com/me/app/pull/9', repository: { nameWithOwner: 'me/app' } };
+  events = [
+    did(1, { __typename: 'LabeledEvent', label: { name: 'bug' } }),
+    did(3, { __typename: 'CrossReferencedEvent', source }),
+    did(4, { __typename: 'ReviewRequestedEvent', actor: null, requestedReviewer: { name: 'Core team' } }),
+    did(5, { __typename: 'ClosedEvent', stateReason: 'NOT_PLANNED' }),
+  ];
+  const lines = ['hugo · added the bug label · ', 'hugo · referenced this from me/app#9 · ', 'Unknown author · requested a review from Core team · ', 'hugo · closed this as not planned · '];
+  const order = (region: HTMLElement, comment: string) => [lines[0], comment, ...lines.slice(1)].map((text) => region.textContent!.indexOf(text));
+  for (const [show, name, comment] of [[renderPull, 'Activity', 'Looks close.'], [renderIssue, 'Recent activity', 'Same here.']] as const) {
+    serve(name === 'Activity' ? pullItem : issueItem);
+    show();
+    await enabled(name === 'Activity' ? 'Merge' : 'Close issue');
+    openTab('Timeline');
+    const region = await screen.findByRole('region', { name });
+    const link = await within(region).findByRole('link', { name: 'me/app#9' });
+    expect(link.getAttribute('href')).toBe(source.url);
+    // The comment of the pull request is of 1 December, after the label.
+    const places = order(region, comment);
+    expect(places).not.toContain(-1);
+    expect(places).toEqual([...places].sort((a, b) => a - b));
+    cleanup();
+  }
+
+  eventsRefusal = 'Try again shortly.';
+  renderIssue();
+  await enabled('Close issue');
+  openTab('Timeline');
+  expect(await screen.findByText('Only comments are shown. Try again shortly.')).toBeTruthy();
+  expect(screen.getByText('Same here.')).toBeTruthy();
 });
 
 it('shows the picture of a person at each name, and an icon when it does not load', async () => {

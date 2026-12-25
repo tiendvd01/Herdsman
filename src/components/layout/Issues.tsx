@@ -14,13 +14,14 @@ import { Tooltip, TooltipProvider } from '@/components/ui/tooltip';
 import { api, errMsg, type GitHubActor, type IssueMention, type RepositoryIssues } from '@/lib/api';
 import { IS_MAC } from '@/lib/platform';
 import { useGitHubProjects, useProjects } from '@/lib/queries';
-import { cn, timeAgo } from '@/lib/utils';
+import { cn } from '@/lib/utils';
 import { useUiStore } from '@/stores/useUiStore';
 import { AddToChatDialog } from './AddToChatDialog';
 import { CopyGitHubLinkButton, copyLinks } from './CopyGitHubLinkButton';
 import { GitHubDetailDrawer } from './GitHubDetailDrawer';
 import { GitHubAvatar } from './GitHubAvatar';
 import { FilterButtons, GitHubListLayout, listDrawerClass, matchesReadFilter, ReadFilterButtons, type ReadFilter } from './GitHubListLayout';
+import { Ago } from './GitHubTimeline';
 import { IssueDetails, type ListedIssue } from './IssueDetails';
 import { keepWhileOffline } from './PullRequestActivity';
 import { PULL_COLOR, PullRequestAuthor } from './PullRequestDetails';
@@ -41,8 +42,6 @@ function writeLocalUnread(keys: Set<string>) {
     /* storage unavailable: the flag lasts until the next refresh */
   }
 }
-
-const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 export function useIssueMentions(notify = false) {
   const account = useUiStore((state) => state.githubAccount);
@@ -137,11 +136,6 @@ function issueKey({ repository, number }: Pick<ListedIssue, 'repository' | 'numb
 }
 
 const isPerson = (person: GitHubActor | null, login: string) => person?.login.toLowerCase() === login.toLowerCase();
-
-function Ago({ at }: { at?: string }) {
-  const date = new Date(at ?? NaN);
-  return Number.isFinite(date.getTime()) && <time dateTime={at} title={dateFormat.format(date)}>{timeAgo(date.getTime())}</time>;
-}
 
 interface SelectBoxProps {
   label: string;

@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import { useState, type ComponentProps, type ReactNode } from 'react';
 import { GitHubAvatar } from './GitHubAvatar';
 import { GitHubDetailLink, GitHubDetailMarkdown } from './GitHubDetailMarkdown';
+import { byDate, GitHubEventLine, useGitHubEvents } from './GitHubTimeline';
 
 type CheckRun = { id: string; name?: string; context?: string; status?: string; state?: string; conclusion?: string | null; detailsUrl?: string; targetUrl?: string };
 type Step = { number: number; name: string; status: string; conclusion: string | null };
@@ -307,13 +308,16 @@ export function PullRequestReview({ query }: { query: ActivityQuery }) {
   );
 }
 
-/** The conversation of the pull request, apart from its reviews. */
-export function PullRequestComments({ comments }: { comments: PullItem['comments']['nodes'] }) {
-  if (comments.length === 0) return null;
+/** The conversation and the events of the pull request, apart from its reviews. */
+export function PullRequestTimeline({ account, repository, number, comments }: { account: string; repository: string; number: number; comments: PullItem['comments']['nodes'] }) {
+  const events = useGitHubEvents(account, repository, number);
+  const timeline = [...comments, ...events.data ?? []].sort(byDate);
+  if (timeline.length === 0 && !events.isError) return null;
   return (
-    <section aria-labelledby="pr-comments-title" className="flex min-w-0 flex-col gap-3">
-      <h3 id="pr-comments-title" className="flex items-center gap-2 font-display text-[15px] font-extrabold"><MessageSquare aria-hidden="true" className="size-4" />Comments</h3>
-      {comments.map((comment) => (
+    <section aria-labelledby="pr-timeline-title" className="flex min-w-0 flex-col gap-3">
+      <h3 id="pr-timeline-title" className="flex items-center gap-2 font-display text-[15px] font-extrabold"><MessageSquare aria-hidden="true" className="size-4" />Activity</h3>
+      {events.isError && <p className="text-xs text-muted-foreground">Only comments are shown. {errMsg(events.error)}</p>}
+      {timeline.map((comment) => '__typename' in comment ? <GitHubEventLine key={comment.id} event={comment} /> : (
         <article key={comment.id} className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-surface p-3">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <Metadata author={comment.author} date={comment.createdAt} />
