@@ -43,8 +43,6 @@ struct Summary {
     is_draft: bool,
     base_ref_name: Option<String>,
     head_ref_name: Option<String>,
-    /// Its branch is in another repository, where it can have the name of a branch of this one.
-    from_fork: bool,
     updated_at: Option<String>,
 }
 
@@ -275,8 +273,6 @@ async fn read_detail(
         is_draft: latest["draft"].as_bool().unwrap_or_default(),
         base_ref_name: latest["base"]["ref"].as_str().map(str::to_owned),
         head_ref_name: latest["head"]["ref"].as_str().map(str::to_owned),
-        // A fork that was deleted has no repository.
-        from_fork: latest["head"]["repo"]["id"].is_null() || latest["head"]["repo"]["id"] != latest["base"]["repo"]["id"],
         updated_at: latest["updated_at"].as_str().map(str::to_owned),
     });
     Ok(Detail {
@@ -353,7 +349,7 @@ esac
         write(
             "pull",
             json!({
-                "head": {"sha": HEAD, "ref": "feature", "repo": null}, "base": {"ref": "main", "repo": {"id": 1}},
+                "head": {"sha": HEAD, "ref": "feature"}, "base": {"ref": "main"},
                 "body": "# PR description", "title": "Merged PR", "state": "closed", "merged": true
             }),
         );
@@ -407,7 +403,6 @@ esac
         assert_eq!(detail["summary"]["title"], "Merged PR");
         assert_eq!(detail["summary"]["state"], "merged");
         assert_eq!(detail["summary"]["headRefName"], "feature");
-        assert_eq!(detail["summary"]["fromFork"], true);
         assert_eq!(detail["checks"]["data"]["items"][0]["context"], "Lint");
         assert_eq!(detail["workflows"]["data"].as_array().unwrap().len(), 1);
         assert_eq!(detail["workflows"]["data"][0]["run_attempt"], 2);

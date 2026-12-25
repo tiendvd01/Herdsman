@@ -188,10 +188,6 @@ The new session chat SHALL start with Claude, or with the first provider that is
 - **WHEN** a draft is meant for "Personal" and the user turns "Personal" off
 - **THEN** the draft says so, and it can be sent after the user has picked another provider
 
-#### Scenario: Rebase a pull request
-- **WHEN** the user lets an agent rebase a pull request
-- **THEN** the dialog offers every provider that is on by its name
-
 ### Requirement: A signed-out account does not use up the first message
 When the app knows that nobody is signed in to the provider of a new session, it SHALL say so and where to sign in, before it makes a worktree or a session, and SHALL keep the message. When this only turns out in the first turn, the conversation SHALL say where to sign in.
 
