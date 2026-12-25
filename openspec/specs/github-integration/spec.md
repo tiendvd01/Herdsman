@@ -63,33 +63,6 @@ A notification title that opens GitHub in the browser SHALL show that it opens a
 - **WHEN** the user looks at a notification in the inbox
 - **THEN** its title carries an external link icon
 
-### Requirement: Rebase asks where to run
-"Rebase", which an open pull request behind its base branch offers, SHALL always start a new session. Its dialog SHALL let the user choose the project folder, one of the project's worktrees or, for a pull request of the project's repository, a new worktree unless its branch is already in one of these places. It SHALL preselect the place that has the pull request's branch, otherwise the new worktree. The request SHALL wait unsent in the message box of the new session.
-
-#### Scenario: Pull request with a worktree
-- **WHEN** the user rebases a pull request whose branch feature/login is checked out in a worktree of the project
-- **THEN** that worktree is preselected, and the new session works there
-
-#### Scenario: Pull request without a worktree
-- **WHEN** the user rebases a pull request whose branch has no worktree
-- **THEN** a new worktree is preselected, and the new session works in a worktree with the latest commit of the pull request
-
-#### Scenario: Branch in the project folder
-- **WHEN** the branch of the pull request is checked out in the project folder
-- **THEN** the project folder is preselected
-
-#### Scenario: Project of another repository
-- **WHEN** the user chooses a project of another repository in the dialog
-- **THEN** a new worktree of the pull request is not offered
-
-#### Scenario: Pull request from a fork
-- **WHEN** a pull request from a fork has a branch with the same name as a worktree of the project
-- **THEN** that worktree is not preselected, but one with the local branch of this pull request is
-
-#### Scenario: Request not sent
-- **WHEN** the new session is on view
-- **THEN** its message box holds the request, and the agent does not start on it before the user sends it
-
 ### Requirement: Details say which account acts
 The details of a pull request or an issue SHALL name the account that its actions use, and SHALL offer only the actions that GitHub lets this account take on the item.
 

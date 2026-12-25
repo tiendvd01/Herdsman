@@ -6,9 +6,8 @@ import { AppShell } from '@/components/layout/AppShell';
 import { Toaster } from '@/components/ui/toast';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { qk } from '@/lib/queries';
-import { useProviderStore } from '@/stores/useProviderStore';
 import { newSessionChats, useUiStore } from '@/stores/useUiStore';
-import { testProvider, testProviders, testSession } from './testSession';
+import { testSession } from './testSession';
 
 const native = vi.hoisted(() => ({ invoke: vi.fn(), mac: false }));
 vi.mock('@/lib/platform', async (importOriginal) => ({
@@ -54,7 +53,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
   native.invoke.mockReset();
   native.mac = false;
-  useProviderStore.setState(useProviderStore.getInitialState(), true);
   composer.useDrafts.setState(new Map(), true);
 });
 
@@ -921,113 +919,23 @@ it('shows open HC terminals apart from Resources, which lists the share of each 
   expect(native.invoke).toHaveBeenCalledWith('managed_process_stop', { address: 'hc:agent', createdMs: 42 });
 });
 
-it.each([
-  [false, 'main', '/worktrees/pr', ['feature']], [true, 'feature', 'new', ['feature']], [true, 'feature', '/worktrees/fork', ['feature', 'pr-4-feature']],
-  // The list already knows it.
-  ['listed', 'main', '/worktrees/pr', ['feature']], [undefined, 'feature', 'new', ['feature']],
-])('opens a pull request in a worktree, and knows a fork (%s) from a branch with the same name', async (fromFork, current, preselected, branches) => {
+it('opens a pull request in a worktree', async () => {
   const snapshot = detailFixture();
   native.invoke.mockImplementation(async (command) => {
     if (command === 'pull_requests_refresh') return {
-      ...snapshot, projects: { ...snapshot.projects, a: { ...snapshot.projects.a, pulls: [
-        { ...snapshot.projects.a.pulls[0], reviewDecision: 'REVIEW_REQUIRED', headRefName: 'feature', mergeStateStatus: 'BEHIND' },
-      ], worktreePulls: fromFork === 'listed' ? [{ number: 4, headRefName: 'feature', state: 'OPEN', isDraft: false }] : [] } },
+      ...snapshot, projects: { ...snapshot.projects, a: { ...snapshot.projects.a, pulls: [{ ...snapshot.projects.a.pulls[0], headRefName: 'feature' }] } },
     };
-    if (command === 'pull_request_detail') return {
-      ...emptyDetail, body: 'Improve the save flow.',
-      summary: { title: 'Change in A', state: 'open', isDraft: false, baseRefName: 'main', headRefName: 'feature', fromFork: fromFork === 'listed' ? undefined : fromFork },
-    };
-    if (command === 'git_branches') return { is_repo: true, branches: ['main', 'feature'], checked_out: [], current };
-    if (command === 'worktree_list') return branches.map((branch) => ({ path: branch === 'feature' ? '/worktrees/pr' : '/worktrees/fork', branch }));
+    if (command === 'pull_request_detail') return { ...emptyDetail, body: 'Improve the save flow.' };
   });
   renderDetailsShell();
   fireEvent.click(await screen.findByRole('button', { name: /^Change in A/ }));
   await screen.findByText('Improve the save flow.');
-  fireEvent.click(screen.getByRole('button', { name: 'Rebase' }));
-  const place = screen.getByLabelText<HTMLSelectElement>('Where to run');
-  await waitFor(() => expect(place.value).toBe(preselected));
-  // Where the branch is already, there is no new worktree to make.
-  await waitFor(() => expect([...place.options].map(({ text }) => text))
-    .toEqual(['Project folder', ...(preselected === 'new' ? ['New worktree of #4'] : []), ...branches]));
-  expect(place.value).toBe(preselected);
-  // Its number is another pull request in a project of another repository.
-  fireEvent.change(screen.getByLabelText('Project'), { target: { value: 'b' } });
-  await waitFor(() => expect([...place.options].map(({ text }) => text)).not.toContain('New worktree of #4'));
-  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-
   fireEvent.click(screen.getByRole('button', { name: 'Open in worktree' }));
   await waitFor(() => expect(useUiStore.getState()).toMatchObject({ screen: 'projects', projectId: 'a', sessionByProject: { a: null } }));
   const ui = useUiStore.getState();
   expect(ui.newSessions[newSessionChats(ui, 'a').current]?.place).toEqual({ kind: 'pull_request', number: 4, branch: 'feature', account: 'developer' });
   // Nothing is made before the first message.
   expect(native.invoke.mock.calls.some(([command]) => command === 'session_create')).toBe(false);
-});
-
-it.each([
-  { worktreeBranch: 'feature', projectBranch: 'main', preselected: '/worktrees/pr', sent: { kind: 'worktree', path: '/worktrees/pr' } },
-  { worktreeBranch: 'other', projectBranch: 'main', preselected: 'new', sent: { kind: 'pull_request', number: 4, account: 'developer' } },
-  { worktreeBranch: 'other', projectBranch: 'feature', preselected: '', sent: { kind: 'project' } },
-])('prefills Rebase for a PR behind its base and runs it where its branch is ("$preselected")', async ({ worktreeBranch, projectBranch, preselected, sent }) => {
-  const snapshot = detailFixture();
-  const draft = vi.spyOn(composer, 'setComposerDraft').mockImplementation(() => {});
-  native.invoke.mockImplementation(async (command, args) => {
-    if (command === 'pull_requests_refresh') return {
-      ...snapshot,
-      projects: {
-        ...snapshot.projects,
-        a: { ...snapshot.projects.a, pulls: [
-          { ...snapshot.projects.a.pulls[0], mergeStateStatus: 'BEHIND', headRefName: 'feature' },
-          { ...snapshot.projects.a.pulls[0], number: 5, title: 'Clean PR', reviewDecision: 'APPROVED' },
-        ] },
-      },
-    };
-    if (command === 'pull_request_detail' && args?.number === 5) return { ...emptyDetail, body: 'Waiting for CI and review.' };
-    if (command === 'pull_request_detail') return {
-      ...emptyDetail,
-      body: 'Improve the save flow.',
-      summary: { title: 'Change in A', state: 'open', isDraft: false, baseRefName: 'main', headRefName: 'feature', fromFork: false },
-    };
-    if (command === 'worktree_list') return [{ path: '/worktrees/docs', branch: 'docs' }, { path: '/worktrees/pr', branch: worktreeBranch }];
-    if (command === 'git_branches') return { is_repo: true, branches: ['main', 'feature'], checked_out: [], current: projectBranch };
-    if (command === 'session_create') return testSession({ id: 'pr-rebase', project_id: 'a' });
-  });
-
-  try {
-    renderDetailsShell();
-    fireEvent.click(await screen.findByRole('button', { name: /^Clean PR/ }));
-    await screen.findByText('Waiting for CI and review.');
-    expect(screen.queryByRole('button', { name: 'Rebase' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Back to list' }));
-    fireEvent.click(screen.getByRole('button', { name: /^Change in A/ }));
-    await screen.findByText('Improve the save flow.');
-    fireEvent.click(screen.getByRole('button', { name: 'Rebase' }));
-    const place = screen.getByLabelText<HTMLSelectElement>('Where to run');
-    await waitFor(() => expect([...place.options].map(({ text }) => text)).toEqual(['Project folder', ...(preselected === 'new' ? ['New worktree of #4'] : []), 'docs', worktreeBranch]));
-    await waitFor(() => expect(place.value).toBe(preselected));
-    expect(Boolean(screen.queryByText(/run on the code of the pull request/))).toBe(preselected === 'new');
-
-    // The same providers as a new session chat.
-    const provider = screen.getByLabelText<HTMLSelectElement>('Provider');
-    const providers = () => [...provider.options].map(({ text }) => text);
-    const open = screen.getByRole<HTMLButtonElement>('button', { name: 'Open session' });
-    expect([provider.value, providers()]).toEqual(['claude', ['Claude', 'Codex']]);
-    const setProviders = (...values: Parameters<typeof testProviders>) => act(() => useProviderStore.setState({ providers: testProviders(...values) }));
-    setProviders([testProvider(), testProvider({ id: 'gone', name: 'Gone', removed: true })], { enabled: false });
-    expect([provider.value, providers()]).toEqual(['personal', ['Personal', 'Codex']]);
-    setProviders([], { enabled: false }, { enabled: false });
-    expect([providers(), open.disabled]).toEqual([['Turn on a provider under Settings → Providers.'], true]);
-    setProviders();
-    fireEvent.change(provider, { target: { value: 'codex' } });
-
-    fireEvent.click(open);
-    await waitFor(() => expect(draft).toHaveBeenCalledWith('pr-rebase', expect.stringContaining('onto main')));
-    expect(draft.mock.calls[0]?.[1]).toContain('https://github.com/me/a/pull/4');
-    expect(native.invoke).toHaveBeenCalledWith('session_create', { projectId: 'a', place: sent, provider: 'codex', title: 'Rebase me/a #4' });
-    expect(useUiStore.getState()).toMatchObject({ screen: 'projects', projectId: 'a', sessionByProject: { a: 'pr-rebase' } });
-    expect(native.invoke.mock.calls.some(([command]) => String(command).startsWith('session_prompt'))).toBe(false);
-  } finally {
-    draft.mockRestore();
-  }
 });
 
 it('adds only the link of a pull request to a session or a new session that the user picks', async () => {

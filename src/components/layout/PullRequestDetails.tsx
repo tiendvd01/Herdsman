@@ -1,6 +1,6 @@
-import { forwardRef, useRef, useState, type ComponentProps } from 'react';
+import { forwardRef, useState, type ComponentProps } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Activity, ArrowDownToLine, Check, CircleHelp, Clock, ExternalLink, Eye, FolderGit2, GitMerge, GitMergeConflict, GitPullRequest, GitPullRequestArrow, GitPullRequestClosed, GitPullRequestDraft, LoaderCircle, MessageSquareWarning, RefreshCw, UserRound, X } from 'lucide-react';
+import { Activity, ArrowDownToLine, Check, CircleHelp, Clock, ExternalLink, Eye, FolderGit2, GitMerge, GitMergeConflict, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, LoaderCircle, MessageSquareWarning, RefreshCw, UserRound, X } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { EarTag } from '@/components/ui/ear-tag';
@@ -13,7 +13,6 @@ import { GitHubDetail } from './GitHubDetail';
 import { ItemFooter, PullRequestActions, PullRequestFields, useGitHubItem } from './GitHubItem';
 import { PullRequestCode } from './PullRequestCode';
 import { PullRequestActivityFeedback, PullRequestCi, PullRequestComments, PullRequestDescription, PullRequestReview, PullRequestStatusChip, usePullRequestActivity } from './PullRequestActivity';
-import { RebaseDialog } from './RebaseDialog';
 
 export interface PullRequest {
   number: number;
@@ -103,28 +102,23 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
   pull?: PullRequest;
   projectId: string;
   number: number;
-  /** Its branch is known to be in this repository. */
-  ofRepository?: boolean;
   notificationTitle?: string;
   repository: string;
   account: string;
   summaryUpdatedAt: number;
   snapshotWarning?: string;
   onOpen: () => void;
-}>(function PullRequestDetails({ pull, projectId, number, ofRepository, notificationTitle, repository, account, summaryUpdatedAt, snapshotWarning, onOpen }, ref) {
+}>(function PullRequestDetails({ pull, projectId, number, notificationTitle, repository, account, summaryUpdatedAt, snapshotWarning, onOpen }, ref) {
   const { activity, body } = usePullRequestActivity(repository, number, account);
   const current = activity.data?.data;
   const control = useGitHubItem<PullItem>(account, repository, number);
   const { item } = control;
-  const [rebasing, setRebasing] = useState(false);
-  const rebaseButton = useRef<HTMLButtonElement | null>(null);
   const url = `https://github.com/${repository}/pull/${number}`;
   const listed = pull ?? current?.summary;
   // Each source is read at its own pace, and the first one to say that the pull request is over is right.
   const ended = [item?.state, current?.summary?.state, listed?.state].find((state) => state && state.toLowerCase() !== 'open');
   const summary = listed && { ...listed, state: ended ?? listed.state, isDraft: item?.isDraft ?? listed.isDraft };
   const open = summary && !ended;
-  const rebasable = open && pull?.mergeStateStatus === 'BEHIND';
   const previousCommit = Boolean(current && pull?.headRefOid && current.headSha !== pull.headRefOid && summaryUpdatedAt > activity.dataUpdatedAt);
   const ciActivity = previousCommit ? undefined : current;
   const ci = ciActivity?.checks.data ? ciActivity.checks.data.state
@@ -133,10 +127,6 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
     ...summary, number, ci, reviewDecision: pull?.reviewDecision ?? null,
     mergeStateStatus: pull?.mergeStateStatus ?? 'UNKNOWN', baseRefName: summary.baseRefName ?? '',
   };
-  // The names that the backend gives to the local branches.
-  const localBranch = !summary?.headRefName ? undefined
-    : ofRepository || current?.summary?.fromFork === false ? summary.headRefName
-    : current?.summary?.fromFork ? `pr-${number}-${summary.headRefName}` : undefined;
   const [state, checks, ...progress] = summaryWithProgress ? pullRequestProgress(summaryWithProgress) : [];
   const qc = useQueryClient();
   const [opening, setOpening] = useState(false);
@@ -169,14 +159,6 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
         </>}
         actions={<>
           <AddToChatDialog repository={repository} link={() => url} />
-          {rebasable && (
-            <Button variant="outline" size="sm" onClick={(event) => {
-              rebaseButton.current = event.currentTarget;
-              setRebasing(true);
-            }}>
-              <GitPullRequestArrow aria-hidden="true" data-icon="inline-start" />Rebase
-            </Button>
-          )}
           {open && summary.headRefName && (
             <Button variant="outline" size="sm" disabled={opening} onClick={() => void openInWorktree(summary.headRefName!)}>
               <FolderGit2 aria-hidden="true" data-icon="inline-start" />Open in worktree
@@ -235,24 +217,6 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
         ]}
         footer={<ItemFooter control={control} pull />}
       />
-      {rebasing && summaryWithProgress && rebasable && (
-        <RebaseDialog
-          repository={repository}
-          number={number}
-          title={summaryWithProgress.title}
-          projectId={projectId}
-          account={account}
-          preferredBranch={localBranch}
-          branchPending={!localBranch && activity.isPending}
-          prompt={[
-            `Rebase the head branch of this pull request onto ${summaryWithProgress.baseRefName || 'its base branch'}.`,
-            url,
-            'Verify the PR branches and the local working tree before starting the rebase.',
-          ].join('\n\n')}
-          onClose={() => setRebasing(false)}
-          onReturnFocus={() => rebaseButton.current?.focus()}
-        />
-      )}
     </>
   );
 });
