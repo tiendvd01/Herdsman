@@ -1,4 +1,5 @@
 // What the Dashboard shows of the hourly token rows of `usage_report`.
+import { SERIES } from '@/theme/roles';
 import type { Provider, UsageRow } from './types';
 
 export type UsagePeriod = '24h' | '7d' | '30d' | '90d';
@@ -114,9 +115,6 @@ export function summarizeUsage(rows: readonly UsageRow[], { period, provider, no
   };
 }
 
-/** The hues of the project colours (violet, teal, orange, pink, lime, sky), deep enough for bars in light and dark themes
- *  and apart from each other for colour-blind users too. */
-export const SERIES = ['#ae7bfa', '#17b2ad', '#d58a38', '#d24376', '#5f7c10', '#3479cc'] as const;
 /** The place in SERIES closest to the logo of an agent. */
 const LOGO: Partial<Record<string, number>> = { claude: 2, codex: 5 };
 
