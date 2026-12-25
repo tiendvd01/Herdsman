@@ -12,6 +12,7 @@ mod project_skills;
 mod mcp;
 mod notes;
 mod orchestration;
+mod pages;
 mod diagnostics;
 pub mod secrets;
 mod editor_lsp;
@@ -446,9 +447,16 @@ pub fn run() {
     builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
+        .register_uri_scheme_protocol(pages::SCHEME, |context, request| {
+            pages::respond(&context.app_handle().state::<Arc<AppState>>().data_dir, request.uri().path())
+        })
         .setup(|app| {
             #[cfg(target_os = "macos")]
             set_dock_icon();
+            #[cfg(target_os = "macos")]
+            if let Some(window) = app.get_webview_window("main") {
+                pages::turn_off_webrtc(&window)?;
+            }
             let handle = app.handle().clone();
             #[cfg(target_os = "macos")]
             {

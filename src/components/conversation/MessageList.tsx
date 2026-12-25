@@ -38,7 +38,9 @@ import type { ChatAttachment, OrchestrationWorker, Provider } from '@/lib/types'
 import { ImagePreview, ImageThumbnail, UnavailableImage, type ImageSelection } from './ImagePreview';
 import { Markdown } from './Markdown';
 import { hasPictures, SelectImage, ToolImages } from './SessionImages';
+import { AgentPage } from './AgentPage';
 import { ConversationLink } from './ConversationLink';
+import { shownMessage, shownPage } from './shownByAgent';
 import { splitWebLinks } from './WebLink';
 import { FileLink, fileParts, fileReference, type OpenFile } from './fileLinks';
 import { ToolCard } from './ToolCard';
@@ -368,6 +370,7 @@ export function MessageList({ sessionId, visible = true, projectId, provider, wo
         : item?.kind === 'question' ? item.questions.flatMap(({ question, answers = [] }) => [question, ...answers]).join('\n')
         : item?.kind === 'user' ? findableText(item.text)
         : item?.kind === 'activity' ? planText(item)
+        : item?.kind === 'tool' ? shownMessage(item) ?? shownPage(item)?.title ?? ''
         : item?.kind === 'notice' ? item.text : item?.kind === 'switch' ? switchLine(item, providers) : '';
       findText(text, needle).forEach((_, occurrence) => found.push({ key: row.key, foldKey: row.foldKey, occurrence }));
     });
@@ -637,9 +640,10 @@ const Row = memo(function Row({ transcript, sessionId, index, blockStart, blockE
   if (!item) return null;
   const seq = item.kind === 'user' || item.kind === 'assistant' ? item.seq : undefined;
   const fork = item.kind === 'assistant' && seq != null && onFork ? () => onFork(seq) : undefined;
+  const shown = item.kind === 'tool' ? shownMessage(item) : undefined;
   const text = item.kind === 'user' ? item.text : item.kind === 'assistant'
     ? item.blocks.slice(blockStart, blockEnd).filter((block) => block.kind === 'text').map((block) => block.text).join('\n\n')
-    : '';
+    : shown ?? '';
   const author = item.kind !== 'user' ? (item.kind === 'assistant' && item.engine ? ENGINE_LABEL[item.engine] : agentName) : item.source === 'worker' ? 'Herdsman' : 'You';
   const message = item.kind === 'user' ? readCitations(text) : undefined;
   const excerpt = !onCite ? '' : quoteExcerpt(message?.text ?? text) || (item.kind === 'user' && item.images.length
@@ -657,7 +661,7 @@ const Row = memo(function Row({ transcript, sessionId, index, blockStart, blockE
             <ItemView item={item} sessionId={sessionId} blockStart={blockStart} blockEnd={blockEnd} onSelect={onSelect} openFile={openFile}
               onJumpToCitation={onJumpToCitation} disclosure={{ open, onOpenChange: (next) => setOpen(rowKey, next) }} />
           </div>
-          {(item.kind === 'user' || item.kind === 'assistant') && (
+          {(item.kind === 'user' || item.kind === 'assistant' || shown !== undefined) && (
             <MessageActions text={message ? citationsPlainText(message.text, message.citations) : text} ts={item.ts} onEdit={item.kind === 'user' && item.source !== 'steer' && item.source !== 'worker' && text.trim() && seq != null && seq > lockedSeq && !transcript && onEditMessage
               ? () => onEditMessage(text, seq) : undefined} onFork={fork}
               onReply={onCite && excerpt ? () => onCite({ source: rowKey, author, text: excerpt }, { comment: false }) : undefined} />
@@ -1001,11 +1005,16 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
         </div>
       );
     }
-    case 'tool':
+    case 'tool': {
+      const message = shownMessage(item);
+      if (message !== undefined) return <div className="pt-2"><Markdown sessionId={sessionId} text={message} openFile={openFile} /></div>;
+      const page = shownPage(item);
+      if (page) return <AgentPage {...page} />;
       return (
         <SessionToolCard item={item} sessionId={sessionId} openFile={openFile} disclosure={disclosure}
           status={status === 'unknown' || status === 'running' || status === 'blocked' ? activityStatusLabel[status] : undefined} />
       );
+    }
     case 'question': {
       const unanswered = item.decision === 'allow' ? 'The answer is hidden' : item.decision === 'deny' ? 'Skipped' : 'Not answered';
       return (

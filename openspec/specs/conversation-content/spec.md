@@ -87,3 +87,34 @@ When the user selects a passage of a conversation with Claude, the app SHALL off
 #### Scenario: Agent without side questions
 - **WHEN** the agent of the session does not take side questions
 - **THEN** the app only offers to cite the passage
+
+### Requirement: Agents know what the conversation can show
+The instructions of every new session of Claude and Codex, workers included, SHALL say how to show pictures, links to files, diagrams, charts and collapsed blocks, and when to use the tools that show a message or a page. They SHALL come after the instructions of the user and SHALL NOT replace them.
+
+#### Scenario: Own instructions of Codex
+- **WHEN** the user has developer instructions in the configuration of Codex
+- **THEN** a new session gets them first, and those of the app after them
+
+### Requirement: An agent can show a message in the middle of its work
+An agent SHALL have a tool that shows a Markdown message at once. The message SHALL look and act like a reply, and SHALL stay in view when the work of its turn is folded. The app SHALL NOT ask the user before it. An agent that takes over the session SHALL get the message with the rest of the conversation.
+
+#### Scenario: Draft before the work goes on
+- **WHEN** the agent shows a draft, goes on working and ends its turn
+- **THEN** the work is folded, and the draft is in view above the answer
+
+### Requirement: An agent can show a page that it made
+An agent SHALL have a tool that shows an HTML page in the conversation, from the call or from a file, as it was at that time. The page SHALL run its own scripts, SHALL have the colors and fonts of the theme, and SHALL be as high as its content, up to a limit. The user SHALL be able to open it full screen. It SHALL stay in view when the work of its turn is folded.
+
+A page SHALL NOT reach the app, the files or the network, and SHALL NOT leave its frame. A link in it SHALL open in the browser, only when the user chooses it. A page that did not finish loading before the app stopped SHALL wait until the user wants to load it.
+
+#### Scenario: Two designs to compare
+- **WHEN** an agent shows a page with two designs and buttons to choose one
+- **THEN** the buttons work in the conversation, and the page follows when the user changes the theme
+
+#### Scenario: Page that sends something away
+- **WHEN** the scripts of a page call a server, submit a form, go to another address or call a command of the app
+- **THEN** nothing leaves the page, and it stays in its frame
+
+#### Scenario: Page that hangs
+- **WHEN** the scripts of a page never end and the user starts the app again
+- **THEN** the conversation opens without the page, and offers to load it

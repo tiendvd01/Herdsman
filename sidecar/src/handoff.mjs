@@ -4,7 +4,7 @@ import { KINDS } from './providers/index.mjs';
 export const RECORD_BYTES = 64 * 1024;
 const ENTRY_BYTES = RECORD_BYTES / 4;
 const TOOL_CHARS = 300;
-const TOOL_INPUTS = ['command', 'file_path', 'path', 'notebook_path', 'pattern', 'query', 'url', 'name', 'description', 'prompt'];
+const TOOL_INPUTS = ['command', 'file_path', 'path', 'notebook_path', 'pattern', 'query', 'url', 'name', 'description', 'prompt', 'title'];
 
 /**
  * The events of a log, each with the ID of the provider that the session had at that time and the kind of its agent.
@@ -41,6 +41,12 @@ function cut(text) {
   return `${start}\n[… cut …]\n${end}`;
 }
 
+/** What the user read in a message that the agent showed with its tool. Claude and Codex name the tool in their own way. */
+function shownMessage({ tool, input }) {
+  const { message } = (tool === 'mcp__herdsman__show_message' ? input : input?.name === 'herdsman/show_message' && input.arguments) || {};
+  return typeof message === 'string' ? message.trim() : '';
+}
+
 function toolLine({ tool, input }) {
   const main = TOOL_INPUTS.map((key) => input?.[key]).find((value) => typeof value === 'string' && value.trim());
   const line = [tool, main?.replace(/\s+/g, ' ').trim()].filter(Boolean).join(': ');
@@ -73,7 +79,9 @@ export function conversationRecord(log, { after = 0, before = Infinity, attachme
       const text = event.blocks.filter(({ kind }) => kind === 'text').map((block) => block.text).join('\n').trim();
       if (text) add(KINDS[engine]?.label ?? 'Agent', text);
     } else if (event.type === 'tool_use') {
-      tools.set(event.tool_use_id, add(`${KINDS[engine]?.label ?? 'Agent'} used`, toolLine(event), false));
+      const shown = shownMessage(event);
+      if (shown) add(KINDS[engine]?.label ?? 'Agent', shown);
+      else tools.set(event.tool_use_id, add(`${KINDS[engine]?.label ?? 'Agent'} used`, toolLine(event), false));
     } else if (event.type === 'tool_result' && event.is_error && tools.has(event.tool_use_id)) {
       tools.get(event.tool_use_id).text += ' (failed)';
     } else if (event.type === 'permission_resolved' && event.questions) {
