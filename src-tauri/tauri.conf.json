@@ -60,11 +60,11 @@
       "signingIdentity": "-",
       "files": {
         "Resources/Codex-LICENSE": "../scripts/Codex-LICENSE",
-        "Resources/sidecar/node_modules": "target/installer-sidecar/node_modules"
+        "Resources/sidecar/node_modules": "target/installer-sidecar/node_modules",
+        "Resources/sidecar/src": "target/installer-sidecar/src"
       }
     },
     "resources": {
-      "../sidecar/src/": "sidecar/src/",
       "../sidecar/package.json": "sidecar/package.json"
     }
   },

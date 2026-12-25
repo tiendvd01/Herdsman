@@ -190,7 +190,8 @@ pub fn engine_of(c: &Connection, id: &str) -> AppResult<&'static str> {
 /// The one check for everything that starts with a provider for the first time. Sessions that have it go on without it.
 /// Returns the engine.
 pub fn usable(c: &Connection, id: &str) -> AppResult<&'static str> {
-    if id == ECHO {
+    // The fake engine is for development and tests: a release build knows no such provider.
+    if id == ECHO && cfg!(debug_assertions) {
         return Ok(ECHO);
     }
     let provider = active(c, id)?;
