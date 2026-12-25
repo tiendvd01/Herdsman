@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { Client, fakeCli, launchFile, startSidecar, tmpDataDir } from './helpers.mjs';
 
 function setup(t) {
@@ -172,6 +173,8 @@ test('two accounts of one agent keep their own threads, and each learns what the
   const first = s.meta().engine_session_id;
   assert.deepEqual(homes(s.requests()), ['']);
 
+  // After its first turn Codex is also asked for the name of the thread, which can reach the log later than the end of the turn.
+  while (s.requests().at(-1).method !== 'thread/read') await delay(10);
   let before = s.requests().length;
   await s.switchTo('codex', undefined, 'work');
   const event = await s.client().waitFor(({ type }) => type === 'agent_switched');
