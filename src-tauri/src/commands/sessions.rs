@@ -36,7 +36,9 @@ pub async fn session_checkout_peers(st: St<'_>, project_id: String, session_id: 
 pub(super) fn with_completion(st: &AppState, mut session: Session) -> Session {
     let log = st.session_dir(&session.id).join("events.ndjson");
     session.completed_at = agent::last_turn_completed_at(&log);
-    if session.status == "idle" {
+    // A settled session has no agent to wake, whatever its log says.
+    session.asleep = session.listed && session.status == "done" && agent::asleep_in_log(&log);
+    if session.status == "idle" || session.asleep {
         session.completion_seq = agent::completed_turn(&log).map(|(seq, _)| seq);
     }
     session
@@ -495,7 +497,7 @@ pub async fn session_prompt(
                 "cmd": "prompt_with_reasoning", "text": text, "images": images,
                 "submission_id": submission_id, "reasoning_effort": session.reasoning_effort,
             });
-            match agent::command(&st, &id, command).await {
+            match deliver(&st, &id, command).await {
                 Ok(_) => tracked = true,
                 Err(e) if e.code == "unknown_command" && session.reasoning_effort.is_none() => {},
                 Err(e) if e.code == "unknown_command" => return Err(AppError::new(
@@ -511,10 +513,10 @@ pub async fn session_prompt(
             let mut command = prompt.clone();
             command["cmd"] = json!("claude_prompt_with_effort");
             command["reasoning_effort"] = json!(session.reasoning_effort);
-            match agent::command(&st, &id, command).await {
+            match deliver(&st, &id, command).await {
                 Ok(_) => {},
                 Err(e) if e.code == "unknown_command" && session.reasoning_effort.is_none() => {
-                    agent::command(&st, &id, prompt).await?;
+                    deliver(&st, &id, prompt).await?;
                 }
                 Err(e) if e.code == "unknown_command" => return Err(AppError::new(
                     "unsupported", "Select Default or reopen the Claude session to use reasoning levels.",
@@ -522,11 +524,25 @@ pub async fn session_prompt(
                 Err(e) => return Err(e),
             }
         } else {
-            agent::command(&st, &id, prompt).await?;
+            deliver(&st, &id, prompt).await?;
         }
     }
     record_prompt_activity(&st, &id, &text)?;
     Ok(tracked)
+}
+
+/// Sends a message to the agent, and wakes it first when it went to sleep after the app last looked.
+pub async fn deliver(st: &AppState, id: &str, command: Value) -> AppResult<Value> {
+    match agent::command(st, id, command.clone()).await {
+        // A sidecar that is going to sleep refuses the message, and one that has gone takes nothing.
+        Err(error) if error.code == "agent_asleep"
+            || (error.code == "sidecar_unreachable" && agent::asleep_in_log(&st.session_dir(id).join("events.ndjson"))) =>
+        {
+            resume_session(st, id).await?;
+            agent::command(st, id, command).await
+        }
+        answer => answer,
+    }
 }
 
 /// A session took this message. The first one names the session until its agent provides a title.
@@ -622,7 +638,8 @@ pub async fn session_prompt_queue(st: St<'_>, id: String, action: PromptQueueAct
     };
     let has_files = command["cmd"] == "queue_prompt_with_files";
     let needs_current_sidecar = matches!(command["cmd"].as_str(), Some("edit_queued_prompt" | "move_queued_prompt" | "steer_prompt"));
-    agent::command(&st, &id, command).await.map_err(|error| {
+    let sent = if message.is_some() { deliver(&st, &id, command).await } else { agent::command(&st, &id, command).await };
+    sent.map_err(|error| {
         if needs_current_sidecar && matches!(error.code.as_str(), "unknown_command" | "invalid_command") {
             AppError::new("unsupported", "Restart the agent session to use these chat controls.")
         } else if has_files && error.code == "unknown_command" {
@@ -938,14 +955,31 @@ pub async fn resume_session(st: &AppState, id: &str) -> AppResult<Session> {
                 stop_session_runtime(st, &s, None).await?;
                 terms = agent::session_terminals(st, &s).await?;
             }
+            // The conversation shows each step, as the chat of a new session does.
+            let tell = |step: &str, state: &str, detail: &str| {
+                st.emit("session:starting", json!({"id": id, "step": step, "state": state, "detail": detail}));
+            };
+            let failed = |step: &str, error: AppError| {
+                tell(step, "failed", &error.message);
+                error
+            };
             if s.folder_missing {
-                s = bring_back_folder(st, &s).await?;
+                tell("folder", "running", "");
+                s = bring_back_folder(st, &s).await.map_err(|error| failed("folder", error))?;
+                tell("folder", "done", if s.worktree { "worktree" } else { "project" });
             }
             if let Some(term) = terms.iter().find(|term| Some(term.address.as_str()) == s.hc_terminal.as_deref()) {
                 let _ = st.hc()?.rm(&term.address).await;
             }
-            agent::spawn_sidecar(st, &s).await?;
-            agent::wait_for_sidecar(st, id).await?;
+            tell("terminal", "running", "");
+            agent::spawn_sidecar(st, &s).await.map_err(|error| failed("terminal", error))?;
+            tell("terminal", "done", "");
+            tell("agent", "running", "");
+            agent::wait_for_sidecar(st, id).await.map_err(|error| failed("agent", error))?;
+            tell("agent", "done", "");
+            tell("engine", "running", "");
+            engine_ready(st, &s).await.map_err(|error| failed("engine", error))?;
+            tell("engine", "done", "");
             st.emit("status:changed", json!({"session_id": id, "project_id": s.project_id, "state": "idle"}));
             "idle"
         }
@@ -1118,6 +1152,11 @@ async fn start_other_agent(st: &AppState, session: &Session) -> AppResult<()> {
     }
     agent::spawn_sidecar(st, session).await?;
     agent::wait_for_sidecar(st, &session.id).await?;
+    engine_ready(st, session).await
+}
+
+/// Waits until the engine answers: Claude Code has read the conversation, or Codex has resumed its thread.
+async fn engine_ready(st: &AppState, session: &Session) -> AppResult<()> {
     let first = match session.engine.as_str() {
         "claude" => "list_models",
         "codex" => "list_background_tasks",
@@ -1311,7 +1350,8 @@ pub(crate) async fn stop_runtime(
     stop_runtime_with(st, session, expected, stop_children, "shutdown").await
 }
 
-async fn stop_runtime_with(
+/// `sleep_if_idle` ends an idle agent that a message starts again: the user did not end it.
+pub(crate) async fn stop_runtime_with(
     st: &AppState,
     session: &Session,
     expected: Option<(&str, Option<u64>)>,
@@ -1335,7 +1375,8 @@ async fn stop_runtime_with(
         shutdown["drain"] = json!(true);
     }
     let shutdown = agent::command(st, &session.id, shutdown).await;
-    if command == "shutdown_if_idle" && shutdown.as_ref().is_err_and(|error| error.code != "shutdown_unconfirmed") {
+    let asleep = command == "sleep_if_idle";
+    if (asleep || command == "shutdown_if_idle") && shutdown.as_ref().is_err_and(|error| error.code != "shutdown_unconfirmed") {
         return shutdown.map(|_| None);
     }
     let graceful = shutdown.is_ok() || shutdown.as_ref().is_err_and(|error| error.code == "shutdown_unconfirmed");
@@ -1351,8 +1392,12 @@ async fn stop_runtime_with(
         let current_terms = agent::session_terminals(st, session).await?;
         let Some(current) = live_session_terminal(&current_terms)? else {
             store::session_set_status(&st.db.lock(), &session.id, "done")?;
-            st.emit("status:changed", json!({"session_id": session.id, "project_id": session.project_id, "state": "done"}));
-            crate::orchestration::ended_by_user(st, dispatch)?;
+            st.emit("status:changed", json!({
+                "session_id": session.id, "project_id": session.project_id, "state": "done", "kind": asleep.then_some("asleep"),
+            }));
+            if !asleep {
+                crate::orchestration::ended_by_user(st, dispatch)?;
+            }
             if let Some(children) = children {
                 children.stop_remaining().await?;
             }
@@ -1388,6 +1433,36 @@ pub fn session_get(st: St<'_>, id: String) -> AppResult<Session> {
 mod tests {
     use super::*;
     use crate::git::BaseRef;
+
+    #[test]
+    fn a_listed_session_whose_agent_went_to_sleep_is_asleep() {
+        let root = tempfile::tempdir().unwrap();
+        let st = AppState::new(Box::new(|_, _| {}), store::open_memory().unwrap(), root.path().join("data"), None, None, Default::default());
+        let project = store::project_add(&st.db.lock(), "demo", root.path().to_str().unwrap()).unwrap();
+        let session = store::session_insert(&st.db.lock(), &Folder::project(&project), "claude", "ask", Some("Login")).unwrap();
+        let dir = st.session_dir(&session.id);
+        std::fs::create_dir_all(&dir).unwrap();
+        let write = |last: Value| std::fs::write(dir.join("events.ndjson"), [
+            json!({"type": "turn_end", "seq": 1, "ts": 100}),
+            json!({"type": "status", "seq": 2, "state": "idle", "kind": "turn_complete"}),
+            last,
+        ].map(|event| event.to_string()).join("\n")).unwrap();
+        let read = || with_completion(&st, store::session_get(&st.db.lock(), &session.id).unwrap());
+        store::session_set_status(&st.db.lock(), &session.id, "done").unwrap();
+
+        write(json!({"type": "status", "seq": 3, "state": "done", "kind": "asleep"}));
+        let asleep = read();
+        assert!(asleep.asleep);
+        // The unread mark of a sleeping session goes by its last turn, like an idle one.
+        assert_eq!(asleep.completion_seq, Some(1));
+
+        store::session_set_listed(&st.db.lock(), &session.id, false).unwrap();
+        assert!(!read().asleep, "a settled session is not asleep");
+        store::session_set_listed(&st.db.lock(), &session.id, true).unwrap();
+
+        write(json!({"type": "status", "seq": 3, "state": "done", "kind": null}));
+        assert!(!read().asleep, "a stopped session is not asleep");
+    }
 
     #[test]
     fn a_message_lists_a_closed_session_again() {

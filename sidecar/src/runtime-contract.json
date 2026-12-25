@@ -57,6 +57,7 @@
     "read_subagent_output": { "target": "string", "rich?": "boolean" },
     "send_subagent_message": { "target": "string", "message": "string" },
     "shutdown_if_idle": {},
+    "sleep_if_idle": {},
     "shutdown": { "drain?": "boolean" }
   },
   "replies": {

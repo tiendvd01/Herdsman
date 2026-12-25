@@ -224,3 +224,33 @@ describe('Claude session commands', () => {
     }
   });
 });
+
+describe('sleeping session', () => {
+  it('asks a sleeping agent for nothing while the user only looks, and wakes it once for the menu', async () => {
+    vi.mocked(api.sessionListCommands).mockClear();
+    useUiStore.setState({ statuses: {} });
+    const sleeping = testSession({ id: 'sleeping', status: 'done', ended_at: 5, asleep: true });
+    const wake = vi.fn(async () => {});
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <TooltipProvider>
+          <Composer session={sleeping} status="done" mode="ask" disabled={false} onNeedResume={wake} />
+        </TooltipProvider>
+      </QueryClientProvider>,
+    );
+    const box = screen.getByRole('textbox');
+    fireEvent.change(box, { target: { value: 'Looking' } });
+    await act(async () => {});
+    expect(wake).not.toHaveBeenCalled();
+    expect(api.sessionListCommands).not.toHaveBeenCalled();
+
+    fireEvent.change(box, { target: { value: '/' } });
+    fireEvent.change(box, { target: { value: '/re' } });
+    await waitFor(() => expect(wake).toHaveBeenCalledOnce());
+    expect(api.sessionListCommands).not.toHaveBeenCalled();
+    // Awake, the agent tells its commands.
+    act(() => useUiStore.getState().setStatus(sleeping.id, { state: 'idle' }));
+    expect(await screen.findByRole('option', { name: /\/review/ })).toBeTruthy();
+    expect(wake).toHaveBeenCalledOnce();
+  });
+});

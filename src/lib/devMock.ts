@@ -46,6 +46,12 @@ const SESSIONS = [
   S('s4', P2, 'Rate limit', 'error', { completed_at: now - 26 * 36e5 }),
   // Its result was not looked at yet.
   S('s5', P2, 'Add request IDs', 'idle', { completion_seq: 2, completed_at: now - 5 * 6e4 }),
+  // Idle for a while, so its agent went to sleep. A message wakes it with the steps of its start.
+  S('sleepy', P, 'Tidy the README', 'done', { asleep: true, engine_session_id: 'c-sleepy', completed_at: now - 9 * 6e4, ended_at: now - 7 * 6e4 }),
+  // Settled: below the list, in the Settled group.
+  ...['Migrate the config', 'Drop the old API', 'Rename the store'].map((title, index) => S(`settled-${index + 1}`, P, title, 'done', {
+    listed: false, engine_session_id: `c-settled-${index}`, completed_at: now - (index + 2) * 864e5, ended_at: now - (index + 2) * 864e5,
+  })),
 ];
 const sessionsChanged = (projectId: string) => setTimeout(() => emit('sessions:changed', { project_id: projectId }), 0);
 
@@ -527,16 +533,24 @@ export function installDevMock() {
         }
         case 'session_get':
           return sessionOf(a.id);
-        case 'session_resume': {
-          const session = sessionOf(a.id)!;
-          Object.assign(session, { listed: true, status: 'idle' });
-          if (session.folder_missing) {
-            session.folder_missing = false;
-            WORKTREES[session.project_id].push({ path: session.work_dir, branch: session.branch });
-          }
-          sessionsChanged(session.project_id);
-          return { ...session };
-        }
+        case 'session_resume':
+          return (async () => {
+            const session = sessionOf(a.id)!;
+            // The steps of the start, as a sleeping or a settled session wakes.
+            for (const step of ['terminal', 'agent', 'engine']) {
+              void emit('session:starting', { id: session.id, step, state: 'running', detail: '' });
+              await new Promise((resolve) => setTimeout(resolve, 600));
+              void emit('session:starting', { id: session.id, step, state: 'done', detail: '' });
+            }
+            Object.assign(session, { listed: true, status: 'idle', asleep: false });
+            if (session.folder_missing) {
+              session.folder_missing = false;
+              WORKTREES[session.project_id].push({ path: session.work_dir, branch: session.branch });
+            }
+            void emit('status:changed', { session_id: session.id, project_id: session.project_id, state: 'idle' });
+            sessionsChanged(session.project_id);
+            return { ...session };
+          })();
         case 'session_open': {
           const closed = sessionOf(a.id)?.status === 'done';
           setTimeout(() => emit('session:events', { session_id: a.id, closed, synced: !closed, events: [...(a.id === 's1' ? EVENTS : ['s2', 'wk1', 'wk2'].includes(a.id) ? EVENTS.slice(0, 2) : []), ...(extraEvents[a.id] ?? [])] }), 50);
@@ -746,22 +760,11 @@ export function installDevMock() {
             return [{ session, project_name: project.name, snippet }];
           });
         }
-        case 'history_claude': {
-          const title = 'Review CLI changes';
-          const message = 'Check the release notes before shipping.';
-          const query = a.query.trim().toLowerCase();
-          const snippet = query && message.toLowerCase().includes(query) ? message : '';
-          const show = (!a.projectId || a.projectId === P2.id) && (title.toLowerCase().includes(query) || !!snippet);
-          const hits = show && providerOf('claude').enabled ? [{
-            claude_session_id: 'cli-review', provider_id: 'claude', session_id: sessionOf('cli-review')?.id ?? null, cwd: P2.path, title, snippet,
-            updated_at: now - 2e5, project_id: P2.id, project_name: P2.name,
-          }] : [];
-          return { partial: false, hits: [...hits, ...invoices(query, a.projectId)] };
-        }
         case 'history_codex':
           return a.provider === 'codex' && (!a.projectId || a.projectId === P.id) ? [{
             id: 'codex-cli-review', cwd: FIX_LOGIN.path, name: 'Review retry behavior',
             preview: 'Check how retries handle expired sessions.', updated_at: now - 1e5, project_name: P.name,
+            session_id: sessionOf('codex-cli-review')?.id ?? null,
           }] : [];
         case 'search': {
           const query = a.query.toLowerCase().trim();

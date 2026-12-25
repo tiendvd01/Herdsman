@@ -8,7 +8,6 @@ use crate::store::{self, Folder, Project, SearchHit, Session};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 /// Finds the session and the project of a conversation, also of one that was held outside Herdsman.
 struct Conversations {
@@ -125,62 +124,10 @@ pub struct ClaudeHitView {
 /// Searches the transcripts of the Claude providers that are on for the palette.
 #[tauri::command]
 pub async fn claude_search(st: St<'_>, query: String, project_id: Option<String>) -> AppResult<Vec<ClaudeHitView>> {
-    Ok(search_claude(&st, query, project_id, false).await?.hits)
+    search_claude(&st, query, project_id).await
 }
 
-#[derive(serde::Serialize)]
-pub struct ClaudeHistory {
-    hits: Vec<ClaudeHitView>,
-    partial: bool,
-}
-
-#[tauri::command]
-pub async fn history_claude(st: St<'_>, query: String, project_id: Option<String>) -> AppResult<ClaudeHistory> {
-    search_claude(&st, query, project_id, true).await
-}
-
-#[tauri::command]
-pub async fn history_claude_running(st: St<'_>) -> AppResult<Vec<String>> {
-    running_claude(st.inner()).await
-}
-
-async fn running_claude(st: &Arc<AppState>) -> AppResult<Vec<String>> {
-    let mut asked = tokio::task::JoinSet::new();
-    // Bound first: the guard of a `for` expression lives as long as the loop.
-    let homes = crate::providers::homes(&st.db.lock(), "claude")?;
-    // Each folder knows only its own conversations. The CLI would make a folder that is missing.
-    for (_, provider) in homes.into_iter().filter(|(home, _)| home.is_dir()) {
-        let st = st.clone();
-        asked.spawn(async move {
-            crate::providers::probe(&st, &provider, &st.data_dir.to_string_lossy(), &["running"], Some(json!([]))).await
-        });
-    }
-    // Without an answer History only misses a mark.
-    let sessions = asked.join_all().await.into_iter().flat_map(|answer| match answer {
-        Ok(Value::Array(sessions)) => sessions,
-        _ => Vec::new(),
-    });
-    Ok(claude_running_ids(&Value::Array(sessions.collect())))
-}
-
-fn claude_running_ids(sessions: &Value) -> Vec<String> {
-    let mut ids: Vec<_> = sessions
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|session| match session["status"].as_str() {
-            Some("busy") => true,
-            Some("waiting") => false,
-            _ => session["state"].as_str() == Some("working"),
-        })
-        .filter_map(|session| session["sessionId"].as_str().map(str::to_owned))
-        .collect();
-    ids.sort_unstable();
-    ids.dedup();
-    ids
-}
-
-async fn search_claude(st: &AppState, query: String, project_id: Option<String>, history: bool) -> AppResult<ClaudeHistory> {
+async fn search_claude(st: &AppState, query: String, project_id: Option<String>) -> AppResult<Vec<ClaudeHitView>> {
     let conversations = Conversations::load(st, project_id.as_deref()).await?;
     let roots: Vec<_> = crate::providers::homes(&st.db.lock(), "claude")?.into_iter()
         .map(|(home, provider)| (home.join("projects"), provider))
@@ -189,12 +136,8 @@ async fn search_claude(st: &AppState, query: String, project_id: Option<String>,
         let project_of = |hit: &ClaudeHit| conversations.project_of("claude", &hit.claude_session_id, hit.cwd.as_deref());
         let include = |hit: &ClaudeHit| project_id.as_deref()
             .is_none_or(|id| project_of(hit).is_some_and(|project| project.id == id));
-        let (hits, partial) = if history && query.trim().is_empty() {
-            claude_history::browse(&roots, include)
-        } else {
-            claude_history::search(&roots, &query, if history { usize::MAX } else { 50 }, include)
-        };
-        let hits = hits.into_iter().map(|mut hit| {
+        let (hits, _) = claude_history::search(&roots, &query, 50, include);
+        hits.into_iter().map(|mut hit| {
             let project = project_of(&hit);
             // Two providers can share a folder. The one that held the conversation in a session counts.
             if let Some(provider) = conversations.provider("claude", &hit.claude_session_id) {
@@ -206,8 +149,7 @@ async fn search_claude(st: &AppState, query: String, project_id: Option<String>,
                 project_name: project.map(|project| project.name.clone()),
                 hit,
             }
-        }).collect();
-        ClaudeHistory { hits, partial }
+        }).collect()
     }).await.map_err(|error| AppError::new("search_failed", error.to_string()))
 }
 
@@ -425,6 +367,9 @@ pub struct CodexHistoryEntry {
     /// None when the folder of the conversation belongs to no project.
     #[serde(default)]
     project_name: Option<String>,
+    /// The session that holds the conversation.
+    #[serde(default)]
+    session_id: Option<String>,
 }
 
 /// The conversations of one Codex provider, so that a slow or signed out one holds back no other.
@@ -432,14 +377,20 @@ pub struct CodexHistoryEntry {
 pub async fn history_codex(st: St<'_>, provider: String, project_id: Option<String>) -> AppResult<Vec<CodexHistoryEntry>> {
     require_engine(&st, &provider, "codex")?;
     let threads = crate::providers::probe(&st, &provider, &st.data_dir.to_string_lossy(), &["threads"], Some(json!([]))).await?;
-    let mut rows: Vec<CodexHistoryEntry> = serde_json::from_value(threads)?;
+    let rows = serde_json::from_value(threads)?;
     let conversations = Conversations::load(&st, project_id.as_deref()).await?;
+    Ok(codex_entries(&conversations, rows, project_id.as_deref()))
+}
+
+/// Names the project and the session of each Codex conversation, and keeps those of `project_id`.
+fn codex_entries(conversations: &Conversations, mut rows: Vec<CodexHistoryEntry>, project_id: Option<&str>) -> Vec<CodexHistoryEntry> {
     rows.retain_mut(|row| {
         let project = conversations.project_of("codex", &row.id, Some(&row.cwd));
         row.project_name = project.map(|project| project.name.clone());
-        project_id.as_deref().is_none_or(|id| project.is_some_and(|project| project.id == id))
+        row.session_id = conversations.session("codex", &row.id).map(|session| session.id.clone());
+        project_id.is_none_or(|id| project.is_some_and(|project| project.id == id))
     });
-    Ok(rows)
+    rows
 }
 
 #[tauri::command]
@@ -449,18 +400,6 @@ pub fn search(st: St<'_>, query: String, project_id: Option<String>) -> AppResul
 
 #[cfg(test)]
 mod retained_session_tests {
-    #[test]
-    fn finds_working_claude_sessions_by_transcript_id() {
-        let sessions = serde_json::json!([
-            {"sessionId":"interactive","status":"busy"},
-            {"sessionId":"background","state":"working"},
-            {"sessionId":"waiting","state":"working","status":"waiting"},
-            {"sessionId":"idle","status":"idle"},
-            {"id":"job-only","state":"working"}
-        ]);
-        assert_eq!(super::claude_running_ids(&sessions), ["background", "interactive"]);
-    }
-
     use super::*;
     use std::collections::HashSet;
 
@@ -562,7 +501,7 @@ mod retained_session_tests {
     }
 
     #[tokio::test]
-    async fn history_lists_each_conversation_of_the_claude_providers_that_are_on_once() {
+    async fn the_palette_lists_each_conversation_of_the_claude_providers_that_are_on_once() {
         let root = tempfile::tempdir().unwrap();
         let root = root.path().canonicalize().unwrap();
         let st = AppState::new(Box::new(|_, _| {}), store::open_memory().unwrap(), root.join("app"), None, None, "sidecar".into());
@@ -584,39 +523,36 @@ mod retained_session_tests {
         let session = store::session_insert(&st.db.lock(), &Folder::project(&project), &work, "ask", None).unwrap();
         store::session_set_field(&st.db.lock(), &session.id, "engine_session_id", Some(&id(2))).unwrap();
 
-        for history in [true, false] {
-            let found = search_claude(&st, String::new(), None, history).await.unwrap();
-            let mut hits: Vec<_> = found.hits.into_iter().map(|view| (view.hit.claude_session_id, view.hit.provider_id, view.session_id)).collect();
-            hits.sort();
-            assert_eq!(hits, [(id(1), personal.clone(), None), (id(2), work.clone(), Some(session.id.clone()))], "history: {history}");
-        }
-    }
-
-    #[tokio::test]
-    async fn running_conversations_are_asked_once_in_each_folder() {
-        let root = tempfile::tempdir().unwrap();
-        let root = root.path().canonicalize().unwrap();
-        // A stand-in for hc that answers for the folder "one", also by its link, and fails for the others.
-        script(&root.join("hc"), r#"input=$(cat)
-echo "$*" >> "$(dirname "$0")/asked"
-case "$input" in
-  *'/one"'* | *'/link"'*) echo '[{"sessionId": "a", "status": "busy"}, {"sessionId": "b", "status": "idle"}]' ;;
-  *) exit 1 ;;
-esac"#);
-        let hc = crate::hc::Hc { bin: root.join("hc") };
-        let st = Arc::new(AppState::new(
-            Box::new(|_, _| {}), store::open_memory().unwrap(), root.join("app"), Some(hc), Some("/bin/node".into()), "/app/index.mjs".into(),
-        ));
-        let [_, _, shared] = claude_providers(&st, &root, &["one", "two", "shared"]).await.try_into().unwrap();
-        std::os::unix::fs::symlink(root.join("one"), root.join("link")).unwrap();
-        share_folder(&st, &shared, &root.join("link"));
-        assert_eq!(running_claude(&st).await.unwrap(), ["a"]);
-        let asked = std::fs::read_to_string(root.join("asked")).unwrap();
-        assert_eq!(asked.lines().filter(|call| call.contains("running")).count(), 2, "{asked}");
+        let found = search_claude(&st, String::new(), None).await.unwrap();
+        let mut hits: Vec<_> = found.into_iter().map(|view| (view.hit.claude_session_id, view.hit.provider_id, view.session_id)).collect();
+        hits.sort();
+        assert_eq!(hits, [(id(1), personal.clone(), None), (id(2), work.clone(), Some(session.id.clone()))]);
     }
 
     fn conversations(st: &AppState) -> Conversations {
         tokio::runtime::Runtime::new().unwrap().block_on(Conversations::load(st, None)).unwrap()
+    }
+
+    #[test]
+    fn a_codex_conversation_names_its_project_and_the_session_that_holds_it() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path().canonicalize().unwrap();
+        let (repo, other) = (root.join("repo"), root.join("other"));
+        let st = AppState::new(Box::new(|_, _| {}), store::open_memory().unwrap(), root.join("app"), None, None, "sidecar".into());
+        let [project, _] = [&repo, &other].map(|dir| store::project_add(&st.db.lock(), "p", dir.to_str().unwrap()).unwrap());
+        let session = store::session_insert(&st.db.lock(), &Folder::project(&project), "codex", "ask", None).unwrap();
+        store::session_set_field(&st.db.lock(), &session.id, "engine_session_id", Some("held")).unwrap();
+        let row = |id: &str, dir: &Path| CodexHistoryEntry {
+            id: id.into(), cwd: dir.to_str().unwrap().into(), name: String::new(), preview: String::new(), updated_at: 0,
+            project_name: None, session_id: None,
+        };
+        let rows = || vec![row("held", &other), row("outside", &repo), row("elsewhere", &other), row("lost", &root.join("gone"))];
+        let found = |project_id| codex_entries(&conversations(&st), rows(), project_id).into_iter()
+            .map(|entry| (entry.id, entry.session_id)).collect::<Vec<_>>();
+        // The thread of the session counts for its project, whatever folder Codex names.
+        let mine = [("held".to_owned(), Some(session.id.clone())), ("outside".to_owned(), None)];
+        assert_eq!(found(Some(project.id.as_str())), mine);
+        assert_eq!(found(None).len(), 4);
     }
 
     #[test]

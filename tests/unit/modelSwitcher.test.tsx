@@ -371,6 +371,26 @@ describe('ModelSwitcher', () => {
     expect(screen.queryByRole('option')).toBeNull();
   });
 
+  it('wakes a sleeping agent once when the picker opens, and asks it for nothing before', async () => {
+    const wake = vi.fn(async () => {});
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = (onWake?: () => Promise<void>) => (
+      <QueryClientProvider client={qc}>
+        <TooltipProvider><ModelSwitcher session={testSession({ model: 'claude-opus-5-5' })} mode="ask" onWake={onWake} /></TooltipProvider>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(view(wake));
+    await act(async () => {});
+    expect(api.sessionListModels).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /^Model:/ }));
+    expect(wake).toHaveBeenCalledOnce();
+    expect(api.sessionListModels).not.toHaveBeenCalled();
+    // Awake, the open picker lists the models of the agent.
+    rerender(view());
+    expect(await screen.findAllByRole('option')).toHaveLength(MODELS.length);
+    expect(wake).toHaveBeenCalledOnce();
+  });
+
   it('is disabled when the composer is disabled', () => {
     renderPicker('claude-opus-5-5', true);
     expect(button('Opus 5.5').disabled).toBe(true);

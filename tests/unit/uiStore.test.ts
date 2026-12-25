@@ -1,5 +1,6 @@
 import { afterEach, expect, it } from 'vitest';
-import { NEW_SESSION, newSessionChats, newSessionKey, useUiStore } from '@/stores/useUiStore';
+import { NEW_SESSION, isAsleep, newSessionChats, newSessionKey, shownStatus, useUiStore } from '@/stores/useUiStore';
+import type { Session } from '@/lib/types';
 import { testSession } from './testSession';
 
 const ui = useUiStore.getState;
@@ -33,6 +34,32 @@ it('shows the new session chat after the session on view closed, and the first o
   ui().sessionClosed(testSession({ id: 's2', project_id: 'p2' }));
   expect(ui().sessionByProject).toEqual({ p1: null });
   expect('p2' in ui().sessionByProject).toBe(false);
+});
+
+it('keeps the mark of the last turn when a session goes to sleep', () => {
+  const seen = testSession({ id: 'seen', completion_seq: 4 });
+  const unseen = testSession({ id: 'unseen', completion_seq: 6 });
+  ui().setStatus('seen', { state: 'idle', completionSeq: 4 });
+  ui().setStatus('unseen', { state: 'idle', completionSeq: 6 });
+  ui().acknowledgeCompletion(seen);
+  const shown = (session: Session, live?: Parameters<typeof shownStatus>[1]) => shownStatus(session, live, ui().viewedCompletions[session.id]);
+  const now = (session: Session) => shown(session, ui().statuses[session.id]);
+  expect([seen, unseen].map(now)).toEqual(['idle', 'done']);
+
+  // The sidecar says that it sleeps, without a turn.
+  for (const id of ['seen', 'unseen']) ui().setStatus(id, { state: 'done', kind: 'asleep' });
+  expect([seen, unseen].map((session) => [isAsleep(session, ui().statuses[session.id]), now(session)]))
+    .toEqual([[true, 'idle'], [true, 'done']]);
+  // After a restart only the stored session tells.
+  const stored = (session: Session) => ({ ...session, status: 'done' as const, ended_at: 9, asleep: true });
+  expect([seen, unseen].map((session) => shown(stored(session)))).toEqual(['idle', 'done']);
+  ui().acknowledgeCompletion(stored(unseen));
+  expect(shown(stored(unseen))).toBe('idle');
+
+  // A settled or a stopped session is no sleep: its end is news.
+  expect(isAsleep({ ...stored(seen), listed: false })).toBe(false);
+  expect(shown({ ...seen, status: 'done', ended_at: 9 })).toBe('done');
+  expect(isAsleep(stored(seen), { state: 'working' })).toBe(false);
 });
 
 it('keeps the new session chats of each project, newest first, with their own choices', () => {
@@ -83,4 +110,10 @@ it('keeps theme, fonts and widths of version 5 and drops its workspaces', async 
   const saved = JSON.parse(localStorage.getItem('herdsman-ui')!);
   expect(saved).toMatchObject({ version: 7, state: { ...kept, sessionByProject: { p1: null } } });
   expect(JSON.stringify(saved)).not.toContain('orkspaceId');
+});
+
+it('opens the Agents tab for a saved History tab, which is gone', async () => {
+  localStorage.setItem('herdsman-ui', JSON.stringify({ version: 7, state: { rightTab: 'history' } }));
+  await useUiStore.persist.rehydrate();
+  expect(ui().rightTab).toBe('agents');
 });

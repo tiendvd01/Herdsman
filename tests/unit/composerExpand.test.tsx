@@ -127,6 +127,21 @@ it('keeps each tab’s draft and clears it after a send succeeds in the backgrou
   expect(box().value).toBe('');
 });
 
+it('keeps the message when the agent cannot wake for it', async () => {
+  const wake = vi.fn(async () => { throw new Error('Could not start the agent.'); });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <TooltipProvider><Composer session={session} status="done" mode="ask" onNeedResume={wake} /></TooltipProvider>
+    </QueryClientProvider>,
+  );
+  fireEvent.change(box(), { target: { value: 'Go on' } });
+  fireEvent.keyDown(box(), { key: 'Enter' });
+  await waitFor(() => expect(wake).toHaveBeenCalledOnce());
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeTruthy());
+  expect(api.sessionPromptQueue).not.toHaveBeenCalled();
+  expect(box().value).toBe('Go on');
+});
+
 it('shows a single usage limit banner above the composer and keeps duplicate warnings dismissed', () => {
   renderComposer();
   const message = 'Claude weekly limit almost reached. 92% used.';

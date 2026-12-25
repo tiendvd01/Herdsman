@@ -150,7 +150,7 @@ All four are fills with Ink text, for robots, chips and meters.
 - **Waiting Yellow** (#ffe08a): an agent or somebody else waits for the user, such as a permission, a requested review or an unread mention.
 - **Done Green** (#abe3b5): done, passed or connected.
 - **Failed Red** (#f8bab3): something failed, or the button deletes. Error text is #a42e26.
-- An idle agent is grey.
+- An idle agent is grey. A sleeping one is grey with closed eyes.
 - **Git**: added #22683a on #e6f3e8, deleted #a42e26 on #fbe7e5, changed #223e76 on #d9e8fe.
 
 ### Identity

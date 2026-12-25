@@ -23,7 +23,6 @@ vi.mock('@/lib/api', () => ({
     sessionList: vi.fn(async () => []),
     worktreeList: vi.fn(async () => []),
     agentTree: vi.fn(async () => null),
-    historyClaudeRunning: vi.fn(async () => []),
     folderTerminalList: vi.fn(),
     folderTerminalCreate: vi.fn(),
     folderTerminalStop: vi.fn(),

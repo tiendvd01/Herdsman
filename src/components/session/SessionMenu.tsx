@@ -53,7 +53,7 @@ export function SessionMenu({ session, onView, row }: { session: Session; onView
       <DropdownMenuGroup>
         <DropdownMenuItem onSelect={() => { logChosen.current = true; }}>View log</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => setRenaming(true)}>Rename</DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => requestClose(qc, session)}>Close session</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => requestClose(qc, session)}>Settle session</DropdownMenuItem>
       </DropdownMenuGroup>
     </>
   );

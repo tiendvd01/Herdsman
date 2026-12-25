@@ -20,7 +20,7 @@ describe('running spinner', () => {
 });
 
 describe('status robot', () => {
-  it.each(['idle', 'working', 'blocked', 'done', 'error'] as const)('%s has its label, and only working pulses', (status) => {
+  it.each(['idle', 'asleep', 'working', 'blocked', 'done', 'error'] as const)('%s has its label, and only working pulses', (status) => {
     const { container } = render(<StatusDot status={status} />);
     expect(container.querySelector('[role="img"]')!.getAttribute('aria-label')).toBe(STATUS_LABEL[status]);
     expect(container.querySelector('.hs-pulse') !== null).toBe(status === 'working');

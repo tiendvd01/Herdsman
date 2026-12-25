@@ -5,7 +5,7 @@ import type { PropsWithChildren } from 'react';
 import { Toaster } from '@/components/ui/toast';
 import { useBackendEvents } from '@/lib/events';
 import { useSessionStore } from '@/stores/useSessionStore';
-import { useUiStore } from '@/stores/useUiStore';
+import { NEW_SESSION, useUiStore } from '@/stores/useUiStore';
 import { testSession } from './testSession';
 
 const { listeners, send, granted, request, ack, nativeNotify, sessionGet } = vi.hoisted(() => ({
@@ -191,6 +191,36 @@ it('reports when hc stopped an unfinished agent and stays quiet for completed se
   await waitFor(() => expect(send).toHaveBeenCalledExactlyOnceWith({
     title: 'Agent stopped when hc restarted', body: 'Build project',
   }));
+});
+
+it('keeps the steps of a session that starts again apart from those of a new session chat', () => {
+  mountEvents();
+  useUiStore.setState({ newSessions: { chat: { ...NEW_SESSION, startedAt: 1 } }, waking: {} });
+  const step = (id: string, name: string, state: string, detail = '') =>
+    act(() => listeners.get('session:starting')?.({ payload: { id, step: name, state, detail } }));
+  step('chat', 'agent', 'running');
+  step('s1', 'terminal', 'done');
+  step('s1', 'agent', 'failed', 'No answer.');
+  expect(useUiStore.getState().newSessions.chat?.steps).toEqual({ agent: { state: 'running', detail: '' } });
+  expect(useUiStore.getState().waking).toEqual({
+    s1: { terminal: { state: 'done', detail: '' }, agent: { state: 'failed', detail: 'No answer.' } },
+  });
+});
+
+it('stays quiet when a session goes to sleep after its turn', async () => {
+  vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+  mountEvents();
+  await act(async () => {
+    status('sleeper', 'idle', { seq: 3, ts: Date.now(), title: 'Build project' });
+  });
+  await waitFor(() => expect(send).toHaveBeenCalledOnce());
+  await act(async () => {
+    status('sleeper', 'done', undefined, 'asleep');
+  });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(send).toHaveBeenCalledOnce();
+  expect(nativeNotify).toHaveBeenCalledTimes(1);
+  expect(useUiStore.getState().statuses.sleeper).toMatchObject({ state: 'done', kind: 'asleep', completionSeq: 3 });
 });
 
 it('applies live preferences without replaying muted completions or suppressing approval alerts', async () => {

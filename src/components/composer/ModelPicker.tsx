@@ -61,6 +61,8 @@ interface ModelPickerProps {
   disabled?: boolean;
   /** A choice is being applied. */
   pending?: boolean;
+  /** Called instead of reading the list again when the picker opens: a sleeping agent wakes, and its list follows. */
+  onOpen?: () => void;
 }
 
 const effortLabel = (value: string) => value === 'xhigh' ? 'Extra high' : value[0].toUpperCase() + value.slice(1);
@@ -69,7 +71,7 @@ const HINT = 'px-2 py-1 text-xs text-muted-foreground';
 const CHOICE = 'cursor-pointer rounded-sm border-[1.5px] border-transparent text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-edge aria-pressed:bg-selected disabled:cursor-not-allowed disabled:opacity-50';
 
 export function ModelPicker({
-  provider, locked, onProvider, onSwitch, list, model, onModel, efforts, effort, defaultEffort, onEffort, effortLocked, fast, onFast, mode, permissions, disabled, pending,
+  provider, locked, onProvider, onSwitch, list, model, onModel, efforts, effort, defaultEffort, onEffort, effortLocked, fast, onFast, mode, permissions, disabled, pending, onOpen,
 }: ModelPickerProps) {
   const { engine } = provider;
   const providers = useProviderStore((s) => s.providers);
@@ -92,7 +94,8 @@ export function ModelPicker({
     setOpen(next);
     // A session can only leave a provider that was removed, so the models of another one come on view.
     setBrowsed(((locked && provider.removed && onSwitch && providers.find(isOn)) || provider).id);
-    if (next && !locked && engine !== 'echo' && !list.isFetching && (!models || list.isStale || Date.now() - list.dataUpdatedAt > 30_000)) void list.refetch();
+    if (next && onOpen) onOpen();
+    else if (next && !locked && engine !== 'echo' && !list.isFetching && (!models || list.isStale || Date.now() - list.dataUpdatedAt > 30_000)) void list.refetch();
   }
 
   return (

@@ -27,7 +27,7 @@ export const shortcuts = [
   { id: 'text-out', label: 'Decrease Text Size', defaultKey: `Alt+${key('Minus')}` },
   { id: 'text-reset', label: 'Reset Text Size', defaultKey: `Alt+${key('Digit0')}` },
   ...tabPositions.map((position) => ({ id: `tab-${position}` as const, label: `Switch to Project ${position}`, defaultKey: key(`Digit${position}`) })),
-  { id: 'close-tab', label: 'Close Terminal, File or Session', defaultKey: key('KeyW') },
+  { id: 'close-tab', label: 'Close Terminal or File, Settle Session', defaultKey: key('KeyW') },
 ] as const;
 
 export type ShortcutId = (typeof shortcuts)[number]['id'];

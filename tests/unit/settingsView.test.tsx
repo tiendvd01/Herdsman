@@ -209,7 +209,7 @@ describe('SettingsView', () => {
     await waitFor(() => expect(lastSettings()).toMatchObject({ delete_merged: false, delete_after_days: 30 }));
     fireEvent.click(rules.getByRole('checkbox', { name: 'When the pull request of the branch is merged' }));
     await waitFor(() => expect(lastSettings()).toMatchObject({ delete_merged: true, delete_after_days: 30 }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Preselect “Also delete the worktree” when I close its last session' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Preselect “Also delete the worktree” when I settle its last session' }));
     await waitFor(() => expect(lastSettings()).toMatchObject({ delete_on_close: true, delete_merged: true, new_worktree: true }));
 
     const action = within(await screen.findByRole('list', { name: 'Actions' })).getByRole('button', { name: 'Edit Worktree setup' });

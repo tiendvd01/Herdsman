@@ -1,5 +1,6 @@
 // The sessions of the selected project, with "New session" above them.
 import { useEffect, useState, type ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { ChevronRight, Plus } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { useDrafts } from '@/components/composer/Composer';
@@ -8,13 +9,13 @@ import { Count } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { StatusDot } from '@/components/ui/status-dot';
 import { showNewSession } from '@/lib/actions';
-import { errMsg } from '@/lib/api';
-import { useSessionList, useWorktrees } from '@/lib/queries';
-import { sessionGroups, sessionPlace, sessionTitle, useNewSessionChats, useSessionOnView } from '@/lib/sessions';
+import { api, errMsg } from '@/lib/api';
+import { qk, useSessionList, useWorktrees } from '@/lib/queries';
+import { sessionGroups, sessionPlace, sessionTime, sessionTitle, useNewSessionChats, useSessionOnView } from '@/lib/sessions';
 import type { Project, Session } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { useUiStore } from '@/stores/useUiStore';
-import { NewSessionRow, SessionRow } from './SessionRow';
+import { NewSessionRow, SessionRow, SettledRow } from './SessionRow';
 
 /** The line from the robot of a coordinator to the one of a worker. The last worker ends it. */
 const ELBOW = `relative before:absolute before:-top-1 before:-left-1.25 before:h-7 before:w-2.5 before:rounded-bl-md before:border-b-[1.5px] before:border-l-[1.5px] before:border-edge
@@ -123,7 +124,42 @@ export function SessionList({ project, pulls }: { project: Project; pulls?: Proj
             );
           })}
         </ul>
+        <SettledGroup projectId={project.id} onView={onView?.id} place={(session) => sessionPlace(session, worktrees)} />
       </nav>
     </>
+  );
+}
+
+const SETTLED_PAGE = 10;
+
+/** The settled sessions of the project, newest first, below the list. Collapsed at first. */
+function SettledGroup({ projectId, onView, place }: { projectId: string; onView?: string; place: (session: Session) => string }) {
+  const { data: settled = [] } = useQuery({
+    queryKey: [...qk.historySessions, projectId, 'browse'],
+    queryFn: () => api.historyStored('', projectId),
+    select: (entries) => entries.map(({ session }) => session).filter(({ listed }) => !listed)
+      .sort((a, b) => sessionTime(b) - sessionTime(a)),
+  });
+  const [open, setOpen] = useState(false);
+  const [shown, setShown] = useState(SETTLED_PAGE);
+  if (!settled.length) return null;
+  const more = Math.min(SETTLED_PAGE, settled.length - shown);
+  return (
+    <div className="mt-2 flex flex-col gap-0.5">
+      <button type="button" aria-expanded={open} aria-controls={`settled-${projectId}`} onClick={() => setOpen(!open)}
+        className="flex h-7 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sidebar-ring">
+        <ChevronRight aria-hidden="true" className={cn('size-3.5', open && 'rotate-90')} />
+        Settled{' '}
+        <Count className="ml-auto">{settled.length}</Count>
+      </button>
+      <ul id={`settled-${projectId}`} hidden={!open} aria-label="Settled sessions" className="flex flex-col gap-0.5">
+        {open && settled.slice(0, shown).map((session) => (
+          <li key={session.id}><SettledRow session={session} place={place(session)} onView={session.id === onView} /></li>
+        ))}
+      </ul>
+      {open && more > 0 && (
+        <Button variant="ghost" size="xs" className="self-start" onClick={() => setShown(shown + SETTLED_PAGE)}>Show {more} more</Button>
+      )}
+    </div>
   );
 }

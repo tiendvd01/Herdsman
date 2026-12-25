@@ -212,8 +212,20 @@ async fn connect(st: &AppState, sid: &str, attempts: u32) -> AppResult<UnixStrea
 
 /// Gửi một lệnh tới sidecar (kết nối riêng, chờ phản hồi có cùng `req`).
 pub async fn command(st: &AppState, sid: &str, cmd: Value) -> AppResult<Value> {
-    let provider = store::session_get(&st.db.lock(), sid)?.provider_id;
-    send_command(connect(st, sid, 25).await?, sid, &provider, cmd).await
+    let session = store::session_get(&st.db.lock(), sid)?;
+    // An agent that has ended, or sleeps, has no socket: say so at once instead of trying for five seconds.
+    let stream = if session.status == "done" {
+        UnixStream::connect(st.sock_path(sid)).await.map_err(|error| {
+            if asleep_in_log(&st.session_dir(sid).join("events.ndjson")) {
+                AppError::new("agent_asleep", "The agent is asleep. A message wakes it.")
+            } else {
+                AppError::new("sidecar_unreachable", format!("Could not connect to the agent: {error}"))
+            }
+        })?
+    } else {
+        connect(st, sid, 25).await?
+    };
+    send_command(stream, sid, &session.provider_id, cmd).await
 }
 
 pub(crate) async fn wait_for_sidecar(st: &AppState, sid: &str) -> AppResult<()> {
@@ -980,7 +992,15 @@ fn reconciled_session_status<'a>(
 ) -> (&'static str, Option<&'a str>) {
     let kind = match terminal {
         Some(t) if stopped_by_restart(t) => "stopped_by_restart",
-        Some(t) => return (derive_status(t), t.status.as_ref().and_then(|status| status.kind.as_deref())),
+        Some(t) => {
+            let state = derive_status(t);
+            let kind = t.status.as_ref().and_then(|status| status.kind.as_deref());
+            // hc can lose the kind once the terminal has ended.
+            if state == "done" && kind.is_none() && asleep_in_log(&st.session_dir(&session.id).join("events.ndjson")) {
+                return (state, Some("asleep"));
+            }
+            return (state, kind);
+        }
         None if session.status == "done" => return ("done", None),
         None if session.hc_terminal.is_none() || session.status == "error" => return ("error", None),
         None => "lost",
@@ -1026,6 +1046,18 @@ pub(crate) fn last_user_message_at(log: &Path) -> Option<i64> {
 
 pub(crate) fn last_turn_completed_at(log: &Path) -> Option<i64> {
     read_turn_completion(log, None, true).map(|(_, ts)| ts)
+}
+
+/// Whether the agent ended because Herdsman put it to sleep: its last status is `done` of kind `asleep`.
+pub(crate) fn asleep_in_log(log: &Path) -> bool {
+    read_log_tail(log, |events, _| {
+        for event in events {
+            if event["type"] == "status" {
+                return Some(event["state"] == "done" && event["kind"] == "asleep");
+            }
+        }
+        None
+    }).unwrap_or(false)
 }
 
 /// Whether an agent that goes on working has just asked something. hc leaves out the kind of a working agent.
@@ -1573,6 +1605,48 @@ mod tests {
         std::fs::write(&log, events.map(|event| event.to_string()).join("\n")).unwrap();
         assert_eq!(completed_turn(&log), None);
         assert_eq!(completed_turn_before(&log, Some(2)), Some((1, 100)));
+    }
+
+    #[test]
+    fn a_sleeping_session_reconciles_as_asleep_and_survives_a_lost_terminal() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = store::open_memory().unwrap();
+        let project = store::project_add(&db, "Project", "/project").unwrap();
+        let statuses = Arc::new(parking_lot::Mutex::new(Vec::new()));
+        let emitted = statuses.clone();
+        let st = AppState::new(Box::new(move |event, payload| {
+            if event == "status:changed" {
+                emitted.lock().push(payload);
+            }
+        }), db, dir.path().into(), None, None, Default::default());
+        let session = {
+            let db = st.db.lock();
+            let session = store::session_insert(&db, &store::Folder::project(&project), "echo", "ask", None).unwrap();
+            store::session_set_terminal(&db, &session.id, Some("t1")).unwrap();
+            store::session_set_status(&db, &session.id, "idle").unwrap();
+            session
+        };
+        let folder = st.session_dir(&session.id);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("events.ndjson"), [
+            json!({"type": "turn_end", "seq": 1, "ts": 100}),
+            json!({"type": "status", "seq": 2, "state": "idle", "kind": "turn_complete"}),
+            json!({"type": "status", "seq": 3, "state": "done", "kind": "asleep"}),
+        ].map(|event| event.to_string()).join("\n")).unwrap();
+        // hc no longer reports a status for the ended terminal.
+        let terminal: Terminal = serde_json::from_value(json!({
+            "address": "t1", "state": "finished", "reason": "exited", "exit_code": 0,
+            "labels": {"herdsman.kind": "session", "herdsman.session": session.id},
+        })).unwrap();
+        reconcile(&st, &terminal);
+        assert_eq!(store::session_get(&st.db.lock(), &session.id).unwrap().status, "done");
+        assert_eq!(statuses.lock().last().unwrap()["kind"], "asleep");
+
+        // An hc restart forgets the terminal; the sleeping session stays as it is.
+        let before = statuses.lock().len();
+        mark_lost(&st, &HashMap::new());
+        assert_eq!(statuses.lock().len(), before);
+        assert_eq!(store::session_get(&st.db.lock(), &session.id).unwrap().status, "done");
     }
 
     #[test]

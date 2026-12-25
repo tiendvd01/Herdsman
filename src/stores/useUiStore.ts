@@ -11,7 +11,7 @@ export type Theme = 'system' | 'light' | 'dark';
 export const isThemeId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 64;
 /** `project-list` shows every saved project, `projects` the one whose tab is selected. */
 export type Screen = 'project-list' | 'projects' | 'pull-requests' | 'issue-mentions' | 'notes' | 'skills' | 'mcp' | 'hc-terminals' | 'processes' | 'settings';
-export type RightTab = 'agents' | 'files' | 'project-files' | 'history';
+export type RightTab = 'agents' | 'files' | 'project-files';
 
 interface LiveStatus {
   state: SessionStatus;
@@ -23,8 +23,10 @@ interface LiveStatus {
 
 /** A step of a start, with its result or with what went wrong. */
 export type StartStep = 'name' | 'fetch' | 'worktree' | 'agent';
+/** A step of the start of a session that sleeps or whose agent stopped. */
+export type WakeStep = 'folder' | 'terminal' | 'agent' | 'engine';
 export interface StepState {
-  state: 'running' | 'done' | 'warning';
+  state: 'running' | 'done' | 'warning' | 'failed';
   detail: string;
 }
 
@@ -89,6 +91,10 @@ interface UiState {
   closeRequest: Session | null;
   /** Sessions whose agent is being ended. */
   closing: Record<string, boolean>;
+  /** The steps of the last start of the agent of each session. */
+  waking: Record<string, Partial<Record<WakeStep, StepState>>>;
+  /** Records a step; without one, forgets the steps of the session. */
+  setWakeStep: (sessionId: string, step?: WakeStep, state?: StepState) => void;
   setNewSession: (chat: string, values: Partial<NewSession>) => void;
   /** Puts a chat on view, which becomes the newest when it is new. */
   openNewSession: (projectId: string, chat: string) => void;
@@ -201,6 +207,10 @@ export const useUiStore = create<UiState>()(
       },
       closeRequest: null,
       closing: {},
+      waking: {},
+      setWakeStep: (sessionId, step, state) => set((s) => ({
+        waking: { ...s.waking, [sessionId]: step && state ? { ...s.waking[sessionId], [step]: state } : {} },
+      })),
       setNewSession: (chat, values) => set((s) => ({
         newSessions: { ...s.newSessions, [chat]: { ...NEW_SESSION, ...s.newSessions[chat], ...values } },
       })),
@@ -303,11 +313,16 @@ export const useUiStore = create<UiState>()(
       contentSmaller: () => set((s) => ({ contentStep: clampContentStep(s.contentStep - 1), zoomFlash: { kind: 'text', at: Date.now() } })),
       contentReset: () => set({ contentStep: CONTENT_STEP.def, zoomFlash: { kind: 'text', at: Date.now() } }),
       setStatus: (sid, status) => set((s) => {
-        const previousSeq = s.statuses[sid]?.completionSeq;
+        const previous = s.statuses[sid];
+        const previousSeq = previous?.completionSeq;
         if (previousSeq !== undefined && status.completionSeq !== undefined && status.completionSeq < previousSeq) {
           return s;
         }
-        return { statuses: { ...s.statuses, [sid]: status } };
+        // A sleep ends no turn, so the last one keeps its mark.
+        const next = status.kind === 'asleep' && status.completionSeq === undefined
+          ? { ...status, completionSeq: previousSeq, completionTs: previous?.completionTs }
+          : status;
+        return { statuses: { ...s.statuses, [sid]: next } };
       }),
       acknowledgeCompletion: (session) => set((s) => {
         const key = completionKey(session, s.statuses[session.id]);
@@ -323,8 +338,9 @@ export const useUiStore = create<UiState>()(
       migrate: migrateUi,
       // Saved widths may be stale or corrupt: always clamp them back into range.
       merge: (persisted, current) => {
-        const p = (persisted ?? {}) as Partial<Omit<UiState, 'rightTab'>> & { rightTab?: RightTab | 'tasks' | 'log' };
-        const rightTab = p.rightTab === 'tasks' || p.rightTab === 'log' ? 'agents' : p.rightTab ?? current.rightTab;
+        const p = (persisted ?? {}) as Partial<Omit<UiState, 'rightTab'>> & { rightTab?: RightTab | 'tasks' | 'log' | 'history' };
+        // Tabs that are gone: settled sessions are in the sidebar now, and outside conversations in the palette.
+        const rightTab = p.rightTab === 'tasks' || p.rightTab === 'log' || p.rightTab === 'history' ? 'agents' : p.rightTab ?? current.rightTab;
         return { ...current, ...p,
           rightTab, sidebarWidth: clampWidth(p.sidebarWidth, LEFT), rightWidth: clampWidth(p.rightWidth, RIGHT), composerHeight: clampWidth(p.composerHeight, COMPOSER), zoom: clampZoom(p.zoom), contentStep: clampContentStep(p.contentStep), codeFontSize: normalizeCodeFontSize(p.codeFontSize), lightTheme: isThemeId(p.lightTheme) ? p.lightTheme : 'light', darkTheme: isThemeId(p.darkTheme) ? p.darkTheme : 'dark', completionNotifications: p.completionNotifications !== false, completionSound: p.completionSound !== false };
       },
@@ -401,20 +417,27 @@ export function migrateUi(persisted: unknown, version: number): Partial<UiState>
   return p as Partial<UiState>;
 }
 
+/** A listed session whose agent went to sleep. A live status is newer than the session. */
+export function isAsleep(session: Session, live?: LiveStatus): boolean {
+  return session.listed && (live ? live.state === 'done' && live.kind === 'asleep' : !!session.asleep);
+}
+
 function completionKey(session: Session, live?: LiveStatus): string | undefined {
-  const status = live?.state ?? session.status;
+  // A sleep is no news: the last turn keeps its key.
+  const asleep = isAsleep(session, live);
+  const status = asleep ? 'idle' : live?.state ?? session.status;
   // The next change of a failed session is its resume, so the time names this failure.
   if (status === 'error') return `failed:${session.updated_at}`;
   if (status === 'done' && session.ended_at != null) return `ended:${session.ended_at}`;
   if (status !== 'idle') return;
-  const seq = live ? live.completionSeq : session.completion_seq;
+  const seq = asleep ? live?.completionSeq ?? session.completion_seq : live ? live.completionSeq : session.completion_seq;
   if (seq !== undefined) return `turn:${seq}`;
 }
 
 /** The state that a row or a project shows: what the user has seen is idle. */
 export function shownStatus(session: Session, live?: LiveStatus, viewed?: string): SessionStatus {
   const key = completionKey(session, live);
-  const status = live?.state ?? session.status;
+  const status = isAsleep(session, live) ? 'idle' : live?.state ?? session.status;
   if (key !== undefined) return key === viewed ? 'idle' : status === 'error' ? 'error' : 'done';
   return status === 'idle' && live?.kind === 'turn_complete' ? 'done' : status;
 }

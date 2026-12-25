@@ -12,7 +12,7 @@ import { changedAgent, sessionFolder } from '@/lib/sessions';
 import { COMPOSER, effectiveComposerHeight } from '@/lib/layout';
 import { useViewportHeight } from '@/lib/useLayoutWidths';
 import { isDirty, useFileStore } from '@/stores/useFileStore';
-import { useUiStore } from '@/stores/useUiStore';
+import { isAsleep, useUiStore } from '@/stores/useUiStore';
 import { useSessionStore } from '@/stores/useSessionStore';
 import type { PermissionMode, Session, SessionStatus, SlashCommandInfo } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -313,7 +313,9 @@ export function Composer({
 }) {
   const sessionId = session?.id ?? launch!.draftKey;
   const engine = session?.engine;
-  const modelList = useModelList(sessionId, !!session && !ended).data;
+  // A sleeping agent is not asked for its lists: that would wake it for nothing.
+  const asleep = useUiStore((s) => !!session && isAsleep(session, s.statuses[session.id]));
+  const modelList = useModelList(sessionId, !!session && !ended && !asleep).data;
   const reportedModel = useSessionStore((s) => s.sessions[sessionId]?.model);
   const model = (reportedModel === undefined ? session?.model : reportedModel) ?? modelList?.current ?? modelList?.default_model;
   const modelOption = findModel(model, modelList?.models);
@@ -398,7 +400,7 @@ export function Composer({
   const commands = useQuery({
     queryKey: qk.sessionCommands(sessionId),
     queryFn: () => api.sessionListCommands(sessionId),
-    enabled: !!session,
+    enabled: !!session && !asleep,
     staleTime: 30_000,
     retry: (n, e) => errCode(e) !== 'unsupported' && n < 1,
   });
@@ -468,10 +470,14 @@ export function Composer({
     : available;
   const menuShown = typedSlash || typedSkill || slashOpen;
   const { refetch: refetchCommands } = commands;
-  // Pick up skills added mid-session when the menu opens (cached for 30s).
+  const wake = useRef(onNeedResume);
+  wake.current = onNeedResume;
+  // Pick up skills added mid-session when the menu opens (cached for 30s). A sleeping agent wakes for them.
   useEffect(() => {
-    if (menuShown) refetchCommands();
-  }, [menuShown, refetchCommands]);
+    if (!menuShown) return;
+    if (!asleep) void refetchCommands();
+    else void wake.current?.().catch((error) => toast(errMsg(error), 'error'));
+  }, [asleep, menuShown, refetchCommands]);
   const slash = typedSlash || typedSkill ? all.filter((s) => {
     const prefix = typedSlash && s.cmd.startsWith('$') ? '$' + text.slice(1) : text;
     return s.cmd.startsWith(prefix) || !!s.label?.startsWith(text);
@@ -1151,8 +1157,8 @@ export function Composer({
               >
                 <Slash />
               </Button></>}
-              <ModelSwitcher session={session} mode={mode} disabled={!onSwitched && (disabled || !!onNeedResume)} busy={working || sending}
-                ended={ended} onSwitched={onSwitched} />
+              <ModelSwitcher session={session} mode={mode} disabled={!onSwitched && (disabled || (!!onNeedResume && !asleep))} busy={working || sending}
+                ended={ended} onSwitched={onSwitched} onWake={asleep ? onNeedResume : undefined} />
             </> : launch.controls}
           </div>
           {asking && asking.index > 0 && (

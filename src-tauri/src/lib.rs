@@ -27,6 +27,7 @@ pub mod hc;
 mod herdsman_mcp;
 mod shell_env;
 mod session_metadata;
+pub mod session_sleep;
 pub mod state;
 pub mod store;
 
@@ -488,6 +489,7 @@ pub fn run() {
             tauri::async_runtime::spawn(async move { agent::watch_hc(st_watch).await });
             tauri::async_runtime::spawn(orchestration::watch_outcomes(st.clone()));
             tauri::async_runtime::spawn(worktree_cleanup::watch(st.clone()));
+            tauri::async_runtime::spawn(session_sleep::watch(st.clone()));
             let st_retired = st.clone();
             tauri::async_runtime::spawn(async move {
                 if let Err(error) = retired::clean_up(&st_retired).await {
@@ -626,8 +628,6 @@ pub fn run() {
             commands::history::search,
             commands::history::claude_search,
             commands::history::history_stored,
-            commands::history::history_claude,
-            commands::history::history_claude_running,
             commands::history::history_codex,
             commands::history::claude_open,
             commands::history::codex_history_open,

@@ -1,6 +1,6 @@
 //! Test tích hợp với hc thật + sidecar thật (engine echo, không gọi model).
 //! Bỏ qua khi không có hc/node (CI không có hc).
-use herdsman_lib::{agent, commands, error::{AppError, AppResult}, hc, providers, secrets, state::AppState, store};
+use herdsman_lib::{agent, commands, error::{AppError, AppResult}, hc, providers, secrets, session_sleep, state::AppState, store};
 use parking_lot::Mutex;
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -1274,4 +1274,101 @@ async fn a_codex_conversation_from_history_opens_with_the_account_that_has_it() 
     assert_eq!(started["provider_id"], json!(b));
     assert_eq!(open(&a).await.unwrap().id, opened.id, "a conversation is opened once");
     close_and_remove(&st, &opened.id).await;
+}
+
+#[tokio::test]
+async fn an_idle_session_sleeps_unless_something_keeps_it_awake() {
+    let tmp = tempfile::Builder::new().prefix("hsl-").tempdir_in("/tmp").unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let repo = make_repo(&root);
+    let data_dir = root.join("data");
+    std::fs::create_dir_all(data_dir.join("sock")).unwrap();
+    let Some(env) = make_state(&data_dir, store::open_memory().unwrap()) else {
+        eprintln!("skipped: hc or node unavailable");
+        return;
+    };
+    let st = env.st;
+    let project = store::project_add(&st.db.lock(), "demo", repo.to_str().unwrap()).unwrap();
+    let session = commands::create_session(&st, &project.id, commands::Place::Project, "echo", Some("ask"), Some("Sleep"), None).await.unwrap();
+    let address = session.hc_terminal.clone().unwrap();
+    let hcc = st.hc().unwrap().clone();
+    let now = Duration::ZERO;
+
+    assert!(session_sleep::sleep_idle(&st, Duration::from_secs(3600)).await.unwrap().is_empty(), "the log was just written");
+
+    let child = std::process::Command::new(hc::find_hc().unwrap())
+        .args(["run", "--json", "--bg", "--no-notify", "--parent", &address, "--", "/bin/sleep", "30"])
+        .output().unwrap();
+    let child: Value = serde_json::from_slice(&child.stdout).unwrap();
+    assert!(session_sleep::sleep_idle(&st, now).await.unwrap().is_empty(), "a terminal of the agent runs");
+    let _ = hcc.kill(child["address"].as_str().unwrap()).await;
+    let _ = hcc.rm(child["address"].as_str().unwrap()).await;
+
+    let coordinator = store::session_insert(&st.db.lock(), &store::Folder::project(&project), "echo", "ask", Some("Lead")).unwrap();
+    st.db.lock().execute(
+        "INSERT INTO worker_dispatches (id, coordinator_session_id, request_id, worker_session_id, title, spec, engine, branch, state, created_at)
+         VALUES ('d1', ?1, 'r1', ?2, 'Task', 'Do it', 'claude', 'main', 'running', 0)",
+        [&coordinator.id, &session.id],
+    ).unwrap();
+    assert!(session_sleep::sleep_idle(&st, now).await.unwrap().is_empty(), "the task of the worker has not ended");
+    st.db.lock().execute("UPDATE worker_dispatches SET state = 'succeeded' WHERE id = 'd1'", []).unwrap();
+
+    agent::command(&st, &session.id, json!({"cmd": "prompt", "text": "slow answer"})).await.unwrap();
+    assert!(session_sleep::sleep_idle(&st, now).await.unwrap().is_empty(), "the sidecar refuses during a turn");
+    wait_for(&data_dir, &session.id, |event| event["type"] == "turn_end", 15).await;
+
+    assert_eq!(session_sleep::sleep_idle(&st, now).await.unwrap(), [session.id.clone()]);
+    assert_ne!(hcc.get(&address).await.map(|terminal| terminal.state).unwrap_or_default(), "live");
+    let stored = store::session_get(&st.db.lock(), &session.id).unwrap();
+    assert!(stored.listed);
+    assert_eq!(stored.status, "done");
+    let last = read_log(&data_dir, &session.id).into_iter().rev().find(|event| event["type"] == "status").unwrap();
+    assert_eq!((last["state"].as_str(), last["kind"].as_str()), (Some("done"), Some("asleep")));
+
+    let asked = std::time::Instant::now();
+    let error = agent::command(&st, &session.id, json!({"cmd": "list_background_tasks"})).await.unwrap_err();
+    assert_eq!(error.code, "agent_asleep");
+    assert!(asked.elapsed() < Duration::from_millis(500), "answered in {:?}", asked.elapsed());
+
+    let (dir, id) = (&data_dir, &session.id);
+    let turns = move |count: usize| async move {
+        for _ in 0..100 {
+            if read_log(dir, id).iter().filter(|event| event["type"] == "turn_end").count() == count {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("{count} turns did not end");
+    };
+    // Waking shows each step of the start, in order.
+    let steps = || env.events.lock().iter()
+        .filter(|(name, payload)| name == "session:starting" && payload["id"] == session.id.as_str())
+        .map(|(_, payload)| format!("{} {}", payload["step"].as_str().unwrap(), payload["state"].as_str().unwrap()))
+        .collect::<Vec<_>>();
+    env.events.lock().clear();
+    let woken = commands::resume_session(&st, &session.id).await.unwrap();
+    assert!(woken.listed && !woken.asleep);
+    assert_eq!(woken.status, "idle");
+    assert_eq!(steps(), ["terminal running", "terminal done", "agent running", "agent done", "engine running", "engine done"]);
+    agent::command(&st, &session.id, json!({"cmd": "prompt", "text": "again"})).await.unwrap();
+    wait_for(&data_dir, &session.id, |event| event["type"] == "user_message" && event["text"] == "again", 10).await;
+    let log = read_log(&data_dir, &session.id);
+    assert!(log.iter().any(|event| event["type"] == "user_message" && event["text"] == "slow answer"), "the earlier conversation is kept");
+    turns(2).await;
+    assert_eq!(session_sleep::sleep_idle(&st, now).await.unwrap(), [session.id.clone()]);
+
+    // A message that comes after the agent went to sleep wakes it, and arrives once.
+    commands::deliver(&st, &session.id, json!({"cmd": "prompt", "text": "late"})).await.unwrap();
+    turns(3).await;
+    let late = read_log(&data_dir, &session.id).into_iter().filter(|event| event["type"] == "user_message" && event["text"] == "late").count();
+    assert_eq!(late, 1);
+    let address = store::session_get(&st.db.lock(), &session.id).unwrap().hc_terminal.unwrap();
+    assert_eq!(session_sleep::sleep_idle(&st, now).await.unwrap(), [session.id.clone()]);
+
+    // With no folder to start in, the step that failed says why.
+    std::fs::remove_dir_all(&repo).unwrap();
+    env.events.lock().clear();
+    let error = commands::resume_session(&st, &session.id).await.unwrap_err();
+    assert_eq!(steps(), ["folder running", "folder failed"], "{}", error.message);
+    let _ = hcc.rm(&address).await;
 }

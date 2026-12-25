@@ -244,6 +244,20 @@ describe('rows', () => {
     expect(await marks()).toEqual(['Done']);
     act(() => useUiStore.getState().acknowledgeCompletion(sessions[0]));
     expect(await marks()).toEqual([]);
+    setStatus('s1', { state: 'done', kind: 'asleep' });
+    expect(await marks()).toEqual(['Asleep']);
+  });
+
+  it('keeps the mark of a turn that the user has not seen when the session sleeps', async () => {
+    list({ title: 'First' });
+    renderSidebar();
+    const marks = async () => (await row('First')).queryAllByRole('img').map((mark) => mark.getAttribute('aria-label')).slice(0, -1);
+    await title('First');
+    setStatus('s1', { state: 'idle', completionSeq: 4 });
+    setStatus('s1', { state: 'done', kind: 'asleep' });
+    expect(await marks()).toEqual(['Done']);
+    act(() => useUiStore.getState().acknowledgeCompletion(sessions[0]));
+    expect(await marks()).toEqual(['Asleep']);
   });
 });
 
@@ -459,7 +473,7 @@ describe('menu', () => {
     for (const name of ['Open in Zed', 'Open in Neovim', 'Open in Terminal']) {
       expect(menu.getByRole('menuitem', { name }).getAttribute('aria-disabled')).toBe('true');
     }
-    expect(menu.getByRole('menuitem', { name: 'Close session' }).getAttribute('aria-disabled')).toBeNull();
+    expect(menu.getByRole('menuitem', { name: 'Settle session' }).getAttribute('aria-disabled')).toBeNull();
   });
 
   it('renames a session', async () => {
@@ -477,7 +491,7 @@ describe('menu', () => {
 });
 
 describe('closing', () => {
-  const close = async (name: string) => fireEvent.click(await screen.findByRole('button', { name: `Close session ${name}` }));
+  const close = async (name: string) => fireEvent.click(await screen.findByRole('button', { name: `Settle session ${name}` }));
   const closed = (name: string) => waitFor(() => expect(screen.queryByRole('button', { name: new RegExp(`^${name}`) })).toBeNull());
 
   it('closes an idle session at once and shows the new session chat in its place', async () => {
@@ -495,7 +509,7 @@ describe('closing', () => {
   it('leaves another session on view and moves the focus out of the closed row', async () => {
     list({ id: 'a', title: 'Final task' }, { id: 'b', title: 'Other task' });
     renderSidebar();
-    (await screen.findByRole('button', { name: 'Close session Other task' })).focus();
+    (await screen.findByRole('button', { name: 'Settle session Other task' })).focus();
     await close('Other task');
     await closed('Other task');
     expect((await title('Final task')).getAttribute('aria-current')).toBe('page');
@@ -511,7 +525,7 @@ describe('closing', () => {
     await title('Final task');
     setStatus('a', { state });
     await close('Final task');
-    let dialog = within(screen.getByRole('alertdialog', { name: 'Close “Final task”?' }));
+    let dialog = within(screen.getByRole('alertdialog', { name: 'Settle “Final task”?' }));
     expect(dialog.getByText(new RegExp(`^${text}`))).toBeTruthy();
     expect(dialog.queryByRole('checkbox')).toBeNull();
     fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
@@ -520,9 +534,9 @@ describe('closing', () => {
     expect(await title('Final task')).toBeTruthy();
 
     fireEvent.contextMenu(await title('Final task'));
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Close session' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Settle session' }));
     dialog = within(screen.getByRole('alertdialog'));
-    fireEvent.click(dialog.getByRole('button', { name: 'Stop and close' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Stop and settle' }));
     await closed('Final task');
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
@@ -541,7 +555,7 @@ describe('closing', () => {
     const dialog = within(screen.getByRole('alertdialog'));
     expect(await dialog.findByText('Dev server, Terminal 2, Worktree setup, Neovim')).toBeTruthy();
     expect(dialog.getByRole<HTMLInputElement>('checkbox').checked).toBe(false);
-    fireEvent.click(dialog.getByRole('button', { name: 'Close session' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Settle session' }));
     await closed('Final task');
     const folder = { projectId: 'p1', sessionId: 'a', path: LOGIN.path };
     expect(api.folderTerminalStop).toHaveBeenCalledExactlyOnceWith(folder, 'nvim');
@@ -555,7 +569,7 @@ describe('closing', () => {
     list({ title: 'Final task', ...inLogin });
     renderSidebar();
     await close('Final task');
-    fireEvent.click(screen.getByRole('button', { name: 'Close session' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Settle session' }));
     expect(await screen.findByText('Save the changes in Neovim first.')).toBeTruthy();
     expect(api.sessionClose).not.toHaveBeenCalled();
     expect(screen.getByRole('alertdialog')).toBeTruthy();
@@ -575,7 +589,7 @@ describe('closing', () => {
     const box = dialog.getByRole<HTMLInputElement>('checkbox');
     expect(box.checked).toBe(true);
     fireEvent.click(box);
-    fireEvent.click(dialog.getByRole('button', { name: 'Close session' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Settle session' }));
     await closed('Final task');
     expect(api.sessionClose).toHaveBeenCalledWith('a', undefined);
   });
@@ -594,7 +608,7 @@ describe('closing', () => {
     finishCheck(['README.md', 'src/login.ts']);
     const warning = await dialog.findByRole('alert');
     expect(within(warning).getAllByRole('listitem').map(({ textContent }) => textContent)).toEqual(['README.md', 'src/login.ts']);
-    fireEvent.click(dialog.getByRole('button', { name: 'Close and delete worktree' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Settle and delete worktree' }));
     await closed('Final task');
     expect(api.sessionClose).toHaveBeenCalledWith('a', { delete_worktree: true, confirm_dirty: true });
   });
@@ -607,7 +621,7 @@ describe('closing', () => {
     await close('Final task');
     const dialog = within(screen.getByRole('alertdialog'));
     fireEvent.click(dialog.getByRole('checkbox'));
-    fireEvent.click(await dialog.findByRole('button', { name: 'Close and delete worktree' }));
+    fireEvent.click(await dialog.findByRole('button', { name: 'Settle and delete worktree' }));
     expect(await dialog.findByText('late.ts')).toBeTruthy();
     expect(api.sessionClose).toHaveBeenCalledWith('s1', { delete_worktree: true, confirm_dirty: false });
     expect(await screen.findByText('The worktree has uncommitted changes.')).toBeTruthy();
@@ -630,9 +644,9 @@ describe('closing', () => {
     renderSidebar();
     await close('Final task');
     fireEvent.click(screen.getByRole('checkbox'));
-    fireEvent.click(await screen.findByRole('button', { name: 'Close and delete worktree' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Settle and delete worktree' }));
     await closed('Final task');
-    expect(await screen.findByText('The session is closed, but its worktree could not be deleted. The worktree is locked.')).toBeTruthy();
+    expect(await screen.findByText('The session is settled, but its worktree could not be deleted. The worktree is locked.')).toBeTruthy();
   });
 
   it('stays neutral while the agent ends, and keeps a session that cannot be closed', async () => {
@@ -642,12 +656,12 @@ describe('closing', () => {
     renderSidebar();
     await close('Final task');
     setStatus('s1', { state: 'done' });
-    expect((await row('Final task')).getByRole('img', { name: 'Closing session' })).toBeTruthy();
+    expect((await row('Final task')).getByRole('img', { name: 'Settling session' })).toBeTruthy();
     expect((await row('Final task')).queryByRole('img', { name: 'Done' })).toBeNull();
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Close session Final task' }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Settle session Final task' }).disabled).toBe(true);
     await act(async () => { fail('hc is not running.'); });
     expect(await screen.findByText('hc is not running.')).toBeTruthy();
-    expect((await row('Final task')).queryByRole('img', { name: 'Closing session' })).toBeNull();
+    expect((await row('Final task')).queryByRole('img', { name: 'Settling session' })).toBeNull();
     expect((await title('Final task')).getAttribute('aria-current')).toBe('page');
   });
 });

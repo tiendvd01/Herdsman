@@ -15,6 +15,7 @@
     { "value": { "cmd": "check_reasoning", "model": null, "effort": "high" }, "valid": true },
     { "value": { "cmd": "set_fast_mode", "enabled": true }, "valid": true },
     { "value": { "cmd": "shutdown_if_idle", "req": 1 }, "valid": true },
+    { "value": { "cmd": "sleep_if_idle", "req": 1 }, "valid": true },
     { "value": { "cmd": "set_fast_mode", "enabled": "yes" }, "valid": false }
   ],
   "replies": [

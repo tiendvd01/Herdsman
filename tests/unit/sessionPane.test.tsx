@@ -21,6 +21,10 @@ let calls: { command: string; args: Record<string, unknown> }[];
 let stopped: string[];
 /** Whether a deleted worktree can be made again. */
 let restores: string | null;
+/** Why the agent does not start. */
+let resumeError: string | null;
+/** What happens while the agent starts. */
+let starting: ((id: string) => Promise<void>) | null;
 
 const sent = (...commands: string[]) => calls.filter(({ command }) => commands.includes(command));
 const showSession = (projectId: string, id: string | null) => act(() => { useUiStore.getState().showSession(projectId, id); });
@@ -44,6 +48,8 @@ beforeEach(() => {
   calls = [];
   stopped = [];
   restores = null;
+  resumeError = null;
+  starting = null;
   projects = [{ id: 'p1', name: 'Project', path: '/project' }, { id: 'p2', name: 'Other', path: '/other' }] as Project[];
   sessions = [
     testSession({ id: 's1', title: 'First' }),
@@ -57,6 +63,7 @@ beforeEach(() => {
     if (command === 'project_list') return projects;
     if (command === 'session_list') return sessions;
     if (command === 'session_restores_worktree') return restores;
+    if (command === 'session_get') return sessions.find((session) => session.id === id);
     if (command === 'worktree_list') return [{ path: WORKTREE, branch: 'fix-login-again' }];
     if (command === 'session_open') {
       queueMicrotask(() => act(() => {
@@ -66,13 +73,17 @@ beforeEach(() => {
       }));
     }
     if (command === 'session_resume') {
-      stopped = stopped.filter((other) => other !== id);
-      const session: Session = {
-        ...sessions.find((session) => session.id === id)!,
-        status: 'idle', work_dir: '/project', worktree: false, branch: null, folder_missing: false,
-      };
-      sessions = sessions.map((other) => other.id === id ? session : other);
-      return session;
+      return (async () => {
+        await starting?.(id);
+        if (resumeError) throw resumeError;
+        stopped = stopped.filter((other) => other !== id);
+        const session: Session = {
+          ...sessions.find((session) => session.id === id)!,
+          status: 'idle', work_dir: '/project', worktree: false, branch: null, folder_missing: false,
+        };
+        sessions = sessions.map((other) => other.id === id ? session : other);
+        return session;
+      })();
     }
     return command.endsWith('_list') || command === 'orchestration_workers' ? [] : null;
   });
@@ -192,4 +203,95 @@ it('can only be read when the project folder is gone too', async () => {
   expect(messageBox().disabled).toBe(true);
   expect(messageBox().placeholder).toBe('The project folder no longer exists.');
   expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull();
+});
+
+it.each([
+  ['sleeping', { asleep: true }],
+  ['settled', { listed: false }],
+])('wakes a %s session for a message, without saying that its agent stopped', async (_, values) => {
+  sessions = [testSession({ id: 's1', title: 'First', status: 'done', ended_at: 5, ...values })];
+  stopped = ['s1'];
+  renderPane();
+  expect(await screen.findByText('Answer in s1')).toBeTruthy();
+  expect(screen.queryByText('The agent is stopped')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull();
+  expect(sent('session_resume')).toEqual([]);
+
+  fireEvent.change(messageBox(), { target: { value: 'Go on' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  await waitFor(() => expect(sent('session_prompt_queue')).toHaveLength(1));
+  expect(sent('session_resume', 'session_prompt_queue').map(({ command }) => command)).toEqual(['session_resume', 'session_prompt_queue']);
+});
+
+it('keeps the message when a sleeping session cannot wake', async () => {
+  sessions = [testSession({ id: 's1', title: 'First', status: 'done', ended_at: 5, asleep: true })];
+  stopped = ['s1'];
+  resumeError = 'Could not start the agent.';
+  renderPane();
+  await screen.findByText('Answer in s1');
+  fireEvent.change(messageBox(), { target: { value: 'Go on' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  expect(await screen.findByText('Could not start the agent.')).toBeTruthy();
+  expect(sent('session_prompt_queue')).toEqual([]);
+  expect(messageBox().value).toBe('Go on');
+});
+
+it('still offers Resume for an agent that stopped', async () => {
+  sessions = [testSession({ id: 's1', title: 'First', status: 'done', ended_at: 5 })];
+  stopped = ['s1'];
+  resumeError = 'Could not start the agent.';
+  renderPane();
+  expect(await screen.findByText('The agent is stopped')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
+  expect(await screen.findByText('Could not start the agent.')).toBeTruthy();
+});
+
+it('shows the steps while a sleeping session wakes, and which one failed', async () => {
+  sessions = [testSession({ id: 's1', title: 'First', status: 'done', ended_at: 5, asleep: true, engine_session_id: 'c1' })];
+  stopped = ['s1'];
+  let finish!: () => void;
+  const step = (id: string, name: 'terminal' | 'agent' | 'engine', state: 'running' | 'done' | 'failed', detail = '') =>
+    act(() => useUiStore.getState().setWakeStep(id, name, { state, detail }));
+  starting = async (id) => {
+    step(id, 'terminal', 'done');
+    step(id, 'agent', 'done');
+    step(id, 'engine', 'running');
+    await new Promise<void>((resolve) => { finish = resolve; });
+  };
+  renderPane();
+  await screen.findByText('Answer in s1');
+  fireEvent.change(messageBox(), { target: { value: 'Go on' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  const steps = await screen.findByRole('status', { name: 'Starting the agent' });
+  expect(within(steps).getAllByRole('listitem').map((item) => item.textContent))
+    .toEqual(['Starting the hc terminal', 'Starting the agent', 'Resuming the Claude session']);
+  expect(sent('session_prompt_queue')).toEqual([]);
+
+  // The message follows once the agent runs, and the steps go.
+  await act(async () => finish());
+  await waitFor(() => expect(sent('session_prompt_queue')).toHaveLength(1));
+  expect(screen.queryByRole('status', { name: 'Starting the agent' })).toBeNull();
+});
+
+it('says which step of a wake failed, and keeps the message', async () => {
+  sessions = [testSession({ id: 's1', title: 'First', status: 'done', ended_at: 5, asleep: true, engine: 'codex', engine_session_id: 't1' })];
+  stopped = ['s1'];
+  const step = (id: string, name: 'terminal' | 'agent' | 'engine', state: 'running' | 'done' | 'failed', detail = '') =>
+    act(() => useUiStore.getState().setWakeStep(id, name, { state, detail }));
+  starting = async (id) => {
+    step(id, 'terminal', 'done');
+    step(id, 'agent', 'done');
+    step(id, 'engine', 'failed', 'The thread is gone.');
+  };
+  renderPane();
+  await screen.findByText('Answer in s1');
+  resumeError = 'The thread is gone.';
+  fireEvent.change(messageBox(), { target: { value: 'Once more' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  const failed = await screen.findByRole('status', { name: 'Starting the agent' });
+  await waitFor(() => expect(within(failed).getAllByRole('listitem').map((item) => item.textContent))
+    .toEqual(['Starting the hc terminal', 'Starting the agent', 'Resuming the Codex thread: The thread is gone.']));
+  expect(within(failed).getByLabelText('Failed')).toBeTruthy();
+  expect(messageBox().value).toBe('Once more');
+  expect(sent('session_prompt_queue')).toEqual([]);
 });
