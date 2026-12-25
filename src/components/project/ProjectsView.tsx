@@ -1,14 +1,16 @@
-// The Projects screen: every saved project. Choosing one opens it as a tab of the title bar.
+// The Projects screen: every saved project, the closed ones apart. Choosing one opens it as a tab of the title bar.
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Folders, Plus } from 'lucide-react';
+import { Folders, Plus, Trash2 } from 'lucide-react';
 import { useObjectUrl } from '@/components/layout/GitHubDetailMarkdown';
 import { ModuleHeader } from '@/components/layout/ModuleHeader';
 import { ProjectLetter } from '@/components/layout/ProjectPickerSidebar';
+import { DeleteProjectDialog } from '@/components/project/DeleteProjectDialog';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty';
 import { Input } from '@/components/ui/input';
 import { toast } from '@/components/ui/toast';
+import { Tooltip } from '@/components/ui/tooltip';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { openProject } from '@/lib/actions';
 import { api, errMsg } from '@/lib/api';
@@ -20,16 +22,17 @@ import { cn } from '@/lib/utils';
 import { useUiStore } from '@/stores/useUiStore';
 
 export function ProjectsView() {
-  const qc = useQueryClient();
-  const pathLabel = usePathLabel();
   const projects = useSavedProjects();
+  const pathLabel = usePathLabel();
   const [search, setSearch] = useState('');
+  const [deleting, setDeleting] = useState<Project | null>(null);
   const query = search.trim().toLowerCase();
-  // The open ones come first, in the order of their tabs.
-  const saved = [...projects.data ?? []].sort((a, b) => Number(!!a.closed) - Number(!!b.closed));
-  const byId = new Map(saved.map((project) => [project.id, project]));
+  const byId = new Map((projects.data ?? []).map((project) => [project.id, project]));
   const shown = readProjectOrder([...byId.keys()]).map((id) => byId.get(id)!)
     .filter(({ name, path }) => !query || [name, path, pathLabel(path)].some((text) => text.toLowerCase().includes(query)));
+  // The open ones come first, in the order of their tabs.
+  const open = shown.filter((project) => !project.closed);
+  const closed = shown.filter((project) => project.closed);
 
   return (
     <section aria-labelledby="projects-title" className="flex min-h-0 flex-1 flex-col">
@@ -54,23 +57,53 @@ export function ProjectsView() {
             <EmptyDescription>{query ? 'No projects match your search.' : 'No projects yet. Add a folder from this machine.'}</EmptyDescription>
           </Empty>
         )}
-        <ul aria-label="Saved projects" className="grid grid-cols-[repeat(auto-fill,minmax(20rem,1fr))] gap-2">
-          {shown.map((project) => (
-            <li key={project.id}>
-              <button type="button" onClick={() => void openProject(qc, project.id).catch((error) => toast(errMsg(error), 'error'))}
-                className="flex h-full w-full items-center gap-3 rounded-lg border-[1.5px] border-edge bg-surface p-3 text-left hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                <ProjectIcon project={project} />
-                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <TruncatedText className="truncate text-sm font-semibold">{project.name}</TruncatedText>
-                  <TruncatedText className="truncate font-mono text-xs text-muted-foreground">{pathLabel(project.path)}</TruncatedText>
-                  {project.missing && <span className="text-xs text-muted-foreground">Folder missing</span>}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        {open.length > 0 && (
+          <ul aria-label="Open projects" className={GRID}>
+            {open.map((project) => <ProjectCard key={project.id} project={project} />)}
+          </ul>
+        )}
+        {closed.length > 0 && (
+          <section aria-labelledby="closed-projects-title" className={cn('flex flex-col gap-2', open.length > 0 && 'mt-6')}>
+            <h2 id="closed-projects-title" className="text-xs font-medium text-muted-foreground">Closed projects</h2>
+            <ul aria-labelledby="closed-projects-title" className={GRID}>
+              {closed.map((project) => <ProjectCard key={project.id} project={project} onDelete={() => setDeleting(project)} />)}
+            </ul>
+          </section>
+        )}
       </div>
+      {deleting && <DeleteProjectDialog project={deleting} open permanent onOpenChange={() => setDeleting(null)} />}
     </section>
+  );
+}
+
+const GRID = 'grid grid-cols-[repeat(auto-fill,minmax(20rem,1fr))] gap-2';
+
+/** Opens the project on a click. A closed one can also be deleted for good. */
+function ProjectCard({ project, onDelete }: { project: Project; onDelete?: () => void }) {
+  const qc = useQueryClient();
+  const pathLabel = usePathLabel();
+  return (
+    <li className="relative">
+      <button type="button" onClick={() => void openProject(qc, project.id).catch((error) => toast(errMsg(error), 'error'))}
+        className="flex h-full w-full items-center gap-3 rounded-lg border-[1.5px] border-edge bg-surface p-3 text-left hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <ProjectIcon project={project} />
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <TruncatedText className="truncate text-sm font-semibold">{project.name}</TruncatedText>
+          <TruncatedText className="truncate font-mono text-xs text-muted-foreground">{pathLabel(project.path)}</TruncatedText>
+          {project.missing && <span className="text-xs text-muted-foreground">Folder missing</span>}
+        </span>
+        {/* Room for the delete button, which cannot sit inside this button. */}
+        {onDelete && <span aria-hidden="true" className="size-7 shrink-0" />}
+      </button>
+      {onDelete && (
+        <Tooltip content="Delete permanently">
+          <Button variant="ghost" size="icon-sm" className="absolute top-1/2 right-3 -translate-y-1/2"
+            aria-label={`Delete ${project.name} permanently`} onClick={onDelete}>
+            <Trash2 />
+          </Button>
+        </Tooltip>
+      )}
+    </li>
   );
 }
 

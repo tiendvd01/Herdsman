@@ -14,6 +14,7 @@ import { useUiStore } from '@/stores/useUiStore';
 vi.mock('@/lib/api', () => ({
   api: {
     projectList: vi.fn(),
+    projectDelete: vi.fn(),
     projectIcon: vi.fn(),
     projectRestore: vi.fn(),
     removedProjects: vi.fn(),
@@ -54,9 +55,9 @@ function renderView() {
     <Toaster />
   </TooltipProvider></QueryClientProvider>);
 }
-const list = () => within(screen.getByRole('list', { name: 'Saved projects' }));
-const names = () => list().queryAllByRole('button').map((button) => button.querySelector('.font-semibold')!.textContent);
-const card = (name: string) => list().findByRole('button', { name: new RegExp(name) });
+const view = () => screen.getByRole('region', { name: 'Projects' });
+const names = (list = view()) => [...list.querySelectorAll('li .font-semibold')].map((name) => name.textContent);
+const card = async (name: string) => (await within(view()).findByText(name, { selector: '.font-semibold' })).closest('button')!;
 
 it.each([
   ['as added', null, ['Shop', 'Website', 'Archive']],
@@ -67,7 +68,20 @@ it.each([
   expect((await card('Archive')).textContent).toContain('~/old');
   expect((await card('Archive')).textContent).toContain('Folder missing');
   expect(names()).toEqual(expected);
+  expect(names(screen.getByRole('list', { name: 'Closed projects' }))).toEqual(['Archive']);
   expect((await card('Shop')).textContent).not.toContain('Folder missing');
+});
+
+it('deletes only a closed project for good, after asking', async () => {
+  vi.mocked(api.projectDelete).mockImplementation(async (id) => { saved = saved.filter((project) => project.id !== id); });
+  renderView();
+  await card('Archive');
+  expect(within(screen.getByRole('list', { name: 'Open projects' })).queryByRole('button', { name: /permanently/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Delete Archive permanently' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete permanently' }));
+  await waitFor(() => expect(names()).toEqual(['Shop', 'Website']));
+  expect(api.projectDelete).toHaveBeenCalledExactlyOnceWith('p2', true);
+  expect(screen.queryByText('Closed projects')).toBeNull();
 });
 
 it('finds a project by its name or folder', async () => {
