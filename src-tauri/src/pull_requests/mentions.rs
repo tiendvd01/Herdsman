@@ -252,7 +252,7 @@ query($owner: String!, $name: String!, $number: Int!) {
     issue(number: $number) {
       title
       body
-      comments(last: 100) { nodes { databaseId url author { login avatarUrl(size: 48) } body } }
+      comments(last: 100) { nodes { databaseId url createdAt author { login avatarUrl(size: 48) } body } }
     }
   }
 }

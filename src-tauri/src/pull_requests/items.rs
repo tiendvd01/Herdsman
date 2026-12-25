@@ -63,6 +63,65 @@ pub async fn github_item(account: String, repository: String, number: u64) -> Ap
     read_item(&signed_in_as(&account).await?, &repo, number, &account).await
 }
 
+const EVENTS_QUERY: &str = r#"
+query($owner:String!, $name:String!, $number:Int!) {
+  viewer { login }
+  repository(owner:$owner,name:$name) {
+    item: issueOrPullRequest(number:$number) {
+      ... on Issue {
+        timelineItems(last:100,itemTypes:[CLOSED_EVENT,REOPENED_EVENT,LABELED_EVENT,UNLABELED_EVENT,ASSIGNED_EVENT,UNASSIGNED_EVENT,RENAMED_TITLE_EVENT,CROSS_REFERENCED_EVENT]) { nodes { ...Event } }
+      }
+      ... on PullRequest {
+        timelineItems(last:100,itemTypes:[CLOSED_EVENT,REOPENED_EVENT,LABELED_EVENT,UNLABELED_EVENT,ASSIGNED_EVENT,UNASSIGNED_EVENT,RENAMED_TITLE_EVENT,CROSS_REFERENCED_EVENT,MERGED_EVENT,READY_FOR_REVIEW_EVENT,CONVERT_TO_DRAFT_EVENT,REVIEW_REQUESTED_EVENT]) { nodes { ...Event } }
+      }
+    }
+  }
+}
+fragment Event on Node {
+  __typename id
+  ... on ClosedEvent { createdAt actor { ...Who } stateReason }
+  ... on ReopenedEvent { createdAt actor { ...Who } }
+  ... on LabeledEvent { createdAt actor { ...Who } label { name } }
+  ... on UnlabeledEvent { createdAt actor { ...Who } label { name } }
+  ... on AssignedEvent { createdAt actor { ...Who } assignee { ... on Actor { login } } }
+  ... on UnassignedEvent { createdAt actor { ...Who } assignee { ... on Actor { login } } }
+  ... on RenamedTitleEvent { createdAt actor { ...Who } currentTitle }
+  ... on CrossReferencedEvent {
+    createdAt actor { ...Who }
+    source { ... on Issue { number url repository { nameWithOwner } } ... on PullRequest { number url repository { nameWithOwner } } }
+  }
+  ... on MergedEvent { createdAt actor { ...Who } }
+  ... on ReadyForReviewEvent { createdAt actor { ...Who } }
+  ... on ConvertToDraftEvent { createdAt actor { ...Who } }
+  ... on ReviewRequestedEvent { createdAt actor { ...Who } requestedReviewer { ... on Actor { login } ... on Team { name } } }
+}
+fragment Who on Actor { login avatarUrl(size:48) }"#;
+
+async fn read_events(gh: &GitHubCli, repo: &str, number: u64, account: &str) -> AppResult<Vec<Value>> {
+    let number = format!("number={number}");
+    let pages = graphql(gh, repo, EVENTS_QUERY, &["-F", &number]).await?;
+    let page = pages.first().unwrap_or(&Value::Null);
+    verify_viewer(page, account)?;
+    let mut events = page["data"]["repository"]["item"]["timelineItems"]["nodes"]
+        .as_array()
+        .cloned()
+        .ok_or_else(|| error("access", "GitHub did not return the events of this item."))?;
+    let merged = events.iter().find(|event| event["__typename"] == "MergedEvent")
+        .and_then(|event| event["createdAt"].as_str().map(str::to_owned));
+    // GitHub leaves an event empty when the account may not see it, and a merge closes the pull request too.
+    events.retain(|event| {
+        !event.is_null() && !(event["__typename"] == "ClosedEvent" && merged.is_some() && event["createdAt"].as_str() >= merged.as_deref())
+    });
+    Ok(events)
+}
+
+/// What people did on an item besides writing, such as a label or a reference from another item.
+#[tauri::command]
+pub async fn github_events(account: String, repository: String, number: u64) -> AppResult<Vec<Value>> {
+    let repo = issue_repository(&repository, number)?;
+    read_events(&signed_in_as(&account).await?, &repo, number, &account).await
+}
+
 const OPTIONS_QUERY: &str = r#"
 query($owner:String!, $name:String!, $search:String!) {
   repository(owner:$owner,name:$name) {
@@ -463,6 +522,21 @@ cat reply; cat stderr >&2; exit "$(cat status)"
         let ask = |id: &str| action(json!({ "type": "reviewer", "id": id }));
         act(&gh, "PR_1", ask("U_1")).await.unwrap();
         assert_eq!(act(&gh, "PR_1", ask("U_2")).await.unwrap_err().code, "refused");
+    }
+
+    #[tokio::test]
+    async fn events_leave_out_hidden_ones_and_the_close_of_a_merge() {
+        let dir = tempfile::tempdir().unwrap();
+        let gh = fake_gh(dir.path());
+        let event = |kind: &str, day: u64| json!({ "__typename": kind, "createdAt": format!("2026-12-{day:02}T02:15:00Z") });
+        let nodes = json!([event("ClosedEvent", 1), event("ReopenedEvent", 2), null, event("MergedEvent", 3), event("ClosedEvent", 3), event("CrossReferencedEvent", 4)]);
+        let reply = json!([{ "data": { "viewer": { "login": "Me" }, "repository": { "item": { "timelineItems": { "nodes": nodes } } } } }]);
+        for (file, text) in [("reply", reply.to_string().as_str()), ("stderr", ""), ("status", "0")] {
+            fs::write(dir.path().join(file), text).unwrap();
+        }
+        let events = read_events(&gh, "me/app", 4, "me").await.unwrap();
+        assert_eq!(events, [event("ClosedEvent", 1), event("ReopenedEvent", 2), event("MergedEvent", 3), event("CrossReferencedEvent", 4)]);
+        assert_eq!(read_events(&gh, "me/app", 4, "work").await.unwrap_err().code, "access");
     }
 
     #[tokio::test]

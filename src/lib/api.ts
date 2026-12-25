@@ -130,6 +130,7 @@ export interface IssueMentionContext {
 export interface IssueComment {
   databaseId?: number | null;
   url?: string;
+  createdAt?: string;
   author: GitHubActor | null;
   body: string;
 }
@@ -196,6 +197,17 @@ export interface PullItem extends ItemBase {
   /** The latest 50. */
   comments: Nodes<{ id: string; url: string; createdAt: string; body: string; author: GitHubActor | null }>;
 }
+
+/** What somebody did on a pull request or an issue, besides writing. */
+export type GitHubEvent = { id: string; createdAt: string; actor: GitHubActor | null } & (
+  | { __typename: 'ReopenedEvent' | 'MergedEvent' | 'ReadyForReviewEvent' | 'ConvertToDraftEvent' }
+  | { __typename: 'ClosedEvent'; stateReason: string | null }
+  | { __typename: 'LabeledEvent' | 'UnlabeledEvent'; label: { name: string } }
+  | { __typename: 'AssignedEvent' | 'UnassignedEvent'; assignee: { login: string } | null }
+  | { __typename: 'ReviewRequestedEvent'; requestedReviewer: { login?: string; name?: string } | null }
+  | { __typename: 'RenamedTitleEvent'; currentTitle: string }
+  | { __typename: 'CrossReferencedEvent'; source: { number: number; url: string; repository: { nameWithOwner: string } } }
+);
 
 /** What the account may do on a pull request or an issue, with its labels and people. */
 export interface GitHubItem<Item extends IssueItem | PullItem> {
@@ -409,6 +421,8 @@ export const api = {
   issueList: (githubAccount: string | null, closed: boolean) => invoke<RepositoryIssues[]>('issue_list', { githubAccount, closed }),
   githubItem: <Item extends IssueItem | PullItem>(account: string, repository: string, number: number) =>
     invoke<GitHubItem<Item>>('github_item', { account, repository, number }),
+  githubEvents: (account: string, repository: string, number: number) =>
+    invoke<GitHubEvent[]>('github_events', { account, repository, number }),
   githubItemOptions: (account: string, repository: string, search: string) =>
     invoke<{ labels: Nodes<GitHubLabel>; assignableUsers: Nodes<GitHubPerson> }>('github_item_options', { account, repository, search }),
   githubItemAction: (account: string, id: string, action: GitHubItemAction) =>

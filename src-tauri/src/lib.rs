@@ -546,6 +546,7 @@ pub fn run() {
             pull_requests::pull_request_open,
             pull_requests::detail::pull_request_detail,
             pull_requests::items::github_item,
+            pull_requests::items::github_events,
             pull_requests::items::github_item_options,
             pull_requests::items::github_item_action,
             pull_requests::items::pull_request_files,

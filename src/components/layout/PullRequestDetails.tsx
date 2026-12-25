@@ -13,7 +13,7 @@ import { GitHubAvatar } from './GitHubAvatar';
 import { GitHubDetail } from './GitHubDetail';
 import { ItemFooter, PullRequestActions, PullRequestFields, useGitHubItem } from './GitHubItem';
 import { PullRequestCode } from './PullRequestCode';
-import { PullRequestActivityFeedback, PullRequestCi, PullRequestComments, PullRequestDescription, PullRequestReview, PullRequestStatusChip, usePullRequestActivity } from './PullRequestActivity';
+import { PullRequestActivityFeedback, PullRequestCi, PullRequestTimeline, PullRequestDescription, PullRequestReview, PullRequestStatusChip, usePullRequestActivity } from './PullRequestActivity';
 
 export interface PullRequest {
   number: number;
@@ -202,7 +202,7 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
           </> },
           { id: 'timeline', label: 'Timeline', content: <>
             <PullRequestReview query={activity} />
-            {item && <PullRequestComments comments={item.comments.nodes} />}
+            {item && <PullRequestTimeline account={account} repository={repository} number={number} comments={item.comments.nodes} />}
           </> },
           { id: 'code', label: 'Code', content: (
             <PullRequestCode control={control} activity={current} />
