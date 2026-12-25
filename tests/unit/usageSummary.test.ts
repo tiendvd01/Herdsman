@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bucketStarts, summarizeUsage } from '@/lib/usageSummary';
+import { bucketStarts, providerColors, SERIES, summarizeUsage } from '@/lib/usageSummary';
 import type { UsageRow } from '@/lib/types';
 
 // Local times, so that the test holds in every time zone with whole-hour offsets.
@@ -80,5 +80,29 @@ describe('summarizeUsage', () => {
     expect(empty.busiest).toBeNull();
     expect(empty.totals).toMatchObject({ processed: 0, cacheHitRate: null, sessions: 0 });
     expect(empty.byModel).toEqual([]);
+  });
+});
+
+describe('providerColors', () => {
+  it('gives each provider its own colour, else that of its logo, and never the same one twice', () => {
+    const [violet, teal, orange, pink, , sky] = SERIES;
+    const colors = providerColors([
+      { id: 'claude', engine: 'claude', color: null },
+      { id: 'personal', engine: 'claude', color: 3 },
+      { id: 'work', engine: 'claude', color: 3 },
+      { id: 'codex', engine: 'codex', color: null },
+    ], ['codex', 'gone']);
+    // Personal took the orange of the Claude logo, and Work the next free one.
+    expect(colors.get('personal')).toBe(orange);
+    expect(colors.get('work')).toBe(pink);
+    expect(colors.get('codex')).toBe(sky);
+    expect(colors.get('gone')).toBeOneOf([violet, teal]);
+    expect(new Set(colors.values()).size).toBe(5);
+    expect([...colors.keys()]).toEqual(['claude', 'personal', 'work', 'codex', 'gone']);
+  });
+
+  it('still gives a colour from the seventh provider on', () => {
+    const colors = providerColors(Array.from({ length: 8 }, (_, i) => ({ id: `p${i}`, engine: 'claude' as const, color: null })));
+    expect([...colors.values()].every((color) => SERIES.includes(color as typeof SERIES[number]))).toBe(true);
   });
 });
