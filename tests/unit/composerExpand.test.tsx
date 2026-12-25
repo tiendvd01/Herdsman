@@ -182,6 +182,29 @@ it('keeps a dismissed usage limit warning away in every session until the limit 
   expect(screen.getByText(almost(80))).toBeTruthy();
 });
 
+it('keeps a usage limit warning away only in the sessions of the provider for which it was dismissed', () => {
+  const resetsAt = Date.now() + 86_400_000;
+  const message = 'Claude weekly limit almost reached. 92% used.';
+  const show = (id: string, provider_id: string) => {
+    const view = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <TooltipProvider><Composer session={{ ...session, id, provider_id }} status="idle" mode="ask" /></TooltipProvider>
+      </QueryClientProvider>,
+    );
+    act(() => { useSessionStore.getState().applyEvents(id, [{ seq: 1, ts: Date.now(), type: 'session_notice', tone: 'warning', message, usage_limit: { resets_at: resetsAt } }]); });
+    const shown = !!screen.queryByText(message);
+    if (shown) fireEvent.click(screen.getByRole('button', { name: 'Dismiss usage limit warning' }));
+    view.unmount();
+    return shown;
+  };
+  useUiStore.setState({ dismissedLimits: {} });
+  expect([show('one', 'claude'), show('two', 'claude')]).toEqual([true, false]);
+  expect([show('three', 'personal'), show('four', 'personal')]).toEqual([true, false]);
+  expect(show('five', 'claude')).toBe(false);
+  // What was dismissed before there were added accounts keeps its name.
+  expect(Object.keys(useUiStore.getState().dismissedLimits)).toEqual(['Claude weekly limit almost reached', 'personal: Claude weekly limit almost reached']);
+});
+
 it.each(['working', 'blocked'] as const)('replaces Send with Queue message and a separate Stop when %s', async (status) => {
   const view = renderComposer();
   fireEvent.change(box(), { target: { value: 'Next message' } });
@@ -469,7 +492,7 @@ describe('/clear', () => {
     });
     const qc = new QueryClient();
     const other = { ...session, id: 'other' };
-    const current = { ...session, worktree: true, work_dir: '/worktrees/login' };
+    const current = { ...session, provider_id: 'personal', worktree: true, work_dir: '/worktrees/login' };
     vi.mocked(api.sessionCreate).mockResolvedValue({ ...current, id: 'named', title: 'Sửa bộ lọc' });
     qc.setQueryData(qk.sessionList, [current, other]);
     const resume = vi.fn();
@@ -487,7 +510,7 @@ describe('/clear', () => {
     fireEvent.keyDown(box(), { key: 'Enter' });
     await waitFor(() => expect(onView()).toBe('named'));
     expect(api.sessionCreate).toHaveBeenCalledExactlyOnceWith({
-      projectId: 'p1', place: { kind: 'worktree', path: '/worktrees/login' }, engine: 'claude', title: 'Sửa bộ lọc',
+      projectId: 'p1', place: { kind: 'worktree', path: '/worktrees/login' }, provider: 'personal', title: 'Sửa bộ lọc',
     });
     await waitFor(() => expect(box().value).toBe(''));
     expect(api.sessionClose).toHaveBeenCalledExactlyOnceWith('s1', { keep_children: true });
@@ -547,7 +570,7 @@ describe('/clear', () => {
     fireEvent.change(box(), { target: { value: command } });
     fireEvent.keyDown(box(), { key: 'Enter' });
     await waitFor(() => expect(box().value).toBe(''));
-    expect(api.sessionCreate).toHaveBeenCalledWith({ projectId: 'p1', place: { kind: 'project' }, engine: 'claude', title: undefined });
+    expect(api.sessionCreate).toHaveBeenCalledWith({ projectId: 'p1', place: { kind: 'project' }, provider: 'claude', title: undefined });
   });
 
   it('does not take the view from a session that was opened while the new one started', async () => {

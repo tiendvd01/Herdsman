@@ -1,6 +1,6 @@
 //! Test tích hợp với hc thật + sidecar thật (engine echo, không gọi model).
 //! Bỏ qua khi không có hc/node (CI không có hc).
-use herdsman_lib::{agent, commands, hc, state::AppState, store};
+use herdsman_lib::{agent, commands, hc, providers, state::AppState, store};
 use parking_lot::Mutex;
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -729,6 +729,94 @@ async fn say(env: &Env, sid: &str, text: &str) -> String {
     answer["blocks"][0]["text"].as_str().unwrap().to_owned()
 }
 
+/// The test CLI for an engine, which writes what it gets to `<engine>.mjs.log` in `dir`.
+fn fake_cli(dir: &std::path::Path, engine: &str) -> PathBuf {
+    let cli = dir.join(engine);
+    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../sidecar/test/fixtures/fake-{engine}.mjs"));
+    std::fs::copy(fixture, dir.join(format!("{engine}.mjs"))).unwrap();
+    std::fs::write(&cli, format!("#!/bin/sh\nexec '{}' '{}.mjs' \"$@\"\n", node().unwrap().display(), cli.display())).unwrap();
+    std::fs::set_permissions(&cli, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+    cli
+}
+
+/// What the backend hands over is what the sidecar applies.
+#[tokio::test]
+async fn sessions_and_questions_run_with_the_settings_of_their_provider() {
+    let tmp = tempfile::Builder::new().prefix("hsq-").tempdir_in("/tmp").unwrap();
+    let data_dir = tmp.path().canonicalize().unwrap();
+    let Some(env) = make_state(&data_dir, store::open(&data_dir.join("test.db")).unwrap()) else {
+        eprintln!("skipped: hc or node unavailable");
+        return;
+    };
+    let st = &env.st;
+    let (codex, home, dir) = (fake_cli(&data_dir, "codex"), data_dir.join("work"), data_dir.to_str().unwrap());
+    let id = providers::add(&st.db.lock(), "codex", "Work", None, home.to_str()).unwrap().id;
+    let change = json!({"binary": codex, "args": ["--test-argument"], "env": [{"name": "TEST_TOKEN", "value": "s3cr3t", "secret": true}]});
+    providers::change(st, &id, change.as_object().unwrap().clone()).await.unwrap();
+
+    assert_eq!(providers::probe(st, &id, dir, &["threads"], None).await.unwrap(), json!([]));
+    assert_eq!(providers::probe(st, &id, dir, &["models"], None).await.unwrap()["models"], json!([]));
+    assert_eq!(providers::probe(st, &id, dir, &["thread", "missing"], None).await.unwrap_err().code, "provider_failed");
+
+    let project = store::project_add(&st.db.lock(), "demo", dir).unwrap();
+    let session = store::session_insert(&st.db.lock(), &store::Folder::project(&project), &id, "ask", Some("Plum")).unwrap();
+    agent::spawn_new_sidecar(st, &session).await.unwrap();
+    let started = wait_for(&data_dir, &session.id, |event| event["type"] == "session_started", 10).await;
+    assert_eq!((&started["engine"], &started["provider_id"]), (&json!("codex"), &json!(id)));
+    say(&env, &session.id, "hi").await;
+    let address = store::session_get(&st.db.lock(), &session.id).unwrap().hc_terminal.unwrap();
+    let argv = st.hc().unwrap().get(&address).await.unwrap().argv;
+    let file = st.session_dir(&session.id).join("provider-launch.json");
+    assert!(argv.contains(&file.to_str().unwrap().to_owned()) && !argv.iter().any(|arg| arg.contains("s3cr3t")), "{argv:?}");
+    assert!(!file.exists());
+    commands::close_session(st, &session.id, Default::default()).await.unwrap();
+    st.hc().unwrap().rm(&address).await.unwrap();
+
+    let log = std::fs::read_to_string(data_dir.join("codex.mjs.log")).unwrap();
+    let requests: Vec<Value> = log.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+    for method in ["thread/list", "model/list", "thread/read", "turn/start"] {
+        let request = requests.iter().find(|request| request["method"] == method).unwrap_or_else(|| panic!("no {method} in {log}"));
+        assert_eq!((&request["env"]["CODEX_HOME"], &request["env"]["TEST_TOKEN"]), (&json!(home), &json!("s3cr3t")), "{method}");
+        assert!(request["args"].as_array().unwrap().contains(&json!("--test-argument")), "{method}");
+    }
+}
+
+#[tokio::test]
+async fn the_cli_of_a_provider_signs_in_in_a_terminal_and_updates_itself() {
+    let tmp = tempfile::Builder::new().prefix("hsu-").tempdir_in("/tmp").unwrap();
+    let data_dir = tmp.path().canonicalize().unwrap();
+    let Some(env) = make_state(&data_dir, store::open(&data_dir.join("test.db")).unwrap()) else {
+        eprintln!("skipped: hc or node unavailable");
+        return;
+    };
+    let st = env.st;
+    let home = data_dir.join("personal");
+    let id = providers::add(&st.db.lock(), "claude", "Personal", None, home.to_str()).unwrap().id;
+    let change = json!({"binary": fake_cli(&data_dir, "claude")});
+    providers::change(&st, &id, change.as_object().unwrap().clone()).await.unwrap();
+
+    let hcc = st.hc().unwrap();
+    let address = providers::sign_in(&st, &id).await.unwrap().address;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while hcc.get(&address).await.unwrap().state == "live" {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }).await.expect("the test CLI ends by itself");
+    // The terminal can break the path into lines.
+    let output: String = hcc.read(&address, 50).await.unwrap().split_whitespace().collect();
+    hcc.rm(&address).await.unwrap();
+    assert!(output.contains(&format!("Signinginto{}", home.display())), "{output}");
+    let left = std::fs::read_dir(&data_dir).unwrap().flatten().filter(|file| file.file_name().to_str().unwrap().starts_with("provider-launch"));
+    assert_eq!(left.count(), 0, "the secrets are deleted at once");
+
+    assert_eq!(providers::update(&st, &id).await.unwrap(), "Checking for updates");
+    // Without the config folder of the provider, the test CLI looks for this file where it runs.
+    std::fs::write(data_dir.join("update-fails"), "").unwrap();
+    let error = providers::update(&st, &id).await.unwrap_err();
+    assert_eq!(error.code, "provider_failed");
+    assert!(error.message.contains("Could not find out how Claude Code was installed."), "{}", error.message);
+}
+
 #[tokio::test]
 async fn a_session_goes_on_with_another_agent_and_returns() {
     let tmp = tempfile::Builder::new().prefix("hsa-").tempdir_in("/tmp").unwrap();
@@ -739,12 +827,7 @@ async fn a_session_goes_on_with_another_agent_and_returns() {
     };
     let st = env.st.clone();
     let hcc = st.hc().unwrap().clone();
-    let codex = data_dir.join("codex");
-    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../sidecar/test/fixtures/fake-codex.mjs");
-    std::fs::copy(fixture, data_dir.join("codex.mjs")).unwrap();
-    std::fs::write(&codex, format!("#!/bin/sh\nexec '{}' '{}.mjs' \"$@\"\n", node().unwrap().display(), codex.display())).unwrap();
-    std::fs::set_permissions(&codex, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
-    std::env::set_var("HERDSMAN_CODEX", &codex);
+    std::env::set_var("HERDSMAN_CODEX", fake_cli(&data_dir, "codex"));
 
     let work = tempfile::tempdir().unwrap();
     let project = store::project_add(&st.db.lock(), "switch", work.path().to_str().unwrap()).unwrap();
@@ -762,7 +845,7 @@ async fn a_session_goes_on_with_another_agent_and_returns() {
 
     let there = commands::switch_agent(&st, id, "codex", Some("test-model")).await.unwrap();
     assert_eq!((there.engine.as_str(), there.status.as_str(), there.permission_mode.as_str()), ("codex", "idle", "accept_edits"));
-    assert_eq!(json!(there.earlier_threads), json!([{"engine": "echo", "engine_session_id": echo_thread}]));
+    assert_eq!(json!(there.earlier_threads), json!([{"engine": "echo", "provider_id": "echo", "engine_session_id": echo_thread}]));
     assert_eq!(store::setting_get(&st.db.lock(), "codex_model_preference").unwrap().as_deref(), Some("test-model"));
     let answer = say(&env, id, "which word?").await;
     assert!(answer.contains("User: remember the word plum") && answer.ends_with("which word?"), "{answer}");
@@ -772,7 +855,7 @@ async fn a_session_goes_on_with_another_agent_and_returns() {
     let back = commands::switch_agent(&st, id, "echo", None).await.unwrap();
     assert_eq!((back.engine.as_str(), back.permission_mode.as_str()), ("echo", "auto"));
     assert_eq!(json!(back.engine_session_id), echo_thread);
-    assert_eq!(json!(back.earlier_threads), json!([{"engine": "codex", "engine_session_id": codex_thread}]));
+    assert_eq!(json!(back.earlier_threads), json!([{"engine": "codex", "provider_id": "codex", "engine_session_id": codex_thread}]));
     assert!(say(&env, id, "go on").await.contains("User: which word?"));
 
     // Codex does not start, so the session keeps its agent.
@@ -825,7 +908,118 @@ async fn a_session_goes_on_with_another_agent_and_returns() {
     hcc.rm(&address).await.unwrap();
     assert_eq!(commands::switch_agent(&st, id, "echo", None).await.unwrap_err().code, "worker_agent");
     st.db.lock().execute("DELETE FROM worker_dispatches", []).unwrap();
-    assert_eq!(commands::switch_agent(&st, id, "echo", None).await.unwrap_err().code, "agent_stopped");
+    // An ended session goes on with the other agent, as after a resume.
+    let ended = commands::switch_agent(&st, id, "echo", None).await.unwrap();
+    assert_eq!((ended.engine.as_str(), ended.status.as_str(), ended.listed), ("echo", "idle", true));
+    let address = get().hc_terminal.unwrap();
+    assert_eq!(hcc.get(&address).await.unwrap().state, "live");
+    commands::close_session(&st, id, Default::default()).await.unwrap();
+    hcc.rm(&address).await.unwrap();
+}
+
+/// A Codex account with a folder of its own and its own copy of the test CLI, so that one can break alone.
+async fn codex_account(st: &AppState, dir: &std::path::Path, name: &str) -> (String, PathBuf) {
+    let own = dir.join(name);
+    std::fs::create_dir_all(&own).unwrap();
+    let id = providers::add(&st.db.lock(), "codex", name, None, own.join("home").to_str()).unwrap().id;
+    let change = json!({"binary": fake_cli(&own, "codex")});
+    providers::change(st, &id, change.as_object().unwrap().clone()).await.unwrap();
+    (id, own)
+}
+
+/// The thread that the agent of a session named after `seq`.
+async fn thread_after(data_dir: &PathBuf, sid: &str, seq: u64) -> Value {
+    wait_for(data_dir, sid, |event| event["type"] == "engine_session" && event["seq"].as_u64() > Some(seq), 10).await["engine_session_id"].clone()
+}
+
+fn last_seq(data_dir: &PathBuf, sid: &str) -> u64 {
+    read_log(data_dir, sid).last().unwrap()["seq"].as_u64().unwrap()
+}
+
+async fn close_and_remove(st: &Arc<AppState>, sid: &str) {
+    let address = store::session_get(&st.db.lock(), sid).unwrap().hc_terminal.unwrap();
+    commands::close_session(st, sid, Default::default()).await.unwrap();
+    st.hc().unwrap().rm(&address).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_session_goes_between_two_accounts_of_one_agent() {
+    let tmp = tempfile::Builder::new().prefix("hsb-").tempdir_in("/tmp").unwrap();
+    let data_dir = tmp.path().canonicalize().unwrap();
+    let Some(env) = make_state(&data_dir, store::open(&data_dir.join("test.db")).unwrap()) else {
+        eprintln!("skipped: hc or node unavailable");
+        return;
+    };
+    let st = env.st.clone();
+    let hcc = st.hc().unwrap().clone();
+    let ((a, _), (b, b_dir)) = (codex_account(&st, &data_dir, "A").await, codex_account(&st, &data_dir, "B").await);
+    let work = tempfile::tempdir().unwrap();
+    let project = store::project_add(&st.db.lock(), "accounts", work.path().to_str().unwrap()).unwrap();
+    let session = store::session_insert(&st.db.lock(), &store::Folder::project(&project), &a, "auto", Some("Plum")).unwrap();
+    let id = session.id.as_str();
+    let get = || store::session_get(&st.db.lock(), id).unwrap();
+    agent::spawn_new_sidecar(&st, &session).await.unwrap();
+    wait_for(&data_dir, id, |event| event["type"] == "session_started", 10).await;
+    say(&env, id, "remember the word plum").await;
+    let first = thread_after(&data_dir, id, 0).await;
+    assert_eq!(commands::switch_agent(&st, id, &a, None).await.unwrap_err().code, "same_agent");
+
+    // There and back: the record moves, and each account goes on in its own thread.
+    let seq = last_seq(&data_dir, id);
+    let there = commands::switch_agent(&st, id, &b, None).await.unwrap();
+    assert_eq!((there.provider_id.as_str(), there.engine.as_str(), there.status.as_str()), (b.as_str(), "codex", "idle"));
+    assert_eq!(there.permission_mode, "auto", "the mode is mapped only between kinds");
+    assert_eq!(json!(there.earlier_threads), json!([{"engine": "codex", "provider_id": a, "engine_session_id": first}]));
+    let answer = say(&env, id, "which word?").await;
+    assert!(answer.contains("User: remember the word plum") && answer.ends_with("which word?"), "{answer}");
+    let second = thread_after(&data_dir, id, seq).await;
+    assert_ne!(second, first);
+    let back = commands::switch_agent(&st, id, &a, None).await.unwrap();
+    assert_eq!((back.provider_id.as_str(), json!(back.engine_session_id)), (a.as_str(), first.clone()));
+    assert_eq!(json!(back.earlier_threads), json!([{"engine": "codex", "provider_id": b, "engine_session_id": second}]));
+    assert!(say(&env, id, "go on").await.contains("User: which word?"));
+
+    // B does not start, so the session keeps A.
+    std::fs::write(b_dir.join("codex.mjs.broken"), "").unwrap();
+    let error = commands::switch_agent(&st, id, &b, None).await.unwrap_err();
+    assert_eq!(error.code, "agent_switch_failed", "{error}");
+    let kept = get();
+    assert_eq!((kept.provider_id.as_str(), kept.status.as_str(), json!(kept.engine_session_id)), (a.as_str(), "idle", first.clone()));
+    say(&env, id, "still here?").await;
+    std::fs::remove_file(b_dir.join("codex.mjs.broken")).unwrap();
+
+    // Nobody is signed in to B, and nothing stops or is made for it.
+    let signed_out = b_dir.join("home/account.json");
+    std::fs::write(&signed_out, r#"{"account":null,"requiresOpenaiAuth":true}"#).unwrap();
+    let error = commands::switch_agent(&st, id, &b, None).await.unwrap_err();
+    assert_eq!((error.code.as_str(), error.message.as_str()), ("provider_signed_out", "B is not signed in. Sign in under Settings → Providers."));
+    assert_eq!(hcc.get(&get().hc_terminal.unwrap()).await.unwrap().state, "live");
+    let error = commands::create_session(&st, &project.id, commands::Place::Project, &b, None, None, None).await.unwrap_err();
+    assert_eq!(error.code, "provider_signed_out");
+    assert_eq!(store::session_all(&st.db.lock()).unwrap().len(), 1);
+    std::fs::remove_file(&signed_out).unwrap();
+
+    // A failed way back can leave the agent of another account running. It takes no message, and a resume replaces it.
+    let kept = get();
+    let metadata = std::fs::read(st.session_dir(id).join("meta.json")).unwrap();
+    hcc.kill(kept.hc_terminal.as_deref().unwrap()).await.unwrap();
+    let seq = last_seq(&data_dir, id);
+    let other = store::session_switch_agent(&st.db.lock(), &kept, &b, None, None, seq as i64).unwrap();
+    agent::spawn_sidecar(&st, &other).await.unwrap();
+    wait_for(&data_dir, id, |event| event["type"] == "session_started" && event["seq"].as_u64() > Some(seq), 10).await;
+    store::session_undo_switch(&st.db.lock(), &kept, &b, seq as i64).unwrap();
+    std::fs::write(st.session_dir(id).join("meta.json"), metadata).unwrap();
+    let error = agent::command(&st, id, json!({"cmd": "prompt", "text": "who are you?"})).await.unwrap_err();
+    assert_eq!(error.code, "provider_other", "{error}");
+    let resumed = commands::resume_session(&st, id).await.unwrap();
+    assert_eq!((resumed.provider_id.as_str(), json!(resumed.engine_session_id)), (a.as_str(), first));
+    let started = read_log(&data_dir, id).into_iter().rev().find(|event| event["type"] == "session_started").unwrap();
+    assert_eq!(started["provider_id"], a.as_str());
+    say(&env, id, "and now?").await;
+    let live = agent::session_terminals(&st, &get()).await.unwrap().into_iter().filter(|terminal| terminal.state == "live").count();
+    assert_eq!(live, 1);
+    close_and_remove(&st, id).await;
+    hcc.rm(kept.hc_terminal.as_deref().unwrap()).await.unwrap();
 }
 
 #[tokio::test]
@@ -871,4 +1065,144 @@ async fn an_agent_of_an_earlier_version_asks_for_a_restart() {
     agent.abort();
     st.hc().unwrap().kill(&terminal.address).await.unwrap();
     st.hc().unwrap().rm(&terminal.address).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_session_whose_agent_has_ended_goes_on_with_another_account() {
+    let tmp = tempfile::Builder::new().prefix("hse-").tempdir_in("/tmp").unwrap();
+    let data_dir = tmp.path().canonicalize().unwrap();
+    let Some(env) = make_state(&data_dir, store::open(&data_dir.join("test.db")).unwrap()) else {
+        eprintln!("skipped: hc or node unavailable");
+        return;
+    };
+    let st = env.st.clone();
+    let ((a, a_dir), (b, _)) = (codex_account(&st, &data_dir, "A").await, codex_account(&st, &data_dir, "B").await);
+    let work = tempfile::tempdir().unwrap();
+    let project = store::project_add(&st.db.lock(), "ended", work.path().to_str().unwrap()).unwrap();
+    let session = store::session_insert(&st.db.lock(), &store::Folder::project(&project), &a, "auto", Some("Plum")).unwrap();
+    let id = session.id.as_str();
+    let get = || store::session_get(&st.db.lock(), id).unwrap();
+    let live = || async { agent::session_terminals(&st, &get()).await.unwrap().iter().filter(|terminal| terminal.state == "live").count() };
+    agent::spawn_new_sidecar(&st, &session).await.unwrap();
+    wait_for(&data_dir, id, |event| event["type"] == "session_started", 10).await;
+    say(&env, id, "remember the word plum").await;
+    let first = thread_after(&data_dir, id, 0).await;
+    close_and_remove(&st, id).await;
+    assert!(!get().listed);
+
+    // It is listed again with the new agent, as after a resume.
+    let told = env.events.lock().len();
+    let there = commands::switch_agent(&st, id, &b, None).await.unwrap();
+    assert_eq!((there.provider_id.as_str(), there.status.as_str(), there.listed), (b.as_str(), "idle", true));
+    assert!(env.events.lock()[told..].iter().any(|(name, event)| name == "status:changed" && event["session_id"] == id && event["state"] == "idle"));
+    assert!(say(&env, id, "which word?").await.contains("User: remember the word plum"));
+    close_and_remove(&st, id).await;
+
+    // A does not start, so the database and the metadata are put back and the session stays ended.
+    let meta_path = st.session_dir(id).join("meta.json");
+    let stored = || serde_json::from_slice::<Value>(&std::fs::read(&meta_path).unwrap()).unwrap();
+    let metadata = stored();
+    std::fs::write(a_dir.join("codex.mjs.broken"), "").unwrap();
+    let error = commands::switch_agent(&st, id, &a, None).await.unwrap_err();
+    assert_eq!(error.code, "agent_switch_failed", "{error}");
+    assert_eq!((get().provider_id.as_str(), live().await), (b.as_str(), 0));
+    assert_eq!(stored(), metadata);
+    std::fs::remove_file(a_dir.join("codex.mjs.broken")).unwrap();
+
+    // An edit that B has not finished keeps the session with B, unless B was removed.
+    let mut unfinished = metadata;
+    unfinished["pending_codex_rewind"] = json!({"before_seq": 1, "edit_id": "edit", "turn_id": "turn-1"});
+    std::fs::write(&meta_path, unfinished.to_string()).unwrap();
+    assert_eq!(commands::switch_agent(&st, id, &a, None).await.unwrap_err().code, "edit_unfinished");
+    assert_eq!(get().provider_id, b);
+    providers::remove(&st, &b).await.unwrap();
+    assert_eq!(commands::resume_session(&st, id).await.unwrap_err().code, "provider_removed");
+    assert_eq!(commands::switch_agent(&st, id, &b, None).await.unwrap_err().code, "provider_removed");
+    let back = commands::switch_agent(&st, id, &a, None).await.unwrap();
+    assert_eq!((back.provider_id.as_str(), json!(back.engine_session_id)), (a.as_str(), first));
+    assert!(say(&env, id, "go on").await.contains("User: which word?"));
+    close_and_remove(&st, id).await;
+}
+
+#[tokio::test]
+async fn workers_imports_and_forks_go_on_with_another_account() {
+    let tmp = tempfile::Builder::new().prefix("hsw-").tempdir_in("/tmp").unwrap();
+    let data_dir = tmp.path().canonicalize().unwrap();
+    let Some(env) = make_state(&data_dir, store::open(&data_dir.join("test.db")).unwrap()) else {
+        eprintln!("skipped: hc or node unavailable");
+        return;
+    };
+    let st = env.st.clone();
+    let ((a, _), (b, _)) = (codex_account(&st, &data_dir, "A").await, codex_account(&st, &data_dir, "B").await);
+    let work = tempfile::tempdir().unwrap();
+    let project = store::project_add(&st.db.lock(), "workers", work.path().to_str().unwrap()).unwrap();
+    let folder = store::Folder::project(&project);
+
+    // A worker keeps its provider until that was removed and its agent has ended.
+    let worker = store::session_insert(&st.db.lock(), &folder, &b, "auto", Some("Task")).unwrap();
+    st.db.lock().execute(
+        "INSERT INTO worker_dispatches (id, coordinator_session_id, request_id, worker_session_id, title, spec, engine, branch, state, created_at)
+         VALUES ('worker', ?1, 'request', ?1, 'Task', 'Task', 'codex', 'task', 'running', 0)", [&worker.id],
+    ).unwrap();
+    agent::spawn_new_sidecar(&st, &worker).await.unwrap();
+    wait_for(&data_dir, &worker.id, |event| event["type"] == "session_started", 10).await;
+    assert_eq!(commands::switch_agent(&st, &worker.id, &a, None).await.unwrap_err().code, "worker_agent");
+    providers::remove(&st, &b).await.unwrap();
+    assert_eq!(commands::switch_agent(&st, &worker.id, &a, None).await.unwrap_err().code, "worker_agent");
+    close_and_remove(&st, &worker.id).await;
+    let moved = commands::switch_agent(&st, &worker.id, &a, None).await.unwrap();
+    assert_eq!((moved.provider_id.as_str(), moved.status.as_str()), (a.as_str(), "idle"));
+    close_and_remove(&st, &worker.id).await;
+
+    // A conversation from History and a fork name no agent until they run.
+    let thread = "01234567-89ab-cdef-0123-456789abcdef";
+    for metadata in [json!({"engine_session_id": thread}), json!({"engine_session_id": thread, "model": null, "permission_mode": "ask"})] {
+        let session = store::session_insert(&st.db.lock(), &folder, "claude", "ask", Some("Imported")).unwrap();
+        let id = session.id.as_str();
+        store::session_set_field(&st.db.lock(), id, "engine_session_id", Some(thread)).unwrap();
+        let dir = st.session_dir(id);
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = [
+            json!({"type": "user_message", "text": "remember the word plum", "source": "app", "seq": 1, "ts": 1}),
+            json!({"type": "assistant_message", "message_id": "reply", "blocks": [{"kind": "text", "text": "Noted."}], "seq": 2, "ts": 2}),
+        ];
+        std::fs::write(dir.join("events.ndjson"), log.map(|event| format!("{event}\n")).concat()).unwrap();
+        std::fs::write(dir.join("meta.json"), metadata.to_string()).unwrap();
+
+        let switched = commands::switch_agent(&st, id, &a, None).await.unwrap();
+        assert_eq!(json!(switched.earlier_threads), json!([{"engine": "claude", "provider_id": "claude", "engine_session_id": thread}]));
+        let note = wait_for(&data_dir, id, |event| event["type"] == "agent_switched", 10).await;
+        assert_eq!((&note["from_provider_id"], &note["to_provider_id"]), (&json!("claude"), &json!(a)));
+        let stored: Value = serde_json::from_slice(&std::fs::read(dir.join("meta.json")).unwrap()).unwrap();
+        assert_eq!((&stored["provider_id"], &stored["previous"]), (&json!(a), &json!({"engine": "claude", "provider_id": "claude"})));
+        assert!(say(&env, id, "which word?").await.contains("User: remember the word plum"));
+        close_and_remove(&st, id).await;
+    }
+}
+
+#[tokio::test]
+async fn a_codex_conversation_from_history_opens_with_the_account_that_has_it() {
+    let tmp = tempfile::Builder::new().prefix("hsh-").tempdir_in("/tmp").unwrap();
+    let data_dir = tmp.path().canonicalize().unwrap();
+    let Some(env) = make_state(&data_dir, store::open(&data_dir.join("test.db")).unwrap()) else {
+        eprintln!("skipped: hc or node unavailable");
+        return;
+    };
+    let st = env.st.clone();
+    let ((a, _), (b, b_dir)) = (codex_account(&st, &data_dir, "A").await, codex_account(&st, &data_dir, "B").await);
+    let work = tempfile::tempdir().unwrap();
+    let cwd = work.path().canonicalize().unwrap().to_str().unwrap().to_owned();
+    // Only B has the thread.
+    std::fs::create_dir_all(b_dir.join("home/test-threads")).unwrap();
+    std::fs::write(b_dir.join("home/test-threads/thread-1"), "").unwrap();
+    let open = |provider: &str| commands::open_codex(&st, "thread-1".into(), cwd.clone(), "Plum".into(), provider.into());
+
+    assert_eq!(open(&a).await.unwrap_err().code, "provider_failed");
+    assert!(store::session_all(&st.db.lock()).unwrap().is_empty());
+    let opened = open(&b).await.unwrap();
+    assert_eq!((opened.provider_id.as_str(), opened.engine_session_id.as_deref()), (b.as_str(), Some("thread-1")));
+    let started = wait_for(&data_dir, &opened.id, |event| event["type"] == "session_started", 10).await;
+    assert_eq!(started["provider_id"], json!(b));
+    assert_eq!(open(&a).await.unwrap().id, opened.id, "a conversation is opened once");
+    close_and_remove(&st, &opened.id).await;
 }

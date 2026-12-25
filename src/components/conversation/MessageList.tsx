@@ -9,8 +9,8 @@ import { skipToken, useQuery } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { saveSessionScroll, sessionScroll } from '@/lib/sessionScroll';
 import { Activity, AlertCircle, ArrowUp, Bot, Check, ChevronDown, ChevronRight, Copy, FileIcon, GitFork, Info, MessageCircleQuestionMark, Pencil, Quote, Reply, SquareTerminal, Terminal, TriangleAlert } from 'lucide-react';
+import { ENGINE_LABEL, findProvider, useProviderStore } from '@/stores/useProviderStore';
 import { selectSendingPrompt, useSessionStore, type Item, type SessionView } from '@/stores/useSessionStore';
-import { ENGINE_LABEL } from '@/components/ui/engine-icon';
 import { api, errMsg } from '@/lib/api';
 import { formatElapsed, useElapsed } from '@/lib/elapsed';
 import { interfaceTransition, useReduceInterfaceMotion } from '@/lib/interfaceMotion';
@@ -31,7 +31,7 @@ import { useFileStore } from '@/stores/useFileStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { isHcShell } from '@/lib/hcShell';
 import { clockTime, cn } from '@/lib/utils';
-import type { ChatAttachment, OrchestrationWorker } from '@/lib/types';
+import type { ChatAttachment, OrchestrationWorker, Provider } from '@/lib/types';
 import { ImagePreview, ImageThumbnail, UnavailableImage, type ImageSelection } from './ImagePreview';
 import { Markdown } from './Markdown';
 import { splitWebLinks, WebLink } from './WebLink';
@@ -66,13 +66,20 @@ function quoteExcerpt(text: string) {
 
 type SelectionAction = { quote: ConversationQuote; left: number; top: number };
 
+function switchLine({ from, to }: Extract<Item, { kind: 'switch' }>, providers: Provider[]) {
+  const name = ({ engine, provider }: typeof from) => findProvider(providers, provider, engine).name;
+  return `Switched from ${name(from)} to ${name(to)}`;
+}
+
 const estimatedRowHeight = 120;
 
-export function MessageList({ sessionId, visible = true, projectId, workDir, working, agentName, transcript, workers, sendCount, onEditMessage, onFork, onQuote, jumpToQuoteRef }: {
+export function MessageList({ sessionId, visible = true, projectId, provider, workDir, working, agentName, transcript, workers, sendCount, onEditMessage, onFork, onQuote, jumpToQuoteRef }: {
   sessionId: string;
   visible?: boolean;
   /** Set for the conversation of a session, whose reading position is kept. */
   projectId?: string;
+  /** The ID of the provider that the session has. */
+  provider?: string;
   workDir?: string;
   working: boolean;
   agentName: string;
@@ -85,7 +92,8 @@ export function MessageList({ sessionId, visible = true, projectId, workDir, wor
   jumpToQuoteRef?: Ref<(rowKey: string) => boolean>;
 }) {
   const items = useSessionStore((s) => transcript ? transcript.items : s.sessions[sessionId]?.items);
-  const { rows: history } = useMemo(() => conversationRows(items, workers), [items, workers]);
+  const { rows: history } = useMemo(() => conversationRows(items, workers, provider), [items, workers, provider]);
+  const providers = useProviderStore((s) => s.providers);
   const [disclosures, setDisclosures] = useState<Map<string, boolean>>(() => new Map());
   useEffect(() => setDisclosures(new Map()), [sessionId]);
   const { conversation, userMessageIndices } = useMemo(() => {
@@ -324,11 +332,11 @@ export function MessageList({ sessionId, visible = true, projectId, workDir, wor
       const text = item?.kind === 'assistant'
         ? item.blocks.slice(row.blockStart, row.blockEnd).map((block) => block.text).join('')
         : item?.kind === 'question' ? item.questions.flatMap(({ question, answers = [] }) => [question, ...answers]).join('\n')
-        : item?.kind === 'user' || item?.kind === 'notice' ? item.text : '';
+        : item?.kind === 'user' || item?.kind === 'notice' ? item.text : item?.kind === 'switch' ? switchLine(item, providers) : '';
       findText(text, needle).forEach((_, occurrence) => found.push({ key: row.key, foldKey: row.foldKey, occurrence }));
     });
     return found;
-  }, [history, items, needle]);
+  }, [history, items, needle, providers]);
   const matches = useMemo(() => streamingText
     ? historyMatches.concat(findText(streamingText, needle).map((_, occurrence) => ({ occurrence })))
     : historyMatches, [historyMatches, needle, streamingText]);
@@ -994,25 +1002,34 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
     case 'permission_boundary':
     case 'turn_end':
       return null;
-    case 'notice': {
-      const { Icon, style } = {
-        info: { Icon: Info, style: 'border border-border' },
-        warning: { Icon: TriangleAlert, style: 'border border-border' },
-        error: { Icon: AlertCircle, style: 'border-[1.5px] border-edge bg-failed text-failed-foreground' },
-      }[item.tone];
-      return (
-        <div className="pt-4">
-          <div
-            role={item.tone === 'error' ? 'alert' : 'status'}
-            className={`flex items-start gap-2 rounded-lg px-3 py-2 text-xs ${style}`}
-          >
-            <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-            <span className="whitespace-pre-wrap break-words">{item.text}</span>
-          </div>
-        </div>
-      );
-    }
+    case 'notice':
+      return <Notice tone={item.tone}>{item.text}</Notice>;
+    case 'switch':
+      return <SwitchNotice item={item} />;
   }
+}
+
+function SwitchNotice({ item }: { item: Extract<Item, { kind: 'switch' }> }) {
+  return <Notice tone="info">{switchLine(item, useProviderStore((s) => s.providers))}</Notice>;
+}
+
+function Notice({ tone, children }: { tone: Extract<Item, { kind: 'notice' }>['tone']; children: string }) {
+  const { Icon, style } = {
+    info: { Icon: Info, style: 'border border-border' },
+    warning: { Icon: TriangleAlert, style: 'border border-border' },
+    error: { Icon: AlertCircle, style: 'border-[1.5px] border-edge bg-failed text-failed-foreground' },
+  }[tone];
+  return (
+    <div className="pt-4">
+      <div
+        role={tone === 'error' ? 'alert' : 'status'}
+        className={`flex items-start gap-2 rounded-lg px-3 py-2 text-xs ${style}`}
+      >
+        <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+        <span className="whitespace-pre-wrap break-words">{children}</span>
+      </div>
+    </div>
+  );
 }
 
 function WorkingDetails({ startedAt, workedMs, outputTokens }: { startedAt: number | null; workedMs: number; outputTokens?: number }) {

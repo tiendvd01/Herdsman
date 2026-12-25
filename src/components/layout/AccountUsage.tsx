@@ -1,21 +1,20 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
 import { queryOptions, useQueries, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
-import { EngineIcon, ENGINE_LABEL } from '@/components/ui/engine-icon';
+import { EngineIcon } from '@/components/ui/engine-icon';
 import { Meter } from '@/components/ui/meter';
 import { Tooltip } from '@/components/ui/tooltip';
 import { limitView } from '@/lib/usageFormat';
+import { isOn, useProviderStore } from '@/stores/useProviderStore';
 import { useSessionStore } from '@/stores/useSessionStore';
 import { api } from '@/lib/api';
-import type { UsageProvider } from '@/lib/types';
 
-const engines = ['claude', 'codex'] as const;
-const usageQuery = (engine: UsageProvider) => queryOptions({
-  queryKey: ['account-usage', engine],
+const usageQuery = (provider: string) => queryOptions({
+  queryKey: ['account-usage', provider],
   queryFn: async () => {
-    const snapshot = await api.accountUsage(engine);
-    if (snapshot) useSessionStore.getState().applyLimits(engine, snapshot);
+    const snapshot = await api.accountUsage(provider);
+    if (snapshot) useSessionStore.getState().applyLimits(provider, snapshot);
     return snapshot ?? null;
   },
   staleTime: 5_000,
@@ -26,28 +25,31 @@ const usageQuery = (engine: UsageProvider) => queryOptions({
 export function AccountUsage() {
   const client = useQueryClient();
   const desktop = isTauri();
+  const all = useProviderStore((s) => s.providers);
+  const providers = useMemo(() => all.filter((provider) => isOn(provider) && provider.usage), [all]);
   const usage = useQueries({
-    queries: engines.map((engine) => ({ ...usageQuery(engine), enabled: desktop })),
+    queries: providers.map(({ id }) => ({ ...usageQuery(id), enabled: desktop })),
   });
   useEffect(() => {
     if (!desktop) return;
     const refresh = () => {
-      for (const engine of engines) void client.fetchQuery(usageQuery(engine)).catch(() => {});
+      for (const { id } of providers) void client.fetchQuery(usageQuery(id)).catch(() => {});
     };
     window.addEventListener('focus', refresh);
     return () => window.removeEventListener('focus', refresh);
-  }, [client, desktop]);
+  }, [client, desktop, providers]);
   const limits = useSessionStore((s) => s.limits);
   const [, refreshClock] = useState(0);
   useEffect(() => {
-    if (!limits.claude && !limits.codex) return;
+    if (!providers.some(({ id }) => limits[id])) return;
     const timer = window.setInterval(() => refreshClock((tick) => tick + 1), 60_000);
     return () => window.clearInterval(timer);
-  }, [limits]);
+  }, [limits, providers]);
   const now = Date.now();
-  const providers = engines.map((engine, index) => {
+
+  return providers.map(({ id, engine, name }, index) => {
     const unavailable = desktop && (usage[index].isError || usage[index].data === null);
-    const snapshot = unavailable ? undefined : limits[engine];
+    const snapshot = unavailable ? undefined : limits[id];
     const session = limitView(snapshot?.five_hour, snapshot?.five_hour?.ts ?? now, now);
     const week = limitView(snapshot?.seven_day, snapshot?.seven_day?.ts ?? now, now);
     const windows = [
@@ -55,20 +57,15 @@ export function AccountUsage() {
       { label: 'Week', view: week },
     ];
     const summary = (session?.pct ?? -1) > (week?.pct ?? -1) ? `${session?.text} 5h` : `${week?.text ?? '—'} 7d`;
-    return { engine, windows, summary };
-  });
-
-  return providers.map(({ engine, windows, summary }) => {
-    const name = ENGINE_LABEL[engine];
     return (
-      <Tooltip key={engine} side="top" align="end"
+      <Tooltip key={id} side="top" align="end"
         onOpenChange={(open) => {
-          if (open && desktop) void client.fetchQuery(usageQuery(engine)).catch(() => {});
+          if (open && desktop) void client.fetchQuery(usageQuery(id)).catch(() => {});
         }}
         contentClassName="w-64 rounded-lg border-[1.5px] border-edge bg-popover p-3 text-sm text-popover-foreground shadow-sm"
         content={
           <div className="flex flex-col gap-3">
-            <div className="flex items-center gap-2 font-medium"><EngineIcon engine={engine} tooltip={false} />{name}</div>
+            <div className="flex items-center gap-2 font-medium"><EngineIcon engine={engine} provider={id} tooltip={false} />{name}</div>
             {windows.every(({ view }) => !view) && <span>Usage data unavailable.</span>}
             {windows.map(({ label, view }) => view && (
               <div key={label} className="flex flex-col gap-1">
@@ -83,7 +80,7 @@ export function AccountUsage() {
           </div>
         }>
         <Button variant="ghost" size="xs" className="font-normal hover:bg-background/60" aria-label={`${name} usage ${summary}`}>
-          <EngineIcon engine={engine} tooltip={false} />
+          <EngineIcon engine={engine} provider={id} tooltip={false} />
           <span className="tabular-nums">{summary}</span>
         </Button>
       </Tooltip>

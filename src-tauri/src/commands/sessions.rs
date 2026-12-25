@@ -1,6 +1,5 @@
 use super::St;
 use crate::agent;
-use crate::agent_runtime::Runtime;
 use crate::branch_name;
 use crate::error::{AppError, AppResult};
 use crate::git;
@@ -13,15 +12,7 @@ use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::Arc;
 
-const ENGINES: &[&str] = &["claude", "codex", "echo"];
 const MODES: &[&str] = &["ask", "accept_edits", "auto", "bypass"];
-
-pub(super) fn check_engine(engine: &str) -> AppResult<()> {
-    if !ENGINES.contains(&engine) {
-        return Err(AppError::new("bad_engine", engine.to_string()));
-    }
-    Ok(())
-}
 
 #[tauri::command(async)]
 pub fn session_list(st: St<'_>) -> AppResult<Vec<Session>> {
@@ -156,8 +147,10 @@ async fn start_point(repo: &Path, base: &git::BaseRef, start: &Start<'_>) -> App
     super::git_remote::resolve_base(repo, base).await
 }
 
-/// A name for the branch, and why Haiku did not make it.
-async fn name_branch(st: &AppState, project: &Project, message: &str, words: &str, start: &Start<'_>) -> AppResult<(String, Option<String>)> {
+/// A name for the branch, and why Haiku did not make it. `provider` names it when it is a Claude provider that is on.
+async fn name_branch(
+    st: &AppState, project: &Project, provider: &str, message: &str, words: &str, start: &Start<'_>,
+) -> AppResult<(String, Option<String>)> {
     start.tell("name", "running", "");
     let instructions = crate::project_settings::get(&st.db.lock(), &project.id)?.branch_instructions;
     let instructions = instructions.as_deref().unwrap_or(branch_name::DEFAULT_INSTRUCTIONS);
@@ -165,9 +158,11 @@ async fn name_branch(st: &AppState, project: &Project, message: &str, words: &st
         if message.trim().is_empty() {
             return Err(AppError::new("branch_name", "The message has no text."));
         }
-        let cli = Runtime::Claude.found(st)
-            .ok_or_else(|| AppError::new("branch_name", "Claude Code is not installed."))?;
-        branch_name::suggest(&cli, &st.data_dir, instructions, message).await
+        let claude = crate::providers::for_task(&st.db.lock(), "claude", Some(provider)).map_err(|error| match error.code.as_str() {
+            "provider_off" => AppError::new("branch_name", "No Claude provider is on."),
+            _ => error,
+        })?;
+        branch_name::suggest(crate::providers::command(st, &claude).await?, &st.data_dir, instructions, message).await
     };
     let problem = match start.unless_cancelled(suggested).await? {
         Ok(name) => return Ok((name, None)),
@@ -176,7 +171,7 @@ async fn name_branch(st: &AppState, project: &Project, message: &str, words: &st
     Ok((branch_name::fallback(&st.data_dir, words).await, Some(problem)))
 }
 
-async fn prepare_folder(st: &AppState, project: &Project, place: Place, start: &Start<'_>) -> AppResult<Prepared> {
+async fn prepare_folder(st: &AppState, project: &Project, provider: &str, place: Place, start: &Start<'_>) -> AppResult<Prepared> {
     /// Two starts at the same time must not find the same name free.
     static NAMING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let repo = Path::new(&project.path);
@@ -228,7 +223,7 @@ async fn prepare_folder(st: &AppState, project: &Project, place: Place, start: &
                 None => default_base().await?,
             };
             let ((name, problem), commit) = tokio::try_join!(
-                name_branch(st, project, &message, &words, start),
+                name_branch(st, project, provider, &message, &words, start),
                 start_point(repo, &base, start),
             )?;
             _naming = Some(start.unless_cancelled(NAMING.lock()).await?);
@@ -352,18 +347,18 @@ async fn discard_folder(project: &Project, Prepared { folder, new_worktree, new_
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn session_create(
-    st: St<'_>, project_id: String, place: Place, engine: String, permission_mode: Option<String>, title: Option<String>,
+    st: St<'_>, project_id: String, place: Place, provider: String, permission_mode: Option<String>, title: Option<String>,
     start_id: Option<String>,
 ) -> AppResult<Session> {
-    create_session(st.inner(), &project_id, place, &engine, permission_mode.as_deref(), title.as_deref(), start_id).await
+    create_session(st.inner(), &project_id, place, &provider, permission_mode.as_deref(), title.as_deref(), start_id).await
 }
 
 /// Starts a session, or leaves nothing behind. `start_id` names the start for the chat that waits for it.
 pub async fn create_session(
-    st: &Arc<AppState>, project_id: &str, place: Place, engine: &str, permission_mode: Option<&str>, title: Option<&str>,
+    st: &Arc<AppState>, project_id: &str, place: Place, provider: &str, permission_mode: Option<&str>, title: Option<&str>,
     start_id: Option<String>,
 ) -> AppResult<Session> {
-    check_engine(engine)?;
+    let engine = crate::providers::usable(&st.db.lock(), provider)?;
     if let Some(mode) = permission_mode {
         if engine == "codex" && !matches!(mode, "ask" | "auto" | "accept_edits" | "custom")
             || engine != "codex" && mode == "custom"
@@ -377,12 +372,18 @@ pub async fn create_session(
         return Err(AppError::new("project_missing", "The project folder no longer exists"));
     }
     let start = Start::new(st, start_id);
-    let prepared = prepare_folder(st, &project, place, &start).await?;
+    // It can wait for a download or for the user, so it comes before the lock. No folder is made for one that fails.
+    start.unless_cancelled(crate::providers::launch(st, provider)).await??;
+    if st.signed_out.lock().contains(provider) {
+        // Nobody had signed in at the last check, so it is asked again before a folder is made.
+        start.unless_cancelled(crate::providers::require_sign_in(st, provider)).await??;
+    }
+    let prepared = prepare_folder(st, &project, provider, place, &start).await?;
     let _lifecycle = crate::folder_terminal::LIFECYCLE.lock().await;
     let started = match start.finish() {
         Ok(()) => {
             start.tell("agent", "running", "");
-            start_session(st, &prepared.folder, engine, permission_mode, title).await
+            start_session(st, &prepared.folder, provider, permission_mode, title).await
         }
         Err(cancelled) => Err(cancelled),
     };
@@ -397,16 +398,17 @@ pub async fn create_session(
 }
 
 async fn start_session(
-    st: &AppState, folder: &Folder, engine: &str, permission_mode: Option<&str>, title: Option<&str>,
+    st: &AppState, folder: &Folder, provider: &str, permission_mode: Option<&str>, title: Option<&str>,
 ) -> AppResult<Session> {
     if !Path::new(&folder.work_dir).is_dir() {
         return Err(AppError::new("work_dir_missing", "The folder for this session no longer exists"));
     }
-    let session = store::new_conversation_insert(&st.db.lock(), folder, engine, permission_mode, title)?;
+    let session = store::new_conversation_insert(&st.db.lock(), folder, provider, permission_mode, title)?;
     let ready = async {
         agent::spawn_new_sidecar(st, &session).await?;
         agent::wait_for_sidecar(st, &session.id).await?;
-        apply_saved_effort(st, &session).await?;
+        let saved = store::reasoning_effort_preference(&st.db.lock(), provider)?;
+        apply_effort(st, &session, saved).await?;
         store::session_get(&st.db.lock(), &session.id)
     }.await;
     if ready.is_err() {
@@ -415,15 +417,15 @@ async fn start_session(
     ready
 }
 
-async fn apply_saved_effort(st: &AppState, session: &Session) -> AppResult<()> {
-    let saved = store::reasoning_effort_preference(&st.db.lock(), &session.engine)?;
-    let Some(effort) = saved else { return Ok(()) };
-    // The model of this session may not have the saved level.
-    let check = json!({"cmd": "check_reasoning", "effort": effort});
-    if agent::command(st, &session.id, check).await.is_ok() {
-        let db = st.db.lock();
-        let model = store::session_get(&db, &session.id)?.model;
-        store::session_set_reasoning_effort(&db, &session.id, Some(&effort), model.as_deref(), None, false)?;
+/// Gives the session this level of effort when its model has it, else none.
+async fn apply_effort(st: &AppState, session: &Session, effort: Option<String>) -> AppResult<()> {
+    let Some(effort) = effort else { return Ok(()) };
+    let fits = agent::command(st, &session.id, json!({"cmd": "check_reasoning", "effort": effort})).await.is_ok();
+    let db = st.db.lock();
+    let current = store::session_get(&db, &session.id)?;
+    let wanted = fits.then_some(effort.as_str());
+    if current.reasoning_effort.as_deref() != wanted {
+        store::session_set_reasoning_effort(&db, &session.id, wanted, current.model.as_deref(), current.reasoning_effort.as_deref(), false)?;
     }
     Ok(())
 }
@@ -852,10 +854,7 @@ pub async fn session_list_commands(st: St<'_>, id: String) -> AppResult<Value> {
 
 #[tauri::command]
 pub async fn account_usage(st: St<'_>, provider: String) -> AppResult<Value> {
-    if !matches!(provider.as_str(), "claude" | "codex") {
-        return Err(AppError::new("bad_engine", provider));
-    }
-    agent::account_usage(&st, &provider).await
+    crate::providers::usage(&st, &provider).await
 }
 
 /// đổi model; chỉ ghi DB sau khi agent ack.
@@ -904,41 +903,52 @@ pub async fn session_resume(st: St<'_>, id: String) -> AppResult<Session> {
 }
 
 pub async fn resume_session(st: &AppState, id: &str) -> AppResult<Session> {
+    let provider = store::session_get(&st.db.lock(), id)?.provider_id;
+    // It can wait for a download or for the user, so it comes before the lock.
+    let launch = crate::providers::launch(st, &provider).await;
     let _lifecycle = crate::folder_terminal::LIFECYCLE.lock().await;
     let mut s = store::session_get(&st.db.lock(), id)?;
     let _session_lock = agent::lock_session_lifecycle(st, &s)?;
     let mut terms = agent::session_terminals(st, &s).await?;
-    if s.folder_missing && live_session_terminal(&terms)?.is_some() {
-        // The agent goes on in another folder, or in the same one that is made again.
-        stop_session_runtime(st, &s, None).await?;
-        terms = agent::session_terminals(st, &s).await?;
-    }
-    let state = if let Some(term) = live_session_terminal(&terms)? {
+    let live = live_session_terminal(&terms)?.cloned();
+    let mut adopted = None;
+    if let Some(term) = live.as_ref().filter(|_| !s.folder_missing) {
         if term.status.as_ref().and_then(|status| status.kind.as_deref()) == Some("metadata_write") {
             return Err(AppError::new("metadata_write", "Could not save session metadata. Check free space and storage permissions. Stop the agent, then try Resume again."));
         }
         if s.hc_terminal.as_deref() != Some(term.address.as_str()) {
             store::session_set_terminal(&st.db.lock(), id, Some(&term.address))?;
         }
-        agent::wait_for_sidecar(st, id).await?;
-        agent::derive_status(&st.hc()?.get(&term.address).await?)
-    } else {
-        if s.folder_missing {
-            s = match restore_worktree(st, &s).await? {
-                Some(restored) => restored,
-                None => {
-                    let projects = crate::claude_history::claude_dir().map(|dir| dir.join("projects"));
-                    move_to_project_folder(st, &s, projects.as_deref())?
-                }
-            };
+        match agent::wait_for_sidecar(st, id).await {
+            // It runs with another account, so it makes way for the right one.
+            Err(error) if error.code == "provider_other" => {}
+            answer => {
+                answer?;
+                adopted = Some(agent::derive_status(&st.hc()?.get(&term.address).await?));
+            }
         }
-        if let Some(term) = terms.iter().find(|term| Some(term.address.as_str()) == s.hc_terminal.as_deref()) {
-            let _ = st.hc()?.rm(&term.address).await;
+    }
+    let state = match adopted {
+        Some(state) => state,
+        None => {
+            // An agent has to start. Nothing is stopped for one that cannot.
+            launch?;
+            if live.is_some() {
+                // The agent goes on in another folder, in the same one that is made again, or with another account.
+                stop_session_runtime(st, &s, None).await?;
+                terms = agent::session_terminals(st, &s).await?;
+            }
+            if s.folder_missing {
+                s = bring_back_folder(st, &s).await?;
+            }
+            if let Some(term) = terms.iter().find(|term| Some(term.address.as_str()) == s.hc_terminal.as_deref()) {
+                let _ = st.hc()?.rm(&term.address).await;
+            }
+            agent::spawn_sidecar(st, &s).await?;
+            agent::wait_for_sidecar(st, id).await?;
+            st.emit("status:changed", json!({"session_id": id, "project_id": s.project_id, "state": "idle"}));
+            "idle"
         }
-        agent::spawn_sidecar(st, &s).await?;
-        agent::wait_for_sidecar(st, id).await?;
-        st.emit("status:changed", json!({"session_id": id, "project_id": s.project_id, "state": "idle"}));
-        "idle"
     };
     let session = {
         let db = st.db.lock();
@@ -950,76 +960,109 @@ pub async fn resume_session(st: &AppState, id: &str) -> AppResult<Session> {
     Ok(with_completion(st, session))
 }
 
-/// Gives a session to another agent, which goes on in its own conversation when it was here before.
-#[tauri::command]
-pub async fn session_switch_agent(st: St<'_>, id: String, engine: String, model: Option<String>) -> AppResult<Session> {
-    let model = model.as_deref().map(str::trim).filter(|model| !model.is_empty());
-    switch_agent(&st, &id, &engine, model).await
+/// Gives the deleted folder of a session back: its worktree when Git can make it again, else the project folder.
+async fn bring_back_folder(st: &AppState, session: &Session) -> AppResult<Session> {
+    if let Some(restored) = restore_worktree(st, session).await? {
+        return Ok(restored);
+    }
+    let projects = crate::claude_history::projects_of(&st.db.lock(), &session.provider_id);
+    move_to_project_folder(st, session, projects.as_deref())
 }
 
-pub async fn switch_agent(st: &AppState, id: &str, engine: &str, model: Option<&str>) -> AppResult<Session> {
-    check_engine(engine)?;
-    // This can take a download, so it comes before the locks.
-    match engine {
-        "codex" => { Runtime::Codex.ensure(st).await?; }
-        "claude" if cfg!(target_os = "macos") => { Runtime::Claude.ensure(st).await?; }
-        _ => {}
-    }
+/// Gives a session to another provider, which goes on in its own conversation when it was here before.
+#[tauri::command]
+pub async fn session_switch_agent(st: St<'_>, id: String, provider: String, model: Option<String>) -> AppResult<Session> {
+    let model = model.as_deref().map(str::trim).filter(|model| !model.is_empty());
+    switch_agent(&st, &id, &provider, model).await
+}
+
+pub async fn switch_agent(st: &AppState, id: &str, provider: &str, model: Option<&str>) -> AppResult<Session> {
+    crate::providers::usable(&st.db.lock(), provider)?;
+    // They can wait for a download, the user or the network, so they come before the locks. Nothing has stopped when one fails.
+    crate::providers::launch(st, provider).await?;
+    crate::providers::require_sign_in(st, provider).await?;
     let _lifecycle = crate::folder_terminal::LIFECYCLE.lock().await;
     let mut before = store::session_get(&st.db.lock(), id)?;
     let _session_lock = agent::lock_session_lifecycle(st, &before)?;
-    if before.engine == engine {
+    if before.provider_id == provider {
         return Err(AppError::new("same_agent", "The session already has this agent."));
     }
-    if crate::orchestration::is_worker(&st.db.lock(), id, before.branch.as_deref())? {
+    let removed = crate::providers::is_removed(&st.db.lock(), &before.provider_id)?;
+    let ended = live_session_terminal(&agent::session_terminals(st, &before).await?)?.is_none();
+    // A worker of a removed provider whose agent has ended can only go on with another one.
+    if !(removed && ended) && crate::orchestration::is_worker(&st.db.lock(), id, before.branch.as_deref())? {
         return Err(AppError::new("worker_agent", "A worker keeps the agent with which it was started."));
     }
-    let projects = crate::claude_history::claude_dir().map(|dir| dir.join("projects"));
-    let thread = earlier_thread(st, &before, engine, projects.as_deref()).await;
-    match stop_runtime_with(st, &before, None, false, "shutdown_if_idle").await {
-        Ok(Some(_)) => {}
-        Ok(None) => return Err(AppError::new("agent_stopped", "Resume the session before you change its agent.")),
-        // Its terminal is gone, and it had no background task.
-        Err(error) if error.code == "shutdown_unconfirmed" => {}
-        Err(error) if error.code == "unknown_command" => {
-            return Err(AppError::new("unsupported", "Restart this session to change its agent."));
+    if !ended {
+        match stop_runtime_with(st, &before, None, false, "shutdown_if_idle").await {
+            // Its terminal is gone, and it had no background task.
+            Ok(_) => {}
+            Err(error) if error.code == "shutdown_unconfirmed" => {}
+            Err(error) if error.code == "unknown_command" => {
+                return Err(AppError::new("unsupported", "Restart this session to change its agent."));
+            }
+            Err(error) => return Err(error),
         }
-        Err(error) => return Err(error),
     }
-
+    if before.folder_missing {
+        before = bring_back_folder(st, &before).await?;
+    }
     let (dir, log) = (st.session_dir(id), st.session_dir(id).join("events.ndjson"));
+    // The app may have ended in the middle of an earlier switch.
+    crate::session_metadata::follow_switch(&dir, &before)?;
     // Whatever goes wrong from here on, the session gets its agent back.
     let metadata = crate::session_metadata::stored(&dir).unwrap_or_default();
-    if let Some(thread) = metadata.as_ref().and_then(|metadata| metadata["engine_session_id"].as_str()) {
+    let editing = |meta: &Value| ["pending_claude_rewind", "pending_codex_rewind"].iter().any(|key| !meta[*key].is_null());
+    if ended && !removed && metadata.as_ref().is_some_and(editing) {
+        return Err(AppError::new("edit_unfinished", "An edited message is not finished yet. Resume the session once, then change its agent."));
+    }
+    let own = metadata.as_ref().filter(|meta| crate::session_metadata::owner(meta) == Some(before.provider_id.as_str()));
+    if let Some(thread) = own.and_then(|meta| meta["engine_session_id"].as_str()) {
         // The last word of the agent may not have reached the database.
         before.engine_session_id = Some(thread.to_owned());
     }
-    let switched: AppResult<()> = async {
-        let after = store::session_switch_agent(&st.db.lock(), &before, engine, thread.as_deref(), model, agent::last_seq(&log))?;
+    let projects = crate::claude_history::projects_of(&st.db.lock(), provider);
+    let thread = earlier_thread(st, &before, provider, projects.as_deref()).await;
+    let switched: AppResult<Session> = async {
+        let after = store::session_switch_agent(&st.db.lock(), &before, provider, thread.as_deref(), model, agent::last_seq(&log))?;
         start_other_agent(st, &after).await?;
-        if let Err(error) = apply_saved_effort(st, &after).await {
-            eprintln!("Could not set the effort of session {id}: {error}");
-        }
-        Ok(())
+        Ok(after)
     }.await;
-    if let Err(error) = switched {
-        eprintln!("Could not change the agent of session {id}: {error}");
-        let failed = store::session_get(&st.db.lock(), id)?;
-        let _ = stop_session_runtime(st, &failed, None).await;
-        let restored = store::session_undo_switch(&st.db.lock(), &before, engine, agent::last_seq(&log))?;
-        if let Some(metadata) = metadata {
-            // Has more than the database, such as the speed.
-            let _ = crate::session_metadata::write(&dir, &metadata);
+    let after = match switched {
+        Ok(after) => after,
+        Err(error) => {
+            eprintln!("Could not change the agent of session {id}: {error}");
+            let failed = store::session_get(&st.db.lock(), id)?;
+            let _ = stop_session_runtime(st, &failed, None).await;
+            let restored = store::session_undo_switch(&st.db.lock(), &before, provider, agent::last_seq(&log))?;
+            if let Some(metadata) = metadata {
+                // Has more than the database, such as the speed.
+                let _ = crate::session_metadata::write(&dir, &metadata);
+            }
+            // An agent that had ended stays so.
+            let started = if ended { Ok(()) } else { start_other_agent(st, &restored).await };
+            set_running(st, &restored, !ended && started.is_ok())?;
+            return Err(AppError::new("agent_switch_failed", match started {
+                Ok(()) => format!("The agent did not start, so the session keeps the one it had. {}", error.message),
+                Err(_) => format!("The agent did not start. Resume the session to go on with the one it had. {}", error.message),
+            }));
         }
-        let started = start_other_agent(st, &restored).await;
-        set_running(st, &restored, started.is_ok())?;
-        return Err(AppError::new("agent_switch_failed", match started {
-            Ok(()) => format!("The agent did not start, so the session keeps the one it had. {}", error.message),
-            Err(_) => format!("The agent did not start. Resume the session to go on with the one it had. {}", error.message),
-        }));
+    };
+    // Within one kind the effort goes along, else the saved one of the provider counts.
+    let effort = if after.engine == before.engine {
+        after.reasoning_effort.clone()
+    } else {
+        store::reasoning_effort_preference(&st.db.lock(), provider)?
+    };
+    if let Err(error) = apply_effort(st, &after, effort).await {
+        eprintln!("Could not set the effort of session {id}: {error}");
     }
-    if let Some(model) = model {
-        store::session_confirm_model(&st.db.lock(), id, model)?;
+    {
+        let db = st.db.lock();
+        if let Some(model) = model {
+            store::session_confirm_model(&db, id, model)?;
+        }
+        store::session_set_listed(&db, id, true)?;
     }
     let session = store::session_get(&st.db.lock(), id)?;
     set_running(st, &session, true)?;
@@ -1036,16 +1079,17 @@ fn set_running(st: &AppState, session: &Session, running: bool) -> AppResult<()>
     Ok(())
 }
 
-/// The conversation that this agent held in the session, when it still exists.
-async fn earlier_thread(st: &AppState, session: &Session, engine: &str, claude_projects: Option<&Path>) -> Option<String> {
-    let id = session.earlier_threads.iter().find(|thread| thread.engine == engine)?.engine_session_id.clone()?;
-    let exists = match engine {
+/// The conversation that this provider held in the session, when it still exists. `claude_projects` holds its transcripts.
+async fn earlier_thread(st: &AppState, session: &Session, provider: &str, claude_projects: Option<&Path>) -> Option<String> {
+    let thread = session.earlier_threads.iter().find(|thread| thread.provider_id == provider)?;
+    let id = thread.engine_session_id.clone()?;
+    let exists = match thread.engine.as_str() {
         // The session can have moved to another folder since then.
         "claude" => claude_projects.is_some_and(|projects| {
             crate::claude_history::copy_to_folder(projects, &id, &session.work_dir).is_ok()
                 && crate::claude_history::session_path(projects, &id).is_some()
         }),
-        "codex" => agent::codex_probe(st, &session.work_dir, &["read", &id]).await.is_ok(),
+        "codex" => crate::providers::probe(st, provider, &session.work_dir, &["thread", &id], None).await.is_ok(),
         _ => true,
     };
     exists.then_some(id)
@@ -1296,12 +1340,13 @@ async fn stop_runtime_with(
             if let Some(children) = children {
                 children.stop_remaining().await?;
             }
-            if let Err(error) = shutdown {
-                return Err(AppError::new("shutdown_unconfirmed", format!(
+            match shutdown {
+                // An agent of another account takes no commands, so ending it through hc is all there is.
+                Err(error) if error.code != "provider_other" => return Err(AppError::new("shutdown_unconfirmed", format!(
                     "The agent terminal exited, but task cleanup could not be confirmed. {}", error.message
-                )));
+                ))),
+                _ => return Ok(Some(address.clone())),
             }
-            return Ok(Some(address.clone()));
         };
         if current.address != *address || current.created_ms != owner.created_ms {
             return Err(AppError::new("process_changed", "This session restarted while it was stopping."));
@@ -1477,7 +1522,7 @@ mod tests {
         let st = AppState::new(Box::new(|_, _| {}), store::open_memory().unwrap(), root.join("data"), None, None, Default::default());
         let project = store::project_add(&st.db.lock(), "repo", repo.to_str().unwrap()).unwrap();
         let start = Start::new(&st, None);
-        let prepare = |place| prepare_folder(&st, &project, place, &start);
+        let prepare = |place| prepare_folder(&st, &project, "echo", place, &start);
         let head = |folder: &Folder| {
             let dir = folder.work_dir.clone();
             async move { git::git(Path::new(&dir), &["rev-parse", "HEAD"]).await.unwrap().trim().to_owned() }
@@ -1530,8 +1575,8 @@ mod tests {
         store::session_insert(&st.db.lock(), &stored, "echo", "ask", None).unwrap();
         assert_ne!(prepare(new("fix/old", None)).await.unwrap().folder.work_dir, gone);
         let plain = store::project_add(&st.db.lock(), "plain", outside.to_str().unwrap()).unwrap();
-        assert_eq!(prepare_folder(&st, &plain, new("feature", None), &start).await.unwrap_err().code, "not_a_repo");
-        assert!(prepare_folder(&st, &plain, Place::Project, &start).await.is_ok());
+        assert_eq!(prepare_folder(&st, &plain, "echo", new("feature", None), &start).await.unwrap_err().code, "not_a_repo");
+        assert!(prepare_folder(&st, &plain, "echo", Place::Project, &start).await.is_ok());
     }
 }
 
@@ -1607,6 +1652,67 @@ mod start_tests {
             "name warning Haiku could not name the branch, so it is called sua-loi. The message has no text.",
             "worktree running sua-loi", "worktree done sua-loi", "agent running ",
         ]);
+        repo.assert_nothing_left().await;
+    }
+
+    #[tokio::test]
+    async fn a_claude_provider_that_is_on_names_the_branch_with_its_settings() {
+        use std::os::unix::fs::PermissionsExt;
+
+        async fn set(st: &AppState, id: &str, change: Value) {
+            crate::providers::change(st, id, change.as_object().unwrap().clone()).await.unwrap();
+        }
+        async fn named(repo: &Repo, provider: &str, told: &str) {
+            let place = Place::NamedBranch { message: "Fix the login".into(), words: "sua loi".into(), base_ref: None };
+            let error = create_session(&repo.st, &repo.project.id, place, provider, None, None, Some("chat".into())).await.unwrap_err();
+            assert_eq!(error.code, "hc_missing");
+            let steps = std::mem::take(&mut *repo.told.lock());
+            assert!(steps.iter().any(|step| step == told), "{steps:?}");
+        }
+        let repo = Repo::new().await;
+        let root = Path::new(&repo.project.path).parent().unwrap().to_owned();
+        // Stand-ins for Claude that write down how they ran.
+        let claude = |name: &str| {
+            let path = root.join(name);
+            std::fs::write(&path, format!("#!/bin/sh\nenv > \"$0.env\"\necho \"$*\" > \"$0.args\"\ncat > /dev/null\necho fix/{name}-login\n")).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+            path
+        };
+        set(&repo.st, "claude", json!({"binary": claude("default")})).await;
+        let home = root.join("account");
+        let personal = crate::providers::add(&repo.st.db.lock(), "claude", "Personal", None, home.to_str()).unwrap().id;
+        let own = json!({"binary": claude("personal"), "args": ["--own"], "env": [{"name": "REGION", "value": "eu", "secret": false}]});
+        set(&repo.st, &personal, own).await;
+
+        // The provider of the session names it, else the first Claude provider that is on.
+        named(&repo, &personal, "name done fix/personal-login").await;
+        named(&repo, "echo", "name done fix/default-login").await;
+        let env = std::fs::read_to_string(root.join("personal.env")).unwrap();
+        assert!(env.lines().any(|line| line == format!("CLAUDE_CONFIG_DIR={}", home.display())), "{env}");
+        assert!(env.lines().any(|line| line == "REGION=eu"), "{env}");
+        let args = std::fs::read_to_string(root.join("personal.args")).unwrap();
+        assert!(args.contains("--model haiku") && !args.contains("--own"), "{args}");
+
+        for id in ["claude", &personal] {
+            set(&repo.st, id, json!({"enabled": false})).await;
+        }
+        named(&repo, "echo", "name warning Haiku could not name the branch, so it is called sua-loi. No Claude provider is on.").await;
+        repo.assert_nothing_left().await;
+    }
+
+    #[tokio::test]
+    async fn a_provider_that_cannot_start_leaves_nothing_behind() {
+        let repo = Repo::new().await;
+        let home = Path::new(&repo.project.path).with_file_name("personal");
+        let personal = crate::providers::add(&repo.st.db.lock(), "claude", "Personal", None, home.to_str()).unwrap().id;
+        crate::providers::remove(&repo.st, &personal).await.unwrap();
+        let off = json!({"enabled": false}).as_object().unwrap().clone();
+        crate::providers::change(&repo.st, "codex", off).await.unwrap();
+        for (provider, code) in [("unknown", "provider_unknown"), ("codex", "provider_off"), (personal.as_str(), "provider_removed")] {
+            let place = Place::NewBranch { branch: "topic".into(), base_branch: None };
+            let error = create_session(&repo.st, &repo.project.id, place, provider, None, None, None).await.unwrap_err();
+            assert_eq!(error.code, code, "{error}");
+        }
         repo.assert_nothing_left().await;
     }
 

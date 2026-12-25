@@ -1,5 +1,6 @@
 //! SQLite: projects, sessions, settings, chỉ mục tìm kiếm (data-model.md).
 use crate::error::{AppError, AppResult};
+use crate::providers::engine_of;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -28,6 +29,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0019_sessions_without_workspaces.sql"),
     include_str!("../migrations/0020_project_actions.sql"),
     include_str!("../migrations/0021_session_agents.sql"),
+    include_str!("../migrations/0022_providers.sql"),
 ];
 
 pub fn now_ms() -> i64 {
@@ -226,6 +228,7 @@ impl Session {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EarlierThread {
     pub engine: String,
+    pub provider_id: String,
     pub engine_session_id: Option<String>,
 }
 
@@ -238,6 +241,8 @@ pub struct Session {
     pub worktree: bool,
     pub branch: Option<String>,
     pub engine: String,
+    /// The account of the engine with which the session runs.
+    pub provider_id: String,
     pub hc_terminal: Option<String>,
     pub title: Option<String>,
     /// The title is the first message, so the agent can still replace it.
@@ -268,7 +273,7 @@ pub struct Session {
     pub completion_seq: Option<u64>,
 }
 
-const SELECT_SESSION: &str = "SELECT id, project_id, work_dir, worktree, branch, engine, hc_terminal, title, title_from_prompt, status, permission_mode, model, reasoning_effort, engine_session_id, last_seen_seq, indexed_seq, listed, created_at, updated_at, ended_at, (SELECT coordinator_session_id FROM worker_dispatches WHERE worker_session_id = sessions.id), engine_since_seq, (SELECT json_group_array(json_object('engine', engine, 'engine_session_id', engine_session_id)) FROM session_agents WHERE session_id = sessions.id) FROM sessions";
+const SELECT_SESSION: &str = "SELECT id, project_id, work_dir, worktree, branch, engine, hc_terminal, title, title_from_prompt, status, permission_mode, model, reasoning_effort, engine_session_id, last_seen_seq, indexed_seq, listed, created_at, updated_at, ended_at, (SELECT coordinator_session_id FROM worker_dispatches WHERE worker_session_id = sessions.id), engine_since_seq, (SELECT json_group_array(json_object('engine', engine, 'provider_id', COALESCE(provider_id, engine), 'engine_session_id', engine_session_id) ORDER BY rowid) FROM session_agents WHERE session_id = sessions.id), COALESCE(provider_id, engine) FROM sessions";
 
 fn s_row(r: &Row) -> rusqlite::Result<Session> {
     let work_dir: String = r.get(2)?;
@@ -281,6 +286,7 @@ fn s_row(r: &Row) -> rusqlite::Result<Session> {
         worktree: r.get(3)?,
         branch: r.get(4)?,
         engine: r.get(5)?,
+        provider_id: r.get(23)?,
         hc_terminal: r.get(6)?,
         title: r.get(7)?,
         title_from_prompt: r.get(8)?,
@@ -321,27 +327,23 @@ pub fn work_dir_known(c: &Connection, work_dir: &str) -> AppResult<bool> {
     Ok(c.query_row("SELECT EXISTS (SELECT 1 FROM sessions WHERE work_dir = ?1)", [work_dir], |row| row.get(0))?)
 }
 
-pub fn session_insert(c: &Connection, folder: &Folder, engine: &str, mode: &str, title: Option<&str>) -> AppResult<Session> {
-    insert_session_with_id(c, &new_id(), folder, engine, mode, title, None)
+pub fn session_insert(c: &Connection, folder: &Folder, provider: &str, mode: &str, title: Option<&str>) -> AppResult<Session> {
+    insert_session_with_id(c, &new_id(), folder, provider, mode, title, None)
 }
 
-pub fn new_conversation_insert(c: &Connection, folder: &Folder, engine: &str, mode: Option<&str>, title: Option<&str>) -> AppResult<Session> {
-    let (preferred_mode, model) = match engine {
-        "claude" | "codex" => (
-            setting_get(c, &format!("{engine}_permission_mode_preference"))?,
-            setting_get(c, &format!("{engine}_model_preference"))?,
-        ),
-        _ => (None, None),
-    };
+pub fn new_conversation_insert(c: &Connection, folder: &Folder, provider: &str, mode: Option<&str>, title: Option<&str>) -> AppResult<Session> {
+    let preferred_mode = setting_get(c, &format!("{provider}_permission_mode_preference"))?;
+    let model = setting_get(c, &format!("{provider}_model_preference"))?;
     let mode = mode.or(preferred_mode.as_deref()).unwrap_or(DEFAULT_MODE);
-    insert_session_with_id(c, &new_id(), folder, engine, mode, title, model.as_deref())
+    insert_session_with_id(c, &new_id(), folder, provider, mode, title, model.as_deref())
 }
 
-pub(crate) fn insert_session_with_id(c: &Connection, id: &str, folder: &Folder, engine: &str, mode: &str, title: Option<&str>, model: Option<&str>) -> AppResult<Session> {
+pub(crate) fn insert_session_with_id(c: &Connection, id: &str, folder: &Folder, provider: &str, mode: &str, title: Option<&str>, model: Option<&str>) -> AppResult<Session> {
+    let engine = engine_of(c, provider)?;
     c.execute(
-        "INSERT INTO sessions (id, project_id, work_dir, worktree, branch, engine, permission_mode, title, model, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)",
-        params![id, folder.project_id, canonical(&folder.work_dir), folder.worktree, folder.branch, engine, mode, title, model, now_ms()],
+        "INSERT INTO sessions (id, project_id, work_dir, worktree, branch, engine, permission_mode, title, model, created_at, updated_at, provider_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11)",
+        params![id, folder.project_id, canonical(&folder.work_dir), folder.worktree, folder.branch, engine, mode, title, model, now_ms(), provider],
     )?;
     session_get(c, id)
 }
@@ -426,7 +428,7 @@ pub fn session_set_reasoning_effort(
     }
     if remember {
         let session = session_get(&tx, id)?;
-        let key = format!("{}_reasoning_effort_preference", session.engine);
+        let key = format!("{}_reasoning_effort_preference", session.provider_id);
         if let Some(effort) = effort {
             setting_set(&tx, &key, effort)?;
         } else {
@@ -437,8 +439,8 @@ pub fn session_set_reasoning_effort(
     Ok(())
 }
 
-pub fn reasoning_effort_preference(c: &Connection, engine: &str) -> AppResult<Option<String>> {
-    setting_get(c, &format!("{engine}_reasoning_effort_preference"))
+pub fn reasoning_effort_preference(c: &Connection, provider: &str) -> AppResult<Option<String>> {
+    setting_get(c, &format!("{provider}_reasoning_effort_preference"))
 }
 
 pub fn session_confirm_permission_mode(c: &Connection, id: &str, mode: &str) -> AppResult<()> {
@@ -450,7 +452,7 @@ fn confirm_session_preference(c: &Connection, id: &str, field: &str, value: &str
     let session = session_get(&tx, id)?;
     session_set_field(&tx, id, field, Some(value))?;
     if matches!(session.engine.as_str(), "claude" | "codex") {
-        setting_set(&tx, &format!("{}_{field}_preference", session.engine), value)?;
+        setting_set(&tx, &format!("{}_{field}_preference", session.provider_id), value)?;
     }
     tx.commit()?;
     Ok(())
@@ -466,44 +468,60 @@ fn mode_for_other_agent(mode: &str) -> &str {
     }
 }
 
-/// Hands a session to another agent. `thread` is its earlier conversation when it can go on there, and `since_seq` the last event of the agent that leaves.
+/// Hands a session to another provider. `thread` is its earlier conversation when it can go on there, and `since_seq` the last event of the agent that leaves.
 pub fn session_switch_agent(
-    c: &Connection, left: &Session, engine: &str, thread: Option<&str>, model: Option<&str>, since_seq: i64,
+    c: &Connection, left: &Session, provider: &str, thread: Option<&str>, model: Option<&str>, since_seq: i64,
 ) -> AppResult<Session> {
+    let engine = engine_of(c, provider)?;
+    // Within one kind the mode and the effort go along. The levels of another kind differ.
+    let (mode, effort) = if engine == left.engine {
+        (left.permission_mode.as_str(), left.reasoning_effort.as_deref())
+    } else {
+        (mode_for_other_agent(&left.permission_mode), None)
+    };
     let tx = c.unchecked_transaction()?;
     let updated = tx.execute(
-        "UPDATE sessions SET engine = ?2, engine_session_id = ?3, model = ?4, reasoning_effort = NULL, permission_mode = ?5, engine_since_seq = ?6
-         WHERE id = ?1 AND engine = ?7",
-        params![left.id, engine, thread, model, mode_for_other_agent(&left.permission_mode), since_seq, left.engine],
+        "UPDATE sessions SET engine = ?2, provider_id = ?3, engine_session_id = ?4, model = ?5, reasoning_effort = ?9, permission_mode = ?6, engine_since_seq = ?7
+         WHERE id = ?1 AND COALESCE(provider_id, engine) = ?8",
+        params![left.id, engine, provider, thread, model, mode, since_seq, left.provider_id, effort],
     )?;
     if updated == 0 {
         return Err(AppError::new("session_changed", "The session changed. Try again."));
     }
-    tx.execute("DELETE FROM session_agents WHERE session_id = ?1 AND engine = ?2", [&left.id, engine])?;
+    // The provider that leaves can have a row too, from the version before.
     tx.execute(
-        "INSERT INTO session_agents (session_id, engine, engine_session_id) VALUES (?1, ?2, ?3)",
-        params![left.id, left.engine, left.engine_session_id],
+        "DELETE FROM session_agents WHERE session_id = ?1 AND COALESCE(provider_id, engine) IN (?2, ?3)",
+        [&left.id, provider, &left.provider_id],
     )?;
+    let thread = EarlierThread {
+        engine: left.engine.clone(), provider_id: left.provider_id.clone(), engine_session_id: left.engine_session_id.clone(),
+    };
+    insert_earlier_thread(&tx, &left.id, &thread)?;
     tx.commit()?;
     session_get(c, &left.id)
 }
 
-/// Gives a session back to the agent that it had before a switch that failed.
+fn insert_earlier_thread(c: &Connection, session: &str, thread: &EarlierThread) -> AppResult<()> {
+    c.execute(
+        "INSERT INTO session_agents (session_id, engine, provider_id, engine_session_id) VALUES (?1, ?2, ?3, ?4)",
+        params![session, thread.engine, thread.provider_id, thread.engine_session_id],
+    )?;
+    Ok(())
+}
+
+/// Gives a session back to the provider that it had before a switch to `failed`.
 pub fn session_undo_switch(c: &Connection, before: &Session, failed: &str, since_seq: i64) -> AppResult<Session> {
     let tx = c.unchecked_transaction()?;
     tx.execute(
-        "UPDATE sessions SET engine = ?2, engine_session_id = ?3, model = ?4, reasoning_effort = ?5, permission_mode = ?6, engine_since_seq = ?7 WHERE id = ?1",
-        params![before.id, before.engine, before.engine_session_id, before.model, before.reasoning_effort, before.permission_mode, since_seq],
+        "UPDATE sessions SET engine = ?2, provider_id = ?3, engine_session_id = ?4, model = ?5, reasoning_effort = ?6, permission_mode = ?7, engine_since_seq = ?8 WHERE id = ?1",
+        params![before.id, before.engine, before.provider_id, before.engine_session_id, before.model, before.reasoning_effort, before.permission_mode, since_seq],
     )?;
     tx.execute("DELETE FROM session_agents WHERE session_id = ?1", [&before.id])?;
     // The agent that failed stays known, because its metadata can still be in the folder of the session.
-    let unused = EarlierThread { engine: failed.to_owned(), engine_session_id: None };
-    let known = before.earlier_threads.iter().any(|thread| thread.engine == failed);
+    let unused = EarlierThread { engine: engine_of(&tx, failed)?.to_owned(), provider_id: failed.to_owned(), engine_session_id: None };
+    let known = before.earlier_threads.iter().any(|thread| thread.provider_id == failed);
     for thread in before.earlier_threads.iter().chain((!known).then_some(&unused)) {
-        tx.execute(
-            "INSERT INTO session_agents (session_id, engine, engine_session_id) VALUES (?1, ?2, ?3)",
-            params![before.id, thread.engine, thread.engine_session_id],
-        )?;
+        insert_earlier_thread(&tx, &before.id, thread)?;
     }
     tx.commit()?;
     session_get(c, &before.id)
@@ -729,7 +747,7 @@ mod tests {
         assert_eq!(session_get(&c, &two.id).unwrap().reasoning_effort.as_deref(), Some("low"));
         let project = project_add(&c, "second", dir.path().to_str().unwrap()).unwrap();
         let new_conversation = new_conversation_insert(&c, &Folder::project(&project), "codex", None, None).unwrap();
-        let preference = reasoning_effort_preference(&c, &new_conversation.engine).unwrap();
+        let preference = reasoning_effort_preference(&c, &new_conversation.provider_id).unwrap();
         assert_eq!(preference.as_deref(), Some("high"));
         assert_eq!(reasoning_effort_preference(&c, "claude").unwrap().as_deref(), Some("low"));
         session_set_reasoning_effort(&c, &new_conversation.id, preference.as_deref(), None, None, false).unwrap();
@@ -801,7 +819,9 @@ mod tests {
         let c = open_memory().unwrap();
         let (project, _) = seed(&c);
         let folder = Folder::project(&project);
-        let thread = |engine: &str, id: Option<&str>| EarlierThread { engine: engine.into(), engine_session_id: id.map(Into::into) };
+        let thread = |engine: &str, id: Option<&str>| EarlierThread {
+            engine: engine.into(), provider_id: engine.into(), engine_session_id: id.map(Into::into),
+        };
         for (engine, other, mode, mapped, back) in [
             ("claude", "codex", "ask", "ask", "ask"),
             ("claude", "codex", "accept_edits", "auto", "accept_edits"),
@@ -836,6 +856,134 @@ mod tests {
         assert_eq!(session_undo_switch(&c, &s, "codex", 0).unwrap().earlier_threads, [thread("codex", None)]);
         c.execute("DELETE FROM sessions", []).unwrap();
         assert_eq!(c.query_row("SELECT count(*) FROM session_agents", [], |row| row.get::<_, i64>(0)).unwrap(), 0);
+    }
+
+    /// What version 21 writes when a session goes to another agent.
+    fn switch_as_version_21(c: &Connection, id: &str, from: (&str, &str), to: (&str, Option<&str>)) {
+        assert_eq!(c.execute(
+            "UPDATE sessions SET engine = ?2, engine_session_id = ?3, model = NULL, reasoning_effort = NULL, permission_mode = 'ask', engine_since_seq = 1
+             WHERE id = ?1 AND engine = ?4",
+            params![id, to.0, to.1, from.0],
+        ).unwrap(), 1);
+        c.execute("DELETE FROM session_agents WHERE session_id = ?1 AND engine = ?2", [id, to.0]).unwrap();
+        c.execute("INSERT INTO session_agents (session_id, engine, engine_session_id) VALUES (?1, ?2, ?3)", [id, from.0, from.1]).unwrap();
+    }
+
+    /// The provider of a session with its thread, and those that it left, oldest first.
+    fn accounts(c: &Connection, id: &str) -> Vec<(String, Option<String>)> {
+        let session = session_get(c, id).unwrap();
+        let left = session.earlier_threads.into_iter().map(|thread| (thread.provider_id, thread.engine_session_id));
+        [(session.provider_id, session.engine_session_id)].into_iter().chain(left).collect()
+    }
+
+    fn thread(provider: &str, id: &str) -> (String, Option<String>) {
+        (provider.into(), Some(id.into()))
+    }
+
+    #[test]
+    fn sessions_from_before_the_providers_belong_to_the_two_from_the_start() {
+        let c = Connection::open_in_memory().unwrap();
+        c.pragma_update(None, "foreign_keys", "ON").unwrap();
+        for sql in &MIGRATIONS[..21] {
+            c.execute_batch(sql).unwrap();
+        }
+        c.execute_batch(
+            "PRAGMA user_version = 21;
+             INSERT INTO projects (id, name, path, created_at) VALUES ('project', 'demo', '/demo', 1);
+             INSERT INTO sessions (id, project_id, work_dir, worktree, engine, permission_mode, engine_session_id, created_at, updated_at)
+               VALUES ('first', 'project', '/demo', 0, 'claude', 'auto', 'claude-1', 1, 1), ('second', 'project', '/demo', 0, 'codex', 'custom', 'codex-2', 1, 1),
+                      ('echo', 'project', '/demo', 0, 'echo', 'ask', 'echo-1', 1, 1);
+             INSERT INTO session_agents (session_id, engine, engine_session_id) VALUES ('first', 'codex', 'codex-1'), ('first', 'echo', NULL), ('second', 'claude', 'claude-2');",
+        ).unwrap();
+
+        migrate(&c).unwrap();
+        assert_eq!(accounts(&c, "first"), [thread("claude", "claude-1"), thread("codex", "codex-1"), ("echo".into(), None)]);
+        assert_eq!(accounts(&c, "second"), [thread("codex", "codex-2"), thread("claude", "claude-2")]);
+        assert_eq!(accounts(&c, "echo"), [thread("echo", "echo-1")]);
+        assert_eq!(session_get(&c, "second").unwrap().permission_mode, "custom");
+        let providers: Vec<_> = crate::providers::list(&c).unwrap().into_iter()
+            .map(|provider| (provider.id.clone(), provider.name().to_owned(), provider.settings.enabled)).collect();
+        assert_eq!(providers, [("claude".into(), "Claude".into(), true), ("codex".into(), "Codex".into(), true)]);
+        assert!(!c.prepare("PRAGMA foreign_key_check").unwrap().exists([]).unwrap());
+        c.execute("DELETE FROM sessions WHERE id = 'first'", []).unwrap();
+        assert_eq!(c.query_row("SELECT group_concat(session_id) FROM session_agents", [], |row| row.get::<_, String>(0)).unwrap(), "second");
+    }
+
+    #[test]
+    fn a_session_goes_between_accounts_also_with_the_version_before() {
+        let c = open_memory().unwrap();
+        // Rows whose order nobody asked for come the other way round.
+        c.pragma_update(None, "reverse_unordered_selects", "ON").unwrap();
+        let (project, _) = seed(&c);
+        let folder = Folder::project(&project);
+        let home = tempfile::tempdir().unwrap();
+        let personal = crate::providers::add(&c, "claude", "Personal", None, home.path().join("personal").to_str()).unwrap().id;
+        let start = |provider: &str, mode: &str| {
+            let session = session_insert(&c, &folder, provider, mode, None).unwrap();
+            session_set_field(&c, &session.id, "engine_session_id", Some("first")).unwrap();
+            session.id
+        };
+        let go = |id: &str, provider: &str, thread: Option<&str>| {
+            session_switch_agent(&c, &session_get(&c, id).unwrap(), provider, thread, None, 3).unwrap()
+        };
+
+        // To a second account, to the other agent and back.
+        let id = start("claude", "accept_edits");
+        c.execute("UPDATE sessions SET reasoning_effort = 'high' WHERE id = ?1", [&id]).unwrap();
+        let there = go(&id, &personal, None);
+        assert_eq!((there.engine.as_str(), there.provider_id.as_str(), there.permission_mode.as_str()), ("claude", personal.as_str(), "accept_edits"));
+        assert_eq!(there.reasoning_effort.as_deref(), Some("high"), "the effort stays within one kind");
+        assert_eq!(session_switch_agent(&c, &Session { provider_id: "claude".into(), ..there }, "codex", None, None, 3).unwrap_err().code, "session_changed");
+        session_set_field(&c, &id, "engine_session_id", Some("second")).unwrap();
+        let codex = go(&id, "codex", None);
+        assert_eq!((codex.engine.as_str(), codex.permission_mode.as_str(), codex.reasoning_effort), ("codex", "auto", None));
+        assert_eq!(accounts(&c, &id), [("codex".into(), None), thread("claude", "first"), thread(&personal, "second")]);
+        let back = go(&id, "claude", Some("first"));
+        assert_eq!(back.permission_mode, "accept_edits");
+        assert_eq!(accounts(&c, &id), [thread("claude", "first"), thread(&personal, "second"), ("codex".into(), None)]);
+
+        // The second account does not start, so it has to stay known.
+        let id = start("claude", "ask");
+        let before = session_get(&c, &id).unwrap();
+        go(&id, &personal, None);
+        let undone = session_undo_switch(&c, &before, &personal, 4).unwrap();
+        assert_eq!((undone.provider_id.as_str(), undone.engine_since_seq), ("claude", 4));
+        assert_eq!(accounts(&c, &id), [thread("claude", "first"), (personal.clone(), None)]);
+
+        // The version before runs the account from the start, whatever this version stored.
+        let id = start(&personal, "ask");
+        switch_as_version_21(&c, &id, ("claude", "first"), ("codex", None));
+        assert_eq!(accounts(&c, &id)[0], ("codex".into(), None));
+        switch_as_version_21(&c, &id, ("codex", "other"), ("claude", Some("default")));
+        assert_eq!(accounts(&c, &id), [thread("claude", "default"), thread("codex", "other")]);
+
+        // It writes a second row for Claude, which this version replaces when the session comes back to it.
+        let id = start("claude", "ask");
+        go(&id, &personal, None);
+        switch_as_version_21(&c, &id, ("claude", "default"), ("codex", None));
+        assert_eq!(accounts(&c, &id), [("codex".into(), None), thread("claude", "first"), thread("claude", "default")]);
+        go(&id, "claude", Some("first"));
+        assert_eq!(accounts(&c, &id), [thread("claude", "first"), ("codex".into(), None)]);
+    }
+
+    #[test]
+    fn choices_are_saved_for_each_provider() {
+        let c = open_memory().unwrap();
+        let (project, _) = seed(&c);
+        let folder = Folder::project(&project);
+        let home = tempfile::tempdir().unwrap();
+        let personal = crate::providers::add(&c, "claude", "Personal", None, home.path().join("personal").to_str()).unwrap().id;
+        let [first, second] = ["claude", &personal].map(|provider| new_conversation_insert(&c, &folder, provider, None, None).unwrap());
+        session_confirm_model(&c, &second.id, "haiku").unwrap();
+        session_confirm_permission_mode(&c, &second.id, "bypass").unwrap();
+        session_set_reasoning_effort(&c, &second.id, Some("high"), Some("haiku"), None, true).unwrap();
+        session_confirm_model(&c, &first.id, "opus").unwrap();
+        for (provider, model, mode, effort) in [("claude", "opus", DEFAULT_MODE, None), (&personal, "haiku", "bypass", Some("high"))] {
+            let next = new_conversation_insert(&c, &folder, provider, None, None).unwrap();
+            assert_eq!((next.model.as_deref(), next.permission_mode.as_str()), (Some(model), mode));
+            assert_eq!(reasoning_effort_preference(&c, provider).unwrap().as_deref(), effort);
+        }
+        assert_eq!(session_insert(&c, &folder, "unknown", "ask", None).unwrap_err().code, "provider_unknown");
     }
 
     #[test]

@@ -4,7 +4,6 @@ import { sessionScroll } from './sessionScroll';
 import type {
   AccountUsageSnapshot,
   AgentEvent,
-  UsageProvider,
   ModelList,
   ModelOption,
   SlashCommandInfo,
@@ -15,13 +14,14 @@ import type {
   GitHistory,
   OrchestrationWorker,
   ChangedFile,
-  Engine,
   FolderRef,
   PermissionMode,
   Place,
   Project,
   ProjectAction,
   ProjectSettings,
+  Provider,
+  ProviderStatus,
   SearchHit,
   StoredHistoryEntry,
   ClaudeHit,
@@ -445,9 +445,24 @@ export const api = {
   /** The favicon or logo in the folder of the project; empty when it has none. */
   projectIcon: (projectId: string) => invoke<ArrayBuffer>('project_icon', { projectId }),
 
+  /** Also those that the user removed. */
+  providerList: () => invoke<Provider[]>('provider_list'),
+  /** Without a home the provider uses the default folder of the CLI. The home of a removed provider brings that one back. */
+  providerAdd: (values: { engine: 'claude' | 'codex' } & Pick<Provider, 'name' | 'color' | 'home'>) => invoke<Provider>('provider_add', values),
+  /** A secret without a value keeps the one that is stored. A name that is left out of `env` goes with its secret. */
+  providerChange: (id: string, change: Partial<Pick<Provider, 'name' | 'color' | 'enabled' | 'binary' | 'args' | 'env' | 'usage' | 'models'>>) =>
+    invoke<Provider>('provider_change', { id, change }),
+  providerRemove: (id: string) => invoke<void>('provider_remove', { id }),
+  providerStatus: (id: string) => invoke<ProviderStatus>('provider_status', { id }),
+  /** The CLI asks for the sign-in in this terminal, which attaches and stops like a floating one. */
+  providerSignIn: (id: string) => invoke<TerminalRef>('provider_sign_in', { id }),
+  /** Gives what the CLI said. */
+  providerUpdate: (id: string) => invoke<string>('provider_update', { id }),
+
   worktreeList: (projectId: string) => invoke<Worktree[]>('worktree_list', { projectId }),
-  modelCatalog: (projectId: string, engine: Engine) =>
-    invoke<ModelList & { default_reasoning_efforts?: ModelOption['reasoning_efforts'] }>('model_catalog', { projectId, engine }),
+  /** Without a project it lists the models that the provider offers anywhere. */
+  modelCatalog: (projectId: string | null, provider: string) =>
+    invoke<ModelList & { default_reasoning_efforts?: ModelOption['reasoning_efforts'] }>('model_catalog', { projectId, provider }),
   openInZed: ({ projectId, sessionId }: FolderRef) => invoke<void>('open_in_zed', { projectId, sessionId }),
   openNeovimInRex: ({ projectId, sessionId }: FolderRef) => invoke<void>('open_neovim_in_rex', { projectId, sessionId }),
   projectSettingsGet: (projectId: string) =>
@@ -491,7 +506,7 @@ export const api = {
   sessionGet: (id: string) => invoke<Session>('session_get', { id }),
   sessionExportDiagnostics: (id: string) => invoke<boolean>('session_export_diagnostics', { id }),
   /** `startId` names the start for its session:starting events and for cancelling it. */
-  sessionCreate: (values: { projectId: string; place: Place; engine: Engine; permissionMode?: PermissionMode; title?: string; startId?: string }) =>
+  sessionCreate: (values: { projectId: string; place: Place; provider: string; permissionMode?: PermissionMode; title?: string; startId?: string }) =>
     invoke<Session>('session_create', values),
   /** Whether a session gets its deleted worktree back when it is continued. Else it moves to the project folder. */
   sessionRestoresWorktree: (id: string) => invoke<string | null>('session_restores_worktree', { id }),
@@ -520,11 +535,11 @@ export const api = {
   sessionEditPrompt: (id: string, beforeSeq: number, text: string, editId: string) => invoke<void>('session_edit_prompt', { id, beforeSeq, text, editId }),
   sessionFork: (id: string, requestId: string, throughSeq?: number) => invoke<Session>('session_fork', { id, requestId, throughSeq }),
   sessionListCommands: (id: string) => invoke<{ commands: SlashCommandInfo[] }>('session_list_commands', { id }),
-  accountUsage: (provider: UsageProvider) => invoke<AccountUsageSnapshot | null>('account_usage', { provider }),
+  accountUsage: (provider: string) => invoke<AccountUsageSnapshot | null>('account_usage', { provider }),
   sessionSetModel: (id: string, model: string) => invoke<void>('session_set_model', { id, model }),
   sessionSetFastMode: (id: string, enabled: boolean) => invoke<void>('session_set_fast_mode', { id, enabled }),
-  /** Gives the session to another agent, or leaves it as it is and says why. */
-  sessionSwitchAgent: (id: string, engine: Engine, model: string) => invoke<Session>('session_switch_agent', { id, engine, model }),
+  /** Gives the session to another provider, or leaves it as it is and says why. */
+  sessionSwitchAgent: (id: string, provider: string, model: string) => invoke<Session>('session_switch_agent', { id, provider, model }),
   sessionSetReasoningEffort: (id: string, effort: string | null, model: string | null, previous: string | null, automatic?: boolean) =>
     invoke<void>('session_set_reasoning_effort', { id, effort, model, previous, automatic }),
   sessionResume: (id: string) => invoke<Session>('session_resume', { id }),
@@ -542,11 +557,11 @@ export const api = {
   historyClaude: (query: string, projectId?: string) =>
     invoke<{ hits: ClaudeHit[]; partial: boolean }>('history_claude', { query, projectId }),
   historyClaudeRunning: () => invoke<string[]>('history_claude_running'),
-  historyCodex: (projectId?: string) => invoke<CodexHistoryEntry[]>('history_codex', { projectId }),
+  historyCodex: (provider: string, projectId?: string) => invoke<CodexHistoryEntry[]>('history_codex', { provider, projectId }),
   claudeSearch: (query: string, projectId?: string) => invoke<ClaudeHit[]>('claude_search', { query, projectId }),
-  codexHistoryOpen: (threadId: string, cwd: string, title: string) =>
-    invoke<Session>('codex_history_open', { threadId, cwd, title }),
-  claudeOpen: (claudeSessionId: string) => invoke<Session>('claude_open', { claudeSessionId }),
+  codexHistoryOpen: (threadId: string, cwd: string, title: string, provider: string) =>
+    invoke<Session>('codex_history_open', { threadId, cwd, title, provider }),
+  claudeOpen: (claudeSessionId: string, provider: string) => invoke<Session>('claude_open', { claudeSessionId, provider }),
 
   hcSubagentLaunch: (sessionId: string, toolId: string) =>
     invoke<{ address: string; name?: string; title?: string; state: string; status?: { state: string }; reason?: string; exit_code?: number } | null>(

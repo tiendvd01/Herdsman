@@ -211,12 +211,6 @@ fn disabled_names(db: &Connection, project_id: &str) -> AppResult<Vec<String>> {
     Ok(names)
 }
 
-fn claude_json() -> Option<PathBuf> {
-    std::env::var_os("CLAUDE_CONFIG_DIR")
-        .map(|dir| PathBuf::from(dir).join(".claude.json"))
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".claude.json")))
-}
-
 fn read_json(path: &Path) -> Option<Value> {
     serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
 }
@@ -290,12 +284,14 @@ async fn blocking<T: Send + 'static>(run: impl FnOnce() -> AppResult<T> + Send +
 
 #[tauri::command]
 pub async fn mcp_catalog(st: tauri::State<'_, Arc<AppState>>, project_id: String) -> AppResult<Catalog> {
-    let (project, servers, enabled, disabled) = {
+    let (project, servers, enabled, disabled, claude_json) = {
         let db = st.db.lock();
         let project = store::project_get(&db, &project_id)?;
-        (project, all_servers(&db)?, enabled_ids(&db, &project_id)?, disabled_names(&db, &project_id)?)
+        // The page shows the servers of the default folder.
+        let claude_json = crate::providers::claude_json_of(&db, "claude");
+        (project, all_servers(&db)?, enabled_ids(&db, &project_id)?, disabled_names(&db, &project_id)?, claude_json)
     };
-    let mut native = blocking(move || Ok(native_servers(Path::new(&project.path), claude_json().as_deref()))).await?;
+    let mut native = blocking(move || Ok(native_servers(Path::new(&project.path), claude_json.as_deref()))).await?;
     for server in &mut native {
         server.enabled = !disabled.contains(&server.name);
     }
@@ -479,7 +475,10 @@ fn launch_servers(
                 keep.push(server);
             }
         }
-        if !keep.is_empty() {
+        if keep.is_empty() {
+            // A selection made again after a change of the provider replaces the old one.
+            let _ = fs::remove_file(session.join(SELECTION));
+        } else {
             fs::create_dir_all(session)?;
             let ids: Vec<&str> = keep.iter().map(|s| s.id.as_str()).collect();
             fs::write(session.join(SELECTION), serde_json::to_string(&ids)?)?;
@@ -538,16 +537,17 @@ pub(crate) fn write_private(path: &Path, contents: &str) -> AppResult<()> {
     Ok(())
 }
 
-pub fn clean_expired_launch_files(sessions: &Path) {
-    let Ok(entries) = fs::read_dir(sessions) else { return };
-    for entry in entries.flatten() {
-        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-            continue;
-        }
-        let Ok(files) = fs::read_dir(entry.path()) else { continue };
+/// Deletes the private files for sessions and for sign-ins that nobody has read.
+pub fn clean_expired_launch_files(data_dir: &Path) {
+    let sessions = fs::read_dir(data_dir.join("sessions")).into_iter().flatten().flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .map(|entry| entry.path());
+    for dir in sessions.chain([data_dir.to_owned()]) {
+        let Ok(files) = fs::read_dir(dir) else { continue };
         for file in files.flatten() {
             let name = file.file_name();
-            if name != LAUNCH && !name.to_string_lossy().starts_with(LAUNCH_STAGE_PREFIX) {
+            let name = name.to_string_lossy();
+            if name != LAUNCH && ![LAUNCH_STAGE_PREFIX, crate::providers::LAUNCH_FILE].iter().any(|start| name.starts_with(start)) {
                 continue;
             }
             let expired = fs::symlink_metadata(file.path()).is_ok_and(|meta| {
@@ -601,14 +601,16 @@ fn prepare_in(
 /// Writes the MCP launch file for a Claude session. Never fails the launch: problems come back as
 /// warnings, which never contain secret values.
 pub fn prepare_launch(st: &AppState, session: &store::Session, fresh: bool) -> Vec<String> {
+    let db = st.db.lock();
+    let claude_json = crate::providers::claude_json_of(&db, &session.provider_id);
     let result = prepare_in(
-        &st.db.lock(),
+        &db,
         &*st.secrets,
         &session.project_id,
         Path::new(&session.work_dir),
         &st.session_dir(&session.id),
         fresh,
-        claude_json().as_deref(),
+        claude_json.as_deref(),
     );
     result.unwrap_or_else(|_| vec!["Could not attach MCP servers for this session".into()])
 }
@@ -644,26 +646,30 @@ mod tests {
     }
 
     #[test]
-    fn cleans_expired_mcp_launch_files_and_interrupted_staging() {
+    fn cleans_expired_launch_files_and_interrupted_staging() {
         let temp = tempfile::tempdir().unwrap();
-        let session = temp.path().join("session");
-        fs::create_dir(&session).unwrap();
+        let session = temp.path().join("sessions/session");
+        fs::create_dir_all(&session).unwrap();
         let launch = launch_path(&session);
         let partial = session.join(".mcp-launch-incomplete");
+        let provider = crate::providers::launch_path(&session);
+        let sign_in = temp.path().join("provider-launch-01.json");
         let history = session.join("events.ndjson");
+        let database = temp.path().join("herdsman.db");
         let expired = std::time::SystemTime::now() - LAUNCH_TTL - std::time::Duration::from_secs(5);
-        for path in [&launch, &partial, &history] {
+        for path in [&launch, &partial, &provider, &sign_in, &history, &database] {
             fs::File::create(path).unwrap().set_modified(expired).unwrap();
         }
-        let fresh = session.join(".mcp-launch-fresh");
-        fs::File::create(&fresh).unwrap();
+        let fresh = [session.join(".mcp-launch-fresh"), temp.path().join("provider-launch-02.json")];
+        for path in &fresh {
+            fs::File::create(path).unwrap();
+        }
 
         clean_expired_launch_files(temp.path());
 
-        assert!(!launch.exists());
-        assert!(!partial.exists());
-        assert!(history.exists());
-        assert!(fresh.exists());
+        assert!([launch, partial, provider, sign_in].iter().all(|path| !path.exists()));
+        assert!(history.exists() && database.exists());
+        assert!(fresh.iter().all(|path| path.exists()));
     }
 
     #[test]
@@ -763,6 +769,30 @@ mod tests {
         native_toggle(&db, &project, "alpha", true).unwrap();
         prepare_in(&db, &secrets, &project, &work, &session, true, None).unwrap();
         assert!(!denied_path(&session).exists());
+    }
+
+    #[test]
+    fn servers_are_chosen_again_with_the_folder_of_each_provider() {
+        let temp = tempfile::tempdir().unwrap();
+        let (db, project) = db_with_project(temp.path());
+        let secrets = MemorySecrets::default();
+        let [work, personal] = ["Work", "Personal"]
+            .map(|name| crate::providers::add(&db, "claude", name, None, temp.path().join(name).to_str()).unwrap().id);
+        // Only the second account loads a server of this name itself.
+        fs::write(temp.path().join("Personal/.claude.json"), r#"{"mcpServers":{"tools":{"command":"x"}}}"#).unwrap();
+        let id = save(&db, &secrets, input("tools", "stdio")).unwrap();
+        toggle(&db, &project, &id, true).unwrap();
+        let (cwd, session) = (temp.path().join("project"), temp.path().join("session"));
+        let start = |provider: &str, choose: bool| {
+            let claude_json = crate::providers::claude_json_of(&db, provider);
+            let warnings = prepare_in(&db, &secrets, &project, &cwd, &session, choose, claude_json.as_deref()).unwrap();
+            (warnings.len(), launch_path(&session).exists())
+        };
+        assert_eq!(start(&work, true), (0, true));
+        assert_eq!(start(&personal, true), (1, false));
+        assert_eq!(start(&personal, false), (0, false), "the old selection is gone");
+        assert_eq!(start(&work, true), (0, true));
+        assert_eq!(start(&work, false), (0, true));
     }
 
     #[test]

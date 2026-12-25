@@ -29,7 +29,7 @@ test('list_commands trả danh sách slash command của engine', async () => {
 });
 
 test('plugin skills report their namespace so the composer can match the short name', async (t) => {
-  const { createClaudeEngine } = await import('../src/engines/claude.mjs');
+  const { createClaudeEngine } = await import('../src/providers/claude/engine.mjs');
   const engine = createClaudeEngine({
     cwd: '/tmp', mode: 'ask', emit() {}, onEngineSession() {}, onTurnState() {},
   }, () => ({

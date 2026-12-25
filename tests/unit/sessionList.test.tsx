@@ -11,8 +11,9 @@ import { startSession } from '@/lib/actions';
 import { api } from '@/lib/api';
 import { qk } from '@/lib/queries';
 import type { Session } from '@/lib/types';
+import { useProviderStore } from '@/stores/useProviderStore';
 import { newSessionChats, useUiStore } from '@/stores/useUiStore';
-import { testSession } from './testSession';
+import { testProvider, testProviders, testSession } from './testSession';
 
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => true }));
 vi.mock('@/components/layout/PullRequests', () => ({ openOriginal: vi.fn() }));
@@ -80,6 +81,7 @@ beforeEach(() => {
 afterEach(() => {
   // Messages outlive the test that caused them.
   for (const dismiss of screen.queryAllByRole('button', { name: 'Dismiss' })) fireEvent.click(dismiss);
+  useProviderStore.setState(useProviderStore.getInitialState(), true);
 });
 
 function list(...values: Partial<Session>[]) {
@@ -169,6 +171,27 @@ describe('rows', () => {
     expect((await row('Without a branch')).getByText('detached')).toBeTruthy();
     expect((await row('Folder gone')).getByText('feature/gone')).toBeTruthy();
     expect(document.querySelector('[data-session-id="e"]')!.textContent).toContain('New session');
+  });
+
+  it('tells two accounts of one agent apart, also for a worker and a draft', async () => {
+    useProviderStore.setState({ providers: testProviders([testProvider()], { enabled: false }) });
+    list({ id: 'a', title: 'At work' }, { id: 'b', title: 'At home', provider_id: 'personal' }, { id: 'c', title: 'Helper', provider_id: 'personal', coordinator_id: 'b' });
+    renderSidebar();
+    const mark = async (name: string) => (await row(name)).getByRole('img', { name: /^(Claude|Personal)$/ });
+    const colour = (icon: HTMLElement) => icon.querySelector('span')?.style.background;
+    expect([(await mark('At work')).getAttribute('aria-label'), colour(await mark('At work'))]).toEqual(['Claude', undefined]);
+    for (const name of ['At home', 'Helper']) {
+      expect([(await mark(name)).getAttribute('aria-label'), colour(await mark(name))]).toEqual(['Personal', 'var(--project-1)']);
+    }
+    fireEvent.focus(await mark('At home'));
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Personal');
+
+    // Claude is off, so a new chat is for the first other one.
+    fireEvent.click(newSession());
+    act(() => setComposerDraft(newSessionChats(useUiStore.getState(), 'p1').current, 'Sort the photos'));
+    fireEvent.click(newSession());
+    const draft = within(nav().getByRole('button', { name: 'Sort the photos, unsent draft' }).closest('li')!);
+    expect(draft.getByRole('img', { name: 'Personal' })).toBeTruthy();
   });
 
   it('shows the pull request of the branch and opens it on GitHub without selecting the session', async () => {

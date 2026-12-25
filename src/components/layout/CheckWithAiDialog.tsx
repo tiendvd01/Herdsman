@@ -9,6 +9,7 @@ import { createSession, reopenSavedProject } from '@/lib/actions';
 import { api, errMsg } from '@/lib/api';
 import { qk, useGitHubProjects, useWorktrees } from '@/lib/queries';
 import { folderName } from '@/lib/sessions';
+import { isOn, TURN_ON, useProviderStore } from '@/stores/useProviderStore';
 import { useUiStore } from '@/stores/useUiStore';
 
 /** No path, because it does not start with a slash. */
@@ -58,13 +59,15 @@ export function CheckWithAiDialog({
   // The path of a worktree, '' for the project folder, NEW_WORKTREE for one with the pull request, undefined until the user chooses.
   const [chosenPath, setChosenPath] = useState<string>();
   const path = chosenPath ?? existing?.path ?? (canCheckOut ? NEW_WORKTREE : '');
-  const [engine, setEngine] = useState<'claude' | 'codex'>('claude');
+  const providers = useProviderStore((s) => s.providers).filter(isOn);
+  const [chosenProvider, setChosenProvider] = useState<string>();
+  const provider = chosenProvider ?? providers[0]?.id;
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string>();
   const inFlight = useRef(false);
 
   async function openSession() {
-    if (!project || inFlight.current) return;
+    if (!project || !provider || inFlight.current) return;
     inFlight.current = true;
     setPending(true);
     setFailure(undefined);
@@ -72,7 +75,7 @@ export function CheckWithAiDialog({
       const prompt = await getPrompt();
       if (project.closed) await reopenSavedProject(qc, project.id);
       const session = await createSession(qc, {
-        projectId: project.id, engine,
+        projectId: project.id, provider,
         place: path === NEW_WORKTREE && canCheckOut ? { kind: 'pull_request', number, account } : path ? { kind: 'worktree', path } : { kind: 'project' },
         title: `${action} ${repository} #${number}`,
       });
@@ -113,17 +116,17 @@ export function CheckWithAiDialog({
           {path === NEW_WORKTREE && (
             <p id="ai-check-place-hint" className="text-xs text-muted-foreground">The actions that prepare new worktrees run on the code of the pull request.</p>
           )}
-          <Label htmlFor="ai-check-engine">Engine</Label>
-          <NativeSelect id="ai-check-engine" value={engine} disabled={pending} onChange={(event) => setEngine(event.target.value === 'codex' ? 'codex' : 'claude')}>
-            <option value="claude">Claude</option>
-            <option value="codex">Codex</option>
+          <Label htmlFor="ai-check-provider">Provider</Label>
+          <NativeSelect id="ai-check-provider" value={provider ?? ''} disabled={pending || !provider} onChange={(event) => setChosenProvider(event.target.value)}>
+            {!provider && <option value="">{TURN_ON}</option>}
+            {providers.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
           </NativeSelect>
         </div>
         {loadError && <Alert variant="destructive"><AlertDescription>{loadError}</AlertDescription></Alert>}
         {failure && <Alert variant="destructive"><AlertDescription>{failure}</AlertDescription></Alert>}
         <DialogFooter>
           <Button variant="outline" disabled={pending} onClick={onClose}>Cancel</Button>
-          <Button disabled={loading || !project || pending} onClick={() => void openSession()}>
+          <Button disabled={loading || !project || !provider || pending} onClick={() => void openSession()}>
             {pending ? 'Preparing session…' : 'Open session'}
           </Button>
         </DialogFooter>

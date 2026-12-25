@@ -25,13 +25,19 @@ type WorkerRow = {
 };
 export type ConversationRow = (MessageRow | ActivityRow | TurnSummaryRow | WorkerRow) & { foldKey?: string };
 
-export function conversationRows(items: readonly Item[] = [], workers?: readonly OrchestrationWorker[]) {
+/** `provider`: the one that the session has. */
+export function conversationRows(items: readonly Item[] = [], workers?: readonly OrchestrationWorker[], provider?: string) {
   const rows: ConversationRow[] = [];
   let group: ActivityRow | undefined;
   let turnGroups: ActivityRow[] = [];
   let turnStart = 0;
   let turnRowStart = 0;
   let replyBoundary = 0;
+  // The last switch, when its provider did not start and the session kept the one it had.
+  let failedSwitch = -1;
+  items.forEach((item, index) => {
+    if (item.kind === 'switch') failedSwitch = provider && item.to.provider !== provider ? index : -1;
+  });
 
   function step(key: string, position: ItemPosition) {
     if (!group) {
@@ -136,6 +142,9 @@ export function conversationRows(items: readonly Item[] = [], workers?: readonly
         break;
       case 'notice':
         message(key, { index });
+        break;
+      case 'switch':
+        if (index !== failedSwitch) message(key, { index });
         break;
     }
   });

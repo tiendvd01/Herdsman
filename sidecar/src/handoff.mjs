@@ -1,27 +1,33 @@
 // What an agent has to know about the conversation when a session goes on with it.
+import { KINDS } from './providers/index.mjs';
+
 export const RECORD_BYTES = 64 * 1024;
 const ENTRY_BYTES = RECORD_BYTES / 4;
 const TOOL_CHARS = 300;
-const NAMES = { claude: 'Claude', codex: 'Codex', echo: 'Echo' };
 const TOOL_INPUTS = ['command', 'file_path', 'path', 'notebook_path', 'pattern', 'query', 'url', 'name', 'description', 'prompt'];
 
-/** The events of a log, each with the agent that the session had at that time. */
-export function* eventsByAgent(log) {
-  let agent;
+/**
+ * The events of a log, each with the ID of the provider that the session had at that time and the kind of its agent.
+ * A log from before there were providers names only the kind, which is the ID of the first provider of that kind.
+ * A log that names nobody, such as that of a conversation which has not run yet, belongs to `unnamed`.
+ */
+export function* eventsByAgent(log, unnamed = []) {
+  let by;
   for (const event of log.readFrom()) {
-    if (event.type === 'session_started') agent = event.engine;
-    if (event.type === 'agent_switched') agent = event.from;
-    if (agent) break;
+    if (event.type === 'session_started' && event.engine) by = [event.provider_id ?? event.engine, event.engine];
+    if (event.type === 'agent_switched') by = [event.from_provider_id ?? event.from, event.from];
+    if (by) break;
   }
+  by ??= unnamed;
   for (const event of log.readFrom()) {
-    if (event.type === 'agent_switched') agent = event.to;
-    yield [event, agent];
+    if (event.type === 'agent_switched') by = [event.to_provider_id ?? event.to, event.to];
+    yield [event, ...by];
   }
 }
 
 /** Agents only recognise a command at the start of a message, so nothing may stand before it. */
 export function isCommand(text, engine) {
-  return (engine === 'codex' ? /^[/$][a-z][\w:-]*(?=\s|$)/i : /^\/[a-z][\w:-]*(?=\s|$)/i).test(text.trimStart());
+  return KINDS[engine].command.test(text.trimStart());
 }
 
 /** Cuts a text that is too long in the middle, because its start and its end say most. */
@@ -48,7 +54,7 @@ function toolLine({ tool, input }) {
 export function conversationRecord(log, { after = 0, before = Infinity, attachmentPath }) {
   const entries = [];
   const tools = new Map();
-  for (const [event, agent] of eventsByAgent(log)) {
+  for (const [event, , engine] of eventsByAgent(log)) {
     if (event.seq <= after || event.seq >= before) continue;
     const add = (who, text, message = true) => {
       const entry = { seq: event.seq, who, text: cut(text), message };
@@ -65,14 +71,14 @@ export function conversationRecord(log, { after = 0, before = Infinity, attachme
       // What a subagent did is part of the answer of its agent.
     } else if (event.type === 'assistant_message') {
       const text = event.blocks.filter(({ kind }) => kind === 'text').map((block) => block.text).join('\n').trim();
-      if (text) add(NAMES[agent] ?? 'Agent', text);
+      if (text) add(KINDS[engine]?.label ?? 'Agent', text);
     } else if (event.type === 'tool_use') {
-      tools.set(event.tool_use_id, add(`${NAMES[agent] ?? 'Agent'} used`, toolLine(event), false));
+      tools.set(event.tool_use_id, add(`${KINDS[engine]?.label ?? 'Agent'} used`, toolLine(event), false));
     } else if (event.type === 'tool_result' && event.is_error && tools.has(event.tool_use_id)) {
       tools.get(event.tool_use_id).text += ' (failed)';
     } else if (event.type === 'permission_resolved' && event.questions) {
       const ended = event.decision === 'allow' ? '[secret answer]' : event.decision === 'deny' ? '[skipped]' : '[not answered]';
-      add(`${NAMES[agent] ?? 'Agent'} asked`, event.questions
+      add(`${KINDS[engine]?.label ?? 'Agent'} asked`, event.questions
         .map(({ question, answers }) => `${question}\nUser: ${answers?.join(', ') ?? ended}`).join('\n'));
     }
   }

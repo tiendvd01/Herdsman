@@ -4,7 +4,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowUpRight, MessageSquare, Square } from 'lucide-react';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
-import { ENGINE_LABEL } from '@/components/ui/engine-icon';
 import { Input } from '@/components/ui/input';
 import { StatusDot } from '@/components/ui/status-dot';
 import { toast } from '@/components/ui/toast';
@@ -17,6 +16,7 @@ import { qk } from '@/lib/queries';
 import { sessionTitle } from '@/lib/sessions';
 import type { OrchestrationWorker, SessionStatus } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { useProvider } from '@/stores/useProviderStore';
 import { COLUMN } from './MessageList';
 import { useOpenWorker, workerStatusLabel } from './WorkerActivity';
 
@@ -52,6 +52,7 @@ export function WorkerStrip({ sessionId, workers }: { sessionId: string; workers
 
 function ActiveWorker({ sessionId, worker }: { sessionId: string; worker: OrchestrationWorker }) {
   const { id, title, state, worker_session_id: workerSession } = worker;
+  const { name } = useProvider(worker.provider_id, worker.engine);
   const open = useOpenWorker(sessionId, id);
   const [draft, setDraft] = useState<{ id: string; text: string }>();
   const [confirming, setConfirming] = useState(false);
@@ -90,7 +91,7 @@ function ActiveWorker({ sessionId, worker }: { sessionId: string; worker: Orches
         <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
           <span className="max-w-full truncate font-semibold" title={title}>{title}</span>
           <span className="text-xs text-muted-foreground">
-            {ENGINE_LABEL[worker.engine]}{worker.model && ` · ${formatModel(worker.model)}`}{' · '}
+            {name}{worker.model && ` · ${formatModel(worker.model)}`}{' · '}
             <span className={cn(needsUser && 'font-semibold text-foreground')}>{workerStatusLabel[state]}</span>
             {worker.started_at !== null && <Elapsed since={worker.started_at} />}
           </span>

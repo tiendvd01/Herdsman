@@ -10,8 +10,9 @@ import { useFileStore } from '@/stores/useFileStore';
 import { HomeDirectory } from '@/lib/homePath';
 import { IS_MAC } from '@/lib/platform';
 import type { SearchHit } from '@/lib/types';
+import { useProviderStore } from '@/stores/useProviderStore';
 import { useUiStore } from '@/stores/useUiStore';
-import { testSession } from './testSession';
+import { testProviders, testSession } from './testSession';
 
 vi.mock('@/lib/api', () => ({
   api: {
@@ -221,7 +222,7 @@ describe('CommandDialog', () => {
   it('opens a conversation of Claude Code from All sessions without a search term', async () => {
     const session = testSession({ id: 'cli-session', project_id: 'p-cli', work_dir: '/cli', listed: false });
     vi.mocked(api.claudeSearch).mockImplementation(async (_, projectId) => projectId ? [] : [{
-      claude_session_id: 'cli-id', cwd: '/cli', title: 'CLI conversation', snippet: '', updated_at: 0,
+      claude_session_id: 'cli-id', provider_id: 'claude', cwd: '/cli', title: 'CLI conversation', snippet: '', updated_at: 0,
       session_id: null, project_id: null, project_name: null,
     }]);
     vi.mocked(api.claudeOpen).mockResolvedValue(session);
@@ -229,7 +230,30 @@ describe('CommandDialog', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Session scope' }), { target: { value: 'all' } });
     fireEvent.click(await screen.findByText('CLI conversation'));
     await waitFor(() => expect(useUiStore.getState()).toMatchObject({ projectId: 'p-cli', sessionByProject: { 'p-cli': session.id } }));
-    expect(api.claudeOpen).toHaveBeenCalledWith('cli-id');
+    expect(api.claudeOpen).toHaveBeenCalledWith('cli-id', 'claude');
+  });
+
+  it('says which account of Claude held a conversation when there are several, and opens it there', async () => {
+    const hit = (id: string, provider_id: string) => ({
+      claude_session_id: id, provider_id, cwd: '/local', title: `Conversation ${id}`, snippet: '', updated_at: 0,
+      session_id: null, project_id: 'p1', project_name: 'Local',
+    });
+    vi.mocked(api.claudeSearch).mockResolvedValue([hit('one', 'claude'), hit('two', 'personal')]);
+    vi.mocked(api.claudeOpen).mockResolvedValue(login);
+    openPalette();
+    const option = (id: string) => screen.findByRole('option', { name: new RegExp(`Conversation ${id}`) });
+    expect((await option('two')).textContent).toBe('Conversation twoLocal');
+    try {
+      act(() => useProviderStore.setState({ providers: testProviders() }));
+      expect((await option('one')).textContent).toBe('Conversation oneClaude · Local');
+      const two = await option('two');
+      expect(two.textContent).toBe('Conversation twoPersonal · Local');
+      expect(two.querySelector<HTMLElement>('[data-engine] span')?.style.background).toBe('var(--project-1)');
+      fireEvent.click(two);
+      await waitFor(() => expect(api.claudeOpen).toHaveBeenCalledExactlyOnceWith('two', 'personal'));
+    } finally {
+      act(() => useProviderStore.setState(useProviderStore.getInitialState(), true));
+    }
   });
 
   it('starts and closes a session, and shows the number keys of the projects', async () => {

@@ -5,7 +5,11 @@
 // - Prompt chứa "crash" → báo lỗi engine ngay khi đang chờ quyền (giả lập stream chết giữa chừng).
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export function createEchoEngine(ctx) {
+export const modes = ['ask', 'accept_edits', 'auto', 'bypass'];
+// Every message counts as sent at once.
+export const delivery = 'direct';
+
+export function createEngine(ctx) {
   let interrupted = false;
   let turn = 0;
   const sessionId = ctx.resumeId || `echo-${Date.now().toString(36)}`;

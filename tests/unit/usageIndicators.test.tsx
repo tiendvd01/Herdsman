@@ -1,14 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { isTauri } from '@tauri-apps/api/core';
 import type { ReactNode } from 'react';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { AccountUsage } from '@/components/layout/AccountUsage';
 import { UsageIndicators } from '@/components/composer/UsageIndicators';
+import { useProviderStore } from '@/stores/useProviderStore';
 import { useSessionStore } from '@/stores/useSessionStore';
 import type { AgentEvent } from '@/lib/types';
 import { api } from '@/lib/api';
+import { testProvider, testProviders } from './testSession';
 
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: vi.fn(() => false), invoke: vi.fn() }));
 
@@ -24,7 +26,10 @@ const showAccount = (children?: ReactNode) => {
   return client;
 };
 
-beforeEach(() => useSessionStore.setState({ sessions: {}, limits: {} }));
+beforeEach(() => {
+  useSessionStore.setState({ sessions: {}, limits: {} });
+  useProviderStore.setState(useProviderStore.getInitialState(), true);
+});
 
 describe('UsageIndicators', () => {
   it('shows the context window while waiting for token usage', () => {
@@ -152,6 +157,46 @@ describe('UsageIndicators', () => {
     act(() => useSessionStore.setState({ limits: { codex: { five_hour: { pct: 0, resets_at: null, ts } } } }));
     expect(screen.getByRole('button', { name: 'Codex usage 0% 5h' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Claude usage — 7d' })).toBeTruthy();
+  });
+
+  it('shows each provider that is on and whose usage may be read, and asks only for those', async () => {
+    vi.mocked(isTauri).mockReturnValue(true);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const seven_day = (pct: number) => ({ ts: Date.now(), limits: { seven_day: { pct, resets_at: future(2) } } });
+    const request = vi.spyOn(api, 'accountUsage').mockImplementation(async (provider) => seven_day(provider === 'personal' ? 10 : 90));
+    const usage = () => screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'));
+    try {
+      // Without the two from the start, whose limits were the only ones that kept the clock going.
+      useProviderStore.setState({ providers: testProviders([testProvider(), testProvider({ id: 'quiet', name: 'Quiet', usage: false })], { enabled: false }, { enabled: false }) });
+      const client = showAccount();
+      const personal = await screen.findByRole('button', { name: 'Personal usage 10% 7d' });
+      expect(usage()).toEqual(['Personal usage 10% 7d']);
+      expect(request.mock.calls).toEqual([['personal']]);
+      expect(personal.querySelector<HTMLElement>('[role="img"] span')?.style.background).toBe('var(--project-1)');
+      // From here on no answer comes, so only the clock can change what it says.
+      const answer = request.getMockImplementation()!;
+      request.mockReturnValue(new Promise(() => {}));
+      fireEvent.focus(personal);
+      expect((await screen.findByRole('tooltip')).textContent).toMatch(/^Personal.*Resets in 2h/);
+      await act(() => vi.advanceTimersByTimeAsync(61 * 60_000));
+      expect(screen.getByRole('tooltip').textContent).toMatch(/Resets in 59m/);
+      request.mockImplementation(answer);
+
+      act(() => useProviderStore.setState({ providers: testProviders() }));
+      // The answer of Personal is an hour old by now.
+      await waitFor(() => expect(usage()).toEqual(['Claude usage 90% 7d', 'Personal usage ~10% 7d', 'Codex usage 90% 7d']));
+
+      request.mockClear();
+      act(() => useProviderStore.setState({ providers: testProviders([testProvider({ usage: false })], {}, { enabled: false }) }));
+      expect(usage()).toEqual(['Claude usage 90% 7d']);
+      client.setQueryData(['account-usage', 'claude'], null, { updatedAt: Date.now() - 6000 });
+      fireEvent.focus(window);
+      expect(request.mock.calls).toEqual([['claude']]);
+    } finally {
+      vi.useRealTimers();
+      request.mockRestore();
+      vi.mocked(isTauri).mockReturnValue(false);
+    }
   });
 
   it('offers Compact at the context warning threshold', () => {

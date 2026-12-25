@@ -8,15 +8,33 @@ use crate::store::{self, Folder, Project, SearchHit, Session};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// Finds the session and the project of a conversation, also of one that was held outside Herdsman.
 struct Conversations {
     projects: Vec<Project>,
-    /// By engine and by the ID that the engine gave the conversation.
-    sessions: HashMap<(String, String), Session>,
+    sessions: Threads,
     folders: HashMap<PathBuf, Folder>,
     /// Where Herdsman makes the worktrees of a project, which finds those that were deleted.
     worktree_roots: Vec<(PathBuf, String)>,
+}
+
+/// Sessions by engine and by the ID that the engine gave the conversation, with the provider that held it.
+type Threads = HashMap<(String, String), (String, Session)>;
+
+fn threads(sessions: Vec<Session>) -> Threads {
+    let mut threads = HashMap::new();
+    for session in sessions {
+        let current = (session.engine.clone(), session.provider_id.clone(), session.engine_session_id.clone());
+        let earlier = session.earlier_threads.iter()
+            .map(|thread| (thread.engine.clone(), thread.provider_id.clone(), thread.engine_session_id.clone()));
+        for (engine, provider, id) in earlier.chain([current]).collect::<Vec<_>>() {
+            if let Some(id) = id {
+                threads.insert((engine, id), (provider, session.clone()));
+            }
+        }
+    }
+    threads
 }
 
 impl Conversations {
@@ -42,17 +60,10 @@ impl Conversations {
         for project in &projects {
             folders.insert(PathBuf::from(&project.path), Folder::project(project));
         }
-        let mut sessions = HashMap::new();
-        for session in all_sessions {
+        for session in &all_sessions {
             folders.entry(PathBuf::from(&session.work_dir)).or_insert_with(|| session.folder());
-            let current = (session.engine.clone(), session.engine_session_id.clone());
-            let earlier = session.earlier_threads.iter().map(|thread| (thread.engine.clone(), thread.engine_session_id.clone()));
-            for (engine, id) in earlier.chain([current]).collect::<Vec<_>>() {
-                if let Some(id) = id {
-                    sessions.insert((engine, id), session.clone());
-                }
-            }
         }
+        let sessions = threads(all_sessions);
         for (project_id, worktrees) in worktrees {
             // A project whose folder is gone, for example, has none.
             for worktree in worktrees.await.ok().and_then(Result::ok).unwrap_or_default() {
@@ -65,7 +76,12 @@ impl Conversations {
     }
 
     fn session(&self, engine: &str, id: &str) -> Option<&Session> {
-        self.sessions.get(&(engine.to_owned(), id.to_owned()))
+        self.sessions.get(&(engine.to_owned(), id.to_owned())).map(|(_, session)| session)
+    }
+
+    /// The provider that held a conversation in a session.
+    fn provider(&self, engine: &str, id: &str) -> Option<&str> {
+        self.sessions.get(&(engine.to_owned(), id.to_owned())).map(|(provider, _)| provider.as_str())
     }
 
     /// The folder of a project in which a conversation was held. It can be gone by now.
@@ -106,7 +122,7 @@ pub struct ClaudeHitView {
     project_name: Option<String>,
 }
 
-/// Searches the transcripts of Claude Code (~/.claude/projects) for the palette.
+/// Searches the transcripts of the Claude providers that are on for the palette.
 #[tauri::command]
 pub async fn claude_search(st: St<'_>, query: String, project_id: Option<String>) -> AppResult<Vec<ClaudeHitView>> {
     Ok(search_claude(&st, query, project_id, false).await?.hits)
@@ -124,27 +140,34 @@ pub async fn history_claude(st: St<'_>, query: String, project_id: Option<String
 }
 
 #[tauri::command]
-pub async fn history_claude_running() -> Vec<String> {
-    let mut command = tokio::process::Command::new("claude");
-    command
-        .args(["agents", "--json"])
-        .stdin(std::process::Stdio::null())
-        .kill_on_drop(true);
-    let Ok(Ok(output)) = tokio::time::timeout(std::time::Duration::from_secs(3), command.output()).await else {
-        return Vec::new();
-    };
-    if !output.status.success() {
-        return Vec::new();
-    }
-    claude_running_ids(&output.stdout)
+pub async fn history_claude_running(st: St<'_>) -> AppResult<Vec<String>> {
+    running_claude(st.inner()).await
 }
 
-fn claude_running_ids(stdout: &[u8]) -> Vec<String> {
-    let Ok(sessions) = serde_json::from_slice::<Vec<Value>>(stdout) else {
-        return Vec::new();
-    };
+async fn running_claude(st: &Arc<AppState>) -> AppResult<Vec<String>> {
+    let mut asked = tokio::task::JoinSet::new();
+    // Bound first: the guard of a `for` expression lives as long as the loop.
+    let homes = crate::providers::homes(&st.db.lock(), "claude")?;
+    // Each folder knows only its own conversations. The CLI would make a folder that is missing.
+    for (_, provider) in homes.into_iter().filter(|(home, _)| home.is_dir()) {
+        let st = st.clone();
+        asked.spawn(async move {
+            crate::providers::probe(&st, &provider, &st.data_dir.to_string_lossy(), &["running"], Some(json!([]))).await
+        });
+    }
+    // Without an answer History only misses a mark.
+    let sessions = asked.join_all().await.into_iter().flat_map(|answer| match answer {
+        Ok(Value::Array(sessions)) => sessions,
+        _ => Vec::new(),
+    });
+    Ok(claude_running_ids(&Value::Array(sessions.collect())))
+}
+
+fn claude_running_ids(sessions: &Value) -> Vec<String> {
     let mut ids: Vec<_> = sessions
-        .iter()
+        .as_array()
+        .into_iter()
+        .flatten()
         .filter(|session| match session["status"].as_str() {
             Some("busy") => true,
             Some("waiting") => false,
@@ -159,17 +182,24 @@ fn claude_running_ids(stdout: &[u8]) -> Vec<String> {
 
 async fn search_claude(st: &AppState, query: String, project_id: Option<String>, history: bool) -> AppResult<ClaudeHistory> {
     let conversations = Conversations::load(st, project_id.as_deref()).await?;
+    let roots: Vec<_> = crate::providers::homes(&st.db.lock(), "claude")?.into_iter()
+        .map(|(home, provider)| (home.join("projects"), provider))
+        .collect();
     tokio::task::spawn_blocking(move || {
         let project_of = |hit: &ClaudeHit| conversations.project_of("claude", &hit.claude_session_id, hit.cwd.as_deref());
         let include = |hit: &ClaudeHit| project_id.as_deref()
             .is_none_or(|id| project_of(hit).is_some_and(|project| project.id == id));
         let (hits, partial) = if history && query.trim().is_empty() {
-            claude_history::claude_dir().map_or((vec![], false), |dir| claude_history::browse(&dir.join("projects"), include))
+            claude_history::browse(&roots, include)
         } else {
-            claude_history::search(&query, if history { usize::MAX } else { 50 }, include)
+            claude_history::search(&roots, &query, if history { usize::MAX } else { 50 }, include)
         };
-        let hits = hits.into_iter().map(|hit| {
+        let hits = hits.into_iter().map(|mut hit| {
             let project = project_of(&hit);
+            // Two providers can share a folder. The one that held the conversation in a session counts.
+            if let Some(provider) = conversations.provider("claude", &hit.claude_session_id) {
+                hit.provider_id = provider.to_owned();
+            }
             ClaudeHitView {
                 session_id: conversations.session("claude", &hit.claude_session_id).map(|session| session.id.clone()),
                 project_id: project.map(|project| project.id.clone()),
@@ -217,24 +247,34 @@ fn stored_history(db: &rusqlite::Connection, query: &str, project_id: Option<&st
     }).collect())
 }
 
-/// Stores a conversation of Claude Code as a session, which can be read before its agent runs again.
+/// Stores a conversation of Claude Code as a session of `provider`, which can be read before its agent runs again.
 #[tauri::command]
-pub async fn claude_open(st: St<'_>, claude_session_id: String) -> AppResult<Session> {
+pub async fn claude_open(st: St<'_>, claude_session_id: String, provider: String) -> AppResult<Session> {
     let _lifecycle = crate::folder_terminal::LIFECYCLE.lock().await;
     let conversations = Conversations::load(&st, None).await?;
     let state = st.inner().clone();
     tokio::task::spawn_blocking(move || {
-        let transcripts = claude_history::claude_dir().map(|dir| dir.join("projects"));
-        import_claude(&state, &conversations, &claude_session_id, transcripts.as_deref())
+        let transcripts = claude_history::projects_of(&state.db.lock(), &provider);
+        import_claude(&state, &conversations, &claude_session_id, &provider, transcripts.as_deref())
     }).await.map_err(|error| AppError::new("claude_import_failed", error.to_string()))?
 }
 
+/// Refuses a provider that cannot hold a conversation of `engine`.
+fn require_engine(st: &AppState, provider: &str, engine: &str) -> AppResult<()> {
+    if crate::providers::usable(&st.db.lock(), provider)? != engine {
+        return Err(AppError::new("invalid_provider", "This conversation belongs to another agent."));
+    }
+    Ok(())
+}
+
+/// `transcripts` is the folder of the provider with the conversations of Claude Code.
 fn import_claude(
-    st: &AppState, conversations: &Conversations, id: &str, transcripts: Option<&Path>,
+    st: &AppState, conversations: &Conversations, id: &str, provider: &str, transcripts: Option<&Path>,
 ) -> AppResult<Session> {
     if let Some(session) = conversations.session("claude", id) {
         return Ok(session.clone());
     }
+    require_engine(st, provider, "claude")?;
     let path = transcripts.and_then(|dir| claude_history::session_path(dir, id))
         .ok_or_else(|| AppError::new("claude_transcript_missing", "Claude Code transcript not found"))?;
     let hit = claude_history::details(&path)
@@ -251,7 +291,7 @@ fn import_claude(
         (None, Some(dir)) => Folder::project(&add_project(&tx, &dir)?),
         (None, None) => Folder::project(&store::project_add(&tx, "Claude Code (unknown folder)", &unknown_folder.to_string_lossy())?),
     };
-    let session = store::session_insert(&tx, &folder, "claude", store::DEFAULT_MODE, Some(title))?;
+    let session = store::session_insert(&tx, &folder, provider, store::DEFAULT_MODE, Some(title))?;
     let dir = st.session_dir(&session.id);
     let saved = (|| -> AppResult<Session> {
         store::session_set_field(&tx, &session.id, "engine_session_id", Some(id))?;
@@ -273,14 +313,18 @@ fn import_claude(
     saved
 }
 
-/// Opens a conversation of the Codex CLI as a session. Its agent has to run to load the conversation.
+/// Opens a conversation of the Codex CLI as a session of `provider`. Its agent has to run to load the conversation.
 #[tauri::command]
-pub async fn codex_history_open(st: St<'_>, thread_id: String, cwd: String, title: String) -> AppResult<Session> {
-    let _lifecycle = crate::folder_terminal::LIFECYCLE.lock().await;
-    let conversations = Conversations::load(&st, None).await?;
+pub async fn codex_history_open(st: St<'_>, thread_id: String, cwd: String, title: String, provider: String) -> AppResult<Session> {
+    open_codex(&st, thread_id, cwd, title, provider).await
+}
+
+pub async fn open_codex(st: &AppState, thread_id: String, cwd: String, title: String, provider: String) -> AppResult<Session> {
+    let conversations = Conversations::load(st, None).await?;
     if let Some(session) = conversations.session("codex", &thread_id) {
         return Ok(session.clone());
     }
+    require_engine(st, &provider, "codex")?;
     let known = conversations.folder(&cwd).map(|folder| match conversations.project(&folder.project_id) {
         Some(project) if !Path::new(&folder.work_dir).is_dir() => Folder::project(project),
         _ => folder,
@@ -289,8 +333,15 @@ pub async fn codex_history_open(st: St<'_>, thread_id: String, cwd: String, titl
     if !Path::new(&work_dir).is_absolute() || !Path::new(&work_dir).is_dir() {
         return Err(AppError::new("codex_cwd_missing", "The folder of this Codex conversation no longer exists."));
     }
+    // Both can wait for a download, the user or the account, so they come before the lock that every start needs.
+    crate::providers::launch(st, &provider).await?;
     // Codex refuses here when the thread runs or belongs to another folder.
-    agent::codex_probe(&st, &work_dir, &["read", &thread_id]).await?;
+    crate::providers::probe(st, &provider, &work_dir, &["thread", &thread_id], None).await?;
+    let _lifecycle = crate::folder_terminal::LIFECYCLE.lock().await;
+    let opened = threads(store::session_all(&st.db.lock())?).remove(&("codex".to_owned(), thread_id.clone()));
+    if let Some((_, session)) = opened {
+        return Ok(session);
+    }
     let title: String = title.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect();
     let title = if title.is_empty() { "Codex conversation" } else { &title };
     let session = {
@@ -300,7 +351,7 @@ pub async fn codex_history_open(st: St<'_>, thread_id: String, cwd: String, titl
             Some(folder) => folder,
             None => Folder::project(&add_project(&tx, &work_dir)?),
         };
-        let session = store::session_insert(&tx, &folder, "codex", "ask", Some(title))?;
+        let session = store::session_insert(&tx, &folder, &provider, "ask", Some(title))?;
         store::session_set_field(&tx, &session.id, "engine_session_id", Some(&thread_id))?;
         let session = store::session_get(&tx, &session.id)?;
         tx.commit()?;
@@ -308,11 +359,11 @@ pub async fn codex_history_open(st: St<'_>, thread_id: String, cwd: String, titl
     };
     let started = async {
         crate::session_metadata::write(&st.session_dir(&session.id), &json!({ "engine_session_id": thread_id }))?;
-        agent::spawn_sidecar(&st, &session).await?;
-        agent::wait_for_sidecar(&st, &session.id).await
+        agent::spawn_sidecar(st, &session).await?;
+        agent::wait_for_sidecar(st, &session.id).await
     }.await;
     if let Err(error) = started {
-        discard_session(&st, &session).await;
+        discard_session(st, &session).await;
         return Err(error);
     }
     st.emit("sessions:changed", json!({"project_id": session.project_id}));
@@ -330,8 +381,9 @@ fn write_claude_history(path: &Path, dir: &Path, metadata: &Value) -> AppResult<
 pub(crate) fn save_claude_fork(
     st: &AppState, source: &Session, id: &str, engine_id: &str, model: Option<&str>, mode: &str,
 ) -> AppResult<Session> {
-    let path = claude_history::claude_dir()
-        .and_then(|dir| claude_history::session_path(&dir.join("projects"), engine_id))
+    // Claude writes the fork into the folder of the provider of the session.
+    let path = claude_history::projects_of(&st.db.lock(), &source.provider_id)
+        .and_then(|projects| claude_history::session_path(&projects, engine_id))
         .ok_or_else(|| AppError::new("claude_transcript_missing", "The fork transcript could not be read. Try again."))?;
     save_claude_fork_from_path(st, source, id, engine_id, model, mode, &path)
 }
@@ -344,7 +396,7 @@ fn save_claude_fork_from_path(
     let mut db = st.db.lock();
     let tx = db.transaction()?;
     let result = (|| -> AppResult<Session> {
-        store::insert_session_with_id(&tx, id, &source.folder(), "claude", mode, Some(&title), model)?;
+        store::insert_session_with_id(&tx, id, &source.folder(), &source.provider_id, mode, Some(&title), model)?;
         store::session_set_field(&tx, id, "engine_session_id", Some(engine_id))?;
         store::session_set_status(&tx, id, "done")?;
         write_claude_history(path, &dir, &json!({
@@ -375,10 +427,12 @@ pub struct CodexHistoryEntry {
     project_name: Option<String>,
 }
 
+/// The conversations of one Codex provider, so that a slow or signed out one holds back no other.
 #[tauri::command]
-pub async fn history_codex(st: St<'_>, project_id: Option<String>) -> AppResult<Vec<CodexHistoryEntry>> {
-    let probe = agent::codex_probe(&st, &st.data_dir.to_string_lossy(), &["history"]).await?;
-    let mut rows: Vec<CodexHistoryEntry> = serde_json::from_value(probe)?;
+pub async fn history_codex(st: St<'_>, provider: String, project_id: Option<String>) -> AppResult<Vec<CodexHistoryEntry>> {
+    require_engine(&st, &provider, "codex")?;
+    let threads = crate::providers::probe(&st, &provider, &st.data_dir.to_string_lossy(), &["threads"], Some(json!([]))).await?;
+    let mut rows: Vec<CodexHistoryEntry> = serde_json::from_value(threads)?;
     let conversations = Conversations::load(&st, project_id.as_deref()).await?;
     rows.retain_mut(|row| {
         let project = conversations.project_of("codex", &row.id, Some(&row.cwd));
@@ -397,14 +451,14 @@ pub fn search(st: St<'_>, query: String, project_id: Option<String>) -> AppResul
 mod retained_session_tests {
     #[test]
     fn finds_working_claude_sessions_by_transcript_id() {
-        let sessions = br#"[
+        let sessions = serde_json::json!([
             {"sessionId":"interactive","status":"busy"},
             {"sessionId":"background","state":"working"},
             {"sessionId":"waiting","state":"working","status":"waiting"},
             {"sessionId":"idle","status":"idle"},
             {"id":"job-only","state":"working"}
-        ]"#;
-        assert_eq!(super::claude_running_ids(sessions), ["background", "interactive"]);
+        ]);
+        assert_eq!(super::claude_running_ids(&sessions), ["background", "interactive"]);
     }
 
     use super::*;
@@ -468,7 +522,7 @@ mod retained_session_tests {
             assert_eq!(owner(engine, id, &repo), Some("other"));
         }
         assert!(conversations.session("claude", "now").is_none());
-        assert_eq!(import_claude(&st, &conversations, "before", None).unwrap().id, switched);
+        assert_eq!(import_claude(&st, &conversations, "before", "claude", None).unwrap().id, switched);
 
         let folder = |dir: &Path| conversations.folder(dir.to_str().unwrap()).unwrap();
         assert_eq!(folder(&alias), Folder::project(&project));
@@ -478,6 +532,87 @@ mod retained_session_tests {
 
         let scoped = Conversations::load(&st, Some(&foreign.id)).await.unwrap();
         assert!(scoped.project_of("claude", "cli", linked.to_str()).is_none(), "Git is only asked about the project on view");
+    }
+
+    fn script(path: &Path, body: &str) {
+        std::fs::write(path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+    }
+
+    /// Claude providers that are on in `root`: the one from the start is off, because its folder is that of the user.
+    async fn claude_providers(st: &AppState, root: &Path, names: &[&str]) -> Vec<String> {
+        let off = json!({"enabled": false}).as_object().unwrap().clone();
+        crate::providers::change(st, "claude", off).await.unwrap();
+        script(&root.join("cli"), "");
+        let mut ids = Vec::new();
+        for name in names {
+            let id = crate::providers::add(&st.db.lock(), "claude", name, None, root.join(name).to_str()).unwrap().id;
+            let program = json!({"binary": root.join("cli")}).as_object().unwrap().clone();
+            crate::providers::change(st, &id, program).await.unwrap();
+            ids.push(id);
+        }
+        ids
+    }
+
+    /// Gives a provider the folder of another one by another path, as when the default folder of the app changes.
+    fn share_folder(st: &AppState, provider: &str, home: &Path) {
+        st.db.lock().execute(
+            "UPDATE providers SET settings = json_set(settings, '$.home', ?2) WHERE id = ?1", rusqlite::params![provider, home.to_str()],
+        ).unwrap();
+    }
+
+    #[tokio::test]
+    async fn history_lists_each_conversation_of_the_claude_providers_that_are_on_once() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path().canonicalize().unwrap();
+        let st = AppState::new(Box::new(|_, _| {}), store::open_memory().unwrap(), root.join("app"), None, None, "sidecar".into());
+        let [personal, work, spare] = claude_providers(&st, &root, &["personal", "work", "spare"]).await.try_into().unwrap();
+        std::os::unix::fs::symlink(root.join("personal"), root.join("link")).unwrap();
+        share_folder(&st, &work, &root.join("link"));
+        // Personal comes first, so the conversations of the shared folder are its own.
+        st.db.lock().execute("UPDATE providers SET created_at = 0 WHERE id = ?1", [&personal]).unwrap();
+        let off = json!({"enabled": false}).as_object().unwrap().clone();
+        crate::providers::change(&st, &spare, off).await.unwrap();
+        let id = |n: u8| format!("0000000{n}-89ab-cdef-0123-456789abcdef");
+        for (folder, n) in [("personal", 1), ("personal", 2), ("spare", 3)] {
+            let project = root.join(folder).join("projects/-project");
+            std::fs::create_dir_all(&project).unwrap();
+            std::fs::write(project.join(format!("{}.jsonl", id(n))), json!({"type": "user", "message": {"content": "Fix it"}}).to_string()).unwrap();
+        }
+        // Work held the second one in a session.
+        let project = store::project_add(&st.db.lock(), "project", root.to_str().unwrap()).unwrap();
+        let session = store::session_insert(&st.db.lock(), &Folder::project(&project), &work, "ask", None).unwrap();
+        store::session_set_field(&st.db.lock(), &session.id, "engine_session_id", Some(&id(2))).unwrap();
+
+        for history in [true, false] {
+            let found = search_claude(&st, String::new(), None, history).await.unwrap();
+            let mut hits: Vec<_> = found.hits.into_iter().map(|view| (view.hit.claude_session_id, view.hit.provider_id, view.session_id)).collect();
+            hits.sort();
+            assert_eq!(hits, [(id(1), personal.clone(), None), (id(2), work.clone(), Some(session.id.clone()))], "history: {history}");
+        }
+    }
+
+    #[tokio::test]
+    async fn running_conversations_are_asked_once_in_each_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path().canonicalize().unwrap();
+        // A stand-in for hc that answers for the folder "one", also by its link, and fails for the others.
+        script(&root.join("hc"), r#"input=$(cat)
+echo "$*" >> "$(dirname "$0")/asked"
+case "$input" in
+  *'/one"'* | *'/link"'*) echo '[{"sessionId": "a", "status": "busy"}, {"sessionId": "b", "status": "idle"}]' ;;
+  *) exit 1 ;;
+esac"#);
+        let hc = crate::hc::Hc { bin: root.join("hc") };
+        let st = Arc::new(AppState::new(
+            Box::new(|_, _| {}), store::open_memory().unwrap(), root.join("app"), Some(hc), Some("/bin/node".into()), "/app/index.mjs".into(),
+        ));
+        let [_, _, shared] = claude_providers(&st, &root, &["one", "two", "shared"]).await.try_into().unwrap();
+        std::os::unix::fs::symlink(root.join("one"), root.join("link")).unwrap();
+        share_folder(&st, &shared, &root.join("link"));
+        assert_eq!(running_claude(&st).await.unwrap(), ["a"]);
+        let asked = std::fs::read_to_string(root.join("asked")).unwrap();
+        assert_eq!(asked.lines().filter(|call| call.contains("running")).count(), 2, "{asked}");
     }
 
     fn conversations(st: &AppState) -> Conversations {
@@ -499,14 +634,19 @@ mod retained_session_tests {
             Box::new(|_, _| {}), store::open(&db_path).unwrap(), root.path().join("app"), None, None, "sidecar".into(),
         );
         let state = open_app();
+        let personal = crate::providers::add(&state.db.lock(), "claude", "Personal", None, root.path().join("claude").to_str()).unwrap().id;
+        assert_eq!(claude_history::projects_of(&state.db.lock(), &personal), Some(projects.clone()));
+        let open = |state: &AppState, provider: &str| import_claude(state, &conversations(state), id, provider, Some(&projects));
         let sessions_dir = state.data_dir.join("sessions");
         std::fs::create_dir_all(&state.data_dir).unwrap();
         std::fs::write(&sessions_dir, "storage unavailable").unwrap();
-        assert!(import_claude(&state, &conversations(&state), id, Some(&projects)).is_err());
+        assert!(open(&state, &personal).is_err());
+        assert_eq!(open(&state, "codex").unwrap_err().code, "invalid_provider");
         assert!(store::session_all(&state.db.lock()).unwrap().is_empty());
         assert!(store::project_list_by_status(&state.db.lock(), None).unwrap().is_empty());
         std::fs::remove_file(&sessions_dir).unwrap();
-        let opened = import_claude(&state, &conversations(&state), id, Some(&projects)).unwrap();
+        let opened = open(&state, &personal).unwrap();
+        assert_eq!(opened.provider_id, personal);
         // Its folder belonged to no project, so it is one now.
         let project = store::project_get(&state.db.lock(), &opened.project_id).unwrap();
         assert_eq!(Path::new(&project.path), root.path().canonicalize().unwrap());
@@ -524,7 +664,7 @@ mod retained_session_tests {
         assert!(events.contains("Keep this prompt"));
         drop(state);
         let state = open_app();
-        let reopened = import_claude(&state, &conversations(&state), id, Some(&projects)).unwrap();
+        let reopened = open(&state, "claude").unwrap();
         assert_eq!(std::fs::read_to_string(source).unwrap(), prompt.to_string());
         assert_eq!(reopened.hc_terminal, None);
         assert_eq!(reopened.id, opened.id);
@@ -548,7 +688,7 @@ mod retained_session_tests {
         let prompt = json!({"type": "user", "cwd": gone, "message": {"content": "Fix the login"}});
         std::fs::write(transcripts.join(format!("source/{id}.jsonl")), prompt.to_string()).unwrap();
 
-        let session = import_claude(&state, &conversations(&state), id, Some(&transcripts)).unwrap();
+        let session = import_claude(&state, &conversations(&state), id, "claude", Some(&transcripts)).unwrap();
         assert_eq!((&session.project_id, session.work_dir.as_str()), (&project.id, gone.to_str().unwrap()));
         // The user is told, and resuming the session moves it to the project folder.
         assert!(session.worktree && session.folder_missing);
@@ -589,6 +729,28 @@ mod retained_session_tests {
     }
 
     #[test]
+    fn a_fork_stays_with_the_provider_and_the_folder_of_its_source() {
+        let root = tempfile::tempdir().unwrap();
+        let app = AppState::new(Box::new(|_, _| {}), store::open_memory().unwrap(), root.path().join("app"), None, None, "sidecar".into());
+        let home = root.path().join("personal");
+        let (personal, source) = {
+            let db = app.db.lock();
+            let personal = crate::providers::add(&db, "claude", "Personal", None, home.to_str()).unwrap().id;
+            let project = store::project_add(&db, "Example", root.path().to_str().unwrap()).unwrap();
+            (personal.clone(), store::session_insert(&db, &store::Folder::project(&project), &personal, "ask", Some("Source")).unwrap())
+        };
+        let id = "fedcba98-7654-3210-fedc-ba9876543210";
+        let fork = || save_claude_fork(&app, &source, "fork", id, None, "ask");
+        assert_eq!(fork().unwrap_err().code, "claude_transcript_missing");
+        let folder = home.join("projects").join(claude_history::directory_name(&source.work_dir));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join(format!("{id}.jsonl")), br#"{"type":"user","message":{"content":"Forked context"}}"#).unwrap();
+        let session = fork().unwrap();
+        assert_eq!((session.provider_id.as_str(), session.engine.as_str()), (personal.as_str(), "claude"));
+        assert!(std::fs::read_to_string(app.session_dir("fork").join("events.ndjson")).unwrap().contains("Forked context"));
+    }
+
+    #[test]
     fn opens_cli_history_without_a_working_folder() {
         let root = tempfile::tempdir().unwrap();
         let project = root.path().join("projects/source");
@@ -599,7 +761,7 @@ mod retained_session_tests {
         let state = AppState::new(
             Box::new(|_, _| {}), store::open_memory().unwrap(), root.path().join("app"), None, None, "sidecar".into(),
         );
-        let replay = import_claude(&state, &conversations(&state), id, Some(&root.path().join("projects"))).unwrap();
+        let replay = import_claude(&state, &conversations(&state), id, "claude", Some(&root.path().join("projects"))).unwrap();
         assert_eq!(replay.status, "done");
         assert!(replay.hc_terminal.is_none());
         assert!(replay.folder_missing);
@@ -661,7 +823,7 @@ mod retained_session_tests {
             let query = format!("marker{}", 480 + i);
             let start = std::time::Instant::now();
             let stored = stored_history(&db, &query, None).unwrap();
-            let (cli, partial) = claude_history::search_in(&root.path().join("projects"), &query, usize::MAX, |_| true);
+            let (cli, partial) = claude_history::search(&[(root.path().join("projects"), "claude".into())], &query, usize::MAX, |_| true);
             elapsed.push(start.elapsed());
             assert!(!partial);
             assert_eq!(stored.len(), 1);

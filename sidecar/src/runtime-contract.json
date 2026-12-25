@@ -60,7 +60,7 @@
     "shutdown": { "drain?": "boolean" }
   },
   "replies": {
-    "hello": { "proto": "integer", "last_seq": "integer", "session_id": "string", "engine?": "string", "status?": "$state", "permission_mode?": "$mode", "engine_session_id?": "string|null" },
+    "hello": { "proto": "integer", "last_seq": "integer", "session_id": "string", "engine?": "string", "provider_id?": "string", "status?": "$state", "permission_mode?": "$mode", "engine_session_id?": "string|null" },
     "live": { "last_seq": "integer" },
     "ack": {},
     "error": { "code": "string", "message?": "string", "expected?": "integer", "replay?": "boolean", "last_seq?": "integer" },
@@ -74,9 +74,9 @@
   "events": {
     "history_checkpoint": {},
     "history_rewind": { "before_seq": "integer", "edit_id": "string" },
-    "session_started": { "engine": "string", "model": "string|null", "cwd": "string", "permission_mode": "$mode", "resumed": "boolean" },
+    "session_started": { "engine": "string", "provider_id?": "string", "model": "string|null", "cwd": "string", "permission_mode": "$mode", "resumed": "boolean" },
     "engine_session": { "engine_session_id?": "string", "model?": "string|null" },
-    "agent_switched": { "from": "string", "to": "string", "model?": "string|null", "seen_seq": "integer" },
+    "agent_switched": { "from": "string", "to": "string", "from_provider_id?": "string", "to_provider_id?": "string", "model?": "string|null", "seen_seq": "integer" },
     "user_message": { "text": "string", "images?": ["$attachment"], "files?": ["$attachment"], "source": "string", "submission_id?": "string", "transcript_uuid?": "string", "codex_turn_id?": "string", "agent_turn_id?": "string" },
     "prompt_submission": { "submission_id": "string", "status": ["rejected", "unknown"], "message": "string" },
     "delta": { "message_id": "string|null", "text": "string", "parent_tool_use_id?": "string|null" },

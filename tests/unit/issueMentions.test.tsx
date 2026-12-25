@@ -4,8 +4,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Composer } from '@/components/composer/Composer';
 import { IssuesView, useIssueMentions } from '@/components/layout/Issues';
+import { useProviderStore } from '@/stores/useProviderStore';
 import { useUiStore } from '@/stores/useUiStore';
-import { testSession } from './testSession';
+import { testProvider, testProviders, testSession } from './testSession';
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => true, invoke }));
@@ -21,6 +22,7 @@ afterEach(() => {
   invoke.mockReset();
   useUiStore.getState().setGitHubAccount(null);
   useUiStore.setState({ projectId: null, sessionByProject: {}, screen: 'projects' });
+  useProviderStore.setState(useProviderStore.getInitialState(), true);
 });
 
 /** The screen opens on the issues assigned to the user. */
@@ -390,7 +392,16 @@ it.each([
   fireEvent.change(place, { target: { value: '/worktrees/feature' } });
   expect(place.value).toBe('/worktrees/feature');
   fireEvent.change(place, { target: { value: '' } });
-  fireEvent.change(screen.getByLabelText('Engine'), { target: { value: 'codex' } });
+  const provider = screen.getByLabelText<HTMLSelectElement>('Provider');
+  const providers = () => [...provider.options].map((option) => option.text);
+  expect([provider.value, providers()]).toEqual(['claude', ['Claude', 'Codex']]);
+  const setProviders = (...values: Parameters<typeof testProviders>) => act(() => useProviderStore.setState({ providers: testProviders(...values) }));
+  setProviders([testProvider(), testProvider({ id: 'gone', name: 'Gone', removed: true })], { enabled: false });
+  expect([provider.value, providers()]).toEqual(['personal', ['Personal', 'Codex']]);
+  setProviders([], { enabled: false }, { enabled: false });
+  expect([providers(), open.disabled]).toEqual([['Turn on a provider under Settings → Providers.'], true]);
+  setProviders();
+  fireEvent.change(provider, { target: { value: 'codex' } });
   fireEvent.click(open);
   expect((await screen.findByRole('alert')).textContent).toContain('GitHub is unavailable');
   expect(invoke.mock.calls.some(([command]) => command === 'session_create')).toBe(false);
@@ -404,7 +415,7 @@ it.each([
   expect(draft.value).not.toContain('Earlier note');
   expect(invoke).toHaveBeenCalledWith('issue_mention_context', { account: 'alice', repository: 'org/app', number: 42 });
   expect(invoke).toHaveBeenCalledWith('session_create', {
-    projectId: 'project', place: { kind: 'project' }, engine: 'codex', title: 'Check org/app #42',
+    projectId: 'project', place: { kind: 'project' }, provider: 'codex', title: 'Check org/app #42',
   });
   expect(useUiStore.getState()).toMatchObject({ projectId: 'project', sessionByProject: { project: session.id } });
   expect(invoke.mock.calls.some(([command]) => String(command).startsWith('session_prompt'))).toBe(false);

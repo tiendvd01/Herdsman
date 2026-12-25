@@ -170,7 +170,7 @@ async fn dispatch(st: &Arc<AppState>, request: Request) -> AppResult<Value> {
             };
             let title = input.title.as_deref();
             let created =
-                create_session(st, &project.id, place, &session.engine, None, title, None).await?;
+                create_session(st, &project.id, place, &session.provider_id, None, title, None).await?;
             Ok(json!({
                 "session_id": created.id,
                 "branch": created.branch,
@@ -319,5 +319,20 @@ mod tests {
             crate::git::current_branch(&repo).await.as_deref(),
             Some("main")
         );
+
+        // The tool starts the session with the provider of the caller, so not when that is off.
+        let off = json!({"enabled": false}).as_object().unwrap().clone();
+        crate::providers::change(&st, "codex", off).await.unwrap();
+        let codex = store::session_insert(&st.db.lock(), &folder, "codex", "auto", None).unwrap();
+        prepare_session(&st, &codex.id).unwrap();
+        let key = std::fs::read_to_string(st.session_dir(&codex.id).join(KEY_FILE)).unwrap();
+        let request = Request {
+            session: codex.id.clone(),
+            key,
+            method: "create_worktree".into(),
+            arguments: json!({"branch": "feature/off"}),
+        };
+        assert_eq!(dispatch(&st, request).await.unwrap_err().code, "provider_off");
+        assert!(!crate::git::branches(&repo).await.unwrap().contains(&"feature/off".to_owned()));
     }
 }

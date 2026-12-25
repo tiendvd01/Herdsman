@@ -43,11 +43,11 @@ it('keeps the new session chats of each project, newest first, with their own ch
   expect(newSessionChats(ui(), 'p1')).toEqual({ chats: ['second', first], current: 'second' });
   expect(ui().sessionByProject).toEqual({ p1: null });
 
-  ui().setNewSession(first, { engine: 'codex' });
+  ui().setNewSession(first, { provider: 'codex' });
   ui().setNewSession(first, { place: { kind: 'worktree', path: '/tree' }, error: 'No agent' });
   ui().setNewSession('second', { startedAt: 5 });
   expect(ui().newSessions).toEqual({
-    [first]: { ...NEW_SESSION, engine: 'codex', place: { kind: 'worktree', path: '/tree' }, error: 'No agent' },
+    [first]: { ...NEW_SESSION, provider: 'codex', place: { kind: 'worktree', path: '/tree' }, error: 'No agent' },
     second: { ...NEW_SESSION, startedAt: 5 },
   });
 

@@ -2,8 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { join } from 'node:path';
-import { createClaudeEngine, probeClaudeModels, probeClaudeUsage } from '../src/engines/claude.mjs';
-import { Client, startSidecar, tmpDataDir } from './helpers.mjs';
+import { createReplay } from '../src/providers/claude/index.mjs';
+import { createClaudeEngine } from '../src/providers/claude/engine.mjs';
+import { probeClaudeModels, probeClaudeUsage } from '../src/providers/claude/probes.mjs';
+import { Client, fakeCli, launchFile, startSidecar, tmpDataDir } from './helpers.mjs';
 
 const result = (is_error = false) => ({ type: 'result', subtype: is_error ? 'error_during_execution' : 'success', is_error });
 const assistant = (model, content = []) => ({ type: 'assistant', message: { model, content } });
@@ -25,7 +27,7 @@ function fixture(t, initialModel, respond, controls = {}, options = {}) {
     ...options,
     onEngineSession: (id, model) => events.push({ type: 'engine_session', model }),
     onInitialModelSettled: () => {},
-    onModelFallback: (model) => events.push({ type: 'model_fallback', model }),
+    onModelFallback: (model, message) => events.push({ type: 'model_fallback', model, message }),
     onTurnState: (state, kind) => states.push({ state, kind }),
     emit: (type, data) => {
       events.push({ ...data, type });
@@ -252,6 +254,76 @@ test('Claude validates model effort levels and applies or clears the override be
   assert.deepEqual(observed, ['high', 'high', null]);
 });
 
+test('a saved effort is checked against the model of the session, not against the default one', { timeout: 15000 }, async (t) => {
+  const dataDir = await fs.realpath(tmpDataDir());
+  t.after(() => fs.rm(dataDir, { recursive: true, force: true }));
+  const binary = fakeCli(dataDir, 'claude');
+  for (const [model, type] of [['haiku', 'error'], [undefined, 'ack']]) {
+    const sidecar = await startSidecar({ dataDir, sid: model ?? 'default', engine: 'claude', binary, model });
+    const client = await Client.connect(sidecar.sock);
+    try {
+      await client.hello();
+      client.send({ cmd: 'check_reasoning', effort: 'high', req: 1 });
+      const reply = await client.waitFor((event) => event.req === 1, 10000);
+      assert.equal(reply.type, type, JSON.stringify(reply));
+    } finally {
+      client.close();
+      await sidecar.stop();
+    }
+  }
+});
+
+test('a session takes the modes, levels and commands of its agent only', { timeout: 15000 }, async (t) => {
+  const dataDir = await fs.realpath(tmpDataDir());
+  t.after(() => fs.rm(dataDir, { recursive: true, force: true }));
+  const id = '00000000-0000-4000-8000-000000000001';
+  const later = '00000000-0000-4000-8000-000000000002';
+  const invalid = [
+    { cmd: 'set_permission_mode', mode: 'custom' },
+    { cmd: 'claude_prompt_with_effort', text: 'hello', reasoning_effort: 'huge' },
+    { cmd: 'queue_prompt', id, text: 'hello', reasoning_effort: 'huge' },
+    { cmd: 'prompt_with_reasoning', text: 'hello', submission_id: id },
+  ];
+  for (const [engine, codes] of [
+    ['claude', ['bad_mode', 'invalid_reasoning_effort', 'invalid_prompt', 'unsupported']],
+    // Echo takes any level for a message in its queue, and has no levels otherwise.
+    ['echo', ['bad_mode', 'unsupported', undefined, 'unsupported']],
+  ]) {
+    const binary = engine === 'claude' ? fakeCli(dataDir, engine) : undefined;
+    const sidecar = await startSidecar({ dataDir, sid: engine, engine, binary, providerFile: launchFile(dataDir, { env: { CLAUDE_CONFIG_DIR: dataDir } }) });
+    const client = await Client.connect(sidecar.sock);
+    try {
+      await client.hello();
+      await client.subscribe();
+      const seen = [];
+      for (const [req, cmd] of invalid.entries()) {
+        client.send({ ...cmd, req });
+        seen.push((await client.waitFor((event) => event.req === req)).code);
+      }
+      assert.deepEqual(seen, codes);
+      if (engine !== 'claude') continue;
+      client.send({ cmd: 'claude_prompt_with_effort', text: 'first', reasoning_effort: 'high' });
+      await client.waitFor((event) => event.type === 'turn_end', 10000);
+      client.send({ cmd: 'queue_prompt', id: later, text: 'second', reasoning_effort: 'low' });
+      const sent = await client.waitFor((event) => event.type === 'user_message' && event.text === 'second', 10000);
+      assert.deepEqual([sent.submission_id, sent.agent_turn_id], [later, later]);
+    } finally {
+      client.close();
+      await sidecar.stop();
+    }
+  }
+});
+
+test('Claude goes on with the checklist of its thread, and a new thread starts without one', () => {
+  const checklist_items = [{ id: '1', subject: 'Check tests', status: 'pending' }];
+  for (const [engine_session_id, expected] of [['thread', checklist_items], [undefined, undefined]]) {
+    const replay = createReplay({ meta: { engine_session_id } });
+    replay.add({ type: 'activity_text', activity_id: 'claude-todos', checklist_items });
+    replay.add({ type: 'activity_text', activity_id: 'a-plan' });
+    assert.deepEqual(replay.result(), { recordedClaudeTodos: expected });
+  }
+});
+
 test('Claude accumulates cumulative output usage once per top-level message and resets at turn end', { timeout: 3000 }, async (t) => {
   const stream = (event, parent_tool_use_id = null) => ({ type: 'stream_event', event, parent_tool_use_id });
   const start = (id, output_tokens) => stream({ type: 'message_start', message: { id, usage: { output_tokens } } });
@@ -376,7 +448,7 @@ test('Claude starts with the fast mode of the session and switches it while it r
 
 test('Claude discovers model capabilities without submitting or persisting a conversation', async () => {
   let closedPrompt;
-  const catalog = await probeClaudeModels('/tmp', ({ prompt, options }) => {
+  const catalog = await probeClaudeModels({ cwd: '/tmp' }, ({ prompt, options }) => {
     assert.equal(options.cwd, '/tmp');
     assert.equal(options.persistSession, false);
     return {
@@ -399,7 +471,7 @@ test('Claude discovers model capabilities without submitting or persisting a con
 
 test('Claude probes account limits without submitting or persisting a conversation', async () => {
   let closedPrompt;
-  const snapshot = await probeClaudeUsage('/tmp', ({ prompt, options }) => {
+  const snapshot = await probeClaudeUsage({ cwd: '/tmp' }, ({ prompt, options }) => {
     assert.equal(options.persistSession, false);
     assert.deepEqual(options.settingSources, []);
     return {
@@ -422,7 +494,7 @@ test('Claude prefers an explicit override, then a local executable, then the SDK
   const envKeys = ['PATH', 'HOME', 'USERPROFILE', 'HERDSMAN_CLAUDE_PATH'];
   const originalEnv = envKeys.map((key) => process.env[key]);
   const check = async (expected) => {
-    await probeClaudeUsage(dir, ({ options }) => {
+    await probeClaudeUsage({ cwd: dir }, ({ options }) => {
       assert.equal(options.pathToClaudeCodeExecutable, expected);
       return {
         async usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET() {},
@@ -458,7 +530,9 @@ test('Claude retries a rejected inherited model once, before forwarding the next
   await s.waitForTurns(2);
   assert.deepEqual(s.requests, ['first', 'first', 'second']);
   assert.deepEqual(s.changes, [undefined]);
-  assert.deepEqual(s.events.filter((e) => e.type === 'model_fallback'), [{ type: 'model_fallback', model: 'gone' }]);
+  assert.deepEqual(s.events.filter((e) => e.type === 'model_fallback'), [{
+    type: 'model_fallback', model: 'gone', message: 'Claude model "gone" is unavailable. Retrying with Claude’s default model.',
+  }]);
   assert.deepEqual(s.events.filter((e) => e.type === 'turn_end').map((e) => e.model), ['claude-default', 'claude-default']);
 });
 
@@ -473,6 +547,15 @@ test('Claude never retries after a tool call or a non-model failure', { timeout:
     assert.equal(s.events.find((event) => event.type === 'turn_end').is_error, true);
     assert.deepEqual(s.states, [{ state: 'error', kind: undefined }]);
   }
+});
+
+test('Claude says where to sign in when a turn fails without an account', { timeout: 3000 }, async (t) => {
+  const s = fixture(t, undefined, () => [{ ...assistant('claude'), error: 'authentication_failed' }, result(true)]);
+  s.engine.prompt('first');
+  await s.waitForTurns(1);
+  assert.deepEqual(s.events.find((event) => event.type === 'session_notice'), {
+    type: 'session_notice', message: 'Claude could not authenticate. Sign in under Settings → Providers.', tone: 'error',
+  });
 });
 
 test('Claude returns to idle when the SDK reports an error result after interrupt', { timeout: 3000 }, async (t) => {

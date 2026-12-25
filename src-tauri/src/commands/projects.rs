@@ -1,5 +1,4 @@
 use super::St;
-use crate::agent;
 use crate::error::{AppError, AppResult};
 use crate::git;
 use crate::state::AppState;
@@ -76,31 +75,15 @@ pub async fn worktree_list(st: St<'_>, project_id: String) -> AppResult<Vec<git:
     git::linked_worktrees(Path::new(&project.path)).await
 }
 
+/// The models of a provider, in a project or anywhere.
 #[tauri::command]
-pub async fn model_catalog(st: St<'_>, project_id: String, engine: String) -> AppResult<serde_json::Value> {
-    let project = store::project_get(&st.db.lock(), &project_id)?;
-    let mut catalog = match engine.as_str() {
-        "codex" => agent::codex_probe(&st, &project.path, &["models"]).await?,
-        "claude" => {
-            let node = st.node.as_ref().ok_or_else(|| AppError::new("node_missing", "Node.js is unavailable."))?;
-            let mut command = tokio::process::Command::new(node);
-            command.arg(st.sidecar.with_file_name("model-catalog.mjs"))
-                .current_dir(&project.path)
-                .kill_on_drop(true);
-            if cfg!(target_os = "macos") {
-                command.env("HERDSMAN_CLAUDE_PATH", crate::agent_runtime::Runtime::Claude.ensure(&st).await?);
-            }
-            let output = tokio::time::timeout(std::time::Duration::from_secs(20), command.output())
-                .await
-                .map_err(|_| AppError::new("timeout", "Model discovery timed out."))??;
-            if !output.status.success() {
-                return Err(AppError::new("models_unavailable", "Could not load Claude models."));
-            }
-            serde_json::from_slice(&output.stdout)?
-        }
-        _ => return Err(AppError::new("unsupported", "This engine does not have a model catalog.")),
+pub async fn model_catalog(st: St<'_>, project_id: Option<String>, provider: String) -> AppResult<serde_json::Value> {
+    let dir = match project_id {
+        Some(id) => store::project_get(&st.db.lock(), &id)?.path,
+        None => st.data_dir.to_string_lossy().into_owned(),
     };
-    let preferred = store::setting_get(&st.db.lock(), &format!("{engine}_model_preference"))?;
+    let mut catalog = crate::providers::probe(&st, &provider, &dir, &["models"], None).await?;
+    let preferred = store::setting_get(&st.db.lock(), &format!("{provider}_model_preference"))?;
     catalog["current"] = json!(preferred);
     Ok(catalog)
 }

@@ -1,7 +1,7 @@
 // UI selection (project, session, panels, theme); remembers the latest choice.
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { Engine, PermissionMode, Session, SessionStatus } from '@/lib/types';
+import type { PermissionMode, Session, SessionStatus } from '@/lib/types';
 import { clampWidth, COMPOSER, LEFT, RIGHT } from '@/lib/layout';
 import { DEFAULT_FONT } from '@/lib/fonts';
 import { clampContentStep, clampZoom, CONTENT_STEP, nextZoom, normalizeCodeFontSize, ZOOM_DEFAULT } from '@/lib/uiZoom';
@@ -40,7 +40,8 @@ export interface NewSession {
     | { kind: 'worktree'; path: string }
     /** `existing`: the user picked a branch that Git had, so it must not become a new one when it is gone. */
     | { kind: 'branch'; branch: string; base: string; existing: boolean };
-  engine: Engine;
+  /** Its ID. Empty only while nothing is written or chosen, so that a message never goes to another one than the user saw. */
+  provider: string;
   model: string;
   effort: string;
   fast: boolean;
@@ -52,7 +53,7 @@ export interface NewSession {
 }
 
 export const NEW_SESSION: NewSession = {
-  engine: 'claude', model: '', effort: '', fast: false, mode: '', startedAt: 0, steps: {}, error: '',
+  provider: '', model: '', effort: '', fast: false, mode: '', startedAt: 0, steps: {}, error: '',
 };
 
 /** The new session chats of a project, by their keys. Those with a message are drafts, which have a row in the list. */

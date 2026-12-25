@@ -3,45 +3,59 @@ import { useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogFooter, DialogHeader } from '@/components/ui/dialog';
 import { Input, Label, NativeSelect } from '@/components/ui/input';
 import type { McpServerInput, McpServerView, McpTransport } from '@/lib/api';
+import { cn } from '@/lib/utils';
 
-interface Row {
+export interface Row {
   key: string;
   value: string;
-  /** The app already stores a value for this key; leaving `value` empty keeps it. */
-  stored: boolean;
+  /** Not a secret, so the value is shown. */
+  plain?: boolean;
+  /** The key under which the app stores a secret value. Leaving `value` empty keeps it, as long as the key stays. */
+  stored?: string;
 }
 
 const rows = (items: { key: string; set: boolean }[] | undefined): Row[] =>
-  (items ?? []).map((item) => ({ key: item.key, value: '', stored: item.set }));
+  (items ?? []).map((item) => ({ key: item.key, value: '', stored: item.set ? item.key : undefined }));
 
-function KeyValueRows({ label, keyLabel, rows: list, onChange }: {
+/** The values are secret. With `allowPlain` the user can say otherwise. */
+export function KeyValueRows({ label, keyLabel, rows: list, onChange, allowPlain }: {
   label: string;
   keyLabel: string;
   rows: Row[];
   onChange: (rows: Row[]) => void;
+  allowPlain?: boolean;
 }) {
   const update = (i: number, patch: Partial<Row>) => onChange(list.map((row, j) => (j === i ? { ...row, ...patch } : row)));
   return (
     <fieldset className="flex flex-col gap-2">
       <legend className="mb-1 text-sm font-medium">{label}</legend>
       {list.map((row, i) => (
-        <div key={i} className="flex items-center gap-2">
+        <div key={i} className="flex flex-wrap items-center gap-2">
           <Input aria-label={`${keyLabel} ${i + 1} name`} placeholder={keyLabel} value={row.key}
-            onChange={(e) => update(i, { key: e.target.value })} className="flex-1 font-mono" />
-          <Input aria-label={`${keyLabel} ${i + 1} value`} type="password" autoComplete="off"
-            placeholder={row.stored ? '•••• (unchanged)' : 'Value'} value={row.value}
-            onChange={(e) => update(i, { value: e.target.value })} className="flex-1" />
-          <Button type="button" variant="ghost" size="icon" aria-label={`Remove ${row.key || keyLabel}`}
-            onClick={() => onChange(list.filter((_, j) => j !== i))}>
-            <X aria-hidden="true" />
-          </Button>
+            onChange={(e) => update(i, { key: e.target.value })} className="min-w-40 flex-1 font-mono" />
+          <div className={cn('flex flex-1 items-center gap-2', allowPlain ? 'min-w-72' : 'min-w-60')}>
+            <Input aria-label={`${keyLabel} ${i + 1} value`} type={row.plain ? 'text' : 'password'} autoComplete="off"
+              placeholder={row.stored === undefined ? 'Value' : row.stored === row.key && !row.plain ? 'Saved in the Keychain' : 'Enter the value again'}
+              value={row.value} onChange={(e) => update(i, { value: e.target.value })} className="min-w-0 flex-1" />
+            {allowPlain && (
+              <label className="flex shrink-0 items-center gap-1.5 text-xs">
+                <Checkbox aria-label={`${keyLabel} ${i + 1} secret`} checked={!row.plain} onChange={(e) => update(i, { plain: !e.target.checked })} />
+                Secret
+              </label>
+            )}
+            <Button type="button" variant="ghost" size="icon" aria-label={`Remove ${row.key || keyLabel}`}
+              onClick={() => onChange(list.filter((_, j) => j !== i))}>
+              <X aria-hidden="true" />
+            </Button>
+          </div>
         </div>
       ))}
       <Button type="button" variant="outline" size="sm" className="self-start"
-        onClick={() => onChange([...list, { key: '', value: '', stored: false }])}>
+        onClick={() => onChange([...list, { key: '', value: '' }])}>
         <Plus data-icon="inline-start" /> Add {keyLabel.toLowerCase()}
       </Button>
     </fieldset>

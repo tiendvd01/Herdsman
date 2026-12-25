@@ -178,7 +178,7 @@ export function readMeta(dir) {
     const value = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(text));
     const string = (key) => !Object.hasOwn(value, key) || (typeof value[key] === 'string' && !!value[key].trim());
     if (value && typeof value === 'object' && !Array.isArray(value)
-        && ['engine_session_id', 'engine', 'cwd', 'permission_mode'].every(string)
+        && ['engine_session_id', 'engine', 'provider_id', 'cwd', 'permission_mode'].every(string)
         && (value.model === null || string('model'))
         && (!Object.hasOwn(value, 'inherited_model') || typeof value.inherited_model === 'boolean')) return value;
   } catch {

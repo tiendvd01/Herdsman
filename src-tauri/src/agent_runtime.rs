@@ -1,11 +1,11 @@
-//! Resolve an installed agent CLI, or download the macOS runtime when first needed.
+//! What belongs to the CLI of an agent: its names, its config folder, and the installed program or the macOS download.
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use tokio::sync::Mutex;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Runtime {
     Claude,
     Codex,
@@ -19,16 +19,53 @@ pub(crate) fn executable(path: &Path) -> bool {
         .is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
 }
 
+/// Where the app keeps the CLIs that it downloaded. Their versions are pinned.
+pub(crate) fn downloads(st: &AppState) -> PathBuf {
+    st.data_dir.join("runtimes")
+}
+
 impl Runtime {
-    fn name(self) -> &'static str {
+    pub(crate) fn of(engine: &str) -> Option<Self> {
+        [Self::Claude, Self::Codex].into_iter().find(|runtime| runtime.name() == engine)
+    }
+
+    /// Also the name of the engine.
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Claude => "claude",
             Self::Codex => "codex",
         }
     }
 
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Claude => "Claude",
+            Self::Codex => "Codex",
+        }
+    }
+
+    /// The variable that gives the CLI another config folder.
+    pub(crate) fn home_variable(self) -> &'static str {
+        match self {
+            Self::Claude => "CLAUDE_CONFIG_DIR",
+            Self::Codex => "CODEX_HOME",
+        }
+    }
+
+    /// The config folder that the environment names.
+    pub(crate) fn named_home(self) -> Option<PathBuf> {
+        std::env::var_os(self.home_variable()).filter(|path| !path.is_empty()).map(PathBuf::from)
+    }
+
+    pub(crate) fn default_home(self) -> Option<PathBuf> {
+        self.named_home().or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(match self {
+            Self::Claude => ".claude",
+            Self::Codex => ".codex",
+        })))
+    }
+
     fn cached(self, st: &AppState) -> PathBuf {
-        st.data_dir.join("runtimes").join(match self {
+        downloads(st).join(match self {
             Self::Claude => "claude/claude",
             Self::Codex => "codex/bin/codex",
         })
@@ -80,7 +117,7 @@ impl Runtime {
         let output = tokio::process::Command::new(node)
             .arg(st.sidecar.with_file_name("install-runtime.mjs"))
             .arg(self.name())
-            .arg(st.data_dir.join("runtimes"))
+            .arg(downloads(st))
             .arg(std::env::consts::ARCH)
             .current_dir(&st.data_dir)
             .output()

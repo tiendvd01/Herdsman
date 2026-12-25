@@ -11,8 +11,9 @@ import { api } from '@/lib/api';
 import { IS_MAC } from '@/lib/platform';
 import { qk } from '@/lib/queries';
 import type { Session } from '@/lib/types';
+import { useProviderStore } from '@/stores/useProviderStore';
 import { newSessionChats, useUiStore } from '@/stores/useUiStore';
-import { testSession } from './testSession';
+import { testProvider, testProviders, testSession } from './testSession';
 
 vi.mock('@/lib/api', () => ({
   api: {
@@ -144,6 +145,7 @@ beforeEach(() => {
   client.setQueryData(qk.sessionList, [other]);
   useDrafts.setState(new Map(), true);
   useUiStore.setState({ projectId: null, sessionByProject: {}, newSessions: {}, newSessionChats: {} });
+  useProviderStore.setState(useProviderStore.getInitialState(), true);
   vi.mocked(api.gitBranches).mockResolvedValue(branchInfo);
   vi.mocked(api.gitRemoteBranches).mockResolvedValue(['origin/main', 'origin/release']);
   vi.mocked(api.worktreeList).mockResolvedValue(worktrees);
@@ -186,7 +188,7 @@ it('starts the session with its first message, after the choices are set', async
   fireEvent.keyDown(message(), { key: 'Enter' });
   await waitFor(() => expect(onView()).toBe('s1'));
   expect(api.sessionCreate).toHaveBeenCalledExactlyOnceWith({
-    projectId: 'p1', place: { kind: 'project' }, engine: 'codex', permissionMode: 'accept_edits', startId: expect.any(String),
+    projectId: 'p1', place: { kind: 'project' }, provider: 'codex', permissionMode: 'accept_edits', startId: expect.any(String),
   });
   expect(api.sessionSetModel).toHaveBeenCalledWith('s1', 'advanced');
   expect(api.sessionSetReasoningEffort).toHaveBeenCalledWith('s1', 'high', 'advanced', null);
@@ -637,6 +639,126 @@ describe('the start', () => {
     expect(await screen.findByText('The session has started, but its first message was not sent. Unknown model')).toBeTruthy();
     expect(api.sessionPromptQueue).not.toHaveBeenCalled();
     expect(onView()).toBe('s1');
+  });
+});
+
+describe('the provider', () => {
+  const setProviders = (...values: Parameters<typeof testProviders>) => act(() => useProviderStore.setState({ providers: testProviders(...values) }));
+  const sentTo = () => vi.mocked(api.sessionCreate).mock.lastCall?.[0].provider;
+
+  it('is the first one that is on, and has choices of its own', async () => {
+    setProviders([testProvider()], { enabled: false });
+    vi.mocked(api.settingsGet).mockImplementation(async (key) => key === 'personal_permission_mode_preference' ? 'accept_edits' : null);
+    openChat();
+    expect(agent()).toBe('Personal');
+    expect(api.modelCatalog).toHaveBeenCalledExactlyOnceWith('p1', 'personal');
+    await waitFor(() => expect(picker().getAttribute('aria-label')).toBe('Model: baseline, Permissions: Edit, Provider: Personal'));
+    writeMessage();
+    await send();
+    await waitFor(() => expect(sentTo()).toBe('personal'));
+  });
+
+  it('stays the one that the user saw when it is turned off, and then nothing is sent until they pick another one', async () => {
+    openChat();
+    await pick('Advanced');
+    writeMessage();
+    cleanup();
+    setProviders([testProvider()], { enabled: false });
+    renderChat();
+    expect(agent()).toBe('Claude');
+    expect(screen.getByRole('status').textContent).toBe('Claude is turned off. Pick another provider.');
+    expect(sendButton().disabled).toBe(true);
+    fireEvent.keyDown(message(), { key: 'Enter' });
+    expect(api.sessionCreate).not.toHaveBeenCalled();
+
+    vi.mocked(api.modelCatalog).mockClear();
+    fireEvent.click(picker());
+    // Nothing can be picked from it, so it is not asked for its models again.
+    expect(screen.getAllByRole('option').map((option) => option.getAttribute('aria-disabled'))).toEqual(['true']);
+    expect(api.modelCatalog).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole('button', { name: 'Personal' }));
+    fireEvent.click(picker());
+    await send();
+    await waitFor(() => expect(sentTo()).toBe('personal'));
+    // The model was one of Claude.
+    expect(api.sessionSetModel).not.toHaveBeenCalled();
+    expect(vi.mocked(api.sessionPromptQueue).mock.lastCall?.[1]).toMatchObject({ text: 'Continue login\nAdd a regression test' });
+  });
+
+  it('is settled by the first message, or by a choice', async () => {
+    openChat();
+    writeMessage();
+    cleanup();
+    openChat();
+    await pick('Advanced');
+    cleanup();
+    setProviders([], { enabled: false });
+    renderChat();
+    expect(agent()).toBe('Claude');
+    cleanup();
+    act(() => { showNewSession('p1', chats().chats.find((chat) => useDrafts.getState().has(chat))); });
+    renderChat();
+    expect(message().value).toBe('Continue login\nAdd a regression test');
+    expect(agent()).toBe('Claude');
+    cleanup();
+    // An empty chat goes to the first one that is on.
+    openChat();
+    expect(agent()).toBe('Codex');
+  });
+
+  it('says that a provider was removed', () => {
+    setProviders();
+    openChat();
+    act(() => useUiStore.getState().setNewSession(chats().current, { provider: 'personal' }));
+    setProviders([testProvider({ removed: true })]);
+    expect(screen.getByRole('status').textContent).toBe('Personal was removed. Pick another provider.');
+  });
+
+  it('asks to turn one on when none is, and keeps the message for it', async () => {
+    setProviders([], { enabled: false }, { enabled: false });
+    openChat();
+    writeMessage();
+    expect(screen.getByRole('status').textContent).toBe('Turn on a provider under Settings → Providers.');
+    expect(sendButton().disabled).toBe(true);
+    expect(api.modelCatalog).not.toHaveBeenCalled();
+    setProviders([], { enabled: false });
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(message().value).toBe('Continue login\nAdd a regression test');
+    await send();
+    await waitFor(() => expect(sentTo()).toBe('codex'));
+  });
+
+  it('offers its models as the user set them, and starts with one that they added', async () => {
+    const models = { hidden: ['advanced', 'basic'], favorites: ['saved'], order: [], custom: ['glm-5'] };
+    setProviders([], { models });
+    const option = (value: string) => ({ value, display_name: value, description: '' });
+    vi.mocked(api.modelCatalog).mockResolvedValue({ current: 'saved', default_model: 'basic', models: ['basic', 'advanced', 'saved'].map(option) });
+    openChat();
+    const listed = async () => {
+      // The message box takes the focus in the next frame, which would close the popover.
+      await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+      fireEvent.click(picker());
+      return (await screen.findAllByRole('option')).map(({ textContent }) => textContent);
+    };
+    // The default of the CLI stays, and the model that a new session takes too.
+    expect(await listed()).toEqual(['saved', 'basicDefault', 'glm-5']);
+    fireEvent.click(screen.getByRole('option', { name: /glm-5/ }));
+    expect(screen.getByText('This model has no adjustable reasoning levels.')).toBeTruthy();
+    fireEvent.click(picker());
+    writeMessage();
+    await send();
+    await waitFor(() => expect(api.sessionSetModel).toHaveBeenCalledWith('s1', 'glm-5'));
+  });
+
+  it('keeps the message when nobody is signed in to it', async () => {
+    vi.mocked(api.sessionCreate).mockRejectedValue(Object.assign(new Error('Nobody is signed in to Personal. Sign in under Settings → Providers.'), { code: 'provider_signed_out' }));
+    setProviders([testProvider()], { enabled: false });
+    openChat();
+    writeMessage();
+    await send();
+    expect((await screen.findByRole('alert')).textContent).toBe('Nobody is signed in to Personal. Sign in under Settings → Providers.');
+    expect(message().value).toBe('Continue login\nAdd a regression test');
+    expect(onView()).toBeNull();
   });
 });
 

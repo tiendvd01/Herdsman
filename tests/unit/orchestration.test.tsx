@@ -11,7 +11,9 @@ import { api } from '@/lib/api';
 import { qk } from '@/lib/queries';
 import { useUiStore } from '@/stores/useUiStore';
 import type { OrchestrationWorker, PromptQueue as Queue, Session } from '@/lib/types';
+import { useProviderStore } from '@/stores/useProviderStore';
 import { useSessionStore } from '@/stores/useSessionStore';
+import { testProviders } from './testSession';
 
 vi.mock('@/lib/api', () => ({
   api: { orchestrationOpenWorker: vi.fn(), orchestrationStopWorker: vi.fn(), sessionPromptQueue: vi.fn() },
@@ -20,13 +22,13 @@ vi.mock('@/lib/api', () => ({
 
 const first: OrchestrationWorker = {
   id: 'dispatch-a', worker_session_id: 'worker-a',
-  title: 'Fix validation', spec: 'Validate imported titles.', engine: 'claude', model: 'claude-haiku-5-5',
+  title: 'Fix validation', spec: 'Validate imported titles.', engine: 'claude', provider_id: 'claude', model: 'claude-haiku-5-5',
   branch: 'worker/fix-validation', state: 'running', pending: [], note: 'Checking empty values.',
   result: null, created_at: 10, started_at: 20, finished_at: null,
 };
 const second: OrchestrationWorker = {
   ...first, id: 'dispatch-b', worker_session_id: 'worker-b',
-  title: 'Add regression checks', engine: 'codex', model: null, branch: 'worker/regression-checks',
+  title: 'Add regression checks', engine: 'codex', provider_id: 'codex', model: null, branch: 'worker/regression-checks',
   started_at: 30, note: null,
 };
 
@@ -92,6 +94,24 @@ it('shows active workers without a click, and moves a finished one to the task s
   expect(screen.queryByRole('region', { name: 'Active workers' })).toBeNull();
   expect(screen.getByText('Worker stopped')).toBeTruthy();
   expect(screen.getByRole('button', { name: '1 worker completed · 1 worker stopped' })).toBeTruthy();
+});
+
+it('says with which account a worker runs, once it has a session', () => {
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(120);
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800);
+  useProviderStore.setState({ providers: testProviders(undefined, { name: 'Work' }) });
+  try {
+    const starting = { ...first, provider_id: null, worker_session_id: null, state: 'starting' as const, started_at: null };
+    const update = renderWorkers([starting], true);
+    expect(row('Fix validation').getByText(/Claude · Haiku 5\.5/)).toBeTruthy();
+    update([{ ...first, provider_id: 'personal' }]);
+    expect(row('Fix validation').getByText(/Personal · Haiku 5\.5/)).toBeTruthy();
+    // In the conversation.
+    const started = within(screen.getByText('Started worker').closest('summary')!).getByRole('img');
+    expect([started.getAttribute('aria-label'), started.querySelector('span')?.style.background]).toEqual(['Personal', 'var(--project-1)']);
+  } finally {
+    useProviderStore.setState(useProviderStore.getInitialState(), true);
+  }
 });
 
 it('counts the elapsed time, and leaves out what is not known yet', () => {

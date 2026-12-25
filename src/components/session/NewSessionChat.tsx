@@ -1,7 +1,7 @@
 // The chat of a session that does not exist yet: its first message starts it.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Composer } from '@/components/composer/Composer';
+import { Composer, useDrafts } from '@/components/composer/Composer';
 import { ModelPicker, useModelCatalog } from '@/components/composer/ModelPicker';
 import { ModePicker, modesFor } from '@/components/composer/ModeSwitcher';
 import { COLUMN } from '@/components/conversation/MessageList';
@@ -12,6 +12,7 @@ import { findModel } from '@/lib/model';
 import { useNewSessionChats } from '@/lib/sessions';
 import type { PermissionMode, Project } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { chatProvider, isOn, TURN_ON, useProviderStore } from '@/stores/useProviderStore';
 import { NEW_SESSION, useUiStore, type NewSession } from '@/stores/useUiStore';
 import { HerdDrawing } from './HerdDrawing';
 import { BasePicker, PlacePicker, usePlace } from './PlacePicker';
@@ -25,14 +26,25 @@ export function NewSessionChat(props: { project: Project; visible?: boolean }) {
 function Chat({ chat, project, visible = true }: { chat: string; project: Project; visible?: boolean }) {
   const qc = useQueryClient();
   const chosen = useUiStore((s) => s.newSessions[chat]) ?? NEW_SESSION;
-  const { engine, model, effort, mode, error } = chosen;
+  const { model, effort, mode, error } = chosen;
   const starting = chosen.startedAt > 0;
+  const providers = useProviderStore((s) => s.providers);
+  const provider = chatProvider(providers, chosen.provider);
+  const { engine } = provider;
+  const usable = isOn(provider);
+  const cannotStart = usable ? undefined : !providers.some(isOn) ? TURN_ON
+    : `${provider.name} ${provider.removed ? 'was removed' : 'is turned off'}. Pick another provider.`;
   const [picking, setPicking] = useState(false);
   const [pickingBase, setPickingBase] = useState(false);
   const where = usePlace(project.id, chosen.place, pickingBase);
-  const choose = (values: Partial<NewSession>) => useUiStore.getState().setNewSession(chat, { ...values, error: '' });
-  const catalog = useModelCatalog(project.id, engine);
-  const modeSetting = `${engine}_permission_mode_preference`;
+  const choose = (values: Partial<NewSession>) => useUiStore.getState().setNewSession(chat, { ...(usable && { provider: provider.id }), ...values, error: '' });
+  // The message is meant for the provider that is on view, also when that one is turned off later.
+  const written = useDrafts((drafts) => drafts.has(chat));
+  useEffect(() => {
+    if (written && usable && !chosen.provider) useUiStore.getState().setNewSession(chat, { provider: provider.id });
+  }, [chat, chosen.provider, provider.id, usable, written]);
+  const catalog = useModelCatalog(project.id, provider, usable);
+  const modeSetting = `${provider.id}_permission_mode_preference`;
   const savedMode = useQuery({
     queryKey: ['settings', modeSetting],
     queryFn: () => api.settingsGet(modeSetting),
@@ -62,8 +74,9 @@ function Chat({ chat, project, visible = true }: { chat: string; project: Projec
           </>}
       </div>
       <div className={cn(COLUMN, 'flex shrink-0 flex-col gap-1 pb-2 text-xs empty:hidden')}>
-        {error && <p role="alert" className="text-sm break-words text-destructive">{error}</p>}
-        {catalog.isError && !project.missing && (
+        {error && usable && <p role="alert" className="text-sm break-words text-destructive">{error}</p>}
+        {cannotStart && !project.missing && <p role="status" className="text-destructive">{cannotStart}</p>}
+        {catalog.isError && usable && !project.missing && (
           <div className="flex items-center gap-2 text-muted-foreground">
             <span role="status">Could not load models. You can use the agent default.</span>
             <Button variant="ghost" size="xs" disabled={starting} onClick={() => void catalog.refetch()}>Retry</Button>
@@ -76,14 +89,14 @@ function Chat({ chat, project, visible = true }: { chat: string; project: Projec
       </div>
       <Composer visible={visible} disabled={starting} launch={{
         draftKey: chat,
-        onSend: place && !project.missing ? (prompt) => void startSession(qc, project.id, chat, place, prompt) : undefined,
+        onSend: place && usable && !project.missing ? (prompt) => void startSession(qc, project.id, chat, place, prompt) : undefined,
         controls: <>
           <PlacePicker where={where} disabled={starting || project.missing} open={picking} onOpenChange={setPicking}
             onChange={(place) => choose({ place })} />
           <BasePicker where={where} disabled={starting || project.missing} open={pickingBase} onOpenChange={setPickingBase}
             onChange={(place) => choose({ place })} />
-          <ModelPicker engine={engine} list={catalog} disabled={starting}
-            onEngine={(engine) => choose({ engine, model: '', effort: '', fast: false, mode: '' })}
+          <ModelPicker provider={provider} locked={cannotStart} list={catalog} disabled={starting}
+            onProvider={(id) => choose({ provider: id, model: '', effort: '', fast: false, mode: '' })}
             model={model || defaultModel || null}
             // The default stays unset, so that it can still change before the session starts.
             onModel={(value) => choose({ model: value === (findModel(defaultModel, models)?.value ?? defaultModel) ? '' : value, effort: '' })}

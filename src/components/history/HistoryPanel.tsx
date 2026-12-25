@@ -1,6 +1,6 @@
 import { usePathLabel } from '@/lib/homePath';
 import { useEffect, useMemo, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueries, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { History, RefreshCw, Search } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -17,19 +17,31 @@ import { openSession } from '@/lib/actions';
 import { api, errMsg } from '@/lib/api';
 import { qk } from '@/lib/queries';
 import { sessionPlace, sessionTime } from '@/lib/sessions';
-import type { ClaudeHit, CodexHistoryEntry, Engine, StoredHistoryEntry } from '@/lib/types';
+import type { ClaudeHit, CodexHistoryEntry, Engine, Provider, StoredHistoryEntry } from '@/lib/types';
 import { cn, timeAgo } from '@/lib/utils';
+import { ENGINE_LABEL, findProvider, isOn, useProviderStore } from '@/stores/useProviderStore';
 import { useUiStore } from '@/stores/useUiStore';
 
 function codexHistoryTitle(entry: CodexHistoryEntry) {
   return entry.name.trim() || entry.preview.trim() || `Codex session ${entry.id.slice(0, 8)}`;
 }
 
-type HistoryRow = { stored?: StoredHistoryEntry; claude?: ClaudeHit; codex?: CodexHistoryEntry; time: number };
+type CodexHit = CodexHistoryEntry & { provider_id: string };
+type HistoryRow = { stored?: StoredHistoryEntry; claude?: ClaudeHit; codex?: CodexHit; time: number };
 const noStored: StoredHistoryEntry[] = [];
 const noClaude: ClaudeHit[] = [];
-const noCodex: CodexHistoryEntry[] = [];
 const ENGINE_NAME: Record<Engine, string> = { claude: 'Claude Code', codex: 'Codex', echo: 'Echo' };
+
+/** A provider from the start is known by its CLI here, unless the user renamed it. */
+const historyName = ({ id, engine, name }: Provider) => id === engine && name === ENGINE_LABEL[engine] ? ENGINE_NAME[engine] : name;
+
+/** Outside of the component, so that the rows are only made again for new results. */
+const joinCodex = (results: UseQueryResult<CodexHit[]>[]) => ({
+  data: results.flatMap(({ data }) => data ?? []),
+  errors: results.map(({ error }) => error),
+  isPending: results.some(({ isPending }) => isPending),
+  isFetching: results.some(({ isFetching }) => isFetching),
+});
 
 function rowEngine({ stored, codex }: HistoryRow): Engine {
   return stored?.session.engine ?? (codex ? 'codex' : 'claude');
@@ -45,14 +57,14 @@ function preferStored(previous: StoredHistoryEntry | undefined, entry: StoredHis
 const linkedTime = (stored: StoredHistoryEntry | undefined, transcriptTime: number) =>
   stored?.session.completed_at ?? Math.min(transcriptTime, stored?.session.created_at ?? Infinity);
 
-function historyRows(stored: StoredHistoryEntry[], claude: ClaudeHit[], codex: CodexHistoryEntry[], matches: StoredHistoryEntry[], query: string) {
+function historyRows(stored: StoredHistoryEntry[], claude: ClaudeHit[], codex: CodexHit[], matches: StoredHistoryEntry[], query: string) {
   const byId = new Map(stored.map((entry) => [entry.session.id, entry]));
   const byCodexId = new Map<string, StoredHistoryEntry>();
   const rows = new Map<string, HistoryRow>();
   const storedKey = ({ session }: StoredHistoryEntry) =>
     session.engine !== 'echo' && session.engine_session_id ? `${session.engine}:${session.engine_session_id}` : session.id;
   for (const entry of stored) {
-    // The conversations of the agents that a session left lead to the same row.
+    // The conversations of the providers that a session left lead to the same row.
     for (const { engine, engine_session_id: id } of [entry.session, ...entry.session.earlier_threads]) {
       if (engine === 'codex' && id) byCodexId.set(id, preferStored(byCodexId.get(id), entry));
     }
@@ -94,6 +106,9 @@ export function HistoryPanel({ selectedProjectId, selectedSessionId, active }: {
   const pathLabel = usePathLabel();
   const qc = useQueryClient();
   const statuses = useUiStore((state) => state.statuses);
+  const providers = useProviderStore((state) => state.providers);
+  const codexProviders = providers.filter((provider) => isOn(provider) && provider.engine === 'codex');
+  const claudeProviders = providers.filter((provider) => isOn(provider) && provider.engine === 'claude').map(({ id }) => id);
   const [input, setInput] = useState('');
   const [query, setQuery] = useState('');
   const [scope, setScope] = useState('project');
@@ -118,16 +133,20 @@ export function HistoryPanel({ selectedProjectId, selectedSessionId, active }: {
     enabled: active && ready && !!query,
   });
   const claude = useQuery({
-    queryKey: ['history-claude', projectId, query],
+    // The answer covers the providers that are on.
+    queryKey: ['history-claude', projectId, query, claudeProviders],
     queryFn: () => api.historyClaude(query, projectId),
     enabled: active && ready,
     retry: false,
   });
-  const codex = useQuery({
-    queryKey: ['history-codex', projectId],
-    queryFn: () => api.historyCodex(projectId),
-    enabled: active,
-    retry: false,
+  const codex = useQueries({
+    queries: codexProviders.map(({ id }) => ({
+      queryKey: ['history-codex', projectId, id],
+      queryFn: async () => (await api.historyCodex(id, projectId)).map((entry): CodexHit => ({ ...entry, provider_id: id })),
+      enabled: active,
+      retry: false,
+    })),
+    combine: joinCodex,
   });
   const claudeRunning = useQuery({
     queryKey: ['history-claude-running'],
@@ -145,18 +164,18 @@ export function HistoryPanel({ selectedProjectId, selectedSessionId, active }: {
   const managed = query ? search : stored;
   const scopedStoredPending = stored.isPending;
   const rows = useMemo(() => historyRows(stored.data ?? noStored, claude.data?.hits ?? noClaude,
-    codex.data ?? noCodex, managed.data ?? noStored, query), [stored.data, claude.data, codex.data, managed.data, query]);
+    codex.data, managed.data ?? noStored, query), [stored.data, claude.data, codex.data, managed.data, query]);
   const visibleRows = engineFilter === 'all' ? rows : rows.filter(([, row]) => rowEngine(row) === engineFilter);
   const loading = !ready || managed.isPending || claude.isPending || codex.isPending;
   const refreshing = stored.isFetching || managed.isFetching || claude.isFetching || codex.isFetching;
   const managedFailed = managed.isError || stored.isError;
-  const failed = managedFailed || claude.isError || claude.data?.partial || codex.isError;
+  const failed = managedFailed || claude.isError || claude.data?.partial || codex.errors.some(Boolean);
 
   function refresh() {
     void stored.refetch();
     if (query) void search.refetch();
     void claude.refetch();
-    void codex.refetch();
+    void qc.refetchQueries({ queryKey: ['history-codex', projectId], type: 'active' });
     void claudeRunning.refetch();
   }
 
@@ -170,10 +189,10 @@ export function HistoryPanel({ selectedProjectId, selectedSessionId, active }: {
       if (row.stored) {
         await openSession(qc, row.stored.session);
       } else if (row.claude) {
-        await openSession(qc, await api.claudeOpen(row.claude.claude_session_id));
+        await openSession(qc, await api.claudeOpen(row.claude.claude_session_id, row.claude.provider_id));
         void qc.invalidateQueries({ queryKey: ['history-claude'] });
       } else if (row.codex) {
-        const session = await api.codexHistoryOpen(row.codex.id, row.codex.cwd, codexHistoryTitle(row.codex));
+        const session = await api.codexHistoryOpen(row.codex.id, row.codex.cwd, codexHistoryTitle(row.codex), row.codex.provider_id);
         // Codex continues the conversation at once, so the session view has nothing left to say about the old folder.
         if (session.work_dir !== row.codex.cwd) toast('The folder of this conversation no longer exists. It continues in the project folder.');
         await openSession(qc, session);
@@ -233,7 +252,9 @@ export function HistoryPanel({ selectedProjectId, selectedSessionId, active }: {
             <AlertDescription>
               {managedFailed ? 'Could not load Herdsman history. ' : ''}
               {claude.isError || claude.data?.partial ? 'Some Claude Code CLI history could not be loaded. ' : ''}
-              {codex.isError ? `Could not load Codex CLI history. ${errMsg(codex.error)}` : ''}
+              {codexProviders.map((provider, index) => codex.errors[index] && (
+                <p key={provider.id}>Could not load {historyName(provider)} CLI history. {errMsg(codex.errors[index])}</p>
+              ))}
             </AlertDescription>
           </Alert>
         )}
@@ -242,12 +263,14 @@ export function HistoryPanel({ selectedProjectId, selectedSessionId, active }: {
           <ul aria-label="Sessions" className="-mx-2 flex flex-col divide-y divide-border">
             {visibleRows.map(([id, row]) => {
               const { stored, claude, codex, time } = row;
-              const engine = rowEngine(row);
+              const provider = findProvider(providers, (stored?.session ?? codex ?? claude)?.provider_id, rowEngine(row));
               const title = stored?.session.title ?? (codex ? codexHistoryTitle(codex) : claude?.title) ?? (claude && !stored
                 ? `Claude session ${claude.claude_session_id.slice(0, 8)}` : 'Untitled session');
-              const cliSource = codex ? 'Codex CLI' : 'Claude Code CLI';
+              // What the user searched for can be in the part of an agent that the session left.
+              const cli = codex ? 'codex' : 'claude';
+              const cliSource = `${cli === provider.engine ? historyName(provider) : ENGINE_NAME[cli]} CLI`;
               const source = stored && (claude || codex) ? `Herdsman · ${cliSource}`
-                : stored ? `${ENGINE_NAME[engine]} · Herdsman` : cliSource;
+                : stored ? `${historyName(provider)} · Herdsman` : cliSource;
               const place = stored ? sessionPlace(stored.session) : pathLabel(claude?.cwd ?? codex?.cwd ?? '');
               const projectName = projectId ? null : (stored ?? claude ?? codex)?.project_name;
               const context = [projectName, place].filter(Boolean).join(' › ') || 'Unknown folder';
@@ -265,7 +288,7 @@ export function HistoryPanel({ selectedProjectId, selectedSessionId, active }: {
                     <TruncatedText className="block w-full truncate text-sm font-semibold">{title}</TruncatedText>
                     {snippet && <TruncatedText className="line-clamp-2 w-full break-words text-xs font-normal text-muted-foreground">{snippet}</TruncatedText>}
                     <span className="flex w-full min-w-0 items-center gap-1.5 text-xs font-normal text-muted-foreground">
-                      <span aria-hidden="true" className="inline-flex"><EngineIcon engine={engine} tooltip={false} /></span>
+                      <span aria-hidden="true" className="inline-flex"><EngineIcon engine={provider.engine} provider={provider.id} tooltip={false} /></span>
                       <TruncatedText className="min-w-0 flex-1 truncate">{source}</TruncatedText>
                       {time > 0 && <time dateTime={new Date(time).toISOString()} className="shrink-0 tabular-nums">{timeAgo(time)}</time>}
                     </span>

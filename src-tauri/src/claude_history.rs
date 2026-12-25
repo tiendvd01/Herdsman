@@ -1,6 +1,7 @@
 //! Tìm trong transcript của Claude Code (`<config>/projects/*/<session>.jsonl`), không phải session hc của app.
 use serde::Serialize;
 use serde_json::{json, Value};
+use std::collections::HashSet;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -11,19 +12,17 @@ const TASK_NOTIFICATION_PREFIX: &str = "<task-notification>";
 pub struct ClaudeHit {
     /// Id conversation của Claude (tên file .jsonl), dùng để resume.
     pub claude_session_id: String,
+    /// The provider in whose folder the file lies.
+    pub provider_id: String,
     pub cwd: Option<String>,
     pub title: Option<String>,
     pub snippet: String,
     pub updated_at: i64,
 }
 
-pub fn claude_dir() -> Option<PathBuf> {
-    if let Ok(p) = std::env::var("CLAUDE_CONFIG_DIR") {
-        if !p.is_empty() {
-            return Some(PathBuf::from(p));
-        }
-    }
-    std::env::var("HOME").ok().map(|h| PathBuf::from(h).join(".claude"))
+/// Where Claude Code keeps the transcripts of a provider.
+pub(crate) fn projects_of(db: &rusqlite::Connection, provider: &str) -> Option<PathBuf> {
+    Some(crate::providers::home_of(db, provider)?.join("projects"))
 }
 
 /// Hạ chữ thường + bỏ dấu tiếng Việt, 1 ký tự → 1 ký tự (giữ nguyên vị trí để cắt snippet).
@@ -251,6 +250,7 @@ fn read_transcript(path: &Path, terms: &[Vec<char>], mtime: i64) -> std::io::Res
     }
     Ok((Some(ClaudeHit {
         claude_session_id: id,
+        provider_id: String::new(),
         cwd,
         title,
         snippet: snip.unwrap_or_default(),
@@ -292,14 +292,10 @@ pub fn import_messages(path: &Path, mut out: impl Write) -> std::io::Result<()> 
     Ok(())
 }
 
-pub fn search(query: &str, limit: usize, include: impl Fn(&ClaudeHit) -> bool) -> (Vec<ClaudeHit>, bool) {
-    let Some(root) = claude_dir().map(|d| d.join("projects")) else { return (vec![], false) };
-    search_in(&root, query, limit, include)
-}
-
-pub(crate) fn search_in(root: &Path, query: &str, limit: usize, include: impl Fn(&ClaudeHit) -> bool) -> (Vec<ClaudeHit>, bool) {
+/// `roots` are the `projects` folders of Claude Code, each with the provider whose conversations it holds.
+pub fn search(roots: &[(PathBuf, String)], query: &str, limit: usize, include: impl Fn(&ClaudeHit) -> bool) -> (Vec<ClaudeHit>, bool) {
     let terms: Vec<Vec<char>> = query.split_whitespace().map(fold).collect();
-    collect_hits(root, limit, include, |path, mtime| read_transcript(path, &terms, mtime))
+    collect_hits(roots, limit, include, |path, mtime| read_transcript(path, &terms, mtime))
 }
 
 /// The folder in which a conversation was held, without reading all of it.
@@ -311,13 +307,14 @@ fn conversation_folder(path: &Path) -> Option<String> {
         .and_then(|entry| entry["cwd"].as_str().map(str::to_owned))
 }
 
-pub fn browse(root: &Path, include: impl Fn(&ClaudeHit) -> bool) -> (Vec<ClaudeHit>, bool) {
-    collect_hits(root, usize::MAX, |_| true, |path, mtime| {
+pub fn browse(roots: &[(PathBuf, String)], include: impl Fn(&ClaudeHit) -> bool) -> (Vec<ClaudeHit>, bool) {
+    collect_hits(roots, usize::MAX, |_| true, |path, mtime| {
         let Some(id) = path.file_stem().and_then(|stem| stem.to_str()).filter(|id| valid_session_id(id)) else {
             return Ok((None, false));
         };
         let mut hit = ClaudeHit {
             claude_session_id: id.to_owned(),
+            provider_id: String::new(),
             cwd: conversation_folder(path),
             title: None,
             snippet: String::new(),
@@ -332,51 +329,63 @@ pub fn browse(root: &Path, include: impl Fn(&ClaudeHit) -> bool) -> (Vec<ClaudeH
     })
 }
 
+/// Reads the files of all roots newest first, so that the limit holds over all of them.
 fn collect_hits(
-    root: &Path, limit: usize, include: impl Fn(&ClaudeHit) -> bool,
+    roots: &[(PathBuf, String)], limit: usize, include: impl Fn(&ClaudeHit) -> bool,
     read_hit: impl Fn(&Path, i64) -> std::io::Result<(Option<ClaudeHit>, bool)>,
 ) -> (Vec<ClaudeHit>, bool) {
-    let dirs = match std::fs::read_dir(root) {
-        Ok(dirs) => dirs,
-        Err(error) => return (vec![], error.kind() != std::io::ErrorKind::NotFound),
-    };
     let mut failed = false;
     let mut files = Vec::new();
-    for dir in dirs {
-        let entries = dir.and_then(|dir| {
-            if dir.file_type()?.is_dir() {
-                std::fs::read_dir(dir.path()).map(Some)
-            } else {
-                Ok(None)
+    for (root, provider) in roots {
+        let dirs = match std::fs::read_dir(root) {
+            Ok(dirs) => dirs,
+            Err(error) => {
+                failed |= error.kind() != std::io::ErrorKind::NotFound;
+                continue;
             }
-        });
-        match entries {
-            Ok(Some(entries)) => {
-                for file in entries {
-                    let Ok(file) = file else { failed = true; continue };
-                    let path = file.path();
-                    if path.extension().and_then(|ext| ext.to_str()) != Some("jsonl") {
-                        continue;
-                    }
-                    let modified = file.metadata().and_then(|meta| meta.modified());
-                    if modified.is_err() {
-                        failed = true;
-                    }
-                    let mtime = modified.ok().map_or(0, timestamp_ms);
-                    files.push((path, mtime));
+        };
+        for dir in dirs {
+            let entries = dir.and_then(|dir| {
+                if dir.file_type()?.is_dir() {
+                    std::fs::read_dir(dir.path()).map(Some)
+                } else {
+                    Ok(None)
                 }
+            });
+            match entries {
+                Ok(Some(entries)) => {
+                    for file in entries {
+                        let Ok(file) = file else { failed = true; continue };
+                        let path = file.path();
+                        if path.extension().and_then(|ext| ext.to_str()) != Some("jsonl") {
+                            continue;
+                        }
+                        let modified = file.metadata().and_then(|meta| meta.modified());
+                        if modified.is_err() {
+                            failed = true;
+                        }
+                        let mtime = modified.ok().map_or(0, timestamp_ms);
+                        files.push((path, mtime, provider));
+                    }
+                }
+                Ok(None) => {}
+                Err(_) => failed = true,
             }
-            Ok(None) => {}
-            Err(_) => failed = true,
         }
     }
     files.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let mut seen = HashSet::new();
     let mut hits = Vec::new();
-    for (path, mtime) in files {
+    for (path, mtime, provider) in files {
+        // A conversation can lie in two folders. The newer file counts.
+        if !seen.insert(path.file_stem().map(ToOwned::to_owned)) {
+            continue;
+        }
         match read_hit(&path, mtime) {
             Ok((hit, malformed)) => {
                 failed |= malformed;
-                if let Some(hit) = hit.filter(&include) {
+                if let Some(mut hit) = hit.filter(&include) {
+                    hit.provider_id = provider.clone();
                     hits.push(hit);
                     if hits.len() >= limit {
                         break;
@@ -392,6 +401,45 @@ fn collect_hits(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn one(root: &Path) -> Vec<(PathBuf, String)> {
+        vec![(root.into(), "claude".into())]
+    }
+
+    #[test]
+    fn the_folders_of_several_providers_are_read_newest_first_with_one_limit() {
+        let root = tempfile::tempdir().unwrap();
+        let roots: Vec<_> = ["claude", "personal"].iter().map(|provider| (root.path().join(provider), provider.to_string())).collect();
+        let id = |n: u8| format!("0000000{n}-89ab-cdef-0123-456789abcdef");
+        let write = |(folder, _): &(PathBuf, String), n: u8, text: &str, age: u64| {
+            let path = folder.join("-project").join(format!("{}.jsonl", id(n)));
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, format!(r#"{{"type":"user","cwd":"/project","message":{{"content":"{text}"}}}}"#)).unwrap();
+            let time = SystemTime::now() - std::time::Duration::from_secs(age);
+            std::fs::File::options().write(true).open(&path).unwrap().set_modified(time).unwrap();
+        };
+        write(&roots[0], 1, "Fix the login", 40);
+        write(&roots[1], 2, "Fix the logout", 30);
+        write(&roots[0], 3, "Fix the build", 20);
+        // A copy of the folder of Claude, in which the conversation went on.
+        write(&roots[0], 4, "Fix the cache", 50);
+        write(&roots[1], 4, "Clear the cache", 10);
+
+        let found = |(hits, partial): (Vec<ClaudeHit>, bool)| {
+            assert!(!partial);
+            hits.into_iter().map(|hit| (hit.claude_session_id[7..8].to_owned(), hit.provider_id, hit.title.unwrap())).collect::<Vec<_>>()
+        };
+        let hit = |n: &str, provider: &str, title: &str| (n.to_owned(), provider.to_owned(), title.to_owned());
+        assert_eq!(found(browse(&roots, |_| true)), [
+            hit("4", "personal", "Clear the cache"), hit("3", "claude", "Fix the build"),
+            hit("2", "personal", "Fix the logout"), hit("1", "claude", "Fix the login"),
+        ]);
+        assert_eq!(found(search(&roots, "fix", 2, |_| true)), [hit("3", "claude", "Fix the build"), hit("2", "personal", "Fix the logout")]);
+        // The older copy does not count.
+        assert!(found(search(&roots, "fix the cache", usize::MAX, |_| true)).is_empty());
+        let missing = (root.path().join("missing"), "gone".to_owned());
+        assert_eq!(found(search(&[roots[0].clone(), missing], "cache", 1, |_| true)), [hit("4", "claude", "Fix the cache")]);
+    }
 
     #[test]
     fn folds_vietnamese_and_finds_in_transcript() {
@@ -421,7 +469,7 @@ mod tests {
         std::fs::create_dir(&project).unwrap();
         std::fs::write(project.join("broken.jsonl"), b"truncated transcript").unwrap();
         std::fs::write(project.join("readable.jsonl"), br#"{"type": "assistant","message":{"content":"A saved reply"}}"#).unwrap();
-        let (hits, partial) = search_in(root.path(), "saved reply", usize::MAX, |_| true);
+        let (hits, partial) = search(&one(root.path()), "saved reply", usize::MAX, |_| true);
         assert!(partial);
         assert_eq!(hits.len(), 1);
         assert!(hits[0].snippet.contains("A saved reply"));
@@ -446,10 +494,10 @@ mod tests {
         let broken = "00000004-89ab-cdef-0123-456789abcdef";
         std::fs::write(project.join(format!("{broken}.jsonl")), [0xff]).unwrap();
 
-        assert_eq!(browse(root.path(), |hit| hit.cwd.as_deref() == Some("/other")).0.len(), 0);
-        let (hits, partial) = browse(root.path(), |hit| hit.cwd.as_deref() == Some("/fixture"));
+        assert_eq!(browse(&one(root.path()), |hit| hit.cwd.as_deref() == Some("/other")).0.len(), 0);
+        let (hits, partial) = browse(&one(root.path()), |hit| hit.cwd.as_deref() == Some("/fixture"));
         assert_eq!((hits.len(), partial), (3, false));
-        let (mut hits, partial) = browse(root.path(), |_| true);
+        let (mut hits, partial) = browse(&one(root.path()), |_| true);
         assert!(partial);
         hits.sort_by(|a, b| a.claude_session_id.cmp(&b.claude_session_id));
         let titles: Vec<_> = hits.iter().map(|hit| hit.title.as_deref()).collect();

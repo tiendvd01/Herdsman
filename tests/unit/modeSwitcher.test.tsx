@@ -17,7 +17,8 @@ vi.mock('@/lib/api', () => ({
 import { api } from '@/lib/api';
 import { modeLabel } from '@/components/composer/ModeSwitcher';
 import { ModelSwitcher } from '@/components/composer/ModelSwitcher';
-import { testSession } from './testSession';
+import { useProviderStore } from '@/stores/useProviderStore';
+import { testProviders, testSession } from './testSession';
 
 beforeAll(() => {
   globalThis.ResizeObserver ??= class {
@@ -31,9 +32,9 @@ beforeAll(() => {
 
 beforeEach(() => vi.mocked(api.sessionSetPermissionMode).mockClear());
 
-function renderPicker(mode: PermissionMode, engine: Engine = 'codex') {
+function renderPicker(mode: PermissionMode, engine: Engine = 'codex', provider_id: string = engine) {
   const qc = new QueryClient();
-  const session = testSession({ engine, model: 'gpt-luna' });
+  const session = testSession({ engine, provider_id, model: 'gpt-luna' });
   const ui = (current: PermissionMode) => (
     <QueryClientProvider client={qc}><TooltipProvider><ModelSwitcher session={session} mode={current} /></TooltipProvider></QueryClientProvider>
   );
@@ -103,6 +104,19 @@ it('turns Bypass on only after a confirmation, and keeps the picker open', async
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
   expect(modes()).toBeTruthy();
 });
+
+it.each([['claude', 'claude', 'Claude'], ['codex', 'codex', 'Codex'], ['claude', 'personal', 'Personal']] as const)(
+  'says for the sessions of which provider Bypass becomes the default (%s, %s)', async (engine, provider, name) => {
+    useProviderStore.setState({ providers: testProviders() });
+    try {
+      renderPicker('ask', engine, provider);
+      await openModes();
+      fireEvent.click(mode('Bypass'));
+      expect(await screen.findByText(new RegExp(`This becomes the default for new ${name} sessions until you change modes\\.`))).toBeTruthy();
+    } finally {
+      useProviderStore.setState(useProviderStore.getInitialState(), true);
+    }
+  });
 
 it('labels modes per engine and shows an unknown mode as stored', () => {
   expect(modeLabel('codex', 'ask')).toBe('Read-only');

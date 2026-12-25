@@ -1,5 +1,5 @@
 use super::St;
-use crate::agent_runtime::{executable, Runtime};
+use crate::agent_runtime::executable;
 use crate::error::{AppError, AppResult};
 use crate::store;
 use serde::Serialize;
@@ -86,8 +86,6 @@ pub async fn binary_integrations(st: St<'_>) -> AppResult<Vec<BinaryIntegration>
         vec![
             hc,
             detect("Node.js", st.node.clone()),
-            detect("Codex", Runtime::Codex.installed(&st)),
-            detect("Claude Code", Runtime::Claude.installed(&st)),
             detect("Neovim", crate::folder_terminal::neovim_on_path()),
             detect("Git", on_path("git")),
             detect(

@@ -6,10 +6,11 @@ import { listSession } from '@/lib/actions';
 import { api, errCode, errMsg } from '@/lib/api';
 import { findModel } from '@/lib/model';
 import { qk } from '@/lib/queries';
-import type { Engine, ModelList, PermissionMode, Session } from '@/lib/types';
-import { useSessionStore } from '@/stores/useSessionStore';
+import type { ModelList, PermissionMode, Session } from '@/lib/types';
+import { useProvider } from '@/stores/useProviderStore';
+import { agentView, useSessionStore } from '@/stores/useSessionStore';
 import { toast } from '@/components/ui/toast';
-import { ModelPicker } from './ModelPicker';
+import { ModelPicker, offeredModels } from './ModelPicker';
 import { ModeSwitcher } from './ModeSwitcher';
 
 export const modelsKey = (sessionId: string) => ['models', sessionId] as const;
@@ -24,12 +25,15 @@ export function useModelList(sessionId: string, enabled = true) {
   });
 }
 
-/** `busy`: a turn runs or starts, so the reasoning level has to stay. */
-export function ModelSwitcher({ session, mode, disabled, busy }: { session: Session; mode: PermissionMode; disabled?: boolean; busy?: boolean }) {
+/** `busy`: a turn runs or starts, so the reasoning level has to stay. `ended`: the agent does not run, so only another provider can be picked. */
+export function ModelSwitcher({ session, mode, disabled, busy, ended, onSwitched }: {
+  session: Session; mode: PermissionMode; disabled?: boolean; busy?: boolean; ended?: boolean; onSwitched?: () => void;
+}) {
   const qc = useQueryClient();
-  const reported = useSessionStore((s) => s.sessions[session.id]?.model);
+  const provider = useProvider(session.provider_id, session.engine);
+  const reported = useSessionStore((s) => agentView(s, session)?.model);
   const hasMessages = useSessionStore((s) => !!s.sessions[session.id]?.items.some(({ kind }) => kind === 'user'));
-  const list = useModelList(session.id);
+  const list = useModelList(session.id, !ended);
   // No model set means the engine default; show which model that actually is.
   const inUse = (reported === undefined ? session.model : reported) ?? list.data?.default_model ?? null;
 
@@ -50,12 +54,14 @@ export function ModelSwitcher({ session, mode, disabled, busy }: { session: Sess
 
   const switchAgent = useMutation({
     mutationKey: qk.switchAgent(session.id),
-    mutationFn: ({ engine, model }: { engine: Engine; model: string }) => api.sessionSwitchAgent(session.id, engine, model),
-    onSuccess: async (switched) => {
+    // `reopen` goes along, because the session has no ended agent any more when this is done.
+    mutationFn: ({ to, model }: { to: string; model: string; reopen?: () => void }) => api.sessionSwitchAgent(session.id, to, model),
+    onSuccess: async (switched, { reopen }) => {
       // These come from the agent, so nothing of the earlier one may stay on view.
       void qc.resetQueries({ queryKey: modelsKey(session.id) });
       void qc.resetQueries({ queryKey: qk.sessionCommands(session.id) });
       await listSession(qc, switched);
+      reopen?.();
     },
     onError: (e) => toast(errMsg(e), 'error'),
   });
@@ -63,7 +69,7 @@ export function ModelSwitcher({ session, mode, disabled, busy }: { session: Sess
   const model = reported ?? session.model ?? list.data?.current ?? null;
   const effort = session.reasoning_effort ?? null;
   const capabilityModel = model ?? (session.engine === 'claude' ? list.data?.default_model : null);
-  const efforts = list.isError ? undefined : findModel(capabilityModel, list.data?.models)?.reasoning_efforts;
+  const efforts = ended ? undefined : findModel(capabilityModel, offeredModels(list, provider, inUse))?.reasoning_efforts;
   const listedModel = list.data?.current ?? list.data?.default_model;
   const defaultEffort = !list.isError && (!model || model === listedModel) ? list.data?.default_reasoning_effort : null;
   const resetAttempt = useRef<string | null>(null);
@@ -98,11 +104,12 @@ export function ModelSwitcher({ session, mode, disabled, busy }: { session: Sess
   }, [busy, changeEffort, changingEffort, disabled, effort, incompatible, list.isFetching, model, session.id]);
 
   return (
-    <ModelPicker engine={session.engine} list={list} disabled={disabled}
+    <ModelPicker provider={provider} list={list} disabled={disabled}
+      locked={!ended ? undefined : provider.removed ? `${provider.name} was removed.` : 'Resume the session to change its model.'}
       pending={changeModel.isPending || changeSpeed.isPending || changingEffort || switchAgent.isPending}
-      onSwitch={session.coordinator_id ? undefined : {
-        projectId: session.project_id, pick: (engine, model) => switchAgent.mutate({ engine, model }),
-        hint: (agent) => hasMessages ? `${agent} gets the conversation so far.` : `Pick a model to go on with ${agent}.`,
+      onSwitch={session.coordinator_id && !(ended && provider.removed) ? undefined : {
+        projectId: session.project_id, pick: (to, model) => switchAgent.mutate({ to, model, reopen: onSwitched }),
+        hint: (name) => hasMessages ? `${name} gets the conversation so far.` : `Pick a model to go on with ${name}.`,
         locked: busy ? 'The agent can change after this turn.' : undefined,
       }}
       model={inUse} onModel={changeModel.mutate}

@@ -4,18 +4,16 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { Client, startSidecar, tmpDataDir } from './helpers.mjs';
-
-const CODEX = fileURLToPath(new URL('./fixtures/fake-codex.mjs', import.meta.url));
+import { Client, fakeCli, launchFile, startSidecar, tmpDataDir } from './helpers.mjs';
 
 function setup(t) {
   const dataDir = fs.realpathSync(tmpDataDir());
-  const codexBinary = path.join(dataDir, 'codex');
-  fs.writeFileSync(codexBinary, `#!/bin/sh\nexec "${process.execPath}" "${codexBinary}.mjs" "$@"\n`, { mode: 0o700 });
-  fs.copyFileSync(CODEX, `${codexBinary}.mjs`);
-  const metaFile = path.join(dataDir, 'sessions/s1/meta.json');
+  const binary = fakeCli(dataDir, 'codex');
+  const dir = path.join(dataDir, 'sessions/s1');
+  const metaFile = path.join(dir, 'meta.json');
   const meta = () => JSON.parse(fs.readFileSync(metaFile, 'utf8'));
+  /** The folder of an account. The first provider of a kind has none of its own. */
+  const home = (provider) => path.join(dataDir, `home-${provider}`);
   let sidecar;
   let client;
   let starts = 0;
@@ -30,14 +28,26 @@ function setup(t) {
     return client.waitFor((event) => event.req === req, 10_000);
   };
   return {
-    meta, command,
-    backgroundTask: `${codexBinary}.mjs.background`,
+    dataDir, dir, home, meta, command,
+    backgroundTask: `${binary}.mjs.background`,
     client: () => client,
-    requests: () => fs.readFileSync(`${codexBinary}.mjs.log`, 'utf8').trim().split('\n').map(JSON.parse),
-    async start(engine) {
-      sidecar = await startSidecar({ dataDir, engine, codexBinary, cwd: dataDir });
+    requests: () => fs.readFileSync(`${binary}.mjs.log`, 'utf8').trim().split('\n').map(JSON.parse),
+    /** Writes a session as it was stored before this start. */
+    store(meta, events) {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(metaFile, JSON.stringify(meta));
+      fs.writeFileSync(path.join(dir, 'events.ndjson'), events.map((event, i) => `${JSON.stringify({ seq: i + 1, ts: i + 1, ...event })}\n`).join(''));
+      starts = events.filter(({ type }) => type === 'session_started').length;
+    },
+    async start(engine, providerId) {
+      const own = providerId && providerId !== engine;
+      if (own) fs.mkdirSync(home(providerId), { recursive: true });
+      sidecar = await startSidecar({
+        dataDir, engine, providerId, binary, cwd: dataDir, env: { ...process.env, CODEX_HOME: '' },
+        providerFile: own && launchFile(dataDir, { env: { CODEX_HOME: home(providerId) } }),
+      });
       client = await Client.connect(sidecar.sock);
-      await client.hello();
+      this.hello = await client.hello();
       await client.subscribe(0);
       starts++;
       await client.waitFor(() => client.events.filter(({ type }) => type === 'session_started').length === starts);
@@ -46,11 +56,11 @@ function setup(t) {
       client.close();
       await sidecar.stop();
     },
-    /** What the app does between two agents. */
-    async switchTo(engine, threadId) {
+    /** What the app does between two agents. Without a provider it is what the app did before there were providers. */
+    async switchTo(engine, threadId, providerId) {
       await this.stop();
-      fs.writeFileSync(metaFile, JSON.stringify({ engine, cwd: dataDir, permission_mode: 'ask', model: null, session_title: 'Title', ...(threadId && { engine_session_id: threadId }) }));
-      await this.start(engine);
+      fs.writeFileSync(metaFile, JSON.stringify({ engine, provider_id: providerId, cwd: dataDir, permission_mode: 'ask', model: null, session_title: 'Title', ...(threadId && { engine_session_id: threadId }) }));
+      await this.start(engine, providerId);
     },
     /** Sends a message and gives back what the agent got. */
     async say(text) {
@@ -151,6 +161,131 @@ test('only messages since the switch can be edited, and the first one brings the
   const answer = await s.client().waitFor((event) => event.type === 'assistant_message' && event.seq > message.seq);
   assert.ok(answer.blocks[0].text.startsWith(`GOT ${RECORD}`));
   assert.doesNotMatch(answer.blocks[0].text, /User: two/);
+});
+
+test('two accounts of one agent keep their own threads, and each learns what the other one did', { timeout: 60_000 }, async (t) => {
+  const s = setup(t);
+  const homes = (requests) => [...new Set(requests.map(({ env }) => env.CODEX_HOME))];
+  await s.start('codex', 'codex');
+  const old = await s.say('remember the word plum');
+  assert.equal(old.got, 'GOT remember the word plum');
+  const first = s.meta().engine_session_id;
+  assert.deepEqual(homes(s.requests()), ['']);
+
+  let before = s.requests().length;
+  await s.switchTo('codex', undefined, 'work');
+  const event = await s.client().waitFor(({ type }) => type === 'agent_switched');
+  assert.deepEqual([event.from, event.to, event.from_provider_id, event.to_provider_id, event.seen_seq], ['codex', 'codex', 'codex', 'work', 0]);
+  assert.equal(s.hello.provider_id, 'work');
+  assert.deepEqual([s.meta().engine, s.meta().provider_id], ['codex', 'work']);
+  await s.stop();
+  await s.start('codex', 'work');
+  assert.equal(s.client().events.filter(({ type }) => type === 'agent_switched').length, 1);
+  assert.deepEqual(s.client().events.filter(({ type }) => type === 'session_started').map((e) => e.provider_id), ['codex', 'work', 'work']);
+
+  const { got } = await s.say('which word?');
+  assert.ok(got.startsWith(`GOT ${RECORD}`) && got.endsWith('which word?'), got);
+  assert.equal(firstEntry(got), 'User: remember the word plum');
+  assert.match(got, /Codex: GOT remember the word plum/);
+  const refused = await s.command({ cmd: 'edit_prompt', id: randomUUID(), before_seq: old.message.seq, text: 'pear' });
+  assert.match(refused.message, /another agent/);
+  assert.deepEqual(homes(s.requests().slice(before)), [s.home('work')]);
+  const second = s.meta().engine_session_id;
+  assert.notEqual(second, first);
+
+  before = s.requests().length;
+  await s.switchTo('codex', first, 'codex');
+  const back = await s.say('go on');
+  assert.equal(firstEntry(back.got), 'User: which word?');
+  const later = s.requests().slice(before);
+  assert.deepEqual(homes(later), ['']);
+  assert.ok(later.some(({ method, params }) => method === 'thread/resume' && params.threadId === first));
+  assert.ok(!later.some(({ method }) => method === 'thread/read' || method === 'thread/start'));
+});
+
+test('a thread of one account is not looked for in another one', { timeout: 30_000 }, async (t) => {
+  const s = setup(t);
+  await s.start('codex', 'codex');
+  await s.say('one');
+  const first = s.meta().engine_session_id;
+  await s.stop();
+  await assert.rejects(s.start('codex', 'work'), /belongs to a different agent/);
+  assert.equal(s.meta().engine_session_id, first);
+});
+
+test('a session from before there were providers belongs to the first one of its kind', { timeout: 30_000 }, async (t) => {
+  const s = setup(t);
+  await s.start('codex');
+  const message = await s.say('one');
+  await s.stop();
+  const { provider_id, ...meta } = s.meta();
+  assert.equal(provider_id, 'codex');
+  const events = fs.readFileSync(path.join(s.dir, 'events.ndjson'), 'utf8').trim().split('\n').map(JSON.parse)
+    .map(({ provider_id, ...event }) => event);
+  s.store(meta, events);
+
+  await s.start('codex', 'codex');
+  assert.ok(!s.client().events.some(({ type }) => type === 'agent_switched'));
+  const id = randomUUID();
+  const edited = await s.command({ cmd: 'edit_prompt', id, before_seq: message.message.seq, text: 'uno' });
+  assert.equal(edited.type, 'ack', edited.message);
+
+  await s.stop();
+  s.store(meta, events);
+  await assert.rejects(s.start('codex', 'work'), /belongs to a different agent/);
+  s.store({ ...meta, provider_id: 'work', engine_session_id: undefined }, events);
+  await s.start('codex', 'work');
+  const event = await s.client().waitFor(({ type }) => type === 'agent_switched');
+  assert.deepEqual([event.from_provider_id, event.to_provider_id], ['codex', 'work']);
+});
+
+test('a conversation that no agent has run yet belongs to the one that starts, or to the one that the app names', { timeout: 30_000 }, async (t) => {
+  const events = [
+    { type: 'user_message', text: 'Plan the work', source: 'app', codex_turn_id: 'turn-1' },
+    { type: 'assistant_message', message_id: 'm1', blocks: [{ kind: 'text', text: 'Step 1, step 2' }] },
+  ];
+  const own = setup(t);
+  fs.mkdirSync(path.join(own.dataDir, 'codex.mjs.home/test-threads'), { recursive: true });
+  fs.writeFileSync(path.join(own.dataDir, 'codex.mjs.home/test-threads/thread-1'), '');
+  own.store({ engine_session_id: 'thread-1' }, [...events, { type: 'codex_history_imported' }]);
+  await own.start('codex', 'codex');
+  const edited = await own.command({ cmd: 'edit_prompt', id: randomUUID(), before_seq: 1, text: 'Plan it again' });
+  assert.equal(edited.type, 'ack', edited.message);
+  assert.ok(!own.client().events.some(({ type }) => type === 'agent_switched'));
+
+  const other = setup(t);
+  other.store({ engine: 'codex', provider_id: 'work', previous: { engine: 'claude', provider_id: 'personal' }, permission_mode: 'ask', model: null }, events);
+  await other.start('codex', 'work');
+  const event = await other.client().waitFor(({ type }) => type === 'agent_switched');
+  assert.deepEqual([event.from, event.to, event.from_provider_id, event.to_provider_id, event.seen_seq], ['claude', 'codex', 'personal', 'work', 0]);
+  const refused = await other.command({ cmd: 'edit_prompt', id: randomUUID(), before_seq: 1, text: 'Plan it again' });
+  assert.match(refused.message, /another agent/);
+  const { got } = await other.say('do step 2');
+  assert.equal(firstEntry(got), 'User: Plan the work');
+  assert.match(got, /Claude: Step 1, step 2/);
+});
+
+test('waiting messages lose a reasoning level that is of another kind of agent, and keep that of the same kind', { timeout: 30_000 }, async (t) => {
+  const s = setup(t);
+  const queueFile = path.join(s.dir, 'prompt-queue.json');
+  /** Goes to another provider while a message waits, and gives back its reasoning level. */
+  async function withQueue(id, ...provider) {
+    await s.stop();
+    fs.writeFileSync(queueFile, JSON.stringify({
+      entries: [{ id, text: 'two', attachments: [], effort: 'max', source: 'app', state: 'waiting' }], seen: [id], reason: null,
+    }));
+    await s.switchTo(...provider);
+    return JSON.parse(fs.readFileSync(queueFile, 'utf8')).entries[0].effort;
+  }
+  await s.start('echo');
+  await s.say('one');
+  const id = randomUUID();
+  assert.equal(await withQueue(id, 'codex', undefined, 'work'), undefined);
+  await s.command({ cmd: 'resume_prompt_queue' });
+  const sent = await s.client().waitFor((event) => event.submission_id === id);
+  assert.equal(sent.type, 'user_message', sent.message);
+
+  assert.equal(await withQueue(randomUUID(), 'codex', undefined, 'codex'), 'max');
 });
 
 test('shutdown_if_idle leaves a busy agent alone and stops an idle one', { timeout: 30_000 }, async (t) => {

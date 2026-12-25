@@ -1,4 +1,6 @@
 // In hội thoại dạng chữ dễ đọc ra terminal, để `hc read` / `hc attach` vẫn có ý nghĩa.
+import { KINDS } from './providers/index.mjs';
+
 const DIM = '\x1b[2m';
 const BOLD = '\x1b[1m';
 const CYAN = '\x1b[36m';
@@ -15,7 +17,7 @@ export function printEvent(ev, engine) {
   const out = process.stdout;
   switch (ev.type) {
     case 'session_started':
-      out.write(`${DIM}── herdsman-agent · ${ev.engine} · ${ev.cwd} · mode=${ev.permission_mode}${ev.resumed ? ' · resumed' : ''}${RESET}\n`);
+      out.write(`${DIM}── herdsman-agent · ${KINDS[ev.engine].label} · ${ev.cwd} · mode=${ev.permission_mode}${ev.resumed ? ' · resumed' : ''}${RESET}\n`);
       break;
     case 'user_message':
       out.write(`\n${BOLD}${CYAN}› ${ev.text}${RESET}\n`);

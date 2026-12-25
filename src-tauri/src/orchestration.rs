@@ -104,6 +104,8 @@ fn list(st: &AppState, db: &Connection, coordinator: &str) -> AppResult<Vec<Work
 pub(crate) struct WorkerView {
     #[serde(flatten)]
     worker: Worker,
+    /// None until the worker has a session.
+    provider_id: Option<String>,
     model: Option<String>,
     pending: Vec<Value>,
 }
@@ -121,6 +123,7 @@ fn views(st: &AppState, coordinator: &str) -> AppResult<Vec<WorkerView>> {
             let Some(session) = session else {
                 return Ok(WorkerView {
                     worker,
+                    provider_id: None,
                     model: None,
                     pending: Vec::new(),
                 });
@@ -138,6 +141,7 @@ fn views(st: &AppState, coordinator: &str) -> AppResult<Vec<WorkerView>> {
                 .and_then(|meta| meta["model"].as_str().map(str::to_owned));
             Ok(WorkerView {
                 worker,
+                provider_id: Some(session.provider_id),
                 model: saved.or(session.model),
                 pending,
             })
@@ -475,6 +479,7 @@ async fn base_branch(coordinator: &Session) -> AppResult<String> {
 async fn launch(
     st: &Arc<AppState>,
     coordinator: &Session,
+    provider: &str,
     mode: &str,
     worker: &Worker,
 ) -> AppResult<()> {
@@ -487,7 +492,7 @@ async fn launch(
         st,
         project,
         place,
-        &worker.engine,
+        provider,
         Some(mode),
         Some(&worker.title),
         None,
@@ -695,9 +700,19 @@ pub(crate) async fn call(
             }
             // Refuse now. The coordinator would end its turn and wait for a worker that cannot start.
             base_branch(&session).await?;
+            // After the reservation, so that a repeated request gets its worker.
             let (worker, is_new) = reserve(&st.db.lock(), &session.id, &input)?;
             let receipt = serde_json::to_value(&worker)?;
             if is_new {
+                // The account of the coordinator when it has this agent.
+                let provider = crate::providers::for_task(&st.db.lock(), &input.engine, Some(&session.provider_id));
+                let provider = match provider {
+                    Ok(provider) => provider,
+                    Err(error) => {
+                        fail(st, &worker.id, AppError::new(&error.code, error.message.clone()));
+                        return Err(error);
+                    }
+                };
                 changed(st);
                 let st = st.clone();
                 tokio::spawn(async move {
@@ -705,7 +720,7 @@ pub(crate) async fn call(
                         mode @ ("auto" | "accept_edits") => mode,
                         _ => "ask",
                     };
-                    if let Err(error) = launch(&st, &session, mode, &worker).await {
+                    if let Err(error) = launch(&st, &session, &provider, mode, &worker).await {
                         fail(&st, &worker.id, error);
                     }
                 });
@@ -852,6 +867,76 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_worker_gets_the_provider_of_its_coordinator_when_it_has_the_agent() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path().canonicalize().unwrap();
+        let repo = root.join("repo");
+        std::fs::create_dir(&repo).unwrap();
+        for args in [&["init", "-qb", "main"][..], &["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "--allow-empty", "-m", "Initial"]] {
+            git::git(&repo, args).await.unwrap();
+        }
+        let program = root.join("cli");
+        std::fs::write(&program, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let st = Arc::new(AppState::new(Box::new(|_, _| {}), store::open_memory().unwrap(), root.join("data"), None, None, Default::default()));
+        let set = |id: String, change: Value| {
+            let st = st.clone();
+            async move { crate::providers::change(&st, &id, change.as_object().unwrap().clone()).await.unwrap() }
+        };
+        for id in ["claude", "codex"] {
+            set(id.into(), json!({"enabled": false})).await;
+        }
+        let mut accounts = Vec::new();
+        for (engine, name) in [("codex", "First"), ("codex", "Second"), ("claude", "Personal")] {
+            let home = root.join(name);
+            let id = crate::providers::add(&st.db.lock(), engine, name, None, home.to_str()).unwrap().id;
+            set(id.clone(), json!({"binary": program})).await;
+            // The start fails with the name of the provider, before anything is made.
+            std::fs::remove_dir(home).unwrap();
+            accounts.push(id);
+        }
+        // The coordinator has the Codex account that is not the first one.
+        let first = crate::providers::for_task(&st.db.lock(), "codex", None).unwrap();
+        let own = accounts.iter().find(|id| id.as_str() != first && *id != &accounts[2]).unwrap();
+        let coordinator = {
+            let db = st.db.lock();
+            let project = store::project_add(&db, "Demo", repo.to_str().unwrap()).unwrap();
+            store::session_insert(&db, &Folder::project(&project), own, "auto", None).unwrap()
+        };
+        let start = |key: &str, engine: &str| {
+            let args = json!({"request_id": key, "title": "Check the docs", "spec": "Review and report.", "engine": engine});
+            call(&st, coordinator.clone(), "worker_start", args)
+        };
+        async fn failure(st: &AppState, id: &Value) -> String {
+            for _ in 0..50 {
+                let worker = get(&st.db.lock(), id.as_str().unwrap()).unwrap();
+                if worker.state == "failed" {
+                    return worker.result.unwrap();
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            panic!("the worker did not fail");
+        }
+
+        let same = start("same", "codex").await.unwrap()["id"].clone();
+        let name = if own == &accounts[0] { "First" } else { "Second" };
+        let result = failure(&st, &same).await;
+        assert!(result.contains(&format!("config folder of {name} ")), "{result}");
+        let other = start("other", "claude").await.unwrap()["id"].clone();
+        let result = failure(&st, &other).await;
+        assert!(result.contains("config folder of Personal "), "{result}");
+
+        set(accounts[2].clone(), json!({"enabled": false})).await;
+        let error = start("off", "claude").await.unwrap_err();
+        assert_eq!((error.code.as_str(), error.message.as_str()), ("provider_off", "Claude is turned off in Herdsman. No Claude provider is on."));
+        let off: Vec<_> = list(&st, &st.db.lock(), &coordinator.id).unwrap().into_iter().filter(|worker| worker.state != "failed").collect();
+        assert!(off.is_empty(), "the request ends as a start that failed");
+        // A repeated request gets its worker, also when no provider has its agent any more.
+        assert_eq!(start("other", "claude").await.unwrap()["id"], other);
+    }
+
+    #[tokio::test]
     async fn workers_get_separate_worktrees_and_keep_reports_after_reopening() {
         let (Some(hc_bin), Some(node)) = (
             crate::hc::find_hc(),
@@ -927,11 +1012,8 @@ mod tests {
             branch: Some("feature".into()),
         };
         let coordinator = store::session_insert(&db, &folder, "codex", "auto", None).unwrap();
-        let (mut first, _) = reserve(&db, &coordinator.id, &input("first", "claude")).unwrap();
-        let (mut second, _) = reserve(&db, &coordinator.id, &input("second", "codex")).unwrap();
-        // Run the real worktree, sidecar and prompt queue without making model requests.
-        first.engine = "echo".into();
-        second.engine = "echo".into();
+        let (first, _) = reserve(&db, &coordinator.id, &input("first", "claude")).unwrap();
+        let (second, _) = reserve(&db, &coordinator.id, &input("second", "codex")).unwrap();
         let st = Arc::new(AppState::new(
             Box::new(|_, _| {}),
             db,
@@ -944,9 +1026,10 @@ mod tests {
                 .unwrap(),
         ));
 
+        // Run the real worktree, sidecar and prompt queue without making model requests.
         let (first_launch, second_launch) = tokio::join!(
-            launch(&st, &coordinator, "ask", &first),
-            launch(&st, &coordinator, "ask", &second),
+            launch(&st, &coordinator, "echo", "ask", &first),
+            launch(&st, &coordinator, "echo", "ask", &second),
         );
         let read = |id| get(&st.db.lock(), id).unwrap();
         let first = read(&first.id);

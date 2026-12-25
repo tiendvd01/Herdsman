@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { conversationRecord, isCommand, RECORD_BYTES } from '../src/handoff.mjs';
+import { conversationRecord, eventsByAgent, isCommand, RECORD_BYTES } from '../src/handoff.mjs';
 
 /** A log with these events, numbered from 1. */
 const logOf = (...events) => ({ readFrom: () => events.map((event, i) => ({ ...event, seq: i + 1 }))[Symbol.iterator]() });
@@ -51,6 +51,17 @@ test('the record holds the questions of the agent with their answers, but no sec
     'Codex asked: Which files?\nUser: Docs, Tests\nToken?\nUser: [secret answer]',
     'Codex asked: Any notes?\nUser: [skipped]', 'Codex asked: Go on?\nUser: [not answered]',
   ]);
+});
+
+test('every event belongs to the provider of its time, also in a log that names only the kind or nobody', () => {
+  const owners = (log, unnamed) => [...eventsByAgent(log, unnamed)].map(([, id, engine]) => `${id} (${engine})`);
+  const between = (from, to) => ({ ...switched('claude', 'claude'), from_provider_id: from, to_provider_id: to });
+  assert.deepEqual(owners(logOf(user('one'), { ...started('claude'), provider_id: 'personal' }, between('personal', 'work'), user('two'))),
+    ['personal (claude)', 'personal (claude)', 'work (claude)', 'work (claude)']);
+  assert.deepEqual(owners(logOf(user('imported'), between('personal', 'work'))), ['personal (claude)', 'work (claude)']);
+  assert.deepEqual(owners(logOf(started('claude'), switched('claude', 'codex'))), ['claude (claude)', 'codex (codex)']);
+  const unnamed = logOf(user('imported'), { type: 'session_started', resumed: false });
+  assert.deepEqual(owners(unnamed, ['personal', 'claude']), ['personal (claude)', 'personal (claude)']);
 });
 
 test('a history that starts before the agent belongs to that agent', () => {

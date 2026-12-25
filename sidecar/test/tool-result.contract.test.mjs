@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createCodexActivity } from '../src/engines/codex-activity.mjs';
+import { createCodexActivity } from '../src/providers/codex/activity.mjs';
 import { EventLog } from '../src/eventlog.mjs';
 import { prepareToolResult, toolResult } from '../src/tool-result.mjs';
 
