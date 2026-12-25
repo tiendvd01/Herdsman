@@ -7,27 +7,31 @@ Defines how the user finds and handles GitHub pull requests and issues in the ap
 ## Requirements
 
 ### Requirement: Add to chat adds only the link
-The details of a pull request or an issue, and each row of the Issues screen, SHALL offer "Add to chat". It SHALL add only the link of the item to the end of the message box of the chat on view in the current project, and SHALL show that chat. For a notification about a mention in a comment, the link SHALL be that of the comment, or that of the issue when the comment cannot be read. It SHALL NOT start a session or send anything. When no project is open, it SHALL say so and add nothing.
+The details of a pull request or an issue, and each row of the Issues screen, SHALL offer "Add to chat". It SHALL let the user pick a session or a new session of an open project, the projects of the item's repository first. It SHALL add only the link of the item to the end of the message box of the picked chat and show that chat. It SHALL NOT start a session or send anything.
 
-#### Scenario: Pull request
-- **WHEN** the user chooses "Add to chat" in the details of pull request acme/api #4
-- **THEN** the message box of the chat on view ends with https://github.com/acme/api/pull/4, and that chat is shown
+#### Scenario: Session
+- **WHEN** the user adds pull request acme/api #4 to the session "Fix the save"
+- **THEN** the message box of that session ends with https://github.com/acme/api/pull/4, and that session is shown
+
+#### Scenario: New session
+- **WHEN** the user adds pull request acme/api #4 to a new session of a project
+- **THEN** a new session chat of that project is shown with only the link in its message box, and no session starts before the user sends the message
+
+#### Scenario: Projects of the repository first
+- **WHEN** two projects are open and only the second one has the repository of the item
+- **THEN** the sessions of the second project are listed first
 
 #### Scenario: Mention in a comment
 - **WHEN** the user adds a notification about a comment that mentions them in issue acme/api #42
-- **THEN** only the link of that comment is added
+- **THEN** only the link of that comment is added, or that of the issue when the comment cannot be read
 
 #### Scenario: Assignment
 - **WHEN** the user adds a notification about their assignment to issue acme/api #42
 - **THEN** only https://github.com/acme/api/issues/42 is added
 
-#### Scenario: Nothing is sent
-- **WHEN** the link is in the message box
-- **THEN** no session starts, and the agent gets nothing before the user sends the message
-
 #### Scenario: No open project
 - **WHEN** no project is open
-- **THEN** the app says to open one, and nothing is added
+- **THEN** "Add to chat" says to open one, and nothing is added
 
 ### Requirement: Deleting notifications asks first
 The system SHALL ask for confirmation before it deletes pull request notifications. The confirmation SHALL say that deleted notifications do not come back and that new activity still appears.
