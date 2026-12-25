@@ -77,7 +77,7 @@ it('keeps the draft and the authors while a session goes from Claude to Codex', 
 
   events(say('Do step 2'), answer('Step 2 is done'), { type: 'status', state: 'idle', kind: null });
   await screen.findByText('Step 2 is done');
-  const author = (text: string) => screen.getByText(text).closest('[data-quote-author]')?.getAttribute('data-quote-author');
+  const author = (text: string) => screen.getByText(text).closest('[data-cite-author]')?.getAttribute('data-cite-author');
   expect([author('Here is the plan'), author('Step 2 is done')]).toEqual(['Claude', 'Codex']);
   expect(screen.getAllByRole('button', { name: 'Edit message' })).toHaveLength(1);
   const own = within(screen.getByRole('region', { name: 'Conversation' })).getByText('Do step 2');
@@ -136,8 +136,8 @@ it('says from which account to which one a session went, by their present names'
   await show(testSession({ provider_id: 'personal' }), [start('claude'), say('Plan it'), answer('The plan'), go('claude', 'personal'), start('personal'), say('Do step 1'), answer('Done')]);
   expect(await screen.findByText('Switched from Claude to Personal')).toBeTruthy();
   // The names of the accounts stay out of what goes to the agents.
-  expect(screen.getByText('The plan').closest('[data-quote-author]')?.getAttribute('data-quote-author')).toBe('Claude');
-  expect(screen.getByText('Done').closest('[data-quote-author]')?.getAttribute('data-quote-author')).toBe('Claude');
+  expect(screen.getByText('The plan').closest('[data-cite-author]')?.getAttribute('data-cite-author')).toBe('Claude');
+  expect(screen.getByText('Done').closest('[data-cite-author]')?.getAttribute('data-cite-author')).toBe('Claude');
   await waitFor(() => expect(messageBox().placeholder).toContain('Message Claude'));
   // Only Personal can take a message back.
   expect(screen.getAllByRole('button', { name: 'Edit message' })).toHaveLength(1);

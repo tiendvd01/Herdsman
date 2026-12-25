@@ -18,7 +18,8 @@ import { toast } from '@/components/ui/toast';
 import { Attachment, AttachmentContent, AttachmentDescription, AttachmentMedia, AttachmentTitle } from '@/components/ui/attachment';
 import { Bubble, BubbleContent } from '@/components/ui/bubble';
 import { Message, MessageContent, MessageFooter } from '@/components/ui/message';
-import { MessageQuote } from './MessageQuote';
+import { CitationCard } from './CitationCard';
+import { CITATION_CONTEXT, CITATION_TEXT_MAX, citationsPlainText, readCitations, type Citation } from '@/lib/citations';
 import { MessageScroller, MessageScrollerButton, MessageScrollerViewport, useMessageScroller } from './MessageScroller';
 import { Reasoning } from './Reasoning';
 import { Spinner } from '@/components/ui/spinner';
@@ -51,12 +52,9 @@ function attachmentCountLabel(attachments: ChatAttachment[]) {
 
 export type ConversationTranscript = Pick<SessionView, 'items' | 'streaming'>;
 
-export type ConversationQuote = {
-  rowKey: string;
-  author: string;
-  excerpt: string;
-  kind: 'reply' | 'selection';
-};
+/** Adds a citation to the message box; `comment` opens its comment field. */
+export type CiteMessage = (citation: Omit<Citation, 'id'>, options: { comment: boolean }) => void;
+type JumpToCitation = (source: string, text: string) => void;
 
 function quoteExcerpt(text: string) {
   const excerpt = text.trim();
@@ -64,7 +62,13 @@ function quoteExcerpt(text: string) {
   return excerpt.slice(0, 420).trimEnd().replace(/[\uD800-\uDBFF]$/, '') + '…';
 }
 
-type SelectionAction = { quote: ConversationQuote; left: number; top: number };
+/** A user's message as Find reads it: the comments of its citations, then its text, in the order they show. */
+function findableText(message: string) {
+  const { text, citations } = readCitations(message);
+  return [...citations.flatMap(({ comment }) => comment ? [comment] : []), text].join('\n');
+}
+
+type SelectionAction = { citation: Omit<Citation, 'id'>; left: number; top: number };
 
 function switchLine({ from, to }: Extract<Item, { kind: 'switch' }>, providers: Provider[]) {
   const name = ({ engine, provider }: typeof from) => findProvider(providers, provider, engine).name;
@@ -73,7 +77,7 @@ function switchLine({ from, to }: Extract<Item, { kind: 'switch' }>, providers: 
 
 const estimatedRowHeight = 120;
 
-export function MessageList({ sessionId, visible = true, projectId, provider, workDir, working, agentName, transcript, workers, sendCount, onEditMessage, onFork, onQuote, jumpToQuoteRef }: {
+export function MessageList({ sessionId, visible = true, projectId, provider, workDir, working, agentName, transcript, workers, sendCount, onEditMessage, onFork, onCite, jumpToCitationRef }: {
   sessionId: string;
   visible?: boolean;
   /** Set for the conversation of a session, whose reading position is kept. */
@@ -88,8 +92,9 @@ export function MessageList({ sessionId, visible = true, projectId, provider, wo
   sendCount?: number;
   onEditMessage?: (text: string, seq: number) => void;
   onFork?: (throughSeq: number) => Promise<void>;
-  onQuote?: (quote: ConversationQuote) => void;
-  jumpToQuoteRef?: Ref<(rowKey: string) => boolean>;
+  onCite?: CiteMessage;
+  /** Shows the passage of a citation; false when its message is gone. */
+  jumpToCitationRef?: Ref<(source: string, text: string) => boolean>;
 }) {
   const items = useSessionStore((s) => transcript ? transcript.items : s.sessions[sessionId]?.items);
   const { rows: history } = useMemo(() => conversationRows(items, workers, provider), [items, workers, provider]);
@@ -246,39 +251,49 @@ export function MessageList({ sessionId, visible = true, projectId, provider, wo
     findInput.current?.focus();
     findInput.current?.select();
   });
-  const pendingQuote = useRef<string | undefined>(undefined);
+  const pendingJump = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
-    if (pendingQuote.current === undefined) return;
-    const index = conversation.findIndex((row) => row.key === pendingQuote.current);
-    pendingQuote.current = undefined;
+    if (pendingJump.current === undefined) return;
+    const index = conversation.findIndex((row) => row.key === pendingJump.current);
+    pendingJump.current = undefined;
     if (index !== -1) v.scrollToIndex(index, { align: 'center' });
   }, [conversation, v]);
-  useImperativeHandle(jumpToQuoteRef, () => (rowKey) => {
-    const row = history.find((row) => row.key === rowKey);
-    if (!row) return false;
-    readingAnchor.current = undefined;
-    stick.current = false;
-    parentRef.current?.focus({ preventScroll: true });
-    const index = conversation.indexOf(row);
-    if (index !== -1) v.scrollToIndex(index, { align: 'center' });
-    else if (row.foldKey) {
-      pendingQuote.current = rowKey;
-      setOpen(row.foldKey, true);
-    }
-    return true;
-  }, [conversation, history, setOpen, stick, v]);
+  // The passage to highlight once its row is on screen.
+  const [cited, setCited] = useState<{ rowKey: string; text: string }>();
+  const jump = useRef<(source: string, text: string) => boolean>(() => false);
+  useLayoutEffect(() => {
+    jump.current = (rowKey, text) => {
+      const row = history.find((row) => row.key === rowKey);
+      if (!row) return false;
+      readingAnchor.current = undefined;
+      stick.current = false;
+      parentRef.current?.focus({ preventScroll: true });
+      setCited({ rowKey, text });
+      const index = conversation.indexOf(row);
+      if (index !== -1) v.scrollToIndex(index, { align: 'center' });
+      else if (row.foldKey) {
+        pendingJump.current = rowKey;
+        setOpen(row.foldKey, true);
+      }
+      return true;
+    };
+  });
+  useImperativeHandle(jumpToCitationRef, () => (source, text) => jump.current(source, text), []);
+  const jumpFromCard = useCallback<JumpToCitation>((source, text) => {
+    if (!jump.current(source, text)) toast('The cited message is no longer in this conversation.', 'error');
+  }, []);
 
   const [selectionAction, setSelectionAction] = useState<SelectionAction>();
   useEffect(() => {
     const viewport = parentRef.current;
     const scope = findScope.current;
-    if (!onQuote || !viewport || !scope) return;
+    if (!onCite || !viewport || !scope) return;
     function updateSelection() {
       const selection = window.getSelection();
       const range = selection?.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0) : undefined;
       const contentOf = (node: Node) => {
         const element = node instanceof Element ? node : node.parentElement;
-        return element?.closest('button, [role="button"]') ? null : element?.closest<HTMLElement>('[data-quote-row]');
+        return element?.closest('button, [role="button"], [data-find-ignore]') ? null : element?.closest<HTMLElement>('[data-cite-row]');
       };
       const content = range && contentOf(range.startContainer);
       if (!range || !content || content !== contentOf(range.endContainer) || !viewport?.contains(content)
@@ -286,19 +301,29 @@ export function MessageList({ sessionId, visible = true, projectId, provider, wo
         setSelectionAction(undefined);
         return;
       }
-      const excerpt = quoteExcerpt(selection?.toString() ?? '');
-      const rowKey = content.dataset.quoteRow;
-      const author = content.dataset.quoteAuthor;
+      const text = selection?.toString().trim() ?? '';
+      const source = content.dataset.citeRow;
+      const author = content.dataset.citeAuthor;
       const bounds = range.getBoundingClientRect();
       const frame = viewport.getBoundingClientRect();
-      if (!scope || !excerpt || !rowKey || !author || bounds.bottom < frame.top || bounds.top > frame.bottom) {
+      if (!scope || !text || !source || !author || bounds.bottom < frame.top || bounds.top > frame.bottom) {
         setSelectionAction(undefined);
         return;
       }
+      // The words around the passage, as the message shows them.
+      const around = (edge: 'start' | 'end') => {
+        const part = document.createRange();
+        part.selectNodeContents(content);
+        if (edge === 'start') part.setEnd(range.startContainer, range.startOffset);
+        else part.setStart(range.endContainer, range.endOffset);
+        return part.toString().replace(/\s+/g, ' ');
+      };
+      const before = around('start').slice(-CITATION_CONTEXT).trimStart();
+      const after = around('end').slice(0, CITATION_CONTEXT).trimEnd();
       const anchor = scope.getBoundingClientRect();
       setSelectionAction({
-        quote: { rowKey, author, excerpt, kind: 'selection' },
-        left: Math.max(8, Math.min(bounds.left - anchor.left, anchor.width - 128)),
+        citation: { source, author, text, ...(before.trim() && { before }), ...(after.trim() && { after }) },
+        left: Math.max(8, Math.min(bounds.left - anchor.left, anchor.width - (text.length > CITATION_TEXT_MAX ? 240 : 96))),
         top: Math.max(frame.top - anchor.top, Math.min(bounds.top - 32, frame.bottom - 32) - anchor.top),
       });
     }
@@ -311,7 +336,7 @@ export function MessageList({ sessionId, visible = true, projectId, provider, wo
       viewport.removeEventListener('scroll', updateSelection);
       window.removeEventListener('resize', updateSelection);
     };
-  }, [findScope, onQuote, sessionId]);
+  }, [findScope, onCite, sessionId]);
   const needle = finding ? query.trim() : '';
   const streamingText = useSessionStore((s) => needle
     ? (transcript ? transcript.streaming : s.sessions[sessionId]?.streaming)?.text ?? ''
@@ -325,7 +350,8 @@ export function MessageList({ sessionId, visible = true, projectId, provider, wo
       const text = item?.kind === 'assistant'
         ? item.blocks.slice(row.blockStart, row.blockEnd).map((block) => block.text).join('')
         : item?.kind === 'question' ? item.questions.flatMap(({ question, answers = [] }) => [question, ...answers]).join('\n')
-        : item?.kind === 'user' || item?.kind === 'notice' ? item.text : item?.kind === 'switch' ? switchLine(item, providers) : '';
+        : item?.kind === 'user' ? findableText(item.text)
+        : item?.kind === 'notice' ? item.text : item?.kind === 'switch' ? switchLine(item, providers) : '';
       findText(text, needle).forEach((_, occurrence) => found.push({ key: row.key, foldKey: row.foldKey, occurrence }));
     });
     return found;
@@ -406,6 +432,35 @@ export function MessageList({ sessionId, visible = true, projectId, provider, wo
     }
     return () => { highlight.delete(range); };
   }, [items, matchMounted, matchRow, matchedStreamText, occurrence, query]);
+  const citedRow = cited ? conversation.findIndex((row) => row.key === cited.rowKey) : -1;
+  const citedMounted = rows.some((row) => row.index === citedRow);
+  useLayoutEffect(() => {
+    if (!cited || !citedMounted) return;
+    const viewport = parentRef.current;
+    const row = innerRef.current?.querySelector<HTMLElement>(`[data-index="${citedRow}"]`);
+    // A reply cites the start of a long message, cut with an ellipsis.
+    const range = row && typeof Highlight !== 'undefined' && CSS.highlights
+      ? renderedMatches(row, cited.text.replace(/…$/u, ''), 0, { loose: true })[0] : undefined;
+    if (!range || !viewport) {
+      setCited(undefined);
+      return;
+    }
+    const name = 'conversation-citation';
+    const highlights = CSS.highlights;
+    const highlight = new Highlight();
+    highlight.add(range);
+    highlights.set(name, highlight);
+    const bounds = range.getBoundingClientRect?.();
+    const frame = viewport.getBoundingClientRect();
+    if (bounds?.height && (bounds.top < frame.top || bounds.bottom > frame.bottom)) {
+      viewport.scrollTop += bounds.top - frame.top - viewport.clientHeight / 2;
+    }
+    const timer = window.setTimeout(() => setCited(undefined), 2000);
+    return () => {
+      window.clearTimeout(timer);
+      if (highlights.get(name) === highlight) highlights.delete(name);
+    };
+  }, [cited, citedMounted, citedRow]);
 
   return (
     <MessageScroller ref={findScope} data-find-in-view="">
@@ -462,14 +517,15 @@ export function MessageList({ sessionId, visible = true, projectId, provider, wo
                   ) : entry ? (
                     <Row transcript={transcript} sessionId={sessionId} index={entry.index} blockStart={entry.blockStart} blockEnd={entry.blockEnd}
                       turnStart={entry.turnStart} workDir={workDir} startsReply={startsReply} onSelect={selectImage} openFile={openFile} onEditMessage={onEditMessage} lockedSeq={lockedSeq}
-                      rowKey={entry.key} agentName={agentName} onQuote={transcript ? undefined : onQuote} onFileDiffOpen={preserveScrollOnFileOpen}
+                      rowKey={entry.key} agentName={agentName} onCite={transcript ? undefined : onCite} onFileDiffOpen={preserveScrollOnFileOpen}
+                      onJumpToCitation={transcript ? undefined : jumpFromCard}
                       onFork={transcript ? undefined : onFork} open={disclosures.get(entry.key)} setOpen={setOpen} />
                   ) : sending && row.index === count ? (
                     <Message>
                       <MessageContent>
                         <ItemView item={{ kind: 'user', key: String(row.key), source: sending.source ?? 'app', ts: 0,
                           text: sending.text, images: sending.attachments }}
-                          sessionId={sessionId} onSelect={selectImage} openFile={openFile} sending />
+                          sessionId={sessionId} onSelect={selectImage} openFile={openFile} onJumpToCitation={jumpFromCard} sending />
                       </MessageContent>
                     </Message>
                   ) : (
@@ -487,16 +543,17 @@ export function MessageList({ sessionId, visible = true, projectId, provider, wo
         </div>
         <ImagePreview image={selection} onClose={closeImage} />
       </MessageScrollerViewport>
-      {onQuote && selectionAction && (
+      {onCite && selectionAction && (
         <Button type="button" variant="outline" size="sm" className="absolute z-20 shadow-sm"
           style={{ top: selectionAction.top, left: selectionAction.left }}
+          disabled={selectionAction.citation.text.length > CITATION_TEXT_MAX}
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => {
-            onQuote(selectionAction.quote);
+            onCite(selectionAction.citation, { comment: true });
             window.getSelection()?.removeAllRanges();
             setSelectionAction(undefined);
           }}>
-          <Quote aria-hidden="true" /> Add to chat
+          <Quote aria-hidden="true" /> {selectionAction.citation.text.length > CITATION_TEXT_MAX ? 'Selection is too long to cite' : 'Cite'}
         </Button>
       )}
       {awayFromLatest && (
@@ -533,7 +590,7 @@ function TurnSummary({ end, collapsible, open, onToggle }: {
   );
 }
 
-const Row = memo(function Row({ transcript, sessionId, index, blockStart, blockEnd, turnStart, workDir, startsReply, onSelect, openFile, rowKey, open, setOpen, onEditMessage, lockedSeq, onFork, onQuote, agentName, onFileDiffOpen }: ItemPosition & {
+const Row = memo(function Row({ transcript, sessionId, index, blockStart, blockEnd, turnStart, workDir, startsReply, onSelect, openFile, rowKey, open, setOpen, onEditMessage, lockedSeq, onFork, onCite, onJumpToCitation, agentName, onFileDiffOpen }: ItemPosition & {
   turnStart?: number;
   workDir?: string;
   transcript?: ConversationTranscript;
@@ -541,7 +598,8 @@ const Row = memo(function Row({ transcript, sessionId, index, blockStart, blockE
   startsReply: boolean;
   rowKey: string;
   agentName: string;
-  onQuote?: (quote: ConversationQuote) => void;
+  onCite?: CiteMessage;
+  onJumpToCitation?: JumpToCitation;
   onFork?: (throughSeq: number) => Promise<void>;
   onEditMessage?: (text: string, seq: number) => void;
   lockedSeq: number;
@@ -559,7 +617,8 @@ const Row = memo(function Row({ transcript, sessionId, index, blockStart, blockE
     ? item.blocks.slice(blockStart, blockEnd).filter((block) => block.kind === 'text').map((block) => block.text).join('\n\n')
     : '';
   const author = item.kind !== 'user' ? (item.kind === 'assistant' && item.engine ? ENGINE_LABEL[item.engine] : agentName) : item.source === 'worker' ? 'Herdsman' : 'You';
-  const excerpt = !onQuote ? '' : quoteExcerpt(text) || (item.kind === 'user' && item.images.length
+  const message = item.kind === 'user' ? readCitations(text) : undefined;
+  const excerpt = !onCite ? '' : quoteExcerpt(message?.text ?? text) || (item.kind === 'user' && item.images.length
     ? attachmentCountLabel(item.images) : '');
   return (
     <>
@@ -570,14 +629,14 @@ const Row = memo(function Row({ transcript, sessionId, index, blockStart, blockE
             <TurnChanges sessionId={sessionId} transcript={transcript} workDir={workDir} start={turnStart} end={index}
               disclosure={{ open, onOpenChange: (next) => setOpen(rowKey, next) }} onFileOpen={onFileDiffOpen} />
           )}
-          <div className="contents" data-quote-row={excerpt ? rowKey : undefined} data-quote-author={excerpt ? author : undefined}>
+          <div className="contents" data-cite-row={excerpt ? rowKey : undefined} data-cite-author={excerpt ? author : undefined}>
             <ItemView item={item} sessionId={sessionId} blockStart={blockStart} blockEnd={blockEnd} onSelect={onSelect} openFile={openFile}
-              disclosure={{ open, onOpenChange: (next) => setOpen(rowKey, next) }} />
+              onJumpToCitation={onJumpToCitation} disclosure={{ open, onOpenChange: (next) => setOpen(rowKey, next) }} />
           </div>
           {(item.kind === 'user' || item.kind === 'assistant') && (
-            <MessageActions text={text} ts={item.ts} onEdit={item.kind === 'user' && item.source !== 'steer' && item.source !== 'worker' && text.trim() && seq != null && seq > lockedSeq && !transcript && onEditMessage
+            <MessageActions text={message ? citationsPlainText(message.text, message.citations) : text} ts={item.ts} onEdit={item.kind === 'user' && item.source !== 'steer' && item.source !== 'worker' && text.trim() && seq != null && seq > lockedSeq && !transcript && onEditMessage
               ? () => onEditMessage(text, seq) : undefined} onFork={fork}
-              onReply={onQuote && excerpt ? () => onQuote({ rowKey, author, excerpt, kind: 'reply' }) : undefined} />
+              onReply={onCite && excerpt ? () => onCite({ source: rowKey, author, text: excerpt }, { comment: false }) : undefined} />
           )}
         </MessageContent>
       </Message>
@@ -766,8 +825,9 @@ function SessionToolCard({ item, sessionId, openFile, disclosure, status }: {
   );
 }
 
-function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, disclosure, status, sending }: {
+function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, disclosure, status, sending, onJumpToCitation }: {
   sending?: boolean;
+  onJumpToCitation?: JumpToCitation;
   blockStart?: number;
   blockEnd?: number;
   disclosure?: Disclosure;
@@ -779,8 +839,7 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
 }) {
   switch (item.kind) {
     case 'user': {
-      // Match the quote appended by Composer's promptText, including in saved messages.
-      const quote = /(?:^|\r?\n\r?\n)> ((?:Quoting|Replying to) [^\r\n]+):\r?\n((?:> [^\r\n]*(?:\r?\n|$))+)$/u.exec(item.text);
+      const { text, citations } = readCitations(item.text);
       const renderText = (text: string) => splitWebLinks(text).map((part, index) => index % 2
         ? <WebLink key={index} href={part}><span className="underline underline-offset-2">{part}</span></WebLink>
         : fileParts(part).map(({ text, path }, i) => path
@@ -816,12 +875,18 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
                 <Bot className="size-3" /> From Herdsman
               </div>
             ) : null}
-            {renderText(quote ? item.text.slice(0, quote.index) : item.text)}
-            {quote && (
-              <MessageQuote attribution={quote[1]} className={cn('bg-foreground/5', quote.index > 0 && 'mt-2')}>
-                <span className="block">{renderText(quote[2].replace(/^> /gm, ''))}</span>
-              </MessageQuote>
+            {citations.length > 0 && (
+              <ul aria-label="Citations" className={cn('flex flex-col gap-1.5', text && 'mb-2')}>
+                {citations.map((citation) => (
+                  <li key={citation.id} className="flex flex-col gap-0.5">
+                    <CitationCard citation={citation} onJump={citation.source && onJumpToCitation
+                      ? () => onJumpToCitation(citation.source!, citation.text) : undefined} />
+                    {citation.comment && <span>{renderText(citation.comment)}</span>}
+                  </li>
+                ))}
+              </ul>
             )}
+            {renderText(text)}
           </BubbleContent>
           {sending && (
             <span role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground">

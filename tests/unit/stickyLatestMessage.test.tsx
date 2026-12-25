@@ -6,6 +6,8 @@ import { MessageList } from '@/components/conversation/MessageList';
 import { SessionView } from '@/components/conversation/SessionView';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { api } from '@/lib/api';
+import { readCitations, withCitations } from '@/lib/citations';
+import { Toaster } from '@/components/ui/toast';
 import { openFindInView } from '@/lib/findInView';
 import { saveSessionScroll, sessionScroll } from '@/lib/sessionScroll';
 import type { AgentEvent } from '@/lib/types';
@@ -148,25 +150,118 @@ it.each(['claude', 'codex'] as const)('uses the active %s turn for Steer and kee
   fireEvent.change(box, { target: { value: 'Updated steer' } });
   await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Steer' })));
   expect(submit).toHaveBeenCalledTimes(3);
-  expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({
-    action: expect.objectContaining({
-      kind: 'steer', text: 'Updated steer\n\n> Replying to You:\n> Running prompt', expected_turn_id: 'turn-a',
-    }),
-  }));
+  const steered = () => (submit.mock.lastCall![0] as { action: { kind: string; text: string; expected_turn_id: string } }).action;
+  expect(steered()).toMatchObject({ kind: 'steer', expected_turn_id: 'turn-a' });
+  expect(readCitations(steered().text)).toEqual({
+    text: 'Updated steer', citations: [{ id: '1', source: expect.any(String), author: 'You', text: 'Running prompt' }],
+  });
   expect(box.value).toBe('');
+
+  // Citations alone steer the turn too.
+  fireEvent.click(screen.getByRole('button', { name: 'Reply to message' }));
+  expect(screen.queryByRole('button', { name: 'Stop' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Steer' })).toBeTruthy();
+  await act(async () => fireEvent.keyDown(box, { key: 'Enter', metaKey: true }));
+  expect(submit).toHaveBeenCalledTimes(4);
+  expect(steered().kind).toBe('steer');
+  expect(readCitations(steered().text)).toMatchObject({ text: '', citations: [{ author: 'You', text: 'Running prompt' }] });
+  expect(screen.queryByRole('list', { name: 'Citations' })).toBeNull();
 });
 
-it.each(['Quoting Codex', 'Replying to You'])('renders %s as a blockquote in message history', (attribution) => {
+it.each([['Quoting Codex', 'Codex'], ['Replying to You', 'You']])('shows a quote sent before citations, %s, as a card', (attribution, author) => {
   useSessionStore.getState().applyEvents('codex', [userMessage(1,
     `Is 5 > 3?\n\n> ${attribution}:\n> User OAuth Token\n> \n> https://slack.com`,
   )]);
-  const { container } = render(<MessageList sessionId="codex" working={false} agentName="Codex" />);
+  render(<MessageList sessionId="codex" working={false} agentName="Codex" />);
 
-  const quote = container.querySelector('blockquote');
-  expect(screen.getByText(attribution).closest('blockquote')).toBe(quote);
-  expect(quote?.textContent).toBe(`${attribution}User OAuth Token\n\nhttps://slack.com`);
-  expect(quote?.querySelector('a')?.getAttribute('href')).toBe('https://slack.com');
-  expect(screen.getByText('Is 5 > 3?').closest('blockquote')).toBeNull();
+  const cards = within(screen.getByRole('list', { name: 'Citations' })).getAllByRole('listitem');
+  expect(cards.map((card) => card.textContent)).toEqual([`${author}User OAuth Token\n\nhttps://slack.com`]);
+  expect(within(cards[0]).queryByRole('button')).toBeNull();
+  expect(screen.getByText('Is 5 > 3?')).toBeTruthy();
+  expect(screen.queryByText(attribution, { exact: false })).toBeNull();
+});
+
+it('shows each citation of a sent message as a card that leads back to its passage', async () => {
+  const highlights = new Map<string, Set<Range>>();
+  vi.stubGlobal('CSS', { ...globalThis.CSS, highlights });
+  vi.stubGlobal('Highlight', Set);
+  const writeText = vi.fn(async () => undefined);
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+  const { applyEvents } = useSessionStore.getState();
+  applyEvents('codex', replies(1, 2));
+  const source = (seq: number) => {
+    const { rows } = useSessionStore.getState().sessions.codex!.items.reduce((found, item, index) =>
+      item.kind === 'assistant' && item.seq === seq ? { rows: [index] } : found, { rows: [] as number[] });
+    return `${rows[0]}:${useSessionStore.getState().sessions.codex!.items[rows[0]].key}:text:0`;
+  };
+  const text = withCitations('Fix both', [
+    { id: 'a', source: source(1), author: 'Codex', text: 'Reply', after: ' 0', comment: 'Too short' },
+    { id: 'b', source: 'gone', author: 'Codex', text: 'missing passage' },
+  ]);
+  applyEvents('codex', [userMessage(3, text)]);
+  render(<><MessageList sessionId="codex" working={false} agentName="Codex" /><Toaster /></>);
+  const message = within(screen.getByText('Fix both').closest<HTMLElement>('[data-slot="message"]')!);
+  const cards = within(message.getByRole('list', { name: 'Citations' })).getAllByRole('listitem');
+  expect(cards.map((card) => card.textContent)).toEqual(['CodexReply 0…Too short', 'Codexmissing passage']);
+  expect(message.queryByText(/citations|source|"author"/)).toBeNull();
+
+  // Find counts a passage where it was written, and a comment where it shows.
+  const viewport = screen.getByRole('region', { name: 'Conversation' });
+  act(() => { openFindInView(viewport); });
+  const input = screen.getByRole('searchbox', { name: 'Find in conversation' });
+  fireEvent.change(input, { target: { value: 'missing' } });
+  expect(screen.getByText('No matches')).toBeTruthy();
+  fireEvent.change(input, { target: { value: 'too short' } });
+  expect(screen.getByText('1 of 1 matches')).toBeTruthy();
+  expect([...highlights.get('conversation-find') ?? []].map(String)).toEqual(['Too short']);
+  fireEvent.keyDown(input, { key: 'Escape' });
+
+  vi.useFakeTimers();
+  fireEvent.click(within(cards[0]).getByRole('button'));
+  expect([...highlights.get('conversation-citation') ?? []].map(String)).toEqual(['Reply']);
+  expect(document.activeElement).toBe(viewport);
+  act(() => vi.advanceTimersByTime(2000));
+  expect(highlights.has('conversation-citation')).toBe(false);
+  vi.useRealTimers();
+
+  fireEvent.click(within(cards[1]).getByRole('button'));
+  expect(screen.getByText('The cited message is no longer in this conversation.')).toBeTruthy();
+
+  await act(async () => fireEvent.click(message.getByRole('button', { name: 'Copy message' })));
+  expect(writeText).toHaveBeenCalledExactlyOnceWith('Fix both\n\nCodex:\n> Reply\nToo short\n\nCodex:\n> missing passage');
+});
+
+it('edits only the text of a message with citations and resends it with the same citations', async () => {
+  const session = testSession({ id: 'claude' });
+  const edit = vi.fn();
+  const citations = [{ id: '1', source: 'row', author: 'Claude', text: 'Reply 0', comment: 'Why?' }];
+  mockIPC((command, args) => {
+    if (command === 'session_open') {
+      useSessionStore.getState().applyEvents(session.id, [...replies(1, 1), userMessage(2, withCitations('Explain', citations))]);
+    }
+    if (command === 'session_list_commands') return { commands: [] };
+    if (command === 'session_list_models') return { models: [] };
+    if (command === 'session_edit_prompt') edit(args);
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <TooltipProvider>
+        <SessionView session={session} />
+      </TooltipProvider>
+    </QueryClientProvider>,
+  );
+  await waitFor(() => expect((screen.getByLabelText('Message the agent') as HTMLTextAreaElement).disabled).toBe(false));
+  fireEvent.click(screen.getByRole('button', { name: 'Edit message' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Edit message' }));
+  const field = dialog.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
+  expect(field.value).toBe('Explain');
+  expect(within(dialog.getByRole('list', { name: 'Citations' })).getAllByRole('listitem').map((card) => card.textContent))
+    .toEqual(['ClaudeReply 0Why?']);
+  fireEvent.change(field, { target: { value: '' } });
+  expect(dialog.getByRole<HTMLButtonElement>('button', { name: 'Resend' }).disabled).toBe(false);
+  fireEvent.change(field, { target: { value: 'Explain more' } });
+  await act(async () => fireEvent.click(dialog.getByRole('button', { name: 'Resend' })));
+  expect(edit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: session.id, beforeSeq: 2, text: withCitations('Explain more', citations) }));
 });
 
 it('animates a newly appended message when following the conversation', () => {
@@ -226,7 +321,7 @@ it.each(['idle', 'working'] as const)('jumps to the latest when submitting from 
   if (sending) act(() => finishSendingPrompt(session.id, sending.id));
 });
 
-it('quotes a delivered message or selection in the current draft and jumps back to its source', async () => {
+it('cites a delivered message and selected passages in the current draft and jumps back to their source', async () => {
   const session = testSession({ id: 'claude' });
   const enqueue = vi.fn();
   mockIPC((command, args) => {
@@ -247,55 +342,95 @@ it('quotes a delivered message or selection in the current draft and jumps back 
   await waitFor(() => expect(composer.disabled).toBe(false));
   const viewport = screen.getByRole('region', { name: 'Conversation' });
   scroll(viewport, 1440);
+  const chips = () => within(screen.getByRole('list', { name: 'Citations' })).getAllByRole('listitem');
+  const field = () => screen.queryByLabelText<HTMLTextAreaElement>('Comment on cited passage');
+  const message = (text: string) => screen.getByText(text).closest<HTMLElement>('[data-slot="message"]')!;
+  /** Selects characters `start` to `end` of the element with `text`, over the text nodes it is made of. */
+  const select = (text: string, start: number, end: number) => {
+    window.getSelection()!.removeAllRanges();
+    const range = document.createRange();
+    const walker = document.createTreeWalker(screen.getByText(text), NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode() as Text | null, at = 0; node; at += node.length, node = walker.nextNode() as Text | null) {
+      if (start >= at && start <= at + node.length) range.setStart(node, start - at);
+      if (end >= at && end <= at + node.length) range.setEnd(node, end - at);
+    }
+    Object.assign(range, { getBoundingClientRect: () => new DOMRect(12, 80, 60, 16) });
+    window.getSelection()!.addRange(range);
+    fireEvent(document, new Event('selectionchange'));
+  };
 
   fireEvent.change(composer, { target: { value: 'Can you expand?' } });
   const file = new File(['reference'], 'reference.txt', { type: 'text/plain' });
   fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [file] } });
   await screen.findByRole('button', { name: 'Remove reference.txt' });
-  const reply = within(screen.getByText('Reply 13').closest<HTMLElement>('[data-slot="message"]')!);
-  fireEvent.click(reply.getByRole('button', { name: 'Reply to message' }));
-  expect(screen.getByText('Replying to Claude')).toBeTruthy();
+  fireEvent.click(within(message('Reply 13')).getByRole('button', { name: 'Reply to message' }));
+  expect(chips().map((chip) => chip.textContent)).toEqual(['Claude: Reply 13']);
+  expect(field()).toBeNull();
   expect(composer.value).toBe('Can you expand?');
   expect(document.activeElement).toBe(composer);
   scroll(viewport, 0);
   expect(within(viewport).queryByText('Reply 13')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Jump to quoted message' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Claude: Reply 13' }));
   expect(viewport.scrollTop).toBeGreaterThan(0);
   expect(document.activeElement).toBe(viewport);
   fireEvent.scroll(viewport);
 
-  fireEvent.click(screen.getByRole('button', { name: 'Remove quote' }));
-  expect(screen.queryByRole('button', { name: 'Jump to quoted message' })).toBeNull();
+  fireEvent.click(within(chips()[0]).getByRole('button', { name: 'Remove citation' }));
+  expect(screen.queryByRole('list', { name: 'Citations' })).toBeNull();
   expect(composer.value).toBe('Can you expand?');
 
+  // Nothing to cite on a button.
   const range = document.createRange();
-  const copy = within(screen.getByText('Reply 13').closest<HTMLElement>('[data-slot="message"]')!).getByRole('button', { name: 'Copy message' });
-  range.selectNodeContents(copy);
+  range.selectNodeContents(within(message('Reply 13')).getByRole('button', { name: 'Copy message' }));
   window.getSelection()!.addRange(range);
   fireEvent(document, new Event('selectionchange'));
-  expect(screen.queryByRole('button', { name: 'Add to chat' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Cite' })).toBeNull();
+
+  select('Reply 13', 0, 5);
+  fireEvent.click(screen.getByRole('button', { name: 'Cite' }));
+  expect(document.activeElement).toBe(field());
+  fireEvent.change(field()!, { target: { value: 'Too short' } });
+  await act(async () => fireEvent.keyDown(field()!, { key: 'Enter' }));
+  expect(field()).toBeNull();
+  select('Reply 14', 6, 8);
+  fireEvent.click(screen.getByRole('button', { name: 'Cite' }));
+  await act(async () => fireEvent.keyDown(field()!, { key: 'Escape' }));
+  expect(chips().map((chip) => chip.textContent)).toEqual(['Claude: Reply', 'Claude: 14']);
+
+  // The same passage again opens its comment.
+  select('Reply 13', 0, 5);
+  fireEvent.click(screen.getByRole('button', { name: 'Cite' }));
+  expect(field()!.value).toBe('Too short');
+  await act(async () => fireEvent.keyDown(field()!, { key: 'Escape' }));
+  expect(chips()).toHaveLength(2);
+
+  vi.spyOn(Selection.prototype, 'toString').mockReturnValue('x'.repeat(8001));
+  select('Reply 13', 0, 8);
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Selection is too long to cite' }).disabled).toBe(true);
+  vi.mocked(Selection.prototype.toString).mockRestore();
   window.getSelection()!.removeAllRanges();
-  const replyText = screen.getByText('Reply 13').firstChild!;
-  range.setStart(replyText, 0);
-  range.setEnd(replyText, 5);
-  Object.assign(range, { getBoundingClientRect: () => new DOMRect(12, 80, 60, 16) });
-  window.getSelection()!.addRange(range);
   fireEvent(document, new Event('selectionchange'));
-  fireEvent.click(screen.getByRole('button', { name: 'Add to chat' }));
-  expect(screen.getByText('Quoting Claude')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Remove reference.txt' })).toBeTruthy();
   expect(enqueue).not.toHaveBeenCalled();
 
   await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
   expect(enqueue).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     id: session.id,
-    action: expect.objectContaining({
-      kind: 'enqueue',
-      text: 'Can you expand?\n\n> Quoting Claude:\n> Reply',
-      files: [expect.objectContaining({ name: 'reference.txt' })],
-    }),
+    action: expect.objectContaining({ kind: 'enqueue', files: [expect.objectContaining({ name: 'reference.txt' })] }),
   }));
-  expect(screen.queryByRole('button', { name: 'Jump to quoted message' })).toBeNull();
+  const { action } = enqueue.mock.calls[0][0] as { action: { text: string } };
+  expect(readCitations(action.text)).toEqual({
+    text: 'Can you expand?',
+    citations: [
+      { id: '1', source: expect.stringContaining(':text:'), author: 'Claude', text: 'Reply', after: ' 13', comment: 'Too short' },
+      { id: '2', source: expect.stringContaining(':text:'), author: 'Claude', text: '14', before: 'Reply ' },
+    ],
+  });
+  // The message being sent shows its cards; the message box has none left.
+  const lists = screen.getAllByRole('list', { name: 'Citations' });
+  expect(lists).toHaveLength(1);
+  expect(viewport.contains(lists[0])).toBe(true);
+  expect(within(lists[0]).getAllByRole('listitem').map((card) => card.textContent)).toEqual(['ClaudeReply 13…Too short', 'Claude…Reply 14']);
   expect(composer.value).toBe('');
 });
 

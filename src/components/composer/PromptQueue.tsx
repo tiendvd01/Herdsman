@@ -5,6 +5,8 @@ import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Trace, TraceIcon, TraceLine, TraceTitle } from '@/components/ui/trace';
 import { HistoryAttachment } from '@/components/conversation/MessageList';
+import { CitationCard } from '@/components/conversation/CitationCard';
+import { readCitations, withCitations, type Citation } from '@/lib/citations';
 import type { ImageSelection } from '@/components/conversation/ImagePreview';
 import type { PromptQueueAction } from '@/lib/api';
 import type { PromptQueue as Queue } from '@/lib/types';
@@ -20,7 +22,7 @@ export function PromptQueue({ queue, sessionId, blocked, updating, ended, update
   onSelect: (image: ImageSelection) => void;
 }) {
   const [retryId, setRetryId] = useState<string | null>(null);
-  const [edit, setEdit] = useState<{ id: string; original: string; text: string } | null>(null);
+  const [edit, setEdit] = useState<{ id: string; original: string; text: string; citations: Citation[] } | null>(null);
   const entries = queue.entries.filter((entry) => entry.id !== queue.immediate_id);
   if (!entries.length) return null;
   const head = entries[0];
@@ -53,10 +55,16 @@ export function PromptQueue({ queue, sessionId, blocked, updating, ended, update
               const editing = edit?.id === entry.id ? edit : null;
               // A resumed agent gets it before it can be removed, unless the user had stopped the queue.
               const sentOnResume = ended && entry.source === 'worker' && queue.reason !== 'Stopped by you.';
+              const message = readCitations(entry.text);
+              const cited = message.citations.length;
+              const edited = editing && withCitations(editing.text.trim(), editing.citations);
               return (
                 <li key={entry.id} className="rounded-md border border-border px-2 py-1">
                   <div className="flex items-center gap-2">
-                    <span className="min-w-0 flex-1 truncate text-sm text-content" title={entry.text}>{entry.text}</span>
+                    <span className="min-w-0 flex-1 truncate text-sm text-content" title={message.text}>
+                      {message.text}
+                      {cited > 0 && <span className="text-muted-foreground">{message.text && ' · '}{cited} citation{cited === 1 ? '' : 's'}</span>}
+                    </span>
                     {entry.state !== 'waiting' && (
                       <span className="text-xs text-muted-foreground">
                         {entry.state === 'dispatching' ? 'Sending…' : 'Delivery unconfirmed'}
@@ -72,7 +80,7 @@ export function PromptQueue({ queue, sessionId, blocked, updating, ended, update
                         {/* Herdsman takes its own messages back by ID, which would remove what the user wrote. */}
                         {entry.source !== 'worker' && (
                           <Button size="icon-sm" type="button" variant="muted" disabled={updating || !!editing}
-                            aria-label={`Edit queued message ${index + 1}`} onClick={() => setEdit({ id: entry.id, original: entry.text, text: entry.text })}>
+                            aria-label={`Edit queued message ${index + 1}`} onClick={() => setEdit({ id: entry.id, original: entry.text, ...message })}>
                             <Pencil aria-hidden="true" />
                           </Button>
                         )}
@@ -97,6 +105,12 @@ export function PromptQueue({ queue, sessionId, blocked, updating, ended, update
                   </div>
                   {editing && editable && (
                     <div className="my-1 flex flex-col gap-1">
+                      {editing.citations.map((citation) => (
+                        <div key={citation.id} className="flex flex-col gap-0.5 text-sm">
+                          <CitationCard citation={citation} />
+                          {citation.comment && <span className="whitespace-pre-wrap">{citation.comment}</span>}
+                        </div>
+                      ))}
                       <textarea aria-label="Queued message text" autoFocus rows={3} value={editing.text}
                         className="w-full rounded-md border-[1.5px] border-input bg-code px-2 py-1 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
                         onChange={(event) => setEdit({ ...editing, text: event.target.value })}
@@ -108,9 +122,9 @@ export function PromptQueue({ queue, sessionId, blocked, updating, ended, update
                         }} />
                       <div className="flex justify-end gap-1">
                         <Button size="sm" type="button" variant="ghost" onClick={() => setEdit(null)}>Cancel</Button>
-                        <Button size="sm" type="button" disabled={updating || !editing.text.trim() || editing.text.trim() === editing.original}
+                        <Button size="sm" type="button" disabled={updating || !edited || edited === editing.original}
                           onClick={async () => {
-                            if (await updateQueue({ kind: 'edit', message_id: entry.id, text: editing.text.trim(), expected_text: editing.original })) {
+                            if (edited && await updateQueue({ kind: 'edit', message_id: entry.id, text: edited, expected_text: editing.original })) {
                               setEdit((current) => current?.id === entry.id ? null : current);
                             }
                           }}>

@@ -1,20 +1,21 @@
-export function findText(text: string, query: string) {
+/** `loose`: any whitespace in the query also matches none, as rendered paragraphs have no line break between them. */
+export function findText(text: string, query: string, { loose = false } = {}) {
   const literal = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return Array.from(text.matchAll(new RegExp(literal, 'giu')));
+  return Array.from(text.matchAll(new RegExp(loose ? literal.replace(/\s+/g, '\\s*') : literal, 'giu')));
 }
 
-export function renderedMatches(element: HTMLElement, query: string, occurrence?: number) {
+export function renderedMatches(element: HTMLElement, query: string, occurrence?: number, options?: { loose?: boolean }) {
   if (!query) return [];
   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
   const nodes: { node: Text; start: number; end: number }[] = [];
   let text = '';
   for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
-    if (node.parentElement?.closest('[aria-hidden="true"], .sr-only, [hidden]')) continue;
+    if (node.parentElement?.closest('[aria-hidden="true"], .sr-only, [hidden], [data-find-ignore]')) continue;
     const start = text.length;
     text += node.data;
     nodes.push({ node, start, end: text.length });
   }
-  const matches = findText(text, query);
+  const matches = findText(text, query, options);
   let index = 0;
   return (occurrence === undefined ? matches : matches.slice(occurrence, occurrence + 1)).map((match) => {
     const start = match.index;

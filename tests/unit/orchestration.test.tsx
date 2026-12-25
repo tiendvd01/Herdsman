@@ -9,6 +9,7 @@ import { Toaster } from '@/components/ui/toast';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { api } from '@/lib/api';
 import { qk } from '@/lib/queries';
+import { withCitations } from '@/lib/citations';
 import { useUiStore } from '@/stores/useUiStore';
 import type { OrchestrationWorker, PromptQueue as Queue, Session } from '@/lib/types';
 import { useProviderStore } from '@/stores/useProviderStore';
@@ -178,21 +179,41 @@ it('shows a wake message as sent by Herdsman instead of the user', () => {
     { type: 'user_message', seq: 2, ts: 2, text: wake, source: 'worker' },
   ]);
   const onEditMessage = vi.fn();
-  const onQuote = vi.fn();
-  render(<MessageList sessionId="woken" agentName="Claude" working={false} onEditMessage={onEditMessage} onQuote={onQuote} />);
+  const onCite = vi.fn();
+  render(<MessageList sessionId="woken" agentName="Claude" working={false} onEditMessage={onEditMessage} onCite={onCite} />);
   const conversation = within(screen.getByRole('region', { name: 'Conversation' }));
   const message = (text: string) => within(conversation.getByText(text).closest<HTMLElement>('[data-slot="message"]')!);
 
   expect(message(wake).getByText('From Herdsman')).toBeTruthy();
   expect(message(wake).queryByRole('button', { name: 'Edit message' })).toBeNull();
   fireEvent.click(message(wake).getByRole('button', { name: 'Reply to message' }));
-  expect(onQuote).toHaveBeenLastCalledWith(expect.objectContaining({ author: 'Herdsman', excerpt: wake }));
+  expect(onCite).toHaveBeenLastCalledWith(expect.objectContaining({ author: 'Herdsman', text: wake }), { comment: false });
 
   expect(message(prompt).queryByText('From Herdsman')).toBeNull();
   fireEvent.click(message(prompt).getByRole('button', { name: 'Edit message' }));
   expect(onEditMessage).toHaveBeenCalledExactlyOnceWith(prompt, 1);
   fireEvent.click(message(prompt).getByRole('button', { name: 'Reply to message' }));
-  expect(onQuote).toHaveBeenLastCalledWith(expect.objectContaining({ author: 'You', excerpt: prompt }));
+  expect(onCite).toHaveBeenLastCalledWith(expect.objectContaining({ author: 'You', text: prompt }), { comment: false });
+});
+
+it('edits only the text of a queued message and keeps its citations', async () => {
+  const citations = [{ id: '1', source: 'row', author: 'Codex', text: 'The plan' }];
+  const text = withCitations('Do it', citations);
+  const updateQueue = vi.fn(async () => true);
+  const queue: Queue = { reason: null, entries: [{ id: 'mine', text, attachments: [], state: 'waiting', source: 'app' }] };
+  render(<PromptQueue sessionId="queued" queue={queue} blocked={false} updating={false} updateQueue={updateQueue} onSelect={vi.fn()} />);
+  expect(screen.getByText('Do it', { exact: false }).textContent).toBe('Do it · 1 citation');
+  fireEvent.click(screen.getByRole('button', { name: 'Edit queued message 1', hidden: true }));
+  const field = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Queued message text', hidden: true });
+  expect(field.value).toBe('Do it');
+  expect(screen.getByText('The plan')).toBeTruthy();
+  const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Save', hidden: true });
+  expect(save.disabled).toBe(true);
+  fireEvent.change(field, { target: { value: 'Do it now' } });
+  await act(async () => fireEvent.click(save));
+  expect(updateQueue).toHaveBeenCalledExactlyOnceWith({
+    kind: 'edit', message_id: 'mine', text: withCitations('Do it now', citations), expected_text: text,
+  });
 });
 
 it('labels a wake message while it is sent, and keeps its text as it is while it waits', () => {
