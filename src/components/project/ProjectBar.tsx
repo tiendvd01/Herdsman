@@ -1,18 +1,20 @@
-// The title bar: a tab for each open project, "+" to open another one, and the button of the side panel.
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+// The title bar: a tab for each open project, "+" to open another one, and the buttons of the details and of the side panel.
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, PanelRight, Plus, X } from 'lucide-react';
+import { AlertTriangle, PanelRight, Plus, SquareMenu, X } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
+import { PanelSpace } from '@/components/layout/PanelReveal';
 import { SidebarContextMenu } from '@/components/layout/SidebarContextMenu';
 import { AddProjectDialog } from '@/components/project/AddProjectDialog';
 import { ProjectIcon } from '@/components/project/ProjectsView';
 import { RenameDialog } from '@/components/project/RenameDialog';
+import { SessionDetails } from '@/components/session/SessionDetails';
 import { Count } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { OverlayScrollbarX } from '@/components/ui/overlay-scrollbar';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { StatusDot } from '@/components/ui/status-dot';
 import { toast } from '@/components/ui/toast';
 import { ShortcutHint, Tooltip } from '@/components/ui/tooltip';
@@ -23,10 +25,10 @@ import { usePathLabel } from '@/lib/homePath';
 import { effectiveShortcut, shortcutLabel, useShortcutBindings } from '@/lib/keyboardShortcuts';
 import { IS_MAC, TRAFFIC_LIGHTS_PAD } from '@/lib/platform';
 import { qk, useProjects, useSessionList, useSideChats } from '@/lib/queries';
-import { useSessionOnView } from '@/lib/sessions';
-import { toggleSidebar } from '@/lib/sidebarShortcuts';
+import { useSessionOnView, useView } from '@/lib/sessions';
+import { toggleDetails, toggleSidebar } from '@/lib/sidebarShortcuts';
 import type { Project, Session, SessionStatus } from '@/lib/types';
-import { usePanelShows } from '@/lib/useLayoutWidths';
+import { useDetailsBeside, useDetailsFit, useLayoutWidths, usePanelShows } from '@/lib/useLayoutWidths';
 import { readProjectOrder, useNavigationOrder } from '@/lib/useNavigationOrder';
 import { cn } from '@/lib/utils';
 import { shownStatus, useUiStore } from '@/stores/useUiStore';
@@ -45,6 +47,7 @@ export function ProjectBar() {
   // The list of projects stands above the tabs, so no tab is selected while it shows.
   const listShown = useUiStore((s) => s.screen === 'project-list');
   const hasPanel = useUiStore((s) => s.screen === 'projects');
+  const hasDetails = useUiStore((s) => s.screen === 'projects' && !s.panelMaximized) && projects.length > 0;
   const reorder = useNavigationOrder('projects', projects.map(({ id }) => id), 'horizontal', isSuccess);
   const projectsById = new Map(projects.map((project) => [project.id, project]));
   const bar = useRef<HTMLElement>(null);
@@ -131,6 +134,7 @@ export function ProjectBar() {
       <ClosedProjects projects={projects} />
       {/* Stays free next to many tabs, so that the user can move the window. */}
       <div data-tauri-drag-region className="min-w-16 flex-1 self-stretch" />
+      {hasDetails && <DetailsToggle />}
       {hasPanel && <RightPanelToggle />}
       <AddProjectDialog open={addOpen} onOpenChange={useUiStore.getState().setAddProjectOpen} onAdded={selectProject} />
     </header>
@@ -274,6 +278,46 @@ function ClosedProjects({ projects }: { projects: Project[] }) {
         </div>
       </PopoverContent>
     </Popover>
+  );
+}
+
+/** Shows the details beside the session, or below this button while there is no room. It stands above the end of the centre. */
+function DetailsToggle() {
+  const binding = effectiveShortcut('session-details', useShortcutBindings());
+  const fits = useDetailsFit();
+  const over = useUiStore((s) => s.detailsOver);
+  const shown = useDetailsBeside() || over;
+  const { right } = useLayoutWidths();
+  const { view } = useView();
+  const before = useRef<HTMLElement | null>(null);
+  // They were opened for what was on view then, and beside it they need no opening.
+  useEffect(() => useUiStore.getState().setDetailsOver(false), [view, fits]);
+  const label = shown ? 'Hide thread details' : 'Show thread details';
+  return (
+    <>
+      <Popover open={over} onOpenChange={useUiStore.getState().setDetailsOver}>
+        <Tooltip disableHoverableContent content={<ShortcutHint label={label} kbd={shortcutLabel(binding)} />}>
+          <PopoverAnchor asChild>
+            <Button variant={shown ? 'secondary' : 'muted'} size="icon-sm" data-details-toggle="" className={cn('shrink-0', !shown && 'hover:bg-background/60')}
+              aria-label={label} aria-keyshortcuts={shortcutLabel(binding, true)} aria-expanded={shown} onClick={toggleDetails}>
+              <SquareMenu />
+            </Button>
+          </PopoverAnchor>
+        </Tooltip>
+        {/* The offset leads past the title line. The shortcuts go on working, as beside other details. */}
+        <PopoverContent aria-label="Thread details" data-beside="" sideOffset={63} className="p-0"
+          onOpenAutoFocus={() => { before.current = document.activeElement as HTMLElement | null; }}
+          onInteractOutside={(event) => { if (event.target instanceof Element && event.target.closest('[data-details-toggle]')) event.preventDefault(); }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            // What the user went on to has the focus already.
+            if (document.activeElement === document.body) before.current?.focus();
+          }}>
+          <SessionDetails className="overflow-visible rounded-none border-0 bg-transparent" />
+        </PopoverContent>
+      </Popover>
+      <PanelSpace width={right} />
+    </>
   );
 }
 

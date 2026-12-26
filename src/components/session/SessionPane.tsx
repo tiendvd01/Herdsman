@@ -12,14 +12,17 @@ import { useSessionList, useWorktrees } from '@/lib/queries';
 import { sessionPlace, sessionTitle, useSeen, useView } from '@/lib/sessions';
 import { toggleSidebar } from '@/lib/sidebarShortcuts';
 import type { Session } from '@/lib/types';
+import { useDetailsBeside } from '@/lib/useLayoutWidths';
 import { cn } from '@/lib/utils';
 import { useUiStore } from '@/stores/useUiStore';
 import { NewSessionChat } from './NewSessionChat';
+import { SessionDetails } from './SessionDetails';
 import { SessionMenu } from './SessionMenu';
 
 export function SessionPane({ visible = true }: { visible?: boolean }) {
   const { project, session, folder, view } = useView();
   const { data: worktrees } = useWorktrees(session?.worktree ? session.project_id : null);
+  const beside = useDetailsBeside();
 
   return (
     <>
@@ -35,17 +38,21 @@ export function SessionPane({ visible = true }: { visible?: boolean }) {
           <SessionMenu key={session.id} session={session} onView />
         </>}
         <span className="flex-1" />
-        {project && <ProjectActions key={project.id} projectId={project.id} folder={(session ? session.folder_missing : project.missing) ? null : folder} />}
+        {project && !beside && <ProjectActions key={project.id} projectId={project.id} folder={(session ? session.folder_missing : project.missing) ? null : folder} />}
       </header>
-      <div className="relative flex min-h-0 flex-1 flex-col">
-        {project && <Sessions key={project.id} onView={session ?? undefined} visible={visible} />}
-        {project && session === null && <NewSessionChat project={project} visible={visible} />}
-        {view === '' && (
-          <div className="flex flex-1 flex-col items-center justify-center gap-1 p-8 text-center">
-            <h2 className="font-display text-2xl font-extrabold">Open a project</h2>
-            <p className="text-sm text-muted-foreground">Use + on the bar above. Agents work in the folder of a project.</p>
-          </div>
-        )}
+      <div className="flex min-h-0 flex-1">
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+          {project && <Sessions key={project.id} onView={session ?? undefined} visible={visible} />}
+          {project && session === null && <NewSessionChat project={project} visible={visible} />}
+          {view === '' && (
+            <div className="flex flex-1 flex-col items-center justify-center gap-1 p-8 text-center">
+              <h2 className="font-display text-2xl font-extrabold">Open a project</h2>
+              <p className="text-sm text-muted-foreground">Use + on the bar above. Agents work in the folder of a project.</p>
+            </div>
+          )}
+        </div>
+        {/* The column keeps its width while another screen shows, or the hidden conversations would move. */}
+        {project && beside && <div className="flex w-81 shrink-0 flex-col py-3 pr-3">{visible && <SessionDetails />}</div>}
       </div>
     </>
   );

@@ -12,6 +12,25 @@ interface PanelRevealProps {
   children: ReactNode;
 }
 
+/** Animates the visible fraction, so that resizing can update the base width directly. */
+const reveal = (reduced: boolean) => ({
+  initial: { '--panel-reveal': reduced ? 1 : 0 },
+  animate: { '--panel-reveal': 1 },
+  exit: { '--panel-reveal': 0, transition: interfaceTransition(reduced, true) },
+  transition: interfaceTransition(reduced),
+});
+
+/** Room in the title bar as wide as the side panel below it, less the button of the panel and the gaps around it. */
+export function PanelSpace({ width }: { width: number }) {
+  const reduced = useReduceInterfaceMotion();
+  return (
+    <AnimatePresence initial={false}>
+      {width > 0 && <motion.div key="space" data-tauri-drag-region className="shrink-0 self-stretch"
+        style={{ width: `calc(var(--panel-reveal, 1) * (${width}px - var(--spacing) * 9))` }} {...reveal(reduced)} />}
+    </AnimatePresence>
+  );
+}
+
 export function PanelReveal(props: PanelRevealProps) {
   const reduced = useReduceInterfaceMotion();
   return (
@@ -29,12 +48,8 @@ function PanelColumn({ width, side, cover, splitter, children, reduced }: PanelR
       className={cn('h-full shrink-0', !cover && 'relative')}
       {...(!present && { inert: '' })}
       aria-hidden={!present || undefined}
-      // Animate the visible fraction so resizing can update the base width directly.
       style={{ width: `calc(var(--panel-reveal, 1) * ${width}px)` }}
-      initial={{ '--panel-reveal': reduced ? 1 : 0 }}
-      animate={{ '--panel-reveal': 1 }}
-      exit={{ '--panel-reveal': 0, transition: interfaceTransition(reduced, true) }}
-      transition={interfaceTransition(reduced)}
+      {...reveal(reduced)}
     >
       <div className="flex h-full overflow-clip" style={{ justifyContent: side === 'right' ? 'flex-end' : 'flex-start' }}>
         {/* The width includes the ground between the panel and the next one, where the splitter is. */}

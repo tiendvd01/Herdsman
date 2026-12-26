@@ -28,6 +28,7 @@ export const shortcuts = [
   { id: 'close-tab', group: 'Files and terminals', label: 'Close Terminal or Tab, Settle Thread', defaultKey: key('KeyW') },
   { id: 'sidebar', group: 'Window', label: 'Toggle Sidebar', defaultKey: key('KeyB') },
   { id: 'side-panel', group: 'Window', label: 'Toggle Side Panel', defaultKey: key('KeyR') },
+  { id: 'session-details', group: 'Window', label: 'Toggle Thread Details', defaultKey: key('Shift+KeyI') },
   { id: 'maximize-panel', group: 'Window', label: 'Maximize Side Panel', defaultKey: key('Shift+Enter') },
   { id: 'focus-left', group: 'Window', label: 'Focus Area on the Left', defaultKey: `Alt+${key('ArrowLeft')}` },
   { id: 'focus-right', group: 'Window', label: 'Focus Area on the Right', defaultKey: `Alt+${key('ArrowRight')}` },
@@ -53,7 +54,7 @@ const storageKey = 'herdsman.keyboardShortcuts';
 const crossPlatformCommands = new Set<ShortcutId>(['quick-open', 'palette', 'settings', 'add-project', 'new-session', 'new-note', 'theme']);
 /** Defaults that came later: a shortcut that the user saved before keeps these keys. */
 const newDefaults = new Set<ShortcutId>(['new-session', 'shortcuts', 'maximize-panel', 'focus-left', 'focus-right', 'next', 'previous', 'waiting',
-  'allow', 'deny', 'model', 'files', 'diff', 'new-terminal', 'split-right', 'split-down']);
+  'allow', 'deny', 'model', 'files', 'diff', 'new-terminal', 'split-right', 'split-down', 'session-details']);
 const modifiers = ['Alt', 'Control', 'Meta', 'Shift'];
 const punctuation: Record<string, string> = {
   ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', Enter: '↩',

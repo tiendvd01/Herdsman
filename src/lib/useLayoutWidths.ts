@@ -1,7 +1,7 @@
 // display widths of the two sidebars for the current window size (kept apart from layout.ts so the store can import it).
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { detailsFit, layoutWidths, railRoom, type LayoutWidths } from '@/lib/layout';
-import { useUiStore } from '@/stores/useUiStore';
+import { useUiStore, widthsNow } from '@/stores/useUiStore';
 import { currentZoomFactor } from '@/lib/uiZoom';
 
 export function useViewportWidth(): number {
@@ -34,12 +34,24 @@ export function usePanelShows(): boolean {
   return useLayoutWidths().right > 0 || maximized;
 }
 
-/** Whether the details have room beside the session on view, and whether they lie there. */
-export function useDetailsPlace() {
-  const open = useUiStore((s) => s.detailsOpen);
-  const fits = detailsFit(useLayoutWidths());
-  return { fits, beside: fits && open };
+function subscribeToWidths(onChange: () => void) {
+  const unsubscribe = useUiStore.subscribe(onChange);
+  window.addEventListener('resize', onChange);
+  return () => {
+    unsubscribe();
+    window.removeEventListener('resize', onChange);
+  };
 }
+
+// The sessions use these two, so only another answer renders again, not every step of a splitter.
+/** Whether the details have room beside the session on view. */
+export const useDetailsFit = () => useSyncExternalStore(subscribeToWidths, () => detailsFit(widthsNow(useUiStore.getState())));
+
+/** Whether the details lie beside the session on view, where they take the place of what they show. */
+export const useDetailsBeside = () => useSyncExternalStore(subscribeToWidths, () => {
+  const state = useUiStore.getState();
+  return state.detailsOpen && detailsFit(widthsNow(state));
+});
 
 /** window height in CSS px (same zoom handling as the width). */
 export function useViewportHeight(): number {
