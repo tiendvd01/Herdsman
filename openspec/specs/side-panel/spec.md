@@ -2,12 +2,12 @@
 
 ## Purpose
 
-Defines the panel beside a session: the tabs that the user opens in it for files, changes, side chats, terminals and the log, how they close, and when the panel lies over the session.
+Defines the panel beside a session: the tabs that the user opens in it for files, changes, side chats, workers, terminals and the log, how they close, and when the panel lies over the session.
 
 ## Requirements
 
 ### Requirement: The panel has only the tabs that the user opened
-The side panel SHALL have no fixed tabs. While nothing is open, it SHALL list what it offers: the files, the changes and the terminals of the folder on view, and side chats beside a session that can have them. The button "+" after the tabs SHALL offer the same. While the list or this menu shows, the first letter of an entry SHALL open it too, unless the user types elsewhere. Files, the Diff and the log of a session SHALL have one tab each, and so SHALL every open file, every side chat and every terminal that the user did not put beside another one.
+The side panel SHALL have no fixed tabs. While nothing is open, it SHALL list what it offers: the files, the changes and the terminals of the folder on view, and side chats beside a session that can have them. The button "+" after the tabs SHALL offer the same. While the list or this menu shows, the first letter of an entry SHALL open it too, unless the user types elsewhere. Files, the Diff and the log of a session SHALL have one tab each, and so SHALL every open file, every side chat, every worker and every terminal that the user did not put beside another one.
 
 #### Scenario: Nothing open
 - **WHEN** nothing is open and the user presses D with the focus in the panel
@@ -24,6 +24,29 @@ The side panel SHALL have no fixed tabs. While nothing is open, it SHALL list wh
 #### Scenario: File without a project
 - **WHEN** no project is open and the user opens a file by its path
 - **THEN** the side panel shows that file
+
+### Requirement: A worker can be beside the session that started it
+Choosing a worker in its session SHALL show its conversation in a tab beside that session, where the user can read it, write to it and stop it. The tab SHALL show the state of the worker, and closing it SHALL leave the worker as it is. The panel SHALL offer to show the worker in place of the session. What the worker asks SHALL show in the session beside it, and in the tab only while the panel lies over that session. A file that the worker names SHALL open from the folder of the worker, in a tab that says so.
+
+#### Scenario: Follow a worker
+- **WHEN** the user chooses a running worker in the session that started it
+- **THEN** the panel shows what the worker does, and the session stays on view
+
+#### Scenario: Worker asks for an approval
+- **WHEN** a worker whose tab is on view asks for an approval
+- **THEN** the session beside it shows the request, and the tab says that the worker waits
+
+#### Scenario: Panel over the session
+- **WHEN** the panel lies over the session and the worker in it asks for an approval
+- **THEN** the tab shows the request
+
+#### Scenario: In place of the session
+- **WHEN** the user chooses to show the worker as a thread and it has no tabs of its own
+- **THEN** the worker takes the place of the session, and the panel closes
+
+#### Scenario: Same file in both folders
+- **WHEN** a file of the session is open and the user chooses the file with the same path in the conversation of the worker
+- **THEN** each has a tab, with the text from its own folder
 
 ### Requirement: Terminals are tabs that can be split
 "Terminal" SHALL start a shell in the folder on view, in a new tab. The tabs of the terminals SHALL come after the others and SHALL show in every session of the folder, but what is on view SHALL be up to each session. The user SHALL be able to split a terminal to the right or down, which starts another shell in the same tab. The terminals of one tab SHALL all lie the way that was chosen last, and SHALL do so again after a restart of the app. Closing one of them SHALL end that one, and closing the tab SHALL end all of them. A terminal that ends by itself SHALL go too. When the last terminal is gone, the panel SHALL show what was on view before the terminals.

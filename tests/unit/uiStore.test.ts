@@ -106,7 +106,8 @@ it('keeps theme, fonts and the sidebar of version 5 and drops its workspaces', a
   } }));
   await useUiStore.persist.rehydrate();
   // The side panel has files and changes now, so it starts with the width for them.
-  expect(ui()).toMatchObject({ ...kept, rightWidth: RIGHT.def, sessionByProject: {}, collapsed: {}, viewedCompletions: {} });
+  expect(ui()).toMatchObject({ ...kept, rightWidth: RIGHT.def, sessionByProject: {}, viewedCompletions: {} });
+  expect(ui()).not.toHaveProperty('collapsed');
 
   ui().showSession('p1', null);
   const saved = JSON.parse(localStorage.getItem('herdsman-ui')!);

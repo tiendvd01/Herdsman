@@ -494,6 +494,21 @@ it('restores the reading position and the latest message across repeated switche
   }
 });
 
+it('goes on following the latest message when a change of size scrolls the conversation out of view', () => {
+  useSessionStore.getState().applyEvents('claude', replies(1, 20));
+  const view = (visible: boolean) => <TooltipProvider><MessageList sessionId="claude" visible={visible} working={false} agentName="Claude" /></TooltipProvider>;
+  const { rerender } = render(view(true));
+  const viewport = screen.getByRole('region', { name: 'Conversation' });
+  const latest = () => screen.queryByRole('button', { name: 'Jump to latest' });
+  scroll(viewport, 2040);
+  rerender(view(false));
+  scroll(viewport, 1500);
+  rerender(view(true));
+  expect(latest()).toBeNull();
+  scroll(viewport, 1000);
+  expect(latest()).toBeTruthy();
+});
+
 it('evicts the oldest saved positions while keeping a mounted session registered', () => {
   const mounted = {};
   sessionScroll.set('mounted', mounted);

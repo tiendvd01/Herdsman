@@ -240,6 +240,45 @@ it('labels the step that started a subagent while the subagent waits for approva
   expect(activitySteps().getByRole('button', { name: /Agent · writer.*Waiting for input/ })).toBeTruthy();
 });
 
+const call = (seq: number, id: string, description: string): AgentEvent =>
+  ({ type: 'tool_use', seq, ts: seq, tool_use_id: id, tool: 'Agent', input: { description, subagent_type: 'Explore' } });
+const runs = (seq: number, id: string, status: 'running' | 'completed' | 'failed', label?: string): AgentEvent =>
+  ({ type: 'activity_status', seq, ts: seq, activity_id: `claude-task:${id}`, agent_id: id, agent_tool_use_id: id, label, status });
+
+it('shows a subagent and the call that started it as one row, with its own state', () => {
+  store.applyEvents(sessionId, [
+    call(1, 'one', 'Find helpers'), call(2, 'two', 'Update the docs'),
+    runs(3, 'one', 'running', 'Find helpers'), runs(4, 'two', 'running', 'Update the docs'),
+    { type: 'tool_use', seq: 5, ts: 5, tool_use_id: 'child-edit', parent_tool_use_id: 'two', tool: 'Edit', input: edit },
+    // A subagent in the background goes on after its call has a result.
+    { type: 'tool_result', seq: 6, ts: 6, tool_use_id: 'one', content: 'Started', is_error: false },
+    ...askToEdit(7, 'child-edit'),
+  ]);
+  render(<SubagentConversation />, { wrapper: TooltipProvider });
+  expect(screen.getByRole('button', { name: 'Find helpers In progress' }).textContent).toBe('Find helpersExploreIn progress');
+  expect(screen.getByRole('button', { name: 'Update the docs Waiting for input' }).textContent).toBe('Update the docsExplore · 1 stepWaiting for input');
+  expect(screen.queryByText(/^Agent/)).toBeNull();
+  expect(screen.queryByRole('button', { name: /^Activity ·/ })).toBeNull();
+});
+
+it('folds the subagents that ended in their turn, and keeps the others in view', () => {
+  store.applyEvents(sessionId, [
+    { type: 'user_message', seq: 1, ts: 1, text: 'Go', source: 'app' },
+    call(2, 'one', 'Find helpers'), call(3, 'two', 'Watch the build'),
+    runs(4, 'one', 'running', 'Find helpers'), runs(5, 'two', 'running', 'Watch the build'), runs(6, 'one', 'failed'),
+    { type: 'assistant_message', seq: 7, ts: 7, message_id: 'reply', blocks: [{ kind: 'text', text: 'Done.' }] },
+    { type: 'turn_end', seq: 8, ts: 8, interrupted: false, duration_ms: 8000 },
+  ]);
+  render(<SubagentConversation />, { wrapper: TooltipProvider });
+  const names = () => screen.getAllByRole('button', { name: /^(Find helpers|Watch the build) / }).map((button) => button.getAttribute('aria-label'));
+  expect(names()).toEqual(['Watch the build In progress']);
+  // The user can be reading it.
+  act(() => store.applyEvents(sessionId, [runs(9, 'two', 'completed')]));
+  expect(names()).toEqual(['Watch the build Completed']);
+  fireEvent.click(screen.getByRole('button', { name: 'Worked for 8s' }));
+  expect(names()).toEqual(['Find helpers Failed', 'Watch the build Completed']);
+});
+
 it('replays a subagent once, independent of the parent turn, while a Bash sleep remains a tool', () => {
   const events: AgentEvent[] = [
     tool(1, 'sleep 300'),

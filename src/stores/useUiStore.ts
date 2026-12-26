@@ -106,7 +106,6 @@ interface UiState {
   openNewSession: (projectId: string, chat: string) => void;
   /** Takes a chat away with its choices. An empty chat takes its place on view. */
   removeNewSession: (projectId: string, chat: string) => void;
-  collapsed: Record<string, boolean>;
   rightOpen: boolean;
   /** The side panel lies over the session (not persisted). */
   panelMaximized: boolean;
@@ -168,7 +167,6 @@ interface UiState {
   selectTerminal: (folder: string, address: string) => void;
   /** The ID of the action that the user ran last in each project. */
   lastActions: Record<string, string>;
-  setCollapsed: (projectId: string, collapsed: boolean) => void;
   setRightOpen: (o: boolean) => void;
   setPanelMaximized: (maximized: boolean) => void;
   setDetailsOpen: (open: boolean) => void;
@@ -261,7 +259,6 @@ export const useUiStore = create<UiState>()(
             ? { chats: [empty, ...others], current: empty } : { chats: others, current } },
         };
       }),
-      collapsed: {},
       rightOpen: true,
       panelMaximized: false,
       detailsOpen: true,
@@ -308,7 +305,6 @@ export const useUiStore = create<UiState>()(
       selectedTerminals: {},
       selectTerminal: (folder, address) => set((s) => ({ selectedTerminals: { ...s.selectedTerminals, [folder]: address } })),
       lastActions: {},
-      setCollapsed: (projectId, collapsed) => set((s) => ({ collapsed: { ...s.collapsed, [projectId]: collapsed } })),
       // Without room beside the session, the panel lies over it.
       setRightOpen: (rightOpen) => set((s) => ({ rightOpen, panelMaximized: rightOpen && (s.panelMaximized || !panelShows({ ...s, rightOpen })) })),
       setPanelMaximized: (panelMaximized) => set({ panelMaximized }),
@@ -381,7 +377,6 @@ export const useUiStore = create<UiState>()(
       partialize: (s) => ({
         projectId: s.projectId,
         sessionByProject: s.sessionByProject,
-        collapsed: s.collapsed,
         rightOpen: s.rightOpen,
         detailsOpen: s.detailsOpen,
         fileTree: s.fileTree,

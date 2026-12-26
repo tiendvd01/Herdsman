@@ -22,6 +22,8 @@ export interface FileTab {
   id: string;
   /** null for a file that was opened by its path, without a project. */
   folder: FolderRef | null;
+  /** The worker beside this session that named the file. It has a folder of its own, where a file can have the same path. */
+  worker?: string;
   path: string;
   name: string;
   /** The next file takes the place of this one, until the user keeps it. */
@@ -61,7 +63,13 @@ export interface SideTab {
   first?: 'start' | 'send';
 }
 
-export type PanelTab = FileTab | DiffTab | SideTab | { kind: 'files'; id: 'files' } | { kind: 'log'; id: 'log' };
+export interface WorkerTab {
+  kind: 'worker';
+  /** The ID of the worker's session. */
+  id: string;
+}
+
+export type PanelTab = FileTab | DiffTab | SideTab | WorkerTab | { kind: 'files'; id: 'files' } | { kind: 'log'; id: 'log' };
 
 export interface Panel {
   tabs: PanelTab[];
@@ -98,13 +106,15 @@ interface PanelState {
   /** Runs `then` once no file of this view, or only the given one, has unsaved edits. Cancelling changes nothing. */
   leave: (view: string, then: () => void, id?: string) => void;
   openFile: (view: string, folder: FolderRef | null, path: string, position?: FilePosition) => Promise<void>;
-  /** Opens what a session names. That of a side chat opens beside its session, the view. */
+  /** Opens what a session names. That of a side chat or a worker opens beside its session, the view. */
   openSessionFile: (sessionId: string, reference: string, isCurrent: () => boolean, position?: FilePosition, view?: string) => Promise<void>;
   openFiles: (view: string) => void;
   /** Shows the changes that the tab showed last, or a file that is not committed yet. */
   openDiff: (view: string, target?: DiffTab['target']) => void;
   openLog: (view: string) => void;
   openSideChat: (view: string, tab: SideTab) => void;
+  /** Shows a worker beside the session that started it. */
+  openWorker: (view: string, id: string) => void;
   /** Puts another state of a side chat into its tab. False when the user has closed the tab. */
   replaceSideChat: (view: string, id: string, tab: SideTab) => boolean;
   /** Shows a terminal in the view that has this folder. */
@@ -167,7 +177,7 @@ export const usePanelStore = create<PanelState>()(persist((set, get) => {
       else set({ question: { view, id: file.id, then: () => get().leave(view, then, id) } });
     },
     openFile: async (view, folder, path, position) => {
-      const current = fileOf(view, (file) => file.path === path);
+      const current = fileOf(view, (file) => file.path === path && !file.worker);
       if (current) {
         show(view, current);
         await get().refresh(view, current.id);
@@ -182,9 +192,10 @@ export const usePanelStore = create<PanelState>()(persist((set, get) => {
       const before = get().panels[view]?.tabs;
       const { projectId, path, document } = await api.sessionFileRead(sessionId, reference, true);
       if (!isCurrent()) return;
-      const current = fileOf(view, (file) => file.path === path);
+      const worker = before?.some((tab) => tab.kind === 'worker' && tab.id === sessionId) ? sessionId : undefined;
+      const current = fileOf(view, (file) => file.path === path && file.worker === worker);
       show(view, current ?? {
-        kind: 'file', id: crypto.randomUUID(), folder: { projectId, sessionId }, path, name: folderName(path), temporary: true,
+        kind: 'file', id: crypto.randomUUID(), folder: { projectId, sessionId }, worker, path, name: folderName(path), temporary: true,
         document, draft: document.text, position,
       });
       if (current) patch(view, current.id, {
@@ -199,6 +210,7 @@ export const usePanelStore = create<PanelState>()(persist((set, get) => {
     },
     openLog: (view) => show(view, { kind: 'log', id: 'log' }),
     openSideChat: show,
+    openWorker: (view, id) => show(view, { kind: 'worker', id }),
     replaceSideChat: (view, id, tab) => {
       const panel = get().panels[view];
       if (!panel?.tabs.some((other) => other.id === id)) return false;
@@ -275,8 +287,8 @@ export const usePanelStore = create<PanelState>()(persist((set, get) => {
       if (tab.kind === 'diff') return { ...tab, target: undefined };
       if (tab.kind === 'side') return { kind: tab.kind, id: tab.id };
       if (tab.kind !== 'file') return tab;
-      const { kind, id, folder, path, name, temporary, preview } = tab;
-      return { kind, id, folder, path, name, temporary, preview };
+      const { kind, id, folder, worker, path, name, temporary, preview } = tab;
+      return { kind, id, folder, worker, path, name, temporary, preview };
     }),
   }])) }),
 }));

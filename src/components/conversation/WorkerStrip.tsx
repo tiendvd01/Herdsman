@@ -1,7 +1,7 @@
 // Active workers of a coordinator session: always in view above its message box, with their controls.
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ArrowUpRight, MessageSquare, Square } from 'lucide-react';
+import { ArrowUpRight, ChevronRight, MessageSquare, Square } from 'lucide-react';
 import { create } from 'zustand';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
@@ -108,7 +108,12 @@ function ActiveWorker({ sessionId, worker }: { sessionId: string; worker: Orches
       <StatusDot status={dot[state] ?? 'working'} label="" className="size-6" />
       <div className="contents min-w-40 flex-1 @[20rem]:block">
         <div className="contents flex-wrap items-baseline gap-x-2 text-sm @[20rem]:flex">
-          <span className="order-1 max-w-full flex-1 truncate font-semibold @[20rem]:flex-initial" title={title}>{title}</span>
+          {workerSession ? (
+            <button type="button" title={`${title}\nOpen beside`} disabled={open.isPending} onClick={() => open.mutate('beside')}
+              className="order-1 max-w-full flex-1 cursor-pointer truncate rounded-sm text-left font-semibold hover:underline hover:underline-offset-2 focus-visible:outline-offset-1 @[20rem]:flex-initial">
+              {title}
+            </button>
+          ) : <span className="order-1 max-w-full flex-1 truncate font-semibold @[20rem]:flex-initial" title={title}>{title}</span>}
           <span className="order-3 basis-full pl-8 text-xs text-muted-foreground @[20rem]:basis-auto @[20rem]:pl-0">
             {name}{worker.model && ` · ${formatModel(worker.model)}`}{' · '}
             <span className={cn(needsUser && 'font-semibold text-foreground')}>{workerStatusLabel[state]}</span>
@@ -131,8 +136,8 @@ function ActiveWorker({ sessionId, worker }: { sessionId: string; worker: Orches
           </Tooltip>
         )}
         {workerSession && (
-          <Tooltip content="Open worker">
-            <Button size="xs" variant="ghost" aria-label={`Open ${title}`} disabled={open.isPending} onClick={() => open.mutate(false)}>
+          <Tooltip content="Open as thread">
+            <Button size="xs" variant="ghost" aria-label={`Open ${title}`} disabled={open.isPending} onClick={() => open.mutate('thread')}>
               <ArrowUpRight aria-hidden="true" /> <span className={actionLabel}>Open</span>
             </Button>
           </Tooltip>
@@ -172,13 +177,12 @@ function ActiveWorker({ sessionId, worker }: { sessionId: string; worker: Orches
   );
 }
 
-/** The way back from a worker session to the session that started it. */
-export function CoordinatorBar({ sessionId, visible }: { sessionId: string; visible: boolean }) {
+/** Before the title of a worker: the session that started it, which it leads back to. */
+export function CoordinatorCrumb({ sessionId }: { sessionId: string }) {
   const client = useQueryClient();
   const { data } = useQuery({
     queryKey: qk.orchestrationCoordinator(sessionId),
     queryFn: () => api.orchestrationCoordinator(sessionId),
-    enabled: visible,
     retry: false,
   });
   const back = useMutation({
@@ -193,11 +197,12 @@ export function CoordinatorBar({ sessionId, visible }: { sessionId: string; visi
   if (!data) return null;
   const title = sessionTitle(data);
   return (
-    <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-1 text-xs text-muted-foreground">
-      <Button size="xs" variant="ghost" className="shrink-0" disabled={back.isPending} onClick={() => back.mutate()}>
-        <ArrowLeft aria-hidden="true" /> Back to coordinator
-      </Button>
-      <span className="truncate" title={title}>Worker of “{title}”</span>
-    </div>
+    <nav aria-label="Breadcrumb" className="flex min-w-16 max-w-[40%] shrink-[4] items-center gap-1 text-muted-foreground">
+      <button type="button" title={`Back to “${title}”`} disabled={back.isPending} onClick={() => back.mutate()}
+        className="min-w-0 cursor-pointer truncate rounded-sm text-sm font-medium hover:text-foreground hover:underline hover:underline-offset-4 focus-visible:outline-offset-1">
+        {title}
+      </button>
+      <ChevronRight aria-hidden="true" className="size-4 shrink-0" />
+    </nav>
   );
 }

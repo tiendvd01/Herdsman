@@ -1,4 +1,4 @@
-// A coordinator session answers for its workers, and a worker session leads back to its coordinator.
+// A coordinator session answers for its workers.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
@@ -7,7 +7,6 @@ import { SessionView } from '@/components/conversation/SessionView';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import type { OrchestrationWorker, Session } from '@/lib/types';
 import { useSessionStore } from '@/stores/useSessionStore';
-import { useUiStore } from '@/stores/useUiStore';
 import { testSession } from './testSession';
 
 vi.mock('@/components/composer/Composer', async (original) => ({
@@ -50,7 +49,7 @@ it('answers each worker that asks at the same time in its own session', async ()
       input: { questions: [{ id: 'q', question: 'Which runner?', options: [{ label: 'Vitest', description: '' }], multiSelect: false, isSecret: false }] },
     }]),
   ];
-  const sent = renderSession(session, (command) => command === 'orchestration_workers' ? workers : command === 'orchestration_coordinator' ? null : undefined);
+  const sent = renderSession(session, (command) => command === 'orchestration_workers' ? workers : undefined);
 
   const approval = within(await screen.findByRole('alertdialog', { name: 'Worker “Fix validation” wants to run a command' }));
   expect(approval.getByText('$ pnpm test')).toBeTruthy();
@@ -63,7 +62,6 @@ it('answers each worker that asks at the same time in its own session', async ()
     expect.objectContaining({ id: 'worker-a', decision: 'allow' }),
     expect.objectContaining({ id: 'worker-b', decision: 'allow', updatedInput: { answers: { q: ['Vitest'] } } }),
   ]);
-  expect(screen.queryByText(/^Worker of/)).toBeNull();
 });
 
 async function renderOwnAndWorkerRequests() {
@@ -106,13 +104,4 @@ it('renders no own request area for a closed session', async () => {
   expect(screen.queryByRole('alertdialog', { name: 'Claude wants to edit a file' })).toBeNull();
   expect(document.querySelector('[data-slot="session-requests"]')).toBeNull();
   expect(workerCard.isConnected).toBe(true);
-});
-
-it('leads from a worker back to its coordinator', async () => {
-  renderSession(testSession({ id: 'worker-a', work_dir: '/worktrees/fix', worktree: true, coordinator_id: 'parent' }),
-    (command) => command === 'orchestration_coordinator' ? session : command === 'orchestration_workers' ? [] : undefined);
-  expect(await screen.findByText('Worker of “Fix the import”')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Back to coordinator' }));
-  await waitFor(() => expect(useUiStore.getState().sessionByProject.p1).toBe('parent'));
-  expect(useUiStore.getState().projectId).toBe('p1');
 });

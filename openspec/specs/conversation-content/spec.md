@@ -17,6 +17,21 @@ A `<details>` block in Markdown SHALL show as a block with its title, closed unl
 - **WHEN** the end of the block has not arrived yet
 - **THEN** what arrived is already in the block, and the text after its end is outside of it
 
+### Requirement: A subagent has one row
+A subagent and the call that started it SHALL show as one row in the conversation, with its task, its kind, the number of its steps, its time and its own state. The row SHALL say when the subagent waits for the user. When the work of a turn is folded, the subagents that ended in the turn SHALL be folded with it, and those that still run or ended later SHALL stay in view.
+
+#### Scenario: Subagent in the background
+- **WHEN** a subagent goes on after the call that started it has returned
+- **THEN** its row says that it is in progress
+
+#### Scenario: Approval
+- **WHEN** a command of a subagent waits for an approval
+- **THEN** its row and its entry in the list of agents say that it waits
+
+#### Scenario: Turn ends
+- **WHEN** a turn ends in which one subagent has ended and another one goes on
+- **THEN** the first one is folded with the work of the turn, and the second one stays in view, also once it ends
+
 ### Requirement: A table can be copied
 A table SHALL offer to copy it while the pointer or the focus is on it. The copy SHALL be a table where rich text can be pasted, and its Markdown elsewhere.
 

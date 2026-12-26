@@ -28,7 +28,7 @@ const next = () => press('BracketRight');
 const previous = () => press('BracketLeft');
 const waiting = () => press('KeyJ');
 
-// In the sidebar: lead with its worker, old, and busy on the shelf of those that work.
+// In the sidebar: lead, whose worker has no row, old, and busy on the shelf of those that work.
 const sessions = [
   testSession({ id: 'old', title: 'Old', created_at: 30 }),
   testSession({ id: 'lead', title: 'Lead', created_at: 50 }),
@@ -62,7 +62,7 @@ beforeEach(() => {
   vi.mocked(api.sessionGet).mockImplementation(async (id) => sessions.find((session) => session.id === id)!);
   resetPanels();
   useUiStore.setState({
-    projectId: 'p1', sessionByProject: { p1: 'lead' }, screen: 'projects', statuses: {}, viewedCompletions: {}, collapsed: {}, closing: {},
+    projectId: 'p1', sessionByProject: { p1: 'lead' }, screen: 'projects', statuses: {}, viewedCompletions: {}, closing: {},
     rightOpen: true, panelMaximized: false, cmdOpen: false,
   });
 });
@@ -75,24 +75,24 @@ describe('next and previous thread', () => {
   it('goes through the sidebar and round its ends, with the focus in the message box', async () => {
     renderChat();
     const seen: unknown[] = [];
-    for (let presses = 0; presses < 4; presses++) {
+    for (let presses = 0; presses < 3; presses++) {
       next();
       seen.push(onView());
       await waitFor(() => expect(document.activeElement?.id).toBe(`composer-${onView()}`));
     }
-    expect(seen).toEqual(['worker', 'old', 'busy', 'lead']);
+    expect(seen).toEqual(['old', 'busy', 'lead']);
     previous();
     expect(onView()).toBe('busy');
   });
 
-  it('leaves out collapsed workers and does not open their group', () => {
-    useUiStore.setState({ collapsed: { lead: true } });
+  it('goes on from the thread that started the worker on view', () => {
     renderChat();
+    show('worker');
     next();
     expect(onView()).toBe('old');
+    show('worker');
     previous();
-    expect(onView()).toBe('lead');
-    expect(useUiStore.getState().collapsed).toEqual({ lead: true });
+    expect(onView()).toBe('busy');
   });
 
   it('starts at the first or the last one from a new session chat, and leaves it on another screen', () => {

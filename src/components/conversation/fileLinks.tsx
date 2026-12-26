@@ -8,6 +8,7 @@ import { HomeDirectory, usePathLabel } from '@/lib/homePath';
 import { IS_MAC } from '@/lib/platform';
 import type { Folder } from '@/lib/types';
 import { usePanelStore, type FilePosition } from '@/stores/usePanelStore';
+import { useUiStore } from '@/stores/useUiStore';
 
 export type OpenFile = (path: string, position?: FilePosition) => void;
 
@@ -75,7 +76,11 @@ export function FileLinkButton({ sessionId, path, position, open, className, chi
     try {
       const status = await api.gitIndexStatus(folder);
       const area = (['conflicts', 'unstaged', 'staged'] as const).find((area) => status?.[area].some((change) => change.path === inFolder));
-      if (area) usePanelStore.getState().openDiff(folder.sessionId, { path: inFolder, area });
+      if (area) {
+        usePanelStore.getState().openDiff(folder.sessionId, { path: inFolder, area });
+        // The changes of a worker beside its session are in the panel of the worker.
+        useUiStore.getState().showSession(folder.projectId, folder.sessionId);
+      }
       else toast('This file has no uncommitted changes.');
     } catch (error) {
       toast(errMsg(error), 'error');

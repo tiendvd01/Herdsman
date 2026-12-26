@@ -1,4 +1,4 @@
-import { ArrowUpRight, ChevronRight, FileDiff } from 'lucide-react';
+import { ChevronRight, FileDiff, PanelRight } from 'lucide-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { EngineIcon } from '@/components/ui/engine-icon';
 import { Badge } from '@/components/ui/badge';
@@ -6,8 +6,9 @@ import { Button } from '@/components/ui/button';
 import { Message, MessageContent } from '@/components/ui/message';
 import { toast } from '@/components/ui/toast';
 import { leaveDetails } from '@/components/session/details/DetailsBlock';
-import { openSession } from '@/lib/actions';
+import { openSession, openWorkerThread } from '@/lib/actions';
 import { api, errMsg } from '@/lib/api';
+import { qk } from '@/lib/queries';
 import type { OrchestrationWorker } from '@/lib/types';
 import { clockTime } from '@/lib/utils';
 import { usePanelStore } from '@/stores/usePanelStore';
@@ -27,11 +28,15 @@ export const workerStatusLabel: Record<OrchestrationWorker['state'], string> = {
 export function useOpenWorker(sessionId: string, dispatchId: string) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (showChanges: boolean) => {
+    mutationFn: async (how: 'beside' | 'thread' | 'changes') => {
       const session = await api.orchestrationOpenWorker(sessionId, dispatchId);
-      await openSession(client, session);
+      if (how === 'beside') {
+        client.setQueryData(qk.session(session.id), session);
+        usePanelStore.getState().openWorker(sessionId, session.id);
+      } else if (how === 'thread') await openWorkerThread(client, session);
+      else await openSession(client, session);
       leaveDetails();
-      if (showChanges) usePanelStore.getState().openDiff(session.id);
+      if (how === 'changes') usePanelStore.getState().openDiff(session.id);
     },
     onError: (error) => toast(errMsg(error), 'error'),
   });
@@ -46,14 +51,13 @@ export function WorkerRosterRow({ sessionId, worker }: { sessionId: string; work
       <Badge variant={worker.state === 'failed' ? 'danger' : worker.state === 'succeeded' ? 'success' : 'outline'}>
         {workerStatusLabel[worker.state]}
       </Badge>
-      {worker.worker_session_id && <ArrowUpRight data-icon="inline-end" aria-hidden="true" />}
     </>
   );
   return (
     <li className="py-0.5">
       {worker.worker_session_id ? (
         <Button type="button" variant="ghost" size="sm" className="w-full justify-start gap-2 px-2"
-          disabled={open.isPending} onClick={() => open.mutate(false)}>
+          title="Open beside" disabled={open.isPending} onClick={() => open.mutate('beside')}>
           {content}
         </Button>
       ) : <div className="flex min-h-8 items-center gap-2 px-2 text-sm">{content}</div>}
@@ -89,10 +93,10 @@ export function WorkerActivity({ sessionId, worker, phase, ts }: {
             <p className="whitespace-pre-wrap break-words">{started ? worker.spec : worker.result}</p>
             {worker.worker_session_id && (
               <div className="flex flex-wrap gap-2">
-                <Button variant="outline" size="xs" disabled={open.isPending} onClick={() => open.mutate(false)}>
-                  <ArrowUpRight data-icon="inline-start" aria-hidden="true" /> Open worker
+                <Button variant="outline" size="xs" disabled={open.isPending} onClick={() => open.mutate('beside')}>
+                  <PanelRight data-icon="inline-start" aria-hidden="true" /> Open worker
                 </Button>
-                {!started && <Button variant="ghost" size="xs" disabled={open.isPending} onClick={() => open.mutate(true)}>
+                {!started && <Button variant="ghost" size="xs" disabled={open.isPending} onClick={() => open.mutate('changes')}>
                   <FileDiff data-icon="inline-start" aria-hidden="true" /> Open diff
                 </Button>}
               </div>

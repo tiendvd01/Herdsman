@@ -13,7 +13,7 @@ export type Item =
   | { kind: 'assistant'; key: string; seq?: number; blocks: { kind: 'text' | 'thinking'; text: string }[]; asks?: boolean; ts: number } & Partial<Agent>
   | { kind: 'question'; key: string; decision: 'allow' | 'deny' | 'cancelled'; questions: EndedQuestion[]; ts: number }
   | { kind: 'activity'; key: string; activity: ActivityKind; sections: string[]; steps?: ActivityStep[]; complete?: boolean; ts: number }
-  | { kind: 'activity_status'; key: string; activityId?: string; label: string; status: ActivityStatus; detail?: string; background?: boolean; agentId?: string; agentTurnId?: string; agentToolUseId?: string; taskToolUseId?: string; subagent?: boolean; codex?: boolean; prompt?: string; model?: string; durationMs?: number; ts: number }
+  | { kind: 'activity_status'; key: string; activityId?: string; label: string; status: ActivityStatus; statusTs?: number; detail?: string; background?: boolean; agentId?: string; agentTurnId?: string; agentToolUseId?: string; taskToolUseId?: string; subagent?: boolean; codex?: boolean; prompt?: string; model?: string; durationMs?: number; ts: number }
   | {
       kind: 'tool';
       key: string;
@@ -343,7 +343,10 @@ export function applyEvent(v: SessionView, ev: AgentEvent) {
       if (ev.task_tool_use_id) item.taskToolUseId = ev.task_tool_use_id;
       if (ev.agent_tool_use_id) item.agentToolUseId = ev.agent_tool_use_id;
       if (ev.label) item.label = ev.label;
-      if (ev.status) item.status = ev.status;
+      if (ev.status) {
+        item.status = ev.status;
+        item.statusTs = ev.ts;
+      }
       if (ev.detail !== undefined) item.detail = ev.detail;
       if (ev.background !== undefined) item.background = ev.background;
       break;

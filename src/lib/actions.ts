@@ -4,12 +4,12 @@ import type { QueryClient } from '@tanstack/react-query';
 import { api, errCode, errMsg, type PromptQueueAction, type TerminalRef, type TerminalSplit } from './api';
 import type { Citation } from './citations';
 import { startOfDay } from './noteSchedule';
-import { qk, sessionListQuery, sideChatsQuery } from './queries';
+import { qk, sessionListQuery, sideChatsQuery, workersQuery } from './queries';
 import { isLastInWorktree, sessionShelves } from './sessions';
 import { focusMessageBox, toggleSidebar } from './sidebarShortcuts';
 import type { ClaudeHit, Folder, FolderRef, Place, Project, Session, SessionStatus } from './types';
 import { nextOf } from './utils';
-import { tabOnView, usePanelStore, viewOf } from '@/stores/usePanelStore';
+import { isUnsaved, tabOnView, usePanelStore, viewOf } from '@/stores/usePanelStore';
 import { NEW_SESSION, newSessionChats, newSessionKey, panelShows, shownStatus, useUiStore, type Theme } from '@/stores/useUiStore';
 import { addComposerCitation, clearComposerDraft, giveComposerDraft, moveComposerDraft, useDrafts, type Draft } from '@/components/composer/Composer';
 import { toast } from '@/components/ui/toast';
@@ -200,14 +200,29 @@ export async function openSession(qc: QueryClient, session: Session): Promise<vo
   void qc.invalidateQueries({ queryKey: qk.allSessions });
 }
 
+/** Shows a worker in place of the session that started it. */
+export async function openWorkerThread(qc: QueryClient, worker: Session | Promise<Session>) {
+  let id: string;
+  try {
+    const session = await worker;
+    id = session.id;
+    await openSession(qc, session);
+  } catch (error) {
+    return showError(error);
+  }
+  const panel = usePanelStore.getState().panels[id];
+  // An empty panel would take the room that the user wants for the worker.
+  if (!panel?.tabs.length && !panel?.terminal) useUiStore.getState().setRightOpen(false);
+}
+
 /** Shows the session below the one on view in the sidebar, or above it, with the focus in its message box. */
 export function showNextSession(qc: QueryClient, onView: Session | null | undefined, step: 1 | -1) {
-  const { projectId, statuses, collapsed, showSession } = useUiStore.getState();
+  const { projectId, statuses, showSession } = useUiStore.getState();
   const { listed, working } = sessionShelves(
     (qc.getQueryData<Session[]>(qk.sessionList) ?? []).filter(({ project_id }) => project_id === projectId), statuses);
-  // Showing a collapsed worker would open its group.
-  const rows = [...listed, ...working].flatMap(({ session, workers }) => collapsed[session.id] ? [session] : [session, ...workers]);
-  const next = nextOf(rows, rows.findIndex(({ id }) => id === onView?.id), step);
+  const rows = [...listed, ...working].map(({ session }) => session);
+  // A worker has no row: from it, this goes on from the session that started it.
+  const next = nextOf(rows, rows.findIndex(({ id }) => id === onView?.id || id === onView?.coordinator_id), step);
   if (!next) return;
   showSession(next.project_id, next.id);
   requestAnimationFrame(focusMessageBox);
@@ -259,16 +274,30 @@ function leaveSession(session: Session) {
   usePanelStore.getState().release(session.id);
 }
 
+/** The workers that have reported and do nothing now, without those whose files have unsaved edits. */
+async function endedWorkers(qc: QueryClient, { id }: Session) {
+  const workers = (qc.getQueryData<Session[]>(qk.sessionList) ?? []).filter(({ coordinator_id }) => coordinator_id === id);
+  if (!workers.length) return [];
+  const reports = await qc.fetchQuery(workersQuery(id)).catch(() => []);
+  const active = activeSessions(workers);
+  return workers.filter((worker) => !active.includes(worker)
+    && reports.some(({ worker_session_id, finished_at }) => worker_session_id === worker.id && finished_at !== null)
+    && !usePanelStore.getState().panels[worker.id]?.tabs.some(isUnsaved));
+}
+
 export async function closeSession(qc: QueryClient, session: Session, options?: Parameters<typeof api.sessionClose>[1]) {
   const { id } = session;
   const setClosing = (closing: boolean) => useUiStore.setState((s) => ({ closing: { ...s.closing, [id]: closing } }));
   setClosing(true);
   try {
+    const workers = await endedWorkers(qc, session);
     const worktreeKept = await api.sessionClose(id, options);
     await qc.cancelQueries({ queryKey: qk.sessionList, exact: true });
     leaveSession(session);
     qc.setQueryData<Session[]>(qk.sessionList, (sessions) => sessions?.filter((other) => other.id !== id));
     if (worktreeKept) toast(`The thread is settled, but its worktree could not be deleted. ${worktreeKept}`, 'error');
+    // Without the session above them, they would show up in the list as threads of their own.
+    for (const worker of workers) void closeSession(qc, worker).catch(showError);
     // The query cache removes the row in a timer of its own, which was set before this one.
     setTimeout(focusNewSession);
   } finally {

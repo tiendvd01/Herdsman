@@ -200,7 +200,7 @@ The card SHALL list the active workers with all that the session shows of them a
 - **THEN** its entry in the card says that it waits for the user
 
 ### Requirement: Choosing an agent in the details shows it
-Opening a worker from the card SHALL show its session, choosing a side chat SHALL show it in the side panel, and choosing a subagent or a background task SHALL open its sheet over the conversation, where the user can stop it. The card SHALL stay where it is beside the conversation.
+Choosing a worker or a side chat in the card SHALL show it in the side panel, a worker SHALL also offer to show it in place of the session, and choosing a subagent or a background task SHALL open its sheet over the conversation, where the user can stop it. The card SHALL stay where it is beside the conversation.
 
 #### Scenario: Subagent
 - **WHEN** the card lies beside the session and the user chooses a subagent in it

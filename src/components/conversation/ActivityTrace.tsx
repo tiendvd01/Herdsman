@@ -2,7 +2,7 @@ import { useId, type ReactNode } from 'react';
 import { Activity, ChevronDown, CircleAlert, CircleStop } from 'lucide-react';
 import { Trace, TraceIcon, TraceLine, TraceTitle } from '@/components/ui/trace';
 import type { ActivityStatus, SessionStatus } from '@/lib/types';
-import type { Item } from '@/stores/useSessionStore';
+import type { Item, SessionView } from '@/stores/useSessionStore';
 import { cn } from '@/lib/utils';
 import type { ActivityRow } from './conversationRows';
 
@@ -21,6 +21,15 @@ export const activityStatusLabel: Record<ActivityStatus, string> = {
 
 /** The robot of an agent in each state; the idle one where there is none. */
 export const activityRobot: Partial<Record<ActivityStatus, SessionStatus>> = { running: 'working', blocked: 'blocked', completed: 'done', failed: 'error' };
+
+/** The calls that wait for the user. A subagent's request names its own tool, so the call that started the subagent waits too. */
+export function waitingCalls(session?: SessionView) {
+  const ids = new Set<string>();
+  for (const { tool_use_id } of session?.pending ?? []) {
+    for (let id = tool_use_id; id && !ids.has(id); id = session?.childTools?.[id]) ids.add(id);
+  }
+  return ids;
+}
 
 export function stepStatus(item: Item, active: boolean, ended: boolean, waiting?: ReadonlySet<string>): ActivityStatus {
   const unresolved = ended || !active ? 'unknown' : 'running';

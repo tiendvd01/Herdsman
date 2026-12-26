@@ -79,7 +79,7 @@ export function createCodexEngine(ctx) {
       ctx.emit('activity_status', {
         activity_id: `codex-agent:${item.id}`, subagent: true, label: 'Subagent launch',
         status: item.status === 'failed' ? 'failed' : 'stopped',
-        agent_prompt: item.prompt, agent_model: item.model, detail: item.error?.message,
+        agent_prompt: item.prompt, agent_model: item.model, agent_tool_use_id: item.id, detail: item.error?.message,
       });
     }
     for (const id of ids) {

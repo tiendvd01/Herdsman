@@ -1,7 +1,7 @@
 // The side panel: the tabs that the user opened for the session on view, and those with the terminals of its folder.
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { FileDiff, FileText, FolderTree, Maximize2, MessagesSquare, Minimize2, Pencil, Plus, SquareSplitHorizontal, SquareSplitVertical, SquareTerminal, X } from 'lucide-react';
+import { ArrowUpRight, FileDiff, FileText, FolderTree, Maximize2, MessagesSquare, Minimize2, Pencil, Plus, SquareSplitHorizontal, SquareSplitVertical, SquareTerminal, X } from 'lucide-react';
 import { SessionLog } from '@/components/conversation/SessionLog';
 import { FileEditor } from '@/components/files/FileEditor';
 import { FileTree } from '@/components/files/FileTree';
@@ -19,19 +19,19 @@ import { OverlayScrollbarX } from '@/components/ui/overlay-scrollbar';
 import { Spinner } from '@/components/ui/spinner';
 import { StatusDot } from '@/components/ui/status-dot';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { closeSideChat, newTerminal, openSideChat } from '@/lib/actions';
-import type { TerminalSplit } from '@/lib/api';
+import { closeSideChat, newTerminal, openSideChat, openWorkerThread } from '@/lib/actions';
+import { api, type TerminalSplit } from '@/lib/api';
 import { PANEL_BESIDE_MIN, RIGHT } from '@/lib/layout';
 import { effectiveShortcut, shortcutLabel, useShortcutBindings, type ShortcutId } from '@/lib/keyboardShortcuts';
 import { hasSideChats, useView } from '@/lib/sessions';
 import type { Folder, Session } from '@/lib/types';
 import { useLayoutWidths, usePanelShows } from '@/lib/useLayoutWidths';
 import { cn } from '@/lib/utils';
-import { isUnsaved, usePanelStore, type DiffTab, type Panel, type PanelTab, type SideTab } from '@/stores/usePanelStore';
+import { isUnsaved, usePanelStore, type DiffTab, type Panel, type PanelTab, type SideTab, type WorkerTab } from '@/stores/usePanelStore';
 import { robotState, useUiStore } from '@/stores/useUiStore';
 import { DiffPanel } from './DiffPanel';
 import type { WorktreePullsByProject } from './GitRemoteControls';
-import { SideChat, useSideChat } from './SideChat';
+import { SideChat, useSideChat, WorkerBeside } from './SideChat';
 
 const OPENERS = [
   { id: 'files', name: 'Files', key: 'f', Icon: FolderTree },
@@ -219,6 +219,12 @@ function PanelTabs({ view, session, folder, maximized, visible, pullRequestsByPr
             <Icon aria-hidden="true" />
           </Button>
         ))}
+        {active?.kind === 'worker' && (
+          <Button variant="muted" size="icon-sm" className="shrink-0" aria-label="Open worker as thread" title="Open as thread"
+            onClick={() => void openWorkerThread(qc, api.sessionGet(active.id))}>
+            <ArrowUpRight aria-hidden="true" />
+          </Button>
+        )}
         <Button variant={maximized ? 'secondary' : 'muted'} size="icon-sm" className="shrink-0" aria-label={maximized ? 'Restore side panel' : 'Maximize side panel'}
           title={maximized ? 'Restore side panel (Esc)' : withKey('Maximize side panel', 'maximize-panel')}
           onClick={() => useUiStore.getState().setPanelMaximized(!maximized)}>
@@ -243,6 +249,11 @@ function PanelTabs({ view, session, folder, maximized, visible, pullRequestsByPr
               <SideChat view={view} tab={active} visible={shows} />
             </TabsContent>
           )}
+          {active.kind === 'worker' && (
+            <TabsContent key={active.id} value={active.id} className="col-[1/3] row-[1/3] flex min-h-0 min-w-0 flex-col">
+              <WorkerBeside view={view} tab={active} visible={shows} />
+            </TabsContent>
+          )}
           {active.kind === 'log' && session && (
             <TabsContent value={active.id} className="col-[1/3] row-[1/3] flex min-h-0 min-w-0 flex-col">
               <SessionLog sessionId={session.id} terminal={session.hc_terminal} />
@@ -250,7 +261,7 @@ function PanelTabs({ view, session, folder, maximized, visible, pullRequestsByPr
           )}
           {active.kind === 'file' && (
             <TabsContent key={active.id} value={active.id} className="col-[1/3] row-[1/3] grid min-h-0 min-w-0 grid-cols-subgrid grid-rows-subgrid">
-              <FileEditor view={view} file={active} folder={folder} controls={folder && (
+              <FileEditor view={view} file={active} folder={active.worker ? active.folder : folder} controls={folder && !active.worker && (
                 <Button variant={fileTree ? 'secondary' : 'muted'} size="icon-sm" className="hidden shrink-0 @lg:inline-flex"
                   aria-label="File explorer" aria-pressed={fileTree} title={fileTree ? 'Hide file explorer' : 'Show file explorer'}
                   onClick={() => useUiStore.getState().toggleFileTree()}>
@@ -259,8 +270,9 @@ function PanelTabs({ view, session, folder, maximized, visible, pullRequestsByPr
               )} />
             </TabsContent>
           )}
-          {/* The same tree beside every file, so that it stays as it is while the user goes from one to the next. */}
-          {folder && (active.kind === 'files' || (active.kind === 'file' && fileTree)) && (
+          {/* The same tree beside every file, so that it stays as it is while the user goes from one to the next.
+              A file of a worker is in another folder. */}
+          {folder && (active.kind === 'files' || (active.kind === 'file' && !active.worker && fileTree)) && (
             <section key="files" role={active.kind === 'files' ? 'tabpanel' : undefined} aria-label="Files"
               className={cn('min-h-0 min-w-0 flex-col p-2', active.kind === 'files' ? 'col-[1/3] row-[1/3] flex'
                 : 'col-start-2 row-start-2 hidden w-52 border-l border-border bg-sidebar @lg:flex')}>
@@ -327,6 +339,7 @@ function TabStrip({ view, session, folder, tabs, active }: { view: string; sessi
         <TabsList asChild aria-label="Side panel tabs" className="flex h-auto w-max gap-1 border-0 bg-transparent p-0">
           <div ref={track}>
             {tabs.map((tab) => tab.kind === 'side' ? <SideChip key={tab.id} view={view} session={session} tab={tab} />
+              : tab.kind === 'worker' ? <WorkerChip key={tab.id} view={view} tab={tab} />
               : tab.kind === 'terminal' ? <TerminalChip key={tab.id} folder={folder!} tab={tab} />
               : <TabChip key={tab.id} view={view} tab={tab} selected={tab === active} />)}
           </div>
@@ -359,6 +372,26 @@ function SideChip({ view, session, tab }: { view: string; session?: Session | nu
           if (chat && session) void closeSideChat(qc, session, chat);
           else usePanelStore.getState().close(view, tab.id);
         }}>
+        <X aria-hidden="true" />
+      </Button>
+    </div>
+  );
+}
+
+/** Closing it leaves the worker as it is. */
+function WorkerChip({ view, tab }: { view: string; tab: WorkerTab }) {
+  const { data: worker } = useSideChat(tab);
+  const live = useUiStore((s) => s.statuses[tab.id]);
+  const viewed = useUiStore((s) => s.viewedCompletions[tab.id]);
+  const name = worker?.title ?? 'Worker';
+  return (
+    <div className={CHIP}>
+      <TabsTrigger value={tab.id} className={CHIP_NAME} title={`Worker: ${name}`}>
+        {worker && <StatusDot status={robotState(worker, live, viewed)} />}
+        <span className="truncate">{name}</span>
+      </TabsTrigger>
+      <Button variant="muted" size="icon-sm" data-close-tab="" aria-label={`Close ${name}`} title={`Close ${name}`} className={CHIP_CLOSE}
+        onClick={() => usePanelStore.getState().close(view, tab.id)}>
         <X aria-hidden="true" />
       </Button>
     </div>
@@ -405,7 +438,7 @@ function TerminalChip({ folder, tab: { id, terminals } }: { folder: Folder; tab:
 const TAB_ICON = { files: FolderTree, diff: FileDiff, log: FileText };
 const TAB_NAME = { files: 'Files', diff: 'Diff', log: 'Log' };
 
-function TabChip({ view, tab, selected }: { view: string; tab: Exclude<PanelTab, SideTab>; selected: boolean }) {
+function TabChip({ view, tab, selected }: { view: string; tab: Exclude<PanelTab, SideTab | WorkerTab>; selected: boolean }) {
   const file = tab.kind === 'file' ? tab : undefined;
   const Icon = tab.kind === 'file' ? undefined : TAB_ICON[tab.kind];
   const name = tab.kind === 'file' ? tab.name : TAB_NAME[tab.kind];
@@ -418,6 +451,7 @@ function TabChip({ view, tab, selected }: { view: string; tab: Exclude<PanelTab,
         onDoubleClick={keep} onKeyDown={(event: KeyboardEvent) => { if (event.key === 'Enter' && selected) keep(); }}>
         {Icon ? <Icon aria-hidden="true" className="shrink-0" /> : <img src={materialFileIcon(name, false)} alt="" className={fileIcon} />}
         <span className={cn('truncate', file?.temporary && 'italic')}>{name}</span>
+        {file?.worker && <>{' '}<span className="font-normal text-muted-foreground">worker</span></>}
         {unsaved && <span className="sr-only">, unsaved</span>}
       </TabsTrigger>
       <Button variant="muted" size="icon-sm" data-close-tab="" aria-label={`Close ${name}`} title={`Close ${name}`}

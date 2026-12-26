@@ -74,7 +74,7 @@ beforeEach(() => {
   useDrafts.setState(new Map(), true);
   useUiStore.setState({
     projectId: 'p1', screen: 'projects', sidebarOpen: true, sessionByProject: {}, statuses: {}, viewedCompletions: {},
-    collapsed: {}, closing: {}, closeRequest: null, terminalNames: {}, newSessions: {}, newSessionChats: {},
+    closing: {}, closeRequest: null, terminalNames: {}, newSessions: {}, newSessionChats: {},
   });
 });
 afterEach(() => {
@@ -172,16 +172,14 @@ describe('rows', () => {
     expect(document.querySelector('[data-session-id="e"]')!.textContent).toContain('New thread');
   });
 
-  it('tells two accounts of one agent apart, also for a worker and a draft', async () => {
+  it('tells two accounts of one agent apart, also for a draft', async () => {
     useProviderStore.setState({ providers: testProviders([testProvider()], { enabled: false }) });
-    list({ id: 'a', title: 'At work' }, { id: 'b', title: 'At home', provider_id: 'personal' }, { id: 'c', title: 'Helper', provider_id: 'personal', coordinator_id: 'b' });
+    list({ id: 'a', title: 'At work' }, { id: 'b', title: 'At home', provider_id: 'personal' });
     renderSidebar();
     const mark = async (name: string) => (await row(name)).getByRole('img', { name: /^(Claude|Personal)$/ });
     const colour = (icon: HTMLElement) => icon.querySelector('span')?.style.background;
     expect([(await mark('At work')).getAttribute('aria-label'), colour(await mark('At work'))]).toEqual(['Claude', undefined]);
-    for (const name of ['At home', 'Helper']) {
-      expect([(await mark(name)).getAttribute('aria-label'), colour(await mark(name))]).toEqual(['Personal', 'var(--project-1)']);
-    }
+    expect([(await mark('At home')).getAttribute('aria-label'), colour(await mark('At home'))]).toEqual(['Personal', 'var(--project-1)']);
     fireEvent.focus(await mark('At home'));
     expect((await screen.findByRole('tooltip')).textContent).toBe('Personal');
 
@@ -388,51 +386,45 @@ describe('order', () => {
     expect((await row('Second')).getByText('now')).toBeTruthy();
   });
 
-  it('counts the workers of a session that work or wait for an answer', async () => {
+  it('tells on the row of a session how many of its workers work or wait', async () => {
     list(
       { id: 'lead', title: 'Coordinator' },
       { id: 'w1', title: 'Check tests', coordinator_id: 'lead', status: 'working' },
       { id: 'w2', title: 'Read repo', coordinator_id: 'lead' },
     );
     renderSidebar();
-    expect((await row('Coordinator')).getByText('1 active worker')).toBeTruthy();
+    const lead = await row('Coordinator');
+    const line = () => lead.queryByTitle(/working|waits for you/)?.textContent;
+    expect(line()).toBe('1 worker');
+    expect(lead.queryByRole('img', { name: 'A worker waits for you' })).toBeNull();
     setStatus('w2', { state: 'blocked' });
-    expect((await row('Coordinator')).getByText('2 active workers')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Collapse workers of Coordinator' }));
-    expect((await row('Coordinator')).getByText('2 active workers')).toBeTruthy();
+    expect(line()).toBe('2 workers · 1 waits');
+    expect(lead.getByTitle(/working|waits for you/).title).toBe('Check tests: working\nRead repo: waits for you');
+    expect(lead.getByRole('img', { name: 'A worker waits for you' })).toBeTruthy();
+    setStatus('w1', { state: 'blocked' });
+    expect(line()).toBe('2 workers wait');
     setStatus('w1', { state: 'idle', kind: 'turn_complete' });
+    expect(line()).toBe('1 worker waits');
     setStatus('w2', { state: 'error' });
-    expect(screen.queryByText(/active worker/)).toBeNull();
+    expect(line()).toBeUndefined();
   });
 
-  it('lists workers under their coordinator, where they can be collapsed', async () => {
+  it('gives a worker no row while the session that started it is listed', async () => {
     list(
       { id: 'other', title: 'Other' },
       { id: 'lead', title: 'Coordinator' },
-      { id: 'w1', title: 'Check tests', coordinator_id: 'lead', completed_at: NOW - 9 * MINUTE },
-      { id: 'w2', title: 'Read repo', coordinator_id: 'lead' },
+      { id: 'w1', title: 'Check tests', coordinator_id: 'lead' },
     );
     renderSidebar();
-    const workers = await screen.findByRole('list', { name: 'Workers of Coordinator' });
-    expect(names()).toEqual(['other', 'lead', 'w2', 'w1']);
-    expect((await title('Coordinator')).closest('li')!.contains(workers)).toBe(true);
-    expect(within(workers).getAllByRole('listitem')).toHaveLength(2);
+    await title('Coordinator');
+    expect(names()).toEqual(['other', 'lead']);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Collapse workers of Coordinator' }));
-    expect(screen.queryByRole('list', { name: 'Workers of Coordinator' })).toBeNull();
-    expect((await title('Other')).getAttribute('aria-current')).toBe('page');
-    setStatus('w1', { state: 'blocked' });
-    expect(screen.getByRole('img', { name: 'A worker waits for an answer' })).toBeTruthy();
-
-    // A worker that comes on view is not hidden.
     act(() => useUiStore.getState().showSession('p1', 'w1'));
-    expect((await title('Check tests')).getAttribute('aria-current')).toBe('page');
-    expect(screen.queryByRole('img', { name: 'A worker waits for an answer' })).toBeNull();
+    expect(screen.getAllByRole('button', { current: 'page' })).toEqual([await title('Coordinator')]);
 
     sessions = sessions.filter(({ id }) => id !== 'lead');
     void refresh();
-    await waitFor(() => expect(names()).toEqual(['other', 'w2', 'w1']));
-    expect(screen.queryByRole('list', { name: /^Workers of/ })).toBeNull();
+    await waitFor(() => expect(names()).toEqual(['other', 'w1']));
   });
 });
 

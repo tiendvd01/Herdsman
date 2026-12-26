@@ -1,4 +1,4 @@
-import type { OrchestrationWorker } from '@/lib/types';
+import type { ActivityStatus, OrchestrationWorker } from '@/lib/types';
 import type { Item } from '@/stores/useSessionStore';
 import { isShown } from './shownByAgent';
 
@@ -29,6 +29,8 @@ export type ConversationRow = (MessageRow | ActivityRow | TurnSummaryRow | Worke
 /** The tools of Claude whose result is the plan or the checklist. */
 const PLAN_TOOLS = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'ExitPlanMode']);
 
+const activeStatuses = new Set<ActivityStatus>(['running', 'pending', 'blocked', 'idle']);
+
 /** `provider`: the one that the session has. */
 export function conversationRows(items: readonly Item[] = [], workers?: readonly OrchestrationWorker[], provider?: string) {
   const rows: ConversationRow[] = [];
@@ -42,6 +44,9 @@ export function conversationRows(items: readonly Item[] = [], workers?: readonly
   items.forEach((item, index) => {
     if (item.kind === 'switch') failedSwitch = provider && item.to.provider !== provider ? index : -1;
   });
+
+  // The row of a subagent stands for the call that started it.
+  const subagentCalls = new Set(items.flatMap((item) => item.kind === 'activity_status' && item.agentToolUseId ? [item.agentToolUseId] : []));
 
   function step(key: string, position: ItemPosition) {
     if (!group) {
@@ -68,7 +73,13 @@ export function conversationRows(items: readonly Item[] = [], workers?: readonly
       if (row.kind === 'message') {
         const item = items[row.index];
         // What the agent showed is work too, but stays.
-        if (item.kind === 'tool' && replyIndex !== undefined) workBeforeReply = true;
+        if ((item.kind === 'tool' || item.kind === 'activity_status') && replyIndex !== undefined) workBeforeReply = true;
+        // One that ends after its turn stays, as the user can be reading it.
+        if (item.kind === 'activity_status' && !activeStatuses.has(item.status) && (item.statusTs ?? item.ts) <= end.ts) {
+          row.foldKey = key;
+          collapsible = true;
+          continue;
+        }
         if (item.kind !== 'assistant' || item.asks || i < replyBoundary) continue;
         if ((!workBeforeReply || row.index === replyIndex) &&
           item.blocks.slice(row.blockStart, row.blockEnd).some((block) => block.text.trim())) {
@@ -114,6 +125,7 @@ export function conversationRows(items: readonly Item[] = [], workers?: readonly
         else step(key, { index });
         break;
       case 'tool':
+        if (subagentCalls.has(item.tool_use_id)) break;
         // A failed call says why, and a call of a subagent has no checklist.
         if (item.result ? item.repeated && !item.result.is_error : PLAN_TOOLS.has(item.tool)) break;
         (isShown(item) ? message : step)(key, { index });

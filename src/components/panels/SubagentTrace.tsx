@@ -3,7 +3,7 @@ import { ChevronDown } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { StatusDot } from '@/components/ui/status-dot';
 import { Trace, TraceIcon, TraceLine, TraceTitle } from '@/components/ui/trace';
-import { activityRobot, activityStatusLabel, type Disclosure } from '@/components/conversation/ActivityTrace';
+import { activityRobot, activityStatusLabel, waitingCalls, type Disclosure } from '@/components/conversation/ActivityTrace';
 import { useSessionStore, type Item } from '@/stores/useSessionStore';
 import type { ActivityStatus } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -30,7 +30,19 @@ export function SubagentTrace({ sessionId, agent, disclosure, terminal }: {
     const session = s.sessions[sessionId];
     return !!(session?.closed || session?.error || session?.syncError);
   });
-  const status = !terminal && disconnected && ['running', 'pending', 'blocked'].includes(agent.status) ? 'unknown' : agent.status;
+  const waits = useSessionStore((s) => !!agent.agentToolUseId && waitingCalls(s.sessions[sessionId]).has(agent.agentToolUseId));
+  const call = useSessionStore((s) => {
+    const session = s.sessions[sessionId];
+    const item = agent.agentToolUseId ? session?.items[session.toolIndex[agent.agentToolUseId]] : undefined;
+    return item?.kind === 'tool' ? item : undefined;
+  });
+  const status = !terminal && disconnected && ['running', 'pending', 'blocked'].includes(agent.status) ? 'unknown'
+    : waits && agent.status === 'running' ? 'blocked' : agent.status;
+  const facts = [
+    typeof call?.input.subagent_type === 'string' && call.input.subagent_type,
+    !!call?.steps && `${call.steps} ${call.steps === 1 ? 'step' : 'steps'}`,
+    agent.durationMs != null && `${Math.round(agent.durationMs / 1000)}s`,
+  ].filter(Boolean);
   const running = status === 'running';
   return (
     <Trace>
@@ -39,8 +51,8 @@ export function SubagentTrace({ sessionId, agent, disclosure, terminal }: {
         <TraceLine status={running ? 'running' : undefined}>
           <StatusDot status={activityRobot[status] ?? 'idle'} label="" className="size-6" />
           <TraceTitle className="font-medium whitespace-normal break-words text-foreground">{agent.label}</TraceTitle>
+          {facts.length > 0 && <span className="shrink-0 text-xs">{facts.join(' · ')}</span>}
           <AgentStatus status={status} />
-          {agent.durationMs != null && <span className="shrink-0 text-xs">{Math.round(agent.durationMs / 1000)}s</span>}
           <TraceIcon><ChevronDown className={cn(open && 'rotate-180')} /></TraceIcon>
         </TraceLine>
       </button>

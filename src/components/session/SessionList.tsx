@@ -8,19 +8,14 @@ import type { WorktreePull } from '@/components/layout/PullRequests';
 import { pullOfBranch } from '@/components/layout/pullState';
 import { Count } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { StatusDot } from '@/components/ui/status-dot';
 import { showNewSession } from '@/lib/actions';
 import { api, errMsg } from '@/lib/api';
 import { qk, useSessionList, useWorktrees } from '@/lib/queries';
-import { sessionPlace, sessionShelves, sessionTime, sessionTitle, useNewSessionChats, useSessionOnView } from '@/lib/sessions';
+import { sessionPlace, sessionShelves, sessionTime, useNewSessionChats, useSessionOnView } from '@/lib/sessions';
 import type { Project, Session } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { useUiStore } from '@/stores/useUiStore';
 import { NewSessionRow, SessionRow, SettledRow } from './SessionRow';
-
-/** The line from the robot of a coordinator to the one of a worker. The last worker ends it. */
-const ELBOW = `relative before:absolute before:-top-1 before:-left-1.25 before:h-7 before:w-2.5 before:rounded-bl-md before:border-b-[1.5px] before:border-l-[1.5px] before:border-edge
-  not-last:after:absolute not-last:after:-top-1 not-last:after:bottom-0 not-last:after:-left-1.25 not-last:after:border-l-[1.5px] not-last:after:border-edge`;
 
 export type ProjectPulls = { repository?: string; error?: string; stale?: boolean; worktreePulls?: WorktreePull[] };
 
@@ -36,24 +31,19 @@ export function SessionList({ project, pulls }: { project: Project; pulls?: Proj
   const [arrival, setArrival] = useState({ chat: onViewChat, row: !!onViewChat && drafts.includes(onViewChat) });
   if (arrival.chat !== onViewChat) setArrival({ chat: onViewChat, row: !!onViewChat && drafts.includes(onViewChat) });
   const rows = chats.filter((chat) => (chat === onViewChat ? arrival.row : drafts.includes(chat)));
-  const collapsed = useUiStore((s) => s.collapsed);
   const statuses = useUiStore((s) => s.statuses);
-  const { setCollapsed } = useUiStore.getState();
   const [, refreshTimes] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => refreshTimes((tick) => tick + 1), 60_000);
     return () => clearInterval(timer);
   }, []);
-  const coordinator = onView?.coordinator_id;
-  useEffect(() => {
-    if (coordinator) setCollapsed(coordinator, false);
-  }, [coordinator, onView?.id, setCollapsed]);
 
   const pullOf = ({ worktree, folder_missing }: Session, branch: string) =>
     project.missing || !worktree || folder_missing ? undefined : pullOfBranch(pulls, branch);
-  const row = (session: Session, toggle?: ReactNode) => {
+  const row = (session: Session, workers: Session[]) => {
     const place = sessionPlace(session, worktrees);
-    return <SessionRow session={session} place={place} pull={pullOf(session, place)} onView={onView?.id === session.id} toggle={toggle} />;
+    return <SessionRow session={session} place={place} pull={pullOf(session, place)} workers={workers}
+      onView={onView?.id === session.id || onView?.coordinator_id === session.id} />;
   };
   // The list has a session before its start is over. Until then it shows as its chat, not as a row of its own.
   const startedAt = Math.min(...chats.map((chat) => {
@@ -67,41 +57,7 @@ export function SessionList({ project, pulls }: { project: Project; pulls?: Proj
   const withoutRow = onView === null && !rows.includes(current);
   const [workingOpen, setWorkingOpen] = useState(true);
 
-  function groupItem({ session, workers }: (typeof listed)[number]) {
-    const { id } = session;
-    const open = !collapsed[id];
-    const states = workers.map((worker) => statuses[worker.id]?.state ?? worker.status);
-    const waiting = states.includes('blocked');
-    // One that waits for an answer is still in the middle of its task.
-    const active = states.filter((state) => state === 'working' || state === 'blocked').length;
-    const activeLabel = `${active} active worker${active === 1 ? '' : 's'}`;
-    return (
-      <li key={id}>
-        {row(session, workers.length > 0 && (
-          <>
-            <Button variant="muted" size="icon-sm" className="size-5 shrink-0 focus-visible:ring-inset focus-visible:ring-offset-0 [&_svg]:size-3.5"
-              aria-label={`${open ? 'Collapse' : 'Expand'} workers of ${sessionTitle(session)}`}
-              aria-expanded={open} aria-controls={`workers-${id}`} onClick={() => setCollapsed(id, open)}>
-              <ChevronRight aria-hidden="true" className={cn(open && 'rotate-90')} />
-            </Button>
-            {!open && waiting && <StatusDot status="blocked" label="A worker waits for an answer" />}
-            {active > 0 && (
-              <Count title={activeLabel} className="bg-info text-info-foreground">
-                <span aria-hidden="true">{active}</span>
-                <span className="sr-only">{activeLabel}</span>
-              </Count>
-            )}
-          </>
-        ))}
-        {workers.length > 0 && (
-          <ul id={`workers-${id}`} hidden={!open} aria-label={`Workers of ${sessionTitle(session)}`}
-            className="my-0.5 ml-6 flex flex-col gap-0.5 pl-1 [--robot:--spacing(6)]">
-            {workers.map((worker) => <li key={worker.id} className={ELBOW}>{row(worker)}</li>)}
-          </ul>
-        )}
-      </li>
-    );
-  }
+  const groupItem = ({ session, workers }: (typeof listed)[number]) => <li key={session.id}>{row(session, workers)}</li>;
 
   return (
     <>

@@ -350,7 +350,7 @@ it('tells on the row and above the message box that a side chat waits', async ()
   sessions.push(testSession({ id: 'done', title: 'Since when?', side_of: 's1' }), testSession({ id: 'waits', title: 'Try it', side_of: 's1' }));
   terminals = [{ address: 't1', state: 'live' }];
   await show();
-  render(<QueryClientProvider client={client}><TooltipProvider><SessionRow session={find('s1')} place="Project folder" onView /></TooltipProvider></QueryClientProvider>);
+  render(<QueryClientProvider client={client}><TooltipProvider><SessionRow session={find('s1')} place="Project folder" onView workers={[]} /></TooltipProvider></QueryClientProvider>);
   const row = within(document.querySelector<HTMLElement>('[data-session-id="s1"]')!);
   const button = () => main().queryByRole('button', { name: '2 side chats · 1 waits for you' });
   expect([row.queryByRole('img', { name: /waits/ }), button()]).toEqual([null, null]);
