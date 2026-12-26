@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-const SVG = '<svg viewBox="0 0 200 100" xmlns="http://www.w3.org/2000/svg"><rect width="200" height="100"/></svg>';
+const SVG = '<svg viewBox="0 0 200 100" xmlns="http://www.w3.org/2000/svg"><a href="https://example.com"><rect width="200" height="100"/></a></svg>';
 let fail = false;
 vi.mock('mermaid', () => ({
   default: {
@@ -24,6 +24,25 @@ describe('MermaidViewer', () => {
     expect(screen.getByTestId('mermaid-zoom-level').textContent).toBe('100%');
     fireEvent.keyDown(screen.getByTestId('mermaid-viewer'), { key: 'Escape' });
     await waitFor(() => expect(screen.queryByTestId('mermaid-viewer')).toBeNull());
+  });
+
+  it('bấm vào sơ đồ là mở, link trong sơ đồ không đưa app sang trang khác', async () => {
+    render(<Mermaid code={'graph TD; A-->E'} />);
+    await screen.findByLabelText('Zoom diagram');
+    expect(fireEvent.click(screen.getByTestId('mermaid').querySelector('a rect')!)).toBe(false);
+    expect(fireEvent.click(screen.getByTestId('mermaid-viewer').querySelector('a rect')!)).toBe(false);
+  });
+
+  it('kéo chọn chữ trong sơ đồ thì không mở, chọn chữ ở chỗ khác thì vẫn mở', async () => {
+    render(<><p>Other text</p><Mermaid code={'graph TD; A-->F'} /></>);
+    await screen.findByLabelText('Zoom diagram');
+    const shape = screen.getByTestId('mermaid').querySelector('rect')!;
+    getSelection()!.selectAllChildren(shape.parentElement!);
+    fireEvent.click(shape);
+    expect(screen.queryByTestId('mermaid-viewer')).toBeNull();
+    getSelection()!.selectAllChildren(screen.getByText('Other text'));
+    fireEvent.click(shape);
+    expect(screen.getByTestId('mermaid-viewer')).toBeTruthy();
   });
 
   it('Zoom in / out / Reset và phím', async () => {
