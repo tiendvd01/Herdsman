@@ -33,6 +33,7 @@ import { SessionPane } from '@/components/session/SessionPane';
 import { ProjectMcpSection } from '@/components/settings/ProjectMcpSection';
 import { ProjectSkillsSection } from '@/components/settings/ProjectSkillsSection';
 import { useUiStore } from '@/stores/useUiStore';
+import { useDueNotes } from '@/components/notes/NoteCard';
 import { NotesView } from '@/components/notes/NotesView';
 import { DashboardView } from '@/components/dashboard/DashboardView';
 
@@ -59,6 +60,7 @@ export function AppShell() {
   });
   const pullRequests = usePullRequests();
   const mentionsUnread = useIssueMentions(true).data?.filter(({ unread }) => unread).length ?? 0;
+  const notesDue = useDueNotes();
   const screen = useUiStore((s) => s.screen);
   const projectsVisible = screen === 'projects';
   const panelMaximized = useUiStore((s) => s.panelMaximized);
@@ -130,7 +132,7 @@ export function AppShell() {
     >
       <ProjectBar />
       <div className="flex min-h-0 flex-1 pr-2">
-        <NavigationRail unread={pullRequests.unread} mentionsUnread={mentionsUnread} />
+        <NavigationRail unread={pullRequests.unread} mentionsUnread={mentionsUnread} notesDue={notesDue} />
         <div hidden={!projectsVisible} className={!projectsVisible ? undefined : 'contents'}><Sidebar pullRequestsByProject={pullRequests.worktreePullsByProject} /></div>
         {projectSettingsVisible && (
           <ProjectPickerSidebar

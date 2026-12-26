@@ -5,7 +5,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { KEY_STEP, RAIL } from '@/lib/layout';
 import { useUiStore } from '@/stores/useUiStore';
 
-const renderRail = (unread = 0) => render(<TooltipProvider><NavigationRail unread={unread} /></TooltipProvider>);
+const renderRail = (unread = 0, notesDue = 0) => render(<TooltipProvider><NavigationRail unread={unread} notesDue={notesDue} /></TooltipProvider>);
 const names = (element: HTMLElement) => within(element).getAllByRole('button').map((button) => button.getAttribute('aria-label'));
 const headings = () => ['Work', 'Agents', 'Monitor'].filter((label) => screen.queryByText(label));
 
@@ -52,8 +52,9 @@ it('shows the app icon and the name, and only the icon while folded', () => {
 });
 
 it('shows how much is unread, as a dot while folded, and keeps the Settings shortcut', () => {
-  renderRail(2);
+  renderRail(2, 3);
   const work = screen.getByRole('group', { name: 'Work' });
+  expect(within(within(work).getByRole('button', { name: 'Notes, 3 to review' })).getByText('3')).toBeTruthy();
   const pulls = within(work).getByRole('button', { name: 'Pull Requests, 2 unread' });
   expect(within(pulls).getByText('2')).toBeTruthy();
   expect(pulls.querySelector('[data-slot="unread-dot"]')).toBeNull();

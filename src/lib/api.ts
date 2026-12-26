@@ -110,13 +110,18 @@ export interface McpServerInput {
   headers: { key: string; value?: string }[];
 }
 
+/** A question with its answer, both in Markdown, which comes back for review. */
 export interface Note {
   id: string;
-  /** Local day, YYYY-MM-DD; one note per day, and its title. */
-  noteDate: string;
-  body: string;
+  question: string;
+  answer: string;
+  /** When it comes back, in ms. */
+  dueAt: number;
+  /** What the reviews say about the memory of the user. See `remember`. Null before the first one. */
+  stability: number | null;
+  difficulty: number | null;
+  reviewedAt: number | null;
   createdAt: number;
-  updatedAt: number;
 }
 
 export interface IssueMentionContext {
@@ -454,11 +459,12 @@ export const api = {
   /** Fails when `head` is not the latest commit. */
   pullRequestFiles: (account: string, repository: string, number: number, head: string) =>
     invoke<PullRequestFile[]>('pull_request_files', { account, repository, number, head }),
+  /** Newest first. */
   notesList: () => invoke<Note[]>('notes_list'),
+  /** Claude writes up to three notes about `material`, a passage or a few words. None when it finds nothing to remember. */
+  noteWrite: (material: string, model: string, dueAt: number) => invoke<Note[]>('note_write', { material, model, dueAt }),
+  noteSave: (note: Note) => invoke<void>('note_save', { note }),
   noteRemove: (id: string) => invoke<void>('note_remove', { id }),
-  /** Claude writes what `instruction` asks for as bullets and adds them to the end of that day's note. */
-  noteAppend: (noteDate: string, instruction: string, model: string) =>
-    invoke<Note>('note_append', { noteDate, instruction, model }),
   githubAccounts: () => invoke<GitHubAccount[]>('github_accounts'),
   /** Gives the login of the added account, or null when the sign-in was cancelled. */
   githubSignIn: (onCode: (code: string) => void) => invoke<string | null>('github_sign_in', { onCode: new Channel(onCode) }),

@@ -133,12 +133,12 @@ interface UiState {
   completionNotifications: boolean;
   completionSound: boolean;
   githubAccount: string | null;
-  /** Model Notes asks for help (Settings → Notes). */
+  /** The model that writes notes (Settings → Notes). */
   notesModel: string;
   setNotesModel: (model: string) => void;
-  /** The Notes dialog: `{}` for today's note, `{ date }` for another day's; null when closed. */
-  noteDialog: { date?: string } | null;
-  setNoteDialog: (dialog: { date?: string } | null) => void;
+  /** The New note dialog, with a text to start from or the IDs of notes that Claude has just written; null when closed. */
+  noteDialog: { text?: string; written?: string[] } | null;
+  setNoteDialog: (dialog: UiState['noteDialog']) => void;
   statuses: Record<string, LiveStatus>;
   viewedCompletions: Record<string, string>;
   /** The reset time of the usage window in which the user dismissed each limit warning. */

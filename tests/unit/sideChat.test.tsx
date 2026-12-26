@@ -70,6 +70,7 @@ async function backend(command: string, args: Args) {
     else sessions = sessions.filter((other) => other !== session);
   }
   if (command === 'folder_terminal_list') return terminals;
+  if (command === 'note_write') return [{ id: 'n1', question: 'Why does the loop stop?', answer: 'It skips a row.', dueAt: Date.now() + 1e8, stability: null, difficulty: null, reviewedAt: null, createdAt: 1 }];
   if (command === 'session_file_exists') return true;
   if (command === 'session_file_read') return { projectId: 'p1', path: 'src/loop.ts', document: { text: 'loop', writable: true } };
   if (command === 'session_list_commands') return { commands: [{ name: 'review', description: 'Review', builtin: true }] };
@@ -244,10 +245,31 @@ it('takes a passage along while the message box holds the answer to a question',
   await main().findByText('Which API?');
   select('The loop stops early.');
   const passage = within(screen.getByRole('group', { name: 'Selected passage' }));
-  expect(passage.getAllByRole('button').map(({ textContent }) => textContent!.trim())).toEqual(['Side chat']);
-  fireEvent.click(passage.getByRole('button'));
+  expect(passage.getAllByRole('button').map(({ textContent }) => textContent!.trim())).toEqual(['Side chat', 'Note']);
+  fireEvent.click(passage.getByRole('button', { name: 'Side chat' }));
   await usable(() => box(panel()));
   expect(panel().getByRole('list', { name: 'Citations' }).textContent).toBe('Claude: The loop stops early.');
+});
+
+it('has Claude write a note about a passage, with the message around it, or about a whole answer', async () => {
+  // jsdom lays nothing out, so it has no innerText.
+  Object.defineProperty(HTMLElement.prototype, 'innerText', { configurable: true, get() { return `${this.textContent} It is off by one.`; } });
+  try {
+    await show();
+    select('The loop stops early.');
+    fireEvent.click(within(screen.getByRole('group', { name: 'Selected passage' })).getByRole('button', { name: 'Note' }));
+    expect(screen.queryByRole('group', { name: 'Selected passage' })).toBeNull();
+    expect(await screen.findByText('Saved a note. The first review is tomorrow.')).toBeTruthy();
+    fireEvent.click(main().getByRole('button', { name: 'Save message as note' }));
+    await waitFor(() => expect(sent('note_write').map(({ material, model }) => [material, model])).toEqual([
+      ['# Message\nThe loop stops early. It is off by one.\n\n# Passage\nThe loop stops early.', 'haiku'], ['The loop stops early.', 'haiku'],
+    ]));
+    fireEvent.click(screen.getAllByRole('button', { name: 'View' })[0]);
+    expect(useUiStore.getState().noteDialog).toEqual({ written: ['n1'] });
+  } finally {
+    Reflect.deleteProperty(HTMLElement.prototype, 'innerText');
+    useUiStore.setState({ noteDialog: null });
+  }
 });
 
 it('offers side chats only beside a conversation with Claude', async () => {

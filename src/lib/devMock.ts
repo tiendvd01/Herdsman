@@ -3,7 +3,7 @@
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
 import type { Channel } from '@tauri-apps/api/core';
 import { emit } from '@tauri-apps/api/event';
-import type { GitIndexStatus, TerminalRef, TerminalSplit } from './api';
+import type { GitIndexStatus, Note, TerminalRef, TerminalSplit } from './api';
 import type { AccountUsageSnapshot, OrchestrationWorker, Place, Project, ProjectAction, ProjectSettings, Provider, ProviderStatus, Session, SessionStatus, UsageRow, UserQuestion, Worktree } from './types';
 import { useSessionStore } from '@/stores/useSessionStore';
 
@@ -261,8 +261,18 @@ const extraEvents: Record<string, Record<string, unknown>[]> = {
   ],
 };
 let mockSeq = 1000;
+const DAY = 864e5;
+const mockNote = (id: string, added: number, due: number, question: string, answer: string, reviews = false): Note => ({
+  id, question, answer, createdAt: now - added * DAY, dueAt: now + due * DAY,
+  ...(reviews ? { stability: 6, difficulty: 4, reviewedAt: now - 6 * DAY } : { stability: null, difficulty: null, reviewedAt: null }),
+});
 let mockNotes = [
-  { id: 'note1', noteDate: '2026-12-07', body: '## Rust ownership\n\nEach value has **one owner**. When the owner goes out of scope, the value is dropped.', createdAt: 1, updatedAt: 1 },
+  mockNote('note1', 0, 1, 'In Tauri, why does a slow command without `async` freeze the window?', 'It runs on the **main thread**, which also draws the window.\n\nAn `async` command runs on the thread pool of tokio. Work that blocks, such as reading thousands of files, still belongs in `spawn_blocking`.'),
+  mockNote('note2', 1, -0.4, 'In SQLite, which column can `ON CONFLICT (col)` name?', 'One that is the `PRIMARY KEY` or has a `UNIQUE` index.\n\nSQLite checks this when it *prepares* the statement, so it also fails on an empty table:\n\n```sql\nCREATE UNIQUE INDEX notes_day ON notes (note_date);\nINSERT INTO notes (note_date, body) VALUES (?1, ?2)\nON CONFLICT (note_date) DO UPDATE SET body = excluded.body;\n```'),
+  mockNote('note3', 6, -0.3, 'In Rust, what does `move` change about a closure?', 'The closure takes **ownership** of the variables that it uses, instead of borrowing them.\n\nIt needs that when it outlives the scope, as with `thread::spawn`.', true),
+  mockNote('note4', 6, -0.2, 'In React Query, why does a refetch with equal data not render the component again?', 'It keeps the **old object** when the new data is equal (structural sharing).', true),
+  mockNote('note5', 6, 5, 'In Git, what does `git rebase --onto main develop feature` move?', 'The commits of `feature` that are not in `develop`. They end up on `main`.', true),
+  mockNote('note6', 20, 41, 'What does an `RwLock` allow that a mutex does not?', '**Several readers** at the same time.', true),
 ];
 
 export function installDevMock() {
@@ -404,18 +414,17 @@ export function installDevMock() {
         case 'project_icon':
           return a.projectId === 'p1' ? fetch('/src/assets/herdsman-mark.svg').then((file) => file.arrayBuffer()) : new ArrayBuffer(0);
         case 'notes_list':
-          return [...mockNotes].sort((x, y) => y.noteDate.localeCompare(x.noteDate) || y.updatedAt - x.updatedAt);
+          return [...mockNotes].sort((x, y) => y.createdAt - x.createdAt);
+        case 'note_save':
+          mockNotes = mockNotes.map((note) => note.id === (args as { note: Note }).note.id ? (args as { note: Note }).note : note);
+          return null;
         case 'note_remove':
           mockNotes = mockNotes.filter((n) => n.id !== a.id);
           return null;
-        case 'note_append': {
-          const now = Date.now();
-          const existing = mockNotes.find((n) => n.noteDate === a.noteDate);
-          const added = `- ${String(a.instruction)}\n  - sample bullet from \`${String(a.model)}\``;
-          const body = existing?.body.trim() ? `${existing.body.trimEnd()}\n${added}` : added;
-          const note = { id: existing?.id ?? `note${mockSeq++}`, noteDate: String(a.noteDate), body, createdAt: existing?.createdAt ?? now, updatedAt: now };
-          mockNotes = [note, ...mockNotes.filter((n) => n.id !== note.id)];
-          return note;
+        case 'note_write': {
+          const note = { ...mockNote(`note${mockSeq++}`, 0, 0, 'What is a sample question?', 'A sample answer.'), createdAt: Date.now(), dueAt: Number(a.dueAt) };
+          mockNotes = [note, ...mockNotes];
+          return new Promise((resolve) => setTimeout(() => resolve([note]), 1500));
         }
         case 'github_accounts':
           return [{ login: 'personal-account', repositories: ['dev/herdsman'] }, { login: 'work-account', repositories: ['acme/api-server'] }];

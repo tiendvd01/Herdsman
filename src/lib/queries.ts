@@ -9,6 +9,7 @@ export const qk = {
   removedProjects: ['projects', 'removed'] as const,
   savedProjects: ['projects', 'saved'] as const,
   pullRequests: ['pull-requests'] as const,
+  notes: ['notes'] as const,
   allSessions: ['sessions'] as const,
   sessionList: ['sessions', 'list'] as const,
   sideChats: ['sessions', 'side'] as const,

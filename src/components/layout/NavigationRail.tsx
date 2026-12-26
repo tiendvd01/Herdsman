@@ -41,7 +41,7 @@ const SETTINGS = { id: 'settings', name: 'Settings', Icon: Settings } as const;
 /** A button in the padding and the outline of the panel, with the ground on both sides. */
 const FOLDED = '(var(--spacing) * 17 + 3px)';
 
-export function NavigationRail({ unread, mentionsUnread = 0 }: { unread: number; mentionsUnread?: number }) {
+export function NavigationRail({ unread, mentionsUnread = 0, notesDue = 0 }: { unread: number; mentionsUnread?: number; notesDue?: number }) {
   const screen = useUiStore((s) => s.screen);
   const setScreen = useUiStore((s) => s.setScreen);
   const setSettingsOpen = useUiStore((s) => s.setSettingsOpen);
@@ -61,17 +61,17 @@ export function NavigationRail({ unread, mentionsUnread = 0 }: { unread: number;
     previousScreen.current = screen;
   }, [screen]);
 
-  const unreadCount: Partial<Record<Screen, number>> = { 'pull-requests': unread, 'issue-mentions': mentionsUnread };
+  const unreadCount: Partial<Record<Screen, number>> = { 'pull-requests': unread, 'issue-mentions': mentionsUnread, notes: notesDue };
   const toggleLabel = expanded ? 'Collapse navigation' : 'Expand navigation';
   const ToggleIcon = expanded ? PanelLeftClose : PanelLeftOpen;
   const screenButton = ({ id, name, Icon }: (typeof RAIL_SCREENS)[number] | typeof SETTINGS, color?: string) => {
     const count = id === 'settings' ? 0 : unreadCount[id] ?? 0;
     const current = screen === id || (id === 'project-list' && screen === 'projects');
     return (
-      <Tooltip key={id} content={count > 0 ? `${name}, unread notifications` : name} side="right">
+      <Tooltip key={id} content={count > 0 ? `${name}, ${id === 'notes' ? 'to review' : 'unread notifications'}` : name} side="right">
         <Button variant="ghost" size="sm" className={cn('h-9 min-w-0 shrink-0 justify-start gap-1 px-0',
             current && 'border-edge bg-selected font-semibold hover:bg-selected active:bg-selected')}
-          aria-label={count > 0 ? `${name}, ${count} unread` : name} aria-current={current ? 'page' : undefined}
+          aria-label={count > 0 ? `${name}, ${count} ${id === 'notes' ? 'to review' : 'unread'}` : name} aria-current={current ? 'page' : undefined}
           {...(id === 'settings' && { 'aria-haspopup': 'dialog', 'aria-keyshortcuts': shortcutLabel(settingsKey, true) })}
           onClick={() => id === 'settings' ? setSettingsOpen(true) : setScreen(id)}>
           {/* As wide as the folded button inside its outline, so the icon stays in place while the rail opens and closes. */}

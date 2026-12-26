@@ -24,6 +24,7 @@ vi.mock('@/lib/platform', async (importOriginal) => ({
 }));
 vi.mock('@/components/layout/PullRequests', () => ({ usePullRequests: () => ({ unread: 0, projectQuery: { data: [] } }) }));
 vi.mock('@/components/layout/Issues', () => ({ IssuesView: () => null, useIssueMentions: () => ({}) }));
+vi.mock('@/components/notes/NoteCard', () => ({ useDueNotes: () => 0 }));
 vi.mock('@/components/project/ProjectBar', () => ({ ProjectBar: () => null }));
 vi.mock('@/components/layout/NavigationRail', () => ({ NavigationRail: () => null }));
 vi.mock('@/components/layout/StatusBar', () => ({
