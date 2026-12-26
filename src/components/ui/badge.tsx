@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils';
 // Flat, so that it does not look like a button.
 const chip = 'bg-secondary text-secondary-foreground';
 
-const badgeVariants = cva('inline-flex h-5 shrink-0 items-center gap-1.5 rounded-sm px-2 text-xs font-medium whitespace-nowrap [&_svg]:size-3 [&_svg]:shrink-0', {
+const badgeVariants = cva('inline-flex h-5 shrink-0 items-center gap-1.5 rounded-sm px-2 text-xs font-medium whitespace-nowrap transition-colors motion-reduce:transition-none [&_svg]:size-3 [&_svg]:shrink-0', {
   variants: {
     variant: {
       default: 'bg-primary text-primary-foreground',

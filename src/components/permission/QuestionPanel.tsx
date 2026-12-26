@@ -66,7 +66,7 @@ export function QuestionPanel({ answers, agentName, keys = false, className, chi
   });
 
   return (
-    <section ref={panel} aria-labelledby={`${panelId}-title`} className={cn('flex min-h-0 flex-col overflow-clip border-[1.5px] border-edge bg-background', className)}
+    <section ref={panel} aria-labelledby={`${panelId}-title`} className={cn('flex min-h-0 flex-col overflow-clip border-[1.5px] border-edge bg-background appear', className)}
       // A click on a button leaves the focus in the text field, so that the user can go on typing.
       onMouseDown={(event) => { if (event.target instanceof Element && event.target.closest('button')) event.preventDefault(); }}>
       <div className={cn('flex shrink-0 items-center gap-1 bg-attention py-1 pr-1 pl-3 text-attention-foreground [--edge:var(--attention-foreground)]', open && 'border-b-[1.5px] border-edge')}>

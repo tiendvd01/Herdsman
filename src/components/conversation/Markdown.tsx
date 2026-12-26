@@ -51,7 +51,7 @@ function Table({ start, end, children }: { start?: number; end?: number; childre
       <div className="hs-table">
         <table ref={table}>{children}</table>
       </div>
-      <div data-find-ignore="" className="absolute right-1 top-1 rounded-md bg-secondary opacity-0 focus-within:opacity-100 group-hover/table:opacity-100">
+      <div data-find-ignore="" className="absolute right-1 top-1 rounded-md bg-secondary opacity-0 transition-opacity motion-reduce:transition-none focus-within:opacity-100 group-hover/table:opacity-100">
         <CopyButton what="table" text="Copy table" copy={copy} />
       </div>
     </div>

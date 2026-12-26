@@ -35,11 +35,11 @@ export function DetailsActions({ projectId, folder }: { projectId: string; folde
               <li key={action.id} className="group/action flex items-center pr-2">
                 <DetailsRow className="w-auto flex-1" aria-label={`Run ${action.name}`} title={action.command} disabled={!folder || pending}
                   onClick={() => { run(action); leaveDetails(); }}>
-                  {state ? <StatusDot status={state} label="" /> : <Icon aria-hidden="true" />}
+                  {state ? <StatusDot status={state} label="" className="appear" /> : <Icon aria-hidden="true" />}
                   <span className="truncate">{action.name}</span>
                 </DetailsRow>
                 {folder && state && (
-                  <Button variant="muted" size="xs" className="shrink-0" aria-label={`Show the terminal of ${action.name}, ${word.toLowerCase()}`} title="Show the terminal"
+                  <Button variant="muted" size="xs" className="shrink-0 appear" aria-label={`Show the terminal of ${action.name}, ${word.toLowerCase()}`} title="Show the terminal"
                     onClick={() => { usePanelStore.getState().showTerminal(folder, terminal.address); leaveDetails(); }}>
                     {word}
                   </Button>

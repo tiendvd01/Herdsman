@@ -57,6 +57,15 @@
   button {
     cursor: pointer;
   }
+  /* No state jumps: the colours of what is pressed, and the arrow of what opens. The options of a menu have to keep up with the arrow keys. */
+  @media (prefers-reduced-motion: no-preference) {
+    :where(button, summary):not([role='option']) {
+      transition: color 150ms, background-color 150ms, border-color 150ms, opacity 150ms;
+    }
+    :where(.lucide-chevron-down, .lucide-chevron-right, .lucide-chevron-up) {
+      transition: rotate 150ms;
+    }
+  }
   :where(:focus-visible) {
     outline: 2px solid var(--ring);
     outline-offset: -2px;
@@ -103,6 +112,18 @@
       scrollbar-width: thin;
       scrollbar-color: var(--scrollbar-thumb) transparent;
     }
+  }
+}
+
+/* For what a new state brings in. */
+@utility appear {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: appear 200ms ease-out backwards;
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
   }
 }
 

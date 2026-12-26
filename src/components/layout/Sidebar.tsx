@@ -1,5 +1,6 @@
 // Left sidebar: ⌘K search and the sessions of the selected project.
 import { Search } from 'lucide-react';
+import { PresenceContext } from 'motion/react';
 import { SessionList, type ProjectPulls } from '@/components/session/SessionList';
 import { Kbd } from '@/components/ui/button';
 import { TruncatedText } from '@/components/ui/truncated-text';
@@ -46,7 +47,10 @@ export function Sidebar({ pullRequestsByProject }: { pullRequestsByProject?: Rec
           <TruncatedText className="flex-1 truncate text-xs">Search conversations, commands…</TruncatedText>
           <Kbd>{shortcutLabel(paletteKey)}</Kbd>
         </button>
-        {project && <SessionList key={project.id} project={project} pulls={pullRequestsByProject?.[project.id]} />}
+        {/* PanelReveal does not animate what it starts with, which would also hold for each row that comes later. */}
+        <PresenceContext.Provider value={null}>
+          {project && <SessionList key={project.id} project={project} pulls={pullRequestsByProject?.[project.id]} />}
+        </PresenceContext.Provider>
       </SidebarLayout>
     </PanelReveal>
   );

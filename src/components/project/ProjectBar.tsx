@@ -205,21 +205,23 @@ function ProjectTab({ project, selected, tabStop, reorder, sessions, closing, on
   );
 }
 
+const ATTENTION = { working: 'A thread is working', error: 'A thread has failed', done: 'A thread has finished' };
+
 /** The most urgent state of the sessions of a project. */
 function Attention({ states }: { states: SessionStatus[] }) {
   const waiting = states.filter((state) => state === 'blocked').length;
-  if (waiting) {
-    return (
-      <Count attention>
-        <span aria-hidden="true">{waiting}</span>
-        <span className="sr-only">{waiting === 1 ? '1 thread waits for an answer' : `${waiting} threads wait for an answer`}</span>
-      </Count>
-    );
-  }
-  if (states.includes('working')) return <StatusDot status="working" label="A thread is working" />;
-  if (states.includes('error')) return <StatusDot status="error" label="A thread has failed" />;
-  if (states.includes('done')) return <StatusDot status="done" label="A thread has finished" />;
-  return null;
+  const status = (['working', 'error', 'done'] as const).find((state) => states.includes(state));
+  return (
+    // Its place opens and closes, so that the tabs after it do not jump.
+    <span className={cn('flex shrink-0 justify-center transition-[width,margin] motion-reduce:transition-none', waiting || status ? 'w-5' : '-ml-1.5 w-0')}>
+      {waiting ? (
+        <Count attention className="appear">
+          <span aria-hidden="true">{waiting}</span>
+          <span className="sr-only">{waiting === 1 ? '1 thread waits for an answer' : `${waiting} threads wait for an answer`}</span>
+        </Count>
+      ) : status && <StatusDot status={status} label={ATTENTION[status]} className="appear" />}
+    </span>
+  );
 }
 
 function ClosedProjects({ projects }: { projects: Project[] }) {

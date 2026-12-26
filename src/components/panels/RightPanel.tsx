@@ -366,7 +366,7 @@ function TabStrip({ view, session, folder, tabs, active }: { view: string; sessi
   );
 }
 
-const CHIP = 'flex h-7 shrink-0 items-center rounded-md border-[1.5px] border-transparent has-[[aria-selected=true]]:border-edge has-[[aria-selected=true]]:bg-selected';
+const CHIP = 'flex h-7 shrink-0 items-center rounded-md border-[1.5px] border-transparent transition-colors motion-reduce:transition-none has-[[aria-selected=true]]:border-edge has-[[aria-selected=true]]:bg-selected';
 const CHIP_NAME = 'h-full max-w-40 shrink-0 select-none border-0 px-1.5 whitespace-nowrap focus-visible:ring-inset';
 const CHIP_CLOSE = 'group/close size-6 shrink-0 focus-visible:ring-inset focus-visible:ring-offset-0';
 

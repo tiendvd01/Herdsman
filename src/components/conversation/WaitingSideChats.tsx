@@ -17,7 +17,7 @@ export function WaitingSideChats({ sessionId }: { sessionId: string }) {
   const count = chats.filter(({ side_of }) => side_of === sessionId).length;
   return (
     <div className={`${COLUMN} flex shrink-0 justify-center pb-2`}>
-      <Button variant="outline" size="xs" className="shrink-0 rounded-full px-3"
+      <Button variant="outline" size="xs" className="shrink-0 rounded-full px-3 appear"
         onClick={() => usePanelStore.getState().openSideChat(sessionId, { kind: 'side', id: next.id })}>
         <StatusDot status="blocked" label="" className="size-5!" />
         {count === 1 ? 'A side chat waits for you' : `${count} side chats · ${waiting.length} ${waiting.length === 1 ? 'waits' : 'wait'} for you`}

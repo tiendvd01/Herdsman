@@ -32,19 +32,24 @@ export const STATUS_LABEL: Record<RobotState, string> = {
   error: 'Error · can resume',
 };
 
-/** An empty `label` hides it from screen readers, for where the text next to it says the same. */
+/** It blinks into its next state. An empty `label` hides it from screen readers, for where the text next to it says the same. */
 export function StatusDot({ status, className, label = STATUS_LABEL[status] }: { status: RobotState; className?: string; label?: string }) {
-  const eyes = EYES[status];
   return (
-    <svg viewBox="0 0 24 24" className={cn('size-4.5 shrink-0', (status === 'idle' || status === 'asleep') && 'opacity-60', className)}
+    <svg viewBox="0 0 24 24" className={cn('size-4.5 shrink-0 transition-opacity duration-300 motion-reduce:transition-none', (status === 'idle' || status === 'asleep') && 'opacity-60', className)}
       {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}>
-      <g strokeWidth="1.6" className={cn('stroke-edge', HEAD[status])}>
+      <g strokeWidth="1.6" className={cn('stroke-edge transition-[fill] duration-300 motion-reduce:transition-none', HEAD[status])}>
         <path d="M12 7V4" />
         <circle cx="12" cy="3" r="2" className={status === 'working' ? 'hs-pulse' : undefined} />
         <rect x="2" y="6.6" width="20" height="15" rx="7.2" />
       </g>
       <rect x="5" y="10" width="14" height="7.4" rx="3.7" className="fill-foreground dark:fill-background" />
-      <path d={eyes.d} strokeWidth={eyes.width} strokeLinecap="round" fill="none" className="stroke-background dark:stroke-foreground" />
+      {/* All eyes are there, shut but for those of the state: the old ones close, then the new ones open. */}
+      <g strokeLinecap="round" fill="none" className="stroke-background dark:stroke-foreground">
+        {Object.entries(EYES).map(([state, { d, width }]) => (
+          <path key={state} d={d} strokeWidth={width}
+            className={cn('origin-[12px_14px] transition-[scale] motion-reduce:transition-none', state === status ? 'delay-100' : 'scale-y-0')} />
+        ))}
+      </g>
     </svg>
   );
 }

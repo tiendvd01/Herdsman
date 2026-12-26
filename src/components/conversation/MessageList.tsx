@@ -1148,10 +1148,10 @@ function StreamRow({ transcript, sessionId, visible, show, working, agentName, o
           </motion.div>
         )}
         {working && (
-          <div className="flex items-center gap-2 font-sans text-sm tabular-nums text-muted-foreground">
+          <div className="flex items-center gap-2 font-sans text-sm tabular-nums text-muted-foreground appear">
             <StatusDot status={blocked ? 'blocked' : 'working'} label="" className="size-5" />
             <span>
-              {blocked ? 'Waiting for input' : 'Working'}
+              <span key={String(blocked)} className="appear">{blocked ? 'Waiting for input' : 'Working'}</span>
               {(startedAt != null || workedMs != null) && (
                 <WorkingDetails key={`${sessionId}:${startedAt}`} startedAt={startedAt ?? null} workedMs={workedMs ?? 0} outputTokens={outputTokens} />
               )}

@@ -193,7 +193,7 @@ export function ToolCard({ item, disconnected = false, openFile, sessionId, ownO
   );
   return (
     <Trace className="gap-0">
-      <div className={cn('flex items-center', hasDetails && 'hover:bg-accent/50')}>
+      <div className={cn('flex items-center transition-colors motion-reduce:transition-none', hasDetails && 'hover:bg-accent/50')}>
         {linkPath && openFile ? (
           <div className="flex min-w-0 flex-1 items-center gap-2 pl-3 text-muted-foreground">
             {toolLabel}
