@@ -89,7 +89,7 @@ In a window of the minimum size, an open command or file menu and a long draft S
 - **THEN** the menu and the draft keep their full height
 
 ### Requirement: The box suggests the next message
-After a turn, the empty message box SHALL show in place of its hint what Claude expects the user to write next, with a button that names the Tab key. Tab, the right arrow key and the button SHALL put the suggestion into the box, where the user can edit it, and SHALL NOT send it. Typing SHALL hide the suggestion, and an emptied box SHALL show it again until a new turn starts or the conversation is rewound. There SHALL be no suggestion while the agent works, while a message waits in the queue, and for a question. Without a suggestion, and with text in the box, Tab and the right arrow key SHALL keep their usual effect.
+After a turn, the empty message box SHALL show in place of its hint what Claude expects the user to write next, and right after its last word a button that names the Tab key. Tab, the right arrow key and the button SHALL put the suggestion into the box, where the user can edit it, and SHALL NOT send it. Typing SHALL hide the suggestion, and an emptied box SHALL show it again until a new turn starts or the conversation is rewound. There SHALL be no suggestion while the agent works, while a message waits in the queue, and for a question. Without a suggestion, and with text in the box, Tab and the right arrow key SHALL keep their usual effect.
 
 #### Scenario: Suggestion taken
 - **WHEN** a turn has ended, the empty box shows "run the tests" and the user presses Tab or the right arrow key

@@ -1,7 +1,7 @@
 import { TruncatedText } from '@/components/ui/truncated-text';
 // Message box: send, paste/attach images, slash commands, interrupt a turn; permission mode.
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
-import { ArrowRight, ArrowUp, FileIcon, FolderIcon, Gauge, ImageIcon, Maximize2, Minimize2, Paperclip, Slash, Square, X } from 'lucide-react';
+import { ArrowRightToLine, ArrowUp, FileIcon, FolderIcon, Gauge, ImageIcon, Maximize2, Minimize2, Paperclip, Slash, Square, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { create } from 'zustand';
 import { useIsMutating, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
@@ -849,12 +849,13 @@ export function Composer({
     ta.current?.focus();
   }
 
-  const placeholder = suggestion ?? (asking ? (asking.question.options.length ? 'Pick an option, or type your own answer…' : 'Type your answer…')
+  // Not seen while there is a suggestion: it keeps room for the text and its key over the box, and tells a screen reader of the key.
+  const placeholder = suggestion ? `${suggestion} (Tab to use)` : asking ? (asking.question.options.length ? 'Pick an option, or type your own answer…' : 'Type your answer…')
     : unavailable ?? (launch ? 'Describe a task… type / for commands, @ for files' : status === 'blocked'
     ? `${agentName} is waiting for your answer — your message will be queued…`
     : working
       ? `${agentName} is working — your message will ${steerable ? 'steer it' : 'be queued'}…`
-      : `Message ${agentName}… type / for commands, @ for files`));
+      : `Message ${agentName}… type / for commands, @ for files`);
 
   const showStop = working && !hasMessage;
   const reducedMotion = useReduceInterfaceMotion();
@@ -1007,91 +1008,105 @@ export function Composer({
           {asking ? 'Your answer' : launch ? 'First message' : 'Message the agent'}
         </label>
         {!launch && <p id={`question-${sessionId}`} role="status" className="sr-only">{asking && `${agentName} asks: ${asking.question.question}`}</p>}
-        <PromptInputTextarea
-          id={`composer-${sessionId}`}
-          ref={ta}
-          rows={2}
-          value={text}
-          disabled={asking ? false : disabled}
-          readOnly={asking?.sending}
-          aria-describedby={asking && `question-${sessionId}`}
-          onChange={(e) => {
-            setText(e.target.value);
-            setSlashIdx(0);
-            setCaret(e.target.selectionStart);
-            setMentionIdx(0);
-            setMentionDismissed(null);
-          }}
-          onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
-          onPaste={(e) => {
-            const files = [...e.clipboardData.files];
-            if (files.some((f) => f.type.startsWith('image/'))) {
-              e.preventDefault();
-              addFiles(files);
-            }
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.nativeEvent.isComposing && working && !launch && !asking) {
-              e.preventDefault();
-              if (!justAnswered()) void send();
-              return;
-            }
-            if (mentions.length && !e.nativeEvent.isComposing) {
-              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        <div className="relative flex min-h-[40px] flex-col">
+          <PromptInputTextarea
+            id={`composer-${sessionId}`}
+            ref={ta}
+            rows={2}
+            value={text}
+            disabled={asking ? false : disabled}
+            readOnly={asking?.sending}
+            aria-describedby={asking && `question-${sessionId}`}
+            onChange={(e) => {
+              setText(e.target.value);
+              setSlashIdx(0);
+              setCaret(e.target.selectionStart);
+              setMentionIdx(0);
+              setMentionDismissed(null);
+            }}
+            onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+            onPaste={(e) => {
+              const files = [...e.clipboardData.files];
+              if (files.some((f) => f.type.startsWith('image/'))) {
                 e.preventDefault();
-                setMentionIdx((i) => (e.key === 'ArrowDown' ? Math.min(mentions.length - 1, i + 1) : Math.max(0, i - 1)));
+                addFiles(files);
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.nativeEvent.isComposing && working && !launch && !asking) {
+                e.preventDefault();
+                if (!justAnswered()) void send();
                 return;
               }
-              if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+              if (mentions.length && !e.nativeEvent.isComposing) {
+                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  setMentionIdx((i) => (e.key === 'ArrowDown' ? Math.min(mentions.length - 1, i + 1) : Math.max(0, i - 1)));
+                  return;
+                }
+                if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+                  e.preventDefault();
+                  const f = mentions[Math.min(mentionIdx, mentions.length - 1)];
+                  pickMention(f.path, f.directory);
+                  return;
+                }
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setMentionDismissed(text);
+                  return;
+                }
+              }
+              if (slash.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
                 e.preventDefault();
-                const f = mentions[Math.min(mentionIdx, mentions.length - 1)];
-                pickMention(f.path, f.directory);
+                setSlashIdx((i) => (e.key === 'ArrowDown' ? Math.min(slash.length - 1, i + 1) : Math.max(0, i - 1)));
+                return;
+              }
+              const completeCommand = (typedSlash && !clearCommand) || (typedSkill && !slash.some((s) => s.cmd === text));
+              if (slash.length && (e.key === 'Tab' || (e.key === 'Enter' && completeCommand && !e.shiftKey && !e.nativeEvent.isComposing))) {
+                e.preventDefault();
+                pickSlash(slash[Math.min(slashIdx, slash.length - 1)].cmd);
+                return;
+              }
+              if (suggestion && (e.key === 'Tab' || e.key === 'ArrowRight') && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                takeSuggestion();
                 return;
               }
               if (e.key === 'Escape') {
-                e.preventDefault();
-                setMentionDismissed(text);
+                if (slash.length) {
+                  setSlashOpen(false);
+                  if (typedSlash || typedSkill) setText('');
+                } else if (expanded) setExpanded(false);
+                // The answers would be lost with the turn that asked for them.
+                else if (working && !asking) interrupt();
                 return;
               }
-            }
-            if (slash.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
-              e.preventDefault();
-              setSlashIdx((i) => (e.key === 'ArrowDown' ? Math.min(slash.length - 1, i + 1) : Math.max(0, i - 1)));
-              return;
-            }
-            const completeCommand = (typedSlash && !clearCommand) || (typedSkill && !slash.some((s) => s.cmd === text));
-            if (slash.length && (e.key === 'Tab' || (e.key === 'Enter' && completeCommand && !e.shiftKey && !e.nativeEvent.isComposing))) {
-              e.preventDefault();
-              pickSlash(slash[Math.min(slashIdx, slash.length - 1)].cmd);
-              return;
-            }
-            if (suggestion && (e.key === 'Tab' || e.key === 'ArrowRight') && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              takeSuggestion();
-              return;
-            }
-            if (e.key === 'Escape') {
-              if (slash.length) {
-                setSlashOpen(false);
-                if (typedSlash || typedSkill) setText('');
-              } else if (expanded) setExpanded(false);
-              // The answers would be lost with the turn that asked for them.
-              else if (working && !asking) interrupt();
-              return;
-            }
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              if (!e.repeat) submit();
-            }
-          }}
-          placeholder={placeholder}
-          className={cn(
-            'block min-h-[40px] w-full resize-none overflow-x-hidden overflow-y-auto bg-transparent px-1 text-content placeholder:text-muted-foreground focus:outline-none',
-            // Expanded: saved height, but shrink when the pane is short so the toolbar stays on screen.
-            expanded ? 'shrink' : 'max-h-60 field-sizing-content',
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                if (!e.repeat) submit();
+              }
+            }}
+            placeholder={placeholder}
+            className={cn(
+              'block min-h-[40px] w-full resize-none overflow-x-hidden overflow-y-auto bg-transparent px-1 text-content placeholder:text-muted-foreground focus:outline-none',
+              suggestion && 'placeholder:text-transparent',
+              // Expanded: saved height, but shrink when the pane is short so the toolbar stays on screen.
+              expanded ? 'shrink' : 'max-h-60 field-sizing-content',
+            )}
+            style={expanded ? { height: editorHeight } : undefined}
+          />
+          {suggestion && (
+            <div className="pointer-events-none absolute inset-x-0 top-0 whitespace-pre-wrap break-words px-1 text-content text-muted-foreground appear">
+              <span aria-hidden="true" className="mr-2">{suggestion}</span>
+              <Tooltip content="Use the suggestion (Tab or →)">
+                <button type="button" aria-label="Use the suggestion (Tab)" className="pointer-events-auto rounded-sm align-middle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  onMouseDown={(event) => event.preventDefault()} onClick={takeSuggestion}>
+                  <Kbd aria-hidden="true" className="gap-1 hover:bg-selected"><ArrowRightToLine className="size-3" />Tab</Kbd>
+                </button>
+              </Tooltip>
+            </div>
           )}
-          style={expanded ? { height: editorHeight } : undefined}
-        />
+        </div>
         <PromptInputFooter className={launch ? 'items-end' : undefined}>
           <div className={cn('-my-1 -ml-1 flex min-w-0 flex-1 items-center gap-0.5 px-1 py-1',
             launch ? 'flex-wrap' : 'overflow-x-auto [scrollbar-width:none]')}>
@@ -1151,15 +1166,6 @@ export function Composer({
               title="Send after this turn (Cmd/Ctrl+Enter)">
               Queue
             </Button>
-          )}
-          {suggestion && (
-            <Tooltip content="Use the suggestion (Tab or →)">
-              <Button size="sm" variant="muted" className="shrink-0 px-2 appear" aria-label="Use the suggestion (Tab)"
-                onMouseDown={(event) => event.preventDefault()} onClick={takeSuggestion}>
-                <Kbd aria-hidden="true">Tab</Kbd>
-                <ArrowRight aria-hidden="true" />
-              </Button>
-            </Tooltip>
           )}
           {canCompactFirst && (
             <Tooltip contentClassName="max-w-72" content={`This conversation holds ${tokenFormat.format(contextUsed)} tokens. After this long break, Claude would have to read all of them again${
