@@ -1,6 +1,6 @@
 // The list of saved projects: what it shows, and how one of them gets its tab.
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ProjectBar } from '@/components/project/ProjectBar';
 import { ProjectsView } from '@/components/project/ProjectsView';
@@ -51,10 +51,12 @@ afterEach(() => {
 });
 
 function renderView() {
-  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><TooltipProvider>
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><TooltipProvider>
     <HomeDirectory.Provider value="/home/user"><ProjectBar /><ProjectsView /></HomeDirectory.Provider>
     <Toaster />
   </TooltipProvider></QueryClientProvider>);
+  return client;
 }
 const view = () => screen.getByRole('region', { name: 'Projects' });
 const names = (list = view()) => [...list.querySelectorAll('li .font-semibold')].map((name) => name.textContent);
@@ -153,6 +155,24 @@ it('shows the picture of a project on its card and its tab, and its letter when 
   fireEvent.error(shop.querySelector('img')!);
   expect(shop.querySelector('img')).toBeNull();
   expect(within(shop).getByText('S')).toBeTruthy();
+});
+
+it('keeps the picture of a project when everything is read again, and shows one that came later', async () => {
+  const picture = new Uint8Array([137, 80, 78, 71]).buffer;
+  vi.mocked(api.projectIcon).mockImplementation(async (id) => id === 'p1' ? picture : new ArrayBuffer(0));
+  vi.mocked(URL.createObjectURL).mockReturnValueOnce('blob:shop').mockReturnValueOnce('blob:website');
+  const client = renderView();
+  const shown = async (name: string) => [(await card(name)), screen.getByRole('tab', { name: new RegExp(name) })]
+    .map((place) => place.querySelector('img')?.getAttribute('src'));
+  await waitFor(async () => expect(await shown('Shop')).toEqual(['blob:shop', 'blob:shop']));
+  expect(await shown('Website')).toEqual([undefined, undefined]);
+
+  // Closing a project reads everything again. By now another branch is checked out, which has no logo for the shop.
+  vi.mocked(api.projectIcon).mockImplementation(async (id) => id === 'p3' ? picture : new ArrayBuffer(0));
+  await act(() => client.invalidateQueries());
+  await waitFor(async () => expect(await shown('Website')).toEqual(['blob:website', 'blob:website']));
+  expect(await shown('Shop')).toEqual(['blob:shop', 'blob:shop']);
+  expect(vi.mocked(api.projectIcon).mock.calls.filter(([id]) => id === 'p1')).toHaveLength(1);
 });
 
 it('offers to add a project, also when there is none', async () => {

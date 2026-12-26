@@ -2,9 +2,7 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Folders, Plus, Trash2 } from 'lucide-react';
-import { useObjectUrl } from '@/components/layout/GitHubDetailMarkdown';
 import { ModuleHeader } from '@/components/layout/ModuleHeader';
-import { ProjectLetter } from '@/components/layout/ProjectPickerSidebar';
 import { DeleteProjectDialog } from '@/components/project/DeleteProjectDialog';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty';
@@ -13,9 +11,9 @@ import { toast } from '@/components/ui/toast';
 import { Tooltip } from '@/components/ui/tooltip';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { openProject } from '@/lib/actions';
-import { api, errMsg } from '@/lib/api';
+import { errMsg } from '@/lib/api';
 import { usePathLabel } from '@/lib/homePath';
-import { useSavedProjects } from '@/lib/queries';
+import { projectIconQuery, useSavedProjects } from '@/lib/queries';
 import type { Project } from '@/lib/types';
 import { readProjectOrder } from '@/lib/useNavigationOrder';
 import { cn } from '@/lib/utils';
@@ -107,23 +105,15 @@ function ProjectCard({ project, onDelete }: { project: Project; onDelete?: () =>
   );
 }
 
-/** The favicon or logo that the project has in its folder, else its letter. */
+/** The favicon or logo that the project has in its folder, else its first letter. `sort` is its number, which moving the tabs does not change, so the letter keeps its colour. */
 export function ProjectIcon({ project: { id, name, sort }, className }: { project: Project; className?: string }) {
-  const icon = useQuery({
-    queryKey: ['project-icon', id],
-    queryFn: async () => {
-      const bytes = await api.projectIcon(id);
-      // The webview knows the other formats by their bytes.
-      const svg = new TextDecoder().decode(bytes.slice(0, 64)).trimStart().startsWith('<');
-      return bytes.byteLength ? new Blob([bytes], { type: svg ? 'image/svg+xml' : '' }) : null;
-    },
-    networkMode: 'always',
-    retry: false,
-    // The tabs always show it, and each new answer loads the picture again.
-    refetchOnWindowFocus: false,
-  });
-  const url = useObjectUrl(icon.data);
-  const [broken, setBroken] = useState(false);
-  if (url && !broken) return <img src={url} alt="" className={cn('size-5 shrink-0 rounded-[5px] object-contain', className)} onError={() => setBroken(true)} />;
-  return <ProjectLetter name={name} sort={sort} className={cn(className, icon.isPending && 'invisible')} />;
+  const { data: url, isPending } = useQuery(projectIconQuery(id));
+  const [broken, setBroken] = useState<string>();
+  if (url && url !== broken) return <img src={url} alt="" className={cn('size-5 shrink-0 rounded-[5px] object-contain', className)} onError={() => setBroken(url)} />;
+  return (
+    <span aria-hidden="true" style={{ background: `var(--project-${sort % 6 + 1})` }}
+      className={cn('grid size-5 shrink-0 place-items-center rounded-[5px] border-[1.5px] border-edge font-display text-[11px] leading-none font-extrabold text-project-foreground', className, isPending && 'invisible')}>
+      {(name.match(/\p{L}/u)?.[0] ?? name[0])?.toUpperCase()}
+    </span>
+  );
 }

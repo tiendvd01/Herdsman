@@ -1,3 +1,4 @@
+import { Toaster } from '@/components/ui/toast';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render as rtlRender, screen, waitFor, within } from '@testing-library/react';
@@ -7,6 +8,7 @@ vi.mock('@/lib/api', () => ({
   api: {
     projectList: vi.fn(async () => [{ id: 'alpha', name: 'Alpha', path: '/projects/alpha' }, { id: 'beta', name: 'Beta', path: '/projects/beta', missing: true }]),
     projectRename: vi.fn(),
+    projectIcon: vi.fn(async () => new ArrayBuffer(0)),
     projectActionList: vi.fn(),
     projectSettingsGet: vi.fn(),
     projectSettingsSet: vi.fn(),
@@ -147,6 +149,37 @@ describe('SettingsDialog', () => {
     expect(within(dialog).getByText('The project will stay in Herdsman. You can reopen it from Closed projects. Could not check for running agents.')).toBeTruthy();
   });
 
+  it('looks for the icon of a project again only when the user asks for it', async () => {
+    const picture = new Uint8Array([137, 80, 78, 71]).buffer;
+    vi.mocked(api.projectIcon).mockClear().mockResolvedValue(picture);
+    Object.assign(URL, { createObjectURL: vi.fn().mockReturnValueOnce('blob:old').mockReturnValueOnce('blob:new') });
+    render(<><ProjectsSettingsSection /><Toaster /></>);
+    const open = async (name: RegExp) => fireEvent.click(within(await screen.findByRole('list', { name: 'Registered projects' })).getByRole('button', { name }));
+    const icon = () => document.querySelector('section img')?.getAttribute('src');
+    await open(/Alpha/);
+    await waitFor(() => expect(icon()).toBe('blob:old'));
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('button', { name: 'Projects' }));
+    await open(/Alpha/);
+    expect(icon()).toBe('blob:old');
+    expect(api.projectIcon).toHaveBeenCalledOnce();
+
+    fireEvent.error(document.querySelector('section img')!);
+    expect(icon()).toBeUndefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh icon' }));
+    expect(await screen.findByText('Refreshed the icon.')).toBeTruthy();
+    expect(icon()).toBe('blob:new');
+
+    vi.mocked(api.projectIcon).mockRejectedValueOnce('The database is locked.');
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh icon' }));
+    expect(await screen.findByText('The database is locked.')).toBeTruthy();
+    expect(icon()).toBe('blob:new');
+
+    vi.mocked(api.projectIcon).mockResolvedValue(new ArrayBuffer(0));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh icon' }));
+    expect(await screen.findByText('The project folder has no favicon or logo.')).toBeTruthy();
+    expect(icon()).toBeUndefined();
+  });
+
   it('shows project settings inline, saves edits, and returns through the breadcrumb', async () => {
     vi.mocked(api.projectActionList).mockImplementation(async (id) => id === 'alpha'
       ? [{ id: 'setup', name: 'Worktree setup', command: 'pnpm install', on_worktree_create: true }] : []);
@@ -162,7 +195,7 @@ describe('SettingsDialog', () => {
     expect(screen.getByRole('heading', { name: 'Alpha' })).toBeTruthy();
     expect(screen.queryByRole('list', { name: 'Registered projects' })).toBeNull();
     expect(screen.getAllByRole('heading', { level: 3 }).map((item) => item.textContent)).toEqual([
-      'Worktrees', 'Actions', 'Close project',
+      'Icon', 'Worktrees', 'Actions', 'Close project',
     ]);
     const name = screen.getByRole<HTMLInputElement>('textbox', { name: 'Project name' });
     expect(name.value).toBe('Alpha');

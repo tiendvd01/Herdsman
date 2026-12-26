@@ -1,10 +1,11 @@
 import { useId, useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, Plus } from 'lucide-react';
 import { ActionDialog } from '@/components/project/ActionDialog';
 import { AddProjectDialog } from '@/components/project/AddProjectDialog';
 import { DeleteProjectDialog } from '@/components/project/DeleteProjectDialog';
 import { actionIcon } from '@/components/project/ProjectActions';
+import { ProjectIcon } from '@/components/project/ProjectsView';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -13,7 +14,7 @@ import { Input, Label, NativeSelect } from '@/components/ui/input';
 import { toast } from '@/components/ui/toast';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { api, errMsg } from '@/lib/api';
-import { qk, useProjectActions, useProjectSettings, useSavedProjects } from '@/lib/queries';
+import { projectIconQuery, qk, useProjectActions, useProjectSettings, useSavedProjects } from '@/lib/queries';
 import type { Project, ProjectAction, ProjectSettings } from '@/lib/types';
 import { useUiStore } from '@/stores/useUiStore';
 
@@ -94,6 +95,12 @@ function ProjectSettings({ project }: { project: Project }) {
     },
   });
   const canSaveName = !!name.trim() && name.trim() !== project.name && !rename.isPending;
+  const icon = useQuery(projectIconQuery(project.id));
+  async function refreshIcon() {
+    const { data, error } = await icon.refetch();
+    if (error) toast(errMsg(error), 'error');
+    else toast(data ? 'Refreshed the icon.' : 'The project folder has no favicon or logo.');
+  }
 
   return (
     <div className="divide-y divide-border">
@@ -115,6 +122,14 @@ function ProjectSettings({ project }: { project: Project }) {
         </div>
         {rename.isError && <Alert variant="destructive"><AlertDescription>{errMsg(rename.error)}</AlertDescription></Alert>}
       </form>
+      <section className="flex flex-col items-start gap-2 py-4">
+        <h3 className="font-display text-[15px] font-extrabold">Icon</h3>
+        <p className="text-xs text-muted-foreground">The favicon or logo in the project folder, else the first letter of the name. Refresh it after that file has changed.</p>
+        <div className="flex items-center gap-3">
+          <ProjectIcon project={project} className="size-9 rounded-md text-lg" />
+          <Button size="sm" variant="outline" disabled={project.missing} onClick={() => void refreshIcon()}>Refresh icon</Button>
+        </div>
+      </section>
       <Worktrees projectId={project.id} />
       <Actions projectId={project.id} />
       {!project.closed && (
