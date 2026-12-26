@@ -4,37 +4,23 @@ import { useQueryClient } from '@tanstack/react-query';
 import { MoreHorizontal } from 'lucide-react';
 import { SidebarContextMenu } from '@/components/layout/SidebarContextMenu';
 import { RenameDialog } from '@/components/project/RenameDialog';
-import { Button, Kbd } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { openInRex, openInZed, requestClose } from '@/lib/actions';
+import { requestClose, requestDelete } from '@/lib/actions';
 import { api } from '@/lib/api';
-import { effectiveShortcut, shortcutLabel, useShortcutBindings } from '@/lib/keyboardShortcuts';
 import { qk } from '@/lib/queries';
-import { sessionFolder, sessionTitle } from '@/lib/sessions';
+import { sessionTitle } from '@/lib/sessions';
 import type { Session } from '@/lib/types';
 import { usePanelStore } from '@/stores/usePanelStore';
 import { useUiStore } from '@/stores/useUiStore';
 
-/** `onView`: the shortcuts for the session on view work for this one. */
 export function SessionMenu({ session, onView, row }: { session: Session; onView: boolean; row?: ReactElement }) {
   const qc = useQueryClient();
-  const bindings = useShortcutBindings();
   const [renaming, setRenaming] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const logChosen = useRef(false);
-  const folder = sessionFolder(session);
-  const gone = session.folder_missing;
   const label = `Options for thread ${sessionTitle(session)}`;
 
-  const editor = (name: string, id: 'open-in-zed', open: typeof openInZed) => {
-    const shortcut = onView && !gone ? effectiveShortcut(id, bindings) : undefined;
-    return (
-      <DropdownMenuItem disabled={gone} aria-keyshortcuts={shortcut && shortcutLabel(shortcut, true)} onSelect={() => open(folder)}>
-        {name}
-        {shortcut && <Kbd aria-hidden="true" className="ml-auto">{shortcutLabel(shortcut)}</Kbd>}
-      </DropdownMenuItem>
-    );
-  };
   /** The log takes the focus, so it opens after the menu has given the focus back. */
   function onClosed() {
     if (!logChosen.current) return;
@@ -45,15 +31,12 @@ export function SessionMenu({ session, onView, row }: { session: Session; onView
   const items = (
     <>
       <DropdownMenuGroup>
-        {editor('Open in Zed', 'open-in-zed', openInZed)}
-        <DropdownMenuItem disabled={gone} onSelect={() => openInRex(folder)}>Open in Terminal</DropdownMenuItem>
-      </DropdownMenuGroup>
-      <DropdownMenuSeparator />
-      <DropdownMenuGroup>
         <DropdownMenuItem onSelect={() => { logChosen.current = true; }}>View log</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => setRenaming(true)}>Rename</DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => requestClose(qc, session)}>Settle thread</DropdownMenuItem>
+        {session.listed && <DropdownMenuItem onSelect={() => requestClose(qc, session)}>Settle thread</DropdownMenuItem>}
       </DropdownMenuGroup>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem destructive onSelect={() => requestDelete(session)}>Delete thread</DropdownMenuItem>
     </>
   );
 

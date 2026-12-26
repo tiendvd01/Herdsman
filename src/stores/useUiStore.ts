@@ -95,6 +95,8 @@ interface UiState {
   sessionClosed: (session: Session) => void;
   /** The session that the close dialog asks about. */
   closeRequest: Session | null;
+  /** The session that the same dialog asks about before it is deleted. */
+  deleteRequest: Session | null;
   /** Sessions whose agent is being ended. */
   closing: Record<string, boolean>;
   /** The steps of the last start of the agent of each session. */
@@ -235,6 +237,7 @@ export const useUiStore = create<UiState>()(
         if (sessionByProject[project_id] === id) setSessionOnView(project_id, project_id === projectId ? null : undefined);
       },
       closeRequest: null,
+      deleteRequest: null,
       closing: {},
       waking: {},
       setWakeStep: (sessionId, step, state) => set((s) => ({

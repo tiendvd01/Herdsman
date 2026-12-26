@@ -11,7 +11,7 @@ import { usePanelStore } from '@/stores/usePanelStore';
 import { useUiStore } from '@/stores/useUiStore';
 
 vi.mock('@/lib/api', () => ({
-  api: { projectActionList: vi.fn(), projectActionRun: vi.fn(), folderTerminalList: vi.fn() },
+  api: { projectActionList: vi.fn(), projectActionRun: vi.fn(), folderTerminalList: vi.fn(), openInZed: vi.fn(async () => {}) },
   errMsg: String,
 }));
 
@@ -100,6 +100,16 @@ it('runs nothing while the folder is missing, but lets the user edit', async () 
   expect((await screen.findByRole<HTMLButtonElement>('button', { name: 'Run Dev server' })).disabled).toBe(true);
   expect(api.folderTerminalList).not.toHaveBeenCalled();
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Edit Dev server' }).disabled).toBe(false);
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Open in Zed' }).disabled).toBe(true);
+});
+
+it('opens the folder in Zed, and names the shortcut', async () => {
+  show();
+  const zed = await screen.findByRole('button', { name: 'Open in Zed' });
+  expect(zed.getAttribute('aria-keyshortcuts')).toBeTruthy();
+  fireEvent.click(zed);
+  expect(api.openInZed).toHaveBeenCalledExactlyOnceWith(FOLDER);
+  expect(useUiStore.getState().detailsOver).toBe(false);
 });
 
 it('offers to add an action while the project has none', async () => {

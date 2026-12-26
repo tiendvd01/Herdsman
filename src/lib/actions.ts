@@ -256,20 +256,26 @@ export async function showWaitingSession(qc: QueryClient, onView: Session | null
 export function requestClose(qc: QueryClient, session: Session) {
   if (useUiStore.getState().closing[session.id]) return;
   usePanelStore.getState().leave(session.id, () => {
-    if (!session.listed) return leaveSession(session);
+    if (!session.listed) {
+      // They end with a session that closes. A settled one closes only its view.
+      for (const tab of usePanelStore.getState().panels[session.id]?.tabs ?? []) {
+        if (tab.kind === 'side' && !tab.starting) void api.sessionClose(tab.id).catch(showError);
+      }
+      return leaveSession(session);
+    }
     const sessions = qc.getQueryData<Session[]>(qk.sessionList) ?? [];
     if (isLastInWorktree(session, sessions) || activeSessions([session, ...sideChatsOf(qc, session)]).length) useUiStore.setState({ closeRequest: session });
     else void closeSession(qc, session).catch(showError);
   });
 }
 
+/** Asks before it deletes a session, listed or settled, because nothing brings it back. */
+export function requestDelete(session: Session) {
+  if (useUiStore.getState().closing[session.id]) return;
+  usePanelStore.getState().leave(session.id, () => useUiStore.setState({ deleteRequest: session }));
+}
+
 function leaveSession(session: Session) {
-  // They end with a session that closes. A settled one closes only its view.
-  if (!session.listed) {
-    for (const tab of usePanelStore.getState().panels[session.id]?.tabs ?? []) {
-      if (tab.kind === 'side' && !tab.starting) void api.sessionClose(tab.id).catch(showError);
-    }
-  }
   useUiStore.getState().sessionClosed(session);
   usePanelStore.getState().release(session.id);
 }
@@ -294,8 +300,9 @@ export async function closeSession(qc: QueryClient, session: Session, options?: 
     const worktreeKept = await api.sessionClose(id, options);
     await qc.cancelQueries({ queryKey: qk.sessionList, exact: true });
     leaveSession(session);
+    if (options?.delete_session) clearComposerDraft(id);
     qc.setQueryData<Session[]>(qk.sessionList, (sessions) => sessions?.filter((other) => other.id !== id));
-    if (worktreeKept) toast(`The thread is settled, but its worktree could not be deleted. ${worktreeKept}`, 'error');
+    if (worktreeKept) toast(`The thread is ${options?.delete_session ? 'deleted' : 'settled'}, but its worktree could not be deleted. ${worktreeKept}`, 'error');
     // Without the session above them, they would show up in the list as threads of their own.
     for (const worker of workers) void closeSession(qc, worker).catch(showError);
     // The query cache removes the row in a timer of its own, which was set before this one.

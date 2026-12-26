@@ -1,4 +1,4 @@
-// Asks before a session is settled whose agent runs, or that is the last one in its worktree.
+// Asks before a session is settled whose agent runs, or that is the last one in its worktree, and before one is deleted.
 import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { terminalName } from '@/components/terminal/TerminalPanel';
@@ -8,20 +8,22 @@ import { toast } from '@/components/ui/toast';
 import { activeSessions, closeSession, focusNewSession, sideChatsOf } from '@/lib/actions';
 import { api, errMsg } from '@/lib/api';
 import { qk, useProjectSettings, useSessionList, useWorktrees } from '@/lib/queries';
-import { isLastInWorktree, sessionFolder, sessionPlace, sessionTitle } from '@/lib/sessions';
+import { isLastInWorktree, sessionFolder, sessionPlace, sessionTitle, useLiveStatus } from '@/lib/sessions';
 import type { Session } from '@/lib/types';
 import { useUiStore } from '@/stores/useUiStore';
 
 export function CloseSessionDialog() {
-  const session = useUiStore((s) => s.closeRequest);
-  return session && <Question key={session.id} session={session} />;
+  const closing = useUiStore((s) => s.closeRequest);
+  const deleting = useUiStore((s) => s.deleteRequest);
+  const session = deleting ?? closing;
+  return session && <Question key={session.id} session={session} deleting={!!deleting} />;
 }
 
-function Question({ session }: { session: Session }) {
+function Question({ session, deleting }: { session: Session; deleting: boolean }) {
   const { id, project_id, work_dir } = session;
   const qc = useQueryClient();
   const invoker = useRef(document.activeElement);
-  const state = useUiStore((s) => s.statuses[id]?.state) ?? session.status;
+  const state = useLiveStatus(session);
   const names = useUiStore((s) => s.terminalNames);
   const { data: sessions = [] } = useSessionList();
   const { data: worktrees } = useWorktrees(project_id);
@@ -37,9 +39,12 @@ function Question({ session }: { session: Session }) {
   const active = state === 'working' || state === 'blocked';
   const activeAside = activeSessions(sideChatsOf(qc, session)).length;
 
-  const dismiss = () => useUiStore.setState((s) => s.closeRequest?.id === id ? { closeRequest: null } : s);
+  const dismiss = () => useUiStore.setState((s) => (s.deleteRequest ?? s.closeRequest)?.id === id ? { closeRequest: null, deleteRequest: null } : s);
   const close = useMutation({
-    mutationFn: () => closeSession(qc, session, deleteWorktree ? { delete_worktree: true, confirm_dirty: !!dirty.data?.length } : undefined),
+    mutationFn: () => closeSession(qc, session, deleting || deleteWorktree ? {
+      ...(deleting && { delete_session: true }),
+      ...(deleteWorktree && { delete_worktree: true, confirm_dirty: !!dirty.data?.length }),
+    } : undefined),
     onSuccess: dismiss,
     onError: (error) => {
       toast(errMsg(error), 'error');
@@ -50,16 +55,17 @@ function Question({ session }: { session: Session }) {
   const ending = (last ? terminals.data ?? [] : []).map((terminal, index) => terminalName(terminal, names, index + 1));
 
   return (
-    <ConfirmDialog open onOpenChange={dismiss} destructive={deleteWorktree}
+    <ConfirmDialog open onOpenChange={dismiss} destructive={deleting || deleteWorktree}
       busy={close.isPending || (deleteWorktree && dirty.isFetching)}
-      title={`Settle “${sessionTitle(session)}”?`}
+      title={`${deleting ? 'Delete' : 'Settle'} “${sessionTitle(session)}”?`}
       description={[
         active && `The agent ${state === 'working' ? 'is working' : 'waits for your answer'} and will be stopped.`,
         activeAside > 0 && (activeAside === 1 ? 'A side chat is still going on and ends too.' : `${activeAside} side chats are still going on and end too.`),
         last && 'No other thread works in this worktree.',
-        session.title && 'The thread stays in Settled, where a message continues it.',
+        deleting ? 'The thread and its side chats are deleted from Herdsman, and you cannot undo it. The agent keeps its own transcript.'
+          : session.title && 'The thread stays in Settled, where a message continues it.',
       ].filter(Boolean).join(' ')}
-      confirmLabel={deleteWorktree ? 'Settle and delete worktree' : active || activeAside ? 'Stop and settle' : 'Settle thread'}
+      confirmLabel={deleting ? deleteWorktree ? 'Delete thread and worktree' : 'Delete thread' : deleteWorktree ? 'Settle and delete worktree' : active || activeAside ? 'Stop and settle' : 'Settle thread'}
       onConfirm={() => close.mutate()}
       onCloseAutoFocus={(event) => {
         event.preventDefault();

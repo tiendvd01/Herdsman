@@ -588,6 +588,15 @@ pub fn session_set_listed(c: &Connection, id: &str, listed: bool) -> AppResult<(
     Ok(())
 }
 
+/// Deletes a session with its messages in the search index. Its side chats go with it.
+pub fn session_delete(c: &Connection, id: &str) -> AppResult<()> {
+    let tx = c.unchecked_transaction()?;
+    tx.execute("DELETE FROM message_fts WHERE session_id = ?1", [id])?;
+    tx.execute("DELETE FROM sessions WHERE id = ?1", [id])?;
+    tx.commit()?;
+    Ok(())
+}
+
 pub fn session_set_folder(c: &Connection, id: &str, folder: &Folder) -> AppResult<()> {
     c.execute(
         "UPDATE sessions SET project_id = ?2, work_dir = ?3, worktree = ?4, branch = ?5 WHERE id = ?1",

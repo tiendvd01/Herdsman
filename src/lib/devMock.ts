@@ -581,8 +581,10 @@ export function installDevMock() {
         }
         case 'session_close': {
           const session = SESSIONS.find(({ id }) => id === a.id)!;
+          const { options } = args as { options?: { delete_worktree?: boolean; delete_session?: boolean } };
           for (const ended of [session, ...SESSIONS.filter(({ side_of }) => side_of === a.id)]) Object.assign(ended, { listed: false, status: 'done' });
-          if ((args as { options?: { delete_worktree?: boolean } }).options?.delete_worktree) {
+          if (options?.delete_session) SESSIONS.splice(0, SESSIONS.length, ...SESSIONS.filter(({ id, side_of }) => id !== a.id && side_of !== a.id));
+          if (options?.delete_worktree) {
             WORKTREES[session.project_id] = WORKTREES[session.project_id].filter(({ path }) => path !== session.work_dir);
             session.folder_missing = true;
           }
