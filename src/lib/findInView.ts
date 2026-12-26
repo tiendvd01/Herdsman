@@ -8,7 +8,7 @@ export function openFindInView(target: EventTarget | null) {
   const visible = (element: Element) => !element.closest(hidden);
   const surface = [
     focused?.closest(scope),
-    focused?.closest('#floating-terminal-panel, [data-panel-tabs]')?.querySelector(scope),
+    ...focused?.closest('#floating-terminal-panel, [data-panel-tabs]')?.querySelectorAll(scope) ?? [],
     ...document.querySelectorAll(`[data-slot="chat"] ${scope}`),
     // The side panel can lie over the conversation.
     ...document.querySelectorAll(`[data-panel-tabs] ${scope}`),

@@ -1,12 +1,13 @@
 // Actions shared by the sidebar, title line and command menu.
 import { isTauri } from '@tauri-apps/api/core';
 import type { QueryClient } from '@tanstack/react-query';
-import { api, errCode, errMsg, type PromptQueueAction } from './api';
+import { api, errCode, errMsg, type PromptQueueAction, type TerminalRef, type TerminalSplit } from './api';
 import type { Citation } from './citations';
 import { qk, sessionListQuery, sideChatsQuery } from './queries';
 import { isLastInWorktree } from './sessions';
-import type { ClaudeHit, FolderRef, Place, Project, Session } from './types';
-import { usePanelStore } from '@/stores/usePanelStore';
+import { focusMessageBox, toggleSidebar } from './sidebarShortcuts';
+import type { ClaudeHit, Folder, FolderRef, Place, Project, Session } from './types';
+import { tabOnView, usePanelStore, viewOf } from '@/stores/usePanelStore';
 import { NEW_SESSION, newSessionChats, newSessionKey, panelShows, useUiStore, type Theme } from '@/stores/useUiStore';
 import { addComposerCitation, clearComposerDraft, giveComposerDraft, moveComposerDraft, useDrafts, type Draft } from '@/components/composer/Composer';
 import { toast } from '@/components/ui/toast';
@@ -19,6 +20,54 @@ export function openInRex(folder: FolderRef | null) {
 }
 
 export const openInZed = (folder: FolderRef) => void api.openInZed(folder).catch(showError);
+
+/** Shows a terminal that has just started, without waiting for the next fetch of the list. */
+export async function openTerminal(qc: QueryClient, folder: Folder, terminal: TerminalRef) {
+  const queryKey = qk.folderTerminals(folder.path);
+  await qc.cancelQueries({ queryKey });
+  qc.setQueryData<TerminalRef[]>(queryKey, (items = []) => items.some(({ address }) => address === terminal.address)
+    ? items.map((item) => item.address === terminal.address ? terminal : item)
+    : [...items, terminal]);
+  void qc.invalidateQueries({ queryKey });
+  usePanelStore.getState().showTerminal(folder, terminal.address);
+}
+
+let startingTerminal = false;
+
+/** Starts a shell in the folder, in a tab of its own or next to the terminals of one. A second press while it starts does nothing. */
+export async function newTerminal(qc: QueryClient, folder: Folder, split?: TerminalSplit) {
+  if (startingTerminal) return;
+  startingTerminal = true;
+  try {
+    await openTerminal(qc, folder, await api.folderTerminalCreate(folder, split));
+  } catch (error) {
+    showError(error);
+  } finally {
+    startingTerminal = false;
+  }
+}
+
+/** Shows the terminal of the folder that the user was in last, or a new one. While one is on view, brings back what was there before. */
+export async function toggleTerminal(qc: QueryClient, folder: Folder) {
+  const ui = useUiStore.getState();
+  const { panels, select, showTerminal } = usePanelStore.getState();
+  const view = viewOf(folder);
+  const { terminal, active } = panels[view] ?? {};
+  if (terminal && panelShows(ui)) {
+    if (terminal === 'revealed') toggleSidebar('right');
+    else focusMessageBox();
+    select(view, active);
+    return;
+  }
+  try {
+    const terminals = await qc.fetchQuery({ queryKey: qk.folderTerminals(folder.path), queryFn: () => api.folderTerminalList(folder) });
+    const last = terminals.find(({ address }) => address === ui.selectedTerminals[folder.path]) ?? terminals[0];
+    if (last) showTerminal(folder, last.address);
+    else await newTerminal(qc, folder);
+  } catch (error) {
+    showError(error);
+  }
+}
 
 /** Puts a session that was just created in the list, so that it can be shown without waiting for the next fetch. A side chat has a tab instead. */
 export async function listSession(qc: QueryClient, session: Session) {
@@ -213,7 +262,7 @@ async function closeUnusedSideChats(qc: QueryClient, session: Session, except: s
 
 /** Takes a passage to the side chat on view while that is unused and knows the latest messages, else to a new one. */
 export function askAside(qc: QueryClient, session: Session, citation: Omit<Citation, 'id'>) {
-  const { active } = usePanelStore.getState().panels[session.id] ?? {};
+  const active = tabOnView(usePanelStore.getState().panels[session.id]);
   const chat = active && panelShows(useUiStore.getState()) ? qc.getQueryData<Session>(qk.session(active)) : undefined;
   if (chat && !chat.title && chat.created_at > session.updated_at) addComposerCitation(chat.id, citation);
   else void openSideChat(qc, session, { citations: [{ ...citation, id: crypto.randomUUID() }] });

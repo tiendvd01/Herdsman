@@ -124,8 +124,8 @@ it('puts the side panel over the session in a window without room for both, and 
     expect(ui()).toMatchObject({ rightOpen: false, panelMaximized: false });
     // A folded rail leaves enough.
     useUiStore.setState({ railOpen: false });
-    ui().showTerminal('/project', 't1');
-    expect(ui()).toMatchObject({ rightOpen: true, panelMaximized: false, terminalsOpen: true });
+    ui().setRightOpen(true);
+    expect(ui()).toMatchObject({ rightOpen: true, panelMaximized: false });
   } finally {
     window.innerWidth = width;
   }

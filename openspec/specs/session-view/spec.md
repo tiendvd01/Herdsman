@@ -22,7 +22,7 @@ Terminals SHALL open in the side panel only, and all sessions that work in the s
 
 #### Scenario: Two sessions in the project folder
 - **WHEN** a server runs in a terminal and the user selects another session of the project folder
-- **THEN** the side panel shows the same terminal
+- **THEN** the side panel has a tab with the same terminal
 
 #### Scenario: Last session of a worktree
 - **WHEN** a terminal runs in a worktree and the user closes the only session of that worktree

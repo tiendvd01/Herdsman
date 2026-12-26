@@ -160,10 +160,7 @@ async fn run(st: &AppState, project: &Project, folder: &Folder, action: &Action,
     if setup {
         labels.push((SETUP, "1".into()));
     }
-    let mut terminal = hc.run(&argv, &folder.work_dir, &labels).await?;
-    // hc answers without the labels.
-    terminal.labels = labels.into_iter().map(|(key, value)| (key.to_owned(), value)).collect();
-    Ok(terminal)
+    hc.run(&argv, &folder.work_dir, &labels).await
 }
 
 /// Starts the actions that prepare a worktree which was made just now. A failure does not end its session.

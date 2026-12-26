@@ -66,7 +66,7 @@ it('tells which action failed in a new worktree and shows its terminal', async (
   const session = testSession({ id: 's1', work_dir: '/worktrees/login', worktree: true, branch: 'feature/login' });
   sessionList.mockResolvedValue([testSession({ id: 's2' }), session]);
   openSession.mockResolvedValue(undefined);
-  useUiStore.setState({ rightOpen: false, terminalsOpen: false, selectedTerminals: {} });
+  useUiStore.setState({ rightOpen: false, selectedTerminals: {} });
   mountEvents();
   render(<Toaster />);
   const failed = (payload: object) => act(() => listeners.get('setup:failed')!({ payload: { name: 'Worktree setup', ...payload } }));
@@ -77,9 +77,8 @@ it('tells which action failed in a new worktree and shows its terminal', async (
   expect(send).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Show terminal' }));
   expect(openSession).toHaveBeenCalledWith(expect.anything(), session);
-  expect(useUiStore.getState()).toMatchObject({
-    rightOpen: true, terminalsOpen: true, selectedTerminals: { '/worktrees/login': 't9' },
-  });
+  expect(useUiStore.getState()).toMatchObject({ rightOpen: true, selectedTerminals: { '/worktrees/login': 't9' } });
+  expect(usePanelStore.getState().panels.s1?.terminal).toBeTruthy();
 
   // It could not start, so it has no terminal.
   failed({ folder: '/worktrees/other', error: 'could not run hc' });
@@ -310,6 +309,12 @@ it('stays quiet about a side chat that the user sees beside its session, and abo
       status('seen', 'blocked');
     });
     await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    act(() => {
+      status('seen', 'working');
+      usePanelStore.getState().showTerminal({ projectId: 'p', sessionId: 'visible', path: '/project' }, 't1');
+      status('seen', 'blocked');
+    });
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(3));
   } finally {
     useUiStore.setState({ screen, projectId, sessionByProject, rightOpen, panelMaximized });
     usePanelStore.setState({ panels: {} });

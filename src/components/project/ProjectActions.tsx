@@ -2,10 +2,10 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, Pencil, Play, Plus, Wrench } from 'lucide-react';
-import { cacheTerminal } from '@/components/terminal/TerminalPanel';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { toast } from '@/components/ui/toast';
+import { openTerminal } from '@/lib/actions';
 import { api, errMsg } from '@/lib/api';
 import { useProjectActions } from '@/lib/queries';
 import type { Folder, ProjectAction } from '@/lib/types';
@@ -22,10 +22,7 @@ export function ProjectActions({ projectId, folder }: { projectId: string; folde
   const [editing, setEditing] = useState<ProjectAction | 'new'>();
   const start = useMutation({
     mutationFn: ({ folder, action }: { folder: Folder; action: ProjectAction }) => api.projectActionRun(folder, action.id),
-    onSuccess: async (terminal, { folder }) => {
-      await cacheTerminal(qc, folder, terminal);
-      useUiStore.getState().showTerminal(folder.path, terminal.address);
-    },
+    onSuccess: (terminal, { folder }) => openTerminal(qc, folder, terminal),
     onError: (error) => toast(errMsg(error), 'error'),
   });
   function run(action: ProjectAction) {

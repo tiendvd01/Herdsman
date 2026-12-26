@@ -258,7 +258,10 @@ impl Hc {
 
     /// `hc run --bg`: chạy một chương trình sống độc lập với app.
     pub async fn run(&self, argv: &[String], cwd: &str, labels: &[(&str, String)]) -> AppResult<Terminal> {
-        self.run_named(argv, cwd, labels, None).await
+        let mut terminal = self.run_named(argv, cwd, labels, None).await?;
+        // hc answers without the labels.
+        terminal.labels = labels.iter().map(|(key, value)| (key.to_string(), value.clone())).collect();
+        Ok(terminal)
     }
 
     pub async fn run_named(&self, argv: &[String], cwd: &str, labels: &[(&str, String)], name: Option<&str>) -> AppResult<Terminal> {

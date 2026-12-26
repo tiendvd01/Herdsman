@@ -1,267 +1,153 @@
-import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { useIsMutating, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { ChevronDown, ChevronUp, Pencil, Plus, SquareTerminal, X } from 'lucide-react';
-import { ResizeHandle } from '@/components/layout/ResizeHandle';
-import { RenameDialog } from '@/components/project/RenameDialog';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+// The terminals of a folder in the side panel, which all sessions of the folder share.
+import { lazy, Suspense, useRef, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { SquareTerminal, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { OverlayScrollbarX } from '@/components/ui/overlay-scrollbar';
 import { Spinner } from '@/components/ui/spinner';
 import { StatusDot } from '@/components/ui/status-dot';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { TabsContent } from '@/components/ui/tabs';
 import { toast } from '@/components/ui/toast';
 import { api, errMsg, type TerminalRef } from '@/lib/api';
 import { qk } from '@/lib/queries';
 import type { Folder } from '@/lib/types';
-import { useUiStore } from '@/stores/useUiStore';
 import { cn } from '@/lib/utils';
+import { useUiStore } from '@/stores/useUiStore';
 
 const TerminalView = lazy(() => import('./TerminalView'));
+
+export type NamedTerminal = TerminalRef & { name: string };
+
+/** A tab of the side panel with a terminal, and with those that the user opened next to it. */
+export interface TerminalTab {
+  kind: 'terminal';
+  /** The address of the terminal with which it began. */
+  id: string;
+  terminals: NamedTerminal[];
+  /** They are below each other instead of side by side. */
+  stacked: boolean;
+}
 
 /** The name that the user gave a terminal, else that of its action, else its place among the terminals. */
 export const terminalName = ({ address, labels }: TerminalRef, names: Record<string, string>, place: number) =>
   names[address] ?? labels?.['herdsman.action_name'] ?? `Terminal ${place}`;
 
-/** Whether the command of an action is running or has failed. Nothing to tell after success, or after Ctrl+C (130). */
-function ActionState({ labels }: TerminalRef) {
-  const code = labels?.['herdsman.exit'];
-  if (!labels?.['herdsman.action'] || code === '0' || code === '130') return <SquareTerminal className="shrink-0" aria-hidden="true" />;
-  return <>{code === undefined ? <StatusDot status="working" label="Running" /> : <StatusDot status="error" label="Failed" />}{' '}</>;
+function terminalTabs(terminals: NamedTerminal[]) {
+  const tabs = new Map<string, TerminalTab>();
+  for (const terminal of terminals) {
+    const id = terminal.labels?.['herdsman.tab'] ?? terminal.address;
+    // The one that came last says how they lie.
+    tabs.set(id, { kind: 'terminal', id, terminals: [...tabs.get(id)?.terminals ?? [], terminal], stacked: terminal.labels?.['herdsman.stacked'] === '1' });
+  }
+  return [...tabs.values()];
 }
 
-export async function cacheTerminal(client: QueryClient, { path }: Folder, terminal: TerminalRef) {
-  const queryKey = qk.folderTerminals(path);
-  await client.cancelQueries({ queryKey });
-  client.setQueryData<TerminalRef[]>(queryKey, (items = []) => items.some(({ address }) => address === terminal.address)
-    ? items.map((item) => item.address === terminal.address ? terminal : item)
-    : [...items, terminal]);
-  void client.invalidateQueries({ queryKey });
-}
-
-function useFolderTerminals(folder: Folder, visible: boolean) {
-  const queryKey = qk.folderTerminals(folder.path);
-  const createKey = [...queryKey, 'create'];
-  const client = useQueryClient();
-  const selected = useUiStore((s) => s.selectedTerminals[folder.path]);
-  const setSelected = (address: string) => useUiStore.getState().selectTerminal(folder.path, address);
-  const list = useQuery({
-    queryKey,
-    queryFn: () => api.folderTerminalList(folder),
-    enabled: visible,
+/** The terminals of a folder, their tabs, and which of them the user was in last. */
+export function useTerminals(folder: Folder | null, visible: boolean) {
+  const names = useUiStore((s) => s.terminalNames);
+  const selected = useUiStore((s) => folder ? s.selectedTerminals[folder.path] : undefined);
+  const { data, isError, isFetching } = useQuery({
+    queryKey: qk.folderTerminals(folder?.path ?? ''),
+    queryFn: () => api.folderTerminalList(folder!),
+    enabled: visible && !!folder,
     retry: false,
     // terminals:changed and hc:connection refresh the list; each request starts an hc process.
     refetchInterval: ({ state }) => state.error ? 1000 : false,
   });
-  const terminals = list.isError ? [] : list.data ?? [];
-  const active = terminals.find(({ address }) => address === selected)?.address ?? terminals[0]?.address;
-  const create = useMutation({
-    mutationKey: createKey,
-    mutationFn: api.folderTerminalCreate,
-    onSuccess: async (terminal, folder: Folder) => {
-      await cacheTerminal(client, folder, terminal);
-      useUiStore.getState().selectTerminal(folder.path, terminal.address);
-    },
-  });
-  const close = useMutation({
-    mutationKey: [...queryKey, 'close'],
-    mutationFn: ({ folder, address }: { folder: Folder; address: string }) => api.folderTerminalStop(folder, address),
-    onSuccess: async (_, { folder, address }) => {
-      const queryKey = qk.folderTerminals(folder.path);
+  const terminals = (isError ? [] : data ?? []).map((terminal, index) => ({ ...terminal, name: terminalName(terminal, names, index + 1) }));
+  const tabs = terminalTabs(terminals);
+
+  // When the selected terminal has ended, the one next to it follows: in its tab, or else in the next tab.
+  const before = useRef({ id: '', at: 0, place: 0 });
+  const next = <T,>(items: T[], at: number): T | undefined => items[Math.min(at, items.length - 1)];
+  const isSelected = ({ address }: TerminalRef) => address === selected;
+  const tab = tabs.find(({ terminals }) => terminals.some(isSelected)) ?? tabs.find(({ id }) => id === before.current.id) ?? next(tabs, before.current.at);
+  const terminal = tab && (tab.terminals.find(isSelected) ?? next(tab.terminals, before.current.place));
+  if (terminal) before.current = { id: tab.id, at: tabs.indexOf(tab), place: tab.terminals.indexOf(terminal) };
+  return { terminals, tabs, tab, terminal, none: !isError && !isFetching && data?.length === 0 };
+}
+
+/** Ends a terminal and what runs in it. */
+export function useCloseTerminal(folder: Folder) {
+  const client = useQueryClient();
+  const queryKey = qk.folderTerminals(folder.path);
+  return useMutation({
+    mutationFn: (address: string) => api.folderTerminalStop(folder, address),
+    onSuccess: async (_, address) => {
       await client.cancelQueries({ queryKey });
       client.setQueryData<TerminalRef[]>(queryKey, (items) => items?.filter((item) => item.address !== address));
-      const ui = useUiStore.getState();
-      if (ui.selectedTerminals[folder.path] === address) ui.selectTerminal(folder.path);
-      ui.setTerminalName(address);
+      useUiStore.getState().setTerminalName(address);
       void client.invalidateQueries({ queryKey });
     },
     onError: (error) => toast(errMsg(error), 'error'),
   });
-
-  const creating = useIsMutating({ mutationKey: createKey }) > 0;
-  return { terminals, active, setSelected, list, create, close, creating };
 }
 
-/** The terminals of a folder, which all its sessions share. */
-export function TerminalPanel({ folder, visible }: { folder: Folder; visible: boolean }) {
-  const { terminals, active, setSelected, list, create, close, creating } = useFolderTerminals(folder, visible);
-  const id = useId();
-  const names = useUiStore((s) => s.terminalNames);
-  const [menu, setMenu] = useState<{ address: string; name: string; x: number; y: number }>();
-  const [renaming, setRenaming] = useState<{ address: string; name: string }>();
-  const menuTab = useRef<HTMLButtonElement | null>(null);
-  const openingRename = useRef(false);
-  const panel = useRef<HTMLElement>(null);
-  const [availableHeight, setAvailableHeight] = useState(480);
-  const [preferredHeight, setPreferredHeight] = useState<number>();
-  const add = useRef<HTMLButtonElement>(null);
-  const strip = useRef<HTMLDivElement>(null);
-  const track = useRef<HTMLDivElement>(null);
-  const open = useUiStore((s) => s.terminalsOpen);
-  const setOpen = useUiStore((s) => s.setTerminalsOpen);
-  const loadingTerminals = list.isPending && !list.isFetched;
-  useLayoutEffect(() => {
-    const parent = panel.current?.parentElement;
-    if (!parent) return;
-    const measure = () => {
-      if (parent.clientHeight) setAvailableHeight(parent.clientHeight);
-    };
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(parent);
-    return () => observer.disconnect();
-  }, []);
-  // A new terminal is at the end of the tabs, out of view when there are many. A tab under the pointer stays where it is,
-  // or the second click of a double click would land on its delete button.
-  useEffect(() => {
-    const tab = strip.current?.querySelector('[aria-selected="true"]')?.parentElement;
-    if (!tab?.matches(':hover')) tab?.scrollIntoView?.({ block: 'nearest' });
-  }, [active]);
+/** Whether the command of an action has failed or is running. Nothing to tell after success, or after Ctrl+C (130). */
+export function ActionState({ terminals }: { terminals: TerminalRef[] }) {
+  const states = terminals.map(({ labels }) => {
+    const code = labels?.['herdsman.exit'];
+    if (labels?.['herdsman.action'] && code !== '0' && code !== '130') return code === undefined ? 'working' : 'error';
+  });
+  if (states.includes('error')) return <><StatusDot status="error" label="Failed" />{' '}</>;
+  if (states.includes('working')) return <><StatusDot status="working" label="Running" />{' '}</>;
+  return <SquareTerminal className="shrink-0" aria-hidden="true" />;
+}
 
-  const minHeight = Math.min(112, Math.floor(availableHeight / 2));
-  const maxHeight = availableHeight - minHeight;
-  const height = Math.min(maxHeight, Math.max(minHeight, preferredHeight ?? Math.round(availableHeight / 2)));
-  function createTerminal() {
-    setOpen(true);
-    create.mutate(folder);
-  }
-
-  const Chevron = open ? ChevronDown : ChevronUp;
+/** Shows the terminals of the tab on view. The others that the user has seen stay connected. */
+export function TerminalPanel({ folder, terminals, tab, focused, className }: {
+  folder: Folder;
+  terminals: NamedTerminal[];
+  tab?: TerminalTab;
+  focused?: NamedTerminal;
+  className: string;
+}) {
   return (
-    <section ref={panel} data-terminal-panel="" aria-label="Terminal panel"
-      className="relative flex min-w-0 shrink-0 flex-col border-t-[1.5px] border-edge"
-      style={{ height: open ? height : undefined }}>
-      {open && (
-        <ResizeHandle side="right" orientation="horizontal" label="Resize terminal panel"
-          value={height} min={minHeight} max={maxHeight} onChange={setPreferredHeight}
-          onReset={() => setPreferredHeight(undefined)}
-          className="[&>span]:h-1 hover:[&>span]:bg-ring" />
-      )}
-      <Tabs value={active ?? ''} onValueChange={(address) => {
-        setSelected(address);
-        setOpen(true);
-      }} activationMode="manual" className="flex min-h-0 flex-1 flex-col">
-        <header className="flex h-9 shrink-0 items-center gap-1 px-2">
-          <Button variant="muted" size="icon-sm" aria-label="Terminal" aria-expanded={open} aria-controls={id}
-            className="shrink-0" onClick={() => setOpen(!open)}>
-            <Chevron aria-hidden="true" />
-          </Button>
-          {terminals.length > 0 && (
-            <div className="group/scroller relative min-w-0">
-              <div ref={strip} className="overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                <TabsList asChild aria-label="Terminals" className="flex h-auto w-max gap-1 border-0 bg-transparent px-0">
-                  <div ref={track}>
-                    {terminals.map((terminal, index) => {
-                      const { address } = terminal;
-                      const name = terminalName(terminal, names, index + 1);
-                      return (
-                        <div key={address} className="flex h-7 shrink-0 items-center rounded-md border-[1.5px] border-transparent has-[[aria-selected=true]]:border-edge has-[[aria-selected=true]]:bg-selected">
-                          <TabsTrigger value={address} className="h-full max-w-40 shrink-0 select-none border-0 px-1.5 whitespace-nowrap focus-visible:ring-inset"
-                            title={name === `Terminal ${index + 1}` ? address : name} onClick={() => setOpen(true)}
-                            onContextMenu={(event) => {
-                              event.preventDefault();
-                              menuTab.current = event.currentTarget;
-                              setMenu({ address, name, x: event.clientX, y: event.clientY });
-                            }}
-                            onKeyDown={(event) => {
-                              if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
-                              event.preventDefault();
-                              menuTab.current = event.currentTarget;
-                              const { left, bottom } = event.currentTarget.getBoundingClientRect();
-                              setMenu({ address, name, x: left, y: bottom });
-                            }}>
-                            <ActionState {...terminal} />
-                            <span className="truncate">{name}</span>
-                          </TabsTrigger>
-                          <Button variant="muted" size="icon-sm" data-close-tab aria-label={`Delete ${name}`}
-                            title={`Delete ${name}`} disabled={close.isPending} className="size-6 shrink-0 focus-visible:ring-inset focus-visible:ring-offset-0"
-                            onClick={() => close.mutate({ folder, address }, {
-                              onSuccess: () => {
-                                if (terminals.length === 1) requestAnimationFrame(() => add.current?.focus());
-                              },
-                            })}>
-                            <X aria-hidden="true" />
-                          </Button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </TabsList>
-              </div>
-              <OverlayScrollbarX target={strip} content={track} />
-            </div>
-          )}
-          <Button ref={add} variant="muted" size="icon-sm" aria-label={open || active ? 'New terminal' : 'Create terminal'}
-            title="Create terminal" className="shrink-0" disabled={creating || (!active && loadingTerminals)}
-            onClick={createTerminal}>
-            <Plus aria-hidden="true" />
-          </Button>
-        </header>
-        <div id={id} hidden={!open} className={cn('min-h-0 flex-1 border-t border-border', open && 'flex flex-col')}>
-          {(create.error || list.error) && (
-            <p role="status" className="px-3 py-2 text-xs text-destructive">{errMsg(create.error ?? list.error)}</p>
-          )}
-          {!active && open && (
-            creating || loadingTerminals
-              ? <Spinner label="Opening terminal" className="m-3 text-muted-foreground" />
-              : <div className="flex flex-1 items-center justify-center">
-                  <Button variant="outline" size="sm" onClick={createTerminal}>Create terminal</Button>
-                </div>
-          )}
-          {terminals.map((terminal) => (
-            <TerminalPane key={terminal.address} folder={folder} terminal={terminal}
-              visible={visible && open && active === terminal.address} />
-          ))}
-        </div>
-      </Tabs>
-      <DropdownMenu open={!!menu} onOpenChange={(open) => { if (!open) setMenu(undefined); }}>
-        <DropdownMenuTrigger aria-hidden="true" tabIndex={-1} className="pointer-events-none fixed size-0"
-          style={{ left: menu?.x, top: menu?.y }} />
-        <DropdownMenuContent sideOffset={0} onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          if (!openingRename.current) menuTab.current?.focus();
-          openingRename.current = false;
-        }}>
-          <DropdownMenuGroup>
-            <DropdownMenuItem onSelect={() => {
-              if (!menu) return;
-              openingRename.current = true;
-              setRenaming(menu);
-            }}>
-              <Pencil aria-hidden="true" /> Rename
-            </DropdownMenuItem>
-          </DropdownMenuGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
-      {renaming && (
-        <RenameDialog open title="Rename terminal" initial={renaming.name}
-          onOpenChange={(open) => {
-            if (open) return;
-            setRenaming(undefined);
-            requestAnimationFrame(() => menuTab.current?.focus());
-          }}
-          onSave={async (name) => useUiStore.getState().setTerminalName(renaming.address, name)} />
-      )}
-    </section>
+    <TabsContent forceMount value={tab?.id ?? ''} hidden={!tab}
+      className={cn(className, 'min-h-0 min-w-0 gap-px bg-border', tab && 'grid', tab?.stacked ? 'auto-rows-[minmax(0,1fr)]' : 'auto-cols-[minmax(0,1fr)] grid-flow-col')}>
+      {terminals.map((terminal) => (
+        <TerminalPane key={terminal.address} folder={folder} terminal={terminal} focused={!!tab && terminal === focused}
+          visible={!!tab?.terminals.includes(terminal)} split={!!tab && tab.terminals.length > 1} />
+      ))}
+    </TabsContent>
   );
 }
 
-function TerminalPane({ folder, terminal, visible }: {
+function TerminalPane({ folder, terminal, visible, focused, split }: {
   folder: Folder;
-  terminal: TerminalRef;
+  terminal: NamedTerminal;
   visible: boolean;
+  focused: boolean;
+  /** It shares its tab, so it has a line with its own name. */
+  split: boolean;
 }) {
+  const { address, name } = terminal;
+  const close = useCloseTerminal(folder);
+  const pane = useRef<HTMLDivElement>(null);
   const [opened, setOpened] = useState(visible);
   if (visible && !opened) setOpened(true);
 
   return (
-    <TabsContent forceMount value={terminal.address} hidden={!visible}
-      className={cn('min-h-0 flex-1 flex-col overflow-hidden', visible && 'flex')}>
+    <div ref={pane} role="group" aria-label={name} data-terminal-pane="" hidden={!visible}
+      onFocus={() => useUiStore.getState().selectTerminal(folder.path, address)}
+      className={cn('min-h-0 min-w-0 flex-col overflow-hidden bg-background', visible && 'flex')}>
+      {split && (
+        <div className="flex h-7 shrink-0 items-center border-b border-border pr-1">
+          <button type="button" title={`${name} · ${address}`} onClick={() => pane.current!.querySelector('textarea')?.focus()}
+            className={cn('flex h-full min-w-0 flex-1 items-center gap-1.5 pl-3 text-xs font-medium [&>svg]:size-4', !focused && 'text-muted-foreground')}>
+            <ActionState terminals={[terminal]} />
+            <span className="truncate">{name}</span>
+          </button>
+          <Button variant="muted" size="icon-sm" data-close-tab="" aria-label={`Close ${name}`} title={`Close ${name}`} disabled={close.isPending}
+            className="size-6 shrink-0 focus-visible:ring-inset focus-visible:ring-offset-0" onClick={() => close.mutate(address)}>
+            <X aria-hidden="true" />
+          </Button>
+        </div>
+      )}
       {opened && (
         <Suspense fallback={<Spinner label="Opening terminal" className="m-3 text-muted-foreground" />}>
-          <TerminalView folder={folder} address={terminal.address} live={terminal.state === 'live'} visible={visible} />
+          <TerminalView folder={folder} address={address} live={terminal.state === 'live'} focused={focused} />
         </Suspense>
       )}
-    </TabsContent>
+    </div>
   );
 }

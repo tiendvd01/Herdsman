@@ -321,6 +321,12 @@ export interface TerminalRef {
   labels?: Record<string, string>;
 }
 
+/** The tab of the side panel that a new terminal joins, and whether its terminals are below each other from then on. */
+export interface TerminalSplit {
+  tab: string;
+  stacked: boolean;
+}
+
 export interface BinaryIntegration {
   name: string;
   path: string | null;
@@ -391,8 +397,8 @@ export const api = {
 
   folderTerminalList: ({ projectId, sessionId }: FolderRef) =>
     invoke<TerminalRef[]>('folder_terminal_list', { projectId, sessionId }),
-  folderTerminalCreate: ({ projectId, sessionId }: FolderRef) =>
-    invoke<TerminalRef>('folder_terminal_create', { projectId, sessionId }),
+  folderTerminalCreate: ({ projectId, sessionId }: FolderRef, split?: TerminalSplit) =>
+    invoke<TerminalRef>('folder_terminal_create', { projectId, sessionId, split }),
   folderTerminalStop: ({ projectId, sessionId }: FolderRef, address: string) =>
     invoke<void>('folder_terminal_stop', { projectId, sessionId, address }),
   folderTerminalAttach: (id: string, { projectId, sessionId }: FolderRef, address: string, rows: number, cols: number, onOutput: (bytes: ArrayBuffer) => void) =>

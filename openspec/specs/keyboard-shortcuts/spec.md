@@ -40,7 +40,7 @@ On every screen, Cmd/Ctrl+1 to Cmd/Ctrl+9 SHALL select the project at that place
 - **THEN** the selected project and the screen do not change
 
 ### Requirement: Closing closes what the user works in
-Cmd/Ctrl+W SHALL close the terminal or the tab of the side panel in which the focus is, or else the session on view. With the focus in a panel without tabs, it SHALL close nothing. It SHALL ask what the close controls ask. It MUST NOT close a project or the window.
+Cmd/Ctrl+W SHALL close the terminal or the tab of the side panel in which the focus is, or else the session on view. Of the terminals that share a tab it SHALL close only the one with the focus. While the panel shows no tab, it SHALL close nothing from there. It SHALL ask what the close controls ask. It MUST NOT close a project or the window.
 
 #### Scenario: Focus in a file
 - **WHEN** the focus is in a file of the side panel and the user presses Cmd/Ctrl+W
@@ -57,6 +57,17 @@ Cmd/Ctrl+W SHALL close the terminal or the tab of the side panel in which the fo
 #### Scenario: New session chat on view
 - **WHEN** the new session chat is on view with the focus in its message box and the user presses Cmd/Ctrl+W
 - **THEN** nothing closes, and the message of the new session is kept
+
+### Requirement: One shortcut shows a terminal and puts it away
+The shortcut "Toggle Terminal" SHALL show the terminal of the folder on view that the user was in last, or start one when there is none, and give it the focus. While a terminal is on view, it SHALL bring back what the side panel showed before, or close the panel when that was closed, and give the focus to the message box. Its default SHALL be Cmd+J.
+
+#### Scenario: Panel was closed
+- **WHEN** the side panel is closed and the user presses Cmd+J twice
+- **THEN** the panel opens with the terminal, and is closed again after the second press
+
+#### Scenario: Diff was on view
+- **WHEN** the side panel shows the Diff and the user presses Cmd+J twice
+- **THEN** the panel shows the terminal, and then the Diff again
 
 ### Requirement: One shortcut starts a session
 The shortcut "New Session" SHALL show an empty new session chat of the selected project, as "New session" in the sidebar does. Its default SHALL be Cmd/Ctrl+N. When a shortcut that the user saved earlier uses these keys, that one SHALL keep them, and "New Session" SHALL be unassigned.

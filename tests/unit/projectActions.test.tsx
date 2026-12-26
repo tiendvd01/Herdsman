@@ -9,6 +9,7 @@ import { ProjectActions } from '@/components/project/ProjectActions';
 import { Toaster } from '@/components/ui/toast';
 import { api } from '@/lib/api';
 import type { Folder, ProjectAction } from '@/lib/types';
+import { usePanelStore, viewOf } from '@/stores/usePanelStore';
 import { useUiStore } from '@/stores/useUiStore';
 
 vi.mock('@/lib/api', () => ({
@@ -43,7 +44,8 @@ beforeEach(() => {
   });
   vi.mocked(api.projectActionDelete).mockImplementation(async (_, id) => { actions = actions.filter((action) => action.id !== id); });
   vi.mocked(api.projectActionRun).mockImplementation(async (_, id) => ({ address: `t-${id}`, state: 'live' }));
-  useUiStore.setState({ lastActions: {}, selectedTerminals: {}, rightOpen: false, terminalsOpen: false });
+  usePanelStore.setState({ panels: {} });
+  useUiStore.setState({ lastActions: {}, selectedTerminals: {}, rightOpen: false });
 });
 
 afterEach(() => {
@@ -142,9 +144,8 @@ it('runs an action in the folder on view, shows its terminal, and offers it firs
   renderWithQuery(<ProjectActions projectId="p1" folder={FOLDER} />);
   // The first one that does not prepare worktrees.
   fireEvent.click(await screen.findByRole('button', { name: 'Run Dev server' }));
-  await waitFor(() => expect(useUiStore.getState()).toMatchObject({
-    rightOpen: true, terminalsOpen: true, selectedTerminals: { [FOLDER.path]: 't-dev' },
-  }));
+  await waitFor(() => expect(useUiStore.getState()).toMatchObject({ rightOpen: true, selectedTerminals: { [FOLDER.path]: 't-dev' } }));
+  expect(usePanelStore.getState().panels[viewOf(FOLDER)]?.terminal).toBeTruthy();
   expect(api.projectActionRun).toHaveBeenLastCalledWith(FOLDER, 'dev');
 
   fireEvent.click((await openMenu()).getByRole('menuitem', { name: 'Tests' }));
@@ -162,7 +163,7 @@ it('says why an action could not start', async () => {
   renderWithQuery(<ProjectActions projectId="p1" folder={FOLDER} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Run Dev server' }));
   expect((await screen.findByRole('alert')).textContent).toContain('hc is missing');
-  expect(useUiStore.getState().terminalsOpen).toBe(false);
+  expect(useUiStore.getState().rightOpen).toBe(false);
 });
 
 it('runs nothing while the folder is missing, but lets the user edit', async () => {

@@ -18,7 +18,7 @@ export const shortcuts = [
   { id: 'sidebar', label: 'Toggle Sidebar', defaultKey: key('KeyB') },
   { id: 'side-panel', label: 'Toggle Side Panel', defaultKey: key('KeyR') },
   // A saved shortcut is stored under its ID, so this one keeps the ID of an older version.
-  { id: 'workspace-terminal', label: 'Toggle Terminal Panel', defaultKey: 'Meta+KeyJ' },
+  { id: 'workspace-terminal', label: 'Toggle Terminal', defaultKey: 'Meta+KeyJ' },
   { id: 'in', label: 'Zoom In', defaultKey: key('Equal') },
   { id: 'out', label: 'Zoom Out', defaultKey: key('Minus') },
   { id: 'reset', label: 'Reset Zoom', defaultKey: key('Digit0') },
@@ -197,7 +197,10 @@ export function selectProjectTab(position: number) {
 
 /** Closes the terminal or the tab of the side panel in which the focus is. False when it is elsewhere. */
 export function closeFocusedTab() {
-  const tabs = document.activeElement?.closest('[data-terminal-panel], [data-panel-tabs]');
-  tabs?.querySelector<HTMLElement>('[aria-selected="true"] ~ [data-close-tab]')?.click();
+  const focused = document.activeElement;
+  const tabs = focused?.closest('[data-panel-tabs]');
+  // One of the terminals that share a tab closes alone.
+  (focused?.closest('[data-terminal-pane]')?.querySelector<HTMLElement>('[data-close-tab]')
+    ?? tabs?.querySelector<HTMLElement>('[aria-selected="true"] ~ [data-close-tab]'))?.click();
   return !!tabs;
 }
