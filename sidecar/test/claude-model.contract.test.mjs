@@ -480,8 +480,9 @@ test('Claude starts with the fast mode of the session and switches it while it r
 
 test('Claude discovers model capabilities without submitting or persisting a conversation', async () => {
   let closedPrompt;
-  const catalog = await probeClaudeModels({ cwd: '/tmp' }, ({ prompt, options }) => {
+  const catalog = await probeClaudeModels({ cwd: '/tmp' }, '/plugin', ({ prompt, options }) => {
     assert.equal(options.cwd, '/tmp');
+    assert.deepEqual(options.plugins, [{ type: 'local', path: '/plugin', skipMcpDiscovery: true }]);
     assert.equal(options.persistSession, false);
     return {
       async supportedModels() {
@@ -490,6 +491,7 @@ test('Claude discovers model capabilities without submitting or persisting a con
           { value: 'sonnet', displayName: 'Sonnet', supportedEffortLevels: ['medium', 'high'] },
         ];
       },
+      async supportedCommands() { return [{ name: 'compact', builtin: true }]; },
       close() { closedPrompt = prompt[Symbol.asyncIterator]().next(); },
     };
   });
@@ -498,6 +500,7 @@ test('Claude discovers model capabilities without submitting or persisting a con
   assert.deepEqual(catalog.models, [{
     value: 'sonnet', display_name: 'Sonnet', description: '', reasoning_efforts: [{ value: 'medium' }, { value: 'high' }],
   }]);
+  assert.deepEqual(catalog.commands, [{ name: 'compact', description: '', argument_hint: '', builtin: true }]);
   assert.deepEqual(await closedPrompt, { value: undefined, done: true });
 });
 
