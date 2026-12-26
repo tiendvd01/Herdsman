@@ -266,6 +266,8 @@ function cancelPermission(id, by) {
 
 // What the engine reported while a permission was open: `blocked` only covers it until the last one closes.
 let heldTurnState;
+/** Whether the running turn only compacts the conversation. */
+let compacting = false;
 
 // `resume` is false when nothing says the turn goes on (Stop): then only a held state is shown.
 function leavePermissionWait(resume = true) {
@@ -383,14 +385,23 @@ const ctx = {
     if (!metadataFailure) publishStatus();
   },
   onTurnState(state, kind) {
-    if (pending.size === 0) setStatus(state, kind);
+    // The message that waits for a compaction starts now, so nothing may say in between that the agent has finished.
+    const goesOn = compacting && kind === 'turn_complete' && !interruptRequested && !metadataFailure && !pending.size
+      && promptQueue.entries.length > 0 && !promptQueue.reason;
+    if (state !== 'working') compacting = false;
+    if (goesOn) {
+      status = state;
+      // The status of the message is published although it is the same: its turn gets its start time from it.
+      publishedStatus = undefined;
+    } else if (pending.size === 0) setStatus(state, kind);
     else heldTurnState = [state, kind];
     if (state === 'error') pauseQueue('The agent encountered an error.');
     if (state === 'idle') {
       if (interruptRequested || kind !== 'turn_complete') {
         pauseQueue(interruptRequested ? 'Stopped by you.' : 'The previous turn did not complete.');
       } else {
-        queueMicrotask(drainQueue);
+        // A message that cannot be sent leaves the agent idle after all.
+        queueMicrotask(goesOn ? () => drainQueue().finally(() => publishStatus()) : drainQueue);
       }
       interruptRequested = false;
     }
@@ -487,6 +498,7 @@ function submitPrompt(text, images = [], source = 'app', reasoning, queued, exis
   const { attachments, discard } = savedAttachments
     ? { attachments: savedAttachments, discard: () => {} }
     : storePromptAttachments(images);
+  compacting = text.trim() === '/compact' && !attachments.length;
   const files = attachments.filter(({ kind }) => kind === 'file');
   const message = {
     text, images: attachments.filter(({ kind }) => kind !== 'file'), source,

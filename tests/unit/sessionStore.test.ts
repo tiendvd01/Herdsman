@@ -336,6 +336,20 @@ it('replays reasoning, plan and shell deltas in place and uses final data', () =
   ]);
 });
 
+it('knows when the last turn ended, however it ended', () => {
+  const v = view();
+  applyEvent(v, ev({ seq: 1, ts: 100, type: 'turn_end', interrupted: false }));
+  expect(v.turnEndedAt).toBe(100);
+  applyEvent(v, ev({ seq: 2, ts: 200, type: 'turn_end', interrupted: true }));
+  expect(v.turnEndedAt).toBe(200);
+  applyEvent(v, ev({ seq: 3, ts: 300, type: 'turn_end', interrupted: false, is_error: true }));
+  expect(v.turnEndedAt).toBe(300);
+  // The agent starts again later, for example to list its models, without reading the conversation.
+  applyEvent(v, ev({ seq: 4, ts: 900, type: 'session_started', engine: 'claude', resumed: true, permission_mode: 'ask' }));
+  applyEvent(v, ev({ seq: 5, ts: 900, type: 'usage_snapshot', context_tokens: { used: 5, max: 10 }, limits: null }));
+  expect(v.turnEndedAt).toBe(300);
+});
+
 it('restores Claude activity after reopening and applies later progress without appending duplicates', () => {
   const recorded = [
     { seq: 1, type: 'activity_text', activity: 'thinking', activity_id: 'think', delta: 'Partial', section: 0 },

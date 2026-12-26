@@ -59,6 +59,8 @@ export interface SessionView extends Partial<Agent> {
   mode: PermissionMode | null;
   status: SessionStatus | null;
   turnStartedAt: number | null;
+  /** The end of the last turn, also of one that was stopped or failed. */
+  turnEndedAt?: number;
   activeTurnId?: string;
   turnWorkedMs?: number;
   turnOutputTokens?: number;
@@ -454,6 +456,7 @@ export function applyEvent(v: SessionView, ev: AgentEvent) {
       delete v.turnOutputTokens;
       v.streaming = null;
       const ts = ev.completed_at ?? ev.ts;
+      v.turnEndedAt = ts;
       let durationMs = ev.duration_ms ?? undefined;
       if (v.turnWorkedMs != null) {
         durationMs = v.turnWorkedMs + (v.turnStartedAt == null ? 0 : Math.max(0, ev.ts - v.turnStartedAt));

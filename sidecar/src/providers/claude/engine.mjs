@@ -331,8 +331,9 @@ export function createClaudeEngine(ctx, runQuery = query) {
 
   function usedTokens(usage) {
     if (!Number.isFinite(usage?.input_tokens)) return;
-    return usage.input_tokens + (usage.cache_read_input_tokens ?? 0) +
-      (usage.cache_creation_input_tokens ?? 0) + (usage.output_tokens ?? 0);
+    // Claude Code reports zero for a reply of its own, such as the one after a compaction that was stopped.
+    return (usage.input_tokens + (usage.cache_read_input_tokens ?? 0) +
+      (usage.cache_creation_input_tokens ?? 0) + (usage.output_tokens ?? 0)) || undefined;
   }
 
   function publishContext(used, max) {

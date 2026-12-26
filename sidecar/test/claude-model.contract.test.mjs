@@ -356,6 +356,23 @@ test('Claude reports context tokens against the window used for its percentage',
   });
 });
 
+test('Claude keeps the size of the conversation after a compaction that was stopped', { timeout: 3000 }, async (t) => {
+  const usage = { input_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 0 };
+  const s = fixture(t, undefined, () => [
+    { type: 'system', subtype: 'status', status: 'compacting' },
+    { type: 'system', subtype: 'status', status: null, compact_result: 'failed' },
+    { type: 'assistant', message: { model: '<synthetic>', content: [{ type: 'text', text: 'Compaction canceled.' }], usage } },
+    { ...result(), usage },
+  ], {
+    async getContextUsage() { return { totalTokens: 287_000, rawMaxTokens: 1_000_000 }; },
+  });
+  s.engine.prompt('/compact');
+  await s.waitForTurns(1);
+  await new Promise(setImmediate);
+  const sizes = s.events.filter((event) => event.type === 'usage_snapshot').map((event) => event.context_tokens);
+  assert.deepEqual(sizes, [{ used: 287_000, max: 1_000_000 }]);
+});
+
 test('Claude passes the cumulative usage of each model on with the turn end, and leaves it out when there is none', async (t) => {
   const counts = (inputTokens, outputTokens) => ({ inputTokens, outputTokens, cacheReadInputTokens: 300, cacheCreationInputTokens: 20, contextWindow: 1000, costUSD: 1 });
   const s = fixture(t, undefined, (_model, turn) => turn === 1

@@ -46,6 +46,46 @@ test('queue survives a client disconnect and dispatches uncancelled messages in 
   }
 });
 
+test('a session goes on working from a compaction to the message behind it', async () => {
+  const dataDir = tmpDataDir();
+  const sidecar = await startSidecar({ dataDir });
+  let client;
+  /** The statuses after the first event that `from` matches, up to the end of the turn that has the last word. */
+  const statuses = (from, to) => client.events
+    .filter((event) => event.type === 'status' && event.seq > from.seq && event.seq <= to.seq)
+    .map(({ state, kind }) => kind ? `${state} ${kind}` : state);
+  try {
+    client = await connect(sidecar);
+    const id = randomUUID();
+    // Sent together, so that the message is there before the compaction ends.
+    client.send({ cmd: 'prompt', text: '/compact' });
+    await command(client, { cmd: 'queue_prompt', id, text: 'go on' });
+    const compaction = await client.waitFor((event) => event.type === 'user_message' && event.text === '/compact');
+    const message = await client.waitFor((event) => event.type === 'user_message' && event.submission_id === id);
+    const answered = await client.waitFor((event) => event.type === 'status' && event.seq > message.seq && event.state === 'idle');
+    assert.deepEqual(statuses(compaction, answered), ['working', 'working', 'idle turn_complete']);
+
+    // Nothing waits behind this one, so it ends like other turns.
+    await command(client, { cmd: 'prompt', text: '/compact' });
+    const alone = await client.waitFor((event) => event.type === 'user_message' && event.seq > answered.seq);
+    const done = await client.waitFor((event) => event.type === 'status' && event.seq > alone.seq && event.state === 'idle');
+    assert.deepEqual(statuses(alone, done), ['working', 'idle turn_complete']);
+
+    // The file of the message is gone by the time it could be sent.
+    const lost = randomUUID();
+    client.send({ cmd: 'prompt', text: '/compact' });
+    client.send({ cmd: 'queue_prompt_with_files', id: lost, text: 'read it', files: [{ name: 'gone.txt', data_b64: 'eA==' }] });
+    const waiting = await client.waitFor((event) => event.type === 'prompt_queue' && event.entries[0]?.id === lost);
+    fs.rmSync(path.join(dataDir, 'sessions', 's1', 'files', waiting.entries[0].attachments[0].attachment_id), { recursive: true });
+    const stuck = await client.waitFor((event) => event.type === 'prompt_queue' && event.entries[0]?.id === lost && event.reason);
+    assert.match(stuck.reason, /^Could not send the queued message/);
+    assert.equal((await client.waitFor((event) => event.type === 'status' && event.seq > stuck.seq)).state, 'idle');
+  } finally {
+    client?.close();
+    await sidecar.stop();
+  }
+});
+
 test('a worker message waits for the running turn and is delivered once with its source', async () => {
   const dataDir = tmpDataDir();
   const sidecar = await startSidecar({ dataDir });

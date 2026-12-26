@@ -10,6 +10,7 @@ export const ENGINE_LABEL: Record<Engine, string> = { claude: 'Claude', codex: '
 const plain = (engine: Engine, id: string = engine): Provider => ({
   id, engine, name: ENGINE_LABEL[engine] ?? engine, color: null, enabled: true, removed: false,
   binary: null, home: null, args: [], env: [], usage: true, models: { hidden: [], favorites: [], order: [], custom: [] },
+  compact_idle: true, compact_at: null,
 });
 
 /** In the order of the backend. Until there is a list, it has the two that always exist. */

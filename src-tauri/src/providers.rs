@@ -41,13 +41,17 @@ pub struct Settings {
     /// Whether the app may read the usage of the account.
     pub usage: bool,
     pub models: Models,
+    /// Whether the first message after a long break compacts a large conversation of Claude. The message box decides.
+    pub compact_idle: bool,
+    /// The size in tokens near which Claude compacts by itself, None for its own choice.
+    pub compact_at: Option<u32>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
             name: String::new(), color: None, enabled: true, binary: None, home: None, args: Vec::new(), env: Vec::new(),
-            usage: true, models: Models::default(),
+            usage: true, models: Models::default(), compact_idle: true, compact_at: None,
         }
     }
 }
@@ -126,6 +130,7 @@ impl Provider {
             "id": self.id, "engine": self.runtime.name(), "name": self.name(), "color": settings.color,
             "enabled": settings.enabled, "removed": self.removed, "binary": settings.binary, "home": settings.home,
             "args": settings.args, "env": env, "usage": settings.usage, "models": settings.models,
+            "compact_idle": settings.compact_idle, "compact_at": settings.compact_at,
         })
     }
 }
@@ -338,6 +343,14 @@ fn valid_models(models: Models) -> AppResult<Models> {
     Ok(Models { hidden: ids(models.hidden)?, favorites: ids(models.favorites)?, order: ids(models.order)?, custom: ids(models.custom)? })
 }
 
+/// Claude takes no other sizes.
+fn valid_size(size: Option<u32>) -> AppResult<Option<u32>> {
+    if size.is_some_and(|size| !(100_000..=1_000_000).contains(&size)) {
+        return Err(invalid("Choose a size from 100,000 to 1,000,000 tokens."));
+    }
+    Ok(size)
+}
+
 /// The config folder in the text that the CLI gets from now on.
 fn folder(input: &str) -> AppResult<PathBuf> {
     let path = user_home().join(expand(input));
@@ -420,6 +433,8 @@ fn save(c: &Connection, id: &str, change: Map<String, Value>, env: Option<Vec<(S
             "args" => settings.args = valid_args(runtime, parse(value)?)?,
             "usage" => settings.usage = parse(value)?,
             "models" => settings.models = valid_models(parse(value)?)?,
+            "compact_idle" => settings.compact_idle = parse(value)?,
+            "compact_at" => settings.compact_at = valid_size(parse(value)?)?,
             _ => return Err(invalid(format!("{key} of a provider cannot be changed."))),
         }
     }
@@ -675,6 +690,7 @@ mod tests {
         assert_eq!(removed.view(), json!({
             "id": personal.id, "engine": "claude", "name": "Personal", "color": 2, "enabled": false, "removed": true, "binary": null,
             "home": home, "args": [], "env": [], "usage": true, "models": {"hidden": [], "favorites": [], "order": [], "custom": []},
+            "compact_idle": true, "compact_at": null,
         }));
         assert!(home.is_dir() && secrets.len() == 0 && st.signed_out.lock().is_empty());
         assert_eq!(store::setting_get(&st.db.lock(), &format!("{}_permission_mode_preference", personal.id)).unwrap(), None);
@@ -754,6 +770,9 @@ mod tests {
             ("claude", json!({"color": 0}), "six colors"),
             ("claude", json!({"models": {"custom": ["opus", " opus "]}}), "opus is in the list already."),
             ("claude", json!({"models": {"favorites": [" "]}}), "Enter the ID"),
+            ("claude", json!({"compact_at": 99_999}), "100,000 to 1,000,000"),
+            ("claude", json!({"compact_at": 1_000_001}), "100,000 to 1,000,000"),
+            ("claude", json!({"compact_at": -1}), "Could not read"),
             ("claude", json!({"home": "/tmp"}), "home of a provider cannot be changed."),
             ("claude", json!({"enabled": false, "engine": "codex"}), "engine of a provider cannot be changed."),
         ] {
@@ -767,6 +786,22 @@ mod tests {
         set(&st, &own, variable("CLAUDE_CODE_OAUTH_TOKEN")).await.unwrap();
         set(&st, "codex", json!({"args": ["--settings", "x"], "models": {"custom": [" gpt "]}})).await.unwrap();
         assert_eq!(get(&st.db.lock(), "codex").unwrap().settings.models.custom, ["gpt"]);
+    }
+
+    #[tokio::test]
+    async fn claude_compacts_where_it_wants_until_the_user_chooses() {
+        let dir = tempfile::tempdir().unwrap();
+        let (st, _) = state(dir.path());
+        let compaction = |provider: Provider| {
+            let view = provider.view();
+            (view["compact_idle"].clone(), view["compact_at"].clone())
+        };
+        // This row has no settings at all, so it reads like one that an earlier version has saved.
+        assert_eq!(compaction(get(&st.db.lock(), "claude").unwrap()), (json!(true), json!(null)));
+        for size in [json!(100_000), json!(1_000_000), json!(null)] {
+            let saved = set(&st, "claude", json!({"compact_idle": false, "compact_at": size})).await.unwrap();
+            assert_eq!(compaction(saved), (json!(false), size));
+        }
     }
 
     #[tokio::test]
