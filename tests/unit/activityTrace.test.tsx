@@ -349,3 +349,22 @@ it('shows the prompt while sending and replaces it once the engine accepts it', 
   expect(conversation.getAllByText(prompt.text)).toHaveLength(1);
   expect(screen.queryByText('Sending…')).toBeNull();
 });
+
+it('leaves out the calls that the plan or the checklist repeats, but not the failed ones', () => {
+  const use = (id: string, name: string) => ({ type: 'tool_use', tool_use_id: id, tool: name, input: {} });
+  const done = (id: string, is_error = false) => ({ type: 'tool_result', tool_use_id: id, content: '', is_error });
+  const list = (id: string) => ({ type: 'activity_text', activity: 'checklist', activity_id: 'list', tool_use_id: id, steps: [{ step: 'Run tests', status: 'pending' }] });
+  const plan = (id: string) => ({ type: 'activity_text', activity: 'plan', activity_id: id, tool_use_id: id, sections: ['# Plan'], complete: true });
+  const events = [
+    use('create', 'TaskCreate'), list('create'), done('create'),
+    use('unknown', 'TaskUpdate'), done('unknown'),
+    use('refused', 'ExitPlanMode'), plan('refused'), done('refused', true),
+    use('accepted', 'ExitPlanMode'), plan('accepted'), done('accepted'),
+    use('waits', 'TaskList'),
+  ];
+  store.applyEvents(sessionId, events.map((event, i) => ({ seq: i + 1, ts: i, ...event }) as AgentEvent));
+  const { items } = useSessionStore.getState().sessions[sessionId];
+  const shown = conversationRows(items).rows.flatMap((row) => row.kind === 'activity' ? row.steps : row.kind === 'message' ? [row] : [])
+    .map(({ index }) => items[index]).map((item) => item.kind === 'tool' ? item.tool_use_id : item.kind === 'activity' ? item.activity : item.kind);
+  expect(shown).toEqual(['checklist', 'unknown', 'refused', 'plan', 'plan']);
+});

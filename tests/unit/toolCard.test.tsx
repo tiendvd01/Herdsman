@@ -239,3 +239,8 @@ it('collapses completed edit details and lets the user inspect the diff', () => 
   fireEvent.click(toggle);
   expect(screen.getByTestId('diff').textContent).toContain('after');
 });
+
+it('says how long Codex waits', () => {
+  render(<ToolCard item={{ kind: 'tool', key: 'wait', tool_use_id: 'wait', tool: 'Wait', steps: 0, ts: 0, input: { duration_ms: 90_000 } }} />, { wrapper: TooltipProvider });
+  expect(screen.getByRole('button').textContent).toContain('Wait1m 30s');
+});

@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { stripVTControlCharacters } from 'node:util';
 
-const checklistId = 'claude-todos';
 const todoTools = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'ExitPlanMode']);
 const todoStatus = { pending: 'pending', in_progress: 'inProgress', completed: 'completed' };
 const taskStatus = { pending: 'pending', running: 'running', completed: 'completed', failed: 'failed', stopped: 'stopped', killed: 'stopped' };
@@ -37,13 +36,18 @@ export function createClaudeActivity(emit, recordedTodos = []) {
   const subagentRetries = new Set();
   let thinking = null;
   let compactId;
+  let checklistId;
+  let retry;
   let lastLimit;
 
-  function saveTodos() {
+  function saveTodos(tool_use_id) {
+    // One list for each turn, or a later turn changes the list far above it.
+    checklistId ??= `claude-todos:${randomUUID()}`;
     const checklist_items = Array.from(todos, ([id, item]) => ({ id, ...item }));
     emit('activity_text', {
       activity_id: checklistId,
       activity: 'checklist',
+      tool_use_id,
       checklist_items,
       steps: checklist_items.map(({ subject, activeForm, status }) => ({
         step: status === 'in_progress' ? activeForm || subject : subject,
@@ -62,8 +66,15 @@ export function createClaudeActivity(emit, recordedTodos = []) {
     emit('session_notice', { message: stripVTControlCharacters(message), tone });
   }
 
+  function endRetry(status) {
+    if (!retry) return;
+    emit('activity_status', { activity_id: retry.id, label: `Claude request interrupted · retried ${retry.count}×`, status });
+    retry = undefined;
+  }
+
   return {
     notice,
+    answered: () => endRetry('completed'),
     stream(msg) {
       if (msg.parent_tool_use_id) return;
       const ev = msg.event;
@@ -88,7 +99,7 @@ export function createClaudeActivity(emit, recordedTodos = []) {
       if (!todoTools.has(block.name)) return;
       pending.set(block.id, block);
       if (block.name === 'ExitPlanMode' && text(block.input?.plan)) {
-        emit('activity_text', { activity_id: block.id, activity: 'plan', sections: [block.input.plan], complete: true });
+        emit('activity_text', { activity_id: block.id, activity: 'plan', tool_use_id: block.id, sections: [block.input.plan], complete: true });
       }
     },
     result(block, output) {
@@ -103,7 +114,7 @@ export function createClaudeActivity(emit, recordedTodos = []) {
       switch (call.name) {
         case 'ExitPlanMode':
           if (text(output?.plan) && output.plan !== input.plan) {
-            emit('activity_text', { activity_id: call.id, activity: 'plan', sections: [output.plan], complete: true });
+            emit('activity_text', { activity_id: call.id, activity: 'plan', tool_use_id: call.id, sections: [output.plan], complete: true });
           }
           return;
         case 'TodoWrite':
@@ -136,7 +147,7 @@ export function createClaudeActivity(emit, recordedTodos = []) {
           setTodo(output.task.id, output.task);
           break;
       }
-      saveTodos();
+      saveTodos(call.id);
     },
     progress(msg) {
       if (!msg.tool_use_id || !Number.isFinite(msg.elapsed_time_seconds)) return;
@@ -198,7 +209,9 @@ export function createClaudeActivity(emit, recordedTodos = []) {
       if (msg.subtype === 'api_retry') {
         const attempt = Number.isFinite(msg.attempt) ? ` Attempt ${msg.attempt}.` : '';
         const delay = Number.isFinite(msg.retry_delay_ms) ? ` Retrying in ${seconds(msg.retry_delay_ms)} s.` : '';
-        notice(`Claude request interrupted.${attempt}${delay}`);
+        retry ??= { id: randomUUID(), count: 0 };
+        retry.count++;
+        emit('activity_status', { activity_id: retry.id, label: `Claude request interrupted.${attempt}${delay}`, status: 'running' });
       }
       if (msg.subtype === 'local_command_output' || msg.subtype === 'informational' || msg.subtype === 'notification') {
         const message = text(msg.content ?? msg.text);
@@ -215,6 +228,8 @@ export function createClaudeActivity(emit, recordedTodos = []) {
       for (const tool_use_id of subagentRetries) emit('tool_update', { tool_use_id, progress: '' });
       subagentRetries.clear();
       thinking = null;
+      checklistId = undefined;
+      endRetry('stopped');
       if (!compactId) return;
       emit('activity_status', { activity_id: compactId, status: 'unknown' });
       compactId = undefined;

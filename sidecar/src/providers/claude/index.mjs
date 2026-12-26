@@ -15,7 +15,7 @@ export function createReplay({ meta }) {
   let recordedClaudeTodos;
   return {
     add(event) {
-      if (meta.engine_session_id && event.type === 'activity_text' && event.activity_id === 'claude-todos') {
+      if (meta.engine_session_id && event.type === 'activity_text' && event.checklist_items) {
         recordedClaudeTodos = event.checklist_items;
       }
     },

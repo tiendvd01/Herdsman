@@ -709,9 +709,35 @@ test('Claude shows an accepted checklist and plan and leaves the list intact aft
   assert.deepEqual(s.events.filter((e) => e.activity === 'plan').map((e) => [e.activity_id, e.sections[0]]), [
     ['exit-plan', 'Initial plan'], ['exit-plan', 'Reviewed plan'],
   ]);
+  const lists = () => s.events.filter((e) => e.activity === 'checklist');
+  assert.deepEqual(lists().map((e) => e.tool_use_id), ['create', 'start', 'finish', 'delete', 'legacy']);
+  s.engine.prompt('Go on');
+  await s.waitForTurns(2);
+  const ids = lists().map((e) => e.activity_id);
+  assert.equal(new Set(ids.slice(0, 5)).size, 1);
+  assert.equal(new Set(ids).size, 2);
 });
 
-test('Claude surfaces compaction, retry, usage limit, and a failed turn with reported usage', { timeout: 3000 }, async (t) => {
+test('Claude shows the retries of a request in one row until an answer comes or the turn ends', { timeout: 3000 }, async (t) => {
+  const retry = (attempt) => ({ type: 'system', subtype: 'api_retry', attempt, retry_delay_ms: 2300 });
+  const s = fixture(t, undefined, () => [
+    retry(1), retry(2), { type: 'stream_event', event: { type: 'message_start', message: { id: 'm' } } },
+    retry(1), { ...assistant('claude'), error: 'overloaded' }, result(true),
+  ]);
+  s.engine.prompt('Go');
+  await s.waitForTurns(1);
+  const rows = s.events.filter((e) => e.type === 'activity_status');
+  assert.deepEqual(rows.map((e) => [e.label, e.status]), [
+    ['Claude request interrupted. Attempt 1. Retrying in 2.3 s.', 'running'],
+    ['Claude request interrupted. Attempt 2. Retrying in 2.3 s.', 'running'],
+    ['Claude request interrupted · retried 2×', 'completed'],
+    ['Claude request interrupted. Attempt 1. Retrying in 2.3 s.', 'running'],
+    ['Claude request interrupted · retried 1×', 'stopped'],
+  ]);
+  assert.deepEqual(rows.map((e) => e.activity_id === rows[0].activity_id), [true, true, true, false, false]);
+});
+
+test('Claude surfaces compaction, usage limit, and a failed turn with reported usage', { timeout: 3000 }, async (t) => {
   const limit = { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: 2_000_000_000 } };
   const warning = (surpassedThreshold, utilization) => ({
     type: 'rate_limit_event',
@@ -720,7 +746,6 @@ test('Claude surfaces compaction, retry, usage limit, and a failed turn with rep
   const s = fixture(t, undefined, () => [
     { type: 'system', subtype: 'status', status: 'compacting' },
     { type: 'system', subtype: 'compact_boundary' },
-    { type: 'system', subtype: 'api_retry', attempt: 2, retry_delay_ms: 2300 },
     { type: 'rate_limit_event', rate_limit_info: { status: 'allowed' } },
     warning(0.75), warning(0.75, 0.76), warning(0.9, 0.92),
     limit, limit,
@@ -734,17 +759,16 @@ test('Claude surfaces compaction, retry, usage limit, and a failed turn with rep
   assert.deepEqual(compact.map((e) => [e.label, e.status]), [['Compacting context', 'running'], ['Context compacted', 'completed']]);
   assert.equal(compact[0].activity_id, compact[1].activity_id);
   const notices = s.events.filter((e) => e.type === 'session_notice');
-  assert.equal(notices.length, 6);
-  assert.match(notices[0].message, /Attempt 2.*2\.3 s/);
-  assert.deepEqual(notices.slice(1, 3).map(({ message, tone }) => [tone, message]), [
+  assert.equal(notices.length, 5);
+  assert.deepEqual(notices.slice(0, 2).map(({ message, tone }) => [tone, message]), [
     ['warning', 'Claude weekly Sonnet limit almost reached. At least 75% used.'],
     ['warning', 'Claude weekly Sonnet limit almost reached. 92% used.'],
   ]);
-  assert.equal(notices[3].tone, 'error');
-  assert.deepEqual(notices[3].usage_limit, { resets_at: 2_000_000_000_000 });
-  assert.match(notices[3].message, /usage limit reached\. Requests are blocked\. Resets/);
-  assert.deepEqual(notices[4], { type: 'session_notice', message: 'Usage details', tone: 'info' });
-  assert.deepEqual(notices[5], { type: 'session_notice', message: 'Claude reported a rate limit.', tone: 'error' });
+  assert.equal(notices[2].tone, 'error');
+  assert.deepEqual(notices[2].usage_limit, { resets_at: 2_000_000_000_000 });
+  assert.match(notices[2].message, /usage limit reached\. Requests are blocked\. Resets/);
+  assert.deepEqual(notices[3], { type: 'session_notice', message: 'Usage details', tone: 'info' });
+  assert.deepEqual(notices[4], { type: 'session_notice', message: 'Claude reported a rate limit.', tone: 'error' });
   assert.deepEqual(s.events.find((e) => e.type === 'turn_end'), {
     type: 'turn_end', interrupted: false, is_error: true,
     usage: { input_tokens: 2, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 3 },

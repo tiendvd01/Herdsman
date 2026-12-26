@@ -26,6 +26,9 @@ type WorkerRow = {
 };
 export type ConversationRow = (MessageRow | ActivityRow | TurnSummaryRow | WorkerRow) & { foldKey?: string };
 
+/** The tools of Claude whose result is the plan or the checklist. */
+const PLAN_TOOLS = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'ExitPlanMode']);
+
 /** `provider`: the one that the session has. */
 export function conversationRows(items: readonly Item[] = [], workers?: readonly OrchestrationWorker[], provider?: string) {
   const rows: ConversationRow[] = [];
@@ -111,6 +114,8 @@ export function conversationRows(items: readonly Item[] = [], workers?: readonly
         else step(key, { index });
         break;
       case 'tool':
+        // A failed call says why, and a call of a subagent has no checklist.
+        if (item.result ? item.repeated && !item.result.is_error : PLAN_TOOLS.has(item.tool)) break;
         (isShown(item) ? message : step)(key, { index });
         break;
       case 'permission_boundary':

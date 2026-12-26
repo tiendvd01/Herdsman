@@ -16,6 +16,7 @@ import type { Disclosure } from './ActivityTrace';
 import { ToolResultContent, ToolText } from './ToolResultContent';
 import { readTool, ToolFields } from './ToolFields';
 import { plainText } from '@/lib/ansi';
+import { formatElapsed } from '@/lib/elapsed';
 
 type ToolItem = Extract<Item, { kind: 'tool' }>;
 
@@ -34,6 +35,7 @@ const ICON: Record<string, typeof Wrench> = {
   Agent: Bot,
   Skill: GraduationCap,
   ToolSearch: Search,
+  Wait: Clock,
 };
 
 const MONO = new Set(['Bash', 'Read', 'Edit', 'MultiEdit', 'Write', 'Grep', 'Glob', 'WebFetch']);
@@ -62,6 +64,8 @@ export function toolSummary(tool: string, input: Record<string, unknown>, pathLa
       return s('description') || s('prompt');
     case 'ExitPlanMode':
       return 'Plan review';
+    case 'Wait':
+      return typeof input.duration_ms === 'number' ? formatElapsed(Math.round(input.duration_ms / 1000)) : '';
     default:
       return (Object.values(input).find((v) => typeof v === 'string') as string) ?? '';
   }
