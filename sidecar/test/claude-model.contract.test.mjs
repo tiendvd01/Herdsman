@@ -339,6 +339,18 @@ test('Claude accumulates cumulative output usage once per top-level message and 
   assert.deepEqual(s.events.filter((e) => e.type === 'turn_usage').map((e) => e.output_tokens), [2, 10, 30, 3, 7]);
 });
 
+test('Claude suggests the next message after a turn, unless the user has sent one already', { timeout: 3000 }, async (t) => {
+  const suggest = (suggestion) => ({ type: 'prompt_suggestion', suggestion });
+  const s = fixture(t, undefined, (_model, turn) => turn === 1 ? [result(), suggest('run the tests')] : [suggest('too late'), result()]);
+  s.engine.prompt('first');
+  await s.waitForTurns(1);
+  await new Promise(setImmediate);
+  s.engine.prompt('second');
+  await s.waitForTurns(2);
+  assert.equal(s.settings.promptSuggestions, true);
+  assert.deepEqual(s.events.filter((event) => event.type === 'prompt_suggestion'), [{ type: 'prompt_suggestion', text: 'run the tests' }]);
+});
+
 test('Claude reports context tokens against the window used for its percentage', { timeout: 3000 }, async (t) => {
   let resolveUsage;
   const usage = new Promise((resolve) => { resolveUsage = resolve; });

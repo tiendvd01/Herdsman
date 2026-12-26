@@ -336,6 +336,18 @@ it('replays reasoning, plan and shell deltas in place and uses final data', () =
   ]);
 });
 
+it('keeps a suggestion until a turn starts or the conversation is rewound', () => {
+  const v = view();
+  applyEvent(v, ev({ seq: 1, type: 'prompt_suggestion', text: 'run the tests' }));
+  applyEvent(v, ev({ seq: 2, type: 'status', state: 'idle', kind: null }));
+  expect(v.suggestion).toBe('run the tests');
+  applyEvent(v, ev({ seq: 3, type: 'status', state: 'working', kind: null }));
+  expect(v.suggestion).toBeUndefined();
+  applyEvent(v, ev({ seq: 4, type: 'prompt_suggestion', text: 'commit it' }));
+  applyEvent(v, ev({ seq: 5, type: 'history_rewind', before_seq: 1, edit_id: 'e' }));
+  expect(v.suggestion).toBeUndefined();
+});
+
 it('knows when the last turn ended, however it ended', () => {
   const v = view();
   applyEvent(v, ev({ seq: 1, ts: 100, type: 'turn_end', interrupted: false }));

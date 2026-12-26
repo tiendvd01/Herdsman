@@ -449,6 +449,7 @@ export type AgentEvent = Base &
     | { type: 'usage_snapshot'; provider?: 'claude' | 'codex'; context_pct?: number | null; context_tokens?: ContextTokens | null; limits: UsageLimits | null }
     | { type: 'turn_usage'; output_tokens: number }
     | { type: 'turn_end'; interrupted: boolean; is_error?: boolean; usage?: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number } | null; cost_usd?: number | null; duration_ms?: number | null; completed_at?: number; cost_scope?: 'session'; model?: string }
+    | { type: 'prompt_suggestion'; text: string }
     | { type: 'project_skills_warning'; message: string }
     | { type: 'error'; code: string; message: string; recoverable: boolean }
   );

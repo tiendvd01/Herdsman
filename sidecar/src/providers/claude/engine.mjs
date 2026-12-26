@@ -238,6 +238,7 @@ export function createClaudeEngine(ctx, runQuery = query) {
       pathToClaudeCodeExecutable: ctx.binary ?? resolveClaudeCodeExecutable(),
       includePartialMessages: true,
       forwardSubagentText: true,
+      promptSuggestions: true,
       permissionMode: MODE_MAP[mode] || 'default',
       allowDangerouslySkipPermissions: true,
       settingSources: ['user', 'project', 'local'],
@@ -595,6 +596,10 @@ export function createClaudeEngine(ctx, runQuery = query) {
         }
         case 'tool_progress':
           activity.progress(msg);
+          break;
+        case 'prompt_suggestion':
+          // It comes after the result, so the user can have sent the next message already.
+          if (betweenTurns && msg.suggestion) ctx.emit('prompt_suggestion', { text: msg.suggestion });
           break;
         case 'rate_limit_event':
           activity.rateLimit(msg.rate_limit_info);

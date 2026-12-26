@@ -239,6 +239,7 @@ const extraEvents: Record<string, Record<string, unknown>[]> = {
     // Large, and longer ago than Claude keeps it, so the next message compacts it first.
     t(4, { ts: now - 4 * 36e5, type: 'usage_snapshot', context_tokens: { used: 287_000, max: 1_000_000 }, limits: null }),
     t(5, { ts: now - 4 * 36e5, type: 'turn_end', interrupted: false, duration_ms: 95_000 }),
+    t(6, { ts: now - 4 * 36e5, type: 'prompt_suggestion', text: 'Add a link to the French page in the header' }),
   ],
   'personal-2': [
     t(1, { ts: now - 6 * 36e5, type: 'session_started', engine: 'claude', provider_id: 'claude', model: 'claude-opus-5-5', cwd: P.path, permission_mode: 'ask', resumed: false }),
