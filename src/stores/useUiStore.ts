@@ -110,6 +110,10 @@ interface UiState {
   rightOpen: boolean;
   /** The side panel lies over the session (not persisted). */
   panelMaximized: boolean;
+  /** The details show beside the session whenever there is room. */
+  detailsOpen: boolean;
+  /** Without that room: they lie over the session for a moment (not persisted). */
+  detailsOver: boolean;
   /** Whether the tree shows beside a file, and beside the changes. */
   fileTree: boolean;
   diffTree: boolean;
@@ -167,6 +171,8 @@ interface UiState {
   setCollapsed: (projectId: string, collapsed: boolean) => void;
   setRightOpen: (o: boolean) => void;
   setPanelMaximized: (maximized: boolean) => void;
+  setDetailsOpen: (open: boolean) => void;
+  setDetailsOver: (over: boolean) => void;
   toggleFileTree: () => void;
   toggleDiffTree: () => void;
   setRightWidth: (px: number) => void;
@@ -258,6 +264,8 @@ export const useUiStore = create<UiState>()(
       collapsed: {},
       rightOpen: true,
       panelMaximized: false,
+      detailsOpen: true,
+      detailsOver: false,
       fileTree: true,
       diffTree: false,
       rightWidth: RIGHT.def,
@@ -304,6 +312,8 @@ export const useUiStore = create<UiState>()(
       // Without room beside the session, the panel lies over it.
       setRightOpen: (rightOpen) => set((s) => ({ rightOpen, panelMaximized: rightOpen && (s.panelMaximized || !panelShows({ ...s, rightOpen })) })),
       setPanelMaximized: (panelMaximized) => set({ panelMaximized }),
+      setDetailsOpen: (detailsOpen) => set({ detailsOpen }),
+      setDetailsOver: (detailsOver) => set({ detailsOver }),
       toggleFileTree: () => set((s) => ({ fileTree: !s.fileTree })),
       toggleDiffTree: () => set((s) => ({ diffTree: !s.diffTree })),
       setRightWidth: (px) => set({ rightWidth: clampWidth(px, RIGHT) }),
@@ -373,6 +383,7 @@ export const useUiStore = create<UiState>()(
         sessionByProject: s.sessionByProject,
         collapsed: s.collapsed,
         rightOpen: s.rightOpen,
+        detailsOpen: s.detailsOpen,
         fileTree: s.fileTree,
         diffTree: s.diffTree,
         rightWidth: s.rightWidth,
@@ -403,12 +414,16 @@ export const useUiStore = create<UiState>()(
   ),
 );
 
+type Widths = Pick<UiState, 'rightOpen' | 'sidebarWidth' | 'rightWidth' | 'sidebarOpen' | 'railOpen' | 'railWidth'>;
+
+/** The widths in the window as it is now, for what runs outside of a component. */
+export const widthsNow = (s: Widths) => layoutWidths({
+  left: s.sidebarWidth, right: s.rightWidth, leftOpen: s.sidebarOpen, rightOpen: s.rightOpen,
+  viewport: window.innerWidth / currentZoomFactor(), rail: railRoom(s.railOpen, s.railWidth),
+});
+
 /** Whether the side panel is on view: a narrow window hides an open one that does not lie over the session. */
-export const panelShows = (s: Pick<UiState, 'rightOpen' | 'panelMaximized' | 'sidebarWidth' | 'rightWidth' | 'sidebarOpen' | 'railOpen' | 'railWidth'>) =>
-  s.rightOpen && (s.panelMaximized || layoutWidths({
-    left: s.sidebarWidth, right: s.rightWidth, leftOpen: s.sidebarOpen, rightOpen: true,
-    viewport: window.innerWidth / currentZoomFactor(), rail: railRoom(s.railOpen, s.railWidth),
-  }).right > 0);
+export const panelShows = (s: Widths & Pick<UiState, 'panelMaximized'>) => s.rightOpen && (s.panelMaximized || widthsNow(s).right > 0);
 
 /** v0 → v1: the left sidebar gained `sidebarWidth`. */
 export function migrateUi(persisted: unknown, version: number): Partial<UiState> {

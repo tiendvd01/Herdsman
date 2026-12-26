@@ -4,7 +4,7 @@ import { TruncatedText } from '@/components/ui/truncated-text';
 import { useEffect, useId, useRef, useState } from 'react';
 import * as D from '@radix-ui/react-dialog';
 import { useQueries, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { ALargeSmall, BellDot, FileDiff, Folder, FolderPlus, FolderTree, GitBranch, History, Keyboard, Maximize2, Moon, NotebookPen, Paintbrush, PanelLeft, PanelRight, Plus, Search, Settings, SlidersHorizontal, SquareTerminal, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { ALargeSmall, BellDot, FileDiff, Folder, FolderPlus, FolderTree, GitBranch, History, Keyboard, Maximize2, Moon, NotebookPen, Paintbrush, PanelLeft, PanelRight, Plus, Search, Settings, SlidersHorizontal, SquareMenu, SquareTerminal, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { contentPx, formatZoom } from '@/lib/uiZoom';
 import { isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -24,8 +24,8 @@ import { cn } from '@/lib/utils';
 import { findProvider, isOn, needsName, useProviderStore } from '@/stores/useProviderStore';
 import { usePanelStore } from '@/stores/usePanelStore';
 import { isAsleep, useUiStore } from '@/stores/useUiStore';
-import { focusArea, focusSidePanel, isDialogOpen, scrollPage, toggleSidebar } from '@/lib/sidebarShortcuts';
-import { usePanelShows } from '@/lib/useLayoutWidths';
+import { focusArea, focusSidePanel, isDialogOpen, scrollPage, toggleDetails, toggleSidebar } from '@/lib/sidebarShortcuts';
+import { useDetailsBeside, usePanelShows } from '@/lib/useLayoutWidths';
 import { QuickOpenFiles, quickOpenNavigation } from '@/components/files/QuickOpenFiles';
 import { RAIL_SCREENS } from '@/components/layout/NavigationRail';
 import { ProjectIcon } from '@/components/project/ProjectsView';
@@ -161,6 +161,7 @@ export function CommandDialog() {
         case 'theme': cycleTheme(); break;
         case 'sidebar': toggleSidebar('left'); break;
         case 'side-panel': toggleSidebar('right'); break;
+        case 'session-details': toggleDetails(); break;
         case 'workspace-terminal': if (folder) void toggleTerminal(qc, folder); break;
         case 'in': case 'out': case 'reset': case 'text-in': case 'text-out': case 'text-reset':
           runZoomAction(id);
@@ -250,6 +251,7 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
   const providers = useProviderStore((s) => s.providers);
   const statuses = useUiStore((s) => s.statuses);
   const rightOpen = usePanelShows();
+  const detailsBeside = useDetailsBeside();
   const sidebarOpen = useUiStore((s) => s.sidebarOpen);
   const zoom = useUiStore((s) => s.zoom);
   const contentStep = useUiStore((s) => s.contentStep);
@@ -424,6 +426,8 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
     { label: 'Add project', kbd: hotkey('add-project'), Icon: FolderPlus, run: () => { ui.setScreen('projects'); ui.setAddProjectOpen(true); } },
     { label: sidebarOpen ? 'Hide sidebar' : 'Show sidebar', kbd: hotkey('sidebar'), Icon: PanelLeft, run: () => toggleSidebar('left') },
     { label: rightOpen ? 'Hide side panel' : 'Show side panel', kbd: hotkey('side-panel'), Icon: PanelRight, run: () => toggleSidebar('right') },
+    { label: detailsBeside ? 'Hide thread details' : 'Show thread details', kbd: hotkey('session-details'), Icon: SquareMenu, keywords: 'actions git plan agents usage',
+      run: toggleDetails, show: onProject && !maximized },
     { label: maximized ? 'Restore side panel' : 'Maximize side panel', kbd: hotkey('maximize-panel'), Icon: Maximize2, run: () => runOnView('maximize-panel', qc, view), show: onProject },
     { label: 'New note', kbd: hotkey('new-note'), Icon: NotebookPen, keywords: 'notes concept learn remember ai write', run: () => ui.setNoteDialog({}) },
     { label: 'Open notes', Icon: NotebookPen, keywords: 'notes concepts learned review spaced repetition', run: () => ui.setScreen('notes') },

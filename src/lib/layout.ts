@@ -13,6 +13,10 @@ export const RAIL = { min: 172, max: 320, def: 184 } as const satisfies WidthLim
 export const RIGHT = { min: 240, max: 2400, def: 600 } as const satisfies WidthLimits;
 /** With less room than this beside the session, what opens in the side panel lies over the session. */
 export const PANEL_BESIDE_MIN = 420;
+/** The card with the details of a session, with the ground at its right (px). */
+export const DETAILS = 292;
+/** With less room than this beside the card, it lies over the conversation. */
+export const DETAILS_BESIDE_MIN = 640;
 /** height of the expanded composer editor (px). */
 export const COMPOSER = { min: 120, max: 1200, def: 300 } as const satisfies WidthLimits;
 /** The expanded editor never takes more than this share of the window height. */
@@ -44,6 +48,8 @@ export interface LayoutWidths {
   /** Largest width the left sidebar can take right now and still leave MAIN_MIN for the main column. */
   leftMax: number;
   rightMax: number;
+  /** What is left between the two for the session. */
+  centre: number;
 }
 
 /** The navigation rail and the ground at the right edge of the window. */
@@ -75,8 +81,12 @@ export function layoutWidths({ left, right, leftOpen, rightOpen, viewport, rail 
     right: r,
     leftMax: Math.max(LEFT.min, Math.min(LEFT.max, room - r)),
     rightMax: Math.max(RIGHT.min, Math.min(RIGHT.max, beside - l)),
+    centre: Math.max(0, viewport - rail - l - r),
   };
 }
+
+/** Whether the details have room beside the conversation. */
+export const detailsFit = ({ centre }: Pick<LayoutWidths, 'centre'>) => centre - DETAILS >= DETAILS_BESIDE_MIN;
 
 /** saved editor height, clamped to its limits and to what the window currently allows (the saved value is untouched). */
 export function effectiveComposerHeight(saved: unknown, viewportHeight: number): number {

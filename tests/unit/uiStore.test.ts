@@ -130,3 +130,12 @@ it('puts the side panel over the session in a window without room for both, and 
     window.innerWidth = width;
   }
 });
+
+it('shows the details of a thread until the user hides them, also with a state from before there were any', () => {
+  const { merge, partialize } = useUiStore.persist.getOptions();
+  const saved = partialize!(useUiStore.getInitialState()) as Record<string, unknown>;
+  expect(saved).not.toHaveProperty('detailsOver');
+  const { detailsOpen: _, ...older } = saved;
+  expect(merge!(older, useUiStore.getInitialState())).toMatchObject({ detailsOpen: true, detailsOver: false });
+  expect(merge!({ ...saved, detailsOpen: false }, useUiStore.getInitialState())).toMatchObject({ detailsOpen: false });
+});

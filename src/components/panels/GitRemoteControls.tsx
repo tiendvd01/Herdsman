@@ -22,24 +22,13 @@ export type WorktreePullsByProject = Record<string, {
   worktreePulls?: WorktreePull[];
 }>;
 
-export function GitRemoteControls({ folder, status, pullRequestsByProject }: {
-  folder: Folder;
-  status: GitRemoteStatus;
-  pullRequestsByProject?: WorktreePullsByProject;
-}) {
+/** Pushes the branch that `status` shows, or publishes it when it has no upstream. */
+export function usePushBranch(folder: Folder, { branch, head, upstream, remote, ahead, behind, writable }: GitRemoteStatus) {
   const queryClient = useQueryClient();
   const [pushing, setPushing] = useState(false);
   const [error, setError] = useState<string>();
-  const { branch, head, upstream, remote, ahead, behind, writable, github_repository } = status;
   const canPush = writable && !!branch && !!head && !!remote
     && (!upstream || (ahead !== null && ahead > 0 && behind === 0));
-  const publishedBranch = remote === 'origin' && upstream?.startsWith('origin/')
-    ? upstream.slice('origin/'.length) : undefined;
-  const openPull = writable && github_repository && publishedBranch
-    ? Object.values(pullRequestsByProject ?? {}).find((project) =>
-      project.repository?.toLowerCase() === github_repository.toLowerCase() && (!project.error || project.stale))
-      ?.worktreePulls?.find((pull) => pull.state === 'OPEN' && pull.headRefName === publishedBranch)
-    : undefined;
 
   async function push() {
     if (!canPush || !branch || !head || pushing) return;
@@ -54,6 +43,24 @@ export function GitRemoteControls({ folder, status, pullRequestsByProject }: {
       setPushing(false);
     }
   }
+
+  return { canPush, pushing, error, push };
+}
+
+export function GitRemoteControls({ folder, status, pullRequestsByProject }: {
+  folder: Folder;
+  status: GitRemoteStatus;
+  pullRequestsByProject?: WorktreePullsByProject;
+}) {
+  const { canPush, pushing, error, push } = usePushBranch(folder, status);
+  const { branch, head, upstream, remote, ahead, behind, writable, github_repository } = status;
+  const publishedBranch = remote === 'origin' && upstream?.startsWith('origin/')
+    ? upstream.slice('origin/'.length) : undefined;
+  const openPull = writable && github_repository && publishedBranch
+    ? Object.values(pullRequestsByProject ?? {}).find((project) =>
+      project.repository?.toLowerCase() === github_repository.toLowerCase() && (!project.error || project.stale))
+      ?.worktreePulls?.find((pull) => pull.state === 'OPEN' && pull.headRefName === publishedBranch)
+    : undefined;
 
   return (
     <section aria-label="Git remote" className="shrink-0 border-t border-border px-3 py-2">

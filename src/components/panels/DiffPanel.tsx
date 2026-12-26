@@ -98,7 +98,14 @@ function useChanges(folder: Folder, scope: DiffScope, base: string | undefined, 
 }
 
 const count = (changes: Change[]) => new Set(changes.map(({ path }) => path)).size;
-const files = (count: number) => `${count} ${count === 1 ? 'file' : 'files'}`;
+export const files = (count: number) => `${count} ${count === 1 ? 'file' : 'files'}`;
+const total = (changes: Change[], side: 'added' | 'deleted') => changes.reduce((sum, change) => sum + (change[side] ?? 0), 0);
+
+/** What is not committed, counted as the Diff tab does: null outside of a repository, undefined while it loads. */
+export function useUncommitted(folder: Folder) {
+  const { data } = useChanges(folder, UNCOMMITTED, undefined, true);
+  return data && { files: count(data), added: total(data, 'added'), deleted: total(data, 'deleted') };
+}
 
 /** `session` is null for a new session chat. */
 export function DiffPanel({ view, tab: { scope, target }, folder, session, visible, pullRequestsByProject }: {
@@ -132,7 +139,6 @@ export function DiffPanel({ view, tab: { scope, target }, folder, session, visib
   }, [jump, changes]);
 
   const noBase = scope.kind === 'branch' && !!branches && !base;
-  const total = (side: 'added' | 'deleted') => (changes ?? []).reduce((sum, change) => sum + (change[side] ?? 0), 0);
   return (
     <>
       <header className={filePanelHeader}>
@@ -140,7 +146,7 @@ export function DiffPanel({ view, tab: { scope, target }, folder, session, visib
         {scope.kind === 'branch' && base && <BasePicker folder={folder} branches={branches} base={base} onPick={(base) => setScope({ kind: 'branch', base })} />}
         {changes && changes.length > 0 && !error && (
           <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-muted-foreground">
-            {files(count(changes))} <DiffStat add={total('added')} del={total('deleted')} />
+            {files(count(changes))} <DiffStat add={total(changes, 'added')} del={total(changes, 'deleted')} />
           </span>
         )}
         <span className="flex-1" />

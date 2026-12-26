@@ -87,6 +87,13 @@ export const useSessionList = () => useQuery(sessionListQuery);
 /** The side chats that the user has not closed, of all sessions. */
 export const sideChatsQuery = { queryKey: qk.sideChats, queryFn: api.sideChatList };
 export const useSideChats = () => useQuery(sideChatsQuery);
+/** The workers of a session, read again and again while one of them is active. */
+export const workersQuery = (sessionId: string) => queryOptions({
+  queryKey: qk.orchestrationWorkers(sessionId),
+  queryFn: () => api.orchestrationWorkers(sessionId),
+  refetchInterval: ({ state }) => state.data?.some(({ finished_at }) => finished_at === null) ? 3000 : false,
+  retry: false,
+});
 /** The linked worktrees of a project with the branch that Git has checked out there now. */
 export const useWorktrees = (projectId: string | null) =>
   useQuery({ queryKey: qk.worktrees(projectId ?? ''), queryFn: () => api.worktreeList(projectId!), enabled: !!projectId });

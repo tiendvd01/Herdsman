@@ -83,11 +83,13 @@ export function useCloseTerminal(folder: Folder) {
 }
 
 /** Whether the command of an action has failed or is running. Nothing to tell after success, or after Ctrl+C (130). */
+export function actionState({ labels }: TerminalRef): 'working' | 'error' | undefined {
+  const code = labels?.['herdsman.exit'];
+  if (labels?.['herdsman.action'] && code !== '0' && code !== '130') return code === undefined ? 'working' : 'error';
+}
+
 export function ActionState({ terminals }: { terminals: TerminalRef[] }) {
-  const states = terminals.map(({ labels }) => {
-    const code = labels?.['herdsman.exit'];
-    if (labels?.['herdsman.action'] && code !== '0' && code !== '130') return code === undefined ? 'working' : 'error';
-  });
+  const states = terminals.map(actionState);
   if (states.includes('error')) return <><StatusDot status="error" label="Failed" />{' '}</>;
   if (states.includes('working')) return <><StatusDot status="working" label="Running" />{' '}</>;
   return <SquareTerminal className="shrink-0" aria-hidden="true" />;

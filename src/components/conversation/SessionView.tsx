@@ -8,12 +8,13 @@ import { api, errMsg } from '@/lib/api';
 import { interfaceTransition, useReduceInterfaceMotion } from '@/lib/interfaceMotion';
 import { changedAgent, hasSideChats, sessionFolder, sessionPlace, useLiveStatus } from '@/lib/sessions';
 import type { Folder, OrchestrationWorker, Session, UserQuestion } from '@/lib/types';
+import { useDetailsBeside } from '@/lib/useLayoutWidths';
 import { cn } from '@/lib/utils';
 import { ENGINE_LABEL, isOn, TURN_ON, useProvider, useProviderStore } from '@/stores/useProviderStore';
 import { agentView, selectSendingPrompt, useSessionStore, type PermissionReq } from '@/stores/useSessionStore';
 import { isAsleep, useUiStore } from '@/stores/useUiStore';
 import { useIsMutating, useQuery, useQueryClient } from '@tanstack/react-query';
-import { qk, useProjects, useWorktrees } from '@/lib/queries';
+import { qk, useProjects, useWorktrees, workersQuery } from '@/lib/queries';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader } from '@/components/ui/dialog';
 import { StatusDot } from '@/components/ui/status-dot';
@@ -36,9 +37,9 @@ import { QuestionCard } from '@/components/permission/QuestionCard';
 import { PermissionCard } from '@/components/permission/PermissionCard';
 
 /** Reads the transcript here, so SessionView does not render again for every agent event. */
-function LiveSessionTasks({ session, workers, live }: { session: Session; workers?: OrchestrationWorker[]; live: boolean }) {
+function LiveSessionTasks({ session, workers, live, pill }: { session: Session; workers?: OrchestrationWorker[]; live: boolean; pill: boolean }) {
   const items = useSessionStore((s) => live ? s.sessions[session.id]?.items : undefined);
-  return <SessionTasks session={session} workers={workers} items={items} />;
+  return <SessionTasks session={session} workers={workers} items={items} pill={pill} />;
 }
 
 function RequestCard({ req, keys, ...props }: { sessionId: string; req: PermissionReq; agentName: string; focusSessionId?: string; keys: boolean }) {
@@ -94,17 +95,13 @@ export function SessionView({ session, visible = true, first, onFirst }: {
     gcTime: 0,
   });
 
-  const { data: workers } = useQuery({
-    queryKey: qk.orchestrationWorkers(session.id),
-    queryFn: () => api.orchestrationWorkers(session.id),
-    enabled: visible,
-    refetchInterval: (query) => query.state.data?.some((worker) => worker.finished_at === null) ? 3000 : false,
-    retry: false,
-  });
+  const { data: workers } = useQuery({ ...workersQuery(session.id), enabled: visible });
 
   // A side chat shows neither the branch nor the setup of the folder, which its session shows.
   const { side_of: sideOf } = session;
   const panelView = sideOf ?? session.id;
+  // Then these are in the details. A side chat keeps its own, because the details are those of its session.
+  const inDetails = useDetailsBeside() && !sideOf;
   const watchCheckout = visible && !sideOf && !session.worktree && !folderGone;
   const { data: checkout, refetch: refetchCheckout } = useQuery({
     queryKey: qk.projectCheckout(session.work_dir),
@@ -309,7 +306,7 @@ export function SessionView({ session, visible = true, first, onFirst }: {
       {wakeSteps && ((resuming && (!sideOf || sending)) || wakeFailed) && (
         <div className={`${COLUMN} pb-2`}><WakeSteps session={session} steps={wakeSteps} /></div>
       )}
-      {!sideOf && <SetupStrip session={session} visible={visible} />}
+      {!sideOf && !inDetails && <SetupStrip session={session} visible={visible} />}
       {requests.length > 0 && (
         // Above the pinned prompt, which reaches over the requests when a low window leaves the messages no room.
         <div data-slot="session-requests" className="relative z-10 min-h-0 shrink overflow-y-auto">
@@ -323,14 +320,14 @@ export function SessionView({ session, visible = true, first, onFirst }: {
           {workers.flatMap(({ title, worker_session_id: workerSession, pending }) => workerSession ? pending.map((p) =>
             <RequestCard key={`${workerSession}:${p.id}`} sessionId={workerSession} req={p} agentName={`Worker “${title}”`}
               focusSessionId={session.id} keys={visible && p === topRequest} />) : [])}
-          <WorkerStrip sessionId={session.id} workers={workers} />
+          {!inDetails && <WorkerStrip sessionId={session.id} workers={workers} />}
         </div>
       )}
       {visible && (
-        <LiveSessionTasks key={`tasks:${session.id}`} session={session} workers={workers}
+        <LiveSessionTasks key={`tasks:${session.id}`} session={session} workers={workers} pill={!inDetails}
           live={!!view?.loaded && !view.closed && !view.error && !view.syncError} />
       )}
-      {visible && !sideOf && <WaitingSideChats sessionId={session.id} />}
+      {visible && !sideOf && !inDetails && <WaitingSideChats sessionId={session.id} />}
       <Dialog open={!!edited} onOpenChange={(open) => { if (!open && !resending) setEdited(undefined); }}>
         <DialogContent hideClose={resending}>
           <DialogHeader title="Edit message" description="Sending again replaces this message and the conversation that follows it. File changes are kept." />
