@@ -6,8 +6,10 @@ import { openInRex } from '@/lib/actions';
 import { useAppInfo } from '@/lib/queries';
 import { cn } from '@/lib/utils';
 import { useUiStore } from '@/stores/useUiStore';
+import { useUpdateStore } from '@/stores/useUpdateStore';
 import { AccountUsage } from './AccountUsage';
 import { ResourceUsage } from './ResourceUsage';
+import { UpdateButton } from './UpdateButton';
 import { version } from '../../../src-tauri/tauri.conf.json';
 
 const divider = <span aria-hidden="true" className="mx-1 h-3.5 w-px shrink-0 bg-edge/30 first:hidden" />;
@@ -25,12 +27,8 @@ function SessionCount({ status, count, text }: { status: 'working' | 'blocked'; 
   );
 }
 
-export function StatusBar({ folder, updateVersion, restarting, onRestartToUpdate }: {
-  folder: Parameters<typeof openInRex>[0];
-  updateVersion?: string;
-  restarting?: boolean;
-  onRestartToUpdate?: () => void;
-}) {
+export function StatusBar({ folder }: { folder: Parameters<typeof openInRex>[0] }) {
+  const { update, step } = useUpdateStore();
   const { data, isError } = useAppInfo();
   const statuses = useUiStore((s) => s.statuses);
   const running = Object.values(statuses).filter(({ state }) => state === 'working').length;
@@ -81,11 +79,9 @@ export function StatusBar({ folder, updateVersion, restarting, onRestartToUpdate
           </Tooltip>
           {divider}
           <span className="shrink-0 tabular-nums text-muted-foreground">v{version}</span>
-          {updateVersion && (
-            <Tooltip content={`Herdsman v${updateVersion} is ready to install`}>
-              <Button variant="ghost" size="xs" className="shrink-0 hover:bg-background/60" disabled={restarting} onClick={onRestartToUpdate}>
-                {restarting ? 'Restarting…' : 'Restart to Update'}
-              </Button>
+          {update && (
+            <Tooltip content={`Herdsman v${update.version} is ${step === 'ready' ? 'ready to install' : 'available'}`}>
+              <UpdateButton variant="ghost" size="xs" className="shrink-0 hover:bg-background/60" />
             </Tooltip>
           )}
         </div>

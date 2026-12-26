@@ -138,6 +138,9 @@ interface UiState {
   setVimMode: (vimMode: boolean) => void;
   completionNotifications: boolean;
   completionSound: boolean;
+  /** A new version of the app is downloaded without asking (Settings → About). */
+  autoUpdate: boolean;
+  setAutoUpdate: (autoUpdate: boolean) => void;
   githubAccount: string | null;
   /** The model that writes notes (Settings → Notes). */
   notesModel: string;
@@ -283,6 +286,7 @@ export const useUiStore = create<UiState>()(
       vimMode: false,
       completionNotifications: true,
       completionSound: true,
+      autoUpdate: true,
       githubAccount: null,
       statuses: {},
       viewedCompletions: {},
@@ -326,6 +330,7 @@ export const useUiStore = create<UiState>()(
       setVimMode: (vimMode) => set({ vimMode }),
       setCompletionNotifications: (completionNotifications) => set({ completionNotifications }),
       setCompletionSound: (completionSound) => set({ completionSound }),
+      setAutoUpdate: (autoUpdate) => set({ autoUpdate }),
       setGitHubAccount: (githubAccount) => set({ githubAccount }),
       notesModel: 'haiku',
       setNotesModel: (notesModel) => set({ notesModel }),
@@ -399,6 +404,7 @@ export const useUiStore = create<UiState>()(
         vimMode: s.vimMode,
         completionNotifications: s.completionNotifications,
         completionSound: s.completionSound,
+        autoUpdate: s.autoUpdate,
         githubAccount: s.githubAccount,
         notesModel: s.notesModel,
         viewedCompletions: s.viewedCompletions,

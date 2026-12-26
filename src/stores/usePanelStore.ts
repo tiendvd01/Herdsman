@@ -94,6 +94,14 @@ export const isDirty = (tab: PanelTab | undefined) =>
 /** Whether the user can lose what is in this tab when it closes now. */
 export const isUnsaved = (tab: PanelTab) => isDirty(tab) || (tab.kind === 'file' && !!tab.saving);
 
+/** Runs `then` once no file of any view has unsaved edits. Cancelling changes nothing. */
+export function reviewFiles(then: () => void) {
+  const { panels, leave } = usePanelStore.getState();
+  const unsaved = Object.keys(panels).find((view) => panels[view]?.tabs.some(isUnsaved));
+  if (unsaved === undefined) then();
+  else leave(unsaved, () => reviewFiles(then));
+}
+
 interface PanelState {
   panels: Record<string, Panel | undefined>;
   /** The open folders in the tree of each folder, by its path. */

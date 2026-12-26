@@ -4,16 +4,15 @@ import { ModuleHeader } from './ModuleHeader';
 import { isTauri, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { check } from '@tauri-apps/plugin-updater';
-import { useQuery } from '@tanstack/react-query';
 import { UnsavedEditsDialog } from '@/components/files/UnsavedEditsDialog';
-import { isUnsaved, usePanelStore } from '@/stores/usePanelStore';
+import { reviewFiles } from '@/stores/usePanelStore';
+import { canUpdate, checkForUpdate, useUpdateStore } from '@/stores/useUpdateStore';
 import { toast } from '@/components/ui/toast';
 import { errMsg } from '@/lib/api';
 import { useSavedProjects } from '@/lib/queries';
 import { sessionFolder, useSessionOnView } from '@/lib/sessions';
 import { Sidebar } from './Sidebar';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { RightPanel } from '@/components/panels/RightPanel';
 import { IS_MAC } from '@/lib/platform';
 import { cn } from '@/lib/utils';
@@ -39,25 +38,6 @@ import { DashboardView } from '@/components/dashboard/DashboardView';
 
 export function AppShell() {
   useZoomEffect();
-  const installingUpdate = useRef(false);
-  const [restarting, setRestarting] = useState(false);
-  const update = useQuery({
-    queryKey: ['downloaded-app-update'],
-    enabled: import.meta.env.PROD && IS_MAC && isTauri(),
-    queryFn: async () => {
-      const next = await check({ timeout: 15000 });
-      if (!next) return null;
-      try {
-        await next.download();
-        return next;
-      } catch (error) {
-        await next.close().catch(() => {});
-        throw error;
-      }
-    },
-    staleTime: Infinity,
-    refetchInterval: ({ state }) => state.data ? false : 60 * 60 * 1000,
-  });
   const pullRequests = usePullRequests();
   const mentionsUnread = useIssueMentions(true).data?.filter(({ unread }) => unread).length ?? 0;
   const notesDue = useDueNotes();
@@ -87,34 +67,20 @@ export function AppShell() {
     if (projectSettingsVisible && projectQuery.isSuccess) setSkillsSelection(skillsProjectId);
   }, [projectSettingsVisible, projectQuery.isSuccess, skillsProjectId]);
 
-  function reviewFiles(finish: () => void) {
-    if (installingUpdate.current) return;
-    const { panels, leave } = usePanelStore.getState();
-    const unsaved = Object.keys(panels).find((view) => panels[view]?.tabs.some(isUnsaved));
-    if (unsaved === undefined) finish();
-    else leave(unsaved, () => reviewFiles(finish));
-  }
-
-  async function restartToUpdate() {
-    const next = update.data;
-    if (!next || installingUpdate.current) return;
-    installingUpdate.current = true;
-    setRestarting(true);
-    try {
-      await next.install();
-      await invoke('exit_after_file_review', { restart: true });
-    } catch (error) {
-      installingUpdate.current = false;
-      setRestarting(false);
-      toast(errMsg(error), 'error');
-    }
-  }
+  useEffect(() => {
+    if (!canUpdate()) return;
+    void checkForUpdate();
+    const timer = setInterval(() => void checkForUpdate(), 60 * 60 * 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     if (!isTauri()) return;
-    const quit = () => reviewFiles(() => {
-      void invoke('exit_after_file_review').catch((error) => toast(errMsg(error), 'error'));
-    });
+    const quit = () => {
+      // The new version is being installed, and the app quits after it.
+      if (useUpdateStore.getState().step === 'restarting') return;
+      reviewFiles(() => void invoke('exit_after_file_review').catch((error) => toast(errMsg(error), 'error')));
+    };
     const stop = [listen('review-files-before-quit', quit)];
     if (!IS_MAC) {
       stop.push(getCurrentWindow().onCloseRequested((event) => {
@@ -197,9 +163,7 @@ export function AppShell() {
       <SettingsDialog />
       <UnsavedEditsDialog />
       <CloseSessionDialog />
-      <StatusBar folder={terminalFolder}
-        updateVersion={update.data?.version} restarting={restarting}
-        onRestartToUpdate={() => reviewFiles(() => void restartToUpdate())} />
+      <StatusBar folder={terminalFolder} />
     </div>
   );
 }

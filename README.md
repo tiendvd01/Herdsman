@@ -151,7 +151,7 @@ The bundle and installer commands reuse Cargo's build cache and remove the previ
 
 ### macOS updates
 
-`pnpm tauri build --bundles app` creates a standalone app in `src-tauri/target/release/bundle/macos/`. Install the first updater-enabled build in Applications. The status bar shows the installed version and offers **Restart to Update** once a signed release has been downloaded.
+`pnpm tauri build --bundles app` creates a standalone app in `src-tauri/target/release/bundle/macos/`. Install the first updater-enabled build in Applications. The app looks for a new release when it starts and then each hour, and tells you about it. With **Update automatically** under **Settings → About** it also downloads the release, and **Restart to Update** there or in the status bar installs it. Without it, you start the download yourself. **Check for Updates** looks for one at once.
 
 To publish an update, set the repository secret `TAURI_SIGNING_PRIVATE_KEY` to the key matching the updater public key in `src-tauri/tauri.conf.json`. Set `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` if the key is password-protected. Increase the version in `tauri.conf.json`, then push the matching `vX.Y.Z` tag. The macOS release workflow creates a draft GitHub release with a signed app archive for Apple Silicon and its `latest.json`. Publish the draft after the build finishes successfully.
 
