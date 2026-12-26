@@ -104,9 +104,20 @@ export function Mermaid({ code }: { code: string }) {
   }
   const kind = code.trim().split(/\s/)[0] ?? '';
   return (
-    <figure ref={ref} className="my-2 overflow-hidden rounded-lg border border-border" data-testid="mermaid">
+    // A link in a diagram, also in the viewer, would open its site in place of the app.
+    <figure ref={ref} className="my-2 overflow-hidden rounded-lg border border-border" data-testid="mermaid" onClick={(e) => e.preventDefault()}>
       <div className="flex min-h-[80px] justify-center overflow-x-auto px-4 pb-4 pt-4">
-        {svg ? <div className="w-full [&_svg]:mx-auto [&_svg]:h-auto [&_svg]:max-w-full" dangerouslySetInnerHTML={{ __html: svg }} /> : <span className="self-center text-xs text-muted-foreground">Rendering diagram…</span>}
+        {svg ? (
+          <div
+            className="w-full cursor-zoom-in [&_svg]:mx-auto [&_svg]:h-auto [&_svg]:max-w-full"
+            onClick={(e) => {
+              const selection = getSelection();
+              // Not after a drag that selected text of the diagram.
+              if (!selection || selection.isCollapsed || !e.currentTarget.contains(selection.anchorNode)) setZoomOpen(true);
+            }}
+            dangerouslySetInnerHTML={{ __html: svg }}
+          />
+        ) : <span className="self-center text-xs text-muted-foreground">Rendering diagram…</span>}
       </div>
       <figcaption className="flex items-center justify-between gap-2 border-t border-border py-1 pl-3 pr-1.5 text-xs text-muted-foreground">
         <span className="font-mono">mermaid · {kind}</span>
