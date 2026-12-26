@@ -3,18 +3,18 @@ import { TruncatedText } from '@/components/ui/truncated-text';
 // ⌘K: search in the sessions of a project or of all projects, and application navigation.
 import { useEffect, useId, useRef, useState } from 'react';
 import * as D from '@radix-ui/react-dialog';
-import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ALargeSmall, Folder, FolderPlus, GitBranch, History, Moon, NotebookPen, Paintbrush, PanelLeft, PanelRight, Plus, Search, Settings, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { useQueries, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { ALargeSmall, BellDot, FileDiff, Folder, FolderPlus, FolderTree, GitBranch, History, Keyboard, Maximize2, Moon, NotebookPen, Paintbrush, PanelLeft, PanelRight, Plus, Search, Settings, SlidersHorizontal, SquareTerminal, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { contentPx, formatZoom } from '@/lib/uiZoom';
 import { isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { closeFocusedTab, effectiveShortcut, matchShortcut, selectProjectTab, shortcutLabel, syncShortcutMenu, tabPositions, useShortcutBindings } from '@/lib/keyboardShortcuts';
+import { closeFocusedTab, effectiveShortcut, matchShortcut, pressInChat, selectPanelTab, selectProjectTab, shortcutLabel, syncShortcutMenu, tabPositions, useShortcutBindings } from '@/lib/keyboardShortcuts';
 import type { ShortcutId } from '@/lib/keyboardShortcuts';
 import { openFindInView } from '@/lib/findInView';
 import { IS_MAC } from '@/lib/platform';
 import { runZoomAction } from '@/lib/zoomShortcuts';
 import { api, errMsg } from '@/lib/api';
-import { cycleTheme, openClaudeConversation, openInZed, openProject, openSession, requestClose, showNewSession, toggleTerminal } from '@/lib/actions';
+import { cycleTheme, newTerminal, openClaudeConversation, openInZed, openProject, openSession, requestClose, showNewSession, showNextSession, showWaitingSession, toggleTerminal } from '@/lib/actions';
 import { useSavedProjects, useSessionList } from '@/lib/queries';
 import { sessionPlace, sessionTime, sessionTitle, useView } from '@/lib/sessions';
 import { readProjectOrder } from '@/lib/useNavigationOrder';
@@ -22,8 +22,9 @@ import { toast } from '@/components/ui/toast';
 import type { CodexHistoryEntry, Provider } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { findProvider, isOn, needsName, useProviderStore } from '@/stores/useProviderStore';
+import { usePanelStore } from '@/stores/usePanelStore';
 import { isAsleep, useUiStore } from '@/stores/useUiStore';
-import { isDialogOpen, toggleSidebar } from '@/lib/sidebarShortcuts';
+import { focusArea, focusSidePanel, isDialogOpen, scrollPage, toggleSidebar } from '@/lib/sidebarShortcuts';
 import { usePanelShows } from '@/lib/useLayoutWidths';
 import { QuickOpenFiles, quickOpenNavigation } from '@/components/files/QuickOpenFiles';
 import { RAIL_SCREENS } from '@/components/layout/NavigationRail';
@@ -55,6 +56,28 @@ function ResultText({ title, detail, Icon, mark }: { title: string; detail?: str
       )}
     </span>
   );
+}
+
+/** The shortcuts that the palette offers as commands too. */
+function runOnView(id: ShortcutId, qc: QueryClient, { session, folder, view }: ReturnType<typeof useView>) {
+  const ui = useUiStore.getState();
+  switch (id) {
+    case 'waiting': void showWaitingSession(qc, session); break;
+    case 'model': pressInChat('[data-model-picker]'); break;
+    case 'files':
+      if (view) usePanelStore.getState().openFiles(view);
+      requestAnimationFrame(() => focusSidePanel());
+      break;
+    case 'diff': if (view) usePanelStore.getState().openDiff(view); break;
+    case 'new-terminal': if (folder) void newTerminal(qc, folder); break;
+    case 'maximize-panel':
+      if (!ui.panelMaximized) ui.setRightOpen(true);
+      ui.setPanelMaximized(!ui.panelMaximized);
+      // The conversation under the panel loses the focus.
+      if (!document.activeElement?.closest('[data-panel-tabs]')) requestAnimationFrame(() => focusSidePanel());
+      break;
+    case 'shortcuts': ui.setSettingsOpen(true, 'keyboard-shortcuts'); break;
+  }
 }
 
 export function CommandDialog() {
@@ -97,13 +120,22 @@ export function CommandDialog() {
         e.stopPropagation();
         return;
       }
+      if ((e.key === 'PageUp' || e.key === 'PageDown') && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !isDialogOpen() && scrollPage(e)) {
+        e.preventDefault();
+        return;
+      }
       const ui = useUiStore.getState();
       if (ui.cmdOpen && modeRef.current && quickOpenNavigation(e)) return;
       const id = matchShortcut(e);
       if (!id) return;
       const { session, folder } = latest.current;
-      const hasFolder = ui.screen === 'projects' && !!folder && !session?.folder_missing;
-      if ((id === 'open-in-zed' || id === 'workspace-terminal') && !hasFolder) return;
+      const onProject = ui.screen === 'projects' && !!folder;
+      if ((id === 'open-in-zed' || id === 'workspace-terminal' || id === 'new-terminal') && (!onProject || session?.folder_missing)) return;
+      if ((id === 'files' || id === 'diff' || id === 'maximize-panel') && !onProject) return;
+      const inside = (selector: string) => e.target instanceof Element ? e.target.closest(selector) : null;
+      // The text of a file has a use for these keys: a comment, and the next occurrence of a word.
+      if (id === 'shortcuts' && inside('.cm-editor')) return;
+      if ((id === 'split-right' || id === 'split-down') && !inside('[data-terminal-pane]')) return;
       const zoom = id === 'in' || id === 'out' || id === 'reset' || id.startsWith('text-');
       const dialog = isDialogOpen();
       // The theme changes in place, so Settings can show it.
@@ -134,6 +166,17 @@ export function CommandDialog() {
           runZoomAction(id);
           break;
         case 'close-tab': closeOnView(); break;
+        case 'next': if (!selectPanelTab(1)) showNextSession(qc, session, 1); break;
+        case 'previous': if (!selectPanelTab(-1)) showNextSession(qc, session, -1); break;
+        case 'allow': case 'deny': pressInChat(`[data-decision="${id}"]`); break;
+        case 'focus-left': focusArea(-1); break;
+        case 'focus-right': focusArea(1); break;
+        case 'split-right': case 'split-down':
+          inside('[data-panel-tabs]')?.querySelector<HTMLElement>(`[data-split="${id}"]`)?.click();
+          break;
+        case 'waiting': case 'model': case 'files': case 'diff': case 'new-terminal': case 'maximize-panel': case 'shortcuts':
+          runOnView(id, qc, latest.current);
+          break;
         default: selectProjectTab(Number(id.slice('tab-'.length)));
       }
     };
@@ -210,7 +253,10 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
   const sidebarOpen = useUiStore((s) => s.sidebarOpen);
   const zoom = useUiStore((s) => s.zoom);
   const contentStep = useUiStore((s) => s.contentStep);
-  const { session: onView } = useView();
+  const view = useView();
+  const { session: onView, folder } = view;
+  const onProject = useUiStore((s) => s.screen === 'projects') && !!folder;
+  const maximized = useUiStore((s) => s.panelMaximized);
   const projectsQuery = useSavedProjects();
   const sessionsQuery = useSessionList();
   const projects = projectsQuery.data ?? [];
@@ -369,10 +415,16 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
   const commands: { label: string; category?: Category; kbd?: string; Icon: typeof Plus; run: () => void; show?: boolean; keywords?: string }[] = [
     { label: `New thread in ${project?.name}`, kbd: hotkey('new-session'), Icon: Plus, run: () => { if (project) showNewSession(project.id); }, show: !!project && !project.closed },
     { label: 'Settle thread', kbd: hotkey('close-tab'), Icon: X, run: () => { if (onView) requestClose(qc, onView); }, show: !!onView },
+    { label: 'Next thread waiting for you', kbd: hotkey('waiting'), Icon: BellDot, keywords: 'blocked approve request', run: () => runOnView('waiting', qc, view) },
+    { label: 'Choose model and permissions', kbd: hotkey('model'), Icon: SlidersHorizontal, keywords: 'effort mode', run: () => runOnView('model', qc, view), show: onProject },
     { label: 'Quick Open File', kbd: hotkey('quick-open'), Icon: Search, run: openFiles },
+    { label: 'Open files', kbd: hotkey('files'), Icon: FolderTree, run: () => runOnView('files', qc, view), show: onProject },
+    { label: 'Open diff', kbd: hotkey('diff'), Icon: FileDiff, keywords: 'changes git review', run: () => runOnView('diff', qc, view), show: onProject },
+    { label: 'New terminal', kbd: hotkey('new-terminal'), Icon: SquareTerminal, keywords: 'shell', run: () => runOnView('new-terminal', qc, view), show: onProject && !onView?.folder_missing },
     { label: 'Add project', kbd: hotkey('add-project'), Icon: FolderPlus, run: () => { ui.setScreen('projects'); ui.setAddProjectOpen(true); } },
     { label: sidebarOpen ? 'Hide sidebar' : 'Show sidebar', kbd: hotkey('sidebar'), Icon: PanelLeft, run: () => toggleSidebar('left') },
     { label: rightOpen ? 'Hide side panel' : 'Show side panel', kbd: hotkey('side-panel'), Icon: PanelRight, run: () => toggleSidebar('right') },
+    { label: maximized ? 'Restore side panel' : 'Maximize side panel', kbd: hotkey('maximize-panel'), Icon: Maximize2, run: () => runOnView('maximize-panel', qc, view), show: onProject },
     { label: 'New note', kbd: hotkey('new-note'), Icon: NotebookPen, keywords: 'notes concept learn remember ai write', run: () => ui.setNoteDialog({}) },
     { label: 'Open notes', Icon: NotebookPen, keywords: 'notes concepts learned review spaced repetition', run: () => ui.setScreen('notes') },
     // Notes already have their own Open command.
@@ -387,6 +439,7 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
     { label: `Decrease text size (${contentPx(contentStep)}px)`, kbd: hotkey('text-out'), Icon: ALargeSmall, run: ui.contentSmaller, keywords: 'font text size smaller' },
     { label: 'Reset text size', kbd: hotkey('text-reset'), Icon: ALargeSmall, run: ui.contentReset, keywords: 'font text size default' },
     { label: 'Open settings', category: 'Settings', kbd: hotkey('settings'), Icon: Settings, run: () => ui.setSettingsOpen(true) },
+    { label: 'Keyboard shortcuts', category: 'Settings', kbd: hotkey('shortcuts'), Icon: Keyboard, keywords: 'keys hotkeys', run: () => runOnView('shortcuts', qc, view) },
     { label: 'Appearance', category: 'Settings', Icon: Paintbrush, keywords: 'settings theme font', run: () => ui.setSettingsOpen(true) },
   ];
   for (const c of commands) {

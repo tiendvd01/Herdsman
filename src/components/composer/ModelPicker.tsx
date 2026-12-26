@@ -1,6 +1,6 @@
 // One button for the provider, its model, the reasoning level, the speed and the permission mode. The panel has the providers
 // on the left, their models next to them, the reasoning levels on the right, and the speed and the permissions at the bottom.
-import { useEffect, useId, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { Check, ChevronDown, Search, Star, Zap } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -90,8 +90,11 @@ export function ModelPicker({
     : current && !current.fast_tier ? `${label} has no fast mode.`
     : 'Faster replies at a higher cost.';
 
+  const trigger = useRef<HTMLButtonElement>(null);
+  const focused = useRef<Element | null>(null);
   function onOpenChange(next: boolean) {
     setOpen(next);
+    if (next) focused.current = document.activeElement;
     // A session can only leave a provider that was removed, so the models of another one come on view.
     setBrowsed(((locked && provider.removed && onSwitch && providers.find(isOn)) || provider).id);
     if (next && onOpen) onOpen();
@@ -101,7 +104,7 @@ export function ModelPicker({
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="xs" className="min-w-16 max-w-72 px-1.5" disabled={disabled}
+        <Button ref={trigger} variant="ghost" size="xs" className="min-w-16 max-w-72 px-1.5" disabled={disabled} data-model-picker=""
           aria-label={[`Model: ${label}`, level && `${effortLabel(level)} effort`, isFast && 'Fast', permission,
             needsName(providers, provider) && `Provider: ${provider.name}`].filter(Boolean).join(', ')}
           title={[provider.name, label, level && effortLabel(level), isFast && 'Fast', permission].filter(Boolean).join(' · ')}>
@@ -114,7 +117,17 @@ export function ModelPicker({
           <ChevronDown aria-hidden="true" className="size-3.5! text-muted-foreground" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent side="top" align="start" aria-label="Model" className="flex flex-col overflow-hidden p-0">
+      <PopoverContent side="top" align="start" aria-label="Model" className="flex flex-col overflow-hidden p-0"
+        onCloseAutoFocus={(event) => {
+          if (document.activeElement !== document.body) return;
+          // Back to the control that had the focus. After the command palette or a click that is none, and the user goes on writing.
+          const { current } = focused;
+          const target = current instanceof HTMLElement && current.isConnected && current.tabIndex >= 0 ? current
+            : trigger.current?.form?.querySelector<HTMLElement>('textarea[id^="composer-"]');
+          if (!target) return;
+          event.preventDefault();
+          target.focus();
+        }}>
         <div className="flex h-86 min-h-0">
           <Providers own={provider} shown={other?.provider ?? provider} onProvider={onSwitch ? setBrowsed : onProvider} />
           {other ? (

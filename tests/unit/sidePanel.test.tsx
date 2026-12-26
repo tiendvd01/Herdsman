@@ -1,7 +1,8 @@
 // The side panel beside a session: what it offers, the tabs of each session, how they close, and when it lies over the session.
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { CommandDialog } from '@/components/command/CommandDialog';
 import { UnsavedEditsDialog } from '@/components/files/UnsavedEditsDialog';
 import { RightPanel } from '@/components/panels/RightPanel';
 import { SessionPane } from '@/components/session/SessionPane';
@@ -11,6 +12,7 @@ import { requestClose } from '@/lib/actions';
 import { api } from '@/lib/api';
 import { openFindInView } from '@/lib/findInView';
 import { closeFocusedTab } from '@/lib/keyboardShortcuts';
+import { IS_MAC } from '@/lib/platform';
 import { qk } from '@/lib/queries';
 import { usePanelStore } from '@/stores/usePanelStore';
 import { useUiStore } from '@/stores/useUiStore';
@@ -85,6 +87,7 @@ function renderPane() {
         <RightPanel />
         <div className="terminal-viewport" data-testid="terminal" />
         <UnsavedEditsDialog />
+        <CommandDialog />
         <Toaster />
       </TooltipProvider>
     </QueryClientProvider>,
@@ -201,6 +204,106 @@ it('gives the focus to the text of a file with Vim keys, but not from the tree o
   showSession('p1', 's1');
   await settled();
   expect(fileContents().contains(document.activeElement)).toBe(false);
+});
+
+describe('shortcuts', () => {
+  /** False when the app has taken the keys. */
+  const chord = (code: string, keys: KeyboardEventInit = {}) =>
+    fireEvent.keyDown(document.activeElement!, { ...(IS_MAC ? { metaKey: true } : { ctrlKey: true }), code, ...keys });
+  const shift = { shiftKey: true };
+  /** Each call starts one more terminal, in the tab of the first one when it splits that. */
+  function startTerminals() {
+    const terminals: Awaited<ReturnType<typeof api.folderTerminalList>> = [];
+    vi.mocked(api.folderTerminalList).mockImplementation(async () => [...terminals]);
+    vi.mocked(api.folderTerminalCreate).mockImplementation(async (_, split) => {
+      const terminal = { address: `t${terminals.length + 1}`, state: 'live', ...(split && { labels: { 'herdsman.tab': split.tab } }) };
+      terminals.push(terminal);
+      return terminal;
+    });
+  }
+
+  it('opens files, the diff and a terminal with the focus there, and goes through their tabs', async () => {
+    startTerminals();
+    useUiStore.setState({ rightOpen: false });
+    renderPane();
+    messageBox().focus();
+    chord('KeyE', shift);
+    expect(tabs()).toEqual(['Files*']);
+    await waitFor(() => expect(document.activeElement).toBe(inPanel().getByRole('textbox', { name: 'Search files' })));
+    chord('KeyG', shift);
+    expect(tabs()).toEqual(['Files', 'Diff*']);
+    messageBox().focus();
+    chord('KeyT');
+    await inPanel().findByText('Connected to t1');
+    expect(tabs()).toEqual(['Files', 'Diff', 'Terminal 1*']);
+
+    // Round the end, and in the panel only.
+    await waitFor(() => expect(panel()!.contains(document.activeElement)).toBe(true));
+    chord('BracketRight', shift);
+    expect(tabs()).toEqual(['Files*', 'Diff', 'Terminal 1']);
+    chord('BracketLeft', shift);
+    chord('BracketLeft', shift);
+    expect(tabs()).toEqual(['Files', 'Diff*', 'Terminal 1']);
+    expect(useUiStore.getState().sessionByProject.p1).toBe('s1');
+    messageBox().focus();
+    chord('BracketRight', shift);
+    expect(useUiStore.getState().sessionByProject.p1).toBe('s2');
+  });
+
+  it('splits the terminal with the focus, and leaves the keys alone elsewhere', async () => {
+    startTerminals();
+    renderPane();
+    messageBox().focus();
+    expect(chord('KeyD')).toBe(true);
+    chord('KeyT');
+    await inPanel().findByText('Connected to t1');
+    act(() => { inPanel().getByText('Connected to t1').focus(); });
+    expect(chord('KeyD')).toBe(false);
+    await inPanel().findByText('Connected to t2');
+    act(() => { inPanel().getByText('Connected to t2').focus(); });
+    chord('KeyD', shift);
+    await inPanel().findByText('Connected to t3');
+    expect(vi.mocked(api.folderTerminalCreate).mock.calls.map(([, split]) => split))
+      .toEqual([undefined, { tab: 't1', stacked: false }, { tab: 't1', stacked: true }]);
+    expect(tabs()).toEqual(['Terminal 1, Terminal 2, Terminal 3*']);
+  });
+
+  it('maximizes the panel with the focus in it, and restores it', async () => {
+    renderPane();
+    openLog('s1');
+    messageBox().focus();
+    chord('Enter', shift);
+    expect(useUiStore.getState().panelMaximized).toBe(true);
+    await waitFor(() => expect(document.activeElement).toBe(panel()!.querySelector('[data-panel-tabs]')));
+    chord('Enter', shift);
+    expect(useUiStore.getState().panelMaximized).toBe(false);
+    // A closed panel opens for it.
+    act(() => useUiStore.getState().setRightOpen(false));
+    chord('Enter', shift);
+    expect(useUiStore.getState()).toMatchObject({ rightOpen: true, panelMaximized: true });
+  });
+
+  it('keeps the focus in the panel when the tree hides behind the file that it opens', async () => {
+    renderPane();
+    act(() => store.openFiles('s1'));
+    const search = inPanel().getByRole('textbox', { name: 'Search files' });
+    act(() => search.focus());
+    await openFile('s1', 'src/app.ts');
+    expect(document.activeElement).toBe(search);
+    // A narrow panel shows no tree beside a file, and jsdom has no layout.
+    search.checkVisibility = () => false;
+    await openFile('s1', 'src/other.ts');
+    expect(document.activeElement).toBe(panel()!.querySelector('[data-panel-tabs]'));
+  });
+
+  it('does nothing on another screen', () => {
+    renderPane();
+    act(() => useUiStore.getState().setScreen('dashboard'));
+    for (const [code, keys] of [['KeyT', {}], ['KeyE', shift], ['KeyG', shift], ['Enter', shift]] as const) expect(chord(code, keys)).toBe(true);
+    expect(api.folderTerminalCreate).not.toHaveBeenCalled();
+    expect(usePanelStore.getState().panels).toEqual({});
+    expect(useUiStore.getState().panelMaximized).toBe(false);
+  });
 });
 
 it('keeps a temporary file with a double click, or with Enter on its tab', async () => {

@@ -47,6 +47,51 @@ describe('keyboard shortcuts', () => {
     expect(row.textContent).toContain('Unassigned');
   });
 
+  it.each([true, false])('has defaults without a conflict, and none that Services of macOS use (on a Mac: %s)', async (mac) => {
+    vi.doMock('@/lib/platform', () => ({ IS_MAC: mac }));
+    vi.resetModules();
+    const { saveShortcut: save, shortcuts } = await import('@/lib/keyboardShortcuts');
+    vi.doUnmock('@/lib/platform');
+    // Going back to the defaults checks all of them.
+    await expect(save()).resolves.toBeUndefined();
+    const defaults = shortcuts.map(({ defaultKey }) => defaultKey as string);
+    expect(new Set(defaults).size).toBe(defaults.length);
+    // Search with Google is older than this rule.
+    const services = ['KeyA', 'KeyB', 'KeyF', 'KeyM', 'KeyY'].map((code) => `Meta+Shift+${code}`);
+    expect(defaults.filter((key) => services.includes(key))).toEqual([]);
+  });
+
+  it('leaves a new shortcut unassigned when the user has given its keys to another one', async () => {
+    const chord = effectiveShortcut('new-terminal', {});
+    const saved = { theme: chord, sidebar: chord.replace('KeyT', 'Shift+KeyB') };
+    localStorage.setItem(storageKey, JSON.stringify(saved));
+    vi.resetModules();
+    const updated = await import('@/lib/keyboardShortcuts');
+    expect(updated.effectiveShortcut('new-terminal')).toBe('');
+    expect(updated.effectiveShortcut('theme')).toBe(chord);
+    expect(updated.effectiveShortcut('sidebar')).toBe(saved.sidebar);
+  });
+
+  it('shows the list of shortcuts, but comments a line in a file', () => {
+    renderWith(<><div className="cm-editor"><textarea aria-label="File" /></div><textarea aria-label="Message" /></>);
+    screen.getByRole('textbox', { name: 'File' }).focus();
+    expect(press('Slash')).toBe(true);
+    expect(useUiStore.getState().settingsOpen).toBe(false);
+    screen.getByRole('textbox', { name: 'Message' }).focus();
+    expect(press('Slash')).toBe(false);
+    expect(useUiStore.getState()).toMatchObject({ settingsOpen: true, settingsSection: 'keyboard-shortcuts' });
+    act(() => useUiStore.getState().setSettingsOpen(false));
+  });
+
+  it('lists the shortcuts in groups, and only those with a match', () => {
+    render(<KeyboardShortcutsSection />);
+    const groups = () => screen.queryAllByRole('heading').map((heading) => heading.textContent);
+    expect(groups()).toEqual(['Threads', 'Files and terminals', 'Window', 'App']);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'request' } });
+    expect(groups()).toEqual(['Threads']);
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+  });
+
   it('selects the project at positions 1–9 of the bar on every screen, and nothing where there is none', () => {
     const pick = vi.fn();
     const bar = (ids: number[]) => (
@@ -234,14 +279,14 @@ describe('keyboard shortcuts', () => {
     await waitFor(() => expect(matchShortcut(new KeyboardEvent('keydown', { ...modifier, code: 'KeyW' }))).toBe('close-tab'));
   });
 
-  it('explains a conflict in the row of the last shortcut and links it to the recorder', async () => {
+  it('explains a conflict in the row of the shortcut and links it to the recorder', async () => {
     render(<KeyboardShortcutsSection />);
     fireEvent.click(screen.getByRole('button', { name: 'Change Close Terminal or Tab, Settle Thread shortcut' }));
     const recorder = screen.getByRole('textbox', { name: 'Record shortcut for Close Terminal or Tab, Settle Thread' });
     fireEvent.keyDown(recorder, { ...modifier, code: 'Digit1', key: '1' });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toMatch(/Switch to Project 1 and Close Terminal or Tab, Settle Thread/);
+    expect(alert.textContent).toMatch(/Close Terminal or Tab, Settle Thread and Switch to Project 1/);
     expect(alert.closest('li')).toBe(recorder.closest('li'));
     expect(recorder.getAttribute('aria-describedby')).toBe(alert.id);
     expect(screen.getAllByRole('alert')).toHaveLength(1);
@@ -255,7 +300,7 @@ describe('keyboard shortcuts', () => {
     const reset = screen.getByRole('button', { name: 'Reset Close Terminal or Tab, Settle Thread shortcut' });
     fireEvent.click(reset);
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toMatch(/Toggle Sidebar and Close Terminal or Tab, Settle Thread/);
+    expect(alert.textContent).toMatch(/Close Terminal or Tab, Settle Thread and Toggle Sidebar/);
     expect(alert.closest('li')).toBe(reset.closest('li'));
     expect(effectiveShortcut('close-tab')).not.toBe(closeDefault);
   });

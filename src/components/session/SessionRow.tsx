@@ -59,7 +59,7 @@ export function SessionRow({ session, place, pull, onView, toggle }: {
         className={rowClass(onView)}
         onClick={(event) => { if (!(event.target as Element).closest('button')) select(); }}>
         <div className="flex h-5 items-center gap-1">
-          <button type="button" aria-current={onView ? 'page' : undefined} onClick={select} className={titleClass(onView)}>
+          <button type="button" data-row="" aria-current={onView ? 'page' : undefined} onClick={select} className={titleClass(onView)}>
             <TruncatedText className="min-w-0 flex-1 truncate">{title}</TruncatedText>
             {' '}
             {closing ? <Spinner label="Settling thread" className={BUSY} />
@@ -130,7 +130,7 @@ export function SettledRow({ session, place, onView }: { session: Session; place
       onClick={(event) => { if (!(event.target as Element).closest('button')) select(); }}>
       {/* At least as wide as the arrow of the header, so that the titles line up with its label. */}
       <span className="flex min-w-3.5 shrink-0 justify-center"><SessionAgents session={session} /></span>
-      <button type="button" aria-current={onView ? 'page' : undefined} onClick={select}
+      <button type="button" data-row="" aria-current={onView ? 'page' : undefined} onClick={select}
         className={cn(titleClass(onView), !onView && 'font-normal text-muted-foreground group-hover/row:text-foreground')}>
         <TruncatedText className="min-w-0 flex-1 truncate">{title}</TruncatedText>
       </button>
@@ -186,7 +186,7 @@ export function NewSessionRow({ projectId, chat, onView }: { projectId: string; 
         </Button>
       </div>
       <div className="flex h-5 items-center">
-        <button type="button" aria-current={onView ? 'page' : undefined} onClick={select} className={titleClass(onView)}>
+        <button type="button" data-row="" aria-current={onView ? 'page' : undefined} onClick={select} className={titleClass(onView)}>
           <TruncatedText className="min-w-0 flex-1 truncate">{title}</TruncatedText>
           <span className="sr-only">, unsent draft</span>
           {starting ? <Spinner label="Starting" /> : error && <StatusDot status="error" label="Could not start" />}

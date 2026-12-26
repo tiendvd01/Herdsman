@@ -1,4 +1,4 @@
-import { useState, type ReactNode, type Ref } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { ChevronDown, FolderGit2, Mail, MailOpen, type LucideIcon } from 'lucide-react';
 import { ProjectIcon } from '@/components/project/ProjectsView';
 import { Count } from '@/components/ui/badge';
@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Tooltip } from '@/components/ui/tooltip';
+import { navigateRows } from '@/lib/navigateRows';
 import { useGitHubProjects } from '@/lib/queries';
 import { cn } from '@/lib/utils';
 
@@ -28,8 +29,15 @@ interface GitHubListLayoutProps<View extends string> {
 export const listDrawerClass = 'tile relative col-start-2 row-start-2 rounded-t-none border-t-0 bg-transparent';
 
 export function GitHubListLayout<View extends string>({ kind, titleId, title, Icon, views, view, onViewChange, toolbar, scrollRef, drawer, children }: GitHubListLayoutProps<View>) {
+  const section = useRef<HTMLElement>(null);
+  useEffect(() => {
+    // On the page, because the command palette leaves the focus above the list.
+    const onKeyDown = (event: KeyboardEvent) => navigateRows(event, section.current!, '[data-row]');
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, []);
   return (
-    <section aria-labelledby={titleId} className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <section ref={section} aria-labelledby={titleId} className="flex min-h-0 min-w-0 flex-1 flex-col">
       <Tabs value={view} orientation="vertical" onValueChange={(value) => onViewChange(value as View)}
         className="grid min-h-0 min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] gap-x-2">
         {/* Each tile has its upper part here and its lower part in the row below. */}
@@ -181,7 +189,7 @@ export function RepositoryCard({ noun, repository, projectId, keys, selection, f
       <div className="group relative flex min-h-9 items-center gap-3 bg-code px-3 hover:bg-accent">
         <SelectIcon icon={<RepositoryIcon repository={repository} projectId={projectId} />} label={`Select all ${noun.toLowerCase()} in ${repository}`} keys={keys} selection={selection} />
         <h2 id={titleId} className="min-w-0 flex-1 text-sm font-semibold">
-          <button type="button" aria-expanded={expanded} onClick={() => folds.toggle(projectId ?? repository)}
+          <button type="button" data-row="" aria-expanded={expanded} onClick={() => folds.toggle(projectId ?? repository)}
             className="flex w-full min-w-0 cursor-pointer items-center gap-2 text-left after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring">
             <span className="wrap-anywhere">{repository}</span>
             <Count>{keys.length}</Count>
@@ -218,7 +226,7 @@ interface GitHubRowProps {
 export function GitHubRow({ rowKey, name, label, icon, title, unread, open, selection, titleNote, metadata, summary, actions, onOpen }: GitHubRowProps) {
   return (
     <li className="group relative flex min-w-0 items-center gap-3 p-3 outline-edge hover:bg-muted has-checked:bg-selected has-aria-expanded:z-10 has-aria-expanded:bg-selected has-aria-expanded:outline-[1.5px]">
-      <button type="button" aria-label={label} aria-haspopup="dialog" aria-expanded={open} data-github-detail-trigger
+      <button type="button" aria-label={label} aria-haspopup="dialog" aria-expanded={open} data-github-detail-trigger data-row=""
         className="absolute inset-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         onClick={(event) => onOpen(event.currentTarget)} />
       <SelectIcon icon={icon} label={`Select ${name}`} keys={[rowKey]} selection={selection} className="self-start" />

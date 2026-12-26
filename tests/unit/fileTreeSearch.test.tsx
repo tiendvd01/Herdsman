@@ -95,6 +95,16 @@ it('mutes ignored items, keeps them openable, and refreshes the tree on reopen',
   expect(within(refreshed).getByText('cache').classList.contains('text-git-ignored-fg')).toBe(false);
 });
 
+it('leads from the search field into the files with the down arrow', async () => {
+  const { input } = renderFiles();
+  input.focus();
+  fireEvent.keyDown(input, { key: 'ArrowDown' });
+  expect(document.activeElement).toBe(input);
+  const tree = await screen.findByRole('tree', { name: 'Project files' });
+  fireEvent.keyDown(input, { key: 'ArrowDown' });
+  expect(document.activeElement).toBe(tree);
+});
+
 it('opens the exact path with the keyboard and restores the open folder on clear', async () => {
   vi.mocked(api.projectFilesSearch).mockResolvedValue([file('src/main.ts'), file('tests/main.ts')]);
   const { input } = renderFiles();

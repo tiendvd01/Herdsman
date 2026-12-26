@@ -186,7 +186,9 @@ interface UiState {
   setScreen: (screen: Screen) => void;
   /** Settings are a dialog over the screen on view (not persisted). */
   settingsOpen: boolean;
-  setSettingsOpen: (open: boolean) => void;
+  /** Where they open; undefined for the first section. */
+  settingsSection?: 'keyboard-shortcuts';
+  setSettingsOpen: (open: boolean, section?: UiState['settingsSection']) => void;
   /** The issue that the Issues screen has to open, or the ID of its GitHub notification (not persisted). */
   issueToOpen: string | GitHubItemRef | null;
   setIssueToOpen: (issue: string | GitHubItemRef | null) => void;
@@ -325,7 +327,7 @@ export const useUiStore = create<UiState>()(
       setNoteDialog: (noteDialog) => set({ noteDialog }),
       setScreen: (screen) => set({ screen, settingsOpen: false }),
       settingsOpen: false,
-      setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
+      setSettingsOpen: (settingsOpen, settingsSection) => set({ settingsOpen, settingsSection }),
       issueToOpen: null,
       setIssueToOpen: (issueToOpen) => set({ issueToOpen }),
       pullToOpen: null,

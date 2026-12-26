@@ -102,6 +102,34 @@ it('loads mentions for the selected account and opens the issue matching both fi
   await waitFor(() => expect(invoke.mock.calls.filter(([command]) => command === 'issue_mentions')).toHaveLength(2));
 });
 
+it('moves through the issues with the keyboard, and leaves the keys to the details and the search', async () => {
+  invoke.mockImplementation(async (command) => command === 'issue_mentions'
+    ? [notification('1', 1, 'One'), notification('2', 2, 'Two')] : null);
+  render(<QueryClientProvider client={new QueryClient()}><main tabIndex={-1}><IssuesView /></main></QueryClientProvider>);
+  await openView(/^Inbox/);
+  const issue = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}.*View issue details`) });
+  await screen.findByRole('heading', { name: 'One' });
+  const press = (key: string) => {
+    fireEvent.keyDown(document.activeElement!, { key });
+    return document.activeElement;
+  };
+  const search = screen.getByRole('searchbox');
+  search.focus();
+  expect(press('j')).toBe(search);
+  // The command palette leaves the focus here.
+  const main = screen.getByRole('main');
+  main.focus();
+  expect(press('ArrowUp')).toBe(main);
+  expect(press('ArrowDown')?.textContent).toContain('org/app');
+  expect(press('ArrowDown')).toBe(issue('One'));
+  expect(press('j')).toBe(issue('Two'));
+  expect(press('k')).toBe(issue('One'));
+  fireEvent.click(issue('One'));
+  const heading = document.activeElement;
+  expect(screen.getByRole('dialog', { name: 'Issue details' }).contains(heading)).toBe(true);
+  expect(press('ArrowDown')).toBe(heading);
+});
+
 it('filters the notifications by what happened and closes the open one on a view change', async () => {
   invoke.mockImplementation(async (command) => command === 'issue_mentions' ? [
     notification('1', 1, 'Unread mention'),

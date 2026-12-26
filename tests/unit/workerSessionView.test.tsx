@@ -86,6 +86,20 @@ it('keeps the session’s own requests in their own area, apart from the workers
   expect(workerCard.closest('[data-slot="session-requests"]')).toBeNull();
 });
 
+it('gives the keys for Allow and Deny to the request on top, and to the next one after it', async () => {
+  const { workerCard, own } = await renderOwnAndWorkerRequests();
+  const withKeys = () => Array.from(document.querySelectorAll('[data-decision]'), (button) => button.closest('[role="alertdialog"]'));
+  await waitFor(() => expect(withKeys()).toEqual([own, own]));
+  act(() => {
+    useSessionStore.getState().applyEvents('parent', [{
+      type: 'permission_resolved', seq: 2, ts: 2, id: 'perm_1', decision: 'allow', by: 'user',
+    }] as never);
+  });
+  expect(own.isConnected).toBe(false);
+  expect(withKeys()).toEqual([]);
+  await waitFor(() => expect(withKeys()).toEqual([workerCard, workerCard]));
+});
+
 it('renders no own request area for a closed session', async () => {
   const { workerCard } = await renderOwnAndWorkerRequests();
   act(() => { useSessionStore.getState().applyEvents('parent', [], { closed: true }); });

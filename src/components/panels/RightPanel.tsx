@@ -22,6 +22,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { closeSideChat, newTerminal, openSideChat } from '@/lib/actions';
 import type { TerminalSplit } from '@/lib/api';
 import { PANEL_BESIDE_MIN, RIGHT } from '@/lib/layout';
+import { effectiveShortcut, shortcutLabel, useShortcutBindings, type ShortcutId } from '@/lib/keyboardShortcuts';
 import { hasSideChats, useView } from '@/lib/sessions';
 import type { Folder, Session } from '@/lib/types';
 import { useLayoutWidths, usePanelShows } from '@/lib/useLayoutWidths';
@@ -41,9 +42,9 @@ const OPENERS = [
 type Opener = (typeof OPENERS)[number];
 
 const SPLITS = [
-  { name: 'Split right', stacked: false, Icon: SquareSplitHorizontal },
-  { name: 'Split down', stacked: true, Icon: SquareSplitVertical },
-];
+  { id: 'split-right', name: 'Split right', stacked: false, Icon: SquareSplitHorizontal },
+  { id: 'split-down', name: 'Split down', stacked: true, Icon: SquareSplitVertical },
+] as const;
 
 type Tab = PanelTab | TerminalTab;
 const NO_TABS: Panel = { tabs: [] };
@@ -105,6 +106,11 @@ function PanelTabs({ view, session, folder, maximized, visible, pullRequestsByPr
   const active = (terminal && terminals.tab) || own.find(({ id }) => id === activeId);
   const diff = own.find((tab): tab is DiffTab => tab.kind === 'diff');
   const start = useMutation({ mutationFn: (split?: TerminalSplit) => newTerminal(qc, folder!, split) });
+  const bindings = useShortcutBindings();
+  const withKey = (name: string, id: ShortcutId) => {
+    const binding = effectiveShortcut(id, bindings);
+    return binding ? `${name} (${shortcutLabel(binding)})` : name;
+  };
   const opened = usePanelStore((s) => s.opened);
   const fileTree = useUiStore((s) => s.fileTree);
   const panel = useRef<HTMLDivElement>(null);
@@ -133,7 +139,9 @@ function PanelTabs({ view, session, folder, maximized, visible, pullRequestsByPr
   useEffect(() => {
     if (!opened || opened.view !== view) return;
     usePanelStore.setState({ opened: null });
-    if (!panel.current!.contains(document.activeElement)) panel.current!.focus({ preventScroll: true });
+    const focused = document.activeElement;
+    // In a narrow panel, the tree goes away with the focus when it opens a file.
+    if (!panel.current!.contains(focused) || focused?.checkVisibility?.() === false) panel.current!.focus({ preventScroll: true });
   }, [opened, view]);
 
   // With Vim keys the text of a file takes the focus from the panel, or from its tab.
@@ -205,14 +213,14 @@ function PanelTabs({ view, session, folder, maximized, visible, pullRequestsByPr
           </DropdownMenu>
         )}
         <span className="flex-1" />
-        {active?.kind === 'terminal' && SPLITS.map(({ name, stacked, Icon }) => (
-          <Button key={name} variant="muted" size="icon-sm" className="shrink-0" aria-label={name} title={name} disabled={start.isPending}
+        {active?.kind === 'terminal' && SPLITS.map(({ id, name, stacked, Icon }) => (
+          <Button key={id} variant="muted" size="icon-sm" className="shrink-0" data-split={id} aria-label={name} title={withKey(name, id)} disabled={start.isPending}
             onClick={() => start.mutate({ tab: active.id, stacked })}>
             <Icon aria-hidden="true" />
           </Button>
         ))}
         <Button variant={maximized ? 'secondary' : 'muted'} size="icon-sm" className="shrink-0" aria-label={maximized ? 'Restore side panel' : 'Maximize side panel'}
-          title={maximized ? 'Restore side panel (Esc)' : 'Maximize side panel'}
+          title={maximized ? 'Restore side panel (Esc)' : withKey('Maximize side panel', 'maximize-panel')}
           onClick={() => useUiStore.getState().setPanelMaximized(!maximized)}>
           {maximized ? <Minimize2 /> : <Maximize2 />}
         </Button>

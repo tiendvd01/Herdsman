@@ -9,6 +9,7 @@ import { qk } from '@/lib/queries';
 import { HomeDirectory } from '@/lib/homePath';
 import { IS_MAC } from '@/lib/platform';
 import type { SearchHit } from '@/lib/types';
+import { usePanelStore } from '@/stores/usePanelStore';
 import { useProviderStore } from '@/stores/useProviderStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { Toaster } from '@/components/ui/toast';
@@ -288,6 +289,29 @@ describe('CommandDialog', () => {
     expect(useUiStore.getState().settingsOpen).toBe(false);
     fireEvent.keyDown(window, { key: ',', code: 'Comma', metaKey: true });
     expect(useUiStore.getState()).toMatchObject({ settingsOpen: true, screen: 'skills' });
+  });
+
+  it('offers the commands for a session and its side panel with their keys, while a folder is on view', async () => {
+    const input = openPalette();
+    const key = (keys: string) => IS_MAC ? keys : keys.replace('⌘', 'Ctrl+').replace('⇧', 'Shift+');
+    const find = (query: string) => {
+      fireEvent.change(input, { target: { value: query } });
+      return screen.queryByRole('option', { name: /^(New terminal|Open diff|Maximize|Keyboard|Next thread|Choose model)/ });
+    };
+    expect(find('next thread')!.textContent).toContain(key('⌘⇧J'));
+    expect(find('choose model')).toBeTruthy();
+    expect(find('maximize')).toBeTruthy();
+    expect(find('new terminal')!.textContent).toContain(key('⌘T'));
+    expect(find('hotkeys')!.textContent).toContain(key('⌘/'));
+    fireEvent.click(find('open diff')!);
+    expect(usePanelStore.getState().panels.s1).toMatchObject({ active: 'diff' });
+
+    act(() => useUiStore.getState().setScreen('dashboard'));
+    fireEvent.keyDown(window, { key: 'k', metaKey: true });
+    const again = screen.getByRole('combobox', { name: 'Search threads, projects or commands' });
+    fireEvent.change(again, { target: { value: 'terminal' } });
+    expect(screen.queryByRole('option', { name: /^New terminal/ })).toBeNull();
+    expect(screen.getByRole('option', { name: 'Open HC Terminals' })).toBeTruthy();
   });
 
   it('opens every rail screen with one command each', () => {

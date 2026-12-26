@@ -42,6 +42,7 @@ export const MessageScrollerViewport = forwardRef<HTMLDivElement, ComponentProps
       <div
         ref={ref}
         data-slot="message-scroller-viewport"
+        data-page-keys=""
         role="region"
         aria-label="Conversation"
         tabIndex={-1}

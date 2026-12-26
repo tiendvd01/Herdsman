@@ -41,10 +41,10 @@ function LiveSessionTasks({ session, workers, live }: { session: Session; worker
   return <SessionTasks session={session} workers={workers} items={items} />;
 }
 
-function RequestCard({ req, ...props }: { sessionId: string; req: PermissionReq; agentName: string; focusSessionId?: string }) {
+function RequestCard({ req, keys, ...props }: { sessionId: string; req: PermissionReq; agentName: string; focusSessionId?: string; keys: boolean }) {
   return req.tool === 'UserQuestion'
     ? <QuestionCard requestId={req.id} questions={req.input.questions as UserQuestion[]} {...props} />
-    : <PermissionCard req={req} {...props} />;
+    : <PermissionCard req={req} keys={keys} {...props} />;
 }
 
 export function SessionView({ session, visible = true, first, onFirst }: {
@@ -197,6 +197,10 @@ export function SessionView({ session, visible = true, first, onFirst }: {
     if (doesFirst === 'start') resume().catch((error) => toast(errMsg(error), 'error'));
   }, [doesFirst]);
 
+  const requests = view && !view.closed && !view.error ? view.pending.filter((p) => !isForMessageBox(p)) : [];
+  /** The card on top, which the keys for Allow and Deny answer. */
+  const topRequest = requests[0] ?? workers?.find(({ worker_session_id: workerSession, pending }) => workerSession && pending.length)?.pending[0];
+
   const isEmpty = view?.loaded && !view.hasItems && !view.hasStream && !workers?.length;
   const working = busy && !view?.closed && !view?.error;
 
@@ -306,11 +310,11 @@ export function SessionView({ session, visible = true, first, onFirst }: {
         <div className={`${COLUMN} pb-2`}><WakeSteps session={session} steps={wakeSteps} /></div>
       )}
       {!sideOf && <SetupStrip session={session} visible={visible} />}
-      {!view?.closed && !view?.error && view?.pending.some((p) => !isForMessageBox(p)) && (
+      {requests.length > 0 && (
         // Above the pinned prompt, which reaches over the requests when a low window leaves the messages no room.
         <div data-slot="session-requests" className="relative z-10 min-h-0 shrink overflow-y-auto">
-          {view.pending.filter((p) => !isForMessageBox(p)).map((p) =>
-            <RequestCard key={`${session.id}:${p.id}`} sessionId={session.id} req={p} agentName={agentName} />)}
+          {requests.map((p) =>
+            <RequestCard key={`${session.id}:${p.id}`} sessionId={session.id} req={p} agentName={agentName} keys={visible && p === topRequest} />)}
         </div>
       )}
       {!!workers?.length && (
@@ -318,7 +322,7 @@ export function SessionView({ session, visible = true, first, onFirst }: {
         <div className="relative z-10 min-h-0 shrink overflow-y-auto">
           {workers.flatMap(({ title, worker_session_id: workerSession, pending }) => workerSession ? pending.map((p) =>
             <RequestCard key={`${workerSession}:${p.id}`} sessionId={workerSession} req={p} agentName={`Worker “${title}”`}
-              focusSessionId={session.id} />) : [])}
+              focusSessionId={session.id} keys={visible && p === topRequest} />) : [])}
           <WorkerStrip sessionId={session.id} workers={workers} />
         </div>
       )}
