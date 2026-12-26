@@ -1,4 +1,4 @@
-// A session in the sidebar: a robot that tells its state, its title over where it works, and its time.
+// A session in the sidebar: a robot that tells its state, its title over where it works, and its time or how long it has worked.
 import { useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useShallow } from 'zustand/react/shallow';
@@ -14,6 +14,7 @@ import { TruncatedText } from '@/components/ui/truncated-text';
 import { useDrafts } from '@/components/composer/Composer';
 import { discardDraft, listSession, openSession, requestClose, showNewSession } from '@/lib/actions';
 import { api, errMsg } from '@/lib/api';
+import { formatElapsed, useElapsed } from '@/lib/elapsed';
 import { sessionTime, sessionTitle, useWaitingSideChats } from '@/lib/sessions';
 import type { Session, SessionStatus } from '@/lib/types';
 import { cn, timeAgo, timeShort } from '@/lib/utils';
@@ -45,6 +46,11 @@ function useShownState(id: string, state: RobotState) {
   return shown;
 }
 
+/** On its own, so that only this text renders each second. */
+function WorkingTime({ since, className }: { since: number; className: string }) {
+  return <span className={cn(className, 'appear')}><span className="sr-only">Working for </span>{formatElapsed(useElapsed(since))}</span>;
+}
+
 export function SessionRow({ session, place, pull, onView, workers }: {
   session: Session;
   place: string;
@@ -66,6 +72,8 @@ export function SessionRow({ session, place, pull, onView, workers }: {
   const workerWaits = workerStates.includes('blocked');
   const state = asksAside || workerWaits ? 'blocked' : robotState(session, live, viewed);
   const shownState = useShownState(session.id, state);
+  const workingSince = (live?.state ?? session.status) === 'working' ? session.working_since : null;
+  const timeClass = cn(TIME, !closing && 'group-hover/row:opacity-0 group-has-[[data-close-session]:focus-visible]/row:opacity-0');
   const PlaceIcon = session.worktree ? GitBranch : Folder;
   const pullState = pull && PULL_STATE[pull.state === 'OPEN' && pull.isDraft ? 'DRAFT' : pull.state];
   const select = () => useUiStore.getState().showSession(session.project_id, session.id);
@@ -84,11 +92,12 @@ export function SessionRow({ session, place, pull, onView, workers }: {
           </button>
           <span className="grid shrink-0 items-center justify-items-end *:col-start-1 *:row-start-1">
             {/* A transparent element still lies over the button, so the time must let the clicks through. */}
-            <time dateTime={new Date(time).toISOString()} className={cn(TIME,
-              !closing && 'group-hover/row:opacity-0 group-has-[[data-close-session]:focus-visible]/row:opacity-0')}>
-              <span aria-hidden="true">{timeShort(time)}</span>
-              <span className="sr-only">{timeAgo(time)}</span>
-            </time>
+            {workingSince ? <WorkingTime since={workingSince} className={timeClass} /> : (
+              <time dateTime={new Date(time).toISOString()} className={timeClass}>
+                <span aria-hidden="true">{timeShort(time)}</span>
+                <span className="sr-only">{timeAgo(time)}</span>
+              </time>
+            )}
             <Button data-close-session variant="muted" size="icon-sm" disabled={closing} aria-label={`Settle thread ${title}`} title="Settle thread"
               className={CLOSE} onClick={() => requestClose(qc, session)}>
               <Archive />

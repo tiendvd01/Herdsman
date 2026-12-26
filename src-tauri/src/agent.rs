@@ -1057,6 +1057,28 @@ pub(crate) fn last_turn_completed_at(log: &Path) -> Option<i64> {
     read_turn_completion(log, None, true).map(|(_, ts)| ts)
 }
 
+/// When the present turn started, moved on by the time it waited for the user, so that the conversation and the row count the same.
+pub(crate) fn working_since(log: &Path) -> Option<i64> {
+    read_log_tail(log, |events, whole| {
+        let mut since: Option<i64> = None;
+        let mut waited = 0;
+        for event in events {
+            match (event["type"].as_str(), event["state"].as_str()) {
+                (Some("status"), Some(state @ ("working" | "blocked"))) => {
+                    let Some(ts) = event["ts"].as_i64() else { continue };
+                    if state == "blocked" {
+                        waited += since.map_or(0, |later| later - ts);
+                    }
+                    since = Some(ts);
+                }
+                (Some("status" | "turn_end"), _) => return Some(since.map(|ts| ts + waited)),
+                _ => {}
+            }
+        }
+        whole.then_some(since.map(|ts| ts + waited))
+    }).flatten()
+}
+
 /// Whether the agent ended because Herdsman put it to sleep: its last status is `done` of kind `asleep`.
 pub(crate) fn asleep_in_log(log: &Path) -> bool {
     read_log_tail(log, |events, _| {
@@ -1573,6 +1595,29 @@ mod tests {
             std::fs::write(&log, format!("{previous_turn}\n{event}\n{idle}\n")).unwrap();
             assert_eq!(completed_turn(&log), expected);
             assert_eq!(last_turn_completed_at(&log), Some(expected.map_or(99, |(_, ts)| ts)));
+        }
+    }
+
+    #[test]
+    fn working_since_leaves_out_the_waits_of_the_present_turn() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("events.ndjson");
+        let status = |state: &str, ts: i64| json!({"type": "status", "state": state, "ts": ts});
+        let end = |ts: i64| json!({"type": "turn_end", "ts": ts});
+        let long = json!({"type": "tool_result", "output": "x".repeat(20_000)});
+        for (events, expected) in [
+            (vec![status("working", 10), long.clone()], Some(10)),
+            (vec![status("working", 10), end(20), status("idle", 21), status("working", 30), long.clone()], Some(30)),
+            // It waited from 40 to 90, and from 95 to 100 with a second request.
+            (vec![status("idle", 1), status("working", 30), status("blocked", 40), status("working", 90)], Some(80)),
+            (vec![status("working", 30), status("blocked", 40), status("working", 90), status("blocked", 95), status("blocked", 97), status("working", 100)], Some(85)),
+            // Its shells go on after the turn.
+            (vec![status("working", 10), end(20), status("working", 21)], Some(21)),
+            (vec![status("working", 10), end(20)], None),
+            (vec![], None),
+        ] {
+            std::fs::write(&log, events.iter().map(Value::to_string).collect::<Vec<_>>().join("\n")).unwrap();
+            assert_eq!(working_since(&log), expected);
         }
     }
 
