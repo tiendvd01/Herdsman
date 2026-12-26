@@ -123,7 +123,7 @@ The system SHALL let the user send a text message to an active worker from the c
 - **AND** sending again does not deliver the message twice
 
 ### Requirement: User can move between a worker and its coordinator
-The system SHALL show in a worker session which session it works for, with an action that opens that coordinator session.
+The system SHALL show the coordinator session of a worker before the title of the worker, where choosing it opens that session.
 
 #### Scenario: Return to the coordinator
 - **WHEN** the user opens a worker from the coordinator session and then chooses to go back
@@ -132,6 +132,10 @@ The system SHALL show in a worker session which session it works for, with an ac
 #### Scenario: Worker opened from elsewhere
 - **WHEN** the user opens a worker session from the sidebar, the history or a notification
 - **THEN** the same way back to its coordinator is available
+
+#### Scenario: Little room
+- **WHEN** the title line has no room for both titles
+- **THEN** the title of the coordinator gives way first
 
 #### Scenario: Ordinary session
 - **WHEN** the user views a session that is not a worker, or whose coordinator was deleted

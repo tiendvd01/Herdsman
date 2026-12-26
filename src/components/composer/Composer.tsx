@@ -276,6 +276,7 @@ export function Composer({
   ended,
   onSwitched,
   sendNow,
+  askedBeside,
 }: ({
   session: Session;
   status: SessionStatus;
@@ -303,6 +304,8 @@ export function Composer({
   onSwitched?: () => void;
   /** Sends the draft without the user, who has sent it elsewhere. */
   sendNow?: boolean;
+  /** The session beside this one shows what the agent waits for. */
+  askedBeside?: boolean;
 }) {
   const sessionId = session?.id ?? launch!.draftKey;
   const engine = session?.engine ?? launch!.engine;
@@ -323,7 +326,7 @@ export function Composer({
   const questionEndedAt = useRef(0);
   const sideAnswer = useRef<{ text: string; id: string }>();
   const asking = useBoxQuestion(sessionId, ta, {
-    canSend: !disabled, typedAt, endedAt: questionEndedAt, sendMessage: sendAnswer, keepText: (text) => appendComposerDraft(sessionId, text),
+    canSend: !disabled, askedBeside, typedAt, endedAt: questionEndedAt, sendMessage: sendAnswer, keepText: (text) => appendComposerDraft(sessionId, text),
   });
   // An Enter that was meant for the answer must not send the message that has just come back.
   const justAnswered = () => Date.now() - questionEndedAt.current < 1000;

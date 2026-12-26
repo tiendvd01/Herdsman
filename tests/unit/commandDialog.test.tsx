@@ -65,7 +65,7 @@ beforeEach(() => {
   vi.mocked(api.historyCodex).mockResolvedValue([]);
   useUiStore.setState({
     cmdOpen: false, addProjectOpen: false, screen: 'projects', sidebarOpen: true, rightOpen: true,
-    projectId: 'p1', sessionByProject: { p1: 's1', p2: 's3' }, collapsed: {}, statuses: {}, closing: {}, closeRequest: null,
+    projectId: 'p1', sessionByProject: { p1: 's1', p2: 's3' }, statuses: {}, closing: {}, closeRequest: null,
   });
   resetPanels();
 });

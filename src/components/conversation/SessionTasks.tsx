@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { create } from 'zustand';
+import { useShallow } from 'zustand/react/shallow';
 import { Content as DialogContent } from '@radix-ui/react-dialog';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Bot, ChevronDown, ChevronUp, Square, Terminal, X } from 'lucide-react';
@@ -17,7 +18,7 @@ import { currentZoomFactor } from '@/lib/uiZoom';
 import { cn } from '@/lib/utils';
 import type { ActivityStatus, AgentNode, OrchestrationWorker, Session } from '@/lib/types';
 import { useSessionStore, type Item } from '@/stores/useSessionStore';
-import { activityRobot, activityStatusLabel, stepStatus } from './ActivityTrace';
+import { activityRobot, activityStatusLabel, stepStatus, waitingCalls } from './ActivityTrace';
 import { COLUMN } from './MessageList';
 import { ToolCard } from './ToolCard';
 import { WorkerRosterRow } from './WorkerActivity';
@@ -89,6 +90,8 @@ export function useSessionTasks({ session, items, expanded }: { session: Session
     retry: false,
   });
 
+  const waiting = useSessionStore(useShallow((s) => waitingCalls(s.sessions[session.id])));
+
   const tasks: Task[] = [];
   const tools = new Map<string, Extract<Item, { kind: 'tool' }>>();
   const recent = new Set<string>();
@@ -102,7 +105,7 @@ export function useSessionTasks({ session, items, expanded }: { session: Session
     if (item.kind !== 'activity_status' || !item.activityId) continue;
     const target = item.codex ? item.agentId : item.activityId.startsWith('claude-task:') ? item.activityId : undefined;
     if (!target || (!item.subagent && !item.background && selected?.key !== item.key)) continue;
-    tasks.push({ key: item.key, target, label: item.label, status: item.status, agent: item, toolUseId: item.taskToolUseId, turnId: item.agentTurnId });
+    tasks.push({ key: item.key, target, label: item.label, status: item.status === 'running' && item.agentToolUseId && waiting.has(item.agentToolUseId) ? 'blocked' : item.status, agent: item, toolUseId: item.taskToolUseId, turnId: item.agentTurnId });
     recent.add(item.key);
   }
   if (items) tasks.push(...terminalTasks(tree.data?.children ?? []));

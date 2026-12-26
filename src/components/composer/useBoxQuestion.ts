@@ -8,9 +8,11 @@ import { useUiStore } from '@/stores/useUiStore';
 
 const PAUSE_MS = 1500;
 
-export function useBoxQuestion(sessionId: string, box: RefObject<HTMLTextAreaElement>, { canSend, typedAt, endedAt, sendMessage, keepText }: {
+export function useBoxQuestion(sessionId: string, box: RefObject<HTMLTextAreaElement>, { canSend, askedBeside, typedAt, endedAt, sendMessage, keepText }: {
   /** Whether the session takes messages. A question that the agent waits for can be answered without that. */
   canSend: boolean;
+  /** Leaves the questions that the agent waits for to the session beside this one. */
+  askedBeside?: boolean;
   /** When the user last typed in the box. */
   typedAt: MutableRefObject<number>;
   /** Gets the time when a question ended without a skip, and the box held the message again. */
@@ -21,7 +23,7 @@ export function useBoxQuestion(sessionId: string, box: RefObject<HTMLTextAreaEle
 }) {
   const questions = useOpenQuestions(sessionId);
   const [shownId, setShownId] = useState<string>();
-  const open = questions?.filter((question) => canSend || 'tool' in question);
+  const open = questions?.filter((question) => 'tool' in question ? !askedBeside : canSend);
   // The question on view stays until it ends. Otherwise an answer could go to one that the user has not read.
   const next = open?.find(({ id }) => id === shownId) ?? open?.[0];
   // While the user types, the next question waits for a pause. Otherwise Enter would send half of the text as its answer.

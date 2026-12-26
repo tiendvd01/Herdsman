@@ -316,6 +316,9 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
           receiverThreadIds: ['child-thread'], agentsStates: { 'child-thread': { status: 'running' } },
           prompt: 'Inspect the tests',
         } });
+        notify('item/completed', { item: {
+          id: 'spawn-failed', type: 'collabAgentToolCall', tool: 'spawnAgent', status: 'failed', receiverThreadIds: [], error: { message: 'No slot is free' },
+        } });
         notify('item/started', { item: { id: 'background-item', type: 'commandExecution', command: 'Run checks', processId: 'background-one', status: 'inProgress' } });
         break;
       }
@@ -642,6 +645,8 @@ test('Codex reads and steers a child thread identified by the parent turn', asyn
   assert.equal(child.label, 'Reviewer');
   assert.equal(child.agent_model, 'test-model');
   assert.equal((await client.waitFor((e) => e.agent_prompt === 'Inspect the tests')).agent_tool_use_id, 'spawn-child');
+  const failed = await client.waitFor((e) => e.activity_id === 'codex-agent:spawn-failed');
+  assert.deepEqual([failed.status, failed.agent_tool_use_id, failed.detail], ['failed', 'spawn-failed', 'No slot is free']);
   assert.ok(!client.events.some((e) => e.agent_id === 'unrelated'));
   client.send({ req: 11, cmd: 'read_subagent_output', target: 'child-thread' });
   assert.equal((await client.waitFor((e) => e.req === 11)).text, 'Child progress');

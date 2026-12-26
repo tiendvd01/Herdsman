@@ -29,7 +29,7 @@ import { EmptySession } from './EmptySession';
 import { SessionTasks } from './SessionTasks';
 import { SetupStrip } from './SetupStrip';
 import { WaitingSideChats } from './WaitingSideChats';
-import { CoordinatorBar, WorkerStrip } from './WorkerStrip';
+import { WorkerStrip } from './WorkerStrip';
 import { BranchPicker, BranchLabel } from '@/components/composer/BranchPicker';
 import { addComposerCitation, Composer } from '@/components/composer/Composer';
 import { isForMessageBox, useOpenQuestions } from '@/components/permission/openQuestion';
@@ -48,9 +48,11 @@ function RequestCard({ req, keys, ...props }: { sessionId: string; req: Permissi
     : <PermissionCard req={req} keys={keys} {...props} />;
 }
 
-export function SessionView({ session, visible = true, first, onFirst }: {
+export function SessionView({ session, visible = true, beside, first, onFirst }: {
   session: Session;
   visible?: boolean;
+  /** For a worker in the side panel: the session beside it, which started it. */
+  beside?: string;
   /** What a side chat does that has just been opened. See `SideTab`. */
   first?: 'start' | 'send';
   onFirst?: () => void;
@@ -65,7 +67,9 @@ export function SessionView({ session, visible = true, first, onFirst }: {
       hasStream: !!streaming, syncError };
   }));
   const sending = useSessionStore((s) => !!selectSendingPrompt(s, session.id));
-  const answering = !!useOpenQuestions(session.id)?.length;
+  // The session beside a worker asks for it, unless the panel lies over that session.
+  const askedBeside = useUiStore((s) => !!beside && !s.panelMaximized);
+  const answering = !!useOpenQuestions(session.id)?.some((question) => !askedBeside || !('tool' in question));
   const status = useLiveStatus(session);
   const stoppedByRestart = useUiStore((s) => s.statuses[session.id]?.kind === 'stopped_by_restart');
   // A message wakes a sleeping or a settled session, so neither says that its agent stopped.
@@ -99,9 +103,9 @@ export function SessionView({ session, visible = true, first, onFirst }: {
 
   // A side chat shows neither the branch nor the setup of the folder, which its session shows.
   const { side_of: sideOf } = session;
-  const panelView = sideOf ?? session.id;
+  const panelView = beside ?? sideOf ?? session.id;
   // Then these are in the details. A side chat keeps its own, because the details are those of its session.
-  const inDetails = useDetailsBeside() && !sideOf;
+  const inDetails = useDetailsBeside() && !sideOf && !beside;
   const watchCheckout = visible && !sideOf && !session.worktree && !folderGone;
   const { data: checkout, refetch: refetchCheckout } = useQuery({
     queryKey: qk.projectCheckout(session.work_dir),
@@ -218,8 +222,8 @@ export function SessionView({ session, visible = true, first, onFirst }: {
   const jumpToCitation = useCallback(({ source, text }: Citation) => {
     if (!source || !jumpToCitationRef.current?.(source, text)) toast('The cited message is no longer in this conversation.', 'error');
   }, []);
-  const folder = useMemo<Folder>(() => ({ projectId: session.project_id, sessionId: panelView, path: session.work_dir }),
-    [panelView, session.project_id, session.work_dir]);
+  const folder = useMemo<Folder>(() => ({ projectId: session.project_id, sessionId: beside ? session.id : panelView, path: session.work_dir }),
+    [beside, session.id, panelView, session.project_id, session.work_dir]);
   const starting = useRef(false);
   const runCommand = useCallback(async (command: string) => {
     // A double click must not run it twice.
@@ -263,17 +267,16 @@ export function SessionView({ session, visible = true, first, onFirst }: {
       animate={{ opacity: visible || reducedMotion ? 1 : 0.75 }}
       transition={interfaceTransition(reducedMotion || !visible)}
     >
-      <CoordinatorBar sessionId={session.id} visible={visible} />
       {!view?.loaded && !view?.error && !sending ? (
         <div className="flex min-h-0 flex-1 items-center justify-center text-xs text-muted-foreground">{session.listed ? 'Connecting to agent…' : 'Loading conversation…'}</div>
       ) : isEmpty && !working && !sending ? (
         <EmptySession sideChat={!!sideOf} />
       ) : (
         <SessionFolder.Provider value={folderGone ? null : folder}>
-          <RunCommand.Provider value={folderGone ? null : runCommand}>
+          <RunCommand.Provider value={folderGone || beside ? null : runCommand}>
             <MessageList key={session.id} sessionId={session.id} panelView={panelView} visible={visible} projectId={session.project_id} provider={session.provider_id} workDir={session.work_dir} working={working} agentName={agentName}
               sendCount={sendCount} workers={workers} onCite={canCompose && !answering ? cite : undefined} jumpToCitationRef={jumpToCitationRef}
-              onAsk={hasSideChats(session) ? askBeside : undefined} onAddToChat={sideOf ? addToChat : undefined} onNote={note}
+              onAsk={hasSideChats(session) && !beside ? askBeside : undefined} onAddToChat={sideOf ? addToChat : undefined} onNote={note}
               onEditMessage={canEdit ? editMessage : undefined} onFork={canFork ? forkConversation : undefined} />
           </RunCommand.Provider>
         </SessionFolder.Provider>
@@ -307,7 +310,7 @@ export function SessionView({ session, visible = true, first, onFirst }: {
         <div className={`${COLUMN} pb-2`}><WakeSteps session={session} steps={wakeSteps} /></div>
       )}
       {!sideOf && !inDetails && <SetupStrip session={session} visible={visible} />}
-      {requests.length > 0 && (
+      {requests.length > 0 && !askedBeside && (
         // Above the pinned prompt, which reaches over the requests when a low window leaves the messages no room.
         <div data-slot="session-requests" className="relative z-10 min-h-0 shrink overflow-y-auto">
           {requests.map((p) =>
@@ -327,7 +330,7 @@ export function SessionView({ session, visible = true, first, onFirst }: {
         <LiveSessionTasks key={`tasks:${session.id}`} session={session} workers={workers} pill={!inDetails}
           live={!!view?.loaded && !view.closed && !view.error && !view.syncError} />
       )}
-      {visible && !sideOf && !inDetails && <WaitingSideChats sessionId={session.id} />}
+      {visible && !sideOf && !beside && !inDetails && <WaitingSideChats sessionId={session.id} />}
       <Dialog open={!!edited} onOpenChange={(open) => { if (!open && !resending) setEdited(undefined); }}>
         <DialogContent hideClose={resending}>
           <DialogHeader title="Edit message" description="Sending again replaces this message and the conversation that follows it. File changes are kept." />
@@ -376,6 +379,7 @@ export function SessionView({ session, visible = true, first, onFirst }: {
         onSwitched={((stopped && !view?.error && !asleep) || leaves) && !cannotContinue && !switching && !resuming ? reopen : undefined}
         onSend={() => setSendCount((count) => count + 1)}
         sendNow={doesFirst === 'send' && canCompose}
+        askedBeside={askedBeside}
         agentName={agentName}
         branch={branch && !folderGone && (session.worktree
           ? <BranchLabel label={branch} />

@@ -140,21 +140,30 @@ When the user closes the only listed session of a worktree, the app SHALL offer 
 - **WHEN** the settings of the project preselect deleting and the user closes the only session of a worktree
 - **THEN** the dialog has the choice to delete the worktree turned on, and the user can turn it off
 
-### Requirement: Workers are listed under their coordinator
-The session of a worker SHALL be listed below the session that started it, and SHALL move with it in the order of the list. When that session is not in the list, the worker SHALL be listed like any other session. The row of the session that started them SHALL show how many of its workers are active, that is, work or wait for an answer, and no number when none is.
+### Requirement: The row of a session tells about its workers
+A worker SHALL have no row of its own while the session that started it is in the list. The row of that session SHALL tell how many of its workers work or wait for an answer, with the state of each in color, and in text how many of them wait. It SHALL say nothing of workers when none works or waits. While a worker waits, the row SHALL be marked like one that waits for the user. When the session that started it is not in the list, the worker SHALL be listed like any other session.
 
-#### Scenario: Coordinator with two workers
-- **WHEN** a session has started two workers
-- **THEN** both are listed below it, and the user can collapse them
+#### Scenario: Two workers
+- **WHEN** one of the two workers of a session works and the other one waits for an answer
+- **THEN** the row of the session says that it has 2 workers and that 1 waits, and shows the state of each
+- **AND** the names of the workers show on hover
 
-#### Scenario: Number of active workers
-- **WHEN** one of the two workers works and the other one waits for an answer
-- **THEN** the row of the session shows 2, also while its workers are collapsed
-- **AND** the number goes down when a worker ends its turn, and disappears when none is active
+#### Scenario: Workers have ended
+- **WHEN** no worker of a session works or waits any more
+- **THEN** its row looks like that of a session without workers
 
-#### Scenario: Coordinator closed
-- **WHEN** the user closes the coordinator and keeps its worker
-- **THEN** the worker is listed on its own
+#### Scenario: Worker on view
+- **WHEN** the user views a worker in place of the session that started it
+- **THEN** the row of that session is the selected one
+- **AND** going to the next session goes on from that row
+
+### Requirement: Workers that have ended are settled with their session
+Settling a session SHALL also settle those of its workers that have reported and do nothing now, and SHALL keep their worktrees. A worker that works, waits, has not reported or has files with unsaved edits SHALL stay in the list, on its own.
+
+#### Scenario: One ended and one works
+- **WHEN** the user settles a session of which one worker has reported and another one still works
+- **THEN** the first one is settled too, and its worktree stays
+- **AND** the second one is listed on its own and goes on
 
 ### Requirement: The row of a new session says what it will be
 Only a draft SHALL have a row: a new session chat with a message. The row SHALL show the place to run and the engine above the first line of the message, with the mark of a draft. It SHALL show while the session starts, and when the session could not start. The chat on view SHALL have a row only when it had a message when it came on view.
@@ -169,7 +178,7 @@ Only a draft SHALL have a row: a new session chat with a message. The row SHALL 
 - **THEN** its row is marked as failed, and its chat shows the reason
 
 ### Requirement: A row tells the providers of one agent apart
-The row of a session, of a worker and of a draft SHALL show the colour of its provider next to the mark of the agent when the provider has one, and SHALL name the provider on hover and to assistive technology.
+The row of a session and of a draft SHALL show the colour of its provider next to the mark of the agent when the provider has one, and SHALL name the provider on hover and to assistive technology.
 
 #### Scenario: Provider with a colour
 - **WHEN** a session runs with the Claude provider "Personal", which is violet

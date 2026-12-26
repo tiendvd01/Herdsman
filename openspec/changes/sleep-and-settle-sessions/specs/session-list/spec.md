@@ -74,22 +74,6 @@ When the user settles the only listed session of a worktree, the app SHALL offer
 - **WHEN** the settings of the project preselect deleting and the user settles the only session of a worktree
 - **THEN** the dialog has the choice to delete the worktree turned on, and the user can turn it off
 
-### Requirement: Workers are listed under their coordinator
-The session of a worker SHALL be listed below the session that started it, and SHALL move with it in the order of the list. When that session is not in the list, the worker SHALL be listed like any other session. The row of the session that started them SHALL show how many of its workers are active, that is, work or wait for an answer, and no number when none is.
-
-#### Scenario: Coordinator with two workers
-- **WHEN** a session has started two workers
-- **THEN** both are listed below it, and the user can collapse them
-
-#### Scenario: Number of active workers
-- **WHEN** one of the two workers works and the other one waits for an answer
-- **THEN** the row of the session shows 2, also while its workers are collapsed
-- **AND** the number goes down when a worker ends its turn, and disappears when none is active
-
-#### Scenario: Coordinator closed
-- **WHEN** the user settles the coordinator and keeps its worker
-- **THEN** the worker is listed on its own
-
 ## REMOVED Requirements
 
 ### Requirement: Closing a session ends its agent

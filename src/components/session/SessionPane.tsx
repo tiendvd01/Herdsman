@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { PanelLeft } from 'lucide-react';
 import { SessionView } from '@/components/conversation/SessionView';
+import { CoordinatorCrumb } from '@/components/conversation/WorkerStrip';
 import { ProjectActions } from '@/components/project/ProjectActions';
 import { Button } from '@/components/ui/button';
 import { EarTag } from '@/components/ui/ear-tag';
@@ -28,13 +29,15 @@ export function SessionPane({ visible = true }: { visible?: boolean }) {
     <>
       <header className="@container/title flex h-panel-bar shrink-0 items-center gap-2 border-b-[1.5px] border-edge px-3">
         <SidebarToggle />
+        {session?.coordinator_id && <CoordinatorCrumb key={session.id} sessionId={session.id} />}
         {session !== undefined && (
           <h1 className="min-w-0 font-display text-[17px] font-extrabold">
             <TruncatedText className="block truncate">{session ? sessionTitle(session) : 'New thread'}</TruncatedText>
           </h1>
         )}
         {session && <>
-          <EarTag className="max-w-[40%] shrink-0">{sessionPlace(session, worktrees)}</EarTag>
+          {/* A worker has its branch below the message box too, and its title needs the room more. */}
+          <EarTag className={cn('max-w-[40%] shrink-0', session.coordinator_id && '@max-[40rem]/title:hidden')}>{sessionPlace(session, worktrees)}</EarTag>
           <SessionMenu key={session.id} session={session} onView />
         </>}
         <span className="flex-1" />
@@ -64,7 +67,8 @@ function Sessions({ onView, visible }: { onView?: Session; visible: boolean }) {
   const [visited, setVisited] = useState<string[]>([]);
   if (onView && !visited.includes(onView.id)) setVisited([...visited, onView.id]);
   return visited.map((id) => {
-    const session = id === onView?.id ? onView : listed.find((session) => session.id === id);
+    // A worker can come on view in the side panel meanwhile, and a session has one view at a time.
+    const session = id === onView?.id ? onView : listed.find((session) => session.id === id && !session.coordinator_id);
     return session && <SessionPanel key={id} session={session} onView={visible && session === onView} />;
   });
 }

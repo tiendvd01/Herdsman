@@ -85,15 +85,26 @@ it('lists an active worker with its controls, and one that has ended', async () 
   expect(row.getByText('Fix validation')).toBeTruthy();
   expect(row.getByText('Running').parentElement!.textContent).toMatch(/^Claude · Haiku 5\.5 · Running · \d/);
   expect(row.getByText('Checking empty values.')).toBeTruthy();
-  expect(row.getAllByRole('button').map((button) => button.getAttribute('aria-label')))
-    .toEqual(['Message Fix validation', 'Open Fix validation', 'Stop Fix validation']);
+  expect(row.getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent))
+    .toEqual(['Fix validation', 'Message Fix validation', 'Open Fix validation', 'Stop Fix validation']);
   expect(row.queryByText('Add checks')).toBeNull();
 
   vi.mocked(api.orchestrationOpenWorker).mockResolvedValue(testSession({ id: 'worker-b' }));
   fireEvent.click(within(agents.getByRole('list', { name: 'Ended workers' })).getByRole('button', { name: /Add checks.*Completed/ }));
   await waitFor(() => expect(useUiStore.getState().detailsOver).toBe(false));
   expect(api.orchestrationOpenWorker).toHaveBeenCalledWith('s1', 'dispatch-b');
-  expect(useUiStore.getState().sessionByProject.p1).toBe('worker-b');
+  expect(usePanelStore.getState().panels.s1).toMatchObject({ tabs: [{ kind: 'worker', id: 'worker-b' }], active: 'worker-b' });
+  expect(useUiStore.getState().sessionByProject.p1).not.toBe('worker-b');
+});
+
+it('says that a subagent waits when one of its calls needs an approval', async () => {
+  setItems([subagent('one', 'Review')]);
+  render(view());
+  const agents = await card();
+  act(() => useSessionStore.setState((s) => {
+    Object.assign(s.sessions[session.id], { childTools: { edit: 'tool-one' }, pending: [{ id: 'perm_1', tool: 'Edit', input: {}, cwd: '/', ts: 1, tool_use_id: 'edit' }] });
+  }));
+  expect(agents.getByRole('button', { name: 'Review Waiting for input' })).toBeTruthy();
 });
 
 it('says that a subagent is done until the next message', async () => {

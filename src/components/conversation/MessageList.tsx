@@ -3,7 +3,7 @@ import { findText, renderedMatches, reveal } from '@/lib/renderedFind';
 import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { motion } from 'motion/react';
 import { useShallow } from 'zustand/react/shallow';
-import { ActivityTrace, activityStatusLabel, stepStatus, type Disclosure } from './ActivityTrace';
+import { ActivityTrace, activityStatusLabel, stepStatus, waitingCalls, type Disclosure } from './ActivityTrace';
 import { conversationRows, type ActivityRow, type ItemPosition } from './conversationRows';
 import { skipToken, useQuery } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
@@ -512,7 +512,8 @@ export function MessageList({ sessionId, panelView = sessionId, visible = true, 
         onKeyDown={releaseReadingAnchor}
         onScroll={(e) => {
           if (readingAnchor.current) restoreScroll(e.currentTarget);
-          if (previewScrollTop.current === null) updateScroll(e.currentTarget);
+          // Out of view only a change of its size scrolls it, which must not end that it follows the latest message.
+          if (visible && previewScrollTop.current === null) updateScroll(e.currentTarget);
         }}
       >
         <SelectImage.Provider value={selectImage}>
@@ -794,15 +795,7 @@ function ActivityGroup({ transcript, row, sessionId, startsReply, working, discl
 }) {
   const items = useSessionStore(useShallow((s) => row.steps.map(({ index }) => (transcript ? transcript.items : s.sessions[sessionId]?.items)?.[index])));
   const blocked = useSessionStore((s) => !transcript && s.sessions[sessionId]?.status === 'blocked');
-  // A subagent's request names its own tool, so the steps that started the subagent wait too.
-  const waiting = useSessionStore(useShallow((s) => {
-    const session = working ? s.sessions[sessionId] : undefined;
-    const ids = new Set<string>();
-    for (const { tool_use_id } of session?.pending ?? []) {
-      for (let id = tool_use_id; id && !ids.has(id); id = session?.childTools?.[id]) ids.add(id);
-    }
-    return ids;
-  }));
+  const waiting = useSessionStore(useShallow((s) => waitingCalls(working ? s.sessions[sessionId] : undefined)));
   const statuses = items.map((item) => item ? stepStatus(item, working && !blocked, row.closed, waiting) : 'unknown');
   const pictures = items.filter((item): item is Extract<Item, { kind: 'tool' }> => item?.kind === 'tool' && hasPictures(item));
   const disclosure = (key: string): Disclosure => ({ open: disclosures.get(key), onOpenChange: (open) => setOpen(key, open) });

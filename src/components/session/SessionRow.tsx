@@ -1,6 +1,6 @@
 // A session in the sidebar: a robot that tells its state, its title over where it works, and its time.
-import type { ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useShallow } from 'zustand/react/shallow';
 import { Archive, ArchiveRestore, Folder, GitBranch, SquarePen, X } from 'lucide-react';
 import { openOriginal, type WorktreePull } from '@/components/layout/PullRequests';
 import { PULL_COLOR, PULL_STATE } from '@/components/layout/pullState';
@@ -14,7 +14,7 @@ import { useDrafts } from '@/components/composer/Composer';
 import { discardDraft, listSession, openSession, requestClose, showNewSession } from '@/lib/actions';
 import { api, errMsg } from '@/lib/api';
 import { sessionTime, sessionTitle, useWaitingSideChats } from '@/lib/sessions';
-import type { Session } from '@/lib/types';
+import type { Session, SessionStatus } from '@/lib/types';
 import { cn, timeAgo, timeShort } from '@/lib/utils';
 import { chatProvider, useProviderStore } from '@/stores/useProviderStore';
 import { NEW_SESSION, robotState, useUiStore } from '@/stores/useUiStore';
@@ -32,14 +32,15 @@ const BUSY = cn(ROBOT, 'p-1.5 text-muted-foreground');
 const CLOSE = 'size-5 opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 focus-visible:ring-inset focus-visible:ring-offset-0 disabled:opacity-0 [&_svg]:size-3';
 const SECOND_LINE = 'flex h-4 items-center gap-1.5 text-xs text-muted-foreground';
 
-export function SessionRow({ session, place, pull, onView, toggle }: {
+export function SessionRow({ session, place, pull, onView, workers }: {
   session: Session;
   place: string;
   /** The pull request of the branch, with the repository to open it in. */
   pull?: WorktreePull & { repository: string };
+  /** Also while one of its workers is. */
   onView: boolean;
-  /** Collapses the workers of the session. */
-  toggle?: ReactNode;
+  /** The sessions that it started, which have no row of their own. */
+  workers: Session[];
 }) {
   const qc = useQueryClient();
   const live = useUiStore((s) => s.statuses[session.id]);
@@ -48,7 +49,9 @@ export function SessionRow({ session, place, pull, onView, toggle }: {
   const title = sessionTitle(session);
   const time = sessionTime(session);
   const asksAside = useWaitingSideChats(session.id).length > 0;
-  const state = asksAside ? 'blocked' : robotState(session, live, viewed);
+  const workerStates = useUiStore(useShallow((s) => workers.map((worker) => s.statuses[worker.id]?.state ?? worker.status)));
+  const workerWaits = workerStates.includes('blocked');
+  const state = asksAside || workerWaits ? 'blocked' : robotState(session, live, viewed);
   const PlaceIcon = session.worktree ? GitBranch : Folder;
   const pullState = pull && PULL_STATE[pull.state === 'OPEN' && pull.isDraft ? 'DRAFT' : pull.state];
   const select = () => useUiStore.getState().showSession(session.project_id, session.id);
@@ -63,9 +66,8 @@ export function SessionRow({ session, place, pull, onView, toggle }: {
             <TruncatedText className="min-w-0 flex-1 truncate">{title}</TruncatedText>
             {' '}
             {closing ? <Spinner label="Settling thread" className={BUSY} />
-              : <StatusDot status={state} label={state === 'idle' ? '' : asksAside && live?.state !== 'blocked' ? 'A side chat waits for you' : undefined} className={ROBOT} />}
+              : <StatusDot status={state} label={state === 'idle' ? '' : live?.state === 'blocked' ? undefined : asksAside ? 'A side chat waits for you' : workerWaits ? 'A worker waits for you' : undefined} className={ROBOT} />}
           </button>
-          {toggle}
           <span className="grid shrink-0 items-center justify-items-end *:col-start-1 *:row-start-1">
             {/* A transparent element still lies over the button, so the time must let the clicks through. */}
             <time dateTime={new Date(time).toISOString()} className={cn('pointer-events-none text-xs text-muted-foreground tabular-nums',
@@ -92,8 +94,31 @@ export function SessionRow({ session, place, pull, onView, toggle }: {
           )}
           <SessionAgents session={session} />
         </div>
+        <WorkersLine workers={workers} states={workerStates} />
       </div>
     } />
+  );
+}
+
+/** The workers that work or wait: their robots lie over each other, one that waits on top, and spread on hover. */
+function WorkersLine({ workers, states }: { workers: Session[]; states: SessionStatus[] }) {
+  const active = workers.flatMap((worker, index) => states[index] === 'working' || states[index] === 'blocked' ? [{ worker, state: states[index] }] : [])
+    .sort((a, b) => Number(a.state === 'blocked') - Number(b.state === 'blocked'));
+  if (!active.length) return null;
+  const waiting = active.filter(({ state }) => state === 'blocked').length;
+  const count = `${active.length} worker${active.length === 1 ? '' : 's'}`;
+  const verb = waiting === 1 ? 'waits' : 'wait';
+  return (
+    <div className={cn(SECOND_LINE, 'group/workers')} title={active.map(({ worker, state }) => `${sessionTitle(worker)}: ${state === 'blocked' ? 'waits for you' : 'working'}`).join('\n')}>
+      <span aria-hidden="true" className="flex shrink-0">
+        {active.map(({ worker, state }) => <StatusDot key={worker.id} status={state} label=""
+          className="size-4! transition-[margin] not-first:-ml-2 group-hover/workers:not-first:ml-0.5 motion-reduce:transition-none" />)}
+      </span>
+      <span className="min-w-0 truncate">
+        {waiting === active.length ? <span className="font-semibold text-foreground">{count} {verb}</span>
+          : <>{count}{waiting > 0 && <> · <span className="font-semibold text-foreground">{waiting} {verb}</span></>}</>}
+      </span>
+    </div>
   );
 }
 
