@@ -110,7 +110,7 @@ export function ModelSwitcher({ session, mode, disabled, busy, ended, onSwitched
   return (
     <ModelPicker provider={provider} list={list} disabled={disabled}
       onOpen={onWake && (() => void onWake().catch((error) => toast(errMsg(error), 'error')))}
-      locked={!ended ? undefined : provider.removed ? `${provider.name} was removed.` : 'Resume the session to change its model.'}
+      locked={!ended ? undefined : provider.removed ? `${provider.name} was removed.` : 'Resume the thread to change its model.'}
       pending={changeModel.isPending || changeSpeed.isPending || changingEffort || switchAgent.isPending}
       onSwitch={session.side_of || (session.coordinator_id && !(ended && provider.removed)) ? undefined : {
         projectId: session.project_id, pick: (to, model) => switchAgent.mutate({ to, model, reopen: onSwitched }),

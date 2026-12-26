@@ -199,7 +199,7 @@ pub(crate) async fn wait_ready(st: &AppState, session: &Session) -> AppResult<()
             (store::session_get(&db, &session.id)?.listed, list(&db, &session.project_id)?)
         };
         if !listed {
-            return Err(AppError::new("session_closed", "The session of the worker was closed."));
+            return Err(AppError::new("session_closed", "The thread of the worker was closed."));
         }
         actions.retain(|action| action.on_worktree_create);
         if actions.is_empty() {

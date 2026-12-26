@@ -111,7 +111,7 @@ pub async fn fallback(dir: &Path, words: &str) -> String {
         return words;
     }
     let id = store::new_id();
-    format!("session-{}", &id[id.len() - 6..])
+    format!("thread-{}", &id[id.len() - 6..])
 }
 
 #[cfg(test)]
@@ -188,6 +188,6 @@ mod tests {
             git(repo, &["branch", "--", &free]).await.unwrap();
         }
         assert_eq!(fallback(repo, "sua loi dang nhap").await, "sua-loi-dang-nhap");
-        assert!(fallback(repo, "✨").await.starts_with("session-"));
+        assert!(fallback(repo, "✨").await.starts_with("thread-"));
     }
 }

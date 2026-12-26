@@ -159,7 +159,7 @@ test('a worker message is delivered after a restart, and waits only when the use
     await command(client, wake('third wake'));
     await command(client, { cmd: 'queue_prompt', id: randomUUID(), text: 'queued by me' });
     await restart();
-    assert.equal(queue().reason, 'Session restarted.');
+    assert.equal(queue().reason, 'Agent session restarted.');
   } finally {
     client?.close();
     await sidecar.stop();
@@ -192,7 +192,7 @@ test('Stop pauses queued messages and restart preserves them until resume', asyn
     await sidecar.stop();
     sidecar = await startSidecar({ dataDir });
     client = await connect(sidecar);
-    const restored = await client.waitFor((event) => event.type === 'prompt_queue' && event.reason === 'Session restarted.');
+    const restored = await client.waitFor((event) => event.type === 'prompt_queue' && event.reason === 'Agent session restarted.');
     assert.deepEqual(restored.entries.map((entry) => [entry.id, entry.text, entry.state]), [[id, 'after restart', 'waiting']]);
     const [attachment, savedFile, savedEmpty] = restored.entries[0].attachments;
     assert.equal(attachment.media_type, image.media_type);
@@ -243,7 +243,7 @@ test('editing text and reordering keep queued attachment identities across a res
 
     sidecar = await startSidecar({ dataDir });
     client = await connect(sidecar);
-    const restored = await client.waitFor((event) => event.type === 'prompt_queue' && event.reason === 'Session restarted.');
+    const restored = await client.waitFor((event) => event.type === 'prompt_queue' && event.reason === 'Agent session restarted.');
     assert.deepEqual(restored.entries.map(({ id, text }) => [id, text]), [[second, 'Updated second'], [first, 'First']]);
     assert.deepEqual(restored.entries[0].attachments, queued.entries[1].attachments);
     await command(client, { cmd: 'resume_prompt_queue' });
@@ -280,7 +280,7 @@ test('a restart never replays a dispatch with unconfirmed delivery', async () =>
     fs.writeFileSync(file, JSON.stringify(queue));
     sidecar = await startSidecar({ dataDir });
     client = await connect(sidecar);
-    const restored = await client.waitFor((event) => event.type === 'prompt_queue' && event.reason === 'Session restarted.');
+    const restored = await client.waitFor((event) => event.type === 'prompt_queue' && event.reason === 'Agent session restarted.');
     assert.equal(restored.entries[0].state, 'uncertain');
     client.send({ cmd: 'edit_queued_prompt', id, text: 'unsafe edit', expected_text: 'unconfirmed', req: 'unsafe-edit' });
     assert.equal((await client.waitFor((event) => event.req === 'unsafe-edit')).code, 'queue_changed');

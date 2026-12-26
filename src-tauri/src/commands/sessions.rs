@@ -327,7 +327,7 @@ async fn start_session(
     st: &AppState, folder: &Folder, provider: &str, permission_mode: Option<&str>, title: Option<&str>,
 ) -> AppResult<Session> {
     if !Path::new(&folder.work_dir).is_dir() {
-        return Err(AppError::new("work_dir_missing", "The folder for this session no longer exists"));
+        return Err(AppError::new("work_dir_missing", "The folder for this thread no longer exists"));
     }
     let session = store::new_conversation_insert(&st.db.lock(), folder, provider, permission_mode, title)?;
     let ready = async {
@@ -431,7 +431,7 @@ pub async fn session_prompt(
                 Ok(_) => tracked = true,
                 Err(e) if e.code == "unknown_command" && session.reasoning_effort.is_none() => {},
                 Err(e) if e.code == "unknown_command" => return Err(AppError::new(
-                    "unsupported", "This session does not support reasoning levels. Select Default or reopen the agent session.",
+                    "unsupported", "The agent session does not support reasoning levels. Select Default or reopen it.",
                 )),
                 Err(e) => return Err(e),
             }
@@ -506,7 +506,7 @@ pub fn session_rename(st: St<'_>, id: String, title: String) -> AppResult<()> {
 fn one_line(title: &str) -> AppResult<&str> {
     let title = title.trim();
     if title.is_empty() || title.contains(['\r', '\n']) {
-        return Err(AppError::new("bad_title", "Enter a session title on one line"));
+        return Err(AppError::new("bad_title", "Enter a thread title on one line"));
     }
     Ok(title)
 }
@@ -711,7 +711,7 @@ pub async fn session_list_models(st: St<'_>, id: String) -> AppResult<Value> {
             "context_window": v.get("context_window").cloned().unwrap_or(Value::Null),
             "fast_mode": v.get("fast_mode").cloned().unwrap_or(Value::Null),
         })),
-        Err(e) if e.code == "unknown_command" => Err(AppError::new("unsupported", "Restart this session to switch models")),
+        Err(e) if e.code == "unknown_command" => Err(AppError::new("unsupported", "Restart the agent session to switch models")),
         Err(e) => Err(e),
     }
 }
@@ -733,7 +733,7 @@ fn require_forkable(session: &Session) -> AppResult<()> {
     }
     if session.earlier_threads.iter().any(|thread| thread.engine_session_id.is_some()) {
         // The fork would only have the part of the conversation that Claude held.
-        return Err(AppError::new("unsupported", "A session that changed its agent cannot be forked."));
+        return Err(AppError::new("unsupported", "A thread that changed its agent cannot be forked."));
     }
     Ok(())
 }
@@ -801,10 +801,10 @@ pub async fn open_side_chat(st: &AppState, id: &str) -> AppResult<Session> {
 /// The conversation that a side chat of this session starts from.
 fn side_chat_source(session: &Session, metadata: &Value) -> AppResult<String> {
     if session.engine != "claude" || session.side_of.is_some() {
-        return Err(AppError::new("unsupported", "Side chats are only available beside a session with Claude."));
+        return Err(AppError::new("unsupported", "Side chats are only available beside a thread with Claude."));
     }
     if session.folder_missing {
-        return Err(AppError::new("work_dir_missing", "The folder of this session no longer exists. Continue the session first."));
+        return Err(AppError::new("work_dir_missing", "The folder of this thread no longer exists. Continue the thread first."));
     }
     metadata["engine_session_id"].as_str().or(session.engine_session_id.as_deref()).map(str::to_owned)
         .ok_or_else(|| AppError::new("no_conversation", "Send a message first. A side chat starts from what was said."))
@@ -835,7 +835,7 @@ async fn save_side_chat(st: &AppState, session: &Session, copy: &str, metadata: 
 
 fn upgrade_session_command_error(error: AppError) -> AppError {
     if error.code == "unknown_command" {
-        AppError::new("unsupported", "Restart this session to use this command.")
+        AppError::new("unsupported", "Restart the agent session to use this command.")
     } else {
         error
     }
@@ -846,7 +846,7 @@ fn upgrade_session_command_error(error: AppError) -> AppError {
 pub async fn session_list_commands(st: St<'_>, id: String) -> AppResult<Value> {
     match agent::command(&st, &id, json!({"cmd": "list_commands"})).await {
         Ok(v) => Ok(json!({ "commands": v.get("commands").cloned().unwrap_or_else(|| json!([])) })),
-        Err(e) if e.code == "unknown_command" => Err(AppError::new("unsupported", "Restart this session to load its commands")),
+        Err(e) if e.code == "unknown_command" => Err(AppError::new("unsupported", "Restart the agent session to load its commands")),
         Err(e) => Err(e),
     }
 }
@@ -913,7 +913,7 @@ pub async fn resume_session(st: &AppState, id: &str) -> AppResult<Session> {
     let mut adopted = None;
     if let Some(term) = live.as_ref().filter(|_| !s.folder_missing) {
         if term.status.as_ref().and_then(|status| status.kind.as_deref()) == Some("metadata_write") {
-            return Err(AppError::new("metadata_write", "Could not save session metadata. Check free space and storage permissions. Stop the agent, then try Resume again."));
+            return Err(AppError::new("metadata_write", "Could not save thread metadata. Check free space and storage permissions. Stop the agent, then try Resume again."));
         }
         if s.hc_terminal.as_deref() != Some(term.address.as_str()) {
             store::session_set_terminal(&st.db.lock(), id, Some(&term.address))?;
@@ -1006,11 +1006,11 @@ pub async fn switch_agent(st: &AppState, id: &str, provider: &str, model: Option
     let mut before = store::session_get(&st.db.lock(), id)?;
     let _session_lock = agent::lock_session_lifecycle(st, &before)?;
     if before.provider_id == provider {
-        return Err(AppError::new("same_agent", "The session already has this agent."));
+        return Err(AppError::new("same_agent", "The thread already has this agent."));
     }
     if before.side_of.is_some() {
         // Another agent would not know the conversation that the side chat copied.
-        return Err(AppError::new("side_chat_agent", "A side chat keeps the agent of its session."));
+        return Err(AppError::new("side_chat_agent", "A side chat keeps the agent of its thread."));
     }
     let removed = crate::providers::is_removed(&st.db.lock(), &before.provider_id)?;
     let ended = live_session_terminal(&agent::session_terminals(st, &before).await?)?.is_none();
@@ -1024,7 +1024,7 @@ pub async fn switch_agent(st: &AppState, id: &str, provider: &str, model: Option
             Ok(_) => {}
             Err(error) if error.code == "shutdown_unconfirmed" => {}
             Err(error) if error.code == "unknown_command" => {
-                return Err(AppError::new("unsupported", "Restart this session to change its agent."));
+                return Err(AppError::new("unsupported", "Restart the agent session before you change the agent."));
             }
             // It runs with another account and takes no commands, so it ends through hc as on a resume.
             Err(error) if error.code == "provider_other" => {
@@ -1045,7 +1045,7 @@ pub async fn switch_agent(st: &AppState, id: &str, provider: &str, model: Option
     let queue = std::fs::read(dir.join("prompt-queue.json")).ok();
     let editing = |meta: &Value| ["pending_claude_rewind", "pending_codex_rewind"].iter().any(|key| !meta[*key].is_null());
     if ended && !removed && metadata.as_ref().is_some_and(editing) {
-        return Err(AppError::new("edit_unfinished", "An edited message is not finished yet. Resume the session once, then change its agent."));
+        return Err(AppError::new("edit_unfinished", "An edited message is not finished yet. Resume the thread once, then change its agent."));
     }
     let own = metadata.as_ref().filter(|meta| crate::session_metadata::owner(meta) == Some(before.provider_id.as_str()));
     if let Some(thread) = own.and_then(|meta| meta["engine_session_id"].as_str()) {
@@ -1079,8 +1079,8 @@ pub async fn switch_agent(st: &AppState, id: &str, provider: &str, model: Option
             set_running(st, &restored, restart && started.is_ok())?;
             return Err(AppError::new("agent_switch_failed", match started {
                 _ if removed => format!("The agent did not start. Go on with a model of another provider. {}", error.message),
-                Ok(()) => format!("The agent did not start, so the session keeps the one it had. {}", error.message),
-                Err(_) => format!("The agent did not start. Resume the session to go on with the one it had. {}", error.message),
+                Ok(()) => format!("The agent did not start, so the thread keeps the one it had. {}", error.message),
+                Err(_) => format!("The agent did not start. Resume the thread to go on with the one it had. {}", error.message),
             }));
         }
     };
@@ -1208,7 +1208,7 @@ async fn restore_worktree(st: &AppState, session: &Session) -> AppResult<Option<
 fn move_to_project_folder(st: &AppState, session: &Session, claude_projects: Option<&Path>) -> AppResult<Session> {
     let project = store::project_get(&st.db.lock(), &session.project_id)?;
     if project.missing {
-        return Err(AppError::new("work_dir_missing", "The folder of this session and the project folder no longer exist."));
+        return Err(AppError::new("work_dir_missing", "The folder of this thread and the project folder no longer exist."));
     }
     if let ("claude", Some(id), Some(projects)) = (session.engine.as_str(), session.engine_session_id.as_deref(), claude_projects) {
         crate::claude_history::copy_to_folder(projects, id, &project.path)?;
@@ -1222,7 +1222,7 @@ fn live_session_terminal(terms: &[crate::hc::Terminal]) -> AppResult<Option<&cra
     let mut live = terms.iter().filter(|term| term.state == "live");
     let owner = live.next();
     if live.next().is_some() {
-        return Err(AppError::new("session_conflict", "More than one agent terminal is running for this session."));
+        return Err(AppError::new("session_conflict", "More than one agent terminal is running for this thread."));
     }
     Ok(owner)
 }
@@ -1253,7 +1253,7 @@ pub async fn close_session(st: &Arc<AppState>, id: &str, options: CloseOptions) 
     // Everything that can refuse comes before anything is stopped.
     if options.delete_worktree {
         if !last_in_worktree {
-            return Err(AppError::new("worktree_in_use", "This folder is the project folder, or another session works in it."));
+            return Err(AppError::new("worktree_in_use", "This folder is the project folder, or another thread works in it."));
         }
         if !options.confirm_dirty {
             require_clean(&session).await?;
@@ -1365,7 +1365,7 @@ pub(crate) async fn stop_runtime_with(
     let hc = st.hc()?;
     let address = &owner.address;
     if expected.is_some_and(|identity| identity != (address.as_str(), owner.created_ms)) {
-        return Err(AppError::new("process_changed", "This session has restarted. Refresh and try again."));
+        return Err(AppError::new("process_changed", "The agent session has restarted. Refresh and try again."));
     }
     let children = stop_children.then(|| TerminalChildren::capture(owner));
     let dispatch = crate::orchestration::active_dispatch(&st.db.lock(), &session.id)?;
@@ -1409,7 +1409,7 @@ pub(crate) async fn stop_runtime_with(
             }
         };
         if current.address != *address || current.created_ms != owner.created_ms {
-            return Err(AppError::new("process_changed", "This session restarted while it was stopping."));
+            return Err(AppError::new("process_changed", "The agent session restarted while it was stopping."));
         }
         if !forced {
             if let Err(error) = hc.kill(address).await {

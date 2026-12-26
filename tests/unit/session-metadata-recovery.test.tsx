@@ -25,7 +25,7 @@ describe('session metadata recovery', () => {
   it('displays the storage error and retries the same Herdsman session', async () => {
     const session = testSession({ id: 'existing', status: 'error' });
     vi.mocked(api.sessionResume).mockResolvedValue(session);
-    const message = 'Could not read session metadata. Check storage access and try Resume again.';
+    const message = 'Could not read thread metadata. Check storage access and try Resume again.';
     vi.mocked(api.sessionOpen).mockImplementationOnce(async () => {
       useSessionStore.getState().applyEvents(session.id, [], { closed: true, error: message });
     });

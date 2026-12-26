@@ -172,7 +172,7 @@ function Tokens({ summary, period, nameOf, colors }: { summary: UsageSummary; pe
         <dl className="grid grid-flow-col grid-rows-[auto_auto] items-baseline gap-x-6">
           {[
             { label: 'Tokens processed', value: <Count value={totals.processed} />, size: 'text-3xl' },
-            { label: 'Sessions', value: exact.format(totals.sessions), size: 'text-xl' },
+            { label: 'Threads', value: exact.format(totals.sessions), size: 'text-xl' },
             { label: 'Cache hit rate', value: totals.cacheHitRate == null ? '—' : percent(totals.cacheHitRate), size: 'text-xl' },
           ].map(({ label, value, size }) => (
             <div key={label} className="contents">
@@ -233,7 +233,7 @@ function Breakdown({ title, items }: { title: string; items: BreakdownItem[] }) 
             <th scope="col" className="pb-2 text-left font-medium">Name</th>
             <th scope="col" className="w-18 pb-2 text-right font-medium">Tokens</th>
             <th scope="col" className="w-40 pb-2 text-right font-medium">Share</th>
-            <th scope="col" className="w-18 pb-2 text-right font-medium">Sessions</th>
+            <th scope="col" className="w-18 pb-2 text-right font-medium">Threads</th>
           </tr>
         </thead>
         <tbody>

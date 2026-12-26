@@ -245,7 +245,7 @@ describe('sign-in and update', () => {
     const claude = within(details());
     fireEvent.click(await claude.findByRole('button', { name: 'Change account' }));
     const dialog = await screen.findByRole('dialog', { name: 'Sign in to Claude with another account?' });
-    expect(within(dialog).getByText('The sessions of Claude and the claude command in a terminal go on with the new account. To keep both accounts, add a provider with a folder of its own.')).toBeTruthy();
+    expect(within(dialog).getByText('The threads of Claude and the claude command in a terminal go on with the new account. To keep both accounts, add a provider with a folder of its own.')).toBeTruthy();
     expect(api.providerSignIn).not.toHaveBeenCalled();
 
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -447,7 +447,7 @@ describe('settings', () => {
     const remove = personal.getByRole('button', { name: 'Remove Personal' });
     fireEvent.click(remove);
     let dialog = within(await screen.findByRole('alertdialog', { name: 'Remove Personal?' }));
-    expect(dialog.getByText('Its settings and secret values are deleted. The folder /home/.claude-personal stays, with the account signed in. Its sessions can only go on with another provider. Agents that run with it go on until they end.')).toBeTruthy();
+    expect(dialog.getByText('Its settings and secret values are deleted. The folder /home/.claude-personal stays, with the account signed in. Its threads can only go on with another provider. Agents that run with it go on until they end.')).toBeTruthy();
     fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(document.activeElement).toBe(remove));
     expect(api.providerRemove).not.toHaveBeenCalled();

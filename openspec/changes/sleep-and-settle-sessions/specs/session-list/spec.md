@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: The sidebar lists the sessions of the selected project
-The sidebar SHALL list the sessions of the selected project and of no other project, with the drafts of the project above them. It SHALL mark the session or the draft on view, also for assistive technology, and "New session" while an empty chat is on view. A session SHALL stay in the list until the user settles it, whether its agent runs, sleeps or has ended, also after the app restarts.
+The sidebar SHALL list the sessions of the selected project and of no other project, with the drafts of the project above them. It SHALL mark the session or the draft on view, also for assistive technology, and "New thread" while an empty chat is on view. A session SHALL stay in the list until the user settles it, whether its agent runs, sleeps or has ended, also after the app restarts.
 
 #### Scenario: Two projects with sessions
 - **WHEN** two projects are open and each has sessions
@@ -124,7 +124,7 @@ The settle control of a row SHALL end the session's agent, take the session out 
 
 #### Scenario: Screen reader reads the control
 - **WHEN** assistive technology reads the settle control of the session "Final task"
-- **THEN** it announces "Settle session Final task"
+- **THEN** it announces "Settle thread Final task"
 
 #### Scenario: Session on view settled
 - **WHEN** the user settles the session that is on view

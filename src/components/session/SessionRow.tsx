@@ -62,7 +62,7 @@ export function SessionRow({ session, place, pull, onView, toggle }: {
           <button type="button" aria-current={onView ? 'page' : undefined} onClick={select} className={titleClass(onView)}>
             <TruncatedText className="min-w-0 flex-1 truncate">{title}</TruncatedText>
             {' '}
-            {closing ? <Spinner label="Settling session" className={BUSY} />
+            {closing ? <Spinner label="Settling thread" className={BUSY} />
               : <StatusDot status={state} label={state === 'idle' ? '' : asksAside && live?.state !== 'blocked' ? 'A side chat waits for you' : undefined} className={ROBOT} />}
           </button>
           {toggle}
@@ -73,7 +73,7 @@ export function SessionRow({ session, place, pull, onView, toggle }: {
               <span aria-hidden="true">{timeShort(time)}</span>
               <span className="sr-only">{timeAgo(time)}</span>
             </time>
-            <Button data-close-session variant="muted" size="icon-sm" disabled={closing} aria-label={`Settle session ${title}`} title="Settle session"
+            <Button data-close-session variant="muted" size="icon-sm" disabled={closing} aria-label={`Settle thread ${title}`} title="Settle thread"
               className={CLOSE} onClick={() => requestClose(qc, session)}>
               <Archive />
             </Button>
@@ -146,9 +146,9 @@ export function SettledRow({ session, place, onView }: { session: Session; place
           <span aria-hidden="true">{timeShort(time)}</span>
           <span className="sr-only">{timeAgo(time)}</span>
         </time>
-        <Button data-unsettle-session variant="muted" size="icon-sm" disabled={unsettle.isPending} aria-label={`Unsettle session ${title}`} title="Unsettle session"
+        <Button data-unsettle-session variant="muted" size="icon-sm" disabled={unsettle.isPending} aria-label={`Unsettle thread ${title}`} title="Unsettle thread"
           className={cn(CLOSE, unsettle.isPending && 'opacity-100 disabled:opacity-100')} onClick={() => unsettle.mutate()}>
-          {unsettle.isPending ? <Spinner label="Unsettling session" /> : <ArchiveRestore />}
+          {unsettle.isPending ? <Spinner label="Unsettling thread" /> : <ArchiveRestore />}
         </Button>
       </span>
     </div>
@@ -159,7 +159,7 @@ export function SettledRow({ session, place, onView }: { session: Session; place
 function draftTitle(draft?: { text: string; images: unknown[] }) {
   const line = draft?.text.trim().split('\n', 1)[0].trim();
   const count = draft?.images.length ?? 0;
-  return line ? line.slice(0, 80) : count ? `${count} attachment${count === 1 ? '' : 's'}` : 'New session';
+  return line ? line.slice(0, 80) : count ? `${count} attachment${count === 1 ? '' : 's'}` : 'New thread';
 }
 
 /** The row of a draft: a new session chat with a message that was not sent. Where it runs is above its message. */

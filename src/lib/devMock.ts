@@ -540,7 +540,7 @@ export function installDevMock() {
             let tree = place.kind === 'worktree' ? trees.find(({ path }) => path === place.path) : undefined;
             if (place.kind !== 'project' && !tree) {
               const named = place.kind === 'named_branch';
-              const branch = named ? `feat/${place.words.toLowerCase().split(' ').slice(0, 3).join('-') || 'session'}` : 'branch' in place ? place.branch : '';
+              const branch = named ? `feat/${place.words.toLowerCase().split(' ').slice(0, 3).join('-') || 'thread'}` : 'branch' in place ? place.branch : '';
               if (named) void tell('name', 'running');
               if (place.kind !== 'branch') void tell('fetch', 'running', 'origin/main');
               await wait(1500);
@@ -670,7 +670,7 @@ export function installDevMock() {
             // The first try in this session fails, like an agent that does not start.
             if (id === 's5' && !session.earlier_threads.length) {
               session.earlier_threads = [{ engine, provider_id: provider, engine_session_id: null }];
-              return reject({ code: 'agent_switch_failed', message: 'The agent did not start, so the session keeps the one it had. Codex did not answer.' });
+              return reject({ code: 'agent_switch_failed', message: 'The agent did not start, so the thread keeps the one it had. Codex did not answer.' });
             }
             const { engine: from, provider_id: left, status } = session;
             Object.assign(session, {
@@ -763,7 +763,7 @@ export function installDevMock() {
           if (!target.startsWith(`${folder}/`)) {
             const external = !!a.allowExternal && target === EXTERNAL_DRAFT;
             if (cmd === 'session_file_exists') return external;
-            if (!external) throw new Error('The file is outside the folder of this session.');
+            if (!external) throw new Error('The file is outside the folder of this thread.');
             return { projectId, path: EXTERNAL_DRAFT, document: { text: '# External draft\n', writable: false } };
           }
           const relative = target.slice(folder.length + 1);

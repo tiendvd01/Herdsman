@@ -245,7 +245,7 @@ describe('SettingsDialog', () => {
     await waitFor(() => expect(names.value).toBe('Short names.'));
     const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
     expect(button('Reset to default').disabled).toBe(true);
-    fireEvent.change(screen.getByRole('combobox', { name: 'New sessions start in' }), { target: { value: 'worktree' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'New threads start in' }), { target: { value: 'worktree' } });
     await waitFor(() => expect(api.projectSettingsSet).toHaveBeenLastCalledWith('alpha', { new_worktree: true, branch_instructions: null, ...cleanup }));
     fireEvent.change(names, { target: { value: 'Use team/' } });
     fireEvent.click(button('Save instructions'));
@@ -262,7 +262,7 @@ describe('SettingsDialog', () => {
     // A control keeps the focus while its change is saved.
     const merged = rules.getByRole<HTMLInputElement>('checkbox', { name: 'When the pull request of the branch is merged' });
     expect([merged.checked, merged.closest('fieldset')!.disabled]).toEqual([true, false]);
-    const unused = rules.getByRole<HTMLSelectElement>('combobox', { name: 'When no session used the worktree' });
+    const unused = rules.getByRole<HTMLSelectElement>('combobox', { name: 'When no thread used the worktree' });
     fireEvent.change(unused, { target: { value: '7' } });
     await waitFor(() => expect(lastSettings()).toMatchObject({ delete_merged: true, delete_after_days: 7 }));
     fireEvent.change(unused, { target: { value: '' } });
@@ -275,7 +275,7 @@ describe('SettingsDialog', () => {
     await waitFor(() => expect(lastSettings()).toMatchObject({ delete_merged: false, delete_after_days: 30 }));
     fireEvent.click(rules.getByRole('checkbox', { name: 'When the pull request of the branch is merged' }));
     await waitFor(() => expect(lastSettings()).toMatchObject({ delete_merged: true, delete_after_days: 30 }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Preselect “Also delete the worktree” when I settle its last session' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Preselect “Also delete the worktree” when I settle its last thread' }));
     await waitFor(() => expect(lastSettings()).toMatchObject({ delete_on_close: true, delete_merged: true, new_worktree: true }));
 
     const action = within(await screen.findByRole('list', { name: 'Actions' })).getByRole('button', { name: 'Edit Worktree setup' });

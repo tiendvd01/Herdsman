@@ -59,7 +59,7 @@ export function ProjectSkillsSection({ projectId }: { projectId: string }) {
       {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
       {catalog.data && (
         <>
-          <p className="text-xs text-muted-foreground">Enabled skills apply to new Claude sessions in this project.</p>
+          <p className="text-xs text-muted-foreground">Enabled skills apply to new Claude threads in this project.</p>
           {rows?.length === 0 && <p className="text-sm text-muted-foreground">{term ? 'No matching skills.' : 'No skills found. Add a folder containing skill directories.'}</p>}
           <ul className="divide-y divide-border">
             {rows?.map((skill) => (
@@ -116,7 +116,7 @@ export function ProjectSkillsSection({ projectId }: { projectId: string }) {
         open={!!remove}
         onOpenChange={(open) => { if (!open) setRemove(undefined); }}
         title="Remove skill source?"
-        description={remove?.names.length ? `This turns off these skills for future sessions: ${remove.names.join(', ')}.` : pathLabel(remove?.path ?? '')}
+        description={remove?.names.length ? `This turns off these skills for future threads: ${remove.names.join(', ')}.` : pathLabel(remove?.path ?? '')}
         confirmLabel="Remove source"
         destructive
         onConfirm={() => {

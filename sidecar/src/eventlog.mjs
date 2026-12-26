@@ -13,7 +13,7 @@ function logError(code, message) {
 }
 
 function parseRecord(bytes, offset, terminated) {
-  const corrupt = () => logError('corrupt', `Session history contains a damaged record at byte ${offset}. History may be incomplete.`);
+  const corrupt = () => logError('corrupt', `Thread history contains a damaged record at byte ${offset}. History may be incomplete.`);
   let text;
   try {
     text = utf8.decode(bytes);
@@ -61,19 +61,19 @@ export class EventLog {
       }
       else if (last && !last.terminated) fs.appendFileSync(this.file, '\n', { mode: 0o600 });
     } catch {
-      throw logError('write', 'Could not repair the end of session history. Check storage access and try Resume again.');
+      throw logError('write', 'Could not repair the end of thread history. Check storage access and try Resume again.');
     }
   }
 
   /** Ghi một event, trả về event đã gán seq. */
   append(type, fields = {}) {
-    if (this.writeFailed) throw logError('write', 'Session history needs recovery before writing. Try Resume again.');
+    if (this.writeFailed) throw logError('write', 'Thread history needs recovery before writing. Try Resume again.');
     const seq = this.seq + 1;
     const event = { seq, ts: Date.now(), type, ...fields };
     event.seq = seq;
     const bytes = Buffer.from(JSON.stringify(event) + '\n');
     if (bytes.length > MAX_RECORD_BYTES + 1) {
-      throw logError('record_too_large', `Session history record ${seq} exceeds the supported size.`);
+      throw logError('record_too_large', `Thread history record ${seq} exceeds the supported size.`);
     }
     let fd;
     let offset;
@@ -86,7 +86,7 @@ export class EventLog {
         try { fs.ftruncateSync(fd, offset); } catch { this.writeFailed = true; }
       }
       recordDiagnostic(this.dir, 'runtime_event_write_failed', seq);
-      throw logError('write', 'Could not save the session event. Check free space and storage access.');
+      throw logError('write', 'Could not save the thread event. Check free space and storage access.');
     } finally {
       if (fd !== undefined) fs.closeSync(fd);
     }
@@ -119,7 +119,7 @@ export class EventLog {
           if (size) {
             const record = parseRecord(Buffer.concat(fragments, size), offset, false);
             if (record.event && record.event.seq <= lastSeq) {
-              throw logError('corrupt', `Session history contains an out-of-order record at byte ${offset}.`);
+              throw logError('corrupt', `Thread history contains an out-of-order record at byte ${offset}.`);
             }
             yield record;
           }
@@ -132,7 +132,7 @@ export class EventLog {
           const fragment = bytes.subarray(start, newline === -1 ? count : newline);
           size += fragment.length;
           if (size > MAX_RECORD_BYTES) {
-            throw logError('record_too_large', `Session history record at byte ${offset} exceeds the supported size.`);
+            throw logError('record_too_large', `Thread history record at byte ${offset} exceeds the supported size.`);
           }
           if (newline === -1) {
             fragments.push(fragment);
@@ -142,7 +142,7 @@ export class EventLog {
           const record = parseRecord(recordBytes, offset, true);
           if (record.event) {
             if (record.event.seq <= lastSeq) {
-              throw logError('corrupt', `Session history contains an out-of-order record at byte ${offset}.`);
+              throw logError('corrupt', `Thread history contains an out-of-order record at byte ${offset}.`);
             }
             lastSeq = record.event.seq;
           }
@@ -155,7 +155,7 @@ export class EventLog {
       }
     } catch (error) {
       if (error.code?.startsWith('eventlog_')) throw error;
-      throw logError('read', 'Could not read session history. Check storage access and try again.');
+      throw logError('read', 'Could not read thread history. Check storage access and try again.');
     } finally {
       if (fd !== undefined) fs.closeSync(fd);
     }
@@ -172,7 +172,7 @@ export function readMeta(dir) {
     text = fs.readFileSync(path.join(dir, 'meta.json'));
   } catch (error) {
     if (error.code === 'ENOENT') return undefined;
-    throw metadataError('metadata_read', 'Could not read session metadata. Check storage access and try Resume again.');
+    throw metadataError('metadata_read', 'Could not read thread metadata. Check storage access and try Resume again.');
   }
   try {
     const value = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(text));
@@ -184,7 +184,7 @@ export function readMeta(dir) {
   } catch {
     // Malformed JSON follows the same recovery path as invalid fields.
   }
-  throw metadataError('metadata_corrupt', 'Session metadata is damaged. Resume to check recovery options.');
+  throw metadataError('metadata_corrupt', 'Thread metadata is damaged. Resume to check recovery options.');
 }
 
 export function writeMeta(dir, meta) {
@@ -196,6 +196,6 @@ export function writeMeta(dir, meta) {
     fs.renameSync(staged, target);
   } catch {
     try { fs.unlinkSync(staged); } catch {}
-    throw metadataError('metadata_write', 'Could not save session metadata. Check free space and storage permissions, then try Resume again.');
+    throw metadataError('metadata_write', 'Could not save thread metadata. Check free space and storage permissions, then try Resume again.');
   }
 }

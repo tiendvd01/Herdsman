@@ -17,6 +17,10 @@ Install workspace dependencies with `pnpm install`.
 
 Use two-space indentation in TypeScript and JavaScript and follow the surrounding Rust style. Name React component files in PascalCase, hooks with a `use` prefix, and Rust modules and functions in snake_case. Use the existing `@/` frontend import alias and shared UI primitives. Keep Tauri command signatures and their frontend bindings in sync when changing the API.
 
+## Words in the App
+
+In every text that the user or an agent reads, a conversation is a thread, and a session is a run of Claude or Codex, as in “Stop agent session?”. The code, the database, stored IDs and the specs call the conversation a session. Give a new text the word of the app and a new name in the code the word of the code. See the spec `vocabulary`.
+
 ## Testing
 
 Run `pnpm test` for Vitest and React Testing Library tests in `tests/unit/`. Use `*.test.ts` or `*.test.tsx` filenames. Run `pnpm --dir sidecar test` for Node.js tests in `sidecar/test/`, including `*.contract.test.mjs` files. Run `cargo test --manifest-path src-tauri/Cargo.toml` for Rust tests. Cover the behavior your change affects, including regressions at the frontend, backend, or sidecar boundary as applicable.

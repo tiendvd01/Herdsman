@@ -179,7 +179,7 @@ export function SessionTasks({ session, items, workers = [] }: {
             {expanded ? <ChevronDown /> : <ChevronUp />}
           </Button>
           {expanded && (
-            <div id={rosterId} role="region" aria-label="Session tasks"
+            <div id={rosterId} role="region" aria-label="Thread tasks"
               className="mb-1.5 max-h-[min(14rem,32dvh)] w-full max-w-xl overflow-y-auto overscroll-contain rounded-lg border-[1.5px] border-edge bg-code p-1.5">
               {finishedWorkers.length > 0 && (
                 <div>

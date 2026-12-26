@@ -11,7 +11,7 @@ export const shortcuts = [
   { id: 'palette', label: 'Command Palette', defaultKey: key('KeyK') },
   { id: 'settings', label: 'Open Settings', defaultKey: key('Comma') },
   { id: 'add-project', label: 'Add Project', defaultKey: key('KeyO') },
-  { id: 'new-session', label: 'New Session', defaultKey: key('KeyN') },
+  { id: 'new-session', label: 'New Thread', defaultKey: key('KeyN') },
   { id: 'new-note', label: 'New Note', defaultKey: key('Shift+KeyN') },
   { id: 'open-in-zed', label: 'Open in Zed', defaultKey: key('KeyG') },
   { id: 'theme', label: 'Toggle Theme', defaultKey: key('Shift+KeyL') },
@@ -26,7 +26,7 @@ export const shortcuts = [
   { id: 'text-out', label: 'Decrease Text Size', defaultKey: `Alt+${key('Minus')}` },
   { id: 'text-reset', label: 'Reset Text Size', defaultKey: `Alt+${key('Digit0')}` },
   ...tabPositions.map((position) => ({ id: `tab-${position}` as const, label: `Switch to Project ${position}`, defaultKey: key(`Digit${position}`) })),
-  { id: 'close-tab', label: 'Close Terminal or Tab, Settle Session', defaultKey: key('KeyW') },
+  { id: 'close-tab', label: 'Close Terminal or Tab, Settle Thread', defaultKey: key('KeyW') },
 ] as const;
 
 export type ShortcutId = (typeof shortcuts)[number]['id'];

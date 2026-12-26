@@ -292,7 +292,7 @@ describe('ModelSwitcher', () => {
     it('keeps its own provider locked without asking for a list, and offers the others', async () => {
       renderPicker('claude-opus-5-5', false, { reasoning_effort: 'high' }, false, true);
       fireEvent.click(screen.getByRole('button', { name: 'Model: Opus 5.5, High effort, Permissions: Ask' }));
-      expect(await screen.findByText('Resume the session to change its model.')).toBeTruthy();
+      expect(await screen.findByText('Resume the thread to change its model.')).toBeTruthy();
       const [option, ...more] = screen.getAllByRole('option');
       expect([option.textContent, option.getAttribute('aria-selected'), option.getAttribute('aria-disabled'), more.length]).toEqual(['Opus 5.5', 'true', 'true', 0]);
       expect(within(screen.getByRole('group', { name: 'Reasoning level' })).getAllByRole<HTMLButtonElement>('button').map(({ textContent, disabled }) => [textContent, disabled]))
@@ -321,7 +321,7 @@ describe('ModelSwitcher', () => {
     it('leaves a worker with its provider while that one can be resumed', async () => {
       renderPicker('claude-opus-5-5', false, { coordinator_id: 's0' }, false, true);
       fireEvent.click(screen.getByRole('button', { name: /^Model: / }));
-      expect(await screen.findByText('Resume the session to change its model.')).toBeTruthy();
+      expect(await screen.findByText('Resume the thread to change its model.')).toBeTruthy();
       expect(rail('Codex').getAttribute('aria-disabled')).toBe('true');
     });
 
@@ -360,14 +360,14 @@ describe('ModelSwitcher', () => {
     renderPicker();
     await openPicker('Opus 5.5');
     expect(speed('Fast').disabled).toBe(true);
-    expect(screen.getByText('Restart this session to use fast mode.')).toBeTruthy();
+    expect(screen.getByText('Restart the agent session to use fast mode.')).toBeTruthy();
   });
 
   it('says why an agent cannot switch models', async () => {
-    vi.mocked(api.sessionListModels).mockRejectedValue({ code: 'unsupported', message: 'Restart this session to switch models' });
+    vi.mocked(api.sessionListModels).mockRejectedValue({ code: 'unsupported', message: 'Restart the agent session to switch models' });
     renderPicker();
     fireEvent.click(button('Opus 5.5'));
-    expect((await screen.findByRole('alert')).textContent).toContain('Restart this session to switch models');
+    expect((await screen.findByRole('alert')).textContent).toContain('Restart the agent session to switch models');
     expect(screen.queryByRole('option')).toBeNull();
   });
 

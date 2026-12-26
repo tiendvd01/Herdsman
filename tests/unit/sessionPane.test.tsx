@@ -101,7 +101,7 @@ it('shows one session with its title, where it works and its menu, without tabs'
   renderPane();
   expect((await screen.findByRole('heading', { level: 1 })).textContent).toBe('First');
   expect(titleLine().getByText('Project folder')).toBeTruthy();
-  expect(titleLine().getByRole('button', { name: 'Options for session First' })).toBeTruthy();
+  expect(titleLine().getByRole('button', { name: 'Options for thread First' })).toBeTruthy();
   expect(titleLine().getByRole('button', { name: /sidebar$/ })).toBeTruthy();
   expect(screen.queryByRole('tab')).toBeNull();
 
@@ -111,9 +111,9 @@ it('shows one session with its title, where it works and its menu, without tabs'
   expect(await titleLine().findByText('fix-login-again')).toBeTruthy();
 
   showSession('p1', null);
-  expect(title().textContent).toBe('New session');
+  expect(title().textContent).toBe('New thread');
   expect(screen.getByText('New session chat')).toBeTruthy();
-  expect(titleLine().queryByRole('button', { name: /^Options for session/ })).toBeNull();
+  expect(titleLine().queryByRole('button', { name: /^Options for thread/ })).toBeNull();
 });
 
 it('keeps the sessions that were on view mounted, but out of reach', async () => {
@@ -166,8 +166,8 @@ it.each([['open', false], ['stopped', true]])('continues in the project folder w
   sessions = [testSession({ id: 's1', title: 'First', status: ended ? 'done' : 'idle', work_dir: WORKTREE, worktree: true, branch: 'fix-login', folder_missing: true })];
   stopped = ended ? ['s1'] : [];
   renderPane();
-  expect(await screen.findByText('The folder of this session no longer exists')).toBeTruthy();
-  expect(await screen.findByText('The session continues in the project folder.')).toBeTruthy();
+  expect(await screen.findByText('The folder of this thread no longer exists')).toBeTruthy();
+  expect(await screen.findByText('The thread continues in the project folder.')).toBeTruthy();
   expect(screen.getByText('Answer in s1')).toBeTruthy();
   expect(titleLine().queryByText('Project folder')).toBeNull();
   expect(sent('session_resume')).toEqual([]);
@@ -178,7 +178,7 @@ it.each([['open', false], ['stopped', true]])('continues in the project folder w
   expect(sent('session_resume', 'session_prompt_queue').map(({ command }) => command)).toEqual(['session_resume', 'session_prompt_queue']);
   expect(sent('session_prompt_queue')[0].args).toMatchObject({ id: 's1', action: { kind: 'enqueue', text: 'Go on' } });
   expect(titleLine().getByText('Project folder')).toBeTruthy();
-  expect(screen.queryByText('The folder of this session no longer exists')).toBeNull();
+  expect(screen.queryByText('The folder of this thread no longer exists')).toBeNull();
 });
 
 it('says that a deleted worktree is made again', async () => {
@@ -186,9 +186,9 @@ it('says that a deleted worktree is made again', async () => {
   sessions = [testSession({ id: 's1', title: 'First', status: 'done', work_dir: WORKTREE, worktree: true, branch: 'fix-login', folder_missing: true })];
   stopped = ['s1'];
   renderPane();
-  expect(await screen.findByText('The worktree of this session was deleted')).toBeTruthy();
+  expect(await screen.findByText('The worktree of this thread was deleted')).toBeTruthy();
   expect(screen.getByText('It is made again from fix-signup when you continue.')).toBeTruthy();
-  expect(screen.queryByText('The session continues in the project folder.')).toBeNull();
+  expect(screen.queryByText('The thread continues in the project folder.')).toBeNull();
   expect(messageBox().disabled).toBe(false);
 });
 
@@ -197,7 +197,7 @@ it('can only be read when the project folder is gone too', async () => {
   sessions = [testSession({ id: 's1', title: 'First', status: 'done', work_dir: WORKTREE, worktree: true, branch: 'fix-login', folder_missing: true })];
   stopped = ['s1'];
   renderPane();
-  expect(await screen.findByText('The session cannot continue without the project folder.')).toBeTruthy();
+  expect(await screen.findByText('The thread cannot continue without the project folder.')).toBeTruthy();
   expect(screen.getByText('Answer in s1')).toBeTruthy();
   expect(messageBox().disabled).toBe(true);
   expect(messageBox().placeholder).toBe('The project folder no longer exists.');
@@ -289,7 +289,7 @@ it('says which step of a wake failed, and keeps the message', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Send' }));
   const failed = await screen.findByRole('status', { name: 'Starting the agent' });
   await waitFor(() => expect(within(failed).getAllByRole('listitem').map((item) => item.textContent))
-    .toEqual(['Starting the hc terminal', 'Starting the agent', 'Resuming the Codex thread: The thread is gone.']));
+    .toEqual(['Starting the hc terminal', 'Starting the agent', 'Resuming the Codex session: The thread is gone.']));
   expect(within(failed).getByLabelText('Failed')).toBeTruthy();
   expect(messageBox().value).toBe('Once more');
   expect(sent('session_prompt_queue')).toEqual([]);

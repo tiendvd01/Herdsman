@@ -56,10 +56,10 @@ function Question({ session }: { session: Session }) {
       description={[
         active && `The agent ${state === 'working' ? 'is working' : 'waits for your answer'} and will be stopped.`,
         activeAside > 0 && (activeAside === 1 ? 'A side chat is still going on and ends too.' : `${activeAside} side chats are still going on and end too.`),
-        last && 'No other session works in this worktree.',
-        session.title && 'The session stays in Settled, where a message continues it.',
+        last && 'No other thread works in this worktree.',
+        session.title && 'The thread stays in Settled, where a message continues it.',
       ].filter(Boolean).join(' ')}
-      confirmLabel={deleteWorktree ? 'Settle and delete worktree' : active || activeAside ? 'Stop and settle' : 'Settle session'}
+      confirmLabel={deleteWorktree ? 'Settle and delete worktree' : active || activeAside ? 'Stop and settle' : 'Settle thread'}
       onConfirm={() => close.mutate()}
       onCloseAutoFocus={(event) => {
         event.preventDefault();

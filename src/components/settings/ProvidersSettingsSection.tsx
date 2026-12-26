@@ -37,7 +37,7 @@ export function ProvidersSettingsSection() {
     <div className="@container flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-muted-foreground">
-          The accounts that sessions run with. <span role="status">{checkedAt ? `Checked at ${clockTime(checkedAt)}.` : 'Checking…'}</span>
+          The accounts that threads run with. <span role="status">{checkedAt ? `Checked at ${clockTime(checkedAt)}.` : 'Checking…'}</span>
         </p>
         <div className="flex gap-2">
           <Button variant="outline" size="sm" disabled={checking} onClick={() => {

@@ -24,7 +24,7 @@ export function StartSteps({ chat, steps }: { chat: string; steps: NewSession['s
   });
   // In the project folder there is nothing to do but to start the agent.
   if (!shown.some(({ step }) => step !== 'agent')) {
-    return <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner /> Starting the session…</p>;
+    return <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner /> Starting the thread…</p>;
   }
 
   async function cancel() {
@@ -39,7 +39,7 @@ export function StartSteps({ chat, steps }: { chat: string; steps: NewSession['s
 
   return (
     <div className="flex max-w-full flex-col items-center gap-4">
-      <StepList label="Starting the session" shown={shown} />
+      <StepList label="Starting the thread" shown={shown} />
       {!steps.agent && <Button size="sm" variant="outline" disabled={cancelling} onClick={() => void cancel()}>{cancelling ? 'Cancelling…' : 'Cancel'}</Button>}
     </div>
   );
@@ -50,7 +50,7 @@ const WAKE_LABELS: [WakeStep, (session: Session, detail: string) => string][] = 
   ['terminal', () => 'Starting the hc terminal'],
   ['agent', () => 'Starting the agent'],
   ['engine', ({ engine, engine_session_id: thread }) => engine === 'codex'
-    ? thread ? 'Resuming the Codex thread' : 'Starting Codex'
+    ? thread ? 'Resuming the Codex session' : 'Starting Codex'
     : thread ? 'Resuming the Claude session' : 'Starting Claude'],
 ];
 

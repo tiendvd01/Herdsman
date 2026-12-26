@@ -208,13 +208,13 @@ function Attention({ states }: { states: SessionStatus[] }) {
     return (
       <Count attention>
         <span aria-hidden="true">{waiting}</span>
-        <span className="sr-only">{waiting === 1 ? '1 session waits for an answer' : `${waiting} sessions wait for an answer`}</span>
+        <span className="sr-only">{waiting === 1 ? '1 thread waits for an answer' : `${waiting} threads wait for an answer`}</span>
       </Count>
     );
   }
-  if (states.includes('working')) return <StatusDot status="working" label="A session is working" />;
-  if (states.includes('error')) return <StatusDot status="error" label="A session has failed" />;
-  if (states.includes('done')) return <StatusDot status="done" label="A session has finished" />;
+  if (states.includes('working')) return <StatusDot status="working" label="A thread is working" />;
+  if (states.includes('error')) return <StatusDot status="error" label="A thread has failed" />;
+  if (states.includes('done')) return <StatusDot status="done" label="A thread has finished" />;
   return null;
 }
 

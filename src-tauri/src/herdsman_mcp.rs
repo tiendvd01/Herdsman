@@ -100,7 +100,7 @@ async fn dispatch(st: &Arc<AppState>, request: Request) -> AppResult<Value> {
     let unauthorized = || {
         AppError::new(
             "unauthorized",
-            "Herdsman MCP credentials are invalid. Resume this session in Herdsman.",
+            "Herdsman MCP credentials are invalid. Resume this thread in Herdsman.",
         )
     };
     if request.session.len() != 26
@@ -124,7 +124,7 @@ async fn dispatch(st: &Arc<AppState>, request: Request) -> AppResult<Value> {
     if !session.listed || project.missing {
         return Err(AppError::new(
             "session_unavailable",
-            "This session was closed in Herdsman, or its project folder no longer exists.",
+            "This thread was closed in Herdsman, or its project folder no longer exists.",
         ));
     }
 
@@ -134,7 +134,7 @@ async fn dispatch(st: &Arc<AppState>, request: Request) -> AppResult<Value> {
         }
         "project_context" => Ok(json!({
             "project": { "id": project.id, "name": project.name, "path": project.path },
-            "session": {
+            "thread": {
                 "id": session.id,
                 "path": session.work_dir,
                 "branch": crate::git::current_branch(Path::new(&session.work_dir)).await,
@@ -172,7 +172,7 @@ async fn dispatch(st: &Arc<AppState>, request: Request) -> AppResult<Value> {
             let created =
                 create_session(st, &project.id, place, &session.provider_id, None, title, None).await?;
             Ok(json!({
-                "session_id": created.id,
+                "thread_id": created.id,
                 "branch": created.branch,
                 "path": created.work_dir,
             }))
@@ -271,7 +271,7 @@ mod tests {
             }
             const context = await client.callTool({ name: 'project_context' });
             assert.equal(context.structuredContent.git.default_branch, 'main');
-            assert.equal(context.structuredContent.session.branch, 'main');
+            assert.equal(context.structuredContent.thread.branch, 'main');
             const workers = await client.callTool({ name: 'worker_list' });
             assert.deepEqual(workers.structuredContent, { workers: [] });
             const invalidWorker = await client.callTool({
@@ -298,7 +298,7 @@ mod tests {
         );
         let result: Value = serde_json::from_slice(&output.stdout).unwrap();
         let created =
-            store::session_get(&st.db.lock(), result["session_id"].as_str().unwrap()).unwrap();
+            store::session_get(&st.db.lock(), result["thread_id"].as_str().unwrap()).unwrap();
         if let Some(terminal) = &created.hc_terminal {
             let hc = st.hc().unwrap();
             let _ = hc.kill(terminal).await;

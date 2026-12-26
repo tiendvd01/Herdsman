@@ -52,7 +52,7 @@ fn prepare_session_storage(st: &AppState, s: &Session, fresh: bool) -> AppResult
 
 pub async fn spawn_sidecar(st: &AppState, s: &Session) -> AppResult<Terminal> {
     match UnixStream::connect(st.sock_path(&s.id)).await {
-        Ok(_) => return Err(AppError::new("session_busy", "A running agent still owns this session. Try again shortly.")),
+        Ok(_) => return Err(AppError::new("session_busy", "A running agent still owns this thread. Try again shortly.")),
         Err(error) if matches!(error.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused) => {}
         Err(error) => return Err(error.into()),
     }
@@ -207,7 +207,7 @@ async fn connect(st: &AppState, sid: &str, attempts: u32) -> AppResult<UnixStrea
     if let (Some(hc), Some(address)) = (&st.hc, terminal) {
         // The sidecar may be unable to write even the error marker when storage is full.
         if hc.get(&address).await.is_ok_and(|term| term.exit_code == Some(74)) {
-            return Err(AppError::new("metadata_startup", "Could not read or save session metadata. Check storage access and free space, then try Resume again."));
+            return Err(AppError::new("metadata_startup", "Could not read or save thread metadata. Check storage access and free space, then try Resume again."));
         }
     }
     Err(AppError::new("sidecar_unreachable", format!("Could not connect to the agent: {last}")))
@@ -251,7 +251,7 @@ pub fn lock_session_lifecycle(st: &AppState, session: &Session) -> AppResult<Fil
     match lock.try_lock() {
         Ok(()) => Ok(lock),
         Err(std::fs::TryLockError::WouldBlock) => Err(AppError::new(
-            "session_busy", "The session is already starting or stopping. Try again shortly.",
+            "session_busy", "The thread is already starting or stopping. Try again shortly.",
         )),
         Err(std::fs::TryLockError::Error(error)) => Err(error.into()),
     }
@@ -289,11 +289,11 @@ fn invalid_frame() -> AppError {
 }
 
 fn protocol_mismatch() -> AppError {
-    AppError::new("proto_mismatch", "The agent uses an unsupported protocol version. Resume the session with the current Herdsman version.")
+    AppError::new("proto_mismatch", "The agent uses an unsupported protocol version. Resume the thread with the current Herdsman version.")
 }
 
 fn unsupported_event() -> AppError {
-    AppError::new("agent_event_unsupported", "This session contains an unsupported required update. Update Herdsman to continue.")
+    AppError::new("agent_event_unsupported", "This thread contains an unsupported required update. Update Herdsman to continue.")
 }
 
 fn reply_error(reply: &Value) -> AppError {
@@ -332,11 +332,11 @@ async fn exchange_agent_hello(
             return Err(protocol_mismatch());
         }
         if reply["session_id"] != sid {
-            return Err(AppError::new("agent_session_mismatch", "The agent belongs to a different session. Reconnect to the original session."));
+            return Err(AppError::new("agent_session_mismatch", "The agent belongs to a different thread. Reconnect to the original thread."));
         }
         // A sidecar from before providers names only its engine.
         if reply["provider_id"].as_str().or(reply["engine"].as_str()).is_some_and(|owner| owner != provider) {
-            return Err(AppError::new("provider_other", "The agent of this session runs with another account. Resume the session to start it with the right one."));
+            return Err(AppError::new("provider_other", "The agent of this thread runs with another account. Resume the thread to start it with the right one."));
         }
         Ok(reply)
     };
@@ -482,11 +482,11 @@ async fn deliver_events(
         // Disconnect the socket on timeout. Keep this single batch pending until
         // the GUI returns, so retries cannot enqueue more batches into the webview.
         match tokio::time::timeout(GUI_ACK_TIMEOUT, &mut ack).await {
-            Ok(result) => return result.map_err(|_| AppError::new("view_replaced", "The session view was replaced.")),
+            Ok(result) => return result.map_err(|_| AppError::new("view_replaced", "The thread view was replaced.")),
             Err(_) => stalled.notify_one(),
         }
     }
-    ack.await.map_err(|_| AppError::new("view_replaced", "The session view was replaced."))
+    ack.await.map_err(|_| AppError::new("view_replaced", "The thread view was replaced."))
 }
 
 // A stopped agent has no socket. The transcript is still available on disk.
@@ -507,7 +507,7 @@ async fn read_saved_history<F>(
 where
     F: std::future::Future<Output = AppResult<()>>,
 {
-    let read_error = |_| AppError::new("eventlog_read", "Could not read session history. Check storage access and try again.");
+    let read_error = |_| AppError::new("eventlog_read", "Could not read thread history. Check storage access and try again.");
     let file = match tokio::fs::File::open(path).await {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -531,12 +531,12 @@ where
         offset += bytes;
         let terminated = line.last() == Some(&b'\n');
         if bytes > HISTORY_BATCH_BYTES && !terminated {
-            break Err(AppError::new("eventlog_record_too_large", format!("Session history record at byte {start} exceeds the supported size.")));
+            break Err(AppError::new("eventlog_record_too_large", format!("Thread history record at byte {start} exceeds the supported size.")));
         }
         if line.iter().all(u8::is_ascii_whitespace) {
             continue;
         }
-        let corrupt = || AppError::new("eventlog_corrupt", format!("Session history contains a damaged record at byte {start}. History may be incomplete."));
+        let corrupt = || AppError::new("eventlog_corrupt", format!("Thread history contains a damaged record at byte {start}. History may be incomplete."));
         let mut event = match serde_json::from_slice::<Value>(&line) {
             Ok(event) => event,
             Err(error) if !terminated && error.is_eof() => break Ok(()),

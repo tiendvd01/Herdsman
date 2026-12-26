@@ -2,9 +2,9 @@
 
 <img src="./src-tauri/icons/128x128.png" alt="Herdsman app icon" width="96" height="96">
 
-Herdsman is a desktop app for developers who use Claude or Codex across Git projects. It keeps a coding session, its working tree, and a terminal together so you can follow an agent’s progress and review its changes before moving on to the next task.
+Herdsman is a desktop app for developers who use Claude or Codex across Git projects. It keeps a thread with an agent, its working tree, and a terminal together so you can follow the agent’s progress and review its changes before moving on to the next task.
 
-![Herdsman with the sample project Atlas: its sessions, a Codex conversation with test results, the changed files, and the Git graph](docs/images/herdsman-session.png)
+![Herdsman with the sample project Atlas: its threads, a Codex conversation about a finished task, and the diff of the changed files](docs/images/herdsman-session.png)
 
 ## Requirements
 
@@ -54,7 +54,7 @@ Install these as well as the tools that run the app:
 1. Install the [tools that run the app](#to-run-the-app).
 2. Get the macOS build for your Mac. Choose `aarch64` for Apple Silicon or `x86_64` for Intel. If there is no downloadable build, follow [Run from source on macOS](#run-from-source-on-macos) and run `pnpm build:installer` to create a DMG in `release/`. [GitHub Releases](https://github.com/tiendvd01/herdsman/releases)
 3. Open the DMG and drag Herdsman into **Applications**. If you downloaded an app archive, extract it and move the app into **Applications**.
-4. Open Herdsman, add a local Git repository, and start a Claude or Codex session. Herdsman uses an installed CLI when available. On first use, it downloads and verifies any missing CLI and saves it in `~/Library/Application Support/app.herdsman/runtimes/` for reuse. If the CLI is not signed in yet, sign in under **Settings → Providers**.
+4. Open Herdsman, add a local Git repository, and start a thread with Claude or Codex. Herdsman uses an installed CLI when available. On first use, it downloads and verifies any missing CLI and saves it in `~/Library/Application Support/app.herdsman/runtimes/` for reuse. If the CLI is not signed in yet, sign in under **Settings → Providers**.
 
 ### Linux
 
@@ -65,26 +65,26 @@ The release workflow currently builds macOS packages. Linux has no prebuilt inst
 | Area | Technologies | Role in Herdsman |
 | --- | --- | --- |
 | Desktop | Tauri 2, Rust, Tokio | Host the desktop window and handle native operations such as file access, Git commands, and process management. |
-| Frontend | React 18, TypeScript, Vite, Tailwind CSS | Build and style the session list, conversation views, and project navigation. |
+| Frontend | React 18, TypeScript, Vite, Tailwind CSS | Build and style the thread list, conversation views, and project navigation. |
 | State | Zustand, TanStack Query | Track UI state and fetch and cache data from the Rust backend. |
-| Storage | SQLite, rusqlite | Persist project and session records locally. |
+| Storage | SQLite, rusqlite | Persist project and thread records locally. |
 | Agent integration | Node.js, Claude Agent SDK, Codex CLI | Run Claude and Codex sessions through a dedicated sidecar process. |
 | Editor and terminal | CodeMirror 6, xterm.js, portable-pty | Display editable files and diffs, and connect the terminal view to a local shell. |
 | Testing | Vitest, React Testing Library, Node.js test runner, Cargo | Test frontend interactions, sidecar behavior, and Rust backend logic. |
 
-When you start a session, the React frontend sends a Tauri command to the Rust backend. Rust prepares the folder in which the session runs and launches the Node.js sidecar, which communicates with the selected agent. Session updates flow back to the UI so you can follow the conversation alongside the files the agent is changing.
+When you start a thread, the React frontend sends a Tauri command to the Rust backend. Rust prepares the folder in which the thread runs and launches the Node.js sidecar, which communicates with the selected agent. Its updates flow back to the UI so you can follow the conversation alongside the files the agent is changing.
 
 ## Working with Herdsman
 
-1. **Open a project.** Choose **Projects** on the left to see every project that you saved, and **Add project** there to add a local Git repository. Choosing a project opens it as a tab in the title bar, and the sidebar lists the sessions of the selected one.
-2. **Start a session.** Choose **New session**, describe the task, and send it to Claude or Codex. The agent works in the project folder, or in a new Git worktree when you want to work in parallel. The app fetches the default branch and names the new branch after your message. The settings of a project hold the instructions for these names, whether its sessions start in a new worktree, and when worktrees that are no longer needed are deleted. A session whose worktree was deleted gets it back when you continue it. You can respond to permission requests and answer the questions of the agent as it works.
-3. **Run the commands of the project.** Choose **Add action** above the conversation to save a command, such as a dev server or the tests. It runs in a terminal of the session’s folder. An action can also run automatically in each new worktree, for example to install dependencies.
-4. **Review the result.** Open changed files, inspect diffs and commit history, or use the terminal of the session’s folder.
-5. **Pick up where you left off.** Closed sessions stay in History. Use it or the Command Palette to find a previous session and continue its conversation.
+1. **Open a project.** Choose **Projects** on the left to see every project that you saved, and **Add project** there to add a local Git repository. Choosing a project opens it as a tab in the title bar, and the sidebar lists the threads of the selected one.
+2. **Start a thread.** A thread is a conversation with an agent. Choose **New thread**, describe the task, and send it to Claude or Codex. The agent works in the project folder, or in a new Git worktree when you want to work in parallel. The app fetches the default branch and names the new branch after your message. The settings of a project hold the instructions for these names, whether its threads start in a new worktree, and when worktrees that are no longer needed are deleted. A thread whose worktree was deleted gets it back when you continue it. You can respond to permission requests and answer the questions of the agent as it works.
+3. **Run the commands of the project.** Choose **Add action** above the conversation to save a command, such as a dev server or the tests. It runs in a terminal of the thread’s folder. An action can also run automatically in each new worktree, for example to install dependencies.
+4. **Review the result.** Open changed files, inspect diffs and commit history, or use the terminal of the thread’s folder.
+5. **Pick up where you left off.** A thread that you settle stays in the sidebar under **Settled**. Look there or in the Command Palette for an earlier thread and continue its conversation.
 
 ### Accounts of Claude and Codex
 
-**Settings → Providers** lists the accounts that sessions run with. Claude and Codex are there from the start and use the program, the sign-in and the settings that the CLIs have on your Mac. For each provider the page shows who is signed in, which version runs, and whether a newer one exists. **Refresh** checks again, **Sign in** runs the sign-in of the CLI in a terminal, and **Update** lets the CLI update itself.
+**Settings → Providers** lists the accounts that threads run with. Claude and Codex are there from the start and use the program, the sign-in and the settings that the CLIs have on your Mac. For each provider the page shows who is signed in, which version runs, and whether a newer one exists. **Refresh** checks again, **Sign in** runs the sign-in of the CLI in a terminal, and **Update** lets the CLI update itself.
 
 - **Add provider** adds another account of Claude or Codex, with a name, a color, and a config folder of its own such as `~/.claude-personal`. The sign-in and the conversations of the account are stored in that folder, so it cannot be changed later. Leave the folder empty to share the default folder and its sign-in.
 - A folder of its own does not have the global instructions, skills, MCP servers, and permissions of the default folder. To use your global instructions with another Claude account, put this line into `CLAUDE.md` in its folder:
@@ -96,9 +96,9 @@ When you start a session, the React frontend sends a Tauri command to the Rust b
 - In the details of a provider you can set the program it runs, extra arguments, and environment variables, for example the address and the token of an endpoint that speaks the same protocol. A variable is secret unless you say otherwise. Herdsman keeps secret values in the Keychain and does not show them again.
 - Under **Models** you hide models from the model picker, mark favorites, change their order, and add a model by its ID.
 - **Compaction** is for Claude only. With **Compact first after a long break**, your first message after an hour compacts a conversation of 200,000 tokens or more before Claude gets it, because Claude would have to read all of it again. The message box then shows **Compact first**, which you can turn off to keep the full history. **Compact automatically** sets the size near which Claude compacts by itself.
-- A provider that is turned off is not offered for new sessions, and its usage is not shown in the status bar. **Remove** deletes the settings of an added provider and keeps its folder and its sessions.
+- A provider that is turned off is not offered for new threads, and its usage is not shown in the status bar. **Remove** deletes the settings of an added provider and keeps its folder and its threads.
 
-To continue a session with another account or agent, for example when an account reaches its limit, pick one of its models in the model picker of the session. The new agent gets a record of the conversation so far. A worker with the agent of its coordinator runs with the coordinator's account, and any other worker with the first provider of its agent that is on.
+To continue a thread with another account or agent, for example when an account reaches its limit, pick one of its models in the model picker of the thread. The new agent gets a record of the conversation so far. A worker with the agent of its coordinator runs with the coordinator's account, and any other worker with the first provider of its agent that is on.
 
 ## Run from source on macOS
 

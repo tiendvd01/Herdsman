@@ -164,7 +164,7 @@ export async function startSession(qc: QueryClient, projectId: string, chat: str
     clearComposerDraft(chat);
   } catch (error) {
     moveComposerDraft(chat, id, prompt.message_id);
-    toast(`The session has started, but its first message was not sent. ${errMsg(error)}`, 'error');
+    toast(`The thread has started, but its first message was not sent. ${errMsg(error)}`, 'error');
   }
   const now = useUiStore.getState();
   const onView = now.sessionByProject[projectId] === null && newSessionChats(now, projectId).current === chat;
@@ -230,7 +230,7 @@ export async function closeSession(qc: QueryClient, session: Session, options?: 
     await qc.cancelQueries({ queryKey: qk.sessionList, exact: true });
     leaveSession(session);
     qc.setQueryData<Session[]>(qk.sessionList, (sessions) => sessions?.filter((other) => other.id !== id));
-    if (worktreeKept) toast(`The session is settled, but its worktree could not be deleted. ${worktreeKept}`, 'error');
+    if (worktreeKept) toast(`The thread is settled, but its worktree could not be deleted. ${worktreeKept}`, 'error');
     // The query cache removes the row in a timer of its own, which was set before this one.
     setTimeout(focusNewSession);
   } finally {

@@ -113,16 +113,16 @@ export function SessionList({ project, pulls }: { project: Project; pulls?: Proj
     <>
       <Button data-new-session variant="raised" size="sm" className="h-8.5 shrink-0 justify-start px-2"
         aria-current={withoutRow ? 'page' : undefined} onClick={() => showNewSession(project.id)}>
-        <Plus aria-hidden="true" /> New session
+        <Plus aria-hidden="true" /> New thread
       </Button>
-      <nav aria-label="Sessions" className="-mx-2 flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-2 [--robot:--spacing(7)]">
-        {list.isPending ? <p role="status" className="p-2 text-xs text-muted-foreground">Loading sessions…</p>
+      <nav aria-label="Threads" className="-mx-2 flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-2 [--robot:--spacing(7)]">
+        {list.isPending ? <p role="status" className="p-2 text-xs text-muted-foreground">Loading threads…</p>
           : !list.data ? (
             <div role="alert" className="flex flex-col items-start gap-2 p-2 text-xs text-destructive">
               {errMsg(list.error)}
               <Button variant="outline" size="xs" onClick={() => void list.refetch()}>Retry</Button>
             </div>
-          ) : groups.length + rows.length === 0 && <p className="px-2 py-6 text-center text-xs text-muted-foreground">No sessions yet</p>}
+          ) : groups.length + rows.length === 0 && <p className="px-2 py-6 text-center text-xs text-muted-foreground">No threads yet</p>}
         <ul className="flex flex-col gap-0.5">
           {rows.map((chat) => (
             <li key={chat}><NewSessionRow projectId={project.id} chat={chat} onView={chat === onViewChat} /></li>
@@ -164,7 +164,7 @@ function Shelf({ label, count, open, onToggle, list, className, children, after 
         {label}{' '}
         <Count className="ml-auto">{count}</Count>
       </button>
-      <ul id={list} hidden={!open} aria-label={`${label} sessions`} className="flex flex-col gap-0.5">{children}</ul>
+      <ul id={list} hidden={!open} aria-label={`${label} threads`} className="flex flex-col gap-0.5">{children}</ul>
       {after}
     </div>
   );

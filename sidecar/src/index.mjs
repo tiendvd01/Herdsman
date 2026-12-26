@@ -71,7 +71,7 @@ if (args['mcp-servers-file']) {
   try {
     mcpServers = readPrivateFile(args['mcp-servers-file']);
   } catch {
-    mcpWarning = 'Could not load MCP servers for this session';
+    mcpWarning = 'Could not load MCP servers for this thread';
     diagnostic('runtime_mcp_file_failed');
   }
 }
@@ -113,7 +113,7 @@ try {
   meta = readMeta(sessionDir);
   const owner = meta?.provider_id ?? meta?.engine;
   if (owner && owner !== providerId) {
-    throw metadataError('metadata_identity', 'Session metadata belongs to another provider. Pick a model of that provider to go on with it, or restore the correct metadata and try Resume again.');
+    throw metadataError('metadata_identity', 'Thread metadata belongs to another provider. Pick a model of that provider to go on with it, or restore the correct metadata and try Resume again.');
   }
   if (meta?.assigning_engine_id) {
     throw metadataError('metadata_recovery', 'The agent session could not be verified. Try Resume in Herdsman to recover it.');
@@ -121,9 +121,9 @@ try {
   if (!meta) {
     let existing = false;
     try { existing = fs.statSync(path.join(sessionDir, 'events.ndjson')).size > 0; } catch (error) {
-      if (error.code !== 'ENOENT') throw metadataError('metadata_read', 'Could not check the session history. Check storage access and try Resume again.');
+      if (error.code !== 'ENOENT') throw metadataError('metadata_read', 'Could not check the thread history. Check storage access and try Resume again.');
     }
-    if (args.resume || existing) throw metadataError('metadata_recovery', 'Session metadata is missing. Try Resume in Herdsman to recover it.');
+    if (args.resume || existing) throw metadataError('metadata_recovery', 'Thread metadata is missing. Try Resume in Herdsman to recover it.');
     meta = {};
   }
 } catch (error) {
@@ -134,7 +134,7 @@ try {
   log = new EventLog(sessionDir);
 } catch (error) {
   failMetadataStartup(error.code?.startsWith('eventlog_') ? error
-    : metadataError('metadata_read', 'Could not open session storage. Check storage access and try Resume again.'));
+    : metadataError('metadata_read', 'Could not open thread storage. Check storage access and try Resume again.'));
 }
 let mode = [meta.permission_mode, args['permission-mode']].find((name) => provider.modes.includes(name)) ?? 'auto';
 let status = 'idle';
@@ -196,7 +196,7 @@ function saveMeta(patch) {
   } catch (error) {
     diagnostic('runtime_metadata_write_failed', log.seq);
     if (!server) failMetadataStartup(error);
-    error.message = 'Could not save session metadata. Check free space and storage permissions. Stop the agent, then try Resume again.';
+    error.message = 'Could not save thread metadata. Check free space and storage permissions. Stop the agent, then try Resume again.';
     if (patch.engine_session_id) {
       try { emit('engine_session', { engine_session_id: patch.engine_session_id }); } catch {}
     }
@@ -296,7 +296,7 @@ if (args['mcp-denied-file']) {
     if (!Array.isArray(parsed) || !parsed.every((name) => typeof name === 'string')) throw new Error('bad shape');
     mcpDenied = parsed;
   } catch {
-    mcpDeniedWarning = 'Could not load disabled MCP servers for this session';
+    mcpDeniedWarning = 'Could not load disabled MCP servers for this thread';
   }
 }
 
@@ -892,10 +892,10 @@ async function onCommand(cmd) {
       if (cmd.rich && engine.readSubagentConversation) {
         return { type: 'subagent_output', text: '', events: await engine.readSubagentConversation(cmd.target) };
       }
-      if (!engine.readSubagentOutput) throw new Error('This session does not support reading subagent threads.');
+      if (!engine.readSubagentOutput) throw new Error('This thread does not support reading the messages of subagents.');
       return { type: 'subagent_output', text: await engine.readSubagentOutput(cmd.target) };
     case 'send_subagent_message':
-      if (!engine.sendSubagentMessage) throw new Error('This session does not support direct subagent messages.');
+      if (!engine.sendSubagentMessage) throw new Error('This thread does not support direct subagent messages.');
       if (typeof cmd.target !== 'string' || !cmd.target || typeof cmd.message !== 'string' || !cmd.message.trim()) {
         throw new Error('Choose a subagent and enter a message.');
       }
@@ -994,7 +994,7 @@ async function onCommand(cmd) {
       const entry = promptQueue.entries[0];
       if (!['idle', 'error'].includes(status) || pending.size || dispatchingPrompt || preparing
         || (retry ? entry?.state !== 'uncertain' || entry.id !== cmd.id : entry?.state !== 'waiting')) {
-        throw Object.assign(new Error('Wait for the session to be ready and resolve any unconfirmed message first.'), { code: 'agent_busy' });
+        throw Object.assign(new Error('Wait for the thread to be ready and resolve any unconfirmed message first.'), { code: 'agent_busy' });
       }
       if (retry) {
         const id = randomUUID();
@@ -1244,7 +1244,7 @@ if (hasSavedQueue) {
   }));
   try {
     // A message from Herdsman only waits for the user if they stopped the agent.
-    const reason = !onlyWakes(entries) ? 'Session restarted.'
+    const reason = !onlyWakes(entries) ? 'Agent session restarted.'
       : entries.length && promptQueue.reason === 'Stopped by you.' ? promptQueue.reason : null;
     saveQueue({ ...promptQueue, entries, reason });
     diagnostic('runtime_queue_recovered', entries.length);
@@ -1267,7 +1267,7 @@ server = new SocketServer(sockPath, {
 await server.listen();
 if (args['metadata-recovered']) {
   diagnostic('runtime_metadata_recovered', log.seq);
-  emit('session_notice', { message: 'Session metadata was recovered. Review the permission mode before continuing.' });
+  emit('session_notice', { message: 'Thread metadata was recovered. Review the permission mode before continuing.' });
   emit('permission_mode_changed', { mode });
 }
 

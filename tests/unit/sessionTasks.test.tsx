@@ -214,5 +214,5 @@ it('groups subagents and background commands and keeps settled output in the ope
   expect(sheet.queryByRole('button', { name: 'Stop' })).toBeNull();
   fireEvent.click(sheet.getByRole('button', { name: 'Close' }));
   fireEvent.keyDown(background.getByRole('button', { name: 'pnpm test Failed' }), { key: 'Escape' });
-  expect(screen.queryByRole('region', { name: 'Session tasks' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Thread tasks' })).toBeNull();
 });

@@ -326,12 +326,12 @@ it('reopens a closed project from the Projects dialog and selects it', async () 
 });
 
 it.each<[string, Partial<Session>[], string | RegExp | null]>([
-  ['how many wait, before one that works', [{ status: 'blocked' }, { status: 'working' }, { status: 'blocked' }, { status: 'error' }], '2 sessions wait for an answer'],
-  ['that one waits', [{ status: 'blocked' }], '1 session waits for an answer'],
-  ['that one works, before a result', [{ status: 'working' }, { completion_seq: 3 }], 'A session is working'],
-  ['that one has failed', [{ status: 'error' }, { completion_seq: 3 }], 'A session has failed'],
-  ['that one has finished', [{ completion_seq: 3 }, {}], 'A session has finished'],
-  ['that a side chat waits', [{}, { side_of: 's0', status: 'blocked' }], '1 session waits for an answer'],
+  ['how many wait, before one that works', [{ status: 'blocked' }, { status: 'working' }, { status: 'blocked' }, { status: 'error' }], '2 threads wait for an answer'],
+  ['that one waits', [{ status: 'blocked' }], '1 thread waits for an answer'],
+  ['that one works, before a result', [{ status: 'working' }, { completion_seq: 3 }], 'A thread is working'],
+  ['that one has failed', [{ status: 'error' }, { completion_seq: 3 }], 'A thread has failed'],
+  ['that one has finished', [{ completion_seq: 3 }, {}], 'A thread has finished'],
+  ['that a side chat waits', [{}, { side_of: 's0', status: 'blocked' }], '1 thread waits for an answer'],
   ['nothing', [{}, { side_of: 's0', status: 'working' }, { side_of: 's0', completion_seq: 3 }], null],
 ])('says on the tab of another project %s', async (_, values, text) => {
   const all = values.map((value, index) => testSession({ id: `s${index}`, project_id: 'p2', ...value }));
@@ -352,7 +352,7 @@ it('marks a result until the session was viewed', async () => {
   const session = testSession({ project_id: 'p2', completion_seq: 3 });
   vi.mocked(api.sessionList).mockResolvedValue([session]);
   renderBar();
-  await screen.findByRole('tab', { name: 'Remote A session has finished' });
+  await screen.findByRole('tab', { name: 'Remote A thread has finished' });
   act(() => { useUiStore.getState().acknowledgeCompletion(session); });
   expect(screen.getByRole('tab', { name: 'Remote' })).toBeTruthy();
 });

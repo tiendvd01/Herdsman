@@ -98,7 +98,7 @@ export function PromptQueue({ queue, sessionId, blocked, updating, ended, update
                     )}
                     <Button size="icon-sm" variant="muted" disabled={entry.state === 'dispatching' || updating || sentOnResume}
                       aria-label={`Remove queued message ${index + 1}`}
-                      title={sentOnResume ? 'Herdsman sends this message when the session is resumed.' : undefined}
+                      title={sentOnResume ? 'Herdsman sends this message when the thread is resumed.' : undefined}
                       onClick={() => void updateQueue({ kind: 'cancel', message_id: entry.id })}>
                       <X aria-hidden="true" />
                     </Button>

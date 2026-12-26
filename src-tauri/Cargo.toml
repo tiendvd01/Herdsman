@@ -1,7 +1,7 @@
 [package]
 name = "herdsman"
 version = "0.1.0"
-description = "Herdsman — GUI quản lý agent theo Project → Session"
+description = "Herdsman — GUI quản lý agent theo Project → Thread"
 edition = "2021"
 
 [profile.release]

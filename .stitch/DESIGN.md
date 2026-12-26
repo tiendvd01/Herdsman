@@ -117,7 +117,7 @@ and small pastel fills tell states, projects and files apart at a glance.
 Three rules carry the look:
 
 1. **An outline** marks a panel or something to use. Text, status chips and quiet rows have none.
-2. **The hard shadow** (2px right, 2px down, no blur) marks what to press first (New session, Allow, Send), the card that waits for an answer, and what floats (menus, dialogs, the palette, toasts). Nothing else has a shadow.
+2. **The hard shadow** (2px right, 2px down, no blur) marks what to press first (New thread, Allow, Send), the card that waits for an answer, and what floats (menus, dialogs, the palette, toasts). Nothing else has a shadow.
 3. **Color** tells things apart: blue works, yellow waits for the user, green is done, soft red has failed, and violet is where the user is. Projects, engines, file types, branches and pull requests have their own colors, in small tiles, icons, lines and numbers only.
 
 Spacing follows a compact 3.6px step and type sits at 12 to 13px, so a lot of
@@ -157,14 +157,14 @@ All four are fills with Ink text, for robots, chips and meters.
 - **Projects**: the letter tile is teal #74e0d9, orange #fbbb87, pink #fdb0d4, lime #bfd58b, sky #8ed5fe or violet #d3bdfe, with an Ink letter. A project keeps its color when tabs move or close. The colors are the same in every theme. The favicon or logo of a project takes the place of its letter everywhere, also when the project is closed. In the settings of the project the user can choose another picture, or one of the six colors, which shows the letter.
 - **Providers**: the mark of an account is the logo of its agent with a dot at its lower right in one of the six project colors and an Ink outline. A provider without a color shows the plain logo, and its name is in the tooltip.
 - Engine logos and file icons have their own colors.
-- Pull requests: open is green, a draft grey, merged purple and closed red, in lists, session rows and details.
+- Pull requests: open is green, a draft grey, merged purple and closed red, in lists, thread rows and details.
 
 ## 3. Typography Rules
 
 ### Hierarchy & Weights
-- **Barlow** 800 for the titles of screens, sessions and panel sections. It has no other weight in the app.
+- **Barlow** 800 for the titles of screens, threads and panel sections. It has no other weight in the app.
 - **Geist** for all other UI text, counts included (semibold 600), and **Geist Mono** for code, paths, branches, the terminal and key hints. All are bundled.
-- Titles of screens and sessions: 17px. Sections of a panel: 15px.
+- Titles of screens and threads: 17px. Sections of a panel: 15px.
 - Conversation text: 14px. Body and controls: 13px, regular for text and medium 500 for controls. Secondary text, chips and the status bar: 12px.
 
 ### Spacing Principles
@@ -175,7 +175,7 @@ consistent 1.45 to 1.5, and titles that wrap in dialogs sit at 1.25.
 
 ### Buttons
 - Main action: Ink fill, white label, outline and hard shadow. A press moves it onto its shadow. One per view.
-- New session: the same with a white fill.
+- New thread: the same with a white fill.
 - Others: white with an outline. Quiet ones have neither and get a tint on hover. A pressed toggle is Here Violet with an outline.
 - Delete: Failed Red with an outline and the shadow. Permission bypass: Waiting Yellow.
 - Radius 8px, 25 to 32px tall, 16px Lucide icons. Focus shows a 2px Ink ring. Reduced motion is respected.
@@ -185,23 +185,23 @@ consistent 1.45 to 1.5, and titles that wrap in dialogs sit at 1.25.
 - A header is 43px tall and ends in an ink line.
 - A quiet card has a 1px hairline and a 10px radius.
 - The card that waits for an answer has a Waiting Yellow band with the title, a white body, an ink outline and the hard shadow.
-- A question of the session's own agent is not a card. It has the same band and body, but it sits on the top edge of the message box, 11px narrower on each side and without a shadow, because the box takes the answer. The options are quiet rows with a key hint, and the picked ones are Here Violet with an outline.
+- A question of the thread's own agent is not a card. It has the same band and body, but it sits on the top edge of the message box, 11px narrower on each side and without a shadow, because the box takes the answer. The options are quiet rows with a key hint, and the picked ones are Here Violet with an outline.
 - A note that is due for review is a card that waits for an answer: the question is on the white body, the answer comes below it when the user asks for it, and then the main action is Good. A note that is not due is a quiet card that says when it comes back.
 
 ### Navigation
-- The title bar lies on the Ground and has the open projects as tabs with their logo or letter tile. The selected tab is Paper with an outline. A yellow count says how many sessions wait. At its right end, in line with the button that maximizes the side panel, is the one that hides and shows the panel. Only the screen of a project has it. Each of the two is a pressed toggle while it is on.
+- The title bar lies on the Ground and has the open projects as tabs with their logo or letter tile. The selected tab is Paper with an outline. A yellow count says how many threads wait. At its right end, in line with the button that maximizes the side panel, is the one that hides and shows the panel. Only the screen of a project has it. Each of the two is a pressed toggle while it is on.
 - The navigation rail is a panel like the others, so its outline sets it apart from the status bar. At its top are the app icon in an outlined Paper tile and the name of the app, over a line that meets the ones of the other headers. Every screen has its icon in a small tile in the color of its group: sky for Work, orange for Agents, lime for Monitor, and grey for Settings, which opens a dialog and sits below a hairline with the button that folds the rail. The tiles are light tints with Ink icons; in dark themes the icon has the color and the tile is a dark tint of it. Open, the rail names its groups in Quiet Ink and shows a yellow count of what is unread, or of the notes to review; folded, it shows only the app icon and the tiles, with hairlines between the groups and a yellow dot. The active screen is Here Violet with an outline.
 - Settings are a large dialog, and the screen on view stays blurred behind a lighter scrim. On the left are the sections, like the rows of the rail; the header says Settings / the section, so the content has no title of its own.
-- The sidebar lists the sessions of the project: a robot, the title and the time, and below them the branch and the engine. The selected row is Here Violet with an outline. Workers hang on elbow lines under their coordinator. Settled sessions are quiet: one line without a robot, with the engine, the title in Quiet Ink and the time.
-- The side panel has only the tabs that the user opened, with an icon, the name and a cross. The one on view is Here Violet with an outline, a file that the next one replaces is in italics, and a dot in place of the cross says that edits are not saved. The "+" after them and the list in an empty panel offer the same. Files and changes lie on Paper below a thin line of controls, with their tree on the right. A side chat has the robot of its state in place of the icon, and its first question as the name. While it waits out of view, an outlined pill with the yellow robot says so above the message box of its session. The terminals of the folder come after the other tabs, with the robot of an action that runs or has failed in place of the icon. While one is on view, two buttons at the right end of the bar split it to the right or down. Terminals that share a tab have hairlines between them, and each has a thin line with its name and a cross; the name of the one with the focus is Ink, the others are Quiet Ink.
-- The status bar lies on the Ground and says as much as it can with icons; the words are in the tooltips. On the left, the dot of hc and a robot with a count for the sessions that work and that wait. On the right, CPU, memory and disk as an icon in Quiet Ink and a percentage, both yellow from 80% and red from 95%, then the buttons for usage and the terminal, then the version in Quiet Ink, with short hairlines between the three.
+- The sidebar lists the threads of the project: a robot, the title and the time, and below them the branch and the engine. The selected row is Here Violet with an outline. Workers hang on elbow lines under their coordinator. Settled threads are quiet: one line without a robot, with the engine, the title in Quiet Ink and the time.
+- The side panel has only the tabs that the user opened, with an icon, the name and a cross. The one on view is Here Violet with an outline, a file that the next one replaces is in italics, and a dot in place of the cross says that edits are not saved. The "+" after them and the list in an empty panel offer the same. Files and changes lie on Paper below a thin line of controls, with their tree on the right. A side chat has the robot of its state in place of the icon, and its first question as the name. While it waits out of view, an outlined pill with the yellow robot says so above the message box of its thread. The terminals of the folder come after the other tabs, with the robot of an action that runs or has failed in place of the icon. While one is on view, two buttons at the right end of the bar split it to the right or down. Terminals that share a tab have hairlines between them, and each has a thin line with its name and a cross; the name of the one with the focus is Ink, the others are Quiet Ink.
+- The status bar lies on the Ground and says as much as it can with icons; the words are in the tooltips. On the left, the dot of hc and a robot with a count for the threads that work and that wait. On the right, CPU, memory and disk as an icon in Quiet Ink and a percentage, both yellow from 80% and red from 95%, then the buttons for usage and the terminal, then the version in Quiet Ink, with short hairlines between the three.
 
 ### Inputs & Forms
 - White or Well fill, 1.5px ink outline, 8px radius, a leading search icon, a trailing key hint.
 - Switches and checkboxes follow shadcn/ui shapes with Ink for the checked state. The chosen item of a radio group is Here Violet with an outline.
 
 ### Status
-- **Robots** show the state of a session or an agent by their color and their eyes: upright eyes on blue work, round eyes on yellow wait, smiling eyes on green are done, crossed eyes on red have failed, and flat eyes on grey rest.
+- **Robots** show the state of a thread or an agent by their color and their eyes: upright eyes on blue work, round eyes on yellow wait, smiling eyes on green are done, crossed eyes on red have failed, and flat eyes on grey rest.
 - **Chips** are flat fills without an outline, so they do not look like buttons.
 - The issues of a repository are one card, and so are its pull requests: a Well band with the icon of its project, the name and the count folds the card, and the issues or pull requests follow as rows. The icon at the start of the band or of a row turns into its checkbox under the pointer, with the focus, and everywhere while something is selected. The actions for the selection are then on the line of the filters.
 - An unread issue or pull request has a bold title and a yellow dot with an outline, the same in every view. In the Inbox its chip says what somebody did last, with who and when. The chip of an unread one has the color of its state, such as yellow for a mention or a requested review and green for an approval, and it is grey once it is read.
@@ -222,8 +222,8 @@ consistent 1.45 to 1.5, and titles that wrap in dialogs sit at 1.25.
 
 ### Grid & Structure
 Full-window desktop shell, no max width. Columns from left to right: navigation
-rail (184px, folded 64px), sessions (232px), session, side panel (600px).
-The session takes the rest, and its conversation stays centered.
+rail (184px, folded 64px), threads (232px), thread, side panel (600px).
+The thread takes the rest, and its conversation stays centered.
 
 ### Whitespace Strategy
 Base step 3.6px (Tailwind spacing set to 0.225rem). Common paddings are 7px,
@@ -253,7 +253,7 @@ Done Green #abe3b5, Failed Red #f8bab3, Here Violet #e4defe.
 
 ### Component Prompts
 - "A navigation rail in a white outlined panel: Lucide icons in small pastel tiles with their names, in groups with quiet headings, one tile color per group; the active one is light violet with an ink outline."
-- "A session list in a white outlined panel: robot heads in the color of their state, a title and a time, below them a branch and an engine logo; the selected row is light violet with an outline."
+- "A thread list in a white outlined panel: robot heads in the color of their state, a title and a time, below them a branch and an engine logo; the selected row is light violet with an outline."
 - "A permission card: yellow header band with a robot, a title and an ear tag, a diff on white, an ink Allow button with a 2px hard shadow and an outlined Deny button."
 
 ### Incremental Iteration
@@ -268,7 +268,7 @@ check the three rules in section 1.
 | Palette for Light or another built-in theme | The file in `src/theme/builtin/`. Roles, and how a theme that does not set one gets it, are in `src/theme/roles.ts`. Run `pnpm theme:gen` afterwards. |
 | Buttons, inputs, chips, robots, ear tags, menus, dialogs | The primitives in `src/components/ui/` |
 | Title bar, navigation rail, status bar, panel frames | `src/components/project/ProjectBar.tsx` and `src/components/layout/` |
-| Session rows and the session header | `src/components/session/` |
+| Thread rows and the thread header | `src/components/session/` |
 
 Use the utilities of the roles, such as `bg-ground`, `border-edge`,
 `border-border`, `bg-attention` and `text-muted-foreground`, so that components

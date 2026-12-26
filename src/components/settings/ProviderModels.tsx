@@ -57,7 +57,7 @@ export function ProviderModels({ provider, installed }: { provider: Provider; in
     <section aria-labelledby={`${id}-title`} className="flex flex-col gap-3 border-t border-border py-4">
       <h4 id={`${id}-title`} className="font-display text-[15px] font-extrabold">Models</h4>
       <p className="text-xs text-muted-foreground">
-        The model picker lists them in this order, with the favorites first. A hidden model stays there while a session uses it or new sessions start with it.
+        The model picker lists them in this order, with the favorites first. A hidden model stays there while a thread uses it or new threads start with it.
       </p>
       <Input aria-label="Search models" placeholder="Search models…" value={search} onChange={(event) => setSearch(event.target.value)} />
       {catalog.isError && (
