@@ -154,7 +154,7 @@ All four are fills with Ink text, for robots, chips and meters.
 - **Git**: added #22683a on #e6f3e8, deleted #a42e26 on #fbe7e5, changed #223e76 on #d9e8fe.
 
 ### Identity
-- **Projects**: the letter tile is teal #74e0d9, orange #fbbb87, pink #fdb0d4, lime #bfd58b, sky #8ed5fe or violet #d3bdfe, with an Ink letter. A project keeps its color when tabs move or close. The colors are the same in every theme. The favicon or logo of a project takes the place of its letter everywhere, also when the project is closed, and only Refresh icon in the settings of the project replaces a picture that was found.
+- **Projects**: the letter tile is teal #74e0d9, orange #fbbb87, pink #fdb0d4, lime #bfd58b, sky #8ed5fe or violet #d3bdfe, with an Ink letter. A project keeps its color when tabs move or close. The colors are the same in every theme. The favicon or logo of a project takes the place of its letter everywhere, also when the project is closed. In the settings of the project the user can choose another picture, or one of the six colors, which shows the letter.
 - **Providers**: the mark of an account is the logo of its agent with a dot at its lower right in one of the six project colors and an Ink outline. A provider without a color shows the plain logo, and its name is in the tooltip.
 - Engine logos and file icons have their own colors.
 - Pull requests: open is green, a draft grey, merged purple and closed red, in lists, session rows and details.

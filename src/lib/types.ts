@@ -82,6 +82,8 @@ export interface Project {
   created_at: number;
   missing: boolean;
   closed?: boolean;
+  /** One of the project colors, 1 to 6, for its letter instead of a picture. */
+  color?: number | null;
 }
 
 /** Folder in which files, Git and terminals work: that of a session, else that of the project. */

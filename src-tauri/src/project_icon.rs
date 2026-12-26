@@ -1,7 +1,8 @@
-//! The picture of a project: the favicon or logo that its folder has.
+//! The picture of a project: the one that the user chose, else the favicon or logo that its folder has.
 use crate::commands::St;
 use crate::error::{AppError, AppResult};
-use crate::{project_files, store};
+use crate::project_files;
+use crate::store::{self, Project};
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
@@ -65,14 +66,19 @@ fn read(path: &Path, limit: u64) -> Option<Vec<u8>> {
     (!bytes.is_empty()).then_some(bytes)
 }
 
-/// A page can name any file, so nothing but pictures in the folder is read.
-fn picture(root: &Path, file: &Path) -> Option<Vec<u8>> {
-    let (path, _) = project_files::resolve_inside(root, file).ok()?;
+/// None when the file is no picture or too large for an icon.
+fn load(path: &Path) -> Option<Vec<u8>> {
     let extension = path.extension()?.to_str()?.to_ascii_lowercase();
     if !TYPES.contains(&extension.as_str()) {
         return None;
     }
-    read(&path, MAX_BYTES + 1).filter(|bytes| bytes.len() as u64 <= MAX_BYTES)
+    read(path, MAX_BYTES + 1).filter(|bytes| bytes.len() as u64 <= MAX_BYTES)
+}
+
+/// A page can name any file, so nothing but pictures in the folder is read.
+fn picture(root: &Path, file: &Path) -> Option<Vec<u8>> {
+    let (path, _) = project_files::resolve_inside(root, file).ok()?;
+    load(&path)
 }
 
 /// The value of `name` in a tag (`rel="icon"`) or an object (`rel: 'icon'`).
@@ -120,14 +126,32 @@ fn find(root: &Path) -> Option<Vec<u8>> {
     files.find_map(|file| picture(root, file)).or_else(|| pages.find_map(|page| linked(root, page)))
 }
 
-/// The bytes of the picture, none when the folder has no picture.
+/// The bytes of the picture, none when the user chose none and the folder has none.
 #[tauri::command]
 pub async fn project_icon(st: St<'_>, project_id: String) -> AppResult<Response> {
-    let project = store::project_get(&st.db.lock(), &project_id)?;
-    tokio::task::spawn_blocking(move || find(Path::new(&project.path)).unwrap_or_default())
+    let (project, chosen) = {
+        let db = st.db.lock();
+        (store::project_get(&db, &project_id)?, store::project_picture(&db, &project_id)?)
+    };
+    tokio::task::spawn_blocking(move || chosen.or_else(|| find(Path::new(&project.path))).unwrap_or_default())
         .await
         .map(Response::new)
         .map_err(|error| AppError::new("file_task", error.to_string()))
+}
+
+/// Shows the letter of the project in this color. Without one, its picture shows again.
+#[tauri::command(async)]
+pub fn project_color_set(st: St<'_>, project_id: String, color: Option<u8>) -> AppResult<Project> {
+    store::project_set_color(&st.db.lock(), &project_id, color)
+}
+
+/// Shows a copy of the picture in this file. Without one, the project looks as at the start.
+#[tauri::command(async)]
+pub fn project_picture_set(st: St<'_>, project_id: String, file: Option<String>) -> AppResult<Project> {
+    let picture = file.map(|file| {
+        load(Path::new(&file)).ok_or_else(|| AppError::new("invalid_picture", "Choose an SVG, PNG, ICO, JPG, WebP, GIF or AVIF file of at most 2 MB."))
+    }).transpose()?;
+    store::project_set_picture(&st.db.lock(), &project_id, picture.as_deref())
 }
 
 #[cfg(test)]
@@ -197,5 +221,20 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join("favicon.png"), vec![1; MAX_BYTES as usize + 1]).unwrap();
         assert_eq!(find(dir.path()), None, "a picture of this size is not an icon");
+    }
+
+    #[test]
+    fn only_a_picture_of_the_right_size_can_be_chosen() {
+        let dir = tempfile::tempdir().unwrap();
+        let load = |name: &str, bytes: &[u8]| {
+            fs::write(dir.path().join(name), bytes).unwrap();
+            load(&dir.path().join(name))
+        };
+        assert_eq!(load("Logo.PNG", b"logo").as_deref(), Some(&b"logo"[..]));
+        assert_eq!(load("full.png", &vec![1; MAX_BYTES as usize]).unwrap().len() as u64, MAX_BYTES);
+        for (name, bytes) in [("notes.txt", &b"secret"[..]), ("id_rsa", b"secret"), ("empty.png", b""), ("large.png", &vec![1; MAX_BYTES as usize + 1])] {
+            assert_eq!(load(name, bytes), None, "{name}");
+        }
+        assert_eq!(super::load(&dir.path().join("missing.png")), None);
     }
 }

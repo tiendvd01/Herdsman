@@ -44,7 +44,7 @@ export const useAppInfo = () => useQuery({ queryKey: qk.appInfo, queryFn: api.ap
 export const useProjects = () => useQuery({ queryKey: qk.projects, queryFn: () => api.projectList(), networkMode: 'always' });
 export const savedProjectsQuery = { queryKey: qk.savedProjects, queryFn: () => api.projectList(true), networkMode: 'always' as const };
 export const useSavedProjects = (enabled = true) => useQuery({ ...savedProjectsQuery, enabled });
-/** The address of the favicon or logo that the project has in its folder; null when it has none. */
+/** The address of the picture that the user chose, else of the favicon or logo in the folder of the project; null when it has none. */
 export const projectIconQuery = (projectId: string) => queryOptions({
   queryKey: ['project-icon-url', projectId],
   queryFn: async () => {

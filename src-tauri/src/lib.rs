@@ -603,6 +603,8 @@ pub fn run() {
             commands::projects::project_rename,
             commands::projects::project_delete,
             project_icon::project_icon,
+            project_icon::project_color_set,
+            project_icon::project_picture_set,
             commands::projects::worktree_list,
             commands::projects::model_catalog,
             project_settings::project_settings_get,
