@@ -47,6 +47,14 @@ it('shows its keys once it has been on top for half a second, without moving its
   expect(allow().hasAttribute('data-decision')).toBe(false);
 });
 
+it('says why the agent has to ask, when it gave a reason', () => {
+  const req = { id: 'command', tool: 'Bash', input: { command: 'ls' }, cwd: '', ts: 0 };
+  const { rerender } = render(<PermissionCard sessionId="session" req={req} />, { wrapper: TooltipProvider });
+  expect(screen.queryByText(/^Reason:/)).toBeNull();
+  rerender(<PermissionCard sessionId="session" req={{ ...req, reason: 'A rule asks for this command' }} />);
+  expect(screen.getByText('Reason: A rule asks for this command')).toBeTruthy();
+});
+
 it('renders a reviewable diff before accepting an edit', () => {
   render(<PermissionCard sessionId="session" req={{
     id: 'edit', tool: 'Edit', input: { file_path: 'a.ts', old_string: 'before', new_string: 'after' }, cwd: '', ts: 0,

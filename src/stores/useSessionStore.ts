@@ -42,6 +42,8 @@ export interface PermissionReq {
   input: Record<string, unknown>;
   cwd: string;
   ts: number;
+  /** Why the agent has to ask, in its own words. */
+  reason?: string;
 }
 
 /** `engine` and `provider`: the agent at this point of the conversation. */
@@ -396,7 +398,7 @@ export function applyEvent(v: SessionView, ev: AgentEvent) {
     }
     case 'permission_request': {
       v.items.push({ kind: 'permission_boundary', key: `${key}#${ev.id}`, ts: ev.ts });
-      v.pending.push({ id: ev.id, tool: ev.tool, input: ev.input, cwd: ev.cwd, ts: ev.ts, tool_use_id: ev.tool_use_id });
+      v.pending.push({ id: ev.id, tool: ev.tool, input: ev.input, cwd: ev.cwd, ts: ev.ts, tool_use_id: ev.tool_use_id, reason: ev.reason });
       const it = ev.tool_use_id ? v.items[v.toolIndex[ev.tool_use_id]] : undefined;
       if (it?.kind === 'tool' && it.shell) it.shell.permission = 'waiting';
       break;

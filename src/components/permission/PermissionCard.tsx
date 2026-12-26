@@ -98,6 +98,8 @@ export function PermissionCard({ sessionId, req, agentName = 'Agent', focusSessi
           {/* A long path takes its own line under the title, so that the name of the file stays in view. */}
           {where && <EarTag className="ml-8">{where}</EarTag>}
         </ItemContent>
+        {/* Above a long command, which would push it out of view. */}
+        {req.reason && <p className="border-b border-border px-3 py-2 text-sm wrap-anywhere text-muted-foreground">Reason: {req.reason}</p>}
         {diff ? (
           <div className="[--code:var(--background)]">
             <Diff file={diff.file} lines={diff.lines} maxHeight={280} bare />

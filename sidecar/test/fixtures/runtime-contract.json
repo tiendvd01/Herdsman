@@ -47,6 +47,7 @@
     { "value": { "type": "tool_result", "tool_use_id": "t1", "is_error": false, "content": "Preview", "parts": [{ "kind": "text", "text": 7 }], "seq": 2, "ts": 20 }, "disposition": "invalid" },
     { "value": { "type": "tool_result", "tool_use_id": "t1", "is_error": false, "content": "Preview", "content_ref": { "id": "f1", "bytes": 50 }, "seq": 2, "ts": 20 }, "disposition": "known" },
     { "value": { "type": "permission_request", "id": "p1", "tool": "Read", "input": {}, "cwd": "/project", "seq": 2, "ts": 20 }, "disposition": "known" },
+    { "value": { "type": "permission_request", "id": "p1", "tool": "Read", "input": {}, "cwd": "/project", "reason": "Outside the project", "seq": 2, "ts": 20 }, "disposition": "known" },
     { "value": { "type": "permission_resolved", "id": "p1", "decision": "allow", "by": "user", "seq": 3, "ts": 30 }, "disposition": "known" },
     { "value": { "type": "permission_resolved", "id": "p1", "decision": "allow", "by": "user", "tool_use_id": "t1", "questions": [{ "question": "Which files?", "answers": ["Docs"] }, { "question": "Token?" }], "seq": 3, "ts": 30 }, "disposition": "known" },
     { "value": { "type": "permission_resolved", "id": "p1", "decision": "allow", "by": "user", "questions": [{ "question": "Which files?", "answers": "Docs" }], "seq": 3, "ts": 30 }, "disposition": "invalid" },

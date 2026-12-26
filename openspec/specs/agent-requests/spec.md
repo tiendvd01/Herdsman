@@ -25,6 +25,33 @@ When Claude asks to leave its plan mode, the request SHALL show the plan with it
 - **WHEN** Claude proposes a plan that has a table
 - **THEN** the request shows the table, and not the input of the tool
 
+### Requirement: A request says why the agent asks
+A request for an approval SHALL show the reason that the agent gave for it, above what the agent wants to do, so that a long command does not push it out of view. It SHALL show none when the agent gave none, or when the reason only says that an approval is needed.
+
+#### Scenario: Rule of the user
+- **WHEN** a rule in the settings of Claude makes it ask before a command, and Claude names that rule
+- **THEN** the card shows the command and the reason
+
+#### Scenario: No reason
+- **WHEN** the agent asks to run a command and gives no reason
+- **THEN** the card shows only the command
+
+### Requirement: The deletion check of Claude does not stop a session in Bypass
+Claude checks shell commands for dangerous deletions in every mode, and also stops a command that it cannot read for sure. In Bypass the system SHALL answer such a stop itself, without a request to the user: the command SHALL NOT run, and Claude SHALL be told that the user did not reject it, what the check said, and that it can send a command that deletes nothing again in plain syntax. In every other mode, and when a rule of the user asks for the command, the system SHALL show the request.
+
+#### Scenario: Command that deletes nothing
+- **WHEN** a Claude session is in Bypass and Claude runs its tests with a zsh expression that the check cannot read
+- **THEN** no request is shown and the session goes on
+- **AND** Claude gets the reason and can send the command again in plain syntax
+
+#### Scenario: Deletion of the working directory
+- **WHEN** a Claude session is in Bypass and Claude wants to delete the folder that it works in
+- **THEN** the folder stays, and Claude is told to go on without the deletion and to tell the user about it
+
+#### Scenario: Rule of the user
+- **WHEN** a session is in Bypass and a rule in the settings of Claude asks for the same command
+- **THEN** the request is shown
+
 ### Requirement: The task summary does not cover requests
 The system SHALL show the list of a session's background tasks and subagents without covering pending requests or the message box.
 

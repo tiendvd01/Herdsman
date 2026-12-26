@@ -8,9 +8,20 @@ import { claudeFailure, createClaudeActivity, trackClaudeTasks } from './activit
 import { userQuestions } from '../user-question.mjs';
 import { trackClaudeShells } from './shell.mjs';
 import { toolResult } from '../../tool-result.mjs';
+import { plainText } from '../../launch.mjs';
 
 // Chế độ quyền của Herdsman → permissionMode của SDK (research R2).
 export const MODE_MAP = { ask: 'default', accept_edits: 'acceptEdits', auto: 'auto', bypass: 'bypassPermissions' };
+
+// What Claude Code says when its check for dangerous deletions stops a command. It does so in Bypass too, and also for
+// a command that deletes nothing and that it cannot read for sure, such as one with "${(@f)…}" of zsh.
+const DELETION_CHECK = /\bdangerous (rm|rmdir|removals?)\b|\bshell -c script runs rm\b/i;
+
+const deletionStopped = (reason) => 'Claude Code stopped this command before it ran, because its check for dangerous deletions did not pass. The user did not reject it. '
+  + 'If the command deletes nothing, send it again in plain shell syntax with the same meaning. '
+  + 'If it deletes something and the check could not read the target, send it again with the full path written out, so that the same check can read it. '
+  + 'Never get around the check by splitting the deletion or by putting it in a script, another shell or another tool. '
+  + `If it still does not pass, go on without the deletion and tell the user what you wanted to delete and why. The check said: ${reason}`;
 
 export function resolveClaudeCodeExecutable() {
   if (process.env.HERDSMAN_CLAUDE_PATH) return process.env.HERDSMAN_CLAUDE_PATH;
@@ -257,6 +268,13 @@ export function createClaudeEngine(ctx, runQuery = query) {
           const answers = Object.fromEntries(questions.map(({ id }) => [id, result.updated_input.answers[id].join(', ')]));
           return { behavior: 'allow', updatedInput: { ...toolInput, answers } };
         }
+        const reason = plainText(opts?.decisionReason ?? '');
+        // Nobody has to wait for the user in Bypass: the agent can write the command again. A rule of the user still asks.
+        if (mode === 'bypass' && toolName === 'Bash' && !opts?.matchedAskRule && DELETION_CHECK.test(reason)) {
+          return { behavior: 'deny', message: deletionStopped(reason) };
+        }
+        // This one says no more than the card does.
+        if (reason && reason !== 'This command requires approval') extra.reason = reason;
         const res = await ctx.requestPermission(toolName, toolInput, extra, opts?.signal);
         if (res.decision === 'allow') return { behavior: 'allow', updatedInput: res.updated_input ?? toolInput };
         return { behavior: 'deny', message: 'The user denied this request.' };

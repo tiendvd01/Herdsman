@@ -361,7 +361,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
         } });
       } else if (text === 'approve command' || text === '$claude-only approve') {
         send({ id: 'command', method: 'item/commandExecution/requestApproval', params: {
-          threadId: thread.id, itemId, command: 'printf test', cwd,
+          threadId: thread.id, itemId, command: 'printf test', cwd, reason: 'Needs the network',
         } });
       } else if (text === 'ask questions' && questionEnabled) {
         send({ id: 'question-' + turn, method: 'item/tool/requestUserInput', params: {
@@ -845,6 +845,7 @@ test('Codex history, live turns, approval reconnect and interrupt use the existi
     await client.waitFor((e) => e.type === 'delta' && e.text === 'Streaming reply');
     const request = await client.waitFor((e) => e.type === 'permission_request');
     assert.equal(request.input.command, 'printf test');
+    assert.equal(request.reason, 'Needs the network');
     assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8')).session_title, 'CLI conversation');
     client.close();
 

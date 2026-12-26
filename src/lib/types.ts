@@ -438,7 +438,7 @@ export type AgentEvent = Base &
     | { type: 'tool_update'; tool_use_id: string; input?: Record<string, unknown>; progress?: string }
     | ({ type: 'shell_update'; tool_use_id: string; output_delta?: string } & ShellUpdate)
     | ({ type: 'tool_result'; tool_use_id: string; input?: Record<string, unknown> } & ToolResult)
-    | { type: 'permission_request'; id: string; tool: string; input: Record<string, unknown>; cwd: string; tool_use_id?: string }
+    | { type: 'permission_request'; id: string; tool: string; input: Record<string, unknown>; cwd: string; tool_use_id?: string; reason?: string }
     | { type: 'permission_resolved'; id: string; decision: 'allow' | 'deny' | 'cancelled'; by: string; tool_use_id?: string; questions?: EndedQuestion[] }
     | { type: 'permission_snapshot'; ids: string[] }
     | { type: 'permission_mode_changed'; mode: PermissionMode }
