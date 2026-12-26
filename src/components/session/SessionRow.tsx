@@ -151,32 +151,34 @@ export function SettledRow({ session, place, onView }: { session: Session; place
   });
   const title = sessionTitle(session);
   return (
-    <div data-settled-id={session.id} className={cn(rowClass(onView), 'flex h-7 items-center gap-1.5 py-0')}
-      onClick={(event) => { if (!(event.target as Element).closest('button')) select(); }}>
-      {/* At least as wide as the arrow of the header, so that the titles line up with its label. */}
-      <span className="flex min-w-3.5 shrink-0 justify-center"><SessionAgents session={session} /></span>
-      <button type="button" data-row="" aria-current={onView ? 'page' : undefined} onClick={select}
-        className={cn(titleClass(onView), !onView && 'font-normal text-muted-foreground group-hover/row:text-foreground')}>
-        <TruncatedText className="min-w-0 flex-1 truncate">{title}</TruncatedText>
-      </button>
-      {session.worktree && (
-        <span title={place} className="shrink-0 text-muted-foreground">
-          <GitBranch aria-hidden="true" className="size-3" />
-          <span className="sr-only">{place}</span>
+    <SessionMenu session={session} onView={onView} row={
+      <div data-settled-id={session.id} className={cn(rowClass(onView), 'flex h-7 items-center gap-1.5 py-0')}
+        onClick={(event) => { if (!(event.target as Element).closest('button')) select(); }}>
+        {/* At least as wide as the arrow of the header, so that the titles line up with its label. */}
+        <span className="flex min-w-3.5 shrink-0 justify-center"><SessionAgents session={session} /></span>
+        <button type="button" data-row="" aria-current={onView ? 'page' : undefined} onClick={select}
+          className={cn(titleClass(onView), !onView && 'font-normal text-muted-foreground group-hover/row:text-foreground')}>
+          <TruncatedText className="min-w-0 flex-1 truncate">{title}</TruncatedText>
+        </button>
+        {session.worktree && (
+          <span title={place} className="shrink-0 text-muted-foreground">
+            <GitBranch aria-hidden="true" className="size-3" />
+            <span className="sr-only">{place}</span>
+          </span>
+        )}
+        <span className="grid shrink-0 items-center justify-items-end *:col-start-1 *:row-start-1">
+          <time dateTime={new Date(time).toISOString()} className={cn('pointer-events-none text-xs text-muted-foreground tabular-nums',
+            unsettle.isPending ? 'opacity-0' : 'group-hover/row:opacity-0 group-has-[[data-unsettle-session]:focus-visible]/row:opacity-0')}>
+            <span aria-hidden="true">{timeShort(time)}</span>
+            <span className="sr-only">{timeAgo(time)}</span>
+          </time>
+          <Button data-unsettle-session variant="muted" size="icon-sm" disabled={unsettle.isPending} aria-label={`Unsettle thread ${title}`} title="Unsettle thread"
+            className={cn(CLOSE, unsettle.isPending && 'opacity-100 disabled:opacity-100')} onClick={() => unsettle.mutate()}>
+            {unsettle.isPending ? <Spinner label="Unsettling thread" /> : <ArchiveRestore />}
+          </Button>
         </span>
-      )}
-      <span className="grid shrink-0 items-center justify-items-end *:col-start-1 *:row-start-1">
-        <time dateTime={new Date(time).toISOString()} className={cn('pointer-events-none text-xs text-muted-foreground tabular-nums',
-          unsettle.isPending ? 'opacity-0' : 'group-hover/row:opacity-0 group-has-[[data-unsettle-session]:focus-visible]/row:opacity-0')}>
-          <span aria-hidden="true">{timeShort(time)}</span>
-          <span className="sr-only">{timeAgo(time)}</span>
-        </time>
-        <Button data-unsettle-session variant="muted" size="icon-sm" disabled={unsettle.isPending} aria-label={`Unsettle thread ${title}`} title="Unsettle thread"
-          className={cn(CLOSE, unsettle.isPending && 'opacity-100 disabled:opacity-100')} onClick={() => unsettle.mutate()}>
-          {unsettle.isPending ? <Spinner label="Unsettling thread" /> : <ArchiveRestore />}
-        </Button>
-      </span>
-    </div>
+      </div>
+    } />
   );
 }
 

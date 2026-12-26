@@ -612,7 +612,7 @@ export const api = {
     invoke<void>('session_set_reasoning_effort', { id, effort, model, previous, automatic }),
   sessionResume: (id: string) => invoke<Session>('session_resume', { id }),
   /** Returns the reason when the worktree was to be deleted and stays. */
-  sessionClose: async (id: string, options: { keep_children?: boolean; delete_worktree?: boolean; confirm_dirty?: boolean } = {}) => {
+  sessionClose: async (id: string, options: { keep_children?: boolean; delete_worktree?: boolean; confirm_dirty?: boolean; delete_session?: boolean } = {}) => {
     const kept = await invoke<string | null>('session_close', { id, options });
     sessionScroll.delete(id);
     return kept;

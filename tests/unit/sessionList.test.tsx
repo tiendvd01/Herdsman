@@ -29,8 +29,6 @@ vi.mock('@/lib/api', () => ({
     worktreeDirtyFiles: vi.fn(),
     folderTerminalList: vi.fn(),
     folderTerminalStop: vi.fn(),
-    openInRex: vi.fn(),
-    openInZed: vi.fn(),
     gitBranches: vi.fn(),
     projectSettingsGet: vi.fn(),
     sessionCreate: vi.fn(),
@@ -65,8 +63,6 @@ beforeEach(() => {
   });
   vi.mocked(api.worktreeList).mockResolvedValue([LOGIN]);
   vi.mocked(api.folderTerminalList).mockResolvedValue([]);
-  vi.mocked(api.openInRex).mockResolvedValue(undefined);
-  vi.mocked(api.openInZed).mockResolvedValue(undefined);
   vi.mocked(api.projectSettingsGet).mockResolvedValue({
     new_worktree: false, branch_instructions: null, default_branch_instructions: '', delete_on_close: false, delete_merged: false, delete_after_days: null,
   });
@@ -459,37 +455,6 @@ describe('menu', () => {
     return within(await screen.findByRole('menu', { name: `Options for thread ${name}` }));
   }
 
-  it('opens the folder of a session in other apps', async () => {
-    list({ id: 'a', title: 'First' }, { id: 'b', title: 'Second', ...inLogin });
-    renderSidebar();
-    const folder = { projectId: 'p1', sessionId: 'b', path: LOGIN.path };
-    fireEvent.click((await openMenu('Second')).getByRole('menuitem', { name: 'Open in Zed' }));
-    expect(api.openInZed).toHaveBeenCalledWith(folder);
-    fireEvent.click((await openMenu('Second')).getByRole('menuitem', { name: 'Open in Terminal' }));
-    expect(api.openInRex).toHaveBeenCalledWith(folder);
-    expect((await title('First')).getAttribute('aria-current')).toBe('page');
-  });
-
-  it('offers shortcuts only for the session on view', async () => {
-    list({ id: 'a', title: 'First' }, { id: 'b', title: 'Second', ...inLogin });
-    renderSidebar();
-    let menu = await openMenu('First');
-    expect(menu.getByRole('menuitem', { name: 'Open in Zed' }).getAttribute('aria-keyshortcuts')).toBeTruthy();
-    fireEvent.keyDown(menu.getByRole('menuitem', { name: 'Rename' }), { key: 'Escape' });
-    menu = await openMenu('Second');
-    expect(menu.getByRole('menuitem', { name: 'Open in Zed' }).getAttribute('aria-keyshortcuts')).toBeNull();
-  });
-
-  it('opens nothing in a folder that is gone', async () => {
-    list({ title: 'First', ...inLogin, folder_missing: true });
-    renderSidebar();
-    const menu = await openMenu('First');
-    for (const name of ['Open in Zed', 'Open in Terminal']) {
-      expect(menu.getByRole('menuitem', { name }).getAttribute('aria-disabled')).toBe('true');
-    }
-    expect(menu.getByRole('menuitem', { name: 'Settle thread' }).getAttribute('aria-disabled')).toBeNull();
-  });
-
   it('renames a session', async () => {
     vi.mocked(api.sessionRename).mockImplementation(async (_, name) => { sessions = [{ ...sessions[0], title: name }]; });
     list({ title: 'First' });
@@ -501,6 +466,44 @@ describe('menu', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await title('Final task')).toBeTruthy();
     expect(api.sessionRename).toHaveBeenCalledWith('s1', 'Final task');
+  });
+});
+
+describe('deleting', () => {
+  async function askToDelete(name: string) {
+    fireEvent.contextMenu(await title(name));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete thread' }));
+    return within(await screen.findByRole('alertdialog', { name: `Delete “${name}”?` }));
+  }
+
+  it('asks first, also while the agent rests, and forgets the unsent message', async () => {
+    list({ id: 'a', title: 'Final task' }, { id: 'b', title: 'Other task' });
+    useUiStore.setState({ sessionByProject: { p1: 'a' } });
+    setComposerDraft('a', 'Not sent');
+    renderSidebar();
+    fireEvent.click((await askToDelete('Final task')).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(api.sessionClose).not.toHaveBeenCalled();
+
+    fireEvent.click((await askToDelete('Final task')).getByRole('button', { name: 'Delete thread' }));
+    await waitFor(() => expect(names()).toEqual(['b']));
+    expect(api.sessionClose).toHaveBeenCalledExactlyOnceWith('a', { delete_session: true });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(useDrafts.getState().has('a')).toBe(false);
+    expect(newSession().getAttribute('aria-current')).toBe('page');
+  });
+
+  it('keeps the worktree unless the user chooses otherwise', async () => {
+    vi.mocked(api.worktreeDirtyFiles).mockResolvedValue(['README.md']);
+    list({ id: 'a', title: 'Final task', ...inLogin });
+    renderSidebar();
+    const dialog = await askToDelete('Final task');
+    expect(dialog.getByRole('button', { name: 'Delete thread' })).toBeTruthy();
+    fireEvent.click(dialog.getByRole('checkbox'));
+    expect(await dialog.findByText('README.md')).toBeTruthy();
+    fireEvent.click(dialog.getByRole('button', { name: 'Delete thread and worktree' }));
+    await waitFor(() => expect(names()).toEqual([]));
+    expect(api.sessionClose).toHaveBeenCalledWith('a', { delete_session: true, delete_worktree: true, confirm_dirty: true });
   });
 });
 

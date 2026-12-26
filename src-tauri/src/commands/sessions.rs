@@ -356,7 +356,7 @@ async fn apply_effort(st: &AppState, session: &Session, effort: Option<String>) 
     Ok(())
 }
 
-/// Removes every trace of a session that never held a conversation. A side chat without a message only has its copy of another one.
+/// Removes every trace of a session in Herdsman. The transcript of its agent stays, except the copy that a side chat has of another one.
 pub(super) async fn discard_session(st: &AppState, session: &Session) {
     for terminal in agent::session_terminals(st, session).await.unwrap_or_default() {
         if let Ok(hc) = st.hc() {
@@ -370,7 +370,7 @@ pub(super) async fn discard_session(st: &AppState, session: &Session) {
         }
     }
     let _ = std::fs::remove_dir_all(st.session_dir(&session.id));
-    if let Err(error) = st.db.lock().execute("DELETE FROM sessions WHERE id = ?1", [&session.id]) {
+    if let Err(error) = store::session_delete(&st.db.lock(), &session.id) {
         eprintln!("Could not delete session {}: {error}", session.id);
     }
 }
@@ -1235,6 +1235,8 @@ pub struct CloseOptions {
     pub delete_worktree: bool,
     /// The user knows that uncommitted changes are lost with the worktree.
     pub confirm_dirty: bool,
+    /// Deletes the session with its side chats instead of keeping them.
+    pub delete_session: bool,
 }
 
 #[tauri::command]
@@ -1260,12 +1262,16 @@ pub async fn close_session(st: &Arc<AppState>, id: &str, options: CloseOptions) 
         }
     }
     // They are about this conversation, so they end with it.
-    let side_chats = store::side_chats(&st.db.lock())?;
+    let side_chats = {
+        let db = st.db.lock();
+        // Those that the user closed earlier are deleted too.
+        if options.delete_session { store::session_all(&db)? } else { store::side_chats(&db)? }
+    };
     for chat in side_chats.iter().filter(|chat| chat.side_of.as_deref() == Some(id)) {
         let _chat_lock = agent::lock_session_lifecycle(st, chat)?;
         stop_runtime(st, chat, None, !options.keep_children).await?;
         agent::close_view(st, &chat.id);
-        unlist(st, chat).await?;
+        unlist(st, chat, options.delete_session).await?;
     }
     stop_runtime(st, &session, None, !options.keep_children).await?;
     agent::close_view(st, id);
@@ -1277,9 +1283,9 @@ pub async fn close_session(st: &Arc<AppState>, id: &str, options: CloseOptions) 
     } else {
         None
     };
-    unlist(st, &session).await?;
+    unlist(st, &session, options.delete_session).await?;
     st.emit("sessions:changed", json!({"project_id": session.project_id}));
-    if session.title.is_some() {
+    if session.title.is_some() && !options.delete_session {
         // The messages of a session that was never on view are not in the search index yet.
         let st = st.clone();
         tauri::async_runtime::spawn_blocking(move || agent::backfill_session_index(&st, &session));
@@ -1287,10 +1293,18 @@ pub async fn close_session(st: &Arc<AppState>, id: &str, options: CloseOptions) 
     Ok(kept)
 }
 
-/// Takes a session out of the list. One without a message has nothing to come back to.
-async fn unlist(st: &AppState, session: &Session) -> AppResult<()> {
-    if session.title.is_some() {
+/// Takes a session out of the list, or deletes it. One without a message has nothing to come back to.
+async fn unlist(st: &Arc<AppState>, session: &Session, delete: bool) -> AppResult<()> {
+    if session.title.is_some() && !delete {
         return store::session_set_listed(&st.db.lock(), &session.id, false);
+    }
+    if delete {
+        // The Dashboard keeps the tokens of its turns, also of those that were never on view.
+        let (state, ended) = (st.clone(), session.clone());
+        let _ = tauri::async_runtime::spawn_blocking(move || agent::backfill_session_index(&state, &ended)).await;
+        // A worker without an agent has not told its coordinator that it ended.
+        let dispatch = crate::orchestration::active_dispatch(&st.db.lock(), &session.id)?;
+        crate::orchestration::ended_by_user(st, dispatch)?;
     }
     discard_session(st, session).await;
     Ok(())
@@ -2031,6 +2045,35 @@ mod side_chat_tests {
         ] {
             assert_eq!(source(&change, Value::Null), Err(code.into()));
         }
+    }
+
+    #[tokio::test]
+    async fn a_deleted_session_goes_with_its_side_chats_and_keeps_its_transcript_and_usage() {
+        let beside = Beside::new();
+        let st = &beside.st;
+        let other = store::session_insert(&st.db.lock(), &beside.session.folder(), &beside.session.provider_id, "ask", Some("Other")).unwrap();
+        for (session, text) in [(&beside.session, "deleted words"), (&other, "kept words")] {
+            let item = store::IndexItem { session_id: &session.id, project_id: &session.project_id, seq: 1, role: "user", text };
+            store::index_messages(&st.db.lock(), &[item], &session.id, 0).unwrap();
+        }
+        // A turn that ended while the session was not on view.
+        let turn = json!({"seq": 1, "ts": 5, "type": "turn_end", "interrupted": false, "model": "opus", "usage": {"input_tokens": 7, "output_tokens": 3}});
+        std::fs::write(st.session_dir(&beside.session.id).join("events.ndjson"), format!("{turn}\n")).unwrap();
+        let (open, closed) = (beside.open(1, &Value::Null).await, beside.open(2, &Value::Null).await);
+        beside.ask(&closed, "Which config?");
+        beside.close(&closed).await;
+
+        close_session(st, &beside.session.id, CloseOptions { delete_session: true, ..Default::default() }).await.unwrap();
+        for session in [&beside.session, &open, &closed] {
+            assert_eq!(beside.find(session).unwrap_err().code, "not_found");
+            assert!(!st.session_dir(&session.id).exists());
+        }
+        assert!(beside.transcript(THREAD).exists());
+        assert!(!beside.transcript(closed.engine_session_id.as_deref().unwrap()).exists());
+        let count = |sql: &str| st.db.lock().query_row(sql, [], |row| row.get::<_, i64>(0)).unwrap();
+        assert_eq!(count("SELECT COUNT(*) FROM usage_turns"), 1);
+        assert_eq!(count("SELECT COUNT(*) FROM message_fts"), 1);
+        assert_eq!(store::search(&st.db.lock(), "words", None, 5).unwrap()[0].session_id, other.id);
     }
 
     #[tokio::test]

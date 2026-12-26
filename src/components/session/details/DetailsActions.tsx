@@ -1,10 +1,12 @@
 import { useState } from 'react';
-import { Pencil, Plus } from 'lucide-react';
+import { Pencil, Plus, SquareArrowOutUpRight } from 'lucide-react';
 import { ActionDialog } from '@/components/project/ActionDialog';
 import { actionIcon, useRunAction } from '@/components/project/ProjectActions';
 import { actionState, useTerminals } from '@/components/terminal/TerminalPanel';
-import { Button } from '@/components/ui/button';
+import { Button, Kbd } from '@/components/ui/button';
 import { StatusDot } from '@/components/ui/status-dot';
+import { openInZed } from '@/lib/actions';
+import { effectiveShortcut, shortcutLabel, useShortcutBindings } from '@/lib/keyboardShortcuts';
 import { useProjectActions } from '@/lib/queries';
 import type { Folder, ProjectAction } from '@/lib/types';
 import { usePanelStore } from '@/stores/usePanelStore';
@@ -16,6 +18,7 @@ export function DetailsActions({ projectId, folder }: { projectId: string; folde
   const { terminals } = useTerminals(folder, true);
   const { run, pending } = useRunAction(projectId, folder);
   const [editing, setEditing] = useState<ProjectAction | 'new'>();
+  const zedKey = effectiveShortcut('open-in-zed', useShortcutBindings());
   if (!actions) return null;
   return (
     <DetailsBlock title="Actions" aside={
@@ -50,6 +53,11 @@ export function DetailsActions({ projectId, folder }: { projectId: string; folde
           })}
         </ul>
       ) : <DetailsRow onClick={() => setEditing('new')}><Plus aria-hidden="true" /> Add action</DetailsRow>}
+      <DetailsRow disabled={!folder} aria-keyshortcuts={shortcutLabel(zedKey, true)} onClick={() => { if (folder) openInZed(folder); leaveDetails(); }}>
+        <SquareArrowOutUpRight aria-hidden="true" />
+        Open in Zed
+        {zedKey && <Kbd aria-hidden="true" className="ml-auto">{shortcutLabel(zedKey)}</Kbd>}
+      </DetailsRow>
       {editing && <ActionDialog projectId={projectId} action={editing === 'new' ? undefined : editing} onClose={() => setEditing(undefined)} />}
     </DetailsBlock>
   );

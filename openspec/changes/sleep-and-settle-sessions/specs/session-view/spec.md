@@ -31,7 +31,7 @@ Terminals SHALL open in the side panel only, and all sessions that work in the s
 - **THEN** the terminal keeps running and is in the side panel of that session
 
 ### Requirement: The actions of a session are in its menu
-A menu beside the title SHALL offer to open the folder of the session in Zed and in a terminal, to view the log, to rename the session and to settle it. The context menu of a row in the list SHALL offer the same actions. Both SHALL open with the keyboard.
+A menu beside the title SHALL offer to view the log, to rename the session, to settle it while it is in the list, and to delete it. The context menu of a row in the list and in the Settled group SHALL offer the same actions. Both SHALL open with the keyboard.
 
 #### Scenario: View the log
 - **WHEN** the user chooses "View log" in the menu of a session

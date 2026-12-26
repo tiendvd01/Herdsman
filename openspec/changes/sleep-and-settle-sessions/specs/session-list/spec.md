@@ -114,6 +114,21 @@ The settle control of a row SHALL end the session's agent, take the session out 
 - **WHEN** the user settles the session that is on view
 - **THEN** the new session chat of the project is shown
 
+### Requirement: The user can delete a session
+The app SHALL delete a session, listed or settled, only after the user has confirmed it. It SHALL end the agent and delete the conversation in Herdsman with its side chats, also from the search. It SHALL offer to delete the worktree as when a session is settled, and otherwise keep it. The transcript that the agent keeps of the session, its workers and its tokens on the Dashboard SHALL stay.
+
+#### Scenario: Delete a settled session
+- **WHEN** the user opens the context menu of a settled session, chooses "Delete thread" and confirms
+- **THEN** the session is neither in the list nor in the Settled group, and the search does not find it as a session
+
+#### Scenario: Cancelled
+- **WHEN** the user cancels the question
+- **THEN** the session, its agent and its worktree stay as they are
+
+#### Scenario: Session with workers
+- **WHEN** the user deletes a session whose worker still works
+- **THEN** the worker goes on as a session of its own
+
 ### Requirement: Settled sessions are in a Settled group
 Below the list, the sidebar SHALL show a Settled group with the number of settled sessions of the selected project, collapsed at first. Expanded, it SHALL list the ten newest by the time of their rows, newest first, and more on demand. Choosing a settled session SHALL show it without putting it back in the list. Sending a message in it SHALL wake it like a sleeping session and put it back in the list.
 

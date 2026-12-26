@@ -2,18 +2,21 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { CloseSessionDialog } from '@/components/session/CloseSessionDialog';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { SessionList } from '@/components/session/SessionList';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { api } from '@/lib/api';
 import { qk } from '@/lib/queries';
 import type { Project, Session } from '@/lib/types';
+import { usePanelStore } from '@/stores/usePanelStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { testSession } from './testSession';
 
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => true }));
 vi.mock('@/lib/api', () => ({
-  api: { projectList: vi.fn(), sessionList: vi.fn(), sideChatList: async () => [], historyStored: vi.fn(), worktreeList: vi.fn(), sessionResume: vi.fn() },
+  api: { projectList: vi.fn(), sessionList: vi.fn(), sideChatList: async () => [], historyStored: vi.fn(), worktreeList: vi.fn(), sessionResume: vi.fn(), sessionClose: vi.fn(),
+    projectSettingsGet: vi.fn(async () => null) },
   errMsg: String,
   errCode: () => undefined,
 }));
@@ -134,6 +137,29 @@ it('brings a settled session back to the list with its Unsettle button', async (
   expect(api.sessionResume).toHaveBeenCalledExactlyOnceWith('s12');
   expect(titles()).not.toContain('Old task 12');
   expect(screen.getByRole('button', { name: /^Old task 12/ })).toBeTruthy();
+});
+
+it('deletes a settled session from its context menu, also when a side chat of it is open', async () => {
+  vi.mocked(api.sessionClose).mockImplementation(async (id) => {
+    settled = settled.filter((item) => item.id !== id);
+    return null;
+  });
+  usePanelStore.setState({ panels: { s12: { tabs: [{ kind: 'side', id: 'side-1' }], active: 'side-1' } } });
+  // What its agent said last is old.
+  useUiStore.setState({ statuses: { s12: { state: 'working' } } });
+  renderList();
+  render(<QueryClientProvider client={client}><CloseSessionDialog /></QueryClientProvider>);
+  fireEvent.click(await group());
+  fireEvent.contextMenu(screen.getByRole('button', { name: 'Old task 12' }));
+  const menu = within(await screen.findByRole('menu', { name: 'Options for thread Old task 12' }));
+  expect(menu.getAllByRole('menuitem').map(({ textContent }) => textContent)).toEqual(['View log', 'Rename', 'Delete thread']);
+  fireEvent.click(menu.getByRole('menuitem', { name: 'Delete thread' }));
+  const dialog = within(await screen.findByRole('alertdialog', { name: 'Delete “Old task 12”?' }));
+  expect(dialog.queryByText(/will be stopped/)).toBeNull();
+  fireEvent.click(dialog.getByRole('button', { name: 'Delete thread' }));
+  await vi.waitFor(async () => expect((await group()).textContent).toBe('Settled 11'));
+  // The backend ends the side chat with it.
+  expect(api.sessionClose).toHaveBeenCalledExactlyOnceWith('s12', { delete_session: true });
 });
 
 it('has no group when nothing is settled', async () => {

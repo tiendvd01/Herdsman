@@ -123,6 +123,13 @@ The card SHALL list the actions of the project in a place that does not depend o
 - **WHEN** the folder of the session no longer exists
 - **THEN** the actions cannot be run, and the user can still edit them
 
+### Requirement: The details open the folder in Zed
+The card SHALL offer to open the folder on view in Zed, with the shortcut for it. While the folder is missing, it SHALL NOT.
+
+#### Scenario: Worktree of a session
+- **WHEN** a session of a worktree is on view and the user chooses "Open in Zed"
+- **THEN** Zed opens the folder of that worktree
+
 ### Requirement: The details show the Git state of the folder
 For a folder in a Git repository the card SHALL show the branch, its pull request with its state and the result of its checks, how many files and lines are not committed, and how many commits its remote does not have. It SHALL show a change of files within 10 seconds. Choosing the changes SHALL show them in the Diff tab, and choosing the pull request SHALL show it as a link to it in the conversation does.
 
