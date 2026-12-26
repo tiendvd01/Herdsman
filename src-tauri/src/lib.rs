@@ -147,13 +147,19 @@ fn set_dock_icon() {
     }
 }
 
+/// The `.app` that this process runs from.
+#[cfg(target_os = "macos")]
+fn app_bundle() -> Option<PathBuf> {
+    let executable = std::env::current_exe().ok()?;
+    let bundle = executable.ancestors().nth(3)?;
+    (bundle.extension()? == "app").then(|| bundle.to_path_buf())
+}
+
 /// An unbundled tauri dev binary has no notification identity of its own, and
 /// `UNUserNotificationCenter` raises an exception without one.
 #[cfg(target_os = "macos")]
 fn running_from_app_bundle() -> bool {
-    std::env::current_exe().is_ok_and(|executable| {
-        executable.ancestors().nth(3).and_then(|p| p.extension()) == Some(std::ffi::OsStr::new("app"))
-    })
+    app_bundle().is_some()
 }
 
 #[cfg(target_os = "macos")]
@@ -382,13 +388,37 @@ fn set_shortcut_accelerators(
     Ok(())
 }
 
+/// Runs a program as soon as the process `pid` has ended.
+#[cfg(target_os = "macos")]
+fn run_after_exit(pid: u32, program: &[&std::ffi::OsStr]) -> std::io::Result<std::process::Child> {
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+    Command::new("/bin/sh")
+        .args(["-c", r#"while kill -0 "$0" 2>/dev/null; do sleep 0.1; done; exec "$@""#])
+        .arg(pid.to_string())
+        .args(program)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        // launchd ends what is left in the process group of an app that quits.
+        .process_group(0)
+        .spawn()
+}
+
 #[tauri::command]
 fn exit_after_file_review(app: tauri::AppHandle, restart: Option<bool>) {
-    if restart == Some(true) {
-        app.request_restart();
-    } else {
-        app.exit(0);
+    if restart != Some(true) {
+        return app.exit(0);
     }
+    // Tauri opens the new app while this one still runs, and the Dock then shows both.
+    #[cfg(target_os = "macos")]
+    if let Some(bundle) = app_bundle() {
+        match run_after_exit(std::process::id(), &["/usr/bin/open".as_ref(), "-n".as_ref(), bundle.as_os_str()]) {
+            Ok(_) => return app.exit(0),
+            Err(error) => eprintln!("[herdsman] could not wait for the app to quit: {error}"),
+        }
+    }
+    app.request_restart();
 }
 
 fn allows_webview_command(label: &str, command: &str) -> bool {
@@ -418,6 +448,21 @@ fn restrict_webview_commands<R: tauri::Runtime>(
             true
         }
     }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn a_program_runs_only_after_the_process_has_ended() {
+    let folder = tempfile::tempdir().unwrap();
+    let opened = folder.path().join("opened");
+    let mut old = std::process::Command::new("/bin/sleep").arg("60").spawn().unwrap();
+    let mut new = run_after_exit(old.id(), &["/usr/bin/touch".as_ref(), opened.as_os_str()]).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    let too_early = opened.exists();
+    old.kill().unwrap();
+    old.wait().unwrap();
+    assert!(new.wait().unwrap().success());
+    assert!(!too_early && opened.exists());
 }
 
 #[cfg(test)]
