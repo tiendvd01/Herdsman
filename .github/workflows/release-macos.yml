@@ -38,5 +38,5 @@ jobs:
           releaseDraft: true
           args: >-
             --target aarch64-apple-darwin
-            --bundles app
+            --bundles app,dmg
             --config '{"bundle":{"createUpdaterArtifacts":true}}'

@@ -52,8 +52,8 @@ Install these as well as the tools that run the app:
 ## Install on macOS
 
 1. Install the [tools that run the app](#to-run-the-app).
-2. Get the macOS build, which is for Apple Silicon. On an Intel Mac, or if there is no downloadable build, follow [Run from source on macOS](#run-from-source-on-macos) and run `pnpm build:installer` to create a DMG in `release/`. [GitHub Releases](https://github.com/tiendvd01/herdsman/releases)
-3. Open the DMG and drag Herdsman into **Applications**. If you downloaded an app archive, extract it and move the app into **Applications**.
+2. Download the DMG for Apple Silicon from [GitHub Releases](https://github.com/tiendvd01/herdsman/releases). On an Intel Mac, or if there is no DMG, follow [Run from source on macOS](#run-from-source-on-macos) and run `pnpm build:installer` to create one in `release/`.
+3. Open the DMG and drag Herdsman into **Applications**. Apple has not checked the app, so macOS blocks its first start: choose **Open Anyway** under **System Settings → Privacy & Security**.
 4. Open Herdsman, add a local Git repository, and start a thread with Claude or Codex. Herdsman uses an installed CLI when available. On first use, it downloads and verifies any missing CLI and saves it in `~/Library/Application Support/app.herdsman/runtimes/` for reuse. If the CLI is not signed in yet, sign in under **Settings → Providers**.
 
 ### Linux
@@ -153,7 +153,7 @@ The bundle and installer commands reuse Cargo's build cache and remove the previ
 
 `pnpm tauri build --bundles app` creates a standalone app in `src-tauri/target/release/bundle/macos/`. Install the first updater-enabled build in Applications. The app looks for a new release when it starts and then each hour, and tells you about it. With **Update automatically** under **Settings → About** it also downloads the release, and **Restart to Update** there or in the status bar installs it. Without it, you start the download yourself. **Check for Updates** looks for one at once.
 
-To publish an update, set the repository secret `TAURI_SIGNING_PRIVATE_KEY` to the key matching the updater public key in `src-tauri/tauri.conf.json`. Set `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` if the key is password-protected. Increase the version in `tauri.conf.json`, then push the matching `vX.Y.Z` tag. The macOS release workflow creates a draft GitHub release with a signed app archive for Apple Silicon and its `latest.json`. Publish the draft after the build finishes successfully.
+To publish an update, set the repository secret `TAURI_SIGNING_PRIVATE_KEY` to the key matching the updater public key in `src-tauri/tauri.conf.json`. Set `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` if the key is password-protected. Increase the version in `tauri.conf.json`, then push the matching `vX.Y.Z` tag. The macOS release workflow creates a draft GitHub release for Apple Silicon with a DMG for new users, and the signed app archive and `latest.json` for updates. Publish the draft after the build finishes successfully.
 
 ## Repository structure
 
