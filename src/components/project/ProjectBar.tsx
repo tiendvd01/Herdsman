@@ -281,11 +281,12 @@ function RightPanelToggle() {
   const binding = effectiveShortcut('side-panel', useShortcutBindings());
   const rightOpen = usePanelShows();
   return (
-    <Tooltip content={<ShortcutHint label={rightOpen ? 'Hide side panel' : 'Show side panel'} kbd={shortcutLabel(binding)} />}>
+    // The tooltip lies over the maximize button of the panel, so it must not stay when the mouse goes there.
+    <Tooltip disableHoverableContent content={<ShortcutHint label={rightOpen ? 'Hide side panel' : 'Show side panel'} kbd={shortcutLabel(binding)} />}>
       <Button
-        variant="muted"
+        variant={rightOpen ? 'secondary' : 'muted'}
         size="icon-sm"
-        className="mr-3 shrink-0 hover:bg-background/60"
+        className={cn('mr-3 shrink-0', !rightOpen && 'hover:bg-background/60')}
         aria-label={rightOpen ? 'Hide side panel' : 'Show side panel'}
         aria-keyshortcuts={shortcutLabel(binding, true)}
         aria-expanded={rightOpen}
