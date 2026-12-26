@@ -5,6 +5,7 @@ import { ChevronRight, Plus } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { useDrafts } from '@/components/composer/Composer';
 import type { WorktreePull } from '@/components/layout/PullRequests';
+import { pullOfBranch } from '@/components/layout/pullState';
 import { Count } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { StatusDot } from '@/components/ui/status-dot';
@@ -48,13 +49,8 @@ export function SessionList({ project, pulls }: { project: Project; pulls?: Proj
     if (coordinator) setCollapsed(coordinator, false);
   }, [coordinator, onView?.id, setCollapsed]);
 
-  const repository = !project.missing && (!pulls?.error || pulls.stale) ? pulls?.repository : undefined;
-  function pullOf({ worktree, folder_missing }: Session, branch: string) {
-    if (!repository || !worktree || folder_missing) return;
-    const [pull] = (pulls?.worktreePulls ?? []).filter(({ headRefName }) => headRefName === branch)
-      .sort((a, b) => Number(b.state === 'OPEN') - Number(a.state === 'OPEN') || b.number - a.number);
-    return pull && { ...pull, repository };
-  }
+  const pullOf = ({ worktree, folder_missing }: Session, branch: string) =>
+    project.missing || !worktree || folder_missing ? undefined : pullOfBranch(pulls, branch);
   const row = (session: Session, toggle?: ReactNode) => {
     const place = sessionPlace(session, worktrees);
     return <SessionRow session={session} place={place} pull={pullOf(session, place)} onView={onView?.id === session.id} toggle={toggle} />;

@@ -3,7 +3,7 @@
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
 import type { Channel } from '@tauri-apps/api/core';
 import { emit } from '@tauri-apps/api/event';
-import type { GitIndexStatus, Note, TerminalRef, TerminalSplit } from './api';
+import type { GitIndexStatus, GitRemoteStatus, Note, TerminalRef, TerminalSplit } from './api';
 import type { AccountUsageSnapshot, OrchestrationWorker, Place, Project, ProjectAction, ProjectSettings, Provider, ProviderStatus, Session, SessionStatus, UsageRow, UserQuestion, Worktree } from './types';
 import { useSessionStore } from '@/stores/useSessionStore';
 
@@ -298,6 +298,7 @@ export function installDevMock() {
   });
   const cancelled = new Set<string>();
   const projectBranches = new Map<string, string>();
+  const pushed = new Set<string>();
   const sampleFile = (path: string) => path === 'README.md' ? '# Herdsman\n\nSessions with coding agents.\n' : 'export const session = "Herdsman";\n';
   const say = (session: Session, state: SessionStatus, event: Record<string, unknown>) => {
     const ev = { seq: ++mockSeq, ts: Date.now(), ...event };
@@ -834,6 +835,18 @@ export function installDevMock() {
           return `@@ -1 +1 @@\n-# Agents\n+# Herdsman vs ${a.base}`;
         case 'git_commit_file_diff':
           return `@@ -1 +1 @@\n-# Agents\n+# Herdsman at commit ${a.commit}`;
+        case 'git_remote_status': {
+          const session = sessionOf(a.sessionId);
+          const branch = session?.branch ?? projectBranches.get(a.projectId) ?? 'main';
+          const writable = !!session?.worktree;
+          return {
+            branch, head: 'a'.repeat(40), upstream: `origin/${branch}`, remote: 'origin', ahead: writable && !pushed.has(folderOf(a)) ? 2 : 0, behind: 0,
+            github_repository: null, writable,
+          } satisfies GitRemoteStatus;
+        }
+        case 'git_push_branch':
+          pushed.add(folderOf(a));
+          return null;
         case 'git_remote_branches':
           return ['origin/main', 'origin/release'];
         case 'git_branches': {
