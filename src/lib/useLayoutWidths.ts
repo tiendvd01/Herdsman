@@ -1,6 +1,6 @@
 // display widths of the two sidebars for the current window size (kept apart from layout.ts so the store can import it).
 import { useEffect, useState } from 'react';
-import { layoutWidths, railRoom, type LayoutWidths } from '@/lib/layout';
+import { detailsFit, layoutWidths, railRoom, type LayoutWidths } from '@/lib/layout';
 import { useUiStore } from '@/stores/useUiStore';
 import { currentZoomFactor } from '@/lib/uiZoom';
 
@@ -32,6 +32,13 @@ export function useLayoutWidths(): LayoutWidths {
 export function usePanelShows(): boolean {
   const maximized = useUiStore((s) => s.panelMaximized);
   return useLayoutWidths().right > 0 || maximized;
+}
+
+/** Whether the details have room beside the session on view, and whether they lie there. */
+export function useDetailsPlace() {
+  const open = useUiStore((s) => s.detailsOpen);
+  const fits = detailsFit(useLayoutWidths());
+  return { fits, beside: fits && open };
 }
 
 /** window height in CSS px (same zoom handling as the width). */

@@ -60,8 +60,10 @@ function terminalTasks(nodes: AgentNode[]): Task[] {
   }, ...terminalTasks(node.children)]);
 }
 
-export function SessionTasks({ session, items, workers = [] }: {
+export function SessionTasks({ session, items, workers = [], pill = true }: {
   session: Session;
+  /** False while the details show the tasks. The sheet of a task stays here. */
+  pill?: boolean;
   items?: Item[];
   workers?: OrchestrationWorker[];
 }) {
@@ -147,7 +149,7 @@ export function SessionTasks({ session, items, workers = [] }: {
     const count = finishedWorkers.filter(({ state }) => state === outcome).length;
     return count ? [`${countLabel(count, 'worker')} ${label}`] : [];
   }));
-  const showRoster = finishedWorkers.length > 0 || active.length > 0 || (expanded && roster.length > 0);
+  const showRoster = pill && (finishedWorkers.length > 0 || active.length > 0 || (expanded && roster.length > 0));
 
   function toggleRoster() {
     if (expanded) setObserved(undefined);

@@ -1,4 +1,5 @@
-import { panelShows, useUiStore } from '@/stores/useUiStore';
+import { detailsFit } from '@/lib/layout';
+import { panelShows, useUiStore, widthsNow } from '@/stores/useUiStore';
 
 export type SidebarSide = 'left' | 'right';
 
@@ -31,6 +32,19 @@ export function toggleSidebar(side: SidebarSide) {
 
 const shown = (root: ParentNode, selector: string) =>
   [...root.querySelectorAll<HTMLElement>(selector)].filter((element) => !element.closest('[inert], [hidden]'));
+
+/** Shows or hides the details: beside the session when there is room, or else over it. */
+export function toggleDetails() {
+  const ui = useUiStore.getState();
+  if (ui.screen !== 'projects' || !ui.projectId || ui.panelMaximized) return;
+  if (!detailsFit(widthsNow(ui))) {
+    ui.setDetailsOver(!ui.detailsOver);
+    return;
+  }
+  const focusInside = !!document.activeElement?.closest('[data-slot="session-details"]');
+  ui.setDetailsOpen(!ui.detailsOpen);
+  if (focusInside) requestAnimationFrame(focusMessageBox);
+}
 
 export function focusMessageBox() {
   // The sessions that are not on view have a message box too, and so has a side chat.

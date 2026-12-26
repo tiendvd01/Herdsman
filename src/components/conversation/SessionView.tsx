@@ -13,7 +13,7 @@ import { ENGINE_LABEL, isOn, TURN_ON, useProvider, useProviderStore } from '@/st
 import { agentView, selectSendingPrompt, useSessionStore, type PermissionReq } from '@/stores/useSessionStore';
 import { isAsleep, useUiStore } from '@/stores/useUiStore';
 import { useIsMutating, useQuery, useQueryClient } from '@tanstack/react-query';
-import { qk, useProjects, useWorktrees } from '@/lib/queries';
+import { qk, useProjects, useWorktrees, workersQuery } from '@/lib/queries';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader } from '@/components/ui/dialog';
 import { StatusDot } from '@/components/ui/status-dot';
@@ -94,13 +94,7 @@ export function SessionView({ session, visible = true, first, onFirst }: {
     gcTime: 0,
   });
 
-  const { data: workers } = useQuery({
-    queryKey: qk.orchestrationWorkers(session.id),
-    queryFn: () => api.orchestrationWorkers(session.id),
-    enabled: visible,
-    refetchInterval: (query) => query.state.data?.some((worker) => worker.finished_at === null) ? 3000 : false,
-    retry: false,
-  });
+  const { data: workers } = useQuery({ ...workersQuery(session.id), enabled: visible });
 
   // A side chat shows neither the branch nor the setup of the folder, which its session shows.
   const { side_of: sideOf } = session;
