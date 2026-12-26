@@ -14,16 +14,19 @@ import { HomeDirectory } from '@/lib/homePath';
 import { qk } from '@/lib/queries';
 import type { Folder } from '@/lib/types';
 import { cn } from '@/lib/utils';
-import { useFileStore } from '@/stores/useFileStore';
+import { usePanelStore } from '@/stores/usePanelStore';
 
 interface Row extends ProjectFileEntry {
   depth: number;
   parent: string;
 }
 
-/** The files of a folder. They open in the drawer of the given view. */
+const NONE: string[] = [];
+
+/** The files of a folder. They open in the side panel of the given view. */
 export function FileTree({ folder, view }: { folder: Folder; view: string }) {
-  const [expanded, setExpanded] = useState<string[]>([]);
+  const expanded = usePanelStore((state) => state.expanded[folder.path]) ?? NONE;
+  const setExpanded = (paths: string[]) => usePanelStore.getState().setExpanded(folder.path, paths);
   const [focused, setFocused] = useState('');
   const [searchFocused, setSearchFocused] = useState('');
   const [searchText, setSearchText] = useState('');
@@ -50,9 +53,9 @@ export function FileTree({ folder, view }: { folder: Folder; view: string }) {
     enabled: searchReady,
     retry: false,
   });
-  const activePath = useFileStore((state) => {
-    const item = state.items[view];
-    return item?.kind === 'file' ? item.path : undefined;
+  const activePath = usePanelStore((state) => {
+    const tab = state.panels[view]?.tabs.find(({ id }) => id === state.panels[view]?.active);
+    return tab?.kind === 'file' ? tab.path : undefined;
   });
   const { data: changes } = useQuery({
     queryKey: qk.filesChanged(folder.path),
@@ -109,10 +112,26 @@ export function FileTree({ folder, view }: { folder: Folder; view: string }) {
       .filter((index) => index < rows.length).sort((a, b) => a - b),
   });
 
+  // The tree shows where the file on view is.
+  const revealing = useRef<string>();
+  useEffect(() => {
+    if (!activePath || activePath.startsWith('/')) return;
+    revealing.current = activePath;
+    const folders = activePath.split('/').slice(0, -1);
+    const closed = folders.map((_, index) => folders.slice(0, index + 1).join('/')).filter((path) => !expandedPaths.has(path));
+    if (closed.length) setExpanded([...expanded, ...closed]);
+  }, [activePath]);
+  const activeIndex = searching ? -1 : rows.findIndex(({ path }) => path === activePath);
+  useEffect(() => {
+    if (activeIndex < 0 || revealing.current !== activePath) return;
+    revealing.current = undefined;
+    list.scrollToIndex(activeIndex);
+  }, [activeIndex, activePath]);
+
   function toggle(row: Row) {
-    setExpanded((prev) => prev.includes(row.path)
-      ? prev.filter((path) => path !== row.path && !path.startsWith(row.path + '/'))
-      : [...prev, row.path]);
+    setExpanded(expanded.includes(row.path)
+      ? expanded.filter((path) => path !== row.path && !path.startsWith(row.path + '/'))
+      : [...expanded, row.path]);
   }
 
   function select(row: Row) {
@@ -121,7 +140,7 @@ export function FileTree({ folder, view }: { folder: Folder; view: string }) {
       toggle(row);
       return;
     }
-    void useFileStore.getState().openFile(view, folder, pathInFolder(row.path));
+    void usePanelStore.getState().openFile(view, folder, pathInFolder(row.path));
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {

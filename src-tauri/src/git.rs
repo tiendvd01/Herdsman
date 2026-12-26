@@ -113,19 +113,12 @@ pub async fn registered_worktrees(dir: &Path) -> AppResult<Vec<(PathBuf, Option<
 const HISTORY_LIMIT: usize = 200;
 
 #[derive(serde::Serialize)]
-struct BranchLabel {
-    name: String,
-    remote: bool,
-}
-
-#[derive(serde::Serialize)]
 pub struct Commit {
     id: String,
     short_id: String,
     subject: String,
-    parents: Vec<String>,
-    branches: Vec<BranchLabel>,
-    tags: Vec<String>,
+    /// When it was made, in milliseconds.
+    time: i64,
 }
 
 #[derive(serde::Serialize)]
@@ -159,64 +152,21 @@ pub async fn history(dir: &Path) -> AppResult<Option<History>> {
         return Err(AppError::new("git", String::from_utf8_lossy(&head.stderr).trim()));
     }
     let head = String::from_utf8_lossy(&head.stdout);
-    let upstream = git(dir, &["rev-parse", "--verify", "@{upstream}^{commit}"]).await.ok();
     let count = format!("--max-count={}", HISTORY_LIMIT + 1);
-    let mut args = vec![
-        "log", "--topo-order", "--no-show-signature", "--no-notes",
-        "--no-decorate", "--no-color", "-z", "--format=%H%x00%h%x00%P%x00%s",
-        &count, head.trim(),
-    ];
-    if let Some(upstream) = upstream.as_deref() {
-        args.push(upstream.trim());
-    }
-    args.push("--");
-    let refs = git(dir, &[
-        "for-each-ref", "--sort=refname",
-        "--format=%(objectname)%09%(refname)%09%(symref)%09%(objecttype)%09%(*objectname)%09%(*objecttype)",
-        "refs/heads", "refs/remotes", "refs/tags",
+    let log = git(dir, &[
+        "log", "--no-show-signature", "--no-notes", "--no-decorate", "--no-color", "-z",
+        "--format=%H%x00%h%x00%ct%x00%s", &count, head.trim(), "--",
     ]).await?;
-    let mut tags = HashMap::<&str, Vec<String>>::new();
-    let mut branches = HashMap::<&str, Vec<BranchLabel>>::new();
-    for line in refs.lines() {
-        let fields: Vec<_> = line.split('\t').collect();
-        let [id, reference, symbolic_target, kind, peeled, peeled_kind] = fields.as_slice() else { continue };
-        if !symbolic_target.is_empty() {
-            continue;
-        }
-        if let Some(name) = reference.strip_prefix("refs/tags/") {
-            let commit = match (*kind, *peeled_kind) {
-                ("commit", _) => *id,
-                ("tag", "commit") => *peeled,
-                _ => continue,
-            };
-            tags.entry(commit).or_default().push(name.to_owned());
-            continue;
-        }
-        let (name, remote) = if let Some(name) = reference.strip_prefix("refs/heads/") {
-            (name, false)
-        } else if let Some(name) = reference.strip_prefix("refs/remotes/") {
-            (name, true)
-        } else {
-            continue;
-        };
-        branches.entry(*id).or_default().push(BranchLabel { name: name.to_owned(), remote });
-    }
-    let log = git(dir, &args).await?;
     let mut fields = log.split_terminator('\0');
     let mut commits = Vec::new();
     while let Some(id) = fields.next() {
-        let (Some(short_id), Some(parents), Some(subject)) =
-            (fields.next(), fields.next(), fields.next())
+        let (Some(short_id), Some(time), Some(subject)) =
+            (fields.next(), fields.next().and_then(|time| time.parse::<i64>().ok()), fields.next())
         else {
             return Err(AppError::new("git", "Could not read commit history."));
         };
         commits.push(Commit {
-            id: id.to_owned(),
-            short_id: short_id.to_owned(),
-            subject: subject.to_owned(),
-            parents: parents.split_whitespace().map(str::to_owned).collect(),
-            branches: branches.remove(id).unwrap_or_default(),
-            tags: tags.remove(id).unwrap_or_default(),
+            id: id.to_owned(), short_id: short_id.to_owned(), subject: subject.to_owned(), time: time * 1000,
         });
     }
     let truncated = commits.len() > HISTORY_LIMIT;
@@ -451,12 +401,20 @@ pub async fn worktree_is_fixed(path: &Path) -> AppResult<bool> {
     }))
 }
 
-#[derive(serde::Serialize)]
+#[derive(Default, serde::Serialize)]
 pub struct Change {
     status: String,
     path: String,
     original: Option<String>,
+    /// Lines. None for a binary file.
+    added: Option<u64>,
+    deleted: Option<u64>,
+    /// Another one when the diff of the file is another one.
+    version: String,
 }
+
+/// For `parse_raw_changes`.
+const RAW_CHANGES: &[&str] = &["--raw", "--numstat", "-z"];
 
 async fn commit_diff_output(dir: &Path, commit: &str, options: &[&str], paths: &[String]) -> AppResult<String> {
     if !matches!(commit.len(), 40 | 64) || !commit.bytes().all(|byte| byte.is_ascii_hexdigit()) {
@@ -473,20 +431,35 @@ async fn commit_diff_output(dir: &Path, commit: &str, options: &[&str], paths: &
 }
 
 pub async fn commit_changes(dir: &Path, commit: &str) -> AppResult<Vec<Change>> {
-    parse_name_status(&commit_diff_output(dir, commit, &["--name-status", "-z"], &[]).await?)
+    parse_raw_changes(&commit_diff_output(dir, commit, RAW_CHANGES, &[]).await?)
 }
 
-fn parse_name_status(output: &str) -> AppResult<Vec<Change>> {
-    let mut fields = output.split_terminator('\0');
+fn parse_raw_changes(output: &str) -> AppResult<Vec<Change>> {
+    let unreadable = || AppError::new("git", "Could not read the changes.");
+    let mut fields = output.split_terminator('\0').peekable();
     let mut changes = Vec::new();
-    let missing_path = || AppError::new("git", "Could not read commit changes.");
-    while let Some(status) = fields.next() {
-        let first_path = fields.next().ok_or_else(missing_path)?;
-        let (status, path, original) = match status.as_bytes().first() {
-            Some(b'R' | b'C') => (&status[..1], fields.next().ok_or_else(missing_path)?, Some(first_path.to_owned())),
-            _ => (status, first_path, None),
+    // Git lists the files first, and then the lines of each.
+    while let Some(record) = fields.next_if(|field| field.starts_with(':')) {
+        let [_, _, old, new, status] = record.split(' ').collect::<Vec<_>>()[..] else { return Err(unreadable()) };
+        let first_path = fields.next().ok_or_else(unreadable)?;
+        let (path, original) = match status.as_bytes().first() {
+            Some(b'R' | b'C') => (fields.next().ok_or_else(unreadable)?, Some(first_path.to_owned())),
+            _ => (first_path, None),
         };
-        changes.push(Change { status: status.to_owned(), path: path.to_owned(), original });
+        changes.push(Change {
+            status: status.chars().take(1).collect(), path: path.to_owned(), original,
+            version: format!("{old}-{new}"), ..Change::default()
+        });
+    }
+    let mut lines = HashMap::new();
+    while let Some(record) = fields.next() {
+        let [added, deleted, path] = record.splitn(3, '\t').collect::<Vec<_>>()[..] else { return Err(unreadable()) };
+        // The two paths of a renamed file follow in fields of their own.
+        let path = if path.is_empty() { fields.nth(1).ok_or_else(unreadable)? } else { path };
+        lines.insert(path, (added.parse().ok(), deleted.parse().ok()));
+    }
+    for change in &mut changes {
+        (change.added, change.deleted) = lines.get(change.path.as_str()).copied().unwrap_or_default();
     }
     Ok(changes)
 }
@@ -499,15 +472,14 @@ fn literal_paths(path: &str, original: Option<&str>) -> Vec<String> {
     [Some(path), original].into_iter().flatten().map(|path| format!(":(top,literal){path}")).collect()
 }
 
-/// Diffs HEAD against the point where it forked from `base` (a local branch or a full commit ID), like a pull request.
+/// Diffs HEAD against the point where it forked from `base` (a branch, here or as a remote has it), like a pull request.
 async fn branch_diff_output(dir: &Path, base: &str, options: &[&str], paths: &[String]) -> AppResult<String> {
-    let base_ref = if matches!(base.len(), 40 | 64) && base.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        base.to_owned()
-    } else if !base.starts_with('-') && branches(dir).await?.iter().any(|name| name == base) {
-        format!("refs/heads/{base}")
-    } else {
-        return Err(AppError::new("branch_unavailable", format!("Branch '{base}' is no longer available")));
-    };
+    let mut base_ref = format!("refs/heads/{base}");
+    if git(dir, &["show-ref", "--verify", "--quiet", &base_ref]).await.is_err() {
+        base_ref = format!("refs/remotes/{base}");
+        git(dir, &["show-ref", "--verify", "--quiet", &base_ref]).await
+            .map_err(|_| AppError::new("branch_unavailable", format!("Branch '{base}' is no longer available")))?;
+    }
     let fork = git(dir, &["merge-base", &base_ref, "HEAD"]).await?;
     let mut args = vec![
         "diff", "--no-relative", "--no-ext-diff", "--no-textconv", "--no-color", "--find-renames",
@@ -519,7 +491,7 @@ async fn branch_diff_output(dir: &Path, base: &str, options: &[&str], paths: &[S
 }
 
 pub async fn branch_changes(dir: &Path, base: &str) -> AppResult<Vec<Change>> {
-    parse_name_status(&branch_diff_output(dir, base, &["--name-status", "-z"], &[]).await?)
+    parse_raw_changes(&branch_diff_output(dir, base, RAW_CHANGES, &[]).await?)
 }
 
 pub async fn branch_file_diff(dir: &Path, base: &str, path: &str, original: Option<&str>) -> AppResult<String> {
@@ -541,7 +513,7 @@ fn parse_porcelain_changes(output: &str) -> Vec<Change> {
         } else {
             None
         };
-        changes.push(Change { status: status.to_owned(), path: path.to_owned(), original });
+        changes.push(Change { status: status.to_owned(), path: path.to_owned(), original, ..Change::default() });
     }
     changes
 }
@@ -696,7 +668,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn history_reads_worktree_head_and_preserves_merge_parents() {
+    async fn history_reads_the_commits_of_the_checkout() {
         let repo = init_repo().await;
         let root = repo.path();
         let empty = tempfile::tempdir().unwrap();
@@ -707,35 +679,15 @@ mod tests {
         git(root, &["switch", "-c", "topic"]).await.unwrap();
         git(root, &["commit", "--allow-empty", "--allow-empty-message", "-m", ""]).await.unwrap();
         let topic = git(root, &["rev-parse", "HEAD"]).await.unwrap();
-        git(root, &["tag", "topic-tip"]).await.unwrap();
-        git(root, &["tag", "-a", "v1", "-m", "Version one"]).await.unwrap();
         git(root, &["switch", "main"]).await.unwrap();
         git(root, &["merge", "--no-ff", "-m", "Merge topic", "topic"]).await.unwrap();
 
         let history_main = history(root).await.unwrap().unwrap();
         assert_eq!(history_main.commits.len(), 3);
-        let merge = &history_main.commits[0];
-        assert_eq!(merge.subject, "Merge topic");
-        assert_eq!(merge.parents.len(), 2);
-        assert_eq!(merge.parents[1], topic.trim());
-        assert!(merge.parents.iter().all(|id| history_main.commits[1..].iter().any(|commit| &commit.id == id)));
-        let topic_commit = history_main.commits.iter().find(|commit| commit.id == topic.trim()).unwrap();
-        assert_eq!(topic_commit.tags, ["topic-tip", "v1"]);
-
-        git(root, &["remote", "add", "origin", "."]).await.unwrap();
-        git(root, &["switch", "topic"]).await.unwrap();
-        git(root, &["commit", "--allow-empty", "-m", "Remote work"]).await.unwrap();
-        git(root, &["update-ref", "refs/remotes/origin/main", "HEAD"]).await.unwrap();
-        git(root, &["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]).await.unwrap();
-        git(root, &["switch", "main"]).await.unwrap();
-        git(root, &["branch", "--set-upstream-to=origin/main"]).await.unwrap();
-
-        let tracked = history(root).await.unwrap().unwrap();
-        let remote_tip = tracked.commits.iter().find(|commit| commit.subject == "Remote work").unwrap();
-        assert!(remote_tip.branches.iter().any(|branch| branch.name == "origin/main" && branch.remote));
-        assert!(!remote_tip.branches.iter().any(|branch| branch.name == "origin/HEAD"));
-        let local_tip = tracked.commits.iter().find(|commit| commit.id == merge.id).unwrap();
-        assert!(local_tip.branches.iter().any(|branch| branch.name == "main" && !branch.remote));
+        assert_eq!(history_main.commits[0].subject, "Merge topic");
+        assert!(history_main.commits.iter().any(|commit| commit.id == topic.trim()));
+        let made: i64 = git(root, &["log", "-1", "--format=%ct"]).await.unwrap().trim().parse().unwrap();
+        assert_eq!(history_main.commits[0].time, made * 1000);
 
         let worktrees = tempfile::tempdir().unwrap();
         let detached = worktrees.path().join("detached");
@@ -754,7 +706,7 @@ mod tests {
         let initial = git(root, &["rev-parse", "HEAD"]).await.unwrap();
         let initial = initial.trim();
         let added = commit_changes(root, initial).await.unwrap();
-        assert_eq!((&*added[0].status, &*added[0].path), ("A", "README.md"));
+        assert_eq!((&*added[0].status, &*added[0].path, added[0].added, added[0].deleted), ("A", "README.md", Some(1), Some(0)));
         assert!(commit_file_diff(root, initial, "README.md", None).await.unwrap().contains("+hello"));
 
         git(root, &["switch", "-c", "topic"]).await.unwrap();
@@ -773,7 +725,8 @@ mod tests {
         let changes = commit_changes(root, merge).await.unwrap();
         assert_eq!(changes.len(), 2);
         let rename = changes.iter().find(|change| change.path == renamed).unwrap();
-        assert_eq!((&*rename.status, rename.original.as_deref()), ("R", Some("README.md")));
+        assert_eq!((&*rename.status, rename.original.as_deref(), rename.added), ("R", Some("README.md"), Some(0)));
+        assert!(changes.iter().any(|change| change.path == "binary" && change.added.is_none()));
         std::fs::write(root.join(renamed), "Uncommitted\n").unwrap();
         let patch = commit_file_diff(root, merge, renamed, rename.original.as_deref()).await.unwrap();
         assert!(patch.contains("rename from README.md"));
@@ -948,8 +901,10 @@ mod tests {
         assert_eq!(changes.iter().map(|c| (&*c.status, &*c.path)).collect::<Vec<_>>(), [("A", "topic.md")]);
         assert!(branch_file_diff(root, &base, "topic.md", None).await.unwrap().contains("+topic"));
         assert!(branch_changes(root, "missing").await.is_err());
-        let base_commit = git(root, &["rev-parse", &base]).await.unwrap();
-        assert_eq!(branch_changes(root, base_commit.trim()).await.unwrap().len(), 1);
+        assert!(branch_changes(root, "--all").await.is_err());
+        // As the remote has it: the branch is there already.
+        git(root, &["update-ref", "refs/remotes/origin/main", "HEAD"]).await.unwrap();
+        assert!(branch_changes(root, "origin/main").await.unwrap().is_empty());
     }
 
     #[test]

@@ -1,7 +1,7 @@
 import { usePathLabel } from '@/lib/homePath';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
+import { defaultKeymap, history, historyField, historyKeymap } from '@codemirror/commands';
 import { openSearchPanel, search, searchKeymap } from '@codemirror/search';
 import { useFindInView } from '@/lib/findInView';
 import { renderedMatches, reveal } from '@/lib/renderedFind';
@@ -10,19 +10,20 @@ import { syntaxHighlighting } from '@codemirror/language';
 import { codeHighlightStyle, languageForFile } from '@/lib/highlightCode';
 import { Compartment, EditorState, Transaction } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter } from '@codemirror/view';
-import { AlertCircle, Download, FileText, Save } from 'lucide-react';
+import { AlertCircle, Download, Save } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Spinner } from '@/components/ui/spinner';
-import { TruncatedText } from '@/components/ui/truncated-text';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription } from '@/components/ui/empty';
 import { Markdown } from '@/components/conversation/Markdown';
 import { toast } from '@/components/ui/toast';
 import { api, errMsg } from '@/lib/api';
 import type { FolderRef } from '@/lib/types';
-import { isDirty, useFileStore, type FileItem } from '@/stores/useFileStore';
+import { cn } from '@/lib/utils';
+import { isDirty, usePanelStore, type FileTab } from '@/stores/usePanelStore';
 import { useQueryClient } from '@tanstack/react-query';
 import { editorHover } from './editorHover';
+import { FilePath } from './FilePath';
 import { filePanelHeader } from './fileRows';
 
 function focusFileSearch(view: EditorView) {
@@ -30,8 +31,31 @@ function focusFileSearch(view: EditorView) {
   view.dom.querySelector<HTMLInputElement>('.cm-search input[name="search"]')?.focus();
 }
 
-/** `folder` is the one of the view that shows the file, also when the file is outside of it. */
-export function FileEditor({ view, file, folder, controls }: { view: string; file: FileItem; folder: FolderRef | null; controls: ReactNode }) {
+/** Changes only what differs, so that the reader keeps their place. */
+function showText(view: EditorView, text: string) {
+  if (view.state.sliceDoc() === text) return;
+  const next = view.state.toText(text);
+  const [before, after] = [view.state.doc.toString(), next.toString()];
+  const most = Math.min(before.length, after.length);
+  let from = 0;
+  while (from < most && before[from] === after[from]) from++;
+  let end = 0;
+  while (end < most - from && before[before.length - 1 - end] === after[after.length - 1 - end]) end++;
+  view.dispatch({
+    changes: { from, to: before.length - end, insert: next.slice(from, after.length - end) },
+    annotations: [Transaction.remote.of(true), Transaction.addToHistory.of(false)],
+  });
+}
+
+/** With the selection and the undo history. */
+const SAVED = { history: historyField };
+const REFRESH_MS = 5000;
+
+/**
+ * The file on view in the side panel. `folder` is the one of the view, also when the file is outside of it.
+ * Its parts are in the grid of the panel: the header over both columns, and the text in the first one.
+ */
+export function FileEditor({ view, file, folder, controls }: { view: string; file: FileTab; folder: FolderRef | null; controls: ReactNode }) {
   const pathLabel = usePathLabel();
   const [downloading, setDownloading] = useState(false);
   const [hoverStatus, setHoverStatus] = useState<string | null>(null);
@@ -40,7 +64,7 @@ export function FileEditor({ view, file, folder, controls }: { view: string; fil
   const qc = useQueryClient();
   const save = useRef<() => void>(() => {});
   save.current = () => {
-    void useFileStore.getState().save(view)
+    void usePanelStore.getState().save(view, file.id)
       .then(() => qc.invalidateQueries({ queryKey: ['files'] }))
       .catch((error) => toast(errMsg(error), 'error'));
   };
@@ -90,6 +114,16 @@ export function FileEditor({ view, file, folder, controls }: { view: string; fil
   }, [activeMatch, query, showingPreview]);
 
   const diskText = file.document?.text ?? '';
+  // The place in the file, for when its tab comes on view again. A layout effect ends while the editor is still on the page.
+  useLayoutEffect(() => {
+    if (previewContent.current && file.place?.preview) previewContent.current.scrollTop = file.place.preview;
+    return () => {
+      if (editor.current) usePanelStore.getState().setPlace(view, file.id, {
+        editor: editor.current.state.toJSON(SAVED), scroll: editor.current.scrollSnapshot(), preview: previewContent.current?.scrollTop,
+      });
+    };
+  }, [view, file.id]);
+
   const lineEnding = diskText.includes('\r\n') && !diskText.replaceAll('\r\n', '').includes('\n') ? '\r\n' : '\n';
 
   async function download() {
@@ -104,11 +138,17 @@ export function FileEditor({ view, file, folder, controls }: { view: string; fil
     }
   }
 
+  // An agent can change the file while it is on view beside the conversation.
   useEffect(() => {
-    const refresh = () => void useFileStore.getState().refresh(view);
+    const refresh = () => void usePanelStore.getState().refresh(view, file.id);
+    refresh();
+    const timer = window.setInterval(refresh, REFRESH_MS);
     window.addEventListener('focus', refresh);
-    return () => window.removeEventListener('focus', refresh);
-  }, [view]);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [view, file.id]);
 
   useEffect(() => {
     if (!host.current || !ready) return;
@@ -116,8 +156,7 @@ export function FileEditor({ view, file, folder, controls }: { view: string; fil
       ? editorHover(folder, file.path, text, setHoverStatus)
       : undefined;
     const language = new Compartment();
-    const state = EditorState.create({
-      doc: text,
+    const config = {
       extensions: [
         EditorState.lineSeparator.of(lineEnding),
         EditorState.readOnly.of(!writable),
@@ -128,7 +167,7 @@ export function FileEditor({ view, file, folder, controls }: { view: string; fil
         keymap.of([{ key: 'Mod-s', run: () => { if (writable) save.current(); return true; } }, ...searchKeymap.filter(({ key }) => !key?.includes('Mod-g')), ...defaultKeymap, ...historyKeymap]),
         EditorView.updateListener.of((update) => {
           if (update.docChanged && !update.transactions.some((transaction) => transaction.annotation(Transaction.remote))) {
-            useFileStore.getState().edit(view, update.state.sliceDoc());
+            usePanelStore.getState().edit(view, file.id, update.state.sliceDoc());
           }
         }),
         EditorView.theme({
@@ -157,9 +196,15 @@ export function FileEditor({ view, file, folder, controls }: { view: string; fil
           '&.cm-focused': { outline: 'none' },
         }),
       ],
+    };
+    const editorView = new EditorView({
+      parent: host.current,
+      state: file.place ? EditorState.fromJSON(file.place.editor, config, SAVED) : EditorState.create({ ...config, doc: text }),
+      scrollTo: file.place?.scroll,
     });
-    const editorView = new EditorView({ parent: host.current, state });
     editor.current = editorView;
+    // The file can have changed since the user left it.
+    showText(editorView, text);
     let disposed = false;
     void languageForFile(file.path).then((support) => {
       if (!disposed) editorView.dispatch({ effects: language.reconfigure(support ?? []) });
@@ -173,12 +218,7 @@ export function FileEditor({ view, file, folder, controls }: { view: string; fil
   }, [view, file.id, file.path, folder?.projectId, folder?.sessionId, lineEnding, ready, writable]);
 
   useEffect(() => {
-    const editorView = editor.current;
-    if (!editorView || editorView.state.sliceDoc() === text) return;
-    editorView.dispatch({
-      changes: { from: 0, to: editorView.state.doc.length, insert: editorView.state.toText(text) },
-      annotations: [Transaction.remote.of(true), Transaction.addToHistory.of(false)],
-    });
+    if (editor.current) showText(editor.current, text);
   }, [text]);
 
   useEffect(() => {
@@ -190,13 +230,9 @@ export function FileEditor({ view, file, folder, controls }: { view: string; fil
   }, [file.id, file.position, ready, writable]);
 
   return (
-    <section ref={findScope} data-find-in-view={ready ? '' : undefined} className="flex min-h-0 flex-1 flex-col">
-      <header className={filePanelHeader}>
-        <FileText className="size-4 shrink-0 text-muted-foreground" />
-        <h2 className="min-w-0 font-display text-[15px] font-extrabold"><TruncatedText className="block truncate">{file.name}</TruncatedText></h2>
-        <TruncatedText className="min-w-0 flex-1 truncate text-muted-foreground">
-          {pathLabel(file.path.slice(0, file.path.lastIndexOf('/') + 1))}
-        </TruncatedText>
+    <section ref={findScope} data-find-in-view={ready ? '' : undefined} className="col-span-2 row-span-2 grid min-h-0 min-w-0 grid-cols-subgrid grid-rows-subgrid">
+      <header className={cn(filePanelHeader, 'col-span-2 pl-3')}>
+        <FilePath path={pathLabel(file.path)} className="flex-1" />
         {hoverStatus && <Badge variant="outline" role="status" title={hoverStatus}>
           {hoverStatus === 'Starting type hover…' ? hoverStatus : 'Type hover unavailable'}
         </Badge>}
@@ -204,7 +240,7 @@ export function FileEditor({ view, file, folder, controls }: { view: string; fil
         {canPreview ? (
           <Button size="xs" variant="outline" onClick={() => {
             setQuery(null);
-            useFileStore.getState().setPreview(view, !file.preview);
+            usePanelStore.getState().setPreview(view, file.id, !file.preview);
           }}>
             {showingPreview ? 'Source' : 'Preview'}
           </Button>
@@ -223,6 +259,7 @@ export function FileEditor({ view, file, folder, controls }: { view: string; fil
         ) : null}
         {controls}
       </header>
+      <div className="flex min-h-0 min-w-0 flex-col">
       {file.loadError ? <div className="p-3"><Alert variant="destructive"><AlertCircle /><AlertDescription>{file.loadError}</AlertDescription></Alert></div> : null}
       {!ready && !file.loadError ? <p role="status" className="flex items-center gap-2 p-4 text-sm text-muted-foreground"><Spinner label="Loading" className="text-muted-foreground" />Loading file…</p> : null}
       <div ref={host} hidden={showingPreview} className="min-h-0 flex-1" />
@@ -241,6 +278,7 @@ export function FileEditor({ view, file, folder, controls }: { view: string; fil
           {text ? <Markdown text={text} /> : <Empty><EmptyDescription>This file is empty.</EmptyDescription></Empty>}
         </div>
       ) : null}
+      </div>
     </section>
   );
 }

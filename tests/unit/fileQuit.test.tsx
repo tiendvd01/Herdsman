@@ -3,7 +3,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AppShell } from '@/components/layout/AppShell';
 import { qk } from '@/lib/queries';
-import { isDirty, useFileStore, type FileItem } from '@/stores/useFileStore';
+import { isDirty, usePanelStore } from '@/stores/usePanelStore';
+import { fileOnView, resetPanels } from './testPanel';
 
 const native = vi.hoisted(() => ({
   isMac: false,
@@ -39,18 +40,18 @@ afterEach(() => {
   cleanup();
   native.isMac = false;
   vi.unstubAllEnvs();
-  useFileStore.setState({ items: {}, opened: null, question: null });
+  resetPanels();
   vi.clearAllMocks();
 });
 
-const file = (sessionId: string) => useFileStore.getState().items[sessionId] as FileItem;
+const file = (sessionId: string) => fileOnView(sessionId)!;
 
-/** Opens a file with unsaved edits in the drawer of a session. */
+/** Opens a file with unsaved edits in the side panel of a session. */
 function edit(sessionId: string, path = 'note.txt') {
-  useFileStore.setState(({ items }) => ({ items: { ...items, [sessionId]: {
-    kind: 'file', id: sessionId, folder: { projectId: 'p', sessionId }, path, name: path,
+  usePanelStore.setState(({ panels }) => ({ panels: { ...panels, [sessionId]: { active: path, tabs: [...panels[sessionId]?.tabs ?? [], {
+    kind: 'file', id: path, folder: { projectId: 'p', sessionId }, path, name: path,
     document: { text: 'saved', writable: true }, draft: 'unsaved',
-  } } }));
+  }] } } }));
 }
 
 function renderShell() {
@@ -100,6 +101,7 @@ it('leaves macOS window closing to the native handler and reviews drafts on quit
 it('holds a native close request until the drafts of all sessions have been reviewed', async () => {
   edit('s2', 'other.txt');
   edit('s1');
+  edit('s1', 'second.txt');
   renderShell();
   const preventDefault = vi.fn();
   const closeRequested = native.onCloseRequested.mock.calls[0][0];
@@ -116,9 +118,10 @@ it('holds a native close request until the drafts of all sessions have been revi
   fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
   expect(native.invoke).not.toHaveBeenCalled();
   fireEvent.click(within(await screen.findByRole('dialog', { name: 'Save changes to note.txt?' })).getByRole('button', { name: 'Save' }));
+  fireEvent.click(within(await screen.findByRole('dialog', { name: 'Save changes to second.txt?' })).getByRole('button', { name: 'Discard' }));
   await waitFor(() => expect(native.invoke).toHaveBeenCalledWith('exit_after_file_review'));
   expect(native.invoke).toHaveBeenNthCalledWith(1, 'project_file_save', {
     projectId: 'p', sessionId: 's1', path: 'note.txt', baseline: 'saved', text: 'unsaved',
   });
-  expect(isDirty(file('s1')) || isDirty(file('s2'))).toBe(false);
+  expect(['s1', 's2'].flatMap((view) => usePanelStore.getState().panels[view]!.tabs).some(isDirty)).toBe(false);
 });

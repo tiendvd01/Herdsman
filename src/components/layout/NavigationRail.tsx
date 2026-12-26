@@ -1,6 +1,6 @@
 import { motion } from 'motion/react';
 import { interfaceTransition, useReduceInterfaceMotion } from '@/lib/interfaceMotion';
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, type CSSProperties } from 'react';
 import { Activity, CircleDot, Folders, GitPullRequest, Layers, LayoutDashboard, NotebookPen, PanelLeftClose, PanelLeftOpen, Plug, Settings, Terminal } from 'lucide-react';
 import lightIconUrl from '@/assets/herdsman_lightmode.png';
 import darkIconUrl from '@/assets/herdsman_darkmode.png';
@@ -48,7 +48,8 @@ export function NavigationRail({ unread, mentionsUnread = 0 }: { unread: number;
   const railWidth = useUiStore((s) => s.railWidth);
   const setRailWidth = useUiStore((s) => s.setRailWidth);
   const settingsKey = effectiveShortcut('settings', useShortcutBindings());
-  const [expanded, setExpanded] = useState(true);
+  const expanded = useUiStore((s) => s.railOpen);
+  const setExpanded = (railOpen: boolean) => useUiStore.setState({ railOpen });
   const reduced = useReduceInterfaceMotion();
   const { appearance } = useThemeColors();
   const previousScreen = useRef(screen);
@@ -144,7 +145,7 @@ export function NavigationRail({ unread, mentionsUnread = 0 }: { unread: number;
             {screenButton(SETTINGS)}
             <Tooltip content={toggleLabel} side="right">
               <Button variant="muted" size="icon" aria-label={toggleLabel} aria-expanded={expanded}
-                className="size-9 shrink-0" onClick={() => setExpanded((value) => !value)}>
+                className="size-9 shrink-0" onClick={() => setExpanded(!expanded)}>
                 <ToggleIcon aria-hidden="true" />
               </Button>
             </Tooltip>

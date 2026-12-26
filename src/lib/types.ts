@@ -239,9 +239,8 @@ export interface GitCommit {
   id: string;
   short_id: string;
   subject: string;
-  parents: string[];
-  branches?: { name: string; remote: boolean }[];
-  tags?: string[];
+  /** When it was made, in milliseconds. */
+  time: number;
 }
 
 export interface GitHistory {
@@ -252,6 +251,15 @@ export interface GitHistory {
 export interface ChangedFile {
   status: string;
   path: string;
+}
+
+export interface GitChange extends ChangedFile {
+  original: string | null;
+  /** Lines. null for a binary file. */
+  added: number | null;
+  deleted: number | null;
+  /** Another one when the diff of the file is another one. */
+  version: string;
 }
 
 export interface BranchInfo {

@@ -1,4 +1,4 @@
-import { useUiStore } from '@/stores/useUiStore';
+import { panelShows, useUiStore } from '@/stores/useUiStore';
 
 export type SidebarSide = 'left' | 'right';
 
@@ -14,7 +14,7 @@ const columnOf = (side: SidebarSide) => document.querySelector<HTMLElement>(`[da
 /** Same result as the header buttons; if focus was inside the column being hidden, move it to the composer (or main). */
 export function toggleSidebar(side: SidebarSide) {
   const ui = useUiStore.getState();
-  const open = side === 'left' ? ui.sidebarOpen : ui.rightOpen;
+  const open = side === 'left' ? ui.sidebarOpen : panelShows(ui);
   const active = document.activeElement;
   const focusInside = open && !!active && !!columnOf(side)?.contains(active);
   if (side === 'left') ui.setSidebarOpen(!open);

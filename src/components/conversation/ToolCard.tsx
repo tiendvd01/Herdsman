@@ -103,13 +103,13 @@ function searchSources(result: ToolItem['result']) {
   return [...urls.values()];
 }
 
-export function ToolCard({ item, disconnected = false, action, openFile, sessionId, hideOutput = false, disclosure, status, liveDetails = false }: {
+export function ToolCard({ item, disconnected = false, openFile, sessionId, ownOutput, disclosure, status, liveDetails = false }: {
   item: ToolItem;
   disconnected?: boolean;
-  action?: ReactNode;
   openFile?: OpenFile;
   sessionId?: string;
-  hideOutput?: boolean;
+  /** Shows in place of the output that the conversation holds. */
+  ownOutput?: ReactNode;
   disclosure?: Disclosure;
   status?: string;
   liveDetails?: boolean;
@@ -162,7 +162,7 @@ export function ToolCard({ item, disconnected = false, action, openFile, session
     typeof path === 'string' && path.trim() ? path : '';
   const target = useFileLinkTarget(linkPath);
   const output = item.result?.content ?? '';
-  const preview = !open && !hideOutput && item.previewOutput
+  const preview = !open && item.previewOutput
     ? (finalOutput ?? shellOutput).split('\n', 3).join('\n').trimEnd() : '';
   const showFullShellOutput = (!!disclosure || liveDetails) && item.tool === 'Bash';
   const resultText = output.length > 8000 && !showFullShellOutput
@@ -227,7 +227,6 @@ export function ToolCard({ item, disconnected = false, action, openFile, session
             {hasDetails && <ChevronDown aria-hidden="true" className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform duration-150', open && 'rotate-180')} />}
           </TraceLine>
         </Trigger>
-        {action}
       </div>
       {preview ? (
         <pre className="m-0 line-clamp-3 whitespace-pre-wrap break-all px-3 pb-2 font-mono text-xs text-muted-foreground">{preview}</pre>
@@ -268,7 +267,8 @@ export function ToolCard({ item, disconnected = false, action, openFile, session
               {shell?.duration_ms != null ? <span>{shell.duration_ms} ms</span> : null}
             </div>
           ) : null}
-          {hideOutput ? null : shell ? (
+          {ownOutput}
+          {ownOutput ? null : shell ? (
             <div className="border-t border-border">
               {shell.unavailable && !finalOutput ? <p className="px-3 pt-2 text-xs text-muted-foreground">Live output unavailable.</p> : null}
               {shell.truncated && (liveOutput || (item.previewOutput && finalOutput)) ? (
@@ -293,7 +293,7 @@ export function ToolCard({ item, disconnected = false, action, openFile, session
               <ToolText tool={item.tool} text={resultText} whole={output} error={error} renderText={renderText} sessionId={sessionId} openFile={openFile} />
             </div>
           ) : null}
-          {!hideOutput && typedResult && result ? (
+          {!ownOutput && typedResult && result ? (
             <ToolResultContent key={result.content_ref?.id ?? item.key} tool={item.tool} result={result} sessionId={sessionId} openFile={openFile} renderText={renderText} />
           ) : null}
         </div>

@@ -1,0 +1,98 @@
+# side-panel Specification
+
+## Purpose
+
+Defines the panel beside a session: the tabs that the user opens in it for files, changes and the log, how they close, and when the panel lies over the session.
+
+## Requirements
+
+### Requirement: The panel has only the tabs that the user opened
+The side panel SHALL have no fixed tabs. While nothing is open, it SHALL list what it offers: the files, the changes and the terminals of the folder on view. The button "+" after the tabs SHALL offer the same. While the list or this menu shows, the first letter of an entry SHALL open it too, unless the user types elsewhere. Files, the Diff and the log of a session SHALL have one tab each, and so SHALL every open file.
+
+#### Scenario: Nothing open
+- **WHEN** nothing is open and the user presses D with the focus in the panel
+- **THEN** the panel shows the Diff tab
+
+#### Scenario: The user writes a message
+- **WHEN** nothing is open and the user types "f" in the message box
+- **THEN** the message has that letter, and the panel stays as it is
+
+#### Scenario: File from the conversation
+- **WHEN** the user chooses a file that the agent named in the conversation
+- **THEN** the side panel shows that file beside the conversation, and has the focus
+
+#### Scenario: File without a project
+- **WHEN** no project is open and the user opens a file by its path
+- **THEN** the side panel shows that file
+
+### Requirement: Tabs belong to their session
+Each session SHALL have its own tabs, and so SHALL the new session chats of a project together. Selecting another session or project SHALL keep them, with unsaved edits, until the user returns. Tabs SHALL come back after a restart of the app, and SHALL go when their session is closed.
+
+#### Scenario: Two sessions
+- **WHEN** the user edits a file in one session and selects another session
+- **THEN** the panel shows the tabs of the other session, and nothing is asked
+- **AND** the file is on view again with its edits when the user returns
+
+#### Scenario: Restart
+- **WHEN** the user opens two files and the Diff in a session and restarts the app
+- **THEN** the session has the same tabs
+
+### Requirement: A file that was only looked at gives way to the next one
+A file SHALL open in a temporary tab, whose name is in italics. The next file SHALL take its place, until the user double-clicks the tab, presses Enter on it or changes the file.
+
+#### Scenario: Browsing
+- **WHEN** the user clicks one file after the other in the tree
+- **THEN** one tab shows the last of them
+
+#### Scenario: Edited file
+- **WHEN** the user types in a file and opens another one
+- **THEN** both have a tab, and nothing is asked
+
+### Requirement: A file is beside its tree and keeps the place of the reader
+Beside a file the panel SHALL show the tree with the file selected, unless the user hid the tree or the panel is narrow. A file whose tab comes on view again SHALL be where the reader left it. While a file without edits is on view, what an agent changes in it SHALL show within 10 seconds, and the reader SHALL keep their place.
+
+#### Scenario: Back to a file
+- **WHEN** the user reads the end of a file, looks at another tab and returns
+- **THEN** the end of the file is on view
+
+#### Scenario: Agent changes the file
+- **WHEN** an agent adds lines at the start of the file on view
+- **THEN** the file has them within 10 seconds, and the lines that the user reads stay on view
+
+### Requirement: Unsaved edits are not lost
+The app SHALL ask whether to save or discard unsaved edits before the tab of their file closes, before its session is closed and before the app quits. When the user cancels, nothing SHALL change.
+
+#### Scenario: Tab closed
+- **WHEN** a file has unsaved edits and the user closes its tab
+- **THEN** the app asks first, and after "Cancel" the tab is still open with the edits
+
+#### Scenario: Session closed
+- **WHEN** the user closes a session in which two files have unsaved edits
+- **THEN** the app asks about each of them before it ends the session
+
+### Requirement: The Diff tab shows all changes of one kind
+The Diff tab SHALL show the files that are not committed, those that the branch changed since it left another one, or those of one commit, as the user chooses. The branch SHALL be compared with the default branch as the remote has it, until the user chooses another one. The files SHALL follow each other with their diffs in the order of the tree, and a tree of them SHALL bring one into view. The tab SHALL say how many files and lines changed, and SHALL offer to push the branch and to open its pull request.
+
+#### Scenario: Agent works
+- **WHEN** the Diff tab shows the uncommitted changes and an agent changes a file
+- **THEN** its new diff shows within 10 seconds, and what the user reads stays in place
+
+#### Scenario: Everything committed
+- **WHEN** nothing is uncommitted
+- **THEN** the tab says so and offers to compare the branch with the default one
+
+#### Scenario: Large file
+- **WHEN** a lock file has thousands of changed lines
+- **THEN** it is folded until the user opens it
+
+### Requirement: The panel can lie over the session
+The user SHALL be able to maximize the panel over the session. Its button and Esc SHALL restore it, and so SHALL another session that comes on view. While the focus is in the message box or in a terminal, Esc SHALL keep the meaning that it has there, and what Esc can close inside the panel SHALL close first. In a window without room for both, what the user opens in the panel SHALL lie over the session.
+
+#### Scenario: Smallest window
+- **WHEN** the window is 960×600 and the user opens a file from the conversation
+- **THEN** the file lies over the session, and the button that closes its tab is in view
+- **AND** Esc shows the conversation again, where it was
+
+#### Scenario: Search inside a file
+- **WHEN** the panel is maximized, the search field of the file is open and the user presses Esc in it
+- **THEN** the search field closes and the panel stays maximized

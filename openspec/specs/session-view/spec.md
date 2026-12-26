@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines the centre of the screen of a project, which shows one session with its title line and menu, and the drawer over the conversation in which the files, changes and log of that session open.
+Defines the centre of the screen of a project, which shows one session with its title line and menu, and where its terminals are.
 
 ## Requirements
 
@@ -16,59 +16,6 @@ The screen of a project SHALL show one session at a time in its centre, without 
 #### Scenario: Back to a session
 - **WHEN** the user reads an earlier part of a session, opens another session of the project and returns
 - **THEN** the same part of the conversation is on view
-
-### Requirement: Files open in a drawer over the conversation
-A file, the changes of a file and the log of a session SHALL open in a drawer at the right side of the centre, over the conversation and one at a time. When the drawer closes, the conversation SHALL be where it was, and the focus SHALL return to the control that opened the drawer.
-
-#### Scenario: File from the conversation
-- **WHEN** the user chooses a file that the agent named in the conversation
-- **THEN** the drawer shows that file
-
-#### Scenario: Another file
-- **WHEN** the drawer shows a file and the user opens the changes of another one
-- **THEN** the drawer shows those changes in place of the file
-
-#### Scenario: Smallest window
-- **WHEN** the window is 960×600 and the user opens a file
-- **THEN** the file can be read and edited, and the close button of the drawer is in view
-
-#### Scenario: File without a project
-- **WHEN** no project is open and the user opens a file by its path
-- **THEN** the drawer shows that file
-
-### Requirement: Esc closes the drawer
-Esc SHALL close the drawer, like its close button. While the focus is in the message box or in a terminal, Esc SHALL keep the meaning that it has there. When something inside the drawer can be closed with Esc, Esc SHALL close that first.
-
-#### Scenario: Reading a file
-- **WHEN** the drawer shows a file with the focus in it and the user presses Esc
-- **THEN** the drawer closes
-
-#### Scenario: Focus in the message box
-- **WHEN** the drawer is open, the agent works and the user presses Esc in the message box
-- **THEN** the agent stops and the drawer stays open
-
-#### Scenario: Search inside a file
-- **WHEN** the search field of the file is open and the user presses Esc in it
-- **THEN** the search field closes and the drawer stays open
-
-### Requirement: Unsaved edits are not lost
-The app SHALL ask whether to save or discard unsaved edits before their file leaves the drawer, before its session is closed and before the app quits. When the user cancels, nothing SHALL change.
-
-#### Scenario: Another file opened
-- **WHEN** the file in the drawer has unsaved edits and the user opens another file
-- **THEN** the app asks first, and after "Cancel" the first file is still open with its edits
-
-#### Scenario: Session closed
-- **WHEN** the user closes a session whose open file has unsaved edits
-- **THEN** the app asks about the edits before it ends the session
-
-### Requirement: An open file belongs to its session
-What the drawer shows SHALL belong to the session in which it was opened. Selecting another session or project SHALL keep it, with its unsaved edits, until the user returns.
-
-#### Scenario: Two sessions
-- **WHEN** the user edits a file in one session and selects another session
-- **THEN** the drawer of the first session is not shown, and nothing is asked
-- **AND** the file is on view again with its edits when the user returns
 
 ### Requirement: Terminals belong to a folder
 Terminals SHALL open in the side panel only, and all sessions that work in the same folder SHALL share them. The terminals of a worktree SHALL end when the user closes the last session of the worktree, and the app SHALL say so before. Those of the project folder SHALL keep running when a session is closed.
@@ -90,7 +37,7 @@ A menu beside the title SHALL offer to open the folder of the session in Zed and
 
 #### Scenario: View the log
 - **WHEN** the user chooses "View log" in the menu of a session
-- **THEN** the drawer shows the log of that session
+- **THEN** the side panel shows the log of that session
 
 #### Scenario: Rename from the list
 - **WHEN** the user opens the context menu of a row, chooses "Rename" and enters a name

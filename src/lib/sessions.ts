@@ -65,7 +65,7 @@ export function useView() {
   const session = useSessionOnView(project?.id ?? null);
   const folder: Folder | null = session ? sessionFolder(session)
     : project && session === null ? { projectId: project.id, path: project.path } : null;
-  /** Names what is on view, for its review notes and drawer, which the new session chats share; '' without a project, undefined while unknown. */
+  /** Names what is on view, for its review notes and its tabs in the side panel, which the new session chats share; '' without a project, undefined while unknown. */
   const view = session?.id ?? (project && session === null ? newSessionKey(project.id) : projects && !project ? '' : undefined);
   return { project, session, folder, view };
 }

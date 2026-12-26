@@ -21,6 +21,7 @@ import { Message, MessageContent, MessageFooter } from '@/components/ui/message'
 import { CitationCard } from './CitationCard';
 import { CopyButton } from './CopyButton';
 import { Fold } from './Fold';
+import { HcOutput } from './HcOutput';
 import { CITATION_CONTEXT, CITATION_TEXT_MAX, citationsPlainText, readCitations, type Citation } from '@/lib/citations';
 import { MessageScroller, MessageScrollerButton, MessageScrollerViewport, useMessageScroller } from './MessageScroller';
 import { Reasoning } from './Reasoning';
@@ -30,7 +31,7 @@ import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipProvider } from '@/components/ui/tooltip';
 import { FindBar } from '@/components/ui/find-bar';
 import { useFindInView } from '@/lib/findInView';
-import { useFileStore } from '@/stores/useFileStore';
+import { usePanelStore } from '@/stores/usePanelStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { isHcShell } from '@/lib/hcShell';
 import { clockTime, cn } from '@/lib/utils';
@@ -140,7 +141,7 @@ export function MessageList({ sessionId, visible = true, projectId, provider, wo
   const openFile = useCallback<OpenFile>((path, position) => {
     const request = ++fileRequest.current;
     const isCurrent = () => request === fileRequest.current;
-    void useFileStore.getState().openSessionFile(sessionId, path, isCurrent, position).catch((error) => {
+    void usePanelStore.getState().openSessionFile(sessionId, path, isCurrent, position).catch((error) => {
       if (isCurrent()) toast(`Could not open file: ${errMsg(error)}`, 'error');
     });
   }, [sessionId]);
@@ -836,24 +837,13 @@ function SessionToolCard({ item, sessionId, openFile, disclosure, status }: {
     const session = s.sessions[sessionId];
     return !!(session?.closed || session?.error);
   });
-  const hcShell = isHcShell(item);
-  const action = hcShell ? (
-    <Button
-      variant="ghost"
-      size="xs"
-      className="mr-2 shrink-0"
-      onClick={() => useUiStore.getState().showAgentOutput(sessionId, item.key)}
-    >
-      View in Agents
-    </Button>
-  ) : null;
   const command = item.input.command;
   const hcLaunch = item.tool === 'Bash' && !item.result?.is_error && typeof command === 'string' &&
     /^\s*["']?(?:[^\s"']*\/)?hc["']?\s+run\s+/.test(command) && /(?:^|\s)--bg(?:\s|$)/.test(command);
   return (
     <>
-      <ToolCard item={item} sessionId={sessionId} disconnected={disconnected} action={action} openFile={openFile}
-        hideOutput={hcShell} disclosure={disclosure} status={status} />
+      <ToolCard item={item} sessionId={sessionId} disconnected={disconnected} openFile={openFile}
+        ownOutput={isHcShell(item) && <HcOutput item={item} sessionId={sessionId} />} disclosure={disclosure} status={status} />
       {hcLaunch && <HcLaunchTrace sessionId={sessionId} item={item} />}
     </>
   );

@@ -86,7 +86,7 @@ beforeEach(() => {
     terminals.set(path, (terminals.get(path) ?? []).filter((terminal) => terminal.address !== address));
   });
   useUiStore.setState({
-    projectId: 'p1', sessionByProject: { p1: 's1' }, rightOpen: true, rightTab: 'agents', screen: 'projects',
+    projectId: 'p1', sessionByProject: { p1: 's1' }, rightOpen: true, screen: 'projects',
     terminalsOpen: false, terminalNames: {}, selectedTerminals: {}, lastActions: {}, statuses: {}, closeRequest: null, closing: {},
   });
 });

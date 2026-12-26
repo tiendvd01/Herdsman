@@ -58,7 +58,7 @@ export function editorHover(folder: FolderRef, path: string, text: string,
   return {
     extensions: [
       tooltip,
-      // The drawer clips what leaves the editor, so only the room inside it counts.
+      // The side panel clips what leaves the editor, so only the room inside it counts.
       tooltips({ tooltipSpace: (view) => view.dom.getBoundingClientRect() }),
       EditorView.domEventHandlers({ mouseleave: () => { revision++; }, scroll: (_, view) => { dismiss(view); } }),
       Prec.high(keymap.of([{ key: 'Escape', run: dismiss }])),

@@ -1,0 +1,234 @@
+// The tabs of the side panel. Each session has its own, and so have the new session chats of a project together (the view).
+import type { StateEffect } from '@codemirror/state';
+import { create } from 'zustand';
+import { persist } from 'zustand/middleware';
+import { toast } from '@/components/ui/toast';
+import { api, errMsg, type GitIndexArea, type ProjectFileDocument } from '@/lib/api';
+import { folderName } from '@/lib/sessions';
+import type { FolderRef } from '@/lib/types';
+import { useUiStore } from './useUiStore';
+
+export type FilePosition = { line: number; column?: number };
+
+/** Where the reader left a file: the editor with its selection and its history, and how far it and the preview are scrolled. */
+export interface FilePlace {
+  editor: unknown;
+  scroll: StateEffect<unknown>;
+  preview?: number;
+}
+
+export interface FileTab {
+  kind: 'file';
+  id: string;
+  /** null for a file that was opened by its path, without a project. */
+  folder: FolderRef | null;
+  path: string;
+  name: string;
+  /** The next file takes the place of this one, until the user keeps it. */
+  temporary?: boolean;
+  /** Shows Markdown as it reads instead of its source. */
+  preview?: boolean;
+  document?: ProjectFileDocument;
+  draft?: string;
+  loadError?: string;
+  saving?: boolean;
+  position?: FilePosition;
+  place?: FilePlace;
+}
+
+/** What the Diff tab compares. */
+export type DiffScope =
+  | { kind: 'uncommitted' }
+  /** What the branch changed since it left `base`. An empty one means the default branch. */
+  | { kind: 'branch'; base: string }
+  | { kind: 'commit'; id: string; shortId: string; subject: string };
+
+export interface DiffTab {
+  kind: 'diff';
+  id: 'diff';
+  scope: DiffScope;
+  /** The file to bring into view. */
+  target?: { path: string; area: GitIndexArea };
+}
+
+export type PanelTab = FileTab | DiffTab | { kind: 'files'; id: 'files' } | { kind: 'log'; id: 'log' };
+
+interface Panel {
+  tabs: PanelTab[];
+  /** The ID of the tab on view. */
+  active?: string;
+}
+
+export const isDirty = (tab: PanelTab | undefined) =>
+  tab?.kind === 'file' && tab.document !== undefined && tab.draft !== tab.document.text;
+
+/** Whether the user can lose what is in this tab when it closes now. */
+export const isUnsaved = (tab: PanelTab) => isDirty(tab) || (tab.kind === 'file' && !!tab.saving);
+
+interface PanelState {
+  panels: Record<string, Panel | undefined>;
+  /** The open folders in the tree of each folder, by its path. */
+  expanded: Record<string, string[] | undefined>;
+  setExpanded: (folder: string, expanded: string[]) => void;
+  /** Changes whenever the user opens something, so that the panel takes the focus then and only then. */
+  opened: { view: string } | null;
+  /** Edits that the user has to save or discard before `then` goes on. */
+  question: { view: string; id: string; then: () => void } | null;
+  /** Runs `then` once no file of this view, or only the given one, has unsaved edits. Cancelling changes nothing. */
+  leave: (view: string, then: () => void, id?: string) => void;
+  openFile: (view: string, folder: FolderRef | null, path: string, position?: FilePosition) => Promise<void>;
+  openSessionFile: (sessionId: string, reference: string, isCurrent: () => boolean, position?: FilePosition) => Promise<void>;
+  openFiles: (view: string) => void;
+  /** Shows the changes that the tab showed last, or a file that is not committed yet. */
+  openDiff: (view: string, target?: DiffTab['target']) => void;
+  openLog: (view: string) => void;
+  setScope: (view: string, scope: DiffScope) => void;
+  select: (view: string, id: string) => void;
+  /** A temporary tab stays from now on. */
+  keep: (view: string, id: string) => void;
+  close: (view: string, id: string) => void;
+  /** Closes all tabs without a question: their session is closed. */
+  release: (view: string) => void;
+  refresh: (view: string, id: string) => Promise<void>;
+  setPreview: (view: string, id: string, preview: boolean) => void;
+  setPlace: (view: string, id: string, place: FilePlace) => void;
+  edit: (view: string, id: string, draft: string) => void;
+  save: (view: string, id: string) => Promise<void>;
+}
+
+export const usePanelStore = create<PanelState>()(persist((set, get) => {
+  const reads = new WeakMap<FileTab, Promise<void>>();
+
+  const fileOf = (view: string, matches: (file: FileTab) => boolean) =>
+    get().panels[view]?.tabs.find((tab): tab is FileTab => tab.kind === 'file' && matches(tab));
+
+  function patch(view: string, id: string, values: Partial<FileTab> | Partial<DiffTab>) {
+    set(({ panels }) => {
+      const panel = panels[view];
+      return panel?.tabs.some((tab) => tab.id === id) ? { panels: { ...panels, [view]: {
+        ...panel, tabs: panel.tabs.map((tab) => tab.id === id ? { ...tab, ...values } as PanelTab : tab),
+      } } } : {};
+    });
+  }
+
+  /** Puts a tab on view, in place of the one with its ID. A new file takes the place of the temporary one. */
+  function show(view: string, tab: PanelTab) {
+    set(({ panels }) => {
+      const tabs = panels[view]?.tabs ?? [];
+      const before = tabs.find(({ id }) => id === tab.id)
+        ?? (tab.kind === 'file' ? tabs.find((other) => other.kind === 'file' && other.temporary) : undefined);
+      return {
+        panels: { ...panels, [view]: { tabs: before ? tabs.map((other) => other === before ? tab : other) : [...tabs, tab], active: tab.id } },
+        opened: { view },
+      };
+    });
+    useUiStore.getState().setRightOpen(true);
+  }
+
+  return {
+    panels: {},
+    expanded: {},
+    setExpanded: (folder, expanded) => set((s) => ({ expanded: { ...s.expanded, [folder]: expanded } })),
+    opened: null,
+    question: null,
+    leave: (view, then, id) => {
+      const file = fileOf(view, (tab) => (!id || tab.id === id) && isUnsaved(tab));
+      if (!file) then();
+      else if (file.saving) toast(`Wait until ${file.name} is saved.`, 'error');
+      // Another file with edits comes after this one.
+      else set({ question: { view, id: file.id, then: () => get().leave(view, then, id) } });
+    },
+    openFile: async (view, folder, path, position) => {
+      const current = fileOf(view, (file) => file.path === path);
+      if (current) {
+        show(view, current);
+        await get().refresh(view, current.id);
+        if (position) patch(view, current.id, { position, preview: false });
+        return;
+      }
+      const id = crypto.randomUUID();
+      show(view, { kind: 'file', id, folder, path, name: folderName(path), temporary: true, position });
+      await get().refresh(view, id);
+    },
+    openSessionFile: async (sessionId, reference, isCurrent, position) => {
+      const before = get().panels[sessionId]?.tabs;
+      const { projectId, path, document } = await api.sessionFileRead(sessionId, reference, true);
+      if (!isCurrent()) return;
+      const current = fileOf(sessionId, (file) => file.path === path);
+      show(sessionId, current ?? {
+        kind: 'file', id: crypto.randomUUID(), folder: { projectId, sessionId }, path, name: folderName(path), temporary: true,
+        document, draft: document.text, position,
+      });
+      if (current) patch(sessionId, current.id, {
+        ...(before?.includes(current) && !isUnsaved(current) && { document, draft: document.text, loadError: undefined }),
+        ...(position && { position, preview: false }),
+      });
+    },
+    openFiles: (view) => show(view, { kind: 'files', id: 'files' }),
+    openDiff: (view, target) => {
+      const shown = get().panels[view]?.tabs.find((tab) => tab.kind === 'diff');
+      show(view, { kind: 'diff', id: 'diff', scope: !target && shown?.kind === 'diff' ? shown.scope : { kind: 'uncommitted' }, target });
+    },
+    openLog: (view) => show(view, { kind: 'log', id: 'log' }),
+    setScope: (view, scope) => patch(view, 'diff', { scope, target: undefined }),
+    select: (view, id) => set(({ panels }) => ({ panels: { ...panels, [view]: { tabs: panels[view]?.tabs ?? [], active: id } } })),
+    keep: (view, id) => patch(view, id, { temporary: false }),
+    close: (view, id) => get().leave(view, () => set(({ panels }) => {
+      const { tabs = [], active } = panels[view] ?? {};
+      const at = tabs.findIndex((tab) => tab.id === id);
+      const others = tabs.filter((tab) => tab.id !== id);
+      return { panels: { ...panels, [view]: { tabs: others, active: active === id ? (others[at] ?? others[at - 1])?.id : active } } };
+    }), id),
+    release: (view) => set(({ panels: { [view]: _, ...panels } }) => ({ panels })),
+    refresh: (view, id) => {
+      const file = fileOf(view, (tab) => tab.id === id);
+      if (!file || isUnsaved(file)) return Promise.resolve();
+      const pending = reads.get(file);
+      if (pending) return pending;
+
+      // Edits and a newer read that came meanwhile stay.
+      const settle = (values: Partial<FileTab>) => { if (fileOf(view, (tab) => tab === file)) patch(view, id, values); };
+      const read = (async () => {
+        try {
+          const document = !file.folder || file.path.startsWith('/')
+            ? await api.absoluteFileRead(file.path)
+            : await api.projectFileRead(file.folder, file.path);
+          if (document.text !== file.document?.text || document.writable !== file.document?.writable || file.loadError) {
+            settle({ document, draft: document.text, loadError: undefined });
+          }
+        } catch (error) {
+          settle({ loadError: errMsg(error) });
+        }
+      })();
+      reads.set(file, read);
+      return read.finally(() => reads.delete(file));
+    },
+    setPreview: (view, id, preview) => patch(view, id, { preview }),
+    setPlace: (view, id, place) => patch(view, id, { place, position: undefined }),
+    edit: (view, id, draft) => patch(view, id, { draft, temporary: false }),
+    save: async (view, id) => {
+      const file = fileOf(view, (tab) => tab.id === id);
+      if (!file?.folder || !file.document?.writable || !isDirty(file) || file.saving || file.draft === undefined) return;
+      const { folder, path, draft, document } = file;
+      patch(view, id, { saving: true });
+      try {
+        await api.projectFileSave(folder, path, document.text, draft);
+        patch(view, id, { document: { ...document, text: draft } });
+      } finally {
+        patch(view, id, { saving: false });
+      }
+    },
+  };
+}, {
+  name: 'herdsman-panel',
+  // Files are read again, and the app asks about unsaved edits before it quits.
+  partialize: ({ panels }) => ({ panels: Object.fromEntries(Object.entries(panels).filter(([, panel]) => panel?.tabs.length).map(([view, panel]) => [view, {
+    active: panel?.active,
+    tabs: panel?.tabs.map((tab) => {
+      if (tab.kind === 'diff') return { ...tab, target: undefined };
+      if (tab.kind !== 'file') return tab;
+      const { kind, id, folder, path, name, temporary, preview } = tab;
+      return { kind, id, folder, path, name, temporary, preview };
+    }),
+  }])) }),
+}));

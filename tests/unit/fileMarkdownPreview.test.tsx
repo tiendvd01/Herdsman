@@ -1,3 +1,4 @@
+import { undo } from '@codemirror/commands';
 import { EditorView } from '@codemirror/view';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -6,10 +7,11 @@ import { FileEditor } from '@/components/files/FileEditor';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { openFindInView } from '@/lib/findInView';
 import { api } from '@/lib/api';
-import { useFileStore, type FileItem } from '@/stores/useFileStore';
+import { usePanelStore, type FileTab } from '@/stores/usePanelStore';
+import { fileOnView, resetPanels, showOnly } from './testPanel';
 
 const folder = { projectId: 'project', sessionId: 's1' };
-const file: FileItem = {
+const file: FileTab = {
   kind: 'file',
   id: 'readme',
   folder,
@@ -19,14 +21,15 @@ const file: FileItem = {
   draft: '# Draft heading\n\n| Name |\n| --- |\n| Example |\n\n<img src=x onerror="alert(1)">',
 };
 
-/** Shows the file that is in the drawer of session s1. */
+/** Shows the file on view of session s1. */
 function Editor() {
-  const item = useFileStore((state) => state.items.s1);
-  return item?.kind === 'file' && <FileEditor view="s1" file={item} folder={folder} controls={null} />;
+  usePanelStore((state) => state.panels);
+  const file = fileOnView('s1');
+  return file && <FileEditor view="s1" file={file} folder={folder} controls={null} />;
 }
 
-function openFile(item?: FileItem) {
-  if (item) useFileStore.setState({ items: { s1: item } });
+function openFile(file?: FileTab) {
+  if (file) showOnly('s1', file);
   return render(
     <QueryClientProvider client={new QueryClient()}>
       <TooltipProvider><Editor /></TooltipProvider>
@@ -37,7 +40,7 @@ function openFile(item?: FileItem) {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-  useFileStore.setState({ items: {} });
+  resetPanels();
 });
 
 describe('Markdown file preview', () => {
@@ -113,7 +116,7 @@ it('moves the existing editor selection to a referenced location and clamps it t
   openFile({ ...notes, position: { line: 2, column: 3 } });
   const editor = EditorView.findFromDOM(screen.getByLabelText('File contents'))!;
   expect(editor.state.selection.main.anchor).toBe('first\nse'.length);
-  act(() => useFileStore.setState({ items: { s1: { ...notes, position: { line: 200, column: 50 } } } }));
+  act(() => showOnly('s1', { ...notes, position: { line: 200, column: 50 } }));
   expect(EditorView.findFromDOM(screen.getByLabelText('File contents'))).toBe(editor);
   expect(editor.state.selection.main.anchor).toBe(notes.draft.length);
 });
@@ -126,6 +129,25 @@ it('refreshes the mounted editor when the window regains focus', async () => {
   await waitFor(() => expect(editor.state.sliceDoc()).toBe('# External change'));
   expect(read).toHaveBeenCalledWith(folder, file.path);
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(true);
+});
+
+it('keeps the place of the reader while an agent changes the file, and gives the editor back with its selection and history', async () => {
+  const notes = { ...file, path: 'notes.txt', document: { text: 'one\ntwo\nthree\n', writable: true }, draft: 'one\ntwo\nthree\n' };
+  vi.spyOn(api, 'projectFileRead').mockResolvedValue({ text: 'one\nand a half\ntwo\nthree\n', writable: true });
+  const { unmount } = openFile(notes);
+  const editor = () => EditorView.findFromDOM(screen.getByLabelText('File contents'))!;
+  const at = () => editor().state.sliceDoc(editor().state.selection.main.head).split('\n')[0];
+  act(() => editor().dispatch({ selection: { anchor: 'one\ntw'.length } }));
+  await waitFor(() => expect(editor().state.sliceDoc()).toContain('and a half'));
+  expect(at()).toBe('o');
+
+  act(() => editor().dispatch({ changes: { from: 0, insert: 'typed ' }, userEvent: 'input.type' }));
+  expect(fileOnView('s1')!.draft).toMatch(/^typed one/);
+  unmount();
+  openFile();
+  expect(at()).toBe('o');
+  act(() => { undo(editor()); });
+  expect(fileOnView('s1')!.draft).toMatch(/^one/);
 });
 
 it('finds rendered text and navigates matches without leaving Markdown preview', () => {

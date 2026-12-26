@@ -6,21 +6,18 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BranchPicker } from '@/components/composer/BranchPicker';
 import { Toaster } from '@/components/ui/toast';
 import { FileTree } from '@/components/files/FileTree';
-import { resetReviewNotes } from '@/components/files/GitReview';
 import { RightPanel } from '@/components/panels/RightPanel';
-import { BranchFiles, GitHistoryRows } from '@/components/panels/GitHistoryRows';
-import { materialFileIcon } from '@/components/files/materialFileIcons';
-import { FileDrawer } from '@/components/files/FileDrawer';
+import { resetReviewNotes } from '@/components/panels/DiffPanel';
 import { SessionView } from '@/components/conversation/SessionView';
 import { NewSessionChat } from '@/components/session/NewSessionChat';
-import type { Session } from '@/lib/types';
+import type { GitChange, Session } from '@/lib/types';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { api, type GitIndexStatus, type GitRemoteStatus } from '@/lib/api';
+import { api, type GitIndexArea, type GitRemoteStatus } from '@/lib/api';
 import { qk } from '@/lib/queries';
-import { useView } from '@/lib/sessions';
-import { useFileStore } from '@/stores/useFileStore';
+import { usePanelStore } from '@/stores/usePanelStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { Composer, setComposerDraft } from '@/components/composer/Composer';
+import { resetPanels } from './testPanel';
 import { testSession } from './testSession';
 
 vi.mock('@/lib/api', () => ({
@@ -34,17 +31,13 @@ vi.mock('@/lib/api', () => ({
     projectFiles: vi.fn(async () => []), projectFilesChanged: vi.fn(async () => []),
     removedProjects: vi.fn(async () => []),
     commitChanges: vi.fn(), commitFileDiff: vi.fn(), branchChanges: vi.fn(), branchFileDiff: vi.fn(), projectCheckout: vi.fn(),
-    gitBranches: vi.fn(), projectSwitchBranch: vi.fn(),
+    gitBranches: vi.fn(), gitRemoteBranches: vi.fn(async () => []), projectSwitchBranch: vi.fn(),
     sessionOpen: vi.fn(async () => {}), sessionCloseView: vi.fn(async () => {}),
     sessionListModels: vi.fn(async () => ({ models: [] })),
     sessionListCommands: vi.fn(async () => ({ commands: [] })),
   },
   errMsg: String,
 }));
-vi.mock('@/components/files/FileEditor', () => ({
-  FileEditor: ({ file }: { file: { draft: string } }) => <div>{file.draft}</div>,
-}));
-
 // Shiki's WASM loader uses Blob.stream, which jsdom does not implement.
 beforeAll(() => vi.stubGlobal('Blob', Blob));
 afterAll(() => vi.unstubAllGlobals());
@@ -52,10 +45,10 @@ afterAll(() => vi.unstubAllGlobals());
 beforeEach(() => {
   vi.clearAllMocks();
   useUiStore.setState({
-    projectId: 'p1', sessionByProject: { p1: 's1' }, rightOpen: true, rightTab: 'files', gitTreeView: false,
-    gitCompareTreeView: false, sidebarOpen: false, statuses: {}, newSessions: {},
+    projectId: 'p1', sessionByProject: { p1: 's1' }, rightOpen: true, panelMaximized: false, diffTree: true,
+    sidebarOpen: false, statuses: {}, newSessions: {},
   });
-  useFileStore.setState({ items: {}, opened: null, question: null });
+  resetPanels();
   resetReviewNotes();
 });
 
@@ -74,15 +67,12 @@ function newClient(...sessions: Session[]) {
 
 const showSession = (id: string | null) => act(() => useUiStore.getState().showSession('p1', id));
 
-/** The drawer of the session on view, as in the centre of the Projects screen. */
-function Drawer() {
-  const { view, session, folder } = useView();
-  return <FileDrawer view={view} session={session} folder={folder} visible />;
-}
+const change = (path: string, values: Partial<GitChange> = {}): GitChange =>
+  ({ path, status: 'M', original: null, added: 1, deleted: 1, version: '1', ...values });
 
-function indexStatus(unstaged: { path: string; status: string }[] = [], staged: { path: string; status: string }[] = []): GitIndexStatus {
-  return { unstaged: unstaged.map((file) => ({ ...file, original: null })),
-    staged: staged.map((file) => ({ ...file, original: null })), conflicts: [] };
+/** What Git says about the folder of a session, by the area. */
+function hasChanges(byArea: Partial<Record<GitIndexArea, GitChange[]>>) {
+  vi.mocked(api.gitIndexStatus).mockResolvedValue({ conflicts: [], staged: [], unstaged: [], ...byArea });
 }
 
 it('shows and refreshes the checkout below the chat composer', async () => {
@@ -250,488 +240,247 @@ describe('BranchPicker', () => {
   });
 });
 
-it('shows only one Changes section when switching sessions with Git remote controls', () => {
-  const client = newClient();
-  for (const [path, branch] of Object.entries({ '/project': 'main', '/trees/login': 'feature/login' })) {
-    client.setQueryData(qk.gitIndex(path), indexStatus());
-    client.setQueryData<GitRemoteStatus>(['git-remote-status', path], {
-      branch, head: 'abc123', upstream: `origin/${branch}`, remote: 'origin', ahead: 0, behind: 0,
-      writable: false, github_repository: null,
-    });
+describe('Diff', () => {
+  const onView = { projectId: 'p1', sessionId: 's1', path: '/project' };
+  /** The panel with the changes of each session, over a client that asks the mocks. */
+  function renderDiff(others?: ReactNode, sessions: Session[] = []) {
+    const client = newClient(...sessions);
+    for (const view of ['s1', 's2', 's3', 'new-session:p1']) usePanelStore.getState().openDiff(view);
+    render(<QueryClientProvider client={client}><TooltipProvider>{others}<RightPanel /></TooltipProvider></QueryClientProvider>);
+    return client;
   }
-
-  render(<QueryClientProvider client={client}><TooltipProvider><RightPanel /></TooltipProvider></QueryClientProvider>);
-
-  expect(screen.getByRole('region', { name: 'Git remote' }).textContent).toContain('origin/main');
-  showSession('s2');
-  expect(screen.getAllByRole('heading', { name: 'Changes (0)' })).toHaveLength(1);
-  expect(screen.getByRole('region', { name: 'Git remote' }).textContent).toContain('origin/feature/login');
-  showSession(null);
-  expect(screen.getByRole('region', { name: 'Git remote' }).textContent).toContain('origin/main');
-});
-
-it('keeps the list open and opens changes in the drawer of the session on view', async () => {
-  const client = newClient();
-  const path = 'src/main.ts';
-  const otherPath = 'tests/main.ts';
-  const changes = [
-    { path, status: 'M', label: 'Modified' },
-    { path: otherPath, status: 'M', label: 'Modified' },
-    { path: 'README.md', status: 'D', label: 'Deleted' },
-    { path: 'package.json', status: 'R', label: 'Renamed' },
-    { path: 'deploy/Dockerfile', status: 'M', label: 'Modified' },
-    { path: 'misc/unknown.zzz', status: '??', label: 'Untracked' },
-  ];
-  for (const folder of ['/project', '/trees/login']) client.setQueryData(qk.gitIndex(folder), indexStatus(changes));
-  vi.mocked(api.gitIndexDiff).mockImplementation(async ({ sessionId }, file) => file === otherPath ? '' : `+Patch for ${sessionId}`);
-
-  render(
-    <QueryClientProvider client={client}>
-      <TooltipProvider><Drawer /><RightPanel /></TooltipProvider>
-    </QueryClientProvider>,
-  );
-
-  const selectChange = (file: string) => fireEvent.click(screen.getByRole('button', { name: `Changes for ${file}, Git status M: Modified` }));
-  const shown = () => screen.queryByRole('region', { name: 'File changes' })?.querySelector('header')?.textContent;
-
-  for (const { path: changedPath, status, label } of changes) {
-    const row = screen.getByRole('button', { name: `Changes for ${changedPath}, Git status ${status}: ${label}` });
-    const icon = row.querySelector('img');
-    expect(icon?.getAttribute('alt')).toBe('');
-    expect(icon?.getAttribute('src')).toBe(materialFileIcon(changedPath.split('/').pop()!, false));
-  }
-
-  selectChange(path);
-  selectChange(path);
-  expect(await screen.findByText('Patch for s1')).toBeTruthy();
-  expect(shown()).toContain('main.tssrc/Unstaged');
-  expect(screen.getByRole('list', { name: 'Unstaged files' })).toBeTruthy();
-  expect(screen.queryByRole('region', { name: 'Files' })).toBeNull();
-  fireEvent.mouseDown(screen.getByRole('tab', { name: 'Files' }), { button: 0 });
-  expect(within(screen.getByRole('region', { name: 'Files' })).getByRole('textbox', { name: 'Search files' })).toBeTruthy();
-  fireEvent.mouseDown(screen.getByRole('tab', { name: 'Git' }), { button: 0 });
-
-  selectChange(otherPath);
-  expect(await screen.findByText('No changes to display.')).toBeTruthy();
-  expect(shown()).toContain('main.tstests/Unstaged');
-  expect(screen.queryByText('Patch for s1')).toBeNull();
-
-  showSession('s2');
-  expect(shown()).toBeUndefined();
-  selectChange(path);
-  expect(await screen.findByText('Patch for s2')).toBeTruthy();
-  showSession('s1');
-  expect(shown()).toContain('main.tstests/Unstaged');
-});
-
-it('groups the current changes and keeps the same diff when switching views', async () => {
-  const client = newClient();
-  const changes = [
-    { path: 'src/ui/index.ts', status: 'M' },
-    { path: 'src/lib/index.ts', status: 'R' },
-    { path: 'old/removed.ts', status: 'D' },
-    { path: 'README.md', status: '??' },
-  ];
-  client.setQueryData(qk.gitIndex('/project'), indexStatus(changes));
-  client.setQueryData(qk.gitIndex('/trees/login'), indexStatus([changes[0]]));
-  vi.mocked(api.gitIndexStatus).mockResolvedValue(indexStatus([changes[0], changes[1], changes[3], { path: 'new/file.ts', status: 'A' }]));
-
-  render(
-    <QueryClientProvider client={client}>
-      <TooltipProvider><RightPanel /></TooltipProvider>
-    </QueryClientProvider>,
-  );
-
-  const toggle = () => screen.getByRole('button', { name: 'Tree view' });
-  const folder = (name: string) => screen.getByRole('button', { name });
-  const file = (path: string) => screen.getByRole('button', { name: new RegExp(`^Changes for ${path},`) });
-
-  expect(toggle().getAttribute('aria-pressed')).toBe('false');
-  expect(file('src/ui/index.ts').textContent).toContain('src/ui/index.ts');
-  fireEvent.click(toggle());
-  expect(toggle().getAttribute('aria-pressed')).toBe('true');
-  expect(screen.getByRole('heading', { name: 'Changes (4)' })).toBeTruthy();
-  expect(file('src/ui/index.ts').textContent).not.toContain('src/ui/');
-  expect(folder('src').closest('li')?.contains(folder('ui'))).toBe(true);
-  expect(folder('ui').closest('li')?.contains(file('src/ui/index.ts'))).toBe(true);
-  expect(folder('lib').closest('li')?.contains(file('src/lib/index.ts'))).toBe(true);
-  expect(file('old/removed.ts').textContent).toContain('D');
-  expect(file('README.md').closest('ul')).toBe(screen.getByRole('list', { name: 'Unstaged files' }));
-
-  fireEvent.click(file('src/ui/index.ts'));
-  expect(file('src/ui/index.ts').getAttribute('aria-current')).toBe('true');
-  fireEvent.click(file('src/lib/index.ts'));
-  expect(useFileStore.getState().items.s1).toMatchObject({ kind: 'changes', path: 'src/lib/index.ts', area: 'unstaged' });
-  expect(file('src/lib/index.ts').getAttribute('aria-current')).toBe('true');
-  expect(file('src/ui/index.ts').getAttribute('aria-current')).toBeNull();
-  fireEvent.click(toggle());
-  expect(file('src/lib/index.ts').getAttribute('aria-current')).toBe('true');
-
-  fireEvent.click(toggle());
-  fireEvent.click(folder('ui'));
-  expect(folder('ui').getAttribute('aria-expanded')).toBe('false');
-  expect(screen.queryByRole('button', { name: /^Changes for src\/ui\/index/ })).toBeNull();
-  fireEvent.keyDown(folder('ui'), { key: 'ArrowDown' });
-  expect(document.activeElement).toBe(folder('lib'));
-
-  fireEvent.click(screen.getByRole('button', { name: 'Refresh Git changes' }));
-  expect(await screen.findByRole('button', { name: 'new' })).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'old' })).toBeNull();
-  expect(folder('ui').getAttribute('aria-expanded')).toBe('false');
-
-  showSession('s2');
-  expect(folder('ui').getAttribute('aria-expanded')).toBe('true');
-  expect(screen.queryByRole('button', { name: 'lib' })).toBeNull();
-  expect(screen.getByRole('heading', { name: 'Changes (1)' })).toBeTruthy();
-  act(() => useUiStore.setState({ rightTab: 'project-files' }));
-  act(() => useUiStore.setState({ rightTab: 'files' }));
-  expect(toggle().getAttribute('aria-pressed')).toBe('true');
-});
-
-it('shows both versions of a partially staged file without index write controls', async () => {
-  const client = newClient();
-  const file = { path: 'src/main.ts', status: 'M' };
-  for (const folder of ['/project', '/trees/login']) client.setQueryData(qk.gitIndex(folder), indexStatus([file], [file]));
-  vi.mocked(api.gitIndexDiff).mockImplementation(async (_, __, area) => `+${area} version`);
-
-  render(<QueryClientProvider client={client}><TooltipProvider><Drawer /><RightPanel /></TooltipProvider></QueryClientProvider>);
-
-  for (const area of ['Staged', 'Unstaged']) {
-    fireEvent.click(within(screen.getByRole('list', { name: `${area} files` })).getByRole('button', { name: /Changes for/ }));
-    expect(await screen.findByText(`${area.toLowerCase()} version`)).toBeTruthy();
-    expect(within(screen.getByRole('region', { name: 'File changes' })).getByText(area)).toBeTruthy();
-  }
-
-  expect(screen.queryByRole('button', { name: /^(?:stage|unstage) /i })).toBeNull();
-  expect(screen.queryByRole('textbox', { name: 'Commit message' })).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Commit' })).toBeNull();
-
-  showSession('s2');
-  expect(screen.getByRole('list', { name: 'Staged files' })).toBeTruthy();
-  expect(screen.getByRole('list', { name: 'Unstaged files' })).toBeTruthy();
-});
-
-it('adds line-anchored review notes to the active agent draft without replacing it', async () => {
-  const client = newClient();
-  const file = { path: 'src/main.ts', status: 'M' };
-  client.setQueryData(qk.gitIndex('/project'), indexStatus([file], [file]));
-  vi.mocked(api.gitIndexDiff).mockImplementation(async (_, __, area) => area === 'staged'
-    ? '@@ -20,2 +21,2 @@\n context\n-old\n+staged code\n'
-    : '@@ -21 +21 @@\n-staged code\n+working code\n');
-  setComposerDraft('s1', 'Existing draft');
-
-  render(<QueryClientProvider client={client}><TooltipProvider>
-    <Composer session={s1} status="idle" mode="ask" /><RightPanel />
-  </TooltipProvider></QueryClientProvider>);
-
-  fireEvent.click(screen.getByRole('button', { name: 'View all changes' }));
-  const review = within(screen.getByRole('dialog', { name: 'Review changes' }));
-  const location = 'src/main.ts:22 (Staged, new line)';
-  fireEvent.click(await review.findByRole('button', { name: `Add note for ${location}` }));
-  fireEvent.change(review.getByRole('textbox', { name: `Review note for ${location}` }), { target: { value: 'Handle empty input' } });
-  fireEvent.click(review.getByRole('button', { name: 'Save note' }));
-  expect(review.getByRole('list', { name: 'Review notes' }).textContent).toContain('Handle empty input');
-  act(() => client.setQueryData(qk.gitIndex('/project'), indexStatus()));
-  expect(await review.findByText('No changes to display.')).toBeTruthy();
-  fireEvent.click(review.getByRole('button', { name: 'Add notes to agent draft' }));
-  const draft = (screen.getByRole('textbox') as HTMLTextAreaElement).value;
-  expect(draft).toContain('Existing draft\n\nPlease address these Git review notes:');
-  expect(draft).toContain(location);
-  expect(draft).toContain('Handle empty input');
-});
-
-it('keeps review notes per session across side panel tabs until they are added to the draft', async () => {
-  // s1 and s3 work in the same folder and have notes of their own.
-  const client = newClient(testSession({ id: 's3' }));
-  client.setQueryData(qk.gitIndex('/project'), indexStatus([{ path: 'src/main.ts', status: 'M' }]));
-  vi.mocked(api.gitIndexDiff).mockResolvedValue('@@ -1,2 +1,2 @@\n-old one\n+new one\n-old two\n+new two\n');
-
-  render(<QueryClientProvider client={client}><TooltipProvider>
-    <Composer session={s1} status="idle" mode="ask" /><RightPanel />
-  </TooltipProvider></QueryClientProvider>);
-
-  const openReview = () => {
-    fireEvent.click(screen.getByRole('button', { name: 'View all changes' }));
-    return within(screen.getByRole('dialog', { name: 'Review changes' }));
+  const shown = () => [...document.querySelectorAll<HTMLElement>('[data-change] > summary')].map((summary) => summary.textContent);
+  const jumpTo = (path: string) => screen.getByRole('button', { name: new RegExp(`^Changes for ${path},`) });
+  const pickScope = async (name: RegExp) => {
+    fireEvent.keyDown(screen.getByRole('button', { name: /^Changes:/ }), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitemradio', { name }));
   };
-  type Review = ReturnType<typeof openReview>;
-  const addNote = async (review: Review, line: number, comment: string) => {
-    const location = `src/main.ts:${line} (Unstaged, new line)`;
-    fireEvent.click(await review.findByRole('button', { name: `Add note for ${location}` }));
-    fireEvent.change(review.getByRole('textbox', { name: `Review note for ${location}` }), { target: { value: comment } });
-    fireEvent.click(review.getByRole('button', { name: 'Save note' }));
-  };
-  const notes = (review: Review) => review.queryByRole('list', { name: 'Review notes' })?.textContent ?? '';
-  const close = (review: Review) => fireEvent.click(review.getByRole('button', { name: 'Close' }));
+  const branches = { is_repo: true, branches: ['main', 'develop'], checked_out: [], current: 'topic', default_branch: 'main', default_base: 'origin/main' };
 
-  let review = openReview();
-  await addNote(review, 1, 'First note');
-  await addNote(review, 2, 'Second note');
-  close(review);
-  fireEvent.mouseDown(screen.getByRole('tab', { name: 'Files' }), { button: 0 });
-  expect(screen.queryByRole('button', { name: 'View all changes' })).toBeNull();
-  fireEvent.mouseDown(screen.getByRole('tab', { name: 'Git' }), { button: 0 });
-  review = openReview();
-  expect(notes(review)).toContain('First note');
-  expect(notes(review)).toContain('Second note');
-  close(review);
-
-  showSession('s3');
-  review = openReview();
-  expect(notes(review)).toBe('');
-  await addNote(review, 1, 'Note of another session');
-  close(review);
-
-  showSession('s1');
-  review = openReview();
-  expect(notes(review)).toContain('Second note');
-  expect(notes(review)).not.toContain('Note of another session');
-  fireEvent.click(review.getByRole('button', { name: 'Add notes to agent draft' }));
-  const draft = (screen.getByRole('textbox') as HTMLTextAreaElement).value;
-  expect(draft).toContain('First note');
-  expect(draft).toContain('Second note');
-  expect(draft).not.toContain('Note of another session');
-  review = openReview();
-  expect(notes(review)).toBe('');
-  close(review);
-
-  showSession('s3');
-  expect(notes(openReview())).toContain('Note of another session');
-});
-
-it('adds review notes of the new session chat to the message that starts the session', async () => {
-  const client = newClient();
-  client.setQueryData(qk.gitIndex('/project'), indexStatus([{ path: 'src/main.ts', status: 'M' }]));
-  vi.mocked(api.gitBranches).mockResolvedValue({ is_repo: true, branches: ['main'], checked_out: ['main'], current: 'main', default_branch: 'main', default_base: 'main' });
-  vi.mocked(api.gitIndexDiff).mockResolvedValue('@@ -1 +1 @@\n-old one\n+new one\n');
-  showSession(null);
-  render(<QueryClientProvider client={client}><TooltipProvider><NewSessionChat project={project} /><RightPanel /></TooltipProvider></QueryClientProvider>);
-
-  fireEvent.click(screen.getByRole('button', { name: 'View all changes' }));
-  const review = within(screen.getByRole('dialog', { name: 'Review changes' }));
-  const location = 'src/main.ts:1 (Unstaged, new line)';
-  fireEvent.click(await review.findByRole('button', { name: `Add note for ${location}` }));
-  fireEvent.change(review.getByRole('textbox', { name: `Review note for ${location}` }), { target: { value: 'Name it better' } });
-  fireEvent.click(review.getByRole('button', { name: 'Save note' }));
-  fireEvent.click(review.getByRole('button', { name: 'Add notes to agent draft' }));
-
-  expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'First message' }).value).toContain('Name it better');
-  fireEvent.click(screen.getByRole('button', { name: 'View all changes' }));
-  expect(within(screen.getByRole('dialog', { name: 'Review changes' })).queryByRole('list', { name: 'Review notes' })).toBeNull();
-});
-
-it('names the worktree on view in the Files header', async () => {
-  const client = newClient(
-    testSession({ id: 's3', worktree: true, work_dir: '/trees/old-login', branch: 'feature/old', folder_missing: true }),
-  );
-  useUiStore.setState({ rightTab: 'project-files' });
-  render(<QueryClientProvider client={client}><TooltipProvider><RightPanel /></TooltipProvider></QueryClientProvider>);
-
-  const heading = () => within(screen.getByRole('region', { name: 'Files' })).getByRole('heading', { level: 2 });
-  expect(heading().textContent).toBe('Project');
-  expect(heading().getAttribute('title')).toBe('/project');
-
-  showSession('s2');
-  expect(heading().textContent).toBe('Project · feature/login');
-  expect(heading().getAttribute('title')).toBe('/trees/login');
-  for (const part of ['Project', 'feature/login']) {
-    expect(within(heading()).getByText(part).classList.contains('truncate')).toBe(true);
-  }
-  // The user can switch the branch of a worktree, or detach it.
-  client.setQueryData(qk.worktrees('p1'), [{ path: '/trees/login', branch: 'feature/renamed' }]);
-  await waitFor(() => expect(heading().textContent).toBe('Project · feature/renamed'));
-  client.setQueryData(qk.worktrees('p1'), [{ path: '/trees/login', branch: null }]);
-  await waitFor(() => expect(heading().textContent).toBe('Project · login'));
-
-  showSession('s3');
-  expect(heading().textContent).toBe('Project · feature/old');
-  expect(heading().getAttribute('title')).toBe('/trees/old-login');
-
-  showSession(null);
-  expect(heading().textContent).toBe('Project');
-  expect(heading().getAttribute('title')).toBe('/project');
-});
-
-it('restores the saved compare tree preference', async () => {
-  useUiStore.getState().toggleGitCompareTreeView();
-  const saved = localStorage.getItem('herdsman-ui')!;
-  useUiStore.setState({ gitCompareTreeView: false });
-
-  localStorage.setItem('herdsman-ui', saved);
-  await useUiStore.persist.rehydrate();
-
-  expect(useUiStore.getState().gitCompareTreeView).toBe(true);
-  expect(useUiStore.getState().gitTreeView).toBe(false);
-});
-
-it.each(['tasks', 'log'])('restores the Agents tab when an older preference selected %s', async (rightTab) => {
-  const stored = JSON.parse(localStorage.getItem('herdsman-ui')!);
-  localStorage.setItem('herdsman-ui', JSON.stringify({
-    ...stored,
-    state: { ...stored.state, rightTab },
-  }));
-  await useUiStore.persist.rehydrate();
-  expect(useUiStore.getState().rightTab).toBe('agents');
-
-  render(<QueryClientProvider client={newClient()}><TooltipProvider><RightPanel /></TooltipProvider></QueryClientProvider>);
-  expect(screen.getByRole('tab', { name: 'Agents', selected: true })).toBeTruthy();
-  expect(screen.queryByRole('tab', { name: 'Tasks' })).toBeNull();
-});
-
-it('draws merge edges, switches history with the session, and resizes in both directions', async () => {
-  const height = vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(400);
-  const frame = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
-    callback(0);
-    return 1;
+  beforeEach(() => {
+    vi.mocked(api.gitBranches).mockResolvedValue(branches);
+    vi.mocked(api.gitIndexDiff).mockResolvedValue('');
   });
-  try {
-    const client = newClient();
-    client.setQueryData(qk.gitIndex('/project'), indexStatus());
-    client.setQueryData(qk.gitIndex('/trees/login'), indexStatus());
-    client.setQueryData(qk.gitHistory('/project'), { truncated: false, commits: [
-      { id: 'merge', short_id: 'mer', subject: 'Merge topic', parents: ['main', 'topic'],
-        branches: [{ name: 'develop', remote: false }, { name: 'origin/develop', remote: true }] },
-      { id: 'topic', short_id: 'top', subject: 'Topic work', parents: ['main'] },
-      { id: 'main', short_id: 'mai', subject: 'Main work', parents: [] },
-    ] });
+  afterEach(() => {
+    vi.mocked(api.gitIndexStatus).mockImplementation(async () => null);
+    vi.mocked(api.gitRemoteStatus).mockReset();
+  });
 
-    render(<QueryClientProvider client={client}><TooltipProvider><RightPanel /></TooltipProvider></QueryClientProvider>);
+  it('shows every changed file with its diff in the order of the tree, and how much there is', async () => {
+    hasChanges({
+      staged: [change('src/main.ts', { added: 2, deleted: 0 })],
+      unstaged: [change('README.md'), change('src/main.ts'), change('src/ui/new name.ts', { status: '??', added: 3, deleted: 0 }), change('logo.png', { added: null, deleted: null })],
+    });
+    // One word each, because the code is highlighted.
+    vi.mocked(api.gitIndexDiff).mockImplementation(async (_, path, area) => `@@ -1 +1 @@\n-old\n+${area}${path.length}\n`);
+    renderDiff();
 
-    const merge = screen.getByText('Merge topic').closest('li');
-    expect(merge?.textContent).toBe('merMerge topicdeveloporigin/develop');
-    const mergeEdges = [...merge!.querySelectorAll('button svg path')];
-    const [mainColor, topicColor] = mergeEdges.map((path) => path.getAttribute('stroke'));
-    expect(mergeEdges).toHaveLength(2);
-    expect(mainColor).not.toBe(topicColor);
-    const topic = screen.getByText('Topic work').closest('li')!;
-    expect(topic.querySelector('svg circle')?.getAttribute('stroke')).toBe(topicColor);
-    expect([...topic.querySelectorAll('svg path')].map((path) => path.getAttribute('stroke')))
-      .toEqual([mainColor, topicColor, mainColor]);
-    const splitter = screen.getByRole('separator', { name: 'Resize Git Graph' });
-    expect(splitter.getAttribute('aria-valuenow')).toBe('200');
-    fireEvent.pointerDown(splitter, { button: 0, clientY: 200, pointerId: 1 });
-    fireEvent.pointerMove(splitter, { clientY: 150, pointerId: 1 });
-    expect(splitter.getAttribute('aria-valuenow')).toBe('250');
-    fireEvent.pointerMove(splitter, { clientY: 240, pointerId: 1 });
-    expect(splitter.getAttribute('aria-valuenow')).toBe('160');
-    fireEvent.pointerUp(splitter, { pointerId: 1 });
-    fireEvent.keyDown(splitter, { key: 'Home' });
-    expect(splitter.getAttribute('aria-valuenow')).toBe('84');
+    expect(await screen.findByText('staged11')).toBeTruthy();
+    expect(await screen.findByText('unstaged11')).toBeTruthy();
+    expect(shown()).toEqual([
+      'src/main.tsStaged+2 −0', 'src/ui/new name.tsUnstaged+3 −0', 'src/main.tsUnstaged+1 −1', 'README.mdUnstaged+1 −1', 'logo.pngUnstaged',
+    ]);
+    expect(screen.getByText('4 files').textContent).toBe('4 files +7 −2');
+    expect(api.gitIndexDiff).toHaveBeenCalledWith(onView, 'src/main.ts', 'staged');
 
+    const tree = within(screen.getByRole('region', { name: 'Changed files' }));
+    expect(tree.getAllByRole('heading').map((title) => title.textContent)).toEqual(['Staged (1)', 'Unstaged (4)']);
+    const ui = tree.getByRole('button', { name: 'ui' });
+    expect(ui.closest('li')?.contains(jumpTo('src/ui/new name.ts'))).toBe(true);
+    fireEvent.keyDown(ui, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(jumpTo('src/ui/new name.ts'));
+    fireEvent.click(ui);
+    expect(tree.queryByRole('button', { name: /new name/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Changed files' }));
+    expect(screen.queryByRole('region', { name: 'Changed files' })).toBeNull();
+  });
+
+  it('reads a diff again when the file has another version, and starts a large one folded', async () => {
+    hasChanges({ unstaged: [change('a.ts'), change('b.ts'), change('pnpm-lock.yaml', { added: 9000 })] });
+    vi.mocked(api.gitIndexDiff).mockImplementation(async (_, path) => `+first_${path[0]}`);
+    const client = renderDiff();
+    expect(await screen.findByText('first_a')).toBeTruthy();
+    expect(await screen.findByText('first_b')).toBeTruthy();
+    expect(screen.queryByText('first_p')).toBeNull();
+
+    vi.mocked(api.gitIndexDiff).mockClear().mockImplementation(async (_, path) => `+second_${path[0]}`);
+    hasChanges({ unstaged: [change('a.ts', { version: '2' }), change('b.ts'), change('pnpm-lock.yaml', { added: 9000 })] });
+    await act(() => client.refetchQueries({ queryKey: [...qk.gitDiff('/project'), 'changes'] }));
+    expect(await screen.findByText('second_a')).toBeTruthy();
+    expect(screen.getByText('first_b')).toBeTruthy();
+    expect(vi.mocked(api.gitIndexDiff).mock.calls.map(([, path]) => path)).toEqual(['a.ts']);
+  });
+
+  it('compares the branch with the default one or another, and shows one commit', async () => {
+    hasChanges({});
+    vi.mocked(api.gitRemoteBranches).mockResolvedValue(['origin/main', 'origin/release']);
+    vi.mocked(api.branchChanges).mockImplementation(async (_, base) => [change(`${base}.ts`, { status: 'R', original: 'old.ts' })]);
+    vi.mocked(api.branchFileDiff).mockResolvedValue('+branchPatch');
+    vi.mocked(api.gitHistory).mockResolvedValue({ truncated: false, commits: [{ id: 'first', short_id: 'aaa', subject: 'Rename file', time: Date.now() - 7_200_000 }] });
+    vi.mocked(api.commitChanges).mockResolvedValue([change('src/main.ts')]);
+    vi.mocked(api.commitFileDiff).mockResolvedValue('+committedPatch');
+    renderDiff();
+
+    // Nothing is left to commit, so the panel offers what the branch holds.
+    fireEvent.click(await screen.findByRole('button', { name: 'Compare with origin/main' }));
+    expect(await screen.findByText('branchPatch')).toBeTruthy();
+    expect(shown()).toEqual(['origin/main.tsfrom old.ts+1 −1']);
+    expect(api.branchFileDiff).toHaveBeenCalledWith(onView, 'origin/main', 'origin/main.ts', 'old.ts');
+
+    fireEvent.click(screen.getByRole('button', { name: 'vs origin/main' }));
+    const search = await screen.findByRole('combobox', { name: 'Compare with' });
+    await waitFor(() => expect(screen.getAllByRole('option').map((option) => option.textContent))
+      .toEqual(['origin/mainDefault', 'origin/releaseRemote', 'mainLocal', 'developLocal']));
+    fireEvent.change(search, { target: { value: 'dev' } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    await waitFor(() => expect(shown()).toEqual(['develop.tsfrom old.ts+1 −1']));
+    expect(screen.getByRole('button', { name: 'vs develop' })).toBeTruthy();
+
+    await pickScope(/Rename file/);
+    expect(await screen.findByText('committedPatch')).toBeTruthy();
+    expect(shown()).toEqual(['src/main.ts+1 −1']);
+    expect(api.commitFileDiff).toHaveBeenCalledWith(onView, 'first', 'src/main.ts', undefined);
+    expect(screen.getByRole('button', { name: /^Changes:/ }).textContent).toBe('Changes: aaaRename file');
+  });
+
+  it('follows the session on view, with the state of its branch at the remote', async () => {
+    vi.mocked(api.gitIndexStatus).mockImplementation(async ({ sessionId }) =>
+      ({ conflicts: [], staged: [], unstaged: [change(sessionId === 's2' ? 'login.ts' : 'main.ts')] }));
+    vi.mocked(api.gitRemoteStatus).mockImplementation(async ({ sessionId }) => {
+      const branch = sessionId === 's2' ? 'feature/login' : 'main';
+      return { branch, head: 'abc123', upstream: `origin/${branch}`, remote: 'origin', ahead: 0, behind: 0, writable: false, github_repository: null } satisfies GitRemoteStatus;
+    });
+    renderDiff();
+    const remote = () => screen.getByRole('region', { name: 'Git remote' }).textContent;
+    await waitFor(() => expect(remote()).toContain('origin/main'));
+    expect(shown()).toEqual(['main.tsUnstaged+1 −1']);
     showSession('s2');
-    expect(screen.queryByText('Merge topic')).toBeNull();
+    await waitFor(() => expect(remote()).toContain('origin/feature/login'));
+    expect(shown()).toEqual(['login.tsUnstaged+1 −1']);
+    expect(document.querySelectorAll('[data-panel-tabs] header')).toHaveLength(1);
+  });
+
+  it('says what it cannot show', async () => {
+    renderDiff();
     expect(await screen.findByText('This folder is not in a Git repository.')).toBeTruthy();
-    expect(splitter.getAttribute('aria-valuenow')).toBe('84');
-  } finally {
-    height.mockRestore();
-    frame.mockRestore();
-  }
-});
+    vi.mocked(api.gitIndexStatus).mockRejectedValue('Git is broken.');
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh changes' }));
+    expect(await screen.findByText('Git is broken.')).toBeTruthy();
+  });
 
-it('uses all five graph colors before repeating and retains them on active paths', () => {
-  const folder = { projectId: 'p1', path: '/project' };
-  const parents = ['one', 'two', 'three', 'four', 'five', 'six'];
-  const commits = [
-    { id: 'merge', short_id: 'mer', subject: 'Octopus merge', parents },
-    ...parents.map((id) => ({ id, short_id: id, subject: `Commit ${id}`, parents: ['outside'] })),
-  ];
-  const { container, rerender } = render(<GitHistoryRows commits={commits} view="s1" folder={folder} />, { wrapper: TooltipProvider });
-  const colors = [...container.querySelectorAll('li:first-child svg path')].map((path) => path.getAttribute('stroke'));
-  const dots = () => [...container.querySelectorAll('li:not(:first-child) svg circle')].map((dot) => dot.getAttribute('stroke'));
-  expect(colors).toHaveLength(6);
-  expect(new Set(colors.slice(0, 5)).size).toBe(5);
-  expect(new Set(colors).size).toBe(5);
-  expect(dots()).toEqual(colors);
-  rerender(<GitHistoryRows commits={commits.map((commit) => ({ ...commit }))} view="s1" folder={folder} />);
-  expect(dots()).toEqual(colors);
-});
+  const addNote = async (location: string, comment: string) => {
+    fireEvent.click(await screen.findByRole('button', { name: `Add note for ${location}` }));
+    const box = screen.getByRole('textbox', { name: `Review note for ${location}` });
+    fireEvent.change(box, { target: { value: comment } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save note' }));
+    return box;
+  };
+  const notes = () => screen.queryByRole('list', { name: 'Review notes' })?.textContent ?? '';
+  const send = () => fireEvent.click(screen.getByRole('button', { name: 'Add notes to agent draft' }));
 
-it('expands one commit and opens its changes in the drawer', async () => {
-  const client = newClient();
-  const path = 'src/main.ts';
-  client.setQueryData(qk.gitIndex('/project'), indexStatus([{ path, status: 'M' }]));
-  client.setQueryData(qk.gitHistory('/project'), { truncated: false, commits: [
-    { id: 'first', short_id: 'aaa', subject: 'Rename file', parents: ['second'] },
-    { id: 'second', short_id: 'bbb', subject: 'Add file', parents: [] },
-  ] });
-  const folder = { projectId: 'p1', sessionId: 's1', path: '/project' };
-  vi.mocked(api.commitChanges).mockImplementation(async (_, id) => [
-    { path, status: id === 'first' ? 'R' : 'A', original: id === 'first' ? 'old.ts' : null },
-  ]);
-  vi.mocked(api.commitFileDiff).mockImplementation(async (_, id) => `+Committed patch ${id}`);
-  vi.mocked(api.gitIndexDiff).mockResolvedValue('+Working patch');
-  render(<QueryClientProvider client={client}><TooltipProvider><Drawer /><RightPanel /></TooltipProvider></QueryClientProvider>);
+  it('adds notes on lines to the message of the session without replacing it', async () => {
+    hasChanges({ staged: [change('src/main.ts')], unstaged: [change('src/main.ts')] });
+    vi.mocked(api.gitIndexDiff).mockImplementation(async (_, __, area) => area === 'staged'
+      ? '@@ -20,2 +21,2 @@\n context\n-old\n+staged code\n'
+      : '@@ -21 +21 @@\n-staged code\n+working code\n');
+    setComposerDraft('s1', 'Existing draft');
+    const client = renderDiff(<Composer session={s1} status="idle" mode="ask" />);
+    useUiStore.setState({ panelMaximized: true });
 
-  const first = screen.getByRole('button', { name: /Rename file/ });
-  const second = screen.getByRole('button', { name: /Add file/ });
-  fireEvent.click(first);
-  const rename = await screen.findByRole('button', { name: /old.ts → src\/main.ts.*Renamed/ });
-  expect(first.getAttribute('aria-expanded')).toBe('true');
-  expect(first.closest('li')?.querySelector('svg line')).toBeTruthy();
-  fireEvent.click(rename);
-  fireEvent.click(rename);
-  expect(await screen.findByText('Committed patch first')).toBeTruthy();
-  const shown = () => screen.getByRole('region', { name: 'File changes' }).querySelector('header')?.textContent;
-  expect(shown()).toContain('main.tssrc/aaa');
-  expect(api.commitFileDiff).toHaveBeenCalledWith(folder, 'first', path, 'old.ts');
+    const location = 'src/main.ts:22 (Staged, new line)';
+    const line = (await screen.findByRole('button', { name: `Add note for ${location}` })).parentElement!;
+    fireEvent.click(within(line).getByRole('button'));
+    // The note is written below its line.
+    expect(line.nextElementSibling?.contains(screen.getByRole('textbox', { name: `Review note for ${location}` }))).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await addNote(location, 'Handle empty input');
+    expect(notes()).toContain('Handle empty input');
+    expect(screen.getByRole('button', { name: `Edit note for ${location}` })).toBeTruthy();
 
-  fireEvent.click(second);
-  expect(first.getAttribute('aria-expanded')).toBe('false');
-  fireEvent.click(await screen.findByRole('button', { name: /src\/main.ts.*Added/ }));
-  expect(await screen.findByText('Committed patch second')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: /src\/main.ts.*Modified/ }));
-  expect(await screen.findByText('Working patch')).toBeTruthy();
-  expect(shown()).toContain('main.tssrc/Unstaged');
-  fireEvent.click(second);
-  expect(screen.queryByRole('list', { name: 'Files changed in bbb' })).toBeNull();
-  vi.mocked(api.branchChanges).mockResolvedValue([{ path, status: 'M', original: null }]);
-  fireEvent.contextMenu(second);
-  fireEvent.click(await screen.findByRole('menuitem', { name: 'Compare with bbb' }));
-  expect(await screen.findByText('Changes since bbb')).toBeTruthy();
-  expect(api.branchChanges).toHaveBeenCalledWith(folder, 'second');
-  const compareFiles = within(await screen.findByRole('list', { name: 'Files changed since bbb' }));
-  const compareTree = screen.getByRole('button', { name: 'Compare tree view' });
-  expect(compareFiles.queryByRole('button', { name: 'src' })).toBeNull();
-  fireEvent.click(compareTree);
-  const directory = compareFiles.getByRole('button', { name: 'src' });
-  expect(directory.closest('li')?.contains(compareFiles.getByRole('button', { name: /src\/main.ts.*Modified/ }))).toBe(true);
-  fireEvent.click(directory);
-  expect(compareFiles.queryByRole('button', { name: /src\/main.ts.*Modified/ })).toBeNull();
-  fireEvent.click(compareTree);
-  expect(compareFiles.getByRole('button', { name: /src\/main.ts.*Modified/ })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Back to history' }));
-  expect(screen.getByRole('button', { name: /Add file/ })).toBeTruthy();
-});
+    // It stays when the change is gone.
+    hasChanges({});
+    await act(() => client.refetchQueries({ queryKey: [...qk.gitDiff('/project'), 'changes'] }));
+    expect(await screen.findByText('Everything is committed.', { exact: false })).toBeTruthy();
+    send();
+    const draft = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message the agent' }).value;
+    expect(draft).toContain('Existing draft\n\nPlease address these Git review notes:');
+    expect(draft).toContain(location);
+    expect(draft).toContain('Handle empty input');
+    expect(notes()).toBe('');
+    // The message box shows again.
+    expect(useUiStore.getState().panelMaximized).toBe(false);
+  });
 
-it('lists branch changes and opens them in the drawer', async () => {
-  const client = newClient();
-  const path = 'src/main.ts';
-  const folder = { projectId: 'p1', sessionId: 's1', path: '/project' };
-  vi.mocked(api.branchChanges).mockResolvedValue([{ path, status: 'R', original: 'old.ts' }]);
-  vi.mocked(api.branchFileDiff).mockResolvedValue('+Branch patch');
-  render(<QueryClientProvider client={client}><TooltipProvider>
-    <Drawer /><BranchFiles treeView base={{ ref: 'main', label: 'main' }} view="s1" folder={folder} />
-  </TooltipProvider></QueryClientProvider>);
+  it('keeps the note that is being written when its line goes', async () => {
+    hasChanges({ unstaged: [change('a.ts')] });
+    vi.mocked(api.gitIndexDiff).mockResolvedValue('@@ -1 +1 @@\n-old\n+new\n');
+    const client = renderDiff();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add note for a.ts:1 (Unstaged, new line)' }));
+    const box = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Review note for a.ts:1 (Unstaged, new line)' });
+    fireEvent.change(box(), { target: { value: 'Half a note' } });
+    vi.mocked(api.gitIndexDiff).mockResolvedValue('@@ -1 +1 @@\n-old\n+newer\n');
+    hasChanges({ unstaged: [change('a.ts', { version: '2' })] });
+    await act(() => client.refetchQueries({ queryKey: [...qk.gitDiff('/project'), 'changes'] }));
+    expect(await screen.findByText('newer')).toBeTruthy();
+    expect(box().value).toBe('Half a note');
+  });
 
-  fireEvent.click(await screen.findByRole('button', { name: /old.ts → src\/main.ts.*Renamed/ }));
-  expect(api.branchChanges).toHaveBeenCalledWith(folder, 'main');
-  expect(within(screen.getByRole('region', { name: 'File changes' })).getByText('vs main')).toBeTruthy();
-  expect(await screen.findByText('Branch patch')).toBeTruthy();
-  expect(api.branchFileDiff).toHaveBeenCalledWith(folder, 'main', path, 'old.ts');
-});
+  it('keeps the notes of each session across tabs and commits until they are added to the message', async () => {
+    // s1 and s3 work in the same folder and have notes of their own.
+    hasChanges({ unstaged: [change('src/main.ts')] });
+    vi.mocked(api.gitIndexDiff).mockResolvedValue('@@ -1,2 +1,2 @@\n-old one\n+new one\n-old two\n+new two\n');
+    vi.mocked(api.gitHistory).mockResolvedValue({ truncated: false, commits: [{ id: 'first', short_id: 'aaa', subject: 'First', time: 0 }] });
+    vi.mocked(api.commitChanges).mockResolvedValue([change('src/main.ts')]);
+    vi.mocked(api.commitFileDiff).mockResolvedValue('@@ -7 +7 @@\n-was\n+is\n');
+    renderDiff(<Composer session={s1} status="idle" mode="ask" />, [testSession({ id: 's3' })]);
 
-it('highlights the old and new code inside Git diff rows while retaining row colors', async () => {
-  const client = newClient();
-  const path = 'src/main.ts';
-  client.setQueryData(qk.gitIndex('/project'), indexStatus([{ path, status: 'M' }]));
-  vi.mocked(api.gitIndexDiff).mockResolvedValue('@@ -1 +1 @@\n-let x = "old";\n+const x = "new";\n');
-  render(<QueryClientProvider client={client}><TooltipProvider><Drawer /><RightPanel /></TooltipProvider></QueryClientProvider>);
+    await addNote('src/main.ts:1 (Unstaged, new line)', 'First note');
+    await pickScope(/First/);
+    await addNote('src/main.ts:7 (aaa, old line)', 'Second note');
+    act(() => usePanelStore.getState().close('s1', 'diff'));
+    act(() => usePanelStore.getState().openDiff('s1'));
+    expect(notes()).toContain('First note');
+    expect(notes()).toContain('Second note');
 
-  fireEvent.click(screen.getByRole('button', { name: /src\/main.ts.*Modified/ }));
-  for (const [keyword, rowColor] of [['let', 'bg-diff-del'], ['const', 'bg-diff-add']]) {
-    const token = await screen.findByText(keyword, { exact: true });
-    expect(token.classList.contains('shiki-token')).toBe(true);
-    expect(token.getAttribute('style')).toContain('--syntax-keyword');
-    expect(token.parentElement?.classList.contains(rowColor)).toBe(true);
-  }
+    showSession('s3');
+    expect(notes()).toBe('');
+    await addNote('src/main.ts:1 (Unstaged, new line)', 'Note of another session');
+
+    showSession('s1');
+    expect(notes()).not.toContain('Note of another session');
+    send();
+    const draft = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message the agent' }).value;
+    expect(draft).toContain('First note');
+    expect(draft).toContain('src/main.ts:7 (aaa, old line)');
+    expect(draft).not.toContain('Note of another session');
+    expect(notes()).toBe('');
+
+    showSession('s3');
+    expect(notes()).toContain('Note of another session');
+    fireEvent.click(screen.getByRole('button', { name: /^Remove note for/ }));
+    expect(notes()).toBe('');
+  });
+
+  it('adds the notes of the new session chat to the message that starts the session', async () => {
+    hasChanges({ unstaged: [change('src/main.ts')] });
+    vi.mocked(api.gitIndexDiff).mockResolvedValue('@@ -1 +1 @@\n-old one\n+new one\n');
+    showSession(null);
+    renderDiff(<NewSessionChat project={project} />);
+    await addNote('src/main.ts:1 (Unstaged, new line)', 'Name it better');
+    send();
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'First message' }).value).toContain('Name it better');
+    expect(notes()).toBe('');
+  });
+
+  it('highlights the old and new code inside its rows while retaining row colors', async () => {
+    hasChanges({ unstaged: [change('src/main.ts')] });
+    vi.mocked(api.gitIndexDiff).mockResolvedValue('@@ -1 +1 @@\n-let x = "old";\n+const x = "new";\n');
+    renderDiff();
+    for (const [keyword, rowColor] of [['let', 'bg-diff-del'], ['const', 'bg-diff-add']]) {
+      const token = await screen.findByText(keyword, { exact: true });
+      expect(token.classList.contains('shiki-token')).toBe(true);
+      expect(token.getAttribute('style')).toContain('--syntax-keyword');
+      expect(token.parentElement?.classList.contains(rowColor)).toBe(true);
+    }
+  });
 });

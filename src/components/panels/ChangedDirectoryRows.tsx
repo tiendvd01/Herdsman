@@ -46,6 +46,12 @@ export function groupChangedFiles<File extends ChangedFile>(files: File[]) {
   return root;
 }
 
+/** The files in the order in which the tree shows them. */
+export function inTreeOrder<File extends ChangedFile>(files: File[]): File[] {
+  const list = ({ folders, files }: ChangedDirectory<File>): File[] => [...[...folders.values()].flatMap(list), ...files];
+  return list(groupChangedFiles(files));
+}
+
 export const changedFileRow = 'h-[30px] w-full px-2 focus-visible:border-ring focus-visible:ring-inset focus-visible:ring-offset-0';
 
 function ChangedFolder<File extends ChangedFile>({ name, directory, renderFile }: {

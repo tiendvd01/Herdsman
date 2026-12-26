@@ -8,7 +8,7 @@ import { HomeDirectory, usePathLabel } from '@/lib/homePath';
 import { eventBinding } from '@/lib/keyboardShortcuts';
 import { useView } from '@/lib/sessions';
 import { cn } from '@/lib/utils';
-import { useFileStore } from '@/stores/useFileStore';
+import { usePanelStore } from '@/stores/usePanelStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { fileIcon } from './fileRows';
 import { materialFileIcon } from './materialFileIcons';
@@ -63,7 +63,7 @@ export function QuickOpenFiles({ close }: { close: () => void }) {
     const target = relative && relative.split('/').every((part) => part && part !== '.' && part !== '..')
       ? relative : file.path;
     useUiStore.getState().setScreen('projects');
-    void useFileStore.getState().openFile(view, folder, target, position);
+    void usePanelStore.getState().openFile(view, folder, target, position);
     close();
   }
 

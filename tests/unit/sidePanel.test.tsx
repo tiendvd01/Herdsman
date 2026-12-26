@@ -1,0 +1,295 @@
+// The side panel beside a session: what it offers, the tabs of each session, how they close, and when it lies over the session.
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { UnsavedEditsDialog } from '@/components/files/UnsavedEditsDialog';
+import { RightPanel } from '@/components/panels/RightPanel';
+import { SessionPane } from '@/components/session/SessionPane';
+import { Toaster } from '@/components/ui/toast';
+import { TooltipProvider } from '@/components/ui/tooltip';
+import { requestClose } from '@/lib/actions';
+import { api } from '@/lib/api';
+import { openFindInView } from '@/lib/findInView';
+import { closeFocusedTab } from '@/lib/keyboardShortcuts';
+import { qk } from '@/lib/queries';
+import { usePanelStore } from '@/stores/usePanelStore';
+import { useUiStore } from '@/stores/useUiStore';
+import { fileOnView, resetPanels } from './testPanel';
+import { testSession } from './testSession';
+
+vi.mock('@/lib/api', () => ({
+  api: {
+    projectList: vi.fn(async () => []),
+    sessionList: vi.fn(async () => []),
+    sessionClose: vi.fn(async () => null),
+    worktreeList: vi.fn(async () => []),
+    projectFiles: vi.fn(async () => []),
+    projectFilesChanged: vi.fn(async () => []),
+    projectFileRead: vi.fn(async () => ({ text: 'saved', writable: true })),
+    absoluteFileRead: vi.fn(async () => ({ text: 'saved', writable: false })),
+    projectFileSave: vi.fn(async () => {}),
+    gitIndexStatus: vi.fn(async () => null),
+    gitRemoteStatus: vi.fn(async () => null),
+    gitBranches: vi.fn(async () => null),
+    folderTerminalList: vi.fn(async () => []),
+    folderTerminalStop: vi.fn(async () => {}),
+    terminalRead: vi.fn(async () => 'log'),
+  },
+  errMsg: String,
+}));
+vi.mock('@/components/conversation/SessionView', () => ({
+  SessionView: ({ session: { id } }: { session: { id: string } }) => (
+    <div data-testid={`session-view-${id}`}>
+      <button>Open from {id}</button>
+      <div data-slot="prompt-input"><textarea id={`composer-${id}`} aria-label="Message the agent" /></div>
+    </div>
+  ),
+}));
+vi.mock('@/components/session/NewSessionChat', () => ({ NewSessionChat: () => <div>New session chat</div> }));
+vi.mock('@/components/terminal/TerminalView', () => ({
+  default: ({ address }: { address: string }) => <div className="terminal-viewport" tabIndex={0}>Connected to {address}</div>,
+}));
+
+const SESSIONS = [
+  testSession({ id: 's1', title: 'First' }),
+  testSession({ id: 's2', title: 'Second' }),
+  testSession({ id: 's3', title: 'Third', project_id: 'p2', work_dir: '/other' }),
+];
+const folder = (sessionId: string) => ({ projectId: 'p1', sessionId });
+const store = usePanelStore.getState();
+
+const panel = () => screen.queryByRole('complementary', { name: 'Side panel' });
+const inPanel = () => within(panel()!);
+const tabs = () => within(panel()!).queryAllByRole('tab').map((tab) => tab.textContent + (tab.getAttribute('aria-selected') === 'true' ? '*' : ''));
+const text = () => inPanel().getByLabelText('File contents').textContent;
+const showSession = (projectId: string, id: string) => act(() => { useUiStore.getState().showSession(projectId, id); });
+const openFile = (view: string, path: string) => act(() => store.openFile(view, folder(view), path));
+const openLog = (view: string) => act(() => { store.openLog(view); });
+const edit = (view: string, draft: string) => act(() => { store.edit(view, fileOnView(view)!.id, draft); });
+const question = (name = /^Save changes to /) => screen.queryByRole('dialog', { name });
+const answer = (name: string) => fireEvent.click(within(question()!).getByRole('button', { name }));
+const press = (target: Element, key: string) => fireEvent.keyDown(target, { key });
+const messageBox = () => screen.getByRole('textbox', { name: 'Message the agent' });
+
+function renderPane() {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  client.setQueryData(qk.projects, [{ id: 'p1', name: 'Project', path: '/project' }, { id: 'p2', name: 'Other', path: '/other' }]);
+  client.setQueryData(qk.sessionList, SESSIONS);
+  render(
+    <QueryClientProvider client={client}>
+      <TooltipProvider>
+        <main tabIndex={-1}><SessionPane /></main>
+        <RightPanel />
+        <div className="terminal-viewport" data-testid="terminal" />
+        <UnsavedEditsDialog />
+        <Toaster />
+      </TooltipProvider>
+    </QueryClientProvider>,
+  );
+  return client;
+}
+
+const { innerWidth } = window;
+beforeEach(() => {
+  vi.clearAllMocks();
+  window.innerWidth = 1440;
+  vi.mocked(api.sessionList).mockResolvedValue(SESSIONS);
+  resetPanels();
+  useUiStore.setState({
+    projectId: 'p1', sessionByProject: { p1: 's1', p2: 's3' }, screen: 'projects', statuses: {}, closeRequest: null, closing: {},
+    rightOpen: true, panelMaximized: false, railOpen: true, sidebarOpen: true, fileTree: true, terminalsOpen: false,
+  });
+});
+
+afterEach(() => {
+  screen.queryAllByRole('button', { name: 'Dismiss' }).forEach((button) => fireEvent.click(button));
+  cleanup();
+  window.innerWidth = innerWidth;
+});
+
+it('offers files, changes and terminals while nothing is open, also by their keys', async () => {
+  renderPane();
+  expect(tabs()).toEqual([]);
+  const list = () => screen.queryByRole('heading', { name: 'Open in the side panel' });
+  // What the user types elsewhere is no key of the panel.
+  press(messageBox(), 'f');
+  expect(list()).toBeTruthy();
+  press(document.body, 'F');
+  expect(list()).toBeNull();
+  expect(tabs()).toEqual(['Files*']);
+  expect(within(screen.getByRole('tabpanel', { name: 'Files' })).getByRole('textbox', { name: 'Search files' })).toBeTruthy();
+
+  fireEvent.keyDown(screen.getByRole('button', { name: 'Open in the side panel' }), { key: 'Enter' });
+  expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['FilesF', 'DiffD', 'TerminalT']);
+  press(screen.getByRole('menu'), 'd');
+  expect(screen.queryByRole('menu')).toBeNull();
+  expect(tabs()).toEqual(['Files', 'Diff*']);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Close Diff' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Close Files' }));
+  press(document.body, 't');
+  expect(useUiStore.getState().terminalsOpen).toBe(true);
+  expect(list()).toBeTruthy();
+});
+
+it('takes the focus for what the user opens, and keeps it when a tab closes', async () => {
+  renderPane();
+  screen.getByRole('button', { name: 'Open from s1' }).focus();
+  await openFile('s1', 'src/app.ts');
+  const focused = () => !!document.activeElement?.closest('[data-panel-tabs]');
+  expect(focused()).toBe(true);
+  expect(text()).toBe('saved');
+  openLog('s1');
+  expect(tabs()).toEqual(['app.ts', 'Log*']);
+
+  act(() => inPanel().getByRole('button', { name: 'Close Log' }).focus());
+  act(() => { closeFocusedTab(); });
+  expect(tabs()).toEqual(['app.ts*']);
+  expect(focused()).toBe(true);
+  act(() => { closeFocusedTab(); });
+  expect(tabs()).toEqual([]);
+  expect(focused()).toBe(true);
+  // The session is not the next one to close.
+  expect(closeFocusedTab()).toBe(true);
+  messageBox().focus();
+  expect(closeFocusedTab()).toBe(false);
+});
+
+it('keeps a temporary file with a double click, or with Enter on its tab', async () => {
+  renderPane();
+  await openFile('s1', 'a.ts');
+  await openFile('s1', 'b.ts');
+  expect(tabs()).toEqual(['b.ts*']);
+  fireEvent.doubleClick(inPanel().getByRole('tab', { name: 'b.ts' }));
+  await openFile('s1', 'c.ts');
+  expect(tabs()).toEqual(['b.ts', 'c.ts*']);
+  press(inPanel().getByRole('tab', { name: 'c.ts' }), 'Enter');
+  await openFile('s1', 'd.ts');
+  expect(tabs()).toEqual(['b.ts', 'c.ts', 'd.ts*']);
+});
+
+it('keeps the tabs of each session, with their edits, while another session or project is on view', async () => {
+  renderPane();
+  await openFile('s1', 'src/app.ts');
+  edit('s1', 'unsaved');
+  expect(tabs()).toEqual(['app.ts, unsaved*']);
+  showSession('p1', 's2');
+  expect(tabs()).toEqual([]);
+  openLog('s2');
+
+  showSession('p2', 's3');
+  expect(tabs()).toEqual([]);
+  expect(question()).toBeNull();
+  showSession('p1', 's1');
+  expect(text()).toBe('unsaved');
+  // The message box of the session that comes on view takes the focus.
+  expect(panel()!.contains(document.activeElement)).toBe(false);
+  showSession('p1', 's2');
+  expect(tabs()).toEqual(['Log*']);
+});
+
+it('asks about unsaved edits before their tab closes, and not before another one opens', async () => {
+  renderPane();
+  await openFile('s1', 'src/app.ts');
+  edit('s1', 'unsaved');
+  openLog('s1');
+  expect(question()).toBeNull();
+  const close = () => fireEvent.click(inPanel().getByRole('button', { name: 'Close app.ts' }));
+  close();
+  answer('Cancel');
+  expect(question()).toBeNull();
+  expect(tabs()).toEqual(['app.ts, unsaved', 'Log*']);
+
+  vi.mocked(api.projectFileSave).mockRejectedValueOnce('The file changed on disk.');
+  close();
+  answer('Save');
+  expect(await within(question()!).findByRole('alert')).toHaveProperty('textContent', 'The file changed on disk.');
+  answer('Save');
+  await waitFor(() => expect(tabs()).toEqual(['Log*']));
+  expect(api.projectFileSave).toHaveBeenLastCalledWith(folder('s1'), 'src/app.ts', 'saved', 'unsaved');
+
+  await openFile('s1', 'src/app.ts');
+  edit('s1', 'unsaved again');
+  close();
+  answer('Discard');
+  expect(tabs()).toEqual(['Log*']);
+  expect(api.projectFileSave).toHaveBeenCalledTimes(2);
+});
+
+it('asks about the edits of every file before the session closes', async () => {
+  const client = renderPane();
+  for (const path of ['a.ts', 'b.ts']) {
+    await openFile('s1', path);
+    edit('s1', 'unsaved');
+  }
+  act(() => requestClose(client, SESSIONS[0]));
+  answer('Cancel');
+  expect(tabs()).toEqual(['a.ts, unsaved', 'b.ts, unsaved*']);
+  expect(api.sessionClose).not.toHaveBeenCalled();
+
+  act(() => requestClose(client, SESSIONS[0]));
+  vi.mocked(api.sessionList).mockResolvedValue(SESSIONS.slice(1));
+  expect(question(/a\.ts/)).toBeTruthy();
+  answer('Discard');
+  expect(question(/b\.ts/)).toBeTruthy();
+  answer('Discard');
+  expect(await screen.findByText('New session chat')).toBeTruthy();
+  expect(api.sessionClose).toHaveBeenCalledExactlyOnceWith('s1', undefined);
+  expect(api.projectFileSave).not.toHaveBeenCalled();
+  expect(usePanelStore.getState().panels.s1).toBeUndefined();
+});
+
+it('lies over the session when maximized, until Esc that nothing else takes', async () => {
+  renderPane();
+  await openFile('s1', 'src/app.ts');
+  const maximized = () => useUiStore.getState().panelMaximized;
+  press(fileContents(), 'Escape');
+  expect(tabs()).toEqual(['app.ts*']);
+  fireEvent.click(inPanel().getByRole('button', { name: 'Maximize side panel' }));
+  press(messageBox(), 'Escape');
+  press(screen.getByTestId('terminal'), 'Escape');
+  expect(maximized()).toBe(true);
+
+  act(() => { openFindInView(fileContents()); });
+  const search = () => panel()!.querySelector<HTMLInputElement>('.cm-search input[name="search"]');
+  expect(document.activeElement).toBe(search());
+  press(search()!, 'Escape');
+  expect(search()).toBeNull();
+  expect(maximized()).toBe(true);
+  press(document.activeElement!, 'Escape');
+  expect(maximized()).toBe(false);
+  expect(tabs()).toEqual(['app.ts*']);
+
+  // Nothing is left to read over the session.
+  fireEvent.click(inPanel().getByRole('button', { name: 'Maximize side panel' }));
+  fireEvent.click(inPanel().getByRole('button', { name: 'Close app.ts' }));
+  expect(maximized()).toBe(false);
+});
+
+it('lies over the session in a window without room for both, until another session is on view', async () => {
+  window.innerWidth = 1100;
+  renderPane();
+  expect(panel()).toBeTruthy();
+  await openFile('s1', 'src/app.ts');
+  expect(useUiStore.getState().panelMaximized).toBe(true);
+  showSession('p1', 's2');
+  expect(useUiStore.getState().panelMaximized).toBe(false);
+  showSession('p1', 's1');
+  expect(useUiStore.getState().panelMaximized).toBe(false);
+  expect(tabs()).toEqual(['app.ts*']);
+});
+
+it('shows a file by its path without a project', async () => {
+  useUiStore.setState({ projectId: null });
+  renderPane();
+  expect(screen.getByRole('heading', { name: 'Open a project' })).toBeTruthy();
+  expect(inPanel().getByText('Open a project to see its files and changes.')).toBeTruthy();
+  expect(inPanel().queryByRole('button', { name: 'Open in the side panel' })).toBeNull();
+  await act(() => store.openFile('', null, '/notes/todo.md'));
+  expect(tabs()).toEqual(['todo.md*']);
+  expect(api.absoluteFileRead).toHaveBeenCalledWith('/notes/todo.md');
+  expect(inPanel().getByText('Read-only')).toBeTruthy();
+  expect(inPanel().queryByRole('textbox', { name: 'Search files' })).toBeNull();
+});
+
+const fileContents = () => inPanel().getByLabelText('File contents');

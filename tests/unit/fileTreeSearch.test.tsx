@@ -7,7 +7,8 @@ import { api, type ProjectFileEntry } from '@/lib/api';
 import { HomeDirectory } from '@/lib/homePath';
 import { qk } from '@/lib/queries';
 import type { ChangedFile, Folder } from '@/lib/types';
-import { useFileStore, type FileItem } from '@/stores/useFileStore';
+import { usePanelStore } from '@/stores/usePanelStore';
+import { fileOnView, resetPanels } from './testPanel';
 
 vi.mock('@/lib/api', () => ({
   api: {
@@ -25,14 +26,14 @@ vi.mock('@/lib/api', () => ({
 const project = { projectId: 'project', path: '/project' };
 const worktree = (sessionId: string): Folder => ({ projectId: 'project', sessionId, path: `/trees/${sessionId}` });
 const viewOf = ({ projectId, sessionId }: Folder) => sessionId ?? `new-session:${projectId}`;
-const opened = (folder: Folder = project) => useFileStore.getState().items[viewOf(folder)] as FileItem | undefined;
+const opened = (folder: Folder = project) => fileOnView(viewOf(folder));
 const file = (path: string) => ({ path, name: path.slice(path.lastIndexOf('/') + 1), directory: false });
 
 beforeEach(() => {
   vi.resetAllMocks();
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(288);
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(240);
-  useFileStore.setState({ items: {}, opened: null, question: null });
+  resetPanels();
   vi.mocked(api.projectFilesChanged).mockResolvedValue([]);
   vi.mocked(api.projectFiles).mockImplementation(async (_, path) => path === ''
     ? [{ path: 'src', name: 'src', directory: true }]
@@ -158,9 +159,9 @@ it('opens explicitly entered absolute paths, and one in the folder as a file of 
   expect(api.absoluteFileRead).toHaveBeenCalledWith(path);
   expect(api.projectFilesSearch).not.toHaveBeenCalled();
 
-  const store = useFileStore.getState();
-  store.edit(viewOf(project), 'Attempted edit');
-  await store.save(viewOf(project));
+  const store = usePanelStore.getState();
+  store.edit(viewOf(project), opened()!.id, 'Attempted edit');
+  await store.save(viewOf(project), opened()!.id);
   expect(api.projectFileSave).not.toHaveBeenCalled();
 });
 
@@ -231,9 +232,9 @@ it('switches worktree trees and searches without leaking late results and saves 
 
   expect(opened(one)?.document?.text).toBe('one');
   expect(opened(worktree('two'))?.document?.text).toBe('two');
-  const store = useFileStore.getState();
-  store.edit('one', 'edited');
-  await store.save('one');
+  const store = usePanelStore.getState();
+  store.edit('one', opened(one)!.id, 'edited');
+  await store.save('one', opened(one)!.id);
   expect(api.projectFileSave).toHaveBeenCalledWith(one, 'src/shared.txt', 'one', 'edited');
 
   switchTo(worktree('missing'));

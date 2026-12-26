@@ -62,7 +62,7 @@ pub async fn git_index_status(
     let Some(root) = readable_checkout(&folder).await? else {
         return Ok(None);
     };
-    index::status(&root).await.map(Some)
+    index::changes(&root).await.map(Some)
 }
 
 #[tauri::command]

@@ -1,8 +1,7 @@
-// The centre of the screen of a project: the session on view with its title line, and the drawer over it.
+// The centre of the screen of a project: the session on view with its title line.
 import { useLayoutEffect, useState } from 'react';
 import { PanelLeft, PanelRight } from 'lucide-react';
 import { SessionView } from '@/components/conversation/SessionView';
-import { FileDrawer } from '@/components/files/FileDrawer';
 import { ProjectActions } from '@/components/project/ProjectActions';
 import { Button, Kbd } from '@/components/ui/button';
 import { EarTag } from '@/components/ui/ear-tag';
@@ -13,6 +12,7 @@ import { useSessionList, useWorktrees } from '@/lib/queries';
 import { sessionPlace, sessionTitle, useView } from '@/lib/sessions';
 import { toggleSidebar } from '@/lib/sidebarShortcuts';
 import type { Session } from '@/lib/types';
+import { usePanelShows } from '@/lib/useLayoutWidths';
 import { cn } from '@/lib/utils';
 import { useUiStore } from '@/stores/useUiStore';
 import { NewSessionChat } from './NewSessionChat';
@@ -48,7 +48,6 @@ export function SessionPane({ visible = true }: { visible?: boolean }) {
             <p className="text-sm text-muted-foreground">Use + on the bar above. Agents work in the folder of a project.</p>
           </div>
         )}
-        <FileDrawer view={view} session={session} folder={folder} visible={visible} />
       </div>
     </>
   );
@@ -105,7 +104,7 @@ function SidebarToggle() {
 
 function RightPanelToggle() {
   const binding = effectiveShortcut('side-panel', useShortcutBindings());
-  const rightOpen = useUiStore((s) => s.rightOpen);
+  const rightOpen = usePanelShows();
   return (
     <Tooltip content={<ShortcutHint label={rightOpen ? 'Hide side panel' : 'Show side panel'} kbd={shortcutLabel(binding)} />}>
       <Button

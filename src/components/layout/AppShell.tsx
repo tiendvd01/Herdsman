@@ -7,7 +7,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { check } from '@tauri-apps/plugin-updater';
 import { useQuery } from '@tanstack/react-query';
 import { UnsavedEditsDialog } from '@/components/files/UnsavedEditsDialog';
-import { isDirty, useFileStore } from '@/stores/useFileStore';
+import { isUnsaved, usePanelStore } from '@/stores/usePanelStore';
 import { toast } from '@/components/ui/toast';
 import { errMsg } from '@/lib/api';
 import { useSavedProjects } from '@/lib/queries';
@@ -61,6 +61,8 @@ export function AppShell() {
   const mentionsUnread = useIssueMentions(true).data?.filter(({ unread }) => unread).length ?? 0;
   const screen = useUiStore((s) => s.screen);
   const projectsVisible = screen === 'projects';
+  const panelMaximized = useUiStore((s) => s.panelMaximized);
+  const sessionHidden = !projectsVisible || panelMaximized;
   const pullRequestsVisible = screen === 'pull-requests';
   const skillsVisible = screen === 'skills';
   const mcpVisible = screen === 'mcp';
@@ -85,11 +87,8 @@ export function AppShell() {
 
   function reviewFiles(finish: () => void) {
     if (installingUpdate.current) return;
-    const { items, leave } = useFileStore.getState();
-    const unsaved = Object.keys(items).find((view) => {
-      const item = items[view];
-      return isDirty(item) || (item?.kind === 'file' && item.saving);
-    });
+    const { panels, leave } = usePanelStore.getState();
+    const unsaved = Object.keys(panels).find((view) => panels[view]?.tabs.some(isUnsaved));
     if (unsaved === undefined) finish();
     else leave(unsaved, () => reviewFiles(finish));
   }
@@ -142,11 +141,12 @@ export function AppShell() {
             onSelect={setSkillsSelection}
           />
         )}
+        <div className="relative flex min-w-0 flex-1">
         <main tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 flex-col outline-none">
           <div className="relative flex min-h-0 flex-1 flex-col">
           {/* Keep the chat laid out (not display:none) so its virtualized list keeps measurements and scroll when switching screens. */}
-          <div aria-hidden={!projectsVisible || undefined} {...(!projectsVisible && { inert: '' })}
-            className={cn('tile absolute inset-0 flex min-h-0 flex-col', !projectsVisible && 'invisible')}>
+          <div aria-hidden={sessionHidden || undefined} {...(sessionHidden && { inert: '' })}
+            className={cn('tile absolute inset-0 flex min-h-0 flex-col', sessionHidden && 'invisible')}>
             <SessionPane visible={projectsVisible} />
           </div>
           {screen === 'pull-requests' && <PullRequestsView tracker={pullRequests} />}
@@ -188,6 +188,7 @@ export function AppShell() {
         </main>
         <div hidden={!projectsVisible} className={!projectsVisible ? undefined : 'contents'}>
           <RightPanel pullRequestsByProject={pullRequests.worktreePullsByProject} />
+        </div>
         </div>
         <ZoomIndicator />
       </div>

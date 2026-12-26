@@ -6,6 +6,8 @@ import { cn } from '@/lib/utils';
 interface PanelRevealProps {
   width: number;
   side: 'left' | 'right';
+  /** Lies over the nearest positioned parent instead, whose layout stays as it is. */
+  cover?: boolean;
   splitter: ReactNode;
   children: ReactNode;
 }
@@ -14,17 +16,17 @@ export function PanelReveal(props: PanelRevealProps) {
   const reduced = useReduceInterfaceMotion();
   return (
     <AnimatePresence initial={false}>
-      {props.width > 0 && <PanelColumn key="column" {...props} reduced={reduced} />}
+      {(props.width > 0 || props.cover) && <PanelColumn key="column" {...props} reduced={reduced} />}
     </AnimatePresence>
   );
 }
 
-function PanelColumn({ width, side, splitter, children, reduced }: PanelRevealProps & { reduced: boolean }) {
+function PanelColumn({ width, side, cover, splitter, children, reduced }: PanelRevealProps & { reduced: boolean }) {
   const present = useIsPresent();
   return (
     <motion.div
       data-panel-column={side}
-      className="relative h-full shrink-0"
+      className={cn('h-full shrink-0', !cover && 'relative')}
       {...(!present && { inert: '' })}
       aria-hidden={!present || undefined}
       // Animate the visible fraction so resizing can update the base width directly.
@@ -36,9 +38,10 @@ function PanelColumn({ width, side, splitter, children, reduced }: PanelRevealPr
     >
       <div className="flex h-full overflow-clip" style={{ justifyContent: side === 'right' ? 'flex-end' : 'flex-start' }}>
         {/* The width includes the ground between the panel and the next one, where the splitter is. */}
-        <div className={cn('flex h-full shrink-0', side === 'left' ? 'pr-2' : 'pl-2')} style={{ width }}>{children}</div>
+        <div className={cn('flex h-full shrink-0', cover ? 'absolute inset-0 z-30' : side === 'left' ? 'pr-2' : 'pl-2')}
+          style={cover ? undefined : { width }}>{children}</div>
       </div>
-      {present && splitter}
+      {present && !cover && splitter}
     </motion.div>
   );
 }

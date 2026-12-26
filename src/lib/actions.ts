@@ -5,7 +5,7 @@ import { api, errCode, errMsg, type PromptQueueAction } from './api';
 import { qk, sessionListQuery } from './queries';
 import { isLastInWorktree } from './sessions';
 import type { ClaudeHit, FolderRef, Place, Project, Session } from './types';
-import { useFileStore } from '@/stores/useFileStore';
+import { usePanelStore } from '@/stores/usePanelStore';
 import { NEW_SESSION, newSessionChats, newSessionKey, useUiStore, type Theme } from '@/stores/useUiStore';
 import { clearComposerDraft, moveComposerDraft, useDrafts } from '@/components/composer/Composer';
 import { toast } from '@/components/ui/toast';
@@ -123,7 +123,7 @@ export async function openSession(qc: QueryClient, session: Session) {
 /** Closes a session. Asks first about unsaved edits, and when its agent runs or its worktree has no other session. */
 export function requestClose(qc: QueryClient, session: Session) {
   if (useUiStore.getState().closing[session.id]) return;
-  useFileStore.getState().leave(session.id, () => {
+  usePanelStore.getState().leave(session.id, () => {
     if (!session.listed) return leaveSession(session);
     const sessions = qc.getQueryData<Session[]>(qk.sessionList) ?? [];
     if (isLastInWorktree(session, sessions) || activeSessions([session]).length) useUiStore.setState({ closeRequest: session });
@@ -133,7 +133,7 @@ export function requestClose(qc: QueryClient, session: Session) {
 
 function leaveSession(session: Session) {
   useUiStore.getState().sessionClosed(session);
-  useFileStore.getState().release(session.id);
+  usePanelStore.getState().release(session.id);
 }
 
 export async function closeSession(qc: QueryClient, session: Session, options?: Parameters<typeof api.sessionClose>[1]) {

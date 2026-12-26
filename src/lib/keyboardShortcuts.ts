@@ -26,7 +26,7 @@ export const shortcuts = [
   { id: 'text-out', label: 'Decrease Text Size', defaultKey: `Alt+${key('Minus')}` },
   { id: 'text-reset', label: 'Reset Text Size', defaultKey: `Alt+${key('Digit0')}` },
   ...tabPositions.map((position) => ({ id: `tab-${position}` as const, label: `Switch to Project ${position}`, defaultKey: key(`Digit${position}`) })),
-  { id: 'close-tab', label: 'Close Terminal or File, Settle Session', defaultKey: key('KeyW') },
+  { id: 'close-tab', label: 'Close Terminal or Tab, Settle Session', defaultKey: key('KeyW') },
 ] as const;
 
 export type ShortcutId = (typeof shortcuts)[number]['id'];
@@ -195,11 +195,9 @@ export function selectProjectTab(position: number) {
   document.querySelectorAll<HTMLElement>('[data-project-tabs] [role="tab"]')[position - 1]?.click();
 }
 
-/** Closes the terminal that has the focus, or else what the drawer shows. False when there is neither. */
-export function closeTerminalOrDrawer() {
-  const terminals = document.activeElement?.closest('[data-terminal-panel]');
-  const button = terminals ? terminals.querySelector<HTMLElement>('[aria-selected="true"] ~ [data-close-tab]')
-    : document.querySelector<HTMLElement>('[data-close-drawer]');
-  button?.click();
-  return !!(terminals ?? button);
+/** Closes the terminal or the tab of the side panel in which the focus is. False when it is elsewhere. */
+export function closeFocusedTab() {
+  const tabs = document.activeElement?.closest('[data-terminal-panel], [data-panel-tabs]');
+  tabs?.querySelector<HTMLElement>('[aria-selected="true"] ~ [data-close-tab]')?.click();
+  return !!tabs;
 }

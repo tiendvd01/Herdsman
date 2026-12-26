@@ -1,6 +1,7 @@
-use super::{git, git_output, literal_paths, parse_porcelain_changes, Change, STATUS_ARGS};
+use super::{git, git_output, literal_paths, parse_porcelain_changes, parse_raw_changes, Change, RAW_CHANGES, STATUS_ARGS};
 use crate::error::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 use tokio::process::Command;
@@ -111,7 +112,44 @@ fn change_in_area(change: &Change, kind: u8) -> Change {
         } else {
             None
         },
+        ..Change::default()
     }
+}
+
+/// The status with the lines and the version of each file.
+pub async fn changes(root: &Path) -> AppResult<Status> {
+    let compare = |area: &'static [&'static str]| async move {
+        let args = [&["--no-optional-locks", "diff", "--no-ext-diff", "--no-textconv", "--find-renames"], area, RAW_CHANGES].concat();
+        parse_raw_changes(&git(root, &args).await?)
+    };
+    let (mut status, staged, unstaged) = tokio::try_join!(status(root), compare(&["--cached"]), compare(&[]))?;
+    for (listed, compared) in [(&mut status.staged, staged), (&mut status.unstaged, unstaged)] {
+        let mut compared: HashMap<_, _> = compared.into_iter().map(|change| (change.path.clone(), change)).collect();
+        for change in listed.iter_mut() {
+            if let Some(found) = compared.remove(&change.path) {
+                (change.added, change.deleted, change.version) = (found.added, found.deleted, found.version);
+            }
+        }
+    }
+    // shortcut: the lines of new files count until this many bytes are read, ask Git for each file when a total has to be exact.
+    let mut budget = 4_000_000;
+    for change in status.unstaged.iter_mut().chain(&mut status.conflicts) {
+        let file = root.join(&change.path);
+        let Ok(metadata) = tokio::fs::symlink_metadata(&file).await else { continue };
+        // Git has no ID for what is only in the folder.
+        change.version = format!("{:?}", metadata.modified().ok());
+        if change.status != "??" || !metadata.is_file() || metadata.len() > budget {
+            continue;
+        }
+        budget -= metadata.len();
+        let text = tokio::fs::read(&file).await.unwrap_or_default();
+        if !text.contains(&0) {
+            let ends = text.iter().filter(|byte| **byte == b'\n').count() as u64;
+            change.added = Some(ends + u64::from(text.last().is_some_and(|byte| *byte != b'\n')));
+            change.deleted = Some(0);
+        }
+    }
+    Ok(status)
 }
 
 pub async fn diff(root: &Path, path: &str, area: Area) -> AppResult<String> {
@@ -224,6 +262,62 @@ mod tests {
         std::fs::write(root.join(path), "staged\n").unwrap();
         assert!(diff(root, path, Area::Unstaged).await.unwrap().is_empty());
         assert_eq!(diff(root, path, Area::Staged).await.unwrap(), staged);
+    }
+
+    #[tokio::test]
+    async fn tells_the_lines_of_each_change_and_when_its_diff_is_another_one() {
+        let repo = init_repo().await;
+        let root = repo.path();
+        // Before the first commit too.
+        std::fs::write(root.join("old.txt"), "one\ntwo\nthree\nfour\n").unwrap();
+        std::fs::write(root.join("kept.txt"), "one\n").unwrap();
+        git(root, &["add", "."]).await.unwrap();
+        let lines = |changes: &[Change]| changes.iter().map(|c| (c.path.clone(), c.added, c.deleted)).collect::<Vec<_>>();
+        assert_eq!(lines(&changes(root).await.unwrap().staged), [("kept.txt".into(), Some(1), Some(0)), ("old.txt".into(), Some(4), Some(0))]);
+        git(root, &["commit", "-m", "Initial"]).await.unwrap();
+
+        git(root, &["mv", "old.txt", "new\tname.txt"]).await.unwrap();
+        std::fs::write(root.join("new\tname.txt"), "one\ntwo\nthree\nFOUR\nfive\n").unwrap();
+        git(root, &["add", "."]).await.unwrap();
+        std::fs::write(root.join("kept.txt"), "One\n").unwrap();
+        std::fs::write(root.join("added.txt"), "a\nb").unwrap();
+        std::fs::write(root.join("binary"), [0, 255, 10]).unwrap();
+        let before = changes(root).await.unwrap();
+        assert_eq!(lines(&before.staged), [("new\tname.txt".into(), Some(2), Some(1))]);
+        assert_eq!(before.staged[0].original.as_deref(), Some("old.txt"));
+        assert_eq!(lines(&before.unstaged),
+            [("kept.txt".into(), Some(1), Some(1)), ("added.txt".into(), Some(2), Some(0)), ("binary".into(), None, None)]);
+
+        // As many lines as before, but others.
+        std::fs::write(root.join("kept.txt"), "Uno\n").unwrap();
+        std::fs::File::options().write(true).open(root.join("kept.txt")).unwrap()
+            .set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(5)).unwrap();
+        let after = changes(root).await.unwrap();
+        assert_ne!(after.unstaged[0].version, before.unstaged[0].version);
+        assert_eq!(after.unstaged[1].version, before.unstaged[1].version);
+        assert_eq!(after.staged[0].version, before.staged[0].version);
+    }
+
+    #[tokio::test]
+    async fn lists_conflicts_beside_other_changes() {
+        let repo = init_repo().await;
+        let root = repo.path();
+        let commit = |text: &'static str| async move {
+            std::fs::write(root.join("both.txt"), text).unwrap();
+            git(root, &["add", "."]).await.unwrap();
+            git(root, &["commit", "-m", text]).await.unwrap();
+        };
+        commit("base\n").await;
+        git(root, &["switch", "-c", "topic"]).await.unwrap();
+        commit("topic\n").await;
+        git(root, &["switch", "main"]).await.unwrap();
+        commit("main\n").await;
+        assert!(git(root, &["merge", "topic"]).await.is_err());
+        std::fs::write(root.join("new.txt"), "one\n").unwrap();
+        let status = changes(root).await.unwrap();
+        assert_eq!((status.conflicts.len(), &*status.conflicts[0].path), (1, "both.txt"));
+        assert_eq!((status.unstaged.len(), status.unstaged[0].added), (1, Some(1)));
+        assert!(diff(root, "both.txt", Area::Conflicts).await.unwrap().contains("topic"));
     }
 
     #[tokio::test]

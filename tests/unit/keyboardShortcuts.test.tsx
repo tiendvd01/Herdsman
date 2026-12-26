@@ -71,9 +71,9 @@ describe('keyboard shortcuts', () => {
     expect(useUiStore.getState().screen).toBe('pull-requests');
   });
 
-  it('closes the focused terminal, or else the drawer, or else the session, and asks as their buttons do', () => {
+  it('closes the terminal or the tab with the focus, or else the session, and asks as their buttons do', () => {
     useUiStore.setState({ projectId: 'p1', sessionByProject: { p1: 's1' } });
-    const [first, second, drawer] = [vi.fn(), vi.fn(), vi.fn()];
+    const [first, second, file] = [vi.fn(), vi.fn(), vi.fn()];
     const terminals = (
       <section data-terminal-panel="">
         <div><button role="tab" aria-selected={false} /><button data-close-tab="" onClick={first} /></div>
@@ -81,19 +81,25 @@ describe('keyboard shortcuts', () => {
         <textarea aria-label="Terminal input" />
       </section>
     );
-    const show = renderWith(<>{terminals}<button data-close-drawer="" onClick={drawer} /></>);
+    const tabs = (
+      <section data-panel-tabs="" tabIndex={-1} aria-label="Tabs">
+        <div><button role="tab" aria-selected /><button data-close-tab="" onClick={file} /></div>
+      </section>
+    );
+    renderWith(<>{terminals}{tabs}</>);
     const input = screen.getByRole('textbox', { name: 'Terminal input' });
     input.focus();
     expect(press('KeyW')).toBe(false);
     press('KeyW', { repeat: true });
-    expect([first, second, drawer].map(({ mock }) => mock.calls.length)).toEqual([0, 1, 0]);
+    expect([first, second, file].map(({ mock }) => mock.calls.length)).toEqual([0, 1, 0]);
 
-    input.blur();
+    screen.getByRole('region', { name: 'Tabs' }).focus();
     press('KeyW');
-    expect([first, second, drawer].map(({ mock }) => mock.calls.length)).toEqual([0, 1, 1]);
+    expect([first, second, file].map(({ mock }) => mock.calls.length)).toEqual([0, 1, 1]);
     expect(useUiStore.getState().closeRequest).toBeNull();
 
-    show(terminals);
+    // An open tab does not keep the session from closing when the focus is elsewhere.
+    act(() => (document.activeElement as HTMLElement).blur());
     act(() => useUiStore.getState().setScreen('pull-requests'));
     press('KeyW');
     expect(useUiStore.getState().closeRequest).toBeNull();
@@ -132,18 +138,19 @@ describe('keyboard shortcuts', () => {
     expect(useUiStore.getState()).toMatchObject({ projectId: 'p1', sessionByProject: { p1: null }, closeRequest: null });
   });
 
-  it('finds in the focused terminal, or else in the drawer, or else in the conversation on view', () => {
-    const find = Object.fromEntries(['terminal', 'floating', 'drawer', 'hidden', 'chat'].map((name) => [name, vi.fn()]));
+  it('finds in the terminal or the tab with the focus, or else in the conversation, or else in what lies over it', () => {
+    const find = Object.fromEntries(['terminal', 'floating', 'tab', 'hidden', 'chat'].map((name) => [name, vi.fn()]));
     const scope = (name: string) => <div data-find-in-view="" ref={(element) => { element?.addEventListener('find-in-view', find[name]); }} />;
     const rest = (
       <>
         <section data-terminal-panel=""><div data-find-in-view="" data-testid="terminal"><textarea aria-label="Terminal input" /></div></section>
         <section id="floating-terminal-panel"><button>Floating terminal</button>{scope('floating')}</section>
         <div {...{ inert: '' }} data-slot="chat">{scope('hidden')}</div>
-        <div data-slot="chat">{scope('chat')}</div>
+        <section data-panel-tabs=""><button>Tab</button>{scope('tab')}</section>
       </>
     );
-    const show = renderWith(<>{rest}<section data-drawer="">{scope('drawer')}</section></>);
+    const chat = <div key="chat" data-slot="chat">{scope('chat')}</div>;
+    const show = renderWith(<>{rest}{chat}</>);
     screen.getByTestId('terminal').addEventListener('find-in-view', find.terminal);
     const found = () => Object.keys(find).filter((name) => {
       const { calls } = find[name].mock;
@@ -157,17 +164,21 @@ describe('keyboard shortcuts', () => {
     expect(found()).toEqual(['floating']);
     screen.getByRole('button', { name: 'Floating terminal' }).blur();
     press('KeyF');
-    expect(found()).toEqual(['drawer']);
+    expect(found()).toEqual(['chat']);
+    screen.getByRole('button', { name: 'Tab' }).focus();
+    press('KeyF');
+    expect(found()).toEqual(['tab']);
+    screen.getByRole('button', { name: 'Tab' }).blur();
     show(rest);
     press('KeyF');
-    expect(found()).toEqual(['chat']);
+    expect(found()).toEqual(['tab']);
   });
 
   it('edits a binding, reports a conflict, and restores the default', async () => {
     render(<KeyboardShortcutsSection />);
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Close Terminal or File, Settle Session' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Change Close Terminal or File, Settle Session shortcut' }));
-    const recorder = screen.getByRole('textbox', { name: 'Record shortcut for Close Terminal or File, Settle Session' });
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Close Terminal or Tab, Settle Session' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Change Close Terminal or Tab, Settle Session shortcut' }));
+    const recorder = screen.getByRole('textbox', { name: 'Record shortcut for Close Terminal or Tab, Settle Session' });
     fireEvent.keyDown(recorder, { ...modifier, code: 'Digit1', key: '1' });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect((await screen.findByRole('alert')).textContent).toMatch(/Switch to Project 1/);
@@ -177,18 +188,18 @@ describe('keyboard shortcuts', () => {
     await waitFor(() => expect(effectiveShortcut('close-tab')).toBe(replacement));
     expect(JSON.parse(localStorage.getItem(storageKey)!)['close-tab']).toBe(replacement);
     expect(matchShortcut(new KeyboardEvent('keydown', { ...modifier, code: 'KeyW' }))).toBeUndefined();
-    fireEvent.click(await screen.findByRole('button', { name: 'Reset Close Terminal or File, Settle Session shortcut' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Reset Close Terminal or Tab, Settle Session shortcut' }));
     await waitFor(() => expect(matchShortcut(new KeyboardEvent('keydown', { ...modifier, code: 'KeyW' }))).toBe('close-tab'));
   });
 
   it('explains a conflict in the row of the last shortcut and links it to the recorder', async () => {
     render(<KeyboardShortcutsSection />);
-    fireEvent.click(screen.getByRole('button', { name: 'Change Close Terminal or File, Settle Session shortcut' }));
-    const recorder = screen.getByRole('textbox', { name: 'Record shortcut for Close Terminal or File, Settle Session' });
+    fireEvent.click(screen.getByRole('button', { name: 'Change Close Terminal or Tab, Settle Session shortcut' }));
+    const recorder = screen.getByRole('textbox', { name: 'Record shortcut for Close Terminal or Tab, Settle Session' });
     fireEvent.keyDown(recorder, { ...modifier, code: 'Digit1', key: '1' });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toMatch(/Switch to Project 1 and Close Terminal or File, Settle Session/);
+    expect(alert.textContent).toMatch(/Switch to Project 1 and Close Terminal or Tab, Settle Session/);
     expect(alert.closest('li')).toBe(recorder.closest('li'));
     expect(recorder.getAttribute('aria-describedby')).toBe(alert.id);
     expect(screen.getAllByRole('alert')).toHaveLength(1);
@@ -199,10 +210,10 @@ describe('keyboard shortcuts', () => {
     await saveShortcut('close-tab', IS_MAC ? 'Meta+Shift+KeyW' : 'Control+Shift+KeyW');
     await saveShortcut('sidebar', closeDefault);
     render(<KeyboardShortcutsSection />);
-    const reset = screen.getByRole('button', { name: 'Reset Close Terminal or File, Settle Session shortcut' });
+    const reset = screen.getByRole('button', { name: 'Reset Close Terminal or Tab, Settle Session shortcut' });
     fireEvent.click(reset);
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toMatch(/Toggle Sidebar and Close Terminal or File, Settle Session/);
+    expect(alert.textContent).toMatch(/Toggle Sidebar and Close Terminal or Tab, Settle Session/);
     expect(alert.closest('li')).toBe(reset.closest('li'));
     expect(effectiveShortcut('close-tab')).not.toBe(closeDefault);
   });

@@ -1,6 +1,6 @@
-// width clamping, layout math for narrow windows, and the v0 → v1 store migration.
+// width clamping, layout math for narrow windows, and the store migration.
 import { describe, expect, it } from 'vitest';
-import { clampWidth, COMPOSER, effectiveComposerHeight, layoutWidths, LEFT, MAIN_MIN, RIGHT } from '@/lib/layout';
+import { clampWidth, COMPOSER, effectiveComposerHeight, layoutWidths, LEFT, MAIN_MIN, RAIL, railRoom, RIGHT } from '@/lib/layout';
 import { migrateUi } from '@/stores/useUiStore';
 
 describe('clampWidth', () => {
@@ -21,7 +21,7 @@ describe('layoutWidths', () => {
     const w = layoutWidths({ left: 300, right: 500, leftOpen: true, rightOpen: true, viewport: 1600 });
     expect(w).toMatchObject({ left: 300, right: 500 });
     expect(w.leftMax).toBe(LEFT.max);
-    expect(w.rightMax).toBe(RIGHT.max);
+    expect(w.rightMax).toBe(1600 - MAIN_MIN - 300);
   });
 
   it('shrinks the right panel first, then the left sidebar, keeping MAIN_MIN for the main column', () => {
@@ -41,6 +41,15 @@ describe('layoutWidths', () => {
     expect(w.left).toBe(0);
     expect(w.right).toBe(1000 - MAIN_MIN);
     expect(w.rightMax).toBe(1000 - MAIN_MIN);
+  });
+
+  it('leaves the conversation its room beside the rail, which only the right panel gives', () => {
+    const at = (viewport: number) => layoutWidths({ left: LEFT.def, right: RIGHT.def, leftOpen: true, rightOpen: true, viewport, rail: railRoom(true, RAIL.def) });
+    expect(at(1440)).toMatchObject({ left: LEFT.def, right: RIGHT.def });
+    expect(at(1280)).toMatchObject({ left: LEFT.def, right: 1280 - 192 - MAIN_MIN - LEFT.def });
+    expect(at(1024)).toMatchObject({ left: 1024 - 192 - MAIN_MIN - RIGHT.min, right: RIGHT.min });
+    expect(at(960)).toMatchObject({ left: LEFT.def, right: 0 });
+    expect(railRoom(false, RAIL.def)).toBeLessThan(railRoom(true, RAIL.def));
   });
 
   it('never reports a max below the minimum', () => {
@@ -67,15 +76,12 @@ describe('layoutWidths', () => {
   });
 });
 
-describe('migrateUi v0 → v1', () => {
-  it('turns rightWide into a pixel width', () => {
-    expect(migrateUi({ rightWide: true, theme: 'dark' }, 0)).toMatchObject({ rightWidth: RIGHT.wide, sidebarWidth: LEFT.def, theme: 'dark' });
-    expect(migrateUi({ rightWide: false }, 0)).toMatchObject({ rightWidth: RIGHT.def, sidebarWidth: LEFT.def });
-  });
-  it('leaves v1 widths alone', () => {
-    const m = migrateUi({ rightWidth: 400, sidebarWidth: 300 }, 1);
-    expect(m).toMatchObject({ rightWidth: 400, sidebarWidth: 300 });
-    expect(m).not.toHaveProperty('rightWide');
+describe('migrateUi', () => {
+  it('gives the side panel its new width once, and keeps the one of the sidebar', () => {
+    expect(migrateUi({ rightWide: true, theme: 'dark' }, 0)).toEqual(expect.objectContaining({ sidebarWidth: LEFT.def, theme: 'dark' }));
+    const m = migrateUi({ rightWidth: 400, sidebarWidth: 300, rightTab: 'agents' }, 7);
+    expect(m).toEqual({ sidebarWidth: 300 });
+    expect(migrateUi({ rightWidth: 400 }, 8)).toEqual({ rightWidth: 400 });
   });
 });
 
