@@ -222,7 +222,8 @@ consistent 1.45 to 1.5, and titles that wrap in dialogs sit at 1.25.
 - With reduced motion all of it changes at once.
 
 ### Conversation
-- The user's message is a Here Grey bubble with an outline and one tight corner (3px) at the bottom right. The agent's answer is plain text on the panel.
+- The user's message is a Here Grey bubble with an outline and one tight corner (3px) at the bottom right. The agent's answer is plain text on the panel. A message that the agent does not have yet, and that the user can still cancel, has a dashed outline, no fill and muted text.
+- A compaction is a thin muted line across the conversation with its icon and name in the middle.
 - Tool calls are quiet cards with a chip for their result, in the color of its state.
 - A tool call is named in words, such as "Skill · claude-api" or "codegraph · explore". Its input and an answer in JSON are lists with a field on each line, and an answer in Markdown is drawn. JSON itself shows only deep inside such a list.
 - The message box is a white card with an outline. Its Send button is the main action, and Stop looks the same with a square. While it takes an answer, the main action is Next or Send answers, in words.

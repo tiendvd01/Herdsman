@@ -23,6 +23,13 @@ The sidebar SHALL offer "New session" above the list of sessions. Choosing it SH
 - **WHEN** the user sends the first message and opens another session before the agent has started
 - **THEN** the new session appears in the list, and the session on view does not change
 
+### Requirement: The first message shows at once
+From the moment it is sent, the first message SHALL be in the conversation, the chat SHALL have its title, and the message box SHALL be empty. Nothing of that SHALL move or go away when the session takes over, or when its agent begins to work.
+
+#### Scenario: Message sent
+- **WHEN** the user sends the first message of a new session
+- **THEN** the message is at the top of the conversation, with "Starting the thread…" below it until "Working" takes its place
+
 ### Requirement: The first message is written as in a session
 The message box of the new session chat SHALL offer the larger editor, the commands of the chosen provider after "/" and from the commands button, the skills of Codex after "$", and files after "@". The commands SHALL include the skills that are enabled for the project. The files SHALL be those of the folder where the agent will work, or of the project folder when that is a worktree that does not exist yet. The chat SHALL NOT offer commands that need a conversation, and SHALL keep the message instead of starting a session when the user sends one.
 

@@ -78,7 +78,7 @@ Before the app creates a branch that starts from a remote branch, it SHALL fetch
 - **THEN** the worktree holds those commits
 
 ### Requirement: The chat shows how a start proceeds
-While a session starts in a new worktree, the chat SHALL show its steps, which are naming the branch, fetching, creating the worktree and starting the agent, and which of them are done, with the name of the branch once it is known. Steps that are not needed SHALL NOT be shown.
+While a session starts in a new worktree, the chat SHALL list all its steps below the first message, which are naming the branch, fetching, creating the worktree and starting the agent, and say of each whether it waits, runs or is done, with the name of the branch once it is known. Steps that are not needed SHALL NOT be listed. The list SHALL fold away once the agent works.
 
 #### Scenario: New worktree with a name from Haiku
 - **WHEN** the user sends a message for a new worktree that starts from origin/main

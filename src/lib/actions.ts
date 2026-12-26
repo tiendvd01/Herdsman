@@ -7,10 +7,11 @@ import { startOfDay } from './noteSchedule';
 import { qk, sessionListQuery, sideChatsQuery, workersQuery } from './queries';
 import { isLastInWorktree, sessionShelves } from './sessions';
 import { focusMessageBox, toggleSidebar } from './sidebarShortcuts';
-import type { ClaudeHit, Folder, FolderRef, Place, Project, Session, SessionStatus } from './types';
+import type { BranchInfo, ClaudeHit, Folder, FolderRef, Place, Project, Session, SessionStatus } from './types';
 import { nextOf } from './utils';
 import { isUnsaved, tabOnView, usePanelStore, viewOf } from '@/stores/usePanelStore';
-import { NEW_SESSION, newSessionChats, newSessionKey, panelShows, shownStatus, useUiStore, type Theme } from '@/stores/useUiStore';
+import { useSessionStore } from '@/stores/useSessionStore';
+import { NEW_SESSION, newSessionChats, newSessionKey, panelShows, shownStatus, useUiStore, type NewSession, type Theme } from '@/stores/useUiStore';
 import { addComposerCitation, clearComposerDraft, giveComposerDraft, moveComposerDraft, useDrafts, type Draft } from '@/components/composer/Composer';
 import { toast } from '@/components/ui/toast';
 
@@ -139,13 +140,28 @@ export function discardDraft(projectId: string, chat: string) {
 /** The first words of a message, without accents, as Git and folders can carry them. */
 const words = (text: string) => (text.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').match(/[a-z0-9]+/gi) ?? []).slice(0, 6).join(' ');
 
+/** What has to be done before the agent of a new worktree can start; nothing for a folder that is there. */
+function plannedSteps(place: Place, info?: BranchInfo): NewSession['steps'] {
+  if (place.kind === 'project' || place.kind === 'worktree') return {};
+  const first = info?.default_base;
+  const base = 'base_ref' in place && place.base_ref ? place.base_ref.kind === 'remote' && place.base_ref.name
+    : place.kind !== 'branch' && first && !info.branches.includes(first) && first;
+  return {
+    ...(place.kind === 'named_branch' && { name: { state: 'waiting', detail: '' } }),
+    ...(base && { fetch: { state: 'waiting', detail: base } }),
+    worktree: { state: 'waiting', detail: '' },
+  };
+}
+
 /** Starts the session of a new session chat. This goes on when the user leaves the chat, and then the view does not change. */
 export async function startSession(qc: QueryClient, projectId: string, chat: string, place: Place, prompt: Extract<PromptQueueAction, { kind: 'enqueue' }>) {
   const ui = useUiStore.getState();
   const { provider, model, effort, fast, mode, startedAt } = ui.newSessions[chat] ?? NEW_SESSION;
   if (startedAt) return;
-  ui.setNewSession(chat, { startedAt: Date.now(), steps: {}, error: '' });
+  ui.setNewSession(chat, { startedAt: Date.now(), steps: plannedSteps(place, qc.getQueryData(qk.branches(projectId))), error: '' });
   if (place.kind === 'named_branch') place = { ...place, message: prompt.text, words: words(prompt.text) };
+  const { sendingPrompts, startSendingPrompt, finishSendingPrompt } = useSessionStore.getState();
+  const sending = sendingPrompts[chat];
   let session: Session;
   try {
     session = await createSession(qc, { projectId, place, provider, permissionMode: mode || undefined, startId: chat });
@@ -153,15 +169,18 @@ export async function startSession(qc: QueryClient, projectId: string, chat: str
     // The branch can exist by now, and then the next try has to use it instead of creating it. The list can still have the session.
     await Promise.all([qk.sessionList, qk.branches(projectId), qk.remoteBranches(projectId), qk.worktrees(projectId)]
       .map((queryKey) => qc.invalidateQueries({ queryKey, refetchType: 'all' })));
+    finishSendingPrompt(chat, prompt.message_id);
     ui.setNewSession(chat, { startedAt: 0, error: errCode(error) === 'cancelled' ? '' : errMsg(error) });
     return;
   }
   const { id } = session;
+  let sent = false;
   try {
     if (model) await api.sessionSetModel(id, model);
     if (effort) await api.sessionSetReasoningEffort(id, effort, model || session.model, session.reasoning_effort ?? null);
     if (fast) await api.sessionSetFastMode(id, true);
     await api.sessionPromptQueue(id, prompt);
+    sent = true;
     clearComposerDraft(chat);
   } catch (error) {
     moveComposerDraft(chat, id, prompt.message_id);
@@ -169,8 +188,11 @@ export async function startSession(qc: QueryClient, projectId: string, chat: str
   }
   const now = useUiStore.getState();
   const onView = now.sessionByProject[projectId] === null && newSessionChats(now, projectId).current === chat;
+  // The session shows the message from its first frame, until its log has it.
+  if (sent && onView && sending) startSendingPrompt(id, { ...sending, steps: now.newSessions[chat]?.steps });
   ui.removeNewSession(projectId, chat);
   if (onView) ui.setSessionOnView(projectId, id);
+  finishSendingPrompt(chat, prompt.message_id);
   void qc.invalidateQueries({ queryKey: qk.allSessions });
 }
 

@@ -378,11 +378,16 @@ pub(super) async fn discard_session(st: &AppState, session: &Session) {
 
 #[tauri::command]
 pub async fn session_open(st: St<'_>, id: String) -> AppResult<()> {
-    // A closed session has no agent to connect to.
-    if store::session_get(&st.db.lock(), &id)?.listed {
-        agent::open_view(st.inner().clone(), id);
+    open_session(st.inner(), id)
+}
+
+fn open_session(st: &Arc<AppState>, id: String) -> AppResult<()> {
+    let session = store::session_get(&st.db.lock(), &id)?;
+    // Neither a closed session nor a sleeping one has an agent to connect to.
+    if session.listed && !(session.status == "done" && agent::asleep_in_log(&st.session_dir(&id).join("events.ndjson"))) {
+        agent::open_view(st.clone(), id);
     } else {
-        agent::open_saved_history(st.inner().clone(), id);
+        agent::open_saved_history(st.clone(), id);
     }
     Ok(())
 }
@@ -1476,6 +1481,39 @@ mod tests {
 
         write(json!({"type": "status", "seq": 3, "state": "done", "kind": null}));
         assert!(!read().asleep, "a stopped session is not asleep");
+    }
+
+    #[tokio::test]
+    async fn a_sleeping_session_opens_from_its_log_without_looking_for_its_agent() {
+        let root = tempfile::tempdir().unwrap();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let emit = Box::new(move |name: &str, payload| { let _ = tx.send((name.to_owned(), payload)); });
+        // Without hc, a view that looks for the agent ends with an error.
+        let st = Arc::new(AppState::new(emit, store::open_memory().unwrap(), root.path().join("data"), None, None, Default::default()));
+        let project = store::project_add(&st.db.lock(), "demo", root.path().to_str().unwrap()).unwrap();
+        let session = store::session_insert(&st.db.lock(), &Folder::project(&project), "claude", "ask", Some("Login")).unwrap();
+        let dir = st.session_dir(&session.id);
+        std::fs::create_dir_all(&dir).unwrap();
+        store::session_set_status(&st.db.lock(), &session.id, "done").unwrap();
+        for (kind, fails) in [(json!("asleep"), false), (Value::Null, true)] {
+            std::fs::write(dir.join("events.ndjson"), json!({"type": "status", "seq": 1, "ts": 1, "state": "done", "kind": kind}).to_string()).unwrap();
+            open_session(&st, session.id.clone()).unwrap();
+            let mut read = 0;
+            let closed = loop {
+                let (name, payload) = tokio::time::timeout(std::time::Duration::from_secs(10), rx.recv()).await.unwrap().unwrap();
+                if name != "session:events" {
+                    continue;
+                }
+                read += payload["events"].as_array().unwrap().len();
+                if let Some(token) = payload["delivery_id"].as_str() {
+                    agent::ack_events(&st, &session.id, token, 1);
+                }
+                if payload["closed"] == true {
+                    break payload;
+                }
+            };
+            assert_eq!((read, closed["error"].is_null()), (1, !fails), "{closed}");
+        }
     }
 
     #[test]

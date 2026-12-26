@@ -13,6 +13,7 @@ vi.mock('@/lib/api', () => ({
     sessionPromptQueue: vi.fn(),
     sessionPrompt: vi.fn(async () => undefined),
     sessionInterrupt: vi.fn(async () => undefined),
+    modelCatalog: vi.fn(async () => ({ models: [], commands: [{ name: 'review', description: 'Review', argument_hint: '', builtin: false }] })),
     sessionListCommands: vi.fn(async () => ({
       commands: [
         { name: 'herdsman-project:delivery', description: 'Open a delivery session', argument_hint: '', builtin: false, plugin: 'herdsman-project' },
@@ -150,7 +151,7 @@ describe('Claude session commands', () => {
 });
 
 describe('sleeping session', () => {
-  it('asks a sleeping agent for nothing while the user only looks, and wakes it once for the menu', async () => {
+  it('lists the commands of a sleeping agent without waking it', async () => {
     vi.mocked(api.sessionListCommands).mockClear();
     useUiStore.setState({ statuses: {} });
     const sleeping = testSession({ id: 'sleeping', status: 'done', ended_at: 5, asleep: true });
@@ -170,11 +171,8 @@ describe('sleeping session', () => {
 
     fireEvent.change(box, { target: { value: '/' } });
     fireEvent.change(box, { target: { value: '/re' } });
-    await waitFor(() => expect(wake).toHaveBeenCalledOnce());
-    expect(api.sessionListCommands).not.toHaveBeenCalled();
-    // Awake, the agent tells its commands.
-    act(() => useUiStore.getState().setStatus(sleeping.id, { state: 'idle' }));
     expect(await screen.findByRole('option', { name: /\/review/ })).toBeTruthy();
-    expect(wake).toHaveBeenCalledOnce();
+    expect(wake).not.toHaveBeenCalled();
+    expect(api.sessionListCommands).not.toHaveBeenCalled();
   });
 });

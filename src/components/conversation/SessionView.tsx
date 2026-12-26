@@ -19,7 +19,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader } from '@/components/ui/dialog';
 import { StatusDot } from '@/components/ui/status-dot';
 import { toast } from '@/components/ui/toast';
-import { WakeSteps } from '@/components/session/StartSteps';
+import { engineStart, STARTING, WakeSteps } from '@/components/session/StartSteps';
 import { COLUMN, MessageList, type CiteMessage } from './MessageList';
 import { CitationCard } from './CitationCard';
 import { RunCommand } from './CodeBlock';
@@ -66,7 +66,7 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
     return { closed, error, hasItems: items.length > 0, loaded, mode: agentView(s, session)?.mode, pending, hasQueuedPrompts: !!promptQueue?.entries.length,
       hasStream: !!streaming, syncError };
   }));
-  const sending = useSessionStore((s) => !!selectSendingPrompt(s, session.id));
+  const sending = useSessionStore((s) => selectSendingPrompt(s, session.id));
   // The session beside a worker asks for it, unless the panel lies over that session.
   const askedBeside = useUiStore((s) => !!beside && !s.panelMaximized);
   const answering = !!useOpenQuestions(session.id)?.some((question) => !askedBeside || !('tool' in question));
@@ -79,6 +79,8 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
   const wakeFailed = Object.values(wakeSteps ?? {}).some((step) => step?.state === 'failed');
   const [opening, setOpening] = useState(true);
   const [resuming, setResuming] = useState(false);
+  /** Set while a sleeping agent starts again, which one line says instead of its steps. */
+  const [wakeLabel, setWakeLabel] = useState<string>();
   const [nonce, setNonce] = useState(0);
   const [sendCount, setSendCount] = useState(0);
   const [edited, setEdited] = useState<{ seq: number; text: string; citations: Citation[]; id: string }>();
@@ -126,8 +128,14 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
 
   useEffect(() => {
     let active = true;
-    setOpening(true);
-    useSessionStore.getState().reset(session.id);
+    const shown = useSessionStore.getState().sessions[session.id];
+    // When its agent starts again, the conversation stays, and only what is new comes in.
+    if (shown?.loaded && !shown.error && !shown.syncError) {
+      useSessionStore.getState().applyEvents(session.id, [], { synced: true });
+    } else {
+      setOpening(true);
+      useSessionStore.getState().reset(session.id);
+    }
     api.sessionOpen(session.id)
       .catch((e) => {
         if (active) toast(errMsg(e), 'error');
@@ -138,9 +146,10 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
     return () => {
       active = false;
       api.sessionCloseView(session.id).catch(() => {});
-      useSessionStore.getState().release(session.id); // free memory; reopening replays from the event log
     };
   }, [session.id, session.listed, nonce]);
+  // Frees the memory. Opening the session again replays its log.
+  useEffect(() => () => useSessionStore.getState().release(session.id), [session.id]);
 
   const busy = status === 'working' || status === 'blocked';
   const over = status === 'error' || status === 'done';
@@ -179,9 +188,13 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
   function resume() {
     waking.current ??= (async () => {
       useUiStore.getState().setWakeStep(session.id);
+      setWakeLabel(asleep && !folderGone ? `${engineStart(session)}…` : undefined);
       setResuming(true);
       try {
         await resumeAgent();
+      } catch (error) {
+        setWakeLabel(undefined);
+        throw error;
       } finally {
         setResuming(false);
         waking.current = null;
@@ -204,9 +217,32 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
 
   const isEmpty = view?.loaded && !view.hasItems && !view.hasStream && !workers?.length;
   const working = busy && !view?.closed && !view?.error;
+  const awake = working || (!resuming && !sending && !!view && !view.closed);
+  useEffect(() => { if (awake) setWakeLabel(undefined); }, [awake]);
+  const steps = sending && 'steps' in sending ? sending.steps : undefined;
+  const label = wakeLabel ?? (steps && !view?.hasItems ? STARTING : undefined);
+  // A message that waits for a compaction is not in the conversation yet, but its agent starts too.
+  const starts = useMemo(() => label && (sending || (resuming && wakeLabel)) ? { label, steps } : undefined, [sending, resuming, wakeLabel, label, steps]);
+  // The status of the agent follows its message a moment later, and the line must not go in between.
+  const [held, setHeld] = useState(starts);
+  useEffect(() => {
+    if (starts) return setHeld(starts);
+    const timer = setTimeout(() => setHeld(undefined), 1000);
+    return () => clearTimeout(timer);
+  }, [starts]);
+  // Codex has a steered message at once.
+  const takesBack = !!sending && ('waits' in sending && !!sending.waits || sending.source === 'steer' && session.engine === 'claude');
+  const cancelSending = useCallback(async (messageId: string) => {
+    try {
+      await api.sessionPromptQueue(session.id, { kind: 'cancel', message_id: messageId });
+    } catch (error) {
+      toast(errMsg(error), 'error');
+    }
+  }, [session.id]);
+  const startLine = working || wakeFailed ? undefined : starts ?? held;
 
   const switching = useIsMutating({ mutationKey: qk.switchAgent(session.id) }) > 0;
-  const canCompose = !opening && !switching && !view?.error && (needsResume || (!view?.closed && !cannotContinue));
+  const canCompose = !!wakeLabel || !opening && !switching && !view?.error && (needsResume || (!view?.closed && !cannotContinue));
   const forkRef = useRef<((throughSeq: number) => Promise<void>) | null>(null);
   const forkConversation = useCallback(async (throughSeq: number) => { await forkRef.current?.(throughSeq); }, []);
   const jumpToCitationRef = useRef<((source: string, text: string) => boolean) | null>(null);
@@ -263,18 +299,23 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
     <motion.div
       data-slot="chat"
       className="relative isolate flex min-h-0 flex-1 flex-col"
-      initial={reducedMotion ? false : { opacity: 0.75 }}
+      // A new thread takes over from the chat that sent its first message, which looks the same.
+      initial={reducedMotion || sending ? false : { opacity: 0.75 }}
       animate={{ opacity: visible || reducedMotion ? 1 : 0.75 }}
       transition={interfaceTransition(reducedMotion || !visible)}
     >
       {!view?.loaded && !view?.error && !sending ? (
-        <div className="flex min-h-0 flex-1 items-center justify-center text-xs text-muted-foreground">{session.listed ? 'Connecting to agent…' : 'Loading conversation…'}</div>
+        <div className="flex min-h-0 flex-1 items-center justify-center text-xs text-muted-foreground">
+          {/* Most conversations are there sooner, and then no text flashes up. */}
+          <span className="appear [animation-delay:400ms]">{quiet ? 'Loading conversation…' : 'Connecting to agent…'}</span>
+        </div>
       ) : isEmpty && !working && !sending ? (
         <EmptySession sideChat={!!sideOf} />
       ) : (
         <SessionFolder.Provider value={folderGone ? null : folder}>
           <RunCommand.Provider value={folderGone || beside ? null : runCommand}>
             <MessageList key={session.id} sessionId={session.id} panelView={panelView} visible={visible} projectId={session.project_id} provider={session.provider_id} workDir={session.work_dir} working={working} agentName={agentName}
+              starting={startLine} onCancelSending={takesBack ? cancelSending : undefined}
               sendCount={sendCount} workers={workers} onCite={canCompose && !answering ? cite : undefined} jumpToCitationRef={jumpToCitationRef}
               onAsk={hasSideChats(session) && !beside ? askBeside : undefined} onAddToChat={sideOf ? addToChat : undefined} onNote={note}
               onEditMessage={canEdit ? editMessage : undefined} onFork={canFork ? forkConversation : undefined} />
@@ -306,7 +347,7 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
         </div>
       ) : null}
       {/* The agent of an empty side chat starts while the user writes. */}
-      {wakeSteps && ((resuming && (!sideOf || sending)) || wakeFailed) && (
+      {wakeSteps && ((resuming && !wakeLabel && (!sideOf || sending)) || wakeFailed) && (
         <div className={`${COLUMN} pb-2`}><WakeSteps session={session} steps={wakeSteps} /></div>
       )}
       {!sideOf && !inDetails && <SetupStrip session={session} visible={visible} />}

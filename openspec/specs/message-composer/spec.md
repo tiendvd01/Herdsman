@@ -35,11 +35,19 @@ While a turn that can take a message runs, the main button SHALL be "Steer" when
 - **AND** nothing in the message box offers to queue or to steer
 
 ### Requirement: A steered message says so
-A message SHALL say "Steering…" above its text until the agent has it, and "Steered" from then on. When its delivery cannot be confirmed, the message SHALL go back into the message box, before what the user has written since.
+A message SHALL say "Steering…" above its text and have a dashed outline until the agent has it, and say "Steered" from then on. Until Claude has read it, a cross under the message SHALL cancel it, and Claude SHALL go on with the turn as if it had not been sent. When its delivery cannot be confirmed, the message SHALL go back into the message box, before what the user has written since.
 
 #### Scenario: Message on its way
 - **WHEN** the user steers and the agent has not taken the message yet
 - **THEN** the conversation shows the message with "Steering…" above its text, and the user can write the next one
+
+#### Scenario: Message cancelled
+- **WHEN** the user presses the cross under a message that Claude has not read
+- **THEN** the message is gone, and Claude finishes the turn, also when the message had cut off a step already
+
+#### Scenario: Cancelled too late
+- **WHEN** the user presses the cross at the moment Claude reads the message
+- **THEN** the message stays in the conversation, and the app says that the agent has it already
 
 ### Requirement: Stop names its keyboard shortcut
 The Stop button SHALL tell the user that Esc in the message box also stops the agent. While the message box takes the answer to a question, Esc SHALL NOT stop the agent, and the button SHALL NOT name it.

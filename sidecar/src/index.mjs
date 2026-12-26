@@ -977,6 +977,10 @@ async function onCommand(cmd) {
       return;
     }
     case 'cancel_queued_prompt': {
+      if (steerSubmissions.get(cmd.id) === 'sending') {
+        if (await engine.cancelSteer?.(cmd.id)) return;
+        throw Object.assign(new Error('The agent has this message already.'), { code: 'queue_changed' });
+      }
       const entry = promptQueue.entries.find(({ id }) => id === cmd.id);
       if (!entry) throw Object.assign(new Error('This message has already been sent or removed.'), { code: 'queue_changed' });
       if (entry.state === 'dispatching') throw Object.assign(new Error('This message is being sent.'), { code: 'queue_changed' });

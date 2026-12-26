@@ -245,7 +245,7 @@ it('still offers Resume for an agent that stopped', async () => {
   expect(await screen.findByText('Could not start the agent.')).toBeTruthy();
 });
 
-it('shows the steps while a sleeping session wakes, and which one failed', async () => {
+it('says in one line that a sleeping session wakes, below its conversation', async () => {
   sessions = [testSession({ id: 's1', title: 'First', status: 'done', ended_at: 5, asleep: true, engine_session_id: 'c1' })];
   stopped = ['s1'];
   let finish!: () => void;
@@ -261,15 +261,19 @@ it('shows the steps while a sleeping session wakes, and which one failed', async
   await screen.findByText('Answer in s1');
   fireEvent.change(messageBox(), { target: { value: 'Go on' } });
   fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-  const steps = await screen.findByRole('status', { name: 'Starting the agent' });
-  expect(within(steps).getAllByRole('listitem').map((item) => item.textContent))
-    .toEqual(['Starting the hc terminal', 'Starting the agent', 'Resuming the Claude session']);
+  expect(await screen.findByText('Resuming the Claude session…')).toBeTruthy();
+  expect(screen.queryByRole('status', { name: 'Starting the agent' })).toBeNull();
+  // The message is below the conversation, which stays, and the next one can be written.
+  expect(screen.getByText('Answer in s1')).toBeTruthy();
+  expect(screen.getByText('Go on')).toBeTruthy();
+  expect(messageBox().value).toBe('');
+  fireEvent.change(messageBox(), { target: { value: 'And then' } });
   expect(sent('session_prompt_queue')).toEqual([]);
 
-  // The message follows once the agent runs, and the steps go.
   await act(async () => finish());
   await waitFor(() => expect(sent('session_prompt_queue')).toHaveLength(1));
-  expect(screen.queryByRole('status', { name: 'Starting the agent' })).toBeNull();
+  expect(screen.getByText('Answer in s1')).toBeTruthy();
+  expect(messageBox().value).toBe('And then');
 });
 
 it('says which step of a wake failed, and keeps the message', async () => {

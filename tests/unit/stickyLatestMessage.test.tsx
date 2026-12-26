@@ -65,7 +65,7 @@ afterEach(() => {
   useSessionStore.getState().release('claude');
 });
 
-it('replaces the conversation viewport when Resume reloads chat history', async () => {
+it('keeps the conversation on view while Resume starts the agent', async () => {
   const session = testSession({ id: 'claude', status: 'done' });
   const history = [userMessage(1, 'Earlier prompt'), ...replies(2, 1)];
   const open = vi.fn().mockImplementationOnce(() => {
@@ -96,13 +96,14 @@ it('replaces the conversation viewport when Resume reloads chat history', async 
   } finally {
     act(() => useUiStore.setState({ statuses }));
   }
-  const previousViewport = screen.getByRole('region', { name: 'Conversation' });
+  const viewport = screen.getByRole('region', { name: 'Conversation' });
   await act(async () => fireEvent.click(resume));
   expect(open).toHaveBeenCalledTimes(2);
+  expect(screen.getAllByText('Reply 0')).toHaveLength(1);
+  // The agent sends its log from the start.
   act(() => useSessionStore.getState().applyEvents(session.id, history, { synced: true }));
 
-  expect(screen.getAllByRole('region', { name: 'Conversation' })).toHaveLength(1);
-  expect(previousViewport.isConnected).toBe(false);
+  expect(screen.getByRole('region', { name: 'Conversation' })).toBe(viewport);
   expect(screen.getAllByText('Reply 0')).toHaveLength(1);
 });
 

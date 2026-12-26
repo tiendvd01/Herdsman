@@ -64,7 +64,16 @@ Choosing the pressed "Compact first" SHALL turn the compaction off for the next 
 - **THEN** "Compact first" is pressed again
 
 ### Requirement: The message is not lost when the compaction ends early
-While Claude compacts, the message SHALL wait in the queue of the session. When the user stops the compaction or it ends with an error, the message SHALL stay in the queue, which SHALL say why it waits and let the user send, edit or remove it. When the compaction cannot start, the message SHALL stay in the message box and the app SHALL say what went wrong.
+While the agent wakes, the message SHALL stay in the message box. Once the conversation shows the compaction, the message SHALL be below it with a dashed outline until Claude has it, and the user SHALL be able to cancel it there. When the user stops the compaction or it ends with an error, the message SHALL stay in the queue, which SHALL say why it waits and let the user send, edit or remove it. When the compaction cannot start, the message SHALL stay in the message box and the app SHALL say what went wrong.
+
+#### Scenario: Message below the compaction
+- **WHEN** a sleeping session has woken for such a message and Claude starts to compact
+- **THEN** the message goes from the message box to below "Compacting context…", with a dashed outline and a cross under it
+- **AND** its outline becomes solid in the same place when Claude has it
+
+#### Scenario: Message cancelled
+- **WHEN** the user presses the cross while Claude compacts
+- **THEN** the message is gone, Claude does not get it, and the compaction goes on
 
 #### Scenario: Compaction stopped
 - **WHEN** the user presses Stop while Claude compacts before a message
@@ -73,6 +82,17 @@ While Claude compacts, the message SHALL wait in the queue of the session. When 
 #### Scenario: Agent cannot start
 - **WHEN** the agent of a sleeping session cannot start for such a message
 - **THEN** the text stays in the message box, and the app names the reason
+
+### Requirement: A compaction is a line across the conversation
+The conversation SHALL show a compaction as a line across it, which says "Compacting context…" while it runs and "Context compaction" afterwards, or that it failed or stopped. The line SHALL stay in view when the steps of its turn are folded. The conversation SHALL NOT show the "/compact" that started it.
+
+#### Scenario: Compaction of the app
+- **WHEN** the app has Claude compact before a message
+- **THEN** the conversation has the line and the message, and no "/compact" that the user never wrote
+
+#### Scenario: Compaction by the agent
+- **WHEN** Claude compacts by itself in the middle of a turn that ends later
+- **THEN** the line is between the summary of that turn and its answer
 
 ### Requirement: A compaction before a message is not the end of the work
 The app SHALL NOT notify the user that the agent finished when a compaction ends while a message waits behind it. A compaction that no message waits for SHALL notify as other turns do.

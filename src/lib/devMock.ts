@@ -630,11 +630,13 @@ export function installDevMock() {
           const { action } = args as { action: { kind: string; message_id: string; text: string } };
           const session = SESSIONS.find(({ id }) => id === a.id)!;
           // The agent takes a steered message at the end of its current step.
-          if (action.kind === 'steer') return new Promise((resolve) => setTimeout(() => {
+          if (action.kind === 'steer') return new Promise((resolve, reject) => setTimeout(() => {
+            if (cancelled.delete(action.message_id)) return reject({ code: 'steer_cancelled', message: 'The message was taken back.' });
             say(session, 'working', { type: 'user_message', text: action.text, source: 'steer', submission_id: action.message_id });
             reply(session);
             resolve(null);
           }, 1500));
+          if (action.kind === 'cancel') cancelled.add(action.message_id);
           if (action.kind !== 'enqueue') return null;
           session.title ??= action.text.trim().slice(0, 80) || 'Attachment';
           session.listed = true;

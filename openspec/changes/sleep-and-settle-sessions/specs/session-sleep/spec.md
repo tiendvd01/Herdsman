@@ -60,18 +60,23 @@ A session that goes to sleep SHALL NOT notify the user, SHALL NOT get a finished
 - **THEN** the session is still asleep, and is not marked as stopped by the restart
 
 ### Requirement: Viewing does not wake a session
-Opening and reading a sleeping session, its log, its files, its changes and its terminals SHALL NOT start its agent. Lists that only its agent knows, such as its commands in the background, SHALL be empty while it sleeps, and SHALL NOT keep the session waiting for an agent.
+Opening and reading a sleeping session, its log, its files, its changes and its terminals SHALL NOT start its agent. Lists that only its agent knows, such as its commands in the background, SHALL be empty while it sleeps, and SHALL NOT keep the session waiting for an agent. The conversation SHALL show at once from what the app has saved, without a try to reach the agent. The model picker and the "/" menu SHALL list what a new session of the provider would have.
 
 #### Scenario: Session opened
 - **WHEN** the user opens a sleeping session and scrolls through its conversation
 - **THEN** its agent does not start, and the session stays asleep
+- **AND** nothing says that the app connects to an agent
+
+#### Scenario: Model picker opened
+- **WHEN** the user opens the model picker or the "/" menu of a sleeping session and closes it again
+- **THEN** it listed the models or the commands of the provider, and the session is still asleep
 
 #### Scenario: Agent panel
 - **WHEN** the side panel of a sleeping session shows its commands in the background
 - **THEN** it shows none at once, without waiting for the agent
 
 ### Requirement: Using the agent wakes a session
-Sending a message, answering a question, or opening the model picker or the "/" menu of a sleeping session SHALL wake it: a new hc terminal and agent start, and the agent goes on with the earlier conversation of Claude or of Codex, with the model, the reasoning level and the permission mode of the session. A message SHALL be delivered once the agent runs.
+Sending a message, answering a question, or choosing another model, reasoning level, speed or permission mode in a sleeping session SHALL wake it: a new hc terminal and agent start, and the agent goes on with the earlier conversation of Claude or of Codex, with the model, the reasoning level and the permission mode of the session. A message SHALL be delivered once the agent runs.
 
 #### Scenario: Claude session
 - **WHEN** the user sends "Go on" in a sleeping Claude session
@@ -81,9 +86,9 @@ Sending a message, answering a question, or opening the model picker or the "/" 
 - **WHEN** the user sends a message in a sleeping Codex session
 - **THEN** the Codex thread of the session goes on with that message
 
-#### Scenario: Model picker
-- **WHEN** the user opens the model picker of a sleeping session
-- **THEN** the session wakes, and the picker lists the models once the agent runs
+#### Scenario: Model chosen
+- **WHEN** the user picks another model in the picker of a sleeping session
+- **THEN** the session wakes, and its agent takes that model
 
 #### Scenario: Message sent while it falls asleep
 - **WHEN** the user sends a message at the moment the session goes to sleep
@@ -93,23 +98,25 @@ Sending a message, answering a question, or opening the model picker or the "/" 
 - **WHEN** the user had chosen Opus and plan mode before the session went to sleep, and then sends a message
 - **THEN** the agent that wakes uses Opus and plan mode
 
-### Requirement: Waking shows the steps of the start
-While a session wakes, its conversation SHALL show each step with its progress: starting the hc terminal, starting the agent, and resuming the Claude session or the Codex thread, and making the worktree again when it does so. Resuming a stopped session SHALL show the same steps. When a step fails, the conversation SHALL say which one and why, and the message SHALL stay in the message box.
+### Requirement: Waking a session does not interrupt its conversation
+While a sleeping session wakes for a message, its conversation SHALL stay as it is, with the message below it, and one line SHALL say "Resuming the Claude session…" or "Resuming the Codex session…" where it says afterwards that the agent works. The user SHALL be able to write the next message meanwhile. The conversation SHALL NOT keep a note that the agent was resumed.
 
-#### Scenario: Steps shown
+Resuming a stopped or a settled session, or one whose worktree has to be made again, SHALL show each step with its progress instead: starting the hc terminal, starting the agent, and resuming the session of Claude or of Codex, and making the worktree again when it does so. When a step fails, the conversation SHALL say which one and why, also for a sleeping session, and the message SHALL go back into the message box, before what the user has written since.
+
+#### Scenario: Sleeping session
 - **WHEN** the user sends a message in a sleeping Claude session
-- **THEN** the conversation shows "Starting the hc terminal", "Starting the agent" and "Resuming the Claude session", each checked when done
-- **AND** the message follows once the last step is done
+- **THEN** the message is below the conversation at once and the message box is empty
+- **AND** "Resuming the Claude session…" shows until "Working" takes its place, and neither the message nor the conversation above it moves
 
 #### Scenario: Codex
 - **WHEN** a sleeping Codex session wakes
-- **THEN** the last step is "Resuming the Codex thread"
+- **THEN** the line says "Resuming the Codex session…"
 
 #### Scenario: Stopped session resumed
 - **WHEN** the user resumes a session whose agent stopped when hc restarted
-- **THEN** the same steps show while it starts
+- **THEN** "Starting the hc terminal", "Starting the agent" and "Resuming the Claude session" show while it starts, each checked when done
 
 #### Scenario: Start fails
 - **WHEN** the agent cannot start while a session wakes for a message
 - **THEN** the steps show which one failed and why
-- **AND** the message is not sent and stays in the message box, so that the user can try again
+- **AND** the message is not sent and is in the message box again, so that the user can try once more
