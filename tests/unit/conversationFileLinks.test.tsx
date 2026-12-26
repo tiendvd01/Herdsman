@@ -16,6 +16,7 @@ import { fileOnView, resetPanels } from './testPanel';
 vi.mock('@tanstack/react-virtual', () => ({
   useVirtualizer: ({ count }: { count: number }) => ({
     getTotalSize: () => count * 120,
+    containerRef: () => {},
     scrollToIndex: () => {},
     getVirtualItems: () => Array.from({ length: count }, (_, index) => ({ key: index, index, start: index * 120 })),
   }),

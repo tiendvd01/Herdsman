@@ -1,4 +1,5 @@
 // The state of a session as a robot of the herd in the app's logo. Its eyes and its colour tell the state.
+import { useState } from 'react';
 import { cn } from '@/lib/utils';
 import type { SessionStatus } from '@/lib/types';
 
@@ -34,12 +35,16 @@ export const STATUS_LABEL: Record<RobotState, string> = {
 
 /** It blinks into its next state. An empty `label` hides it from screen readers, for where the text next to it says the same. */
 export function StatusDot({ status, className, label = STATUS_LABEL[status] }: { status: RobotState; className?: string; label?: string }) {
+  const working = status === 'working';
+  // Its last pulse goes on to the end, where the light is full.
+  const [pulses, setPulses] = useState(working);
+  if (working && !pulses) setPulses(true);
   return (
     <svg viewBox="0 0 24 24" className={cn('size-4.5 shrink-0 transition-opacity duration-300 motion-reduce:transition-none', (status === 'idle' || status === 'asleep') && 'opacity-60', className)}
       {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}>
       <g strokeWidth="1.6" className={cn('stroke-edge transition-[fill] duration-300 motion-reduce:transition-none', HEAD[status])}>
         <path d="M12 7V4" />
-        <circle cx="12" cy="3" r="2" className={status === 'working' ? 'hs-pulse' : undefined} />
+        <circle cx="12" cy="3" r="2" className={pulses ? 'hs-pulse' : undefined} onAnimationIteration={() => setPulses(working)} />
         <rect x="2" y="6.6" width="20" height="15" rx="7.2" />
       </g>
       <rect x="5" y="10" width="14" height="7.4" rx="3.7" className="fill-foreground dark:fill-background" />

@@ -86,7 +86,7 @@ export function WorkerActivity({ sessionId, worker, phase, ts }: {
   return (
     <Message>
       <MessageContent>
-        <details className="group/worker my-1 overflow-hidden rounded-lg border border-border text-sm" open={started ? undefined : true}>
+        <details className="group/worker hs-opens my-1 overflow-hidden rounded-lg border border-border text-sm" open={started ? undefined : true}>
           <summary className="flex h-10 cursor-pointer list-none items-center gap-2 px-3 hover:bg-accent/50">
             <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground group-open/worker:rotate-90" />
             <EngineIcon engine={worker.engine} provider={worker.provider_id} />

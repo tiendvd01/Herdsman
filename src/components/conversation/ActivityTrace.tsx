@@ -1,5 +1,6 @@
 import { useId, type ReactNode } from 'react';
 import { Activity, ChevronDown, CircleAlert, CircleStop } from 'lucide-react';
+import { Kept } from '@/components/ui/kept';
 import { Trace, TraceIcon, TraceLine, TraceTitle } from '@/components/ui/trace';
 import type { ActivityStatus, SessionStatus } from '@/lib/types';
 import type { Item, SessionView } from '@/stores/useSessionStore';
@@ -89,8 +90,8 @@ export function ActivityTrace({ row, statuses, disclosure, children }: {
           <TraceIcon><ChevronDown className={cn(open && 'rotate-180')} /></TraceIcon>
         </TraceLine>
       </button>
-      <div id={id} hidden={!open}>
-        {open && <ol aria-label="Activity steps" className="divide-y divide-border overflow-hidden rounded-lg border border-border">{children}</ol>}
+      <div id={id} className="hs-opens" data-open={open || undefined}>
+        <Kept open={open}><ol aria-label="Activity steps" className="divide-y divide-border overflow-hidden rounded-lg border border-border">{children}</ol></Kept>
       </div>
     </Trace>
   );

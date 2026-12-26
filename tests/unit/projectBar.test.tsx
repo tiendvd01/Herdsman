@@ -237,7 +237,7 @@ it('closes a project at once, offers Undo, and reopens it from Closed projects',
   fireEvent.click(within(notice).getByRole('button', { name: 'Undo' }));
   expect(await tab('Remote')).toBeTruthy();
   expect(api.projectRestore).toHaveBeenCalledWith('p2');
-  expect(screen.queryByText('Closed “Remote”. 2 agents keep running.')).toBeNull();
+  await waitFor(() => expect(screen.queryByText('Closed “Remote”. 2 agents keep running.')).toBeNull());
 
   vi.mocked(api.projectRestore).mockClear();
   vi.mocked(api.sessionList).mockResolvedValue([]);

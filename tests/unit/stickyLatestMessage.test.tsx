@@ -42,7 +42,7 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(2400);
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
     const viewport = this.closest('[aria-label="Conversation"]');
-    const offset = this.style.transform.match(/translateY\((.+)px\)/);
+    const offset = this.style.transform.match(/translate3d\([^,]+, (.+?)px/);
     const top = offset ? Number(offset[1]) - (viewport?.scrollTop ?? 0) : 0;
     return new DOMRect(0, top, 0, this.offsetHeight);
   });

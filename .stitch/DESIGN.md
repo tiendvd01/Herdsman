@@ -215,8 +215,10 @@ consistent 1.45 to 1.5, and titles that wrap in dialogs sit at 1.25.
 ### Motion
 - No state jumps. Colors, dimming and arrows change in 150ms, and what a new state brings in fades in (`appear`, 200ms). Only the highlight that follows the arrow keys in a menu moves at once.
 - A robot blinks into its next state: the old eyes shut, its color changes, the new eyes open.
-- A thread glides to its new place in the sidebar (300ms), also from one group to another. A new one fades in, and one that is being settled is dimmed.
+- A thread glides to its new place in the sidebar (300ms), also from one group to another. It covers what it passes. A new one fades in, and one that is being settled is dimmed.
 - Stop grows out of the resting Send button, and moves aside when a message brings Send back. A project tab opens and closes the place of its robot.
+- What opens under a line, such as the details of a tool call or the thinking, grows to its height and shuts again (200ms), and what is below it moves along. Only the files of the Diff tab open at once.
+- A message in the corner makes room for itself, and the others close up when it goes.
 - With reduced motion all of it changes at once.
 
 ### Conversation

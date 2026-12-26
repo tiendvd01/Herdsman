@@ -89,7 +89,7 @@ function makeComponents(streaming: boolean, sessionId?: string, openFile?: OpenF
     details: ({ open, children }) => {
       const [summary, ...content] = Children.toArray(children);
       return (
-        <details open={open} className="rounded-lg border border-border">
+        <details open={open} className="hs-opens rounded-lg border border-border">
           {summary}
           <div className="prose-hs px-3 pb-3">{content}</div>
         </details>

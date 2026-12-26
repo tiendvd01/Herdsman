@@ -16,7 +16,7 @@ export function Reasoning({ title, children, disclosure, status, defaultOpen = f
   const open = disclosure?.open ?? defaultOpen;
   return (
     <Trace>
-      <details className="group/reasoning" data-slot="trace-collapsible" open={open}>
+      <details className="group/reasoning hs-opens" data-slot="trace-collapsible" open={open}>
         <summary className="flex h-9.5 cursor-pointer list-none items-center px-3 hover:bg-accent/50"
           onClick={disclosure && ((event) => {
             event.preventDefault();

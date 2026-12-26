@@ -126,6 +126,13 @@ export function MessageList({ sessionId, panelView = sessionId, visible = true, 
   const setOpen = useCallback((key: string, open: boolean) => {
     setDisclosures((previous) => previous.get(key) === open ? previous : new Map(previous).set(key, open));
   }, []);
+  // The steps of a turn fade in when the user opens it, but not when they scroll into view later.
+  const openedTurn = useRef<string>();
+  const toggleTurn = (key: string) => {
+    openedTurn.current = key;
+    window.setTimeout(() => { openedTurn.current = undefined; }, 200);
+    setOpen(key, !disclosures.get(key));
+  };
   const lockedSeq = useSessionStore((s) => s.sessions[sessionId]?.lockedSeq ?? 0);
   const hasStream = useSessionStore((s) => !!(transcript ? transcript.streaming : s.sessions[sessionId]?.streaming));
   const hasStreamText = useSessionStore((s) => !!(transcript ? transcript.streaming : s.sessions[sessionId]?.streaming)?.text);
@@ -139,7 +146,7 @@ export function MessageList({ sessionId, panelView = sessionId, visible = true, 
     previousConversation.current = { sessionId, rows: conversation, hasStreamText };
   }, [sessionId, conversation, hasStreamText]);
   const parentRef = useRef<HTMLDivElement>(null);
-  const innerRef = useRef<HTMLDivElement>(null);
+  const innerRef = useRef<HTMLDivElement | null>(null);
   const { stick, awayFromLatest, updateScroll, followLatest, restoreScroll } = useMessageScroller();
   const [selection, setSelection] = useState<ImageSelection | null>(null);
   const fileRequest = useRef(0);
@@ -192,7 +199,16 @@ export function MessageList({ sessionId, panelView = sessionId, visible = true, 
     setSelection(image);
   }, []);
 
+  const pinRef = useRef<() => void>();
+  const measuredHeight = useRef(0);
   const v = useVirtualizer({
+    // A row that grows moves the rows below it in the same frame, without a render.
+    directDomUpdates: true,
+    onChange: (list) => {
+      const height = list.getTotalSize();
+      if (height !== measuredHeight.current) pinRef.current?.();
+      measuredHeight.current = height;
+    },
     count: total,
     getItemKey,
     getScrollElement: () => parentRef.current,
@@ -201,6 +217,11 @@ export function MessageList({ sessionId, panelView = sessionId, visible = true, 
     initialMeasurementsCache: initialOffset === undefined ? undefined : savedScroll?.measurements,
     overscan: 6,
   });
+
+  const contentRef = useCallback((node: HTMLDivElement | null) => {
+    innerRef.current = node;
+    v.containerRef(node);
+  }, [v]);
 
   const alignReadingAnchor = useCallback(() => {
     const anchor = readingAnchor.current;
@@ -412,6 +433,9 @@ export function MessageList({ sessionId, panelView = sessionId, visible = true, 
     const viewport = parentRef.current;
     if (viewport && viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight > 1) v.scrollToEnd();
   }, [v]);
+  useLayoutEffect(() => {
+    pinRef.current = () => { if (stick.current && projectId) pinToLatest(); };
+  }, [pinToLatest, projectId, stick]);
   useEffect(() => {
     if (sendCount !== previousSendCount.current) {
       previousSendCount.current = sendCount;
@@ -517,7 +541,7 @@ export function MessageList({ sessionId, panelView = sessionId, visible = true, 
         }}
       >
         <SelectImage.Provider value={selectImage}>
-          <div ref={innerRef} style={{ height: v.getTotalSize(), position: 'relative' }}>
+          <div ref={contentRef} style={{ position: 'relative' }}>
             {rows.map((row) => {
               const entry = conversation[row.index];
               const previous = conversation[row.index - 1];
@@ -531,17 +555,17 @@ export function MessageList({ sessionId, panelView = sessionId, visible = true, 
                   key={row.key}
                   data-index={row.index}
                   ref={v.measureElement}
-                  style={{ position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${row.start}px)` }}
+                  style={{ position: 'absolute', top: 0, left: 0, width: '100%' }}
                 >
                   <motion.div
                     className={ROW_COLUMN}
-                    initial={animateIn ? { opacity: 0.65, y: 4 } : false}
+                    initial={animateIn ? { opacity: 0.65, y: 4 } : !reducedMotion && entry?.foldKey && entry.foldKey === openedTurn.current ? { opacity: 0 } : false}
                     animate={{ opacity: 1, y: 0 }}
                     transition={interfaceTransition(reducedMotion)}
                   >
                     {entry?.kind === 'turn_summary' ? (
                       <TurnSummary end={entry.end} collapsible={entry.collapsible} open={disclosures.get(entry.key) ?? false}
-                        onToggle={() => setOpen(entry.key, !disclosures.get(entry.key))} />
+                        onToggle={() => toggleTurn(entry.key)} />
                     ) : entry?.kind === 'worker' ? (
                       <WorkerActivity sessionId={sessionId} worker={entry.worker} phase={entry.phase} ts={entry.ts} />
                     ) : entry?.kind === 'activity' ? (
@@ -1013,7 +1037,7 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
       return (
         <div>
           {item.detail ? (
-            <details className="group/status" open={disclosure?.open}>
+            <details className="group/status hs-opens" open={disclosure?.open}>
               <summary className="flex min-h-9.5 cursor-pointer list-none items-center gap-2 px-3 py-1.5 hover:bg-accent/50"
                 onClick={disclosure && ((event) => {
                   event.preventDefault();
@@ -1155,8 +1179,8 @@ function StreamRow({ transcript, sessionId, visible, show, working, agentName, o
         {working && (
           <div className="flex items-center gap-2 font-sans text-sm tabular-nums text-muted-foreground appear">
             <StatusDot status={blocked ? 'blocked' : 'working'} label="" className="size-5" />
-            <span>
-              <span key={String(blocked)} className="appear">{blocked ? 'Waiting for input' : 'Working'}</span>
+            <span key={String(blocked)} className="appear">
+              {blocked ? 'Waiting for input' : 'Working'}
               {(startedAt != null || workedMs != null) && (
                 <WorkingDetails key={`${sessionId}:${startedAt}`} startedAt={startedAt ?? null} workedMs={workedMs ?? 0} outputTokens={outputTokens} />
               )}

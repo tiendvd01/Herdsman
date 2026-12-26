@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { MessageList } from '@/components/conversation/MessageList';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -9,6 +9,7 @@ import { useSessionStore } from '@/stores/useSessionStore';
 vi.mock('@tanstack/react-virtual', () => ({
   useVirtualizer: ({ count }: { count: number }) => ({
     getTotalSize: () => count * 120,
+    containerRef: () => {},
     getVirtualItems: () => Array.from({ length: count }, (_, index) => ({ key: index, index, start: index * 120 })),
     scrollToIndex: () => {},
   }),
@@ -57,6 +58,7 @@ it('shows what the terminal of an hc command says in its card, or what the conve
   expect(read).toHaveBeenCalledWith('session', 'live', 't7-1');
   expect(container.querySelector('test')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: /hc read t7/ }));
+  await waitFor(() => expect(screen.queryByLabelText('Terminal output')).toBeNull());
 
   fireEvent.click(screen.getByRole('button', { name: /hc read t8/ }));
   expect(screen.getByLabelText('Terminal output').textContent).toBe('saved output');
