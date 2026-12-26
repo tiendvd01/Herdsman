@@ -159,7 +159,7 @@ const t = (seq: number, e: Record<string, unknown>) => ({ seq, ts: now, ...e });
 const LOGIN_PROMPT = 'Draw the OAuth login flow, with a comparison table and a chart of failed logins per day, then update the README.';
 const EVENTS = [
   t(1, { type: 'session_started', engine: 'claude', model: 'claude-opus-5-5', cwd: FIX_LOGIN.path, permission_mode: 'ask', resumed: false }),
-  t(2, { type: 'user_message', text: LOGIN_PROMPT, source: 'app' }),
+  t(2, { type: 'user_message', text: LOGIN_PROMPT, source: 'app', agent_turn_id: 'turn-1' }),
   t(3, { type: 'assistant_message', message_id: 'm1', blocks: [{ kind: 'text', text: 'See [the README](README.md), src/session.ts, or [a missing file](docs/moved.md).\n\nExternal draft: `' + EXTERNAL_DRAFT + '`.\n\nHere is the current **OAuth login flow**:\n\n```mermaid\nsequenceDiagram\n  participant U as User\n  participant A as App\n  participant G as Google\n  U->>A: Click "Sign in"\n  A->>G: Redirect /authorize\n  G-->>A: code\n  A->>G: Exchange code for token\n  G-->>A: access_token\n  A-->>U: Home page\n```\n\n| Step | Current | After fix |\n|---|---|---|\n| Token storage | localStorage | httpOnly cookie |\n| Refresh | None | Automatic |\n| PKCE | No | Yes |\n\nExpiry time: $t_{exp} = t_0 + 3600$\n\n```chart\n{"data":{"values":[{"day":"Mon","fails":12},{"day":"Tue","fails":7},{"day":"Wed","fails":15},{"day":"Thu","fails":4},{"day":"Fri","fails":2}]},"mark":{"type":"bar","cornerRadiusEnd":3},"encoding":{"x":{"field":"day","type":"nominal","title":"Day","sort":null},"y":{"field":"fails","type":"quantitative","title":"Failed logins"}},"height":160}\n```' }] }),
   t(4, { type: 'tool_use', tool_use_id: 'u1', tool: 'Bash', input: { command: 'pnpm test auth', description: 'Run auth tests' } }),
   t(5, { type: 'tool_result', tool_use_id: 'u1', is_error: false, content: '✓ auth/login.test.ts (6 tests)\n✓ auth/token.test.ts (4 tests)\n\nTest Files  2 passed' }),
@@ -628,10 +628,16 @@ export function installDevMock() {
         case 'session_prompt_queue': {
           const { action } = args as { action: { kind: string; message_id: string; text: string } };
           const session = SESSIONS.find(({ id }) => id === a.id)!;
+          // The agent takes a steered message at the end of its current step.
+          if (action.kind === 'steer') return new Promise((resolve) => setTimeout(() => {
+            say(session, 'working', { type: 'user_message', text: action.text, source: 'steer', submission_id: action.message_id });
+            reply(session);
+            resolve(null);
+          }, 1500));
           if (action.kind !== 'enqueue') return null;
           session.title ??= action.text.trim().slice(0, 80) || 'Attachment';
           session.listed = true;
-          setTimeout(() => say(session, 'working', { type: 'user_message', text: action.text, source: 'app', submission_id: action.message_id }), 50);
+          setTimeout(() => say(session, 'working', { type: 'user_message', text: action.text, source: 'app', submission_id: action.message_id, agent_turn_id: action.message_id }), 50);
           reply(session);
           return null;
         }

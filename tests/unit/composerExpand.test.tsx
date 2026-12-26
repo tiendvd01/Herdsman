@@ -287,18 +287,24 @@ it.each(['', 'Next message'])('names Esc in the tooltip of Stop with %j in the b
   fireEvent.change(box(), { target: { value: '' } });
 });
 
-it('keeps Enter to queue, Cmd+Enter to steer and Esc to stop while working with a draft', async () => {
+it('steers on Enter, queues on Cmd+Enter and stops on Esc while working with a draft', async () => {
   act(() => useSessionStore.getState().applyEvents('s1', [
     { type: 'user_message', seq: 1, ts: 1, text: 'Running prompt', source: 'app', agent_turn_id: 'turn-a' },
   ]));
   renderComposer('working');
   fireEvent.change(box(), { target: { value: 'Steer this' } });
-  await act(async () => { fireEvent.keyDown(box(), { key: 'Enter', metaKey: true }); });
+  expect(screen.getByRole('button', { name: 'Steer' })).toBeTruthy();
+  await act(async () => { fireEvent.keyDown(box(), { key: 'Enter' }); });
   expect(api.sessionPromptQueue).toHaveBeenLastCalledWith('s1', {
     kind: 'steer', message_id: expect.any(String), expected_turn_id: 'turn-a', text: 'Steer this', images: [],
   });
+  const { message_id } = vi.mocked(api.sessionPromptQueue).mock.lastCall![1] as { message_id: string };
+  act(() => useSessionStore.getState().applyEvents('s1', [
+    { type: 'user_message', seq: 2, ts: 2, text: 'Steer this', source: 'steer', submission_id: message_id },
+  ]));
   fireEvent.change(box(), { target: { value: 'Queue this' } });
-  await act(async () => { fireEvent.keyDown(box(), { key: 'Enter' }); });
+  expect(screen.getByRole('button', { name: 'Queue' })).toBeTruthy();
+  await act(async () => { fireEvent.keyDown(box(), { key: 'Enter', metaKey: true }); });
   expect(api.sessionPromptQueue).toHaveBeenLastCalledWith('s1', {
     kind: 'enqueue', message_id: expect.any(String), text: 'Queue this', images: [],
   });
@@ -308,6 +314,17 @@ it('keeps Enter to queue, Cmd+Enter to steer and Esc to stop while working with 
   expect(api.sessionPromptQueue).toHaveBeenCalledTimes(2);
   expect(box().value).toBe('Keep this');
   fireEvent.change(box(), { target: { value: '' } });
+});
+
+it('queues a command while a turn could be steered', async () => {
+  act(() => useSessionStore.getState().applyEvents('s1', [
+    { type: 'user_message', seq: 1, ts: 1, text: 'Running prompt', source: 'app', agent_turn_id: 'turn-a' },
+  ]));
+  renderComposer('working');
+  fireEvent.change(box(), { target: { value: '/review the login' } });
+  expect(screen.queryByRole('button', { name: 'Steer' })).toBeNull();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Queue message' })); });
+  expect(api.sessionPromptQueue).toHaveBeenLastCalledWith('s1', expect.objectContaining({ kind: 'enqueue', text: '/review the login' }));
 });
 
 it('queues a follow-up without interrupting and exposes remove and resume actions', async () => {

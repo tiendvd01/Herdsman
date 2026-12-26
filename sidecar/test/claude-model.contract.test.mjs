@@ -1015,6 +1015,7 @@ function deferred() {
 const steerControls = {
   capabilities: ['interrupt_cancel_queued_v1'],
   async request() {},
+  async backgroundTasks() { return true; },
 };
 
 test('Claude steers in the same logical turn across the cut-off result and echoes exactly once', { timeout: 3000 }, async (t) => {
@@ -1066,6 +1067,35 @@ test('Claude steers in the same logical turn across the cut-off result and echoe
   assert.deepEqual(s.states, [{ state: 'idle', kind: 'turn_complete' }]);
   assert.equal(s.events.filter(({ type }) => type === 'turn_end').length, 1);
   await assert.rejects(s.engine.steer('Too late', [], { id: 'late', expectedTurnId: 'original' }), /active turn/);
+});
+
+test('Claude keeps its running subagents when it is steered, and is not steered when it cannot', { timeout: 3000 }, async (t) => {
+  for (const kept of [true, false]) {
+    const calls = [];
+    const started = deferred();
+    const finish = deferred();
+    const s = fixture(t, undefined, async function* (model, n, message) {
+      if (n > 1) calls.push('message');
+      yield { ...assistant(model), user_message_uuid: message.uuid };
+      started.resolve();
+      if (n === 1) await finish.promise;
+      yield { ...result(), uuid: `result-${n}`, user_message_uuid: message.uuid };
+    }, {
+      ...steerControls,
+      async backgroundTasks() {
+        calls.push('background');
+        if (!kept) throw new Error('Background tasks are disabled.');
+      },
+    });
+    s.engine.prompt('Start', [], { id: 'original', accept() {} });
+    await started.promise;
+    const steer = s.engine.steer('Change direction', [], { id: 'steer', expectedTurnId: 'original', accept() {} });
+    if (!kept) await assert.rejects(steer, /disabled/);
+    finish.resolve();
+    if (kept) await steer;
+    await s.waitForTurns(1);
+    assert.deepEqual(calls, kept ? ['background', 'message'] : ['background']);
+  }
 });
 
 test('Claude records a steer from the final result before ending the turn even after the request timed out', { timeout: 3000 }, async (t) => {
@@ -1121,6 +1151,7 @@ test('Claude Stop cancels inputs already sent for a pending steer', { timeout: 3
   await started.promise;
   const steer = s.engine.steer('Change course', [], { id: 'steer', expectedTurnId: 'original' });
   const unconfirmed = assert.rejects(steer, { code: 'steer_unconfirmed' });
+  await new Promise(setImmediate);
   await s.engine.interrupt();
   assert.deepEqual(await stopped.promise, { subtype: 'interrupt', cancel_queued: true });
   await unconfirmed;
