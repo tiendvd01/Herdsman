@@ -25,7 +25,11 @@ export function ProjectSkillsSection({ projectId }: { projectId: string }) {
     onSuccess: (_, value) => {
       if (value.kind === 'add') setPath('');
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey }),
+    onSettled: () => {
+      // New sessions have other commands now. Their chat asks for them when it opens, or its menu.
+      void queryClient.invalidateQueries({ queryKey: ['model-catalog', projectId], refetchType: 'none' });
+      return queryClient.invalidateQueries({ queryKey });
+    },
   });
   const term = search.trim().toLowerCase();
   const rows = catalog.data?.skills.filter((skill) =>

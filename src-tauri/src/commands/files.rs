@@ -67,15 +67,20 @@ pub async fn project_files_list(st: St<'_>, project_id: String, session_id: Opti
         .await.map_err(|error| AppError::new("file_task", error.to_string()))?
 }
 
+/// `worktree` is where a session will start that does not exist yet.
 #[tauri::command]
 pub async fn project_files_search(
     st: St<'_>,
     project_id: String,
     session_id: Option<String>,
+    worktree: Option<String>,
     query: String,
     fuzzy: Option<bool>,
 ) -> AppResult<Vec<crate::project_files::Entry>> {
-    let root = file_root(&st.db.lock(), &project_id, session_id.as_deref())?;
+    let mut root = file_root(&st.db.lock(), &project_id, session_id.as_deref())?;
+    if let Some(path) = worktree {
+        root.work_dir = git::linked_worktree(Path::new(&root.work_dir), &path).await?.path;
+    }
     tokio::task::spawn_blocking(move || {
         if fuzzy.unwrap_or(false) {
             crate::project_files::quick_search(Path::new(&root.work_dir), &query)

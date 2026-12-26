@@ -64,7 +64,7 @@ beforeEach(() => {
   useUiStore.setState({ theme: 'system', lightTheme: 'light', darkTheme: 'dark', uiFont: 'geist', codeFont: 'geist-mono', settingsOpen: true });
 });
 
-const render = (ui: React.ReactElement) => rtlRender(<QueryClientProvider client={new QueryClient()}><TooltipProvider>{ui}</TooltipProvider></QueryClientProvider>);
+const render = (ui: React.ReactElement, client = new QueryClient()) => rtlRender(<QueryClientProvider client={client}><TooltipProvider>{ui}</TooltipProvider></QueryClientProvider>);
 
 describe('SettingsDialog', () => {
   it('shows detected binaries and refreshes their availability', async () => {
@@ -102,7 +102,9 @@ describe('SettingsDialog', () => {
       ],
       enabled: [],
     });
-    render(<ProjectSkillsSection projectId="beta" />);
+    const client = new QueryClient();
+    client.setQueryData(['model-catalog', 'beta', 'claude'], { models: [], commands: [] });
+    render(<ProjectSkillsSection projectId="beta" />, client);
     await waitFor(() => expect(api.projectSkillCatalog).toHaveBeenCalledWith('beta'));
     expect(await screen.findByText('Claude project · Read only')).toBeTruthy();
     expect(screen.queryByRole('switch', { name: 'Enable Build' })).toBeNull();
@@ -110,6 +112,8 @@ describe('SettingsDialog', () => {
     await waitFor(() => expect(api.projectSkillChange).toHaveBeenCalledWith('beta', {
       kind: 'set', source_id: 'shared', directory: 'review', enabled: true,
     }));
+    // The next new session has other commands.
+    await waitFor(() => expect(client.getQueryState(['model-catalog', 'beta', 'claude'])?.isInvalidated).toBe(true));
     fireEvent.change(screen.getByRole('textbox', { name: 'Search skills' }), { target: { value: 'unavailable search' } });
     expect(screen.getByText('No matching skills.')).toBeTruthy();
   });

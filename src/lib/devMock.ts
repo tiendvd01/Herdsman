@@ -185,6 +185,12 @@ const MODELS = [
 const CODEX_MODELS = [
   { value: 'codex-preview', display_name: 'Codex', description: '', reasoning_efforts: reasoning_efforts.slice(0, 3), fast_tier: 'priority' },
 ];
+const COMMANDS = [
+  { name: 'compact', description: 'Compact context', argument_hint: '', builtin: true },
+  { name: 'init', description: 'Create CLAUDE.md for the project', argument_hint: '', builtin: true },
+  { name: 'review', description: 'Review current changes', argument_hint: '', builtin: true },
+  { name: 'herdsman-project:delivery', description: 'Open a delivery session for the pending work', argument_hint: '[link]', builtin: false, plugin: 'herdsman-project' },
+];
 const sessionModel: Record<string, string> = {};
 const sessionFast: Record<string, boolean> = {};
 // Events appended after the fixed sample (e.g. model_changed), replayed on reopen like a real event log.
@@ -589,8 +595,9 @@ export function installDevMock() {
           return SESSIONS.filter((session) => session.listed && session.work_dir === folderOf(a)).map(({ id }) => id);
         }
         case 'model_catalog':
-          return providerOf(a.provider).engine === 'codex' ? { models: CODEX_MODELS, current: null, default_model: 'codex-preview' }
-            : { models: MODELS, current: null, default_model: 'claude-opus-5-5' };
+          return providerOf(a.provider).engine === 'codex'
+            ? { models: CODEX_MODELS, current: null, default_model: 'codex-preview', commands: [{ name: 'shadcn', description: 'Manage components', argument_hint: '', builtin: false }] }
+            : { models: MODELS, current: null, default_model: 'claude-opus-5-5', commands: COMMANDS };
         case 'folder_terminal_list':
           return [...terminals[folderOf(a)] ?? []];
         case 'folder_terminal_stop': {
@@ -701,12 +708,7 @@ export function installDevMock() {
           return true;
         }
         case 'session_list_commands':
-          return { commands: [
-            { name: 'compact', description: 'Compact context', argument_hint: '', builtin: true },
-            { name: 'init', description: 'Create CLAUDE.md for the project', argument_hint: '', builtin: true },
-            { name: 'review', description: 'Review current changes', argument_hint: '', builtin: true },
-            { name: 'herdsman-project:delivery', description: 'Open a delivery session for the pending work', argument_hint: '[link]', builtin: false, plugin: 'herdsman-project' },
-          ] };
+          return { commands: COMMANDS };
         case 'session_set_model': {
           const previous = sessionModel[a.id] ?? 'claude-opus-5-5';
           sessionModel[a.id] = a.model;

@@ -416,8 +416,9 @@ export const api = {
 
   projectFiles: ({ projectId, sessionId }: FolderRef, path: string) =>
     invoke<ProjectFileEntry[]>('project_files_list', { projectId, sessionId, path }),
-  projectFilesSearch: ({ projectId, sessionId }: FolderRef, query: string, fuzzy?: boolean) =>
-    invoke<ProjectFileEntry[]>('project_files_search', { projectId, sessionId, query, ...(fuzzy && { fuzzy }) }),
+  /** `worktree` is where a session will start that does not exist yet. */
+  projectFilesSearch: ({ projectId, sessionId, worktree }: FolderRef & { worktree?: string }, query: string, fuzzy?: boolean) =>
+    invoke<ProjectFileEntry[]>('project_files_search', { projectId, sessionId, query, ...(worktree && { worktree }), ...(fuzzy && { fuzzy }) }),
   projectFileRead: ({ projectId, sessionId }: FolderRef, path: string) =>
     invoke<ProjectFileDocument>('project_file_read', { projectId, sessionId, path }),
   sessionFileExists: (sessionId: string, path: string, allowExternal?: boolean) =>
@@ -524,7 +525,7 @@ export const api = {
   worktreeList: (projectId: string) => invoke<Worktree[]>('worktree_list', { projectId }),
   /** Without a project it lists the models that the provider offers anywhere. */
   modelCatalog: (projectId: string | null, provider: string) =>
-    invoke<ModelList & { default_reasoning_efforts?: ModelOption['reasoning_efforts'] }>('model_catalog', { projectId, provider }),
+    invoke<ModelList & { default_reasoning_efforts?: ModelOption['reasoning_efforts']; commands?: SlashCommandInfo[] }>('model_catalog', { projectId, provider }),
   openInZed: ({ projectId, sessionId }: FolderRef) => invoke<void>('open_in_zed', { projectId, sessionId }),
   projectSettingsGet: (projectId: string) =>
     invoke<ProjectSettings & { default_branch_instructions: string }>('project_settings_get', { projectId }),

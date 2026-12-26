@@ -1,4 +1,5 @@
 import { connectCodex, readModels, readThread, verifyAccount } from './connection.mjs';
+import { listCodexProjectSkills, skillCommands } from './skills.mjs';
 
 /** Asks an app server and ends it with the answer. */
 async function askCodex(launch, question) {
@@ -57,7 +58,11 @@ export const probes = {
       method: account ? METHODS[account.type] ?? 'other' : null, home: codexHome ?? null,
     };
   }),
-  models: (launch) => askAccount(launch, async (rpc) => ({ ...await readModels(rpc), current: null })),
+  models: (launch) => askAccount(launch, async (rpc) => ({
+    ...await readModels(rpc), current: null,
+    // The models count without the skills too.
+    commands: await listCodexProjectSkills(rpc, launch.cwd).then(({ skills }) => skillCommands(skills), () => []),
+  })),
   usage(launch) {
     const ts = Date.now();
     return askCodex(launch, async (rpc) => {

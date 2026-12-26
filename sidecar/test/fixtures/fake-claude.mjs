@@ -16,9 +16,12 @@ const models = [
   { value: 'default', displayName: 'Default', resolvedModel: 'claude-big', supportedEffortLevels: ['low', 'high'] },
   { value: 'haiku', displayName: 'Haiku', description: 'Small' },
 ];
+const commands = [{ name: 'review', description: 'Review', argumentHint: '[file]', builtin: true }];
+// Like Claude, it names the skills of a plugin only when it gets the plugin.
+if (args.some((arg) => arg.endsWith('/project-skills'))) commands.push({ name: 'herdsman-project:delivery', description: 'Delivery', argumentHint: '' });
 const answers = {
   // Without the last one the SDK takes it for a version that cannot read the MCP servers of a session.
-  initialize: { models, commands: [], agents: [], account: {}, output_style: 'default', available_output_styles: ['default'], mcp_servers_applied: true },
+  initialize: { models, commands, agents: [], account: {}, output_style: 'default', available_output_styles: ['default'], mcp_servers_applied: true },
   get_usage: { rate_limits_available: true, rate_limits: { seven_day: { utilization: 7, resets_at: null } } },
 };
 

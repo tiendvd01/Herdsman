@@ -75,14 +75,23 @@ pub async fn worktree_list(st: St<'_>, project_id: String) -> AppResult<Vec<git:
     git::linked_worktrees(Path::new(&project.path)).await
 }
 
-/// The models of a provider, in a project or anywhere.
+/// The models of a provider, in a project or anywhere, and the commands of a new session there.
 #[tauri::command]
 pub async fn model_catalog(st: St<'_>, project_id: Option<String>, provider: String) -> AppResult<serde_json::Value> {
-    let dir = match project_id {
-        Some(id) => store::project_get(&st.db.lock(), &id)?.path,
+    let engine = crate::providers::engine_of(&st.db.lock(), &provider)?;
+    let dir = match &project_id {
+        Some(id) => store::project_get(&st.db.lock(), id)?.path,
         None => st.data_dir.to_string_lossy().into_owned(),
     };
-    let mut catalog = crate::providers::probe(&st, &provider, &dir, &["models"], None).await?;
+    // Claude only names the skills that Herdsman adds to its sessions when it gets them here too. The models count without them.
+    let skills = match &project_id {
+        Some(id) if engine == "claude" => crate::project_skills::stage_for_question(&st, id, &provider).await.ok(),
+        _ => None,
+    };
+    let plugin = skills.as_ref().map(|folder| crate::project_skills::plugin_path(folder.path()));
+    let mut question = vec!["models"];
+    question.extend(plugin.as_deref().filter(|plugin| plugin.is_dir()).and_then(Path::to_str));
+    let mut catalog = crate::providers::probe(&st, &provider, &dir, &question, None).await?;
     let preferred = store::setting_get(&st.db.lock(), &format!("{provider}_model_preference"))?;
     catalog["current"] = json!(preferred);
     Ok(catalog)

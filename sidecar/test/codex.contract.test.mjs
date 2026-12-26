@@ -570,10 +570,14 @@ test('Codex lists and invokes readable project skills by folder and path', async
     return params.input;
   }
   await withSession(main, 'main', async (client, sock) => {
-    assert.deepEqual(await commands(client), {
+    const listed = await commands(client);
+    assert.deepEqual(listed, {
       compact: 'Compact context', shared: 'Main native definition', 'claude-only': 'Claude definition', linked: 'Linked definition',
       outside: 'Outside definition',
     });
+    // Before there is a session, the same skills are known.
+    const before = (await probes.models({ binary, cwd: main })).commands;
+    assert.deepEqual({ compact: 'Compact context', ...Object.fromEntries(before.map(({ name, description }) => [name, description])) }, listed);
     await invoke(client, '$shared from picker', native, 'shared');
     await invoke(client, '/linked by hand', linked, 'linked');
     const image = { media_type: 'image/png', data_b64: 'aW1hZ2U=' };

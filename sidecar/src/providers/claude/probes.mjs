@@ -1,6 +1,6 @@
 import { forkSession, query } from '@anthropic-ai/claude-agent-sdk';
 import { run } from '../../launch.mjs';
-import { InputQueue, modelOptions, resolveClaudeCodeExecutable } from './engine.mjs';
+import { InputQueue, mapCommands, modelOptions, resolveClaudeCodeExecutable } from './engine.mjs';
 
 /** Asks a CLI that gets no message, and ends it with the answer. */
 async function askClaude({ chosen, args, cwd }, runQuery, options, question) {
@@ -24,12 +24,15 @@ async function askClaude({ chosen, args, cwd }, runQuery, options, question) {
   }
 }
 
-export function probeClaudeModels(launch, runQuery = query) {
-  return askClaude(launch, runQuery, {}, async (stream) => {
+/** What a new session in this folder offers. `plugin` holds the skills that the app adds to it. */
+export function probeClaudeModels(launch, plugin, runQuery = query) {
+  const options = plugin ? { plugins: [{ type: 'local', path: plugin, skipMcpDiscovery: true }] } : {};
+  return askClaude(launch, runQuery, options, async (stream) => {
     const models = modelOptions(await stream.supportedModels());
     const defaultModel = models.find(({ value }) => value === 'default');
     return { models: models.filter(({ value }) => value !== 'default'), current: null,
-      default_model: defaultModel?.resolved_model ?? null, default_reasoning_efforts: defaultModel?.reasoning_efforts };
+      default_model: defaultModel?.resolved_model ?? null, default_reasoning_efforts: defaultModel?.reasoning_efforts,
+      commands: mapCommands(await stream.supportedCommands()) };
   });
 }
 
@@ -73,7 +76,7 @@ export const probes = {
       method: loggedIn ? METHODS[authMethod] ?? 'other' : null, home: configDirectory ?? null,
     };
   },
-  models: (launch) => probeClaudeModels(launch),
+  models: (launch, plugin) => probeClaudeModels(launch, plugin),
   usage: (launch) => probeClaudeUsage(launch),
   running: ({ binary }) => readJson(binary, ['agents', '--json']),
   /** Copies a conversation of this folder as far as it is written, also while its agent works. */

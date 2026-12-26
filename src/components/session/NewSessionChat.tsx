@@ -10,13 +10,21 @@ import { startSession } from '@/lib/actions';
 import { api } from '@/lib/api';
 import { findModel } from '@/lib/model';
 import { useNewSessionChats } from '@/lib/sessions';
-import type { PermissionMode, Project } from '@/lib/types';
+import type { PermissionMode, Project, Provider } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { chatProvider, isOn, TURN_ON, useProviderStore } from '@/stores/useProviderStore';
 import { NEW_SESSION, useUiStore, type NewSession } from '@/stores/useUiStore';
 import { HerdDrawing } from './HerdDrawing';
 import { BasePicker, PlacePicker, usePlace } from './PlacePicker';
 import { StartSteps } from './StartSteps';
+
+/** What the user last chose in a session of this provider. */
+const useSaved = ({ id, engine }: Provider, choice: 'permission_mode' | 'reasoning_effort') => useQuery({
+  queryKey: ['settings', `${id}_${choice}_preference`],
+  queryFn: () => api.settingsGet(`${id}_${choice}_preference`),
+  enabled: engine !== 'echo',
+  staleTime: 0,
+});
 
 export function NewSessionChat(props: { project: Project; visible?: boolean }) {
   const { current } = useNewSessionChats(props.project.id);
@@ -44,13 +52,8 @@ function Chat({ chat, project, visible = true }: { chat: string; project: Projec
     if (written && usable && !chosen.provider) useUiStore.getState().setNewSession(chat, { provider: provider.id });
   }, [chat, chosen.provider, provider.id, usable, written]);
   const catalog = useModelCatalog(project.id, provider, usable);
-  const modeSetting = `${provider.id}_permission_mode_preference`;
-  const savedMode = useQuery({
-    queryKey: ['settings', modeSetting],
-    queryFn: () => api.settingsGet(modeSetting),
-    enabled: engine !== 'echo',
-    staleTime: 0,
-  });
+  const savedMode = useSaved(provider, 'permission_mode');
+  const savedEffort = useSaved(provider, 'reasoning_effort').data;
   // New sessions take the saved mode, else DEFAULT_MODE in src-tauri/src/store.rs.
   const defaultMode = savedMode.isSuccess ? (savedMode.data ?? 'auto') as PermissionMode : null;
   const inUse = mode || defaultMode;
@@ -60,6 +63,7 @@ function Chat({ chat, project, visible = true }: { chat: string; project: Projec
   const efforts = (!model && !preferredModel && catalog.data?.default_reasoning_efforts)
     || findModel(model || defaultModel, models)?.reasoning_efforts || [];
   const { place } = where;
+  const worktree = place?.kind === 'worktree' ? place.path : undefined;
 
   return (
     <div data-slot="chat" className="flex min-h-0 flex-1 flex-col">
@@ -88,7 +92,8 @@ function Chat({ chat, project, visible = true }: { chat: string; project: Projec
           )}
       </div>
       <Composer visible={visible} disabled={starting} launch={{
-        draftKey: chat,
+        draftKey: chat, engine, catalog,
+        folder: { projectId: project.id, path: worktree ?? project.path, worktree },
         onSend: place && usable && !project.missing ? (prompt) => void startSession(qc, project.id, chat, place, prompt) : undefined,
         controls: <>
           <PlacePicker where={where} disabled={starting || project.missing} open={picking} onOpenChange={setPicking}
@@ -101,6 +106,8 @@ function Chat({ chat, project, visible = true }: { chat: string; project: Projec
             // The default stays unset, so that it can still change before the session starts.
             onModel={(value) => choose({ model: value === (findModel(defaultModel, models)?.value ?? defaultModel) ? '' : value, effort: '' })}
             efforts={efforts} effort={effort || null} onEffort={(value) => choose({ effort: value ?? '' })}
+            // The session starts with the default model, and takes the saved level when that model has it.
+            defaultEffort={!model && efforts.some(({ value }) => value === savedEffort) ? savedEffort : null}
             fast={chosen.fast} onFast={(fast) => choose({ fast })}
             mode={inUse} permissions={engine !== 'echo' && (
               // Bypass is only turned on from a session, behind its confirmation. Here it can only stay the default.
