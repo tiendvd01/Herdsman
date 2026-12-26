@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { create } from 'zustand';
 import { Content as DialogContent } from '@radix-ui/react-dialog';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Bot, ChevronDown, ChevronUp, Square, Terminal, X } from 'lucide-react';
@@ -9,6 +10,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { StatusDot } from '@/components/ui/status-dot';
 import { SubagentDetail } from '@/components/panels/SubagentDetail';
 import { AgentStatus, hcSubagentStatus } from '@/components/panels/SubagentTrace';
+import { leaveDetails } from '@/components/session/details/DetailsBlock';
 import { api, errMsg } from '@/lib/api';
 import { qk } from '@/lib/queries';
 import { currentZoomFactor } from '@/lib/uiZoom';
@@ -60,20 +62,18 @@ function terminalTasks(nodes: AgentNode[]): Task[] {
   }, ...terminalTasks(node.children)]);
 }
 
-export function SessionTasks({ session, items, workers = [], pill = true }: {
-  session: Session;
-  /** False while the details show the tasks. The sheet of a task stays here. */
-  pill?: boolean;
-  items?: Item[];
-  workers?: OrchestrationWorker[];
-}) {
-  const [expanded, setExpanded] = useState(false);
-  const [open, setOpen] = useState(false);
-  const [selected, setSelected] = useState<Task>();
+/** The task that the sheet of a session shows, by session. The details open it too, from outside of the conversation. */
+const useTaskSheets = create<Record<string, { task: Task; open: boolean; opener: HTMLElement } | undefined>>(() => ({}));
+
+function openTask(sessionId: string, task: Task, opener: HTMLElement) {
+  useTaskSheets.setState({ [sessionId]: { task, open: true, opener } });
+  leaveDetails();
+}
+
+/** The subagents and background tasks of a session. While `expanded`, commands that have ended stay until the next message. */
+export function useSessionTasks({ session, items, expanded }: { session: Session; items?: Item[]; expanded: boolean }) {
+  const selected = useTaskSheets((s) => s[session.id]?.task);
   const [observed, setObserved] = useState<{ turnKey?: string; commands: BackgroundCommands }>();
-  const rosterId = useId();
-  const opener = useRef<HTMLButtonElement | null>(null);
-  const summary = useRef<HTMLButtonElement>(null);
   const tree = useQuery({
     queryKey: qk.agentTree(session.id),
     queryFn: () => api.agentTree(session.id),
@@ -110,6 +110,7 @@ export function SessionTasks({ session, items, workers = [], pill = true }: {
   // Codex only lists live commands. Keep visible rows so the transcript can supply their final status.
   const liveCommands = items ? background.data : undefined;
   useEffect(() => {
+    if (!expanded) setObserved(undefined);
     if (!expanded || !liveCommands?.length) return;
     setObserved((previous) => {
       const earlier = previous?.turnKey === turnKey ? previous?.commands ?? [] : [];
@@ -136,6 +137,53 @@ export function SessionTasks({ session, items, workers = [], pill = true }: {
     { label: 'Subagents', name: 'subagent', Icon: Bot, entries: roster.filter(isSubagent) },
     { label: 'Background tasks', name: 'background task', Icon: Terminal, entries: roster.filter((entry) => !isSubagent(entry)) },
   ];
+  return { tasks, active, groups, tree, background };
+}
+
+type TaskGroups = ReturnType<typeof useSessionTasks>['groups'];
+
+/** Each entry opens the sheet of its task, which `SessionTasks` shows in the conversation. */
+export function TaskGroupList({ sessionId, groups, headings = false }: { sessionId: string; groups: TaskGroups; headings?: boolean }) {
+  return groups.map(({ label, Icon, entries }) => entries.length > 0 && (
+    <div key={label} className={cn(headings && 'not-first:mt-1 not-first:border-t not-first:border-border not-first:pt-1')}>
+      {headings && <div className="px-2 py-1 font-display text-[15px] font-extrabold">{label}</div>}
+      <ul aria-label={label}>
+        {entries.map((entry) => (
+          <li key={entry.key}>
+            <Button type="button" variant="ghost" size="sm" className="w-full justify-start gap-2 px-2"
+              aria-haspopup="dialog" onClick={(event) => openTask(sessionId, entry, event.currentTarget)}>
+              <span aria-hidden="true">
+                {isSubagent(entry) ? <StatusDot status={activityRobot[entry.status] ?? 'idle'} label="" className="size-5!" /> : <Icon className={cn(entry.status === 'running' && 'text-st-working')} />}
+              </span>
+              <span className={cn('min-w-0 flex-1 truncate text-left', !isSubagent(entry) && 'font-mono text-xs')}
+                title={entry.label}>{entry.label}</span>
+              {' '}
+              <AgentStatus status={entry.status} />
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  ));
+}
+
+export function SessionTasks({ session, items, workers = [], pill = true }: {
+  session: Session;
+  /** False while the details show the tasks. The sheet of a task stays here. */
+  pill?: boolean;
+  items?: Item[];
+  workers?: OrchestrationWorker[];
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const sheet = useTaskSheets((s) => s[session.id]);
+  const open = !!sheet?.open;
+  const selected = sheet?.task;
+  const rosterId = useId();
+  const summary = useRef<HTMLButtonElement>(null);
+  // A command that ends while its sheet is open keeps its status, also when the details opened it.
+  const { tasks, active, groups, tree, background } = useSessionTasks({ session, items, expanded: expanded || open || !pill });
+  useEffect(() => () => useTaskSheets.setState({ [session.id]: undefined }), [session.id]);
+
   const counts = groups.flatMap(({ name, entries }) => {
     const count = entries.filter(isActive).length;
     return count ? [countLabel(count, name)] : [];
@@ -149,17 +197,18 @@ export function SessionTasks({ session, items, workers = [], pill = true }: {
     const count = finishedWorkers.filter(({ state }) => state === outcome).length;
     return count ? [`${countLabel(count, 'worker')} ${label}`] : [];
   }));
-  const showRoster = pill && (finishedWorkers.length > 0 || active.length > 0 || (expanded && roster.length > 0));
+  const showRoster = pill && (finishedWorkers.length > 0 || active.length > 0 || (expanded && groups.some(({ entries }) => entries.length > 0)));
 
   function toggleRoster() {
-    if (expanded) setObserved(undefined);
     setExpanded(!expanded);
   }
 
   if (!showRoster && !task) return null;
 
   return (
-    <Dialog modal={false} open={open} onOpenChange={setOpen}>
+    <Dialog modal={false} open={open} onOpenChange={(next) => {
+      if (sheet) useTaskSheets.setState({ [session.id]: { ...sheet, open: next } });
+    }}>
       {showRoster && (
         // Reversed, so the roster shows above the summary and still follows it in focus order.
         // Near-zero shrink weight: the requests above give up their room first, then this shrinks to the
@@ -191,31 +240,7 @@ export function SessionTasks({ session, items, workers = [], pill = true }: {
                   </ul>
                 </div>
               )}
-              {groups.map(({ label, Icon, entries }) => entries.length > 0 && (
-                <div key={label} className="not-first:mt-1 not-first:border-t not-first:border-border not-first:pt-1">
-                  <div className="px-2 py-1 font-display text-[15px] font-extrabold">{label}</div>
-                  <ul aria-label={label}>
-                    {entries.map((entry) => (
-                      <li key={entry.key}>
-                        <Button type="button" variant="ghost" size="sm" className="w-full justify-start gap-2 px-2"
-                          aria-haspopup="dialog" onClick={(event) => {
-                            opener.current = event.currentTarget;
-                            setSelected(entry);
-                            setOpen(true);
-                          }}>
-                          <span aria-hidden="true">
-                            {isSubagent(entry) ? <StatusDot status={activityRobot[entry.status] ?? 'idle'} label="" className="size-5!" /> : <Icon className={cn(entry.status === 'running' && 'text-st-working')} />}
-                          </span>
-                          <span className={cn('min-w-0 flex-1 truncate text-left', !isSubagent(entry) && 'font-mono text-xs')}
-                            title={entry.label}>{entry.label}</span>
-                          {' '}
-                          <AgentStatus status={entry.status} />
-                        </Button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
+              <TaskGroupList sessionId={session.id} groups={groups} headings />
             </div>
           )}
         </div>
@@ -223,8 +248,10 @@ export function SessionTasks({ session, items, workers = [], pill = true }: {
       {task && selected && (
         <TaskSheet key={JSON.stringify([task.key, selected.turnId])} task={task} expectedTurnId={selected.turnId}
           sessionId={session.id} open={open} restoreFocus={() => {
-          const button = opener.current?.isConnected ? opener.current : summary.current;
-          button?.focus();
+          const now = useTaskSheets.getState()[session.id];
+          // Another task took the place of this one, and its sheet has the focus.
+          if (now?.open) return;
+          (now?.opener.isConnected ? now.opener : summary.current)?.focus();
         }} onStopped={() => {
           if (task.terminal) void tree.refetch();
           if (task.background) void background.refetch();
@@ -290,7 +317,8 @@ function TaskSheet({ task, expectedTurnId, sessionId, open, restoreFocus, onStop
         onInteractOutside={(event) => {
           const { originalEvent } = event.detail;
           const chat = content.current?.closest('[data-slot="chat"]');
-          if (originalEvent.type !== 'pointerdown' || (event.target instanceof Node && chat?.contains(event.target))) {
+          const inDetails = event.target instanceof Element && event.target.closest('[data-slot="session-details"]');
+          if (originalEvent.type !== 'pointerdown' || inDetails || (event.target instanceof Node && chat?.contains(event.target))) {
             event.preventDefault();
           } else {
             dismissedByPointer.current = true;

@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Message, MessageContent } from '@/components/ui/message';
 import { toast } from '@/components/ui/toast';
+import { leaveDetails } from '@/components/session/details/DetailsBlock';
 import { openSession } from '@/lib/actions';
 import { api, errMsg } from '@/lib/api';
 import type { OrchestrationWorker } from '@/lib/types';
@@ -29,6 +30,7 @@ export function useOpenWorker(sessionId: string, dispatchId: string) {
     mutationFn: async (showChanges: boolean) => {
       const session = await api.orchestrationOpenWorker(sessionId, dispatchId);
       await openSession(client, session);
+      leaveDetails();
       if (showChanges) usePanelStore.getState().openDiff(session.id);
     },
     onError: (error) => toast(errMsg(error), 'error'),

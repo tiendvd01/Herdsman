@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowUpRight, MessageSquare, Square } from 'lucide-react';
+import { create } from 'zustand';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -28,6 +29,9 @@ const dot: Partial<Record<OrchestrationWorker['state'], SessionStatus>> = {
 
 const actionLabel = 'hidden @[36rem]:inline';
 
+/** The follow-ups that the user writes, by worker: the list can move between the conversation and the details meanwhile. */
+const useFollowUps = create<Record<string, { id: string; text: string } | undefined>>(() => ({}));
+
 function Elapsed({ since }: { since: number }) {
   return <span className="tabular-nums"> · {formatElapsed(useElapsed(since))}</span>;
 }
@@ -42,11 +46,18 @@ export function WorkerStrip({ sessionId, workers }: { sessionId: string; workers
           <span className="font-display text-[15px] font-extrabold">Workers</span>
           <span className="text-xs text-muted-foreground">{active.length} / {WORKER_LIMIT} active</span>
         </div>
-        <ul className="@container divide-y divide-border border-t border-border">
-          {active.map((worker) => <ActiveWorker key={worker.id} sessionId={sessionId} worker={worker} />)}
-        </ul>
+        <div className="border-t border-border"><ActiveWorkers sessionId={sessionId} workers={active} /></div>
       </div>
     </section>
+  );
+}
+
+/** `workers`: only those that have not ended. */
+export function ActiveWorkers({ sessionId, workers }: { sessionId: string; workers: OrchestrationWorker[] }) {
+  return (
+    <ul aria-label="Active workers" className="@container divide-y divide-border">
+      {workers.map((worker) => <ActiveWorker key={worker.id} sessionId={sessionId} worker={worker} />)}
+    </ul>
   );
 }
 
@@ -54,12 +65,18 @@ function ActiveWorker({ sessionId, worker }: { sessionId: string; worker: Orches
   const { id, title, state, worker_session_id: workerSession } = worker;
   const { name } = useProvider(worker.provider_id, worker.engine);
   const open = useOpenWorker(sessionId, id);
-  const [draft, setDraft] = useState<{ id: string; text: string }>();
+  const draft = useFollowUps((s) => s[id]);
+  const setDraft = (next?: { id: string; text: string }) => useFollowUps.setState({ [id]: next });
   const [confirming, setConfirming] = useState(false);
   const messageButton = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const writing = !!draft;
-  useEffect(() => { if (writing) input.current?.focus(); }, [writing]);
+  // The details over the conversation show the same worker again: only the list with the pressed button takes the focus.
+  const pressed = useRef(false);
+  useEffect(() => {
+    if (writing && pressed.current) input.current?.focus();
+    pressed.current = false;
+  }, [writing]);
 
   function closeDraft() {
     // Leave the focus alone when the user already moved on while the message was being sent.
@@ -70,8 +87,9 @@ function ActiveWorker({ sessionId, worker }: { sessionId: string; worker: Orches
   const send = useMutation({
     mutationFn: ({ id: messageId, text }: { id: string; text: string }) =>
       api.sessionPromptQueue(workerSession!, { kind: 'enqueue', message_id: messageId, text: text.trim(), images: [] }),
-    onSuccess: () => {
-      closeDraft();
+    onSuccess: (_, sent) => {
+      // The list can have moved while this was sent, and the user can write the next one there.
+      if (useFollowUps.getState()[id]?.id === sent.id) closeDraft();
       toast(`Message sent to “${title}”.`);
     },
   });
@@ -85,24 +103,29 @@ function ActiveWorker({ sessionId, worker }: { sessionId: string; worker: Orches
   const started = state !== 'starting';
 
   return (
-    <li className="flex flex-wrap items-center gap-x-2 gap-y-1 py-1.5 pr-2 pl-3">
+    // Too narrow for the buttons beside the text, they share the line of the title and the rest goes below it.
+    <li className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2 py-1.5 @[20rem]:pl-3">
       <StatusDot status={dot[state] ?? 'working'} label="" className="size-6" />
-      <div className="min-w-40 flex-1">
-        <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
-          <span className="max-w-full truncate font-semibold" title={title}>{title}</span>
-          <span className="text-xs text-muted-foreground">
+      <div className="contents min-w-40 flex-1 @[20rem]:block">
+        <div className="contents flex-wrap items-baseline gap-x-2 text-sm @[20rem]:flex">
+          <span className="order-1 max-w-full flex-1 truncate font-semibold @[20rem]:flex-initial" title={title}>{title}</span>
+          <span className="order-3 basis-full pl-8 text-xs text-muted-foreground @[20rem]:basis-auto @[20rem]:pl-0">
             {name}{worker.model && ` · ${formatModel(worker.model)}`}{' · '}
             <span className={cn(needsUser && 'font-semibold text-foreground')}>{workerStatusLabel[state]}</span>
             {worker.started_at !== null && <Elapsed since={worker.started_at} />}
           </span>
         </div>
-        {worker.note && <p className="truncate text-xs text-muted-foreground" title={worker.note}>{worker.note}</p>}
+        {worker.note && <p className="order-4 basis-full truncate pl-8 text-xs text-muted-foreground @[20rem]:pl-0" title={worker.note}>{worker.note}</p>}
       </div>
-      <div className="flex shrink-0 gap-1">
+      <div className="order-2 flex shrink-0 gap-1">
         {started && workerSession && (
           <Tooltip content="Send a follow-up">
             <Button ref={messageButton} size="xs" variant="ghost" aria-expanded={writing} aria-label={`Message ${title}`}
-              onClick={() => draft ? closeDraft() : setDraft({ id: crypto.randomUUID(), text: '' })}>
+              onClick={() => {
+                if (draft) return closeDraft();
+                pressed.current = true;
+                setDraft({ id: crypto.randomUUID(), text: '' });
+              }}>
               <MessageSquare aria-hidden="true" /> <span className={actionLabel}>Message</span>
             </Button>
           </Tooltip>
@@ -124,7 +147,7 @@ function ActiveWorker({ sessionId, worker }: { sessionId: string; worker: Orches
         )}
       </div>
       {draft && (
-        <form className="flex basis-full flex-wrap items-center gap-2" onSubmit={(event) => {
+        <form className="order-5 flex basis-full flex-wrap items-center gap-2" onSubmit={(event) => {
           event.preventDefault();
           if (draft.text.trim() && !send.isPending) send.mutate(draft);
         }} onKeyDown={(event) => {
