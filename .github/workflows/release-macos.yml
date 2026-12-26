@@ -19,8 +19,12 @@ jobs:
         with:
           version: '12.18.0'
       - uses: dtolnay/rust-toolchain@stable
-      - name: Verify the release tag
-        run: node -e 'if (process.env.GITHUB_REF_NAME !== "v" + require("./src-tauri/tauri.conf.json").version) process.exit(1)'
+      # The app shows the version of this file, and the updater compares it.
+      - name: Take the version from the tag
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::The tag must look like v1.2.3, not $GITHUB_REF_NAME"; exit 1; }
+          jq --arg version "${GITHUB_REF_NAME#v}" '.version = $version' src-tauri/tauri.conf.json > "$RUNNER_TEMP/tauri.conf.json"
+          mv "$RUNNER_TEMP/tauri.conf.json" src-tauri/tauri.conf.json
       - run: pnpm install --frozen-lockfile
       - name: Check agent contracts
         env:
