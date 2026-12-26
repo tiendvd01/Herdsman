@@ -168,10 +168,10 @@ function PanelTabs({ view, session, folder, maximized, visible, pullRequestsByPr
             </DropdownMenuContent>
           </DropdownMenu>
         )}
-        <Button variant="muted" size="icon" className="ml-auto shrink-0" aria-label={maximized ? 'Restore side panel' : 'Maximize side panel'}
+        <Button variant="muted" size="icon-sm" className="ml-auto shrink-0" aria-label={maximized ? 'Restore side panel' : 'Maximize side panel'}
           title={maximized ? 'Restore side panel (Esc)' : 'Maximize side panel'}
           onClick={() => useUiStore.getState().setPanelMaximized(!maximized)}>
-          {maximized ? <Minimize2 className="size-[15px]" /> : <Maximize2 className="size-[15px]" />}
+          {maximized ? <Minimize2 /> : <Maximize2 />}
         </Button>
       </div>
       {active && view !== undefined ? (
