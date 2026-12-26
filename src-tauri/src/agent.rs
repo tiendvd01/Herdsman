@@ -106,6 +106,9 @@ async fn spawn_with_skills(
     if recovered {
         argv.push("--metadata-recovered".into());
     }
+    if s.side_of.is_some() {
+        argv.push("--side-chat".into());
+    }
     // hc starts the sidecar with the hc server's environment, not ours, so pass the login shell PATH.
     if let Ok(path) = std::env::var("PATH") {
         argv.extend(["--path".into(), path]);
@@ -343,14 +346,13 @@ async fn exchange_agent_hello(
 }
 
 async fn send_command(stream: UnixStream, sid: &str, provider: &str, mut cmd: Value) -> AppResult<Value> {
-    let timeout_seconds = if matches!(cmd["cmd"].as_str(), Some("side_question" | "edit_prompt")) { 120 } else { 15 };
+    let timeout_seconds = if cmd["cmd"] == "edit_prompt" { 120 } else { 15 };
     let (r, mut w) = stream.into_split();
     let mut reader = BufReader::new(r);
     let expected_reply = match cmd["cmd"].as_str() {
         Some("list_models") => "models",
         Some("list_commands") => "commands",
         Some("fork_session" | "fork_session_at") => "forked",
-        Some("side_question") => "side_answer",
         Some("read_subagent_output") => "subagent_output",
         Some("list_background_tasks") => "background_tasks",
         _ => "ack",
@@ -883,7 +885,8 @@ fn refresh_session_titles(st: &AppState, untitled: &mut HashMap<PathBuf, SystemT
     let mut changed = false;
 
     for session in sessions {
-        if session.title.is_some() && !session.title_from_prompt {
+        // Claude's title of a side chat is the one of the conversation that it copied.
+        if session.side_of.is_some() || (session.title.is_some() && !session.title_from_prompt) {
             continue;
         }
         // Read persisted titles even when the session view is closed.

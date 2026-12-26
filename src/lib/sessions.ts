@@ -1,8 +1,10 @@
 // The sessions of a project as the UI shows them: their names, their order, and which one is on view.
+import { useLayoutEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useShallow } from 'zustand/react/shallow';
 import { newSessionChats, newSessionKey, useUiStore } from '@/stores/useUiStore';
 import { api } from './api';
-import { qk, useProjects, useSessionList } from './queries';
+import { qk, useProjects, useSessionList, useSideChats } from './queries';
 import type { Folder, Session, SessionStatus, Worktree } from './types';
 
 /** A session has no title before its first message. */
@@ -55,6 +57,29 @@ export function useSessionOnView(projectId: string | null): Session | null | und
   if (entry && (session || !opened.isError)) return session;
   if (!projectId || !sessions) return undefined;
   return sessionGroups(sessions.filter(({ project_id }) => project_id === projectId))[0]?.session ?? null;
+}
+
+/** Whether the user can open a side chat, which starts from the conversation. A session has its title from its first message. */
+export const hasSideChats = ({ engine, title, side_of, folder_missing }: Session) =>
+  engine === 'claude' && !!title && !side_of && !folder_missing;
+
+/** The side chats of a session that wait for the user. */
+export function useWaitingSideChats(sessionId: string) {
+  const { data: chats = [] } = useSideChats();
+  return useUiStore(useShallow((s) => chats.filter(({ id, side_of, status }) =>
+    side_of === sessionId && (s.statuses[id]?.state ?? status) === 'blocked')));
+}
+
+/** The user sees the result of a finished turn when the session is on view and the window has the focus. */
+export function useSeen(session: Session | undefined, onView: boolean) {
+  const status = useUiStore((s) => onView && session ? s.statuses[session.id] : undefined);
+  useLayoutEffect(() => {
+    if (!onView || !session) return;
+    const acknowledge = () => useUiStore.getState().acknowledgeCompletion(session);
+    if (document.hasFocus()) acknowledge();
+    window.addEventListener('focus', acknowledge);
+    return () => window.removeEventListener('focus', acknowledge);
+  }, [onView, session, status]);
 }
 
 /** The project on view, what is on view in it, and the folder that the files, Git and the terminals show for it. */

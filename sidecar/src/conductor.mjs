@@ -11,6 +11,17 @@ What you write between tool calls is folded away when your turn ends, except rig
 - show_message shows Markdown at once. Use it only for what the user must read and your reply at the end will not hold, such as a draft that you go on to use. Do not repeat it in your reply.
 - show_page shows an HTML page that you made, for what Markdown cannot show well, such as an interactive mockup or designs to compare.`;
 
+/**
+ * Goes in front of the first message of a side chat. Not with the instructions: Claude Code keeps those of the copied
+ * conversation, and other ones would cost its prompt cache.
+ */
+export const SIDE_CHAT_NOTE = `<system-reminder>
+From here on you are in a side chat, which the user opened beside the session that you know so far. The session goes on without you, maybe at this moment and in this same folder, and sees nothing of what is said here.
+- Answer what the user asks here. Do not go on with the work of the session or do it again, also when its last message has no answer yet or a command there has no result.
+- Change files only when the user asks for it here, because the session can be working on them.
+- Do not start workers.
+</system-reminder>`;
+
 // Standing instructions for every session that can start workers. A worker does not get them.
 export const CONDUCTOR_PROMPT = `# Working in Herdsman
 

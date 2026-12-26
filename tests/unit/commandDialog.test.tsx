@@ -47,7 +47,7 @@ const deploy = testSession({ id: 's3', project_id: 'p2', title: 'Deploy preview'
 /** A closed session is not in the list; only the search finds it. */
 const closedSession = testSession({ id: 's2', project_id: 'p1', title: 'Old rewrite', work_dir: '/local', listed: false, status: 'done' });
 const hits: SearchHit[] = [login, closedSession, deploy].map(({ id, project_id, title }) => ({
-  session_id: id, seq: 1, snippet: 'Shared content', session_title: title,
+  session_id: id, seq: 1, snippet: 'Shared content', session_title: title, side_chat: false,
   project_id, project_name: projects.find((project) => project.id === project_id)!.name,
 }));
 

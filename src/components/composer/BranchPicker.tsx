@@ -3,7 +3,7 @@ import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/
 import { Check, ChevronDown, GitBranch } from 'lucide-react';
 import { activeSessions } from '@/lib/actions';
 import { api, errMsg } from '@/lib/api';
-import { qk, sessionListQuery } from '@/lib/queries';
+import { qk, sessionListQuery, sideChatsQuery } from '@/lib/queries';
 import type { Folder } from '@/lib/types';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
@@ -73,8 +73,8 @@ export function BranchPicker({ folder, label, current }: { folder: Folder; label
     if (picking.current) return;
     picking.current = true;
     try {
-      const [peers, sessions] = await Promise.all([api.sessionCheckoutPeers(folder), qc.fetchQuery(sessionListQuery)]);
-      const agents = activeSessions(sessions.filter(({ id }) => peers.includes(id))).length;
+      const [peers, sessions, sideChats] = await Promise.all([api.sessionCheckoutPeers(folder), qc.fetchQuery(sessionListQuery), qc.fetchQuery(sideChatsQuery)]);
+      const agents = activeSessions([...sessions, ...sideChats].filter(({ id }) => peers.includes(id))).length;
       if (agents > 0) setPending({ branch, agents });
       else switchTo(branch);
     } catch (error) {

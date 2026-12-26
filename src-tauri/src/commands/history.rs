@@ -134,7 +134,9 @@ async fn search_claude(st: &AppState, query: String, project_id: Option<String>)
         .collect();
     tokio::task::spawn_blocking(move || {
         let project_of = |hit: &ClaudeHit| conversations.project_of("claude", &hit.claude_session_id, hit.cwd.as_deref());
-        let include = |hit: &ClaudeHit| project_id.as_deref()
+        // A side chat starts with a copy of the conversation, which is found where it was held.
+        let copy = |hit: &ClaudeHit| conversations.session("claude", &hit.claude_session_id).is_some_and(|session| session.side_of.is_some());
+        let include = |hit: &ClaudeHit| !copy(hit) && project_id.as_deref()
             .is_none_or(|id| project_of(hit).is_some_and(|project| project.id == id));
         let (hits, _) = claude_history::search(&roots, &query, 50, include);
         hits.into_iter().map(|mut hit| {
@@ -179,7 +181,8 @@ fn stored_history(db: &rusqlite::Connection, query: &str, project_id: Option<&st
     } else {
         Some(store::search(db, query, project_id, i64::MAX)?.into_iter().map(|hit| (hit.session_id, hit.snippet)).collect())
     };
-    let sessions = store::session_all(db)?.into_iter().filter(|session| project_id.is_none_or(|id| id == session.project_id));
+    let sessions = store::session_all(db)?.into_iter()
+        .filter(|session| session.side_of.is_none() && project_id.is_none_or(|id| id == session.project_id));
     Ok(sessions.filter_map(|session| {
         let snippet = match &matches {
             Some(matches) => Some(matches.get(&session.id)?.clone()),
@@ -513,7 +516,7 @@ mod retained_session_tests {
         let off = json!({"enabled": false}).as_object().unwrap().clone();
         crate::providers::change(&st, &spare, off).await.unwrap();
         let id = |n: u8| format!("0000000{n}-89ab-cdef-0123-456789abcdef");
-        for (folder, n) in [("personal", 1), ("personal", 2), ("spare", 3)] {
+        for (folder, n) in [("personal", 1), ("personal", 2), ("spare", 3), ("personal", 4)] {
             let project = root.join(folder).join("projects/-project");
             std::fs::create_dir_all(&project).unwrap();
             std::fs::write(project.join(format!("{}.jsonl", id(n))), json!({"type": "user", "message": {"content": "Fix it"}}).to_string()).unwrap();
@@ -522,6 +525,8 @@ mod retained_session_tests {
         let project = store::project_add(&st.db.lock(), "project", root.to_str().unwrap()).unwrap();
         let session = store::session_insert(&st.db.lock(), &Folder::project(&project), &work, "ask", None).unwrap();
         store::session_set_field(&st.db.lock(), &session.id, "engine_session_id", Some(&id(2))).unwrap();
+        // The fourth one is a copy of it.
+        store::side_chat_insert(&st.db.lock(), &session, &id(4), "ask", None).unwrap();
 
         let found = search_claude(&st, String::new(), None).await.unwrap();
         let mut hits: Vec<_> = found.into_iter().map(|view| (view.hit.claude_session_id, view.hit.provider_id, view.session_id)).collect();
@@ -718,6 +723,7 @@ mod retained_session_tests {
         }], &old.id, 1).unwrap();
         let other = store::project_add(&db, "Other", "/other").unwrap();
         let foreign = store::session_insert(&db, &Folder::project(&other), "echo", "ask", Some("Historical conversation")).unwrap();
+        store::side_chat_insert(&db, &old, "copy", "ask", None).unwrap();
         let ids = |sessions: &[&Session]| sessions.iter().map(|session| session.id.clone()).collect::<HashSet<_>>();
         let found = |query: &str, project_id: Option<&str>| {
             stored_history(&db, query, project_id).unwrap().into_iter().map(|entry| entry.session.id).collect::<HashSet<_>>()

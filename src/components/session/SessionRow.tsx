@@ -13,11 +13,11 @@ import { TruncatedText } from '@/components/ui/truncated-text';
 import { useDrafts } from '@/components/composer/Composer';
 import { discardDraft, listSession, openSession, requestClose, showNewSession } from '@/lib/actions';
 import { api, errMsg } from '@/lib/api';
-import { sessionTime, sessionTitle } from '@/lib/sessions';
+import { sessionTime, sessionTitle, useWaitingSideChats } from '@/lib/sessions';
 import type { Session } from '@/lib/types';
 import { cn, timeAgo, timeShort } from '@/lib/utils';
 import { chatProvider, useProviderStore } from '@/stores/useProviderStore';
-import { NEW_SESSION, isAsleep, shownStatus, useUiStore } from '@/stores/useUiStore';
+import { NEW_SESSION, robotState, useUiStore } from '@/stores/useUiStore';
 import { placeIcon, usePlace } from './PlacePicker';
 import { SessionMenu } from './SessionMenu';
 
@@ -47,8 +47,8 @@ export function SessionRow({ session, place, pull, onView, toggle }: {
   const closing = useUiStore((s) => !!s.closing[session.id]);
   const title = sessionTitle(session);
   const time = sessionTime(session);
-  const shown = shownStatus(session, live, viewed);
-  const state = shown === 'idle' && isAsleep(session, live) ? 'asleep' : shown;
+  const asksAside = useWaitingSideChats(session.id).length > 0;
+  const state = asksAside ? 'blocked' : robotState(session, live, viewed);
   const PlaceIcon = session.worktree ? GitBranch : Folder;
   const pullState = pull && PULL_STATE[pull.state === 'OPEN' && pull.isDraft ? 'DRAFT' : pull.state];
   const select = () => useUiStore.getState().showSession(session.project_id, session.id);
@@ -63,7 +63,7 @@ export function SessionRow({ session, place, pull, onView, toggle }: {
             <TruncatedText className="min-w-0 flex-1 truncate">{title}</TruncatedText>
             {' '}
             {closing ? <Spinner label="Settling session" className={BUSY} />
-              : <StatusDot status={state} label={state === 'idle' ? '' : undefined} className={ROBOT} />}
+              : <StatusDot status={state} label={state === 'idle' ? '' : asksAside && live?.state !== 'blocked' ? 'A side chat waits for you' : undefined} className={ROBOT} />}
           </button>
           {toggle}
           <span className="grid shrink-0 items-center justify-items-end *:col-start-1 *:row-start-1">

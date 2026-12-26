@@ -10,7 +10,7 @@ vi.mock('@/lib/api', () => ({
     sessionPermission: vi.fn(),
     sessionPromptQueue: vi.fn(),
     sessionInterrupt: vi.fn(async () => undefined),
-    sessionSideQuestion: vi.fn(async () => 'It keeps the old files.'),
+    sideChatOpen: vi.fn(),
     sessionListCommands: vi.fn(async () => ({ commands: [{ name: 'review', description: 'Review', argument_hint: '', builtin: true }] })),
   },
   errMsg: (error: Error) => error.message,
@@ -398,20 +398,23 @@ it('sends a pick also when the user leaves the session at once', async () => {
   expect(answer).toHaveBeenCalledExactlyOnceWith('s1', request, 'allow', { answers: { 'Which API?': ['New'] } });
 });
 
-it('takes a command as an answer, except for a side question', async () => {
+it('takes a command as an answer, except for one that opens a side chat', async () => {
   setComposerDraft('s1', 'Then run the tests');
   show();
   ask(question('Which API?', ['Old', 'New']));
   type(answerBox(), '/');
-  expect(screen.getAllByRole('option').map(({ textContent }) => textContent)).toEqual([expect.stringContaining('/btw')]);
+  expect(screen.getAllByRole('option').map(({ textContent }) => textContent)).toEqual([expect.stringContaining('/side'), expect.stringContaining('/btw')]);
   type(answerBox(), '/btw what does New change?');
   expect(button('Ask')).toBeTruthy();
-  vi.mocked(api.sessionSideQuestion).mockReturnValueOnce(new Promise(() => {}));
+  let fail!: (error: Error) => void;
+  vi.mocked(api.sideChatOpen).mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
   await press(answerBox(), 'Enter');
-  expect(api.sessionSideQuestion).toHaveBeenCalledExactlyOnceWith('s1', 'what does New change?');
-  // Cleared before the answer arrives, so that a pick cannot set the side question aside into the message.
+  expect(api.sideChatOpen).toHaveBeenCalledExactlyOnceWith('s1');
+  // Cleared before the side chat is there, so that a pick cannot set the question for it aside into the message.
   expect(answerBox().value).toBe('');
   expect(answer).not.toHaveBeenCalled();
+  await act(async () => fail(new Error('Claude is offline.')));
+  expect(answerBox().value).toBe('/btw what does New change?');
 
   type(answerBox(), '/clear');
   await press(answerBox(), 'Enter');

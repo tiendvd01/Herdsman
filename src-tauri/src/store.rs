@@ -32,6 +32,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0022_providers.sql"),
     include_str!("../migrations/0023_usage.sql"),
     include_str!("../migrations/0024_drop_pull_request_events.sql"),
+    include_str!("../migrations/0025_side_chats.sql"),
 ];
 
 pub fn now_ms() -> i64 {
@@ -268,6 +269,8 @@ pub struct Session {
     pub ended_at: Option<i64>,
     /// The session that started this one as a worker.
     pub coordinator_id: Option<String>,
+    /// The session beside which this one is a side chat.
+    pub side_of: Option<String>,
     pub folder_missing: bool,
     /// The end of the last finished turn, from the log of the session.
     pub completed_at: Option<i64>,
@@ -277,7 +280,7 @@ pub struct Session {
     pub asleep: bool,
 }
 
-const SELECT_SESSION: &str = "SELECT id, project_id, work_dir, worktree, branch, engine, hc_terminal, title, title_from_prompt, status, permission_mode, model, reasoning_effort, engine_session_id, last_seen_seq, indexed_seq, listed, created_at, updated_at, ended_at, (SELECT coordinator_session_id FROM worker_dispatches WHERE worker_session_id = sessions.id), engine_since_seq, (SELECT json_group_array(json_object('engine', engine, 'provider_id', COALESCE(provider_id, engine), 'engine_session_id', engine_session_id) ORDER BY rowid) FROM session_agents WHERE session_id = sessions.id), COALESCE(provider_id, engine) FROM sessions";
+const SELECT_SESSION: &str = "SELECT id, project_id, work_dir, worktree, branch, engine, hc_terminal, title, title_from_prompt, status, permission_mode, model, reasoning_effort, engine_session_id, last_seen_seq, indexed_seq, listed, created_at, updated_at, ended_at, (SELECT coordinator_session_id FROM worker_dispatches WHERE worker_session_id = sessions.id), engine_since_seq, (SELECT json_group_array(json_object('engine', engine, 'provider_id', COALESCE(provider_id, engine), 'engine_session_id', engine_session_id) ORDER BY rowid) FROM session_agents WHERE session_id = sessions.id), COALESCE(provider_id, engine), side_of FROM sessions";
 
 fn s_row(r: &Row) -> rusqlite::Result<Session> {
     let work_dir: String = r.get(2)?;
@@ -308,6 +311,7 @@ fn s_row(r: &Row) -> rusqlite::Result<Session> {
         updated_at: r.get(18)?,
         ended_at: r.get(19)?,
         coordinator_id: r.get(20)?,
+        side_of: r.get(24)?,
         completed_at: None,
         completion_seq: None,
         asleep: false,
@@ -357,9 +361,31 @@ pub fn session_get(c: &Connection, id: &str) -> AppResult<Session> {
     Ok(c.query_row(&format!("{SELECT_SESSION} WHERE id = ?1"), [id], s_row)?)
 }
 
+/// A side chat works where its session works, with the same settings. `thread` is its copy of the conversation.
+pub fn side_chat_insert(c: &Connection, session: &Session, thread: &str, mode: &str, model: Option<&str>) -> AppResult<Session> {
+    let id = new_id();
+    c.execute(
+        "INSERT INTO sessions (id, project_id, work_dir, worktree, branch, engine, provider_id, permission_mode, model, reasoning_effort,
+           engine_session_id, status, side_of, created_at, updated_at)
+         SELECT ?1, project_id, work_dir, worktree, branch, engine, provider_id, ?3, ?4, reasoning_effort, ?5, 'done', id, ?6, ?6
+         FROM sessions WHERE id = ?2",
+        params![id, session.id, mode, model, thread, now_ms()],
+    )?;
+    session_get(c, &id)
+}
+
 /// Every session that the user has not closed, also of closed projects.
 pub fn session_list(c: &Connection) -> AppResult<Vec<Session>> {
-    let mut st = c.prepare(&format!("{SELECT_SESSION} WHERE listed"))?;
+    listed(c, "side_of IS NULL")
+}
+
+/// Every side chat that the user has not closed.
+pub fn side_chats(c: &Connection) -> AppResult<Vec<Session>> {
+    listed(c, "side_of IS NOT NULL")
+}
+
+fn listed(c: &Connection, which: &str) -> AppResult<Vec<Session>> {
+    let mut st = c.prepare(&format!("{SELECT_SESSION} WHERE listed AND {which}"))?;
     let rows = st.query_map([], s_row)?.collect::<Result<Vec<_>, _>>()?;
     Ok(rows)
 }
@@ -606,6 +632,7 @@ pub struct SearchHit {
     pub project_id: String,
     pub project_name: String,
     pub session_title: Option<String>,
+    pub side_chat: bool,
 }
 
 /// Biến chuỗi người dùng gõ thành truy vấn FTS5 an toàn: mỗi từ thành một cụm trong ngoặc kép.
@@ -634,7 +661,7 @@ pub fn search(c: &Connection, query: &str, project_id: Option<&str>, limit: i64)
          ), best AS (
              SELECT session_id, seq, excerpt, MIN(rank) AS score FROM matches GROUP BY session_id
          )
-         SELECT s.id, best.seq, best.excerpt, p.id, p.name, s.title
+         SELECT s.id, best.seq, best.excerpt, p.id, p.name, s.title, s.side_of IS NOT NULL
          FROM sessions s
          JOIN projects p ON p.id = s.project_id
          LEFT JOIN best ON best.session_id = s.id
@@ -662,6 +689,7 @@ pub fn search(c: &Connection, query: &str, project_id: Option<&str>, limit: i64)
             project_id: r.get(3)?,
             project_name: r.get(4)?,
             session_title: title,
+            side_chat: r.get(6)?,
         });
     }
     Ok(hits)
@@ -932,7 +960,7 @@ mod tests {
                VALUES ('session', 'project', '/demo', 0, 'claude', 'ask', 1, 1);",
         ).unwrap();
         migrate(&c).unwrap();
-        assert_eq!(c.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0)).unwrap(), 24);
+        assert_eq!(c.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0)).unwrap(), 25);
         for _ in 0..2 {
             c.execute(
                 "INSERT OR IGNORE INTO usage_turns (session_id, seq, model, project_id, provider_id, engine, ended_at,

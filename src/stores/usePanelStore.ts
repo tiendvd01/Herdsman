@@ -51,7 +51,17 @@ export interface DiffTab {
   target?: { path: string; area: GitIndexArea };
 }
 
-export type PanelTab = FileTab | DiffTab | { kind: 'files'; id: 'files' } | { kind: 'log'; id: 'log' };
+export interface SideTab {
+  kind: 'side';
+  /** The ID of the side chat. Until there is one, the tab has an ID of its own. */
+  id: string;
+  /** The conversation is still copied. */
+  starting?: boolean;
+  /** What it does once it is on view: it starts its agent while the user writes, or it sends its draft. */
+  first?: 'start' | 'send';
+}
+
+export type PanelTab = FileTab | DiffTab | SideTab | { kind: 'files'; id: 'files' } | { kind: 'log'; id: 'log' };
 
 interface Panel {
   tabs: PanelTab[];
@@ -77,11 +87,15 @@ interface PanelState {
   /** Runs `then` once no file of this view, or only the given one, has unsaved edits. Cancelling changes nothing. */
   leave: (view: string, then: () => void, id?: string) => void;
   openFile: (view: string, folder: FolderRef | null, path: string, position?: FilePosition) => Promise<void>;
-  openSessionFile: (sessionId: string, reference: string, isCurrent: () => boolean, position?: FilePosition) => Promise<void>;
+  /** Opens what a session names. That of a side chat opens beside its session, the view. */
+  openSessionFile: (sessionId: string, reference: string, isCurrent: () => boolean, position?: FilePosition, view?: string) => Promise<void>;
   openFiles: (view: string) => void;
   /** Shows the changes that the tab showed last, or a file that is not committed yet. */
   openDiff: (view: string, target?: DiffTab['target']) => void;
   openLog: (view: string) => void;
+  openSideChat: (view: string, tab: SideTab) => void;
+  /** Puts another state of a side chat into its tab. False when the user has closed the tab. */
+  replaceSideChat: (view: string, id: string, tab: SideTab) => boolean;
   setScope: (view: string, scope: DiffScope) => void;
   select: (view: string, id: string) => void;
   /** A temporary tab stays from now on. */
@@ -150,16 +164,16 @@ export const usePanelStore = create<PanelState>()(persist((set, get) => {
       show(view, { kind: 'file', id, folder, path, name: folderName(path), temporary: true, position });
       await get().refresh(view, id);
     },
-    openSessionFile: async (sessionId, reference, isCurrent, position) => {
-      const before = get().panels[sessionId]?.tabs;
+    openSessionFile: async (sessionId, reference, isCurrent, position, view = sessionId) => {
+      const before = get().panels[view]?.tabs;
       const { projectId, path, document } = await api.sessionFileRead(sessionId, reference, true);
       if (!isCurrent()) return;
-      const current = fileOf(sessionId, (file) => file.path === path);
-      show(sessionId, current ?? {
+      const current = fileOf(view, (file) => file.path === path);
+      show(view, current ?? {
         kind: 'file', id: crypto.randomUUID(), folder: { projectId, sessionId }, path, name: folderName(path), temporary: true,
         document, draft: document.text, position,
       });
-      if (current) patch(sessionId, current.id, {
+      if (current) patch(view, current.id, {
         ...(before?.includes(current) && !isUnsaved(current) && { document, draft: document.text, loadError: undefined }),
         ...(position && { position, preview: false }),
       });
@@ -170,6 +184,15 @@ export const usePanelStore = create<PanelState>()(persist((set, get) => {
       show(view, { kind: 'diff', id: 'diff', scope: !target && shown?.kind === 'diff' ? shown.scope : { kind: 'uncommitted' }, target });
     },
     openLog: (view) => show(view, { kind: 'log', id: 'log' }),
+    openSideChat: show,
+    replaceSideChat: (view, id, tab) => {
+      const panel = get().panels[view];
+      if (!panel?.tabs.some((other) => other.id === id)) return false;
+      set(({ panels }) => ({ panels: { ...panels, [view]: {
+        tabs: panel.tabs.map((other) => other.id === id ? tab : other), active: panel.active === id ? tab.id : panel.active,
+      } } }));
+      return true;
+    },
     setScope: (view, scope) => patch(view, 'diff', { scope, target: undefined }),
     select: (view, id) => set(({ panels }) => ({ panels: { ...panels, [view]: { tabs: panels[view]?.tabs ?? [], active: id } } })),
     keep: (view, id) => patch(view, id, { temporary: false }),
@@ -224,8 +247,9 @@ export const usePanelStore = create<PanelState>()(persist((set, get) => {
   // Files are read again, and the app asks about unsaved edits before it quits.
   partialize: ({ panels }) => ({ panels: Object.fromEntries(Object.entries(panels).filter(([, panel]) => panel?.tabs.length).map(([view, panel]) => [view, {
     active: panel?.active,
-    tabs: panel?.tabs.map((tab) => {
+    tabs: panel?.tabs.filter((tab) => tab.kind !== 'side' || !tab.starting).map((tab) => {
       if (tab.kind === 'diff') return { ...tab, target: undefined };
+      if (tab.kind === 'side') return { kind: tab.kind, id: tab.id };
       if (tab.kind !== 'file') return tab;
       const { kind, id, folder, path, name, temporary, preview } = tab;
       return { kind, id, folder, path, name, temporary, preview };

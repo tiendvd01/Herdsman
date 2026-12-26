@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
-import { MessageSquarePlus, MessageSquareText, Quote, X } from 'lucide-react';
+import { MessageSquarePlus, MessageSquareText, X } from 'lucide-react';
+import { citationIcon } from '@/components/conversation/CitationCard';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
 import { Tooltip } from '@/components/ui/tooltip';
@@ -25,12 +26,13 @@ export function CitationChip({ citation, open, onOpen, onSave, onClose, onRemove
   focusText: () => void;
 }) {
   const label = `${citation.author}: ${citation.text.slice(0, 200)}`;
+  const Icon = citationIcon(citation);
   const Comment = citation.comment ? MessageSquareText : MessageSquarePlus;
   return (
     <Popover open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
       <PopoverAnchor asChild>
         <li className="flex h-6 max-w-full min-w-0 items-center gap-0.5 rounded-sm bg-secondary pl-1.5 text-xs text-secondary-foreground">
-          <Quote aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
+          <Icon aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
           {onJump ? (
             <button type="button" title="Go to the passage" onClick={onJump}
               className="h-full max-w-[16em] min-w-0 truncate rounded-sm px-1 text-left hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">

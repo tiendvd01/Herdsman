@@ -17,6 +17,8 @@ function pickedNumber(event: KeyboardEvent, panel: Element) {
   const number = /^(?:Digit|Numpad)([1-9])$/.exec(event.code)?.[1];
   if (!number || event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.shiftKey || isDialogOpen()) return;
   const target = event.target instanceof Element ? event.target : document.body;
+  // Without a focus, the keys are for the conversation in the centre.
+  if (target === document.body && panel.closest('[data-panel-tabs]')) return;
   const field = target.closest('input, textarea, select, [contenteditable="true"]');
   // With Option, some keyboards type a symbol, a quotation mark or, on a Mac, the digit itself.
   const types = (IS_MAC ? /^[!-~€“”„‘’«»]$/ : /^[!-/:-~€“”„‘’«»]$/).test(event.key);

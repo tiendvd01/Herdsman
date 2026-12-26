@@ -787,16 +787,6 @@ export function createClaudeEngine(ctx, runQuery = query) {
       models = modelOptions(list);
       return models;
     },
-    async askSideQuestion(question) {
-      if (!resumeId) throw new Error('Send a message to Claude before asking a side question.');
-      if (!running) start();
-      if (typeof q.askSideQuestion !== 'function') throw new Error('This Claude version does not support side questions.');
-      // This SDK runtime method is not declared in the public TypeScript API.
-      await q.initializationResult();
-      const result = await q.askSideQuestion(question, { signal: AbortSignal.timeout(110_000) });
-      if (!result?.response) throw new Error('Claude did not return an answer. Try again.');
-      return result.response;
-    },
     async rewindBefore(target, _prepare, history = [target]) {
       if (!resumeId) throw new Error('Claude has no saved conversation to rewind.');
       const messages = await getSessionMessages(resumeId, { dir: ctx.cwd, includeSystemMessages: true });

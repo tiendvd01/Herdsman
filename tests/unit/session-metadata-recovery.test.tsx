@@ -13,6 +13,7 @@ vi.mock('@/lib/api', () => ({
     sessionCloseView: vi.fn(async () => {}),
     sessionResume: vi.fn(),
     projectList: vi.fn(async () => []),
+    sideChatList: async () => [],
     sessionExportDiagnostics: vi.fn(async () => false),
   },
   errMsg: String,

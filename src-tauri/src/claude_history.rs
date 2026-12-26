@@ -60,6 +60,14 @@ fn find_sub(hay: &[char], needle: &[char]) -> Option<usize> {
 }
 
 /// Văn bản người dùng/assistant thực sự gõ; bỏ tool_result, meta, sidechain.
+/// What the agent was told in front of a message is not a part of it.
+fn without_reminders(mut text: String) -> String {
+    while let Some((_, rest)) = text.trim_start().strip_prefix("<system-reminder>").and_then(|text| text.split_once("</system-reminder>")) {
+        text = rest.trim_start().to_owned();
+    }
+    text
+}
+
 fn message_text(v: &Value) -> Option<String> {
     if v.get("isMeta").and_then(Value::as_bool).unwrap_or(false) || v.get("isSidechain").and_then(Value::as_bool).unwrap_or(false) {
         return None;
@@ -75,6 +83,7 @@ fn message_text(v: &Value) -> Option<String> {
             .join("\n"),
         _ => return None,
     };
+    let text = without_reminders(text);
     let t = text.trim();
     if t.is_empty()
         || t.starts_with("<command-")
@@ -186,6 +195,8 @@ fn read_title(path: &Path, use_first_prompt: bool) -> (Option<String>, bool) {
 }
 
 pub fn prompt_title(text: &str) -> String {
+    // The passages that a message cites come after its text.
+    let text = text.split("<citations>\n").next().unwrap_or_default();
     text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect()
 }
 
@@ -474,6 +485,19 @@ mod tests {
         assert_eq!(hits.len(), 1);
         assert!(hits[0].snippet.contains("A saved reply"));
         assert_eq!(hits[0].cwd, None);
+    }
+
+    #[test]
+    fn a_message_is_what_the_user_wrote() {
+        let text = |content: Value| message_text(&json!({"type": "user", "message": {"content": content}}));
+        let note = "<system-reminder>\nYou are in a side chat.\n</system-reminder>";
+        assert_eq!(text(json!(format!("{note}\n\nWhich config?"))).as_deref(), Some("Which config?"));
+        assert_eq!(text(json!([{"type": "text", "text": note}, {"type": "text", "text": note}, {"type": "text", "text": "Why?"}])).as_deref(), Some("Why?"));
+        assert_eq!(text(json!("Why <system-reminder>?")).as_deref(), Some("Why <system-reminder>?"));
+        for only in [note, "<system-reminder>\nIt has no end."] {
+            assert_eq!(text(json!(only)), None);
+        }
+        assert_eq!(prompt_title("Which config\n is it?\n\n<citations>\nThe user cited these passages.\n[]\n</citations>"), "Which config is it?");
     }
 
     #[test]

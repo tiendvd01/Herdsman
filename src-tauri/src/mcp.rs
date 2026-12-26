@@ -593,6 +593,17 @@ fn choose_servers(
     Ok((servers, warnings))
 }
 
+/// A copy of a conversation goes on with the servers that were chosen for it.
+pub fn copy_choice(from: &Path, to: &Path) -> std::io::Result<()> {
+    for name in [SELECTION, DENIED] {
+        match fs::copy(from.join(name), to.join(name)) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 fn write_servers(servers: &[Server], secrets: &dyn SecretStore, session: &Path, mut warnings: Vec<String>) -> AppResult<Vec<String>> {
     let config = launch_config(servers, secrets, &mut warnings);
     if !config.is_empty() {

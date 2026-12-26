@@ -2,6 +2,7 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Plus, X } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { SidebarContextMenu } from '@/components/layout/SidebarContextMenu';
 import { AddProjectDialog } from '@/components/project/AddProjectDialog';
 import { ProjectIcon } from '@/components/project/ProjectsView';
@@ -20,7 +21,7 @@ import { agentsKeepRunning, projectAgentCount, reopenSavedProject } from '@/lib/
 import { api, errMsg } from '@/lib/api';
 import { usePathLabel } from '@/lib/homePath';
 import { IS_MAC, TRAFFIC_LIGHTS_PAD } from '@/lib/platform';
-import { qk, useProjects, useSessionList } from '@/lib/queries';
+import { qk, useProjects, useSessionList, useSideChats } from '@/lib/queries';
 import { useSessionOnView } from '@/lib/sessions';
 import type { Project, Session, SessionStatus } from '@/lib/types';
 import { readProjectOrder, useNavigationOrder } from '@/lib/useNavigationOrder';
@@ -33,6 +34,8 @@ export function ProjectBar() {
   const qc = useQueryClient();
   const { data: projects = [], isSuccess } = useProjects();
   const { data: sessions = [] } = useSessionList();
+  const { data: sideChats = [] } = useSideChats();
+  const waitingAside = useUiStore(useShallow((s) => sideChats.filter(({ id, status }) => (s.statuses[id]?.state ?? status) === 'blocked')));
   const closing = useUiStore((s) => s.closing);
   const projectId = useUiStore((s) => s.projectId);
   const addOpen = useUiStore((s) => s.addProjectOpen);
@@ -112,7 +115,7 @@ export function ProjectBar() {
               style={{ minWidth: `calc(var(--spacing) * ${reorder.order.length * 28.5})` }}>
               {reorder.order.map((id) => (
                 <ProjectTab key={id} project={projectsById.get(id)!} selected={id === projectId && !listShown} tabStop={id === projectId} reorder={reorder}
-                  sessions={sessions.filter((session) => session.project_id === id && !closing[session.id])}
+                  sessions={[...sessions, ...waitingAside].filter((session) => session.project_id === id && !closing[session.id])}
                   closing={close.isPending} onClose={close.mutate} />
               ))}
             </div>

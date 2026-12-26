@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { PropsWithChildren } from 'react';
 import { Toaster } from '@/components/ui/toast';
 import { useBackendEvents } from '@/lib/events';
+import { usePanelStore } from '@/stores/usePanelStore';
 import { useSessionStore } from '@/stores/useSessionStore';
 import { NEW_SESSION, useUiStore } from '@/stores/useUiStore';
 import { testSession } from './testSession';
@@ -287,6 +288,31 @@ it('alerts for attention in another session even when Herdsman is focused', asyn
     expect(send).toHaveBeenCalledWith({ title: 'Agent hit an error', body: 'Build project' });
   } finally {
     useUiStore.setState({ screen, projectId, sessionByProject });
+  }
+});
+
+it('stays quiet about a side chat that the user sees beside its session, and about no other one', async () => {
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  const { screen, projectId, sessionByProject, rightOpen, panelMaximized } = useUiStore.getState();
+  useUiStore.getState().showSession('p', 'visible');
+  useUiStore.setState({ rightOpen: true, panelMaximized: true });
+  usePanelStore.setState({ panels: { visible: { tabs: [{ kind: 'side', id: 'seen' }, { kind: 'side', id: 'behind' }], active: 'seen' } } });
+  try {
+    mountEvents();
+    act(() => {
+      status('seen', 'blocked');
+      status('behind', 'blocked');
+    });
+    await waitFor(() => expect(send).toHaveBeenCalledOnce());
+    act(() => {
+      status('seen', 'working');
+      useUiStore.setState({ rightOpen: false });
+      status('seen', 'blocked');
+    });
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+  } finally {
+    useUiStore.setState({ screen, projectId, sessionByProject, rightOpen, panelMaximized });
+    usePanelStore.setState({ panels: {} });
   }
 });
 

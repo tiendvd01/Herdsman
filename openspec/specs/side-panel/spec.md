@@ -2,12 +2,12 @@
 
 ## Purpose
 
-Defines the panel beside a session: the tabs that the user opens in it for files, changes and the log, how they close, and when the panel lies over the session.
+Defines the panel beside a session: the tabs that the user opens in it for files, changes, side chats and the log, how they close, and when the panel lies over the session.
 
 ## Requirements
 
 ### Requirement: The panel has only the tabs that the user opened
-The side panel SHALL have no fixed tabs. While nothing is open, it SHALL list what it offers: the files, the changes and the terminals of the folder on view. The button "+" after the tabs SHALL offer the same. While the list or this menu shows, the first letter of an entry SHALL open it too, unless the user types elsewhere. Files, the Diff and the log of a session SHALL have one tab each, and so SHALL every open file.
+The side panel SHALL have no fixed tabs. While nothing is open, it SHALL list what it offers: the files, the changes and the terminals of the folder on view, and side chats beside a session that can have them. The button "+" after the tabs SHALL offer the same. While the list or this menu shows, the first letter of an entry SHALL open it too, unless the user types elsewhere. Files, the Diff and the log of a session SHALL have one tab each, and so SHALL every open file and every side chat.
 
 #### Scenario: Nothing open
 - **WHEN** nothing is open and the user presses D with the focus in the panel

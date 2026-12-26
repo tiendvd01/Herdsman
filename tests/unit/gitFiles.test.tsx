@@ -22,7 +22,7 @@ import { testSession } from './testSession';
 
 vi.mock('@/lib/api', () => ({
   api: {
-    projectList: vi.fn(), sessionList: vi.fn(async () => []), worktreeList: vi.fn(async () => []), sessionCheckoutPeers: vi.fn(async () => []),
+    projectList: vi.fn(), sessionList: vi.fn(async () => []), sideChatList: vi.fn(async () => []), worktreeList: vi.fn(async () => []), sessionCheckoutPeers: vi.fn(async () => []),
     orchestrationWorkers: vi.fn(async () => []), orchestrationCoordinator: vi.fn(async () => null),
     folderTerminalList: vi.fn(async () => []), modelCatalog: vi.fn(async () => ({ models: [] })),
     gitHistory: vi.fn(async () => null),
@@ -153,6 +153,7 @@ describe('BranchPicker', () => {
   afterEach(() => {
     vi.mocked(api.sessionCheckoutPeers).mockImplementation(async () => []);
     vi.mocked(api.sessionList).mockImplementation(async () => []);
+    vi.mocked(api.sideChatList).mockImplementation(async () => []);
     vi.mocked(api.projectFiles).mockImplementation(async () => []);
   });
 
@@ -204,8 +205,9 @@ describe('BranchPicker', () => {
     fireEvent.click(within(alert).getByRole('button', { name: 'Dismiss' }));
   });
 
-  it('waits for confirmation when only the stored status says so, and cancelling keeps the branch', async () => {
-    vi.mocked(api.sessionList).mockResolvedValue([s1, testSession({ id: 'peer', status: 'blocked' })]);
+  it('waits for confirmation when only the stored status says so, also for a side chat, and cancelling keeps the branch', async () => {
+    vi.mocked(api.sessionList).mockResolvedValue([s1]);
+    vi.mocked(api.sideChatList).mockResolvedValue([testSession({ id: 'peer', side_of: 's1', status: 'blocked' })]);
     const { trigger, pickDevelop } = renderPicker();
     await pickDevelop();
 

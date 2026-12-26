@@ -112,7 +112,7 @@ export function ModelSwitcher({ session, mode, disabled, busy, ended, onSwitched
       onOpen={onWake && (() => void onWake().catch((error) => toast(errMsg(error), 'error')))}
       locked={!ended ? undefined : provider.removed ? `${provider.name} was removed.` : 'Resume the session to change its model.'}
       pending={changeModel.isPending || changeSpeed.isPending || changingEffort || switchAgent.isPending}
-      onSwitch={session.coordinator_id && !(ended && provider.removed) ? undefined : {
+      onSwitch={session.side_of || (session.coordinator_id && !(ended && provider.removed)) ? undefined : {
         projectId: session.project_id, pick: (to, model) => switchAgent.mutate({ to, model, reopen: onSwitched }),
         hint: (name) => hasMessages ? `${name} gets the conversation so far.` : `Pick a model to go on with ${name}.`,
         locked: busy ? 'The agent can change after this turn.' : undefined,

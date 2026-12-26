@@ -1,6 +1,6 @@
 // Herdsman project skills appear in the slash menu under their short name.
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Provider as TooltipProvider } from '@radix-ui/react-tooltip';
 import type { Session } from '@/lib/types';
@@ -8,7 +8,6 @@ import type { Session } from '@/lib/types';
 vi.mock('@/lib/api', () => ({
   api: {
     sessionCreate: vi.fn(),
-    sessionSideQuestion: vi.fn(async () => 'The config is quartz.toml.'),
     sessionFork: vi.fn(),
     sessionList: vi.fn(async () => []),
     sessionPromptQueue: vi.fn(),
@@ -123,53 +122,6 @@ describe('commands picked from the button', () => {
 });
 
 describe('Claude session commands', () => {
-  it.each(['Escape', 'Close'])('shows a side question over the chat and dismisses it with %s', async (dismiss) => {
-    const current = { ...session, id: 'side-question' };
-    renderComposer('working', current);
-    const box = screen.getByRole('textbox') as HTMLTextAreaElement;
-    fireEvent.change(box, { target: { value: '/bt' } });
-    fireEvent.click(await screen.findByRole('option', { name: /\/btw/ }));
-    fireEvent.change(box, { target: { value: '/btw Which config?' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-    const overlay = await screen.findByRole('dialog', { name: 'Side question' });
-    const response = within(overlay).getByRole('region', { name: 'Side question response' });
-    expect(await within(response).findByText('The config is quartz.toml.')).toBeTruthy();
-    expect(api.sessionSideQuestion).toHaveBeenCalledWith(current.id, 'Which config?');
-    expect(api.sessionPromptQueue).not.toHaveBeenCalled();
-    if (dismiss === 'Escape') fireEvent.keyDown(response, { key: 'Escape' });
-    else fireEvent.click(within(overlay).getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Side question' })).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(box));
-    expect(api.sessionInterrupt).not.toHaveBeenCalled();
-  });
-
-  it('keeps earlier side questions, reopens them with a bare /btw, and can be resized', async () => {
-    const current = { ...session, id: 'side-question-history' };
-    renderComposer('working', current);
-    const box = screen.getByRole('textbox') as HTMLTextAreaElement;
-    vi.mocked(api.sessionSideQuestion).mockResolvedValueOnce('First answer.').mockResolvedValueOnce('Second answer.');
-    fireEvent.change(box, { target: { value: '/btw First?' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-    let overlay = await screen.findByRole('dialog', { name: 'Side question' });
-    await within(overlay).findByText('First answer.');
-    fireEvent.click(within(overlay).getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Side question' })).toBeNull());
-    fireEvent.change(box, { target: { value: '/btw Second?' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-    overlay = await screen.findByRole('dialog', { name: 'Side question' });
-    await within(overlay).findByText('Second answer.');
-    expect(within(overlay).getByText('First?')).toBeTruthy();
-    expect(within(overlay).getByText('First answer.')).toBeTruthy();
-    expect(within(overlay).getByRole('separator', { name: 'Resize side question' })).toBeTruthy();
-    fireEvent.click(within(overlay).getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Side question' })).toBeNull());
-    fireEvent.change(box, { target: { value: '/btw' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-    overlay = await screen.findByRole('dialog', { name: 'Side question' });
-    expect(within(overlay).getByText('Second answer.')).toBeTruthy();
-    expect(api.sessionSideQuestion).toHaveBeenLastCalledWith(current.id, 'Second?');
-  });
-
   it.each([
     ['working Claude', 'working', 'claude'],
     ['idle Codex', 'idle', 'codex'],
@@ -194,34 +146,6 @@ describe('Claude session commands', () => {
     fireEvent.keyDown(box, { key: 'Enter' });
     expect(api.sessionFork).toHaveBeenCalledExactlyOnceWith(current.id, expect.any(String));
     await waitFor(() => expect(box.value).toBe(''));
-  });
-
-  it('forks an answered side question into a new session with an unsent draft', async () => {
-    const source = { ...session, id: 'side-fork-source' };
-    const next = { ...source, id: 'side-fork-result' };
-    const { sessionByProject } = useUiStore.getState();
-    useUiStore.setState({ sessionByProject: { p1: source.id } });
-    vi.mocked(api.sessionFork).mockClear().mockResolvedValueOnce(next);
-    try {
-      const view = renderComposer('idle', source);
-      const box = screen.getByRole('textbox') as HTMLTextAreaElement;
-      fireEvent.change(box, { target: { value: '/btw Which config?' } });
-      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-      const fork = await screen.findByRole('button', { name: 'Fork to new session' });
-      fireEvent.click(fork);
-      fireEvent.click(fork);
-      await waitFor(() => expect(useUiStore.getState().sessionByProject.p1).toBe(next.id));
-      expect(api.sessionFork).toHaveBeenCalledExactlyOnceWith(source.id, expect.any(String));
-      expect(api.sessionPromptQueue).not.toHaveBeenCalled();
-      expect(api.sessionPrompt).not.toHaveBeenCalled();
-      view.unmount();
-      renderComposer('idle', next);
-      expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe(
-        "Side question:\nWhich config?\n\nClaude's answer:\nThe config is quartz.toml.",
-      );
-    } finally {
-      useUiStore.setState({ sessionByProject });
-    }
   });
 });
 

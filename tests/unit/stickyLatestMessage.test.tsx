@@ -73,7 +73,9 @@ it('replaces the conversation viewport when Resume reloads chat history', async 
   });
   mockIPC((command) => {
     if (command === 'session_open') return open();
+    if (command === 'session_resume') return session;
     if (command === 'session_list_commands') return { commands: [] };
+    if (command === 'side_chat_list') return [];
     if (command === 'session_list_models') return { models: [] };
     if (command === 'orchestration_workers') return [];
   });
@@ -116,6 +118,7 @@ it.each(['claude', 'codex'] as const)('uses the active %s turn for Steer and kee
       ]);
     }
     if (command === 'session_list_commands') return { commands: [] };
+    if (command === 'side_chat_list') return [];
     if (command === 'session_list_models') return { models: [] };
     if (command === 'session_prompt_queue') return submit(args);
   });
@@ -240,6 +243,7 @@ it('edits only the text of a message with citations and resends it with the same
       useSessionStore.getState().applyEvents(session.id, [...replies(1, 1), userMessage(2, withCitations('Explain', citations))]);
     }
     if (command === 'session_list_commands') return { commands: [] };
+    if (command === 'side_chat_list') return [];
     if (command === 'session_list_models') return { models: [] };
     if (command === 'session_edit_prompt') edit(args);
   });
@@ -284,6 +288,7 @@ it.each(['idle', 'working'] as const)('jumps to the latest when submitting from 
   mockIPC((command, args) => {
     if (command === 'session_open') useSessionStore.getState().applyEvents(session.id, replies(1, 19));
     if (command === 'session_list_commands') return { commands: [] };
+    if (command === 'side_chat_list') return [];
     if (command === 'session_list_models') return { models: [] };
     if (command === 'session_prompt_queue') enqueue(args);
   });
@@ -327,6 +332,7 @@ it('cites a delivered message and selected passages in the current draft and jum
   mockIPC((command, args) => {
     if (command === 'session_open') useSessionStore.getState().applyEvents(session.id, replies(1, 19));
     if (command === 'session_list_commands') return { commands: [] };
+    if (command === 'side_chat_list') return [];
     if (command === 'session_list_models') return { models: [] };
     if (command === 'session_prompt_queue') enqueue(args);
   });

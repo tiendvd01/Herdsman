@@ -1,13 +1,16 @@
-import { Quote } from 'lucide-react';
-import type { Citation } from '@/lib/citations';
+import { MessagesSquare, Quote } from 'lucide-react';
+import { SIDE_CHAT, type Citation } from '@/lib/citations';
 import { cn } from '@/lib/utils';
+
+export const citationIcon = ({ author }: Citation) => author === SIDE_CHAT ? MessagesSquare : Quote;
 
 /** A cited passage in a sent message, in the words around it. Find skips it: the passage is found where it was written. */
 export function CitationCard({ citation, onJump, className }: { citation: Citation; onJump?: () => void; className?: string }) {
+  const Icon = citationIcon(citation);
   const body = (
     <>
       <span className="flex items-center gap-1 text-xs font-medium text-foreground">
-        <Quote aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
+        <Icon aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
         {citation.author}
       </span>
       <span className="line-clamp-2 text-muted-foreground">

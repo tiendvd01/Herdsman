@@ -41,7 +41,7 @@ it('keeps the draft and the authors while a session goes from Claude to Codex', 
     if (command === 'model_catalog') return { models: [{ value: 'gpt-luna', display_name: 'Luna', description: '' }], current: null };
     if (command === 'session_list_commands') return { commands: [] };
     if (command === 'session_switch_agent') return new Promise((resolve) => { finish = () => { current = switched; resolve(switched); }; });
-    if (['orchestration_workers', 'project_list', 'worktree_list', 'session_background_tasks'].includes(command)) return [];
+    if (['orchestration_workers', 'project_list', 'worktree_list', 'side_chat_list', 'session_background_tasks'].includes(command)) return [];
     return null;
   });
   const events = (...list: Record<string, unknown>[]) => act(() => {
@@ -106,7 +106,7 @@ async function show(session: Session, log: Record<string, unknown>[], { ended, s
     if (command === 'session_list_commands') return { commands: [] };
     if (command === 'session_switch_agent') return new Promise<Session>((done) => { resolve = done; });
     if (command === 'session_resume') return new Promise(() => {});
-    if (['orchestration_workers', 'project_list', 'worktree_list', 'session_background_tasks'].includes(command)) return [];
+    if (['orchestration_workers', 'project_list', 'worktree_list', 'side_chat_list', 'session_background_tasks'].includes(command)) return [];
     return null;
   });
   const events = (list: Record<string, unknown>[], meta: object) => act(() => {

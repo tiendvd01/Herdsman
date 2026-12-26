@@ -17,7 +17,8 @@ const models = [
   { value: 'haiku', displayName: 'Haiku', description: 'Small' },
 ];
 const answers = {
-  initialize: { models, commands: [], agents: [], account: {}, output_style: 'default', available_output_styles: ['default'] },
+  // Without the last one the SDK takes it for a version that cannot read the MCP servers of a session.
+  initialize: { models, commands: [], agents: [], account: {}, output_style: 'default', available_output_styles: ['default'], mcp_servers_applied: true },
   get_usage: { rate_limits_available: true, rate_limits: { seven_day: { utilization: 7, resets_at: null } } },
 };
 

@@ -1,12 +1,11 @@
 import { TruncatedText } from '@/components/ui/truncated-text';
 // Message box: send, paste/attach images, slash commands, interrupt a turn; permission mode.
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
-import { Content as DialogContent } from '@radix-ui/react-dialog';
-import { ArrowUp, FileIcon, FolderIcon, Gauge, GitFork, ImageIcon, Maximize2, Minimize2, Paperclip, Slash, Square, X } from 'lucide-react';
+import { ArrowUp, FileIcon, FolderIcon, Gauge, ImageIcon, Maximize2, Minimize2, Paperclip, Slash, Square, X } from 'lucide-react';
 import { create } from 'zustand';
-import { skipToken, useIsMutating, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useIsMutating, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, errCode, errMsg, type PromptQueueAction } from '@/lib/api';
-import { closeSession, createSession, listSession } from '@/lib/actions';
+import { closeSession, createSession, listSession, openSideChat } from '@/lib/actions';
 import { qk } from '@/lib/queries';
 import { changedAgent, sessionFolder } from '@/lib/sessions';
 import { COMPOSER, effectiveComposerHeight } from '@/lib/layout';
@@ -20,13 +19,9 @@ import { Button } from '@/components/ui/button';
 import { Tooltip } from '@/components/ui/tooltip';
 import { toast } from '@/components/ui/toast';
 import { ImagePreview, type ImageSelection } from '@/components/conversation/ImagePreview';
-import { Markdown } from '@/components/conversation/Markdown';
-import { CitationCard } from '@/components/conversation/CitationCard';
 import { CitationChip } from './CitationChip';
-import { Dialog, DialogClose, DialogHeader } from '@/components/ui/dialog';
-import { Spinner } from '@/components/ui/spinner';
 import { COLUMN } from '@/components/conversation/MessageList';
-import { citationsPlainText, sameCitation, withCitations, type Citation } from '@/lib/citations';
+import { sameCitation, withCitations, type Citation } from '@/lib/citations';
 import { ResizeHandle } from '@/components/layout/ResizeHandle';
 import { QuestionPanel } from '@/components/permission/QuestionPanel';
 import {
@@ -65,49 +60,11 @@ const shortName = (c: SlashCommandInfo) => {
   return ns ? c.name.slice(ns.length + 1) : c.name;
 };
 
-const BTW: SlashItem = { cmd: '/btw', desc: 'Ask a side question about this conversation', hint: '<question>' };
-const CLAUDE_COMMANDS: SlashItem[] = [
-  BTW,
-  { cmd: '/fork', desc: 'Open a new session with this conversation’s history' },
+const SIDE_CHAT_COMMANDS: SlashItem[] = [
+  { cmd: '/side', desc: 'Ask in a new side chat', hint: '<question>' },
+  { cmd: '/btw', desc: 'Same as /side', hint: '<question>' },
 ];
-
-type SideQuestionEntry = {
-  id: number;
-  question: string;
-  /** The passage that it is about. */
-  citation?: Citation;
-  pending: boolean;
-  answer?: string;
-  error?: string;
-};
-
-// Every /btw of a session, oldest first; `error` is a validation error for the latest attempt.
-type SideQuestion = {
-  entries: SideQuestionEntry[];
-  /** The passage that the next question is about. */
-  citation?: Citation;
-  hidden?: boolean;
-  error?: string;
-};
-
-const sideQuestionKeyOf = (sessionId: string) => ['side-question', sessionId] as const;
-
-/** Opens the panel of the side questions to ask about a passage. */
-export function askAboutPassage(qc: QueryClient, sessionId: string, citation: Omit<Citation, 'id'>) {
-  qc.setQueryData<SideQuestion>(sideQuestionKeyOf(sessionId), (current) => ({
-    entries: current?.entries ?? [], citation: { ...citation, id: crypto.randomUUID() },
-  }));
-}
-
-const withCitation = (text: string, citation?: Citation) => withCitations(text, citation ? [citation] : []);
-
-const SIDE_QUESTION_MIN = 120;
-// Panel height in px shared by all sessions; null = half the chat.
-const useSideQuestionHeight = create<{ height: number | null; set: (height: number | null) => void }>((set) => ({
-  height: null,
-  set: (height) => set({ height }),
-}));
-let sideQuestionSeq = 0;
+const FORK: SlashItem = { cmd: '/fork', desc: 'Open a new session with this conversation’s history' };
 
 const CLEAR: SlashItem = { cmd: '/clear', desc: 'Start a new conversation', hint: '[name]' };
 
@@ -178,7 +135,7 @@ function DraftAttachmentItem({ image, onSelect, onRemove }: {
 }
 
 // Unsent drafts survive switching conversations (in memory). Each new session chat has one too.
-interface Draft {
+export interface Draft {
   text: string;
   images: DraftAttachment[];
   citations: Citation[];
@@ -220,6 +177,11 @@ export function addComposerCitation(sessionId: string, citation: Omit<Citation, 
   });
 }
 
+/** Puts what was written elsewhere into the message box of a session. */
+export function giveComposerDraft(sessionId: string, draft: Partial<Draft>) {
+  updateDraft(sessionId, (current) => ({ ...current, ...draft }));
+}
+
 export function clearComposerDraft(key: string) {
   updateDraft(key, () => emptyDraft);
 }
@@ -239,7 +201,7 @@ const menuFloor = (rows: number) => ({ minHeight: `calc(${2.125 + 1.8 * Math.min
 /** `@query` right before the caret: the file mention being typed. */
 const MENTION = /(?:^|\s)@([^\s@]*)$/;
 
-const SESSION_COMMAND = /^\/(btw|fork)(?:\s+([\s\S]*))?$/;
+const SESSION_COMMAND = /^\/(side|btw|fork)(?:\s+([\s\S]*))?$/;
 const forkRequests = new Map<string, string>();
 const queuedDrafts = new Map<string, Draft & { id: string }>();
 const unconfirmedSteers = new WeakSet<Draft>();
@@ -303,6 +265,7 @@ export function Composer({
   unavailable,
   ended,
   onSwitched,
+  sendNow,
 }: ({
   session: Session;
   status: SessionStatus;
@@ -328,6 +291,8 @@ export function Composer({
   ended?: boolean;
   /** Set when the agent has ended and another provider can go on. Called once the session has one. */
   onSwitched?: () => void;
+  /** Sends the draft without the user, who has sent it elsewhere. */
+  sendNow?: boolean;
 }) {
   const sessionId = session?.id ?? launch!.draftKey;
   const engine = session?.engine;
@@ -438,26 +403,13 @@ export function Composer({
   });
   const engineCommands = commands.data?.commands;
   const sessionCommand = launch ? null : SESSION_COMMAND.exec(text.trim());
+  /** Whether the user can open side chats from here. */
+  const opensSideChats = engine === 'claude' && !session?.side_of;
   // The user can want to know more before answering.
-  const asksAside = !!asking && engine === 'claude' && sessionCommand?.[1] === 'btw';
-  // Matches send(): /btw, /fork, /clear and a bare /compact run at once instead of joining the queue.
+  const asksAside = !!asking && opensSideChats && !!sessionCommand && sessionCommand[1] !== 'fork';
+  // Matches send(): /side, /btw, /fork, /clear and a bare /compact run at once instead of joining the queue.
   const queuesOnSubmit = queueOnSend && !sessionCommand && !clearCommand && !(text.trim() === '/compact' && images.length === 0);
   const submitLabel = queuesOnSubmit ? 'Queue message' : 'Send';
-  const sideQuestionKey = sideQuestionKeyOf(sessionId);
-  const { data: sideQuestion } = useQuery<SideQuestion>({
-    queryKey: sideQuestionKey,
-    queryFn: skipToken,
-    gcTime: Infinity,
-  });
-  const sideQuestionHeight = useSideQuestionHeight((state) => state.height);
-  const setSideQuestionHeight = useSideQuestionHeight((state) => state.set);
-  const [aside, setAside] = useState('');
-  const asideInput = useRef<HTMLTextAreaElement>(null);
-  const askingAside = !!sideQuestion?.entries.some((entry) => entry.pending);
-  const sideQuestionScroll = useRef<HTMLDivElement>(null);
-  const sideQuestionSheet = useRef<HTMLDivElement>(null);
-  const sideQuestionCount = sideQuestion?.entries.length ?? 0;
-  const sideQuestionOpen = visible && !!sideQuestion && !sideQuestion.hidden;
   // The session that comes on view takes the focus in its message box.
   // The box is disabled while a new session opens, so retry once it becomes usable.
   useEffect(() => {
@@ -465,28 +417,22 @@ export function Composer({
     const id = requestAnimationFrame(() => {
       const el = ta.current;
       if (!el || el.closest('[inert]')) return;
-      // Leave focus alone when the user is in a dialog, the side panel or another text field.
       const current = document.activeElement as HTMLElement | null;
-      if (current && current !== document.body && (current.closest('[role="dialog"],[role="alertdialog"],[data-panel-tabs]')
+      // A side chat only takes it from its own panel, and the others leave that alone.
+      const panel = el.closest('[data-panel-tabs]');
+      if (panel && !panel.contains(current)) return;
+      // Leave focus alone when the user is in a dialog or another text field.
+      if (current && current !== document.body && (current.closest('[role="dialog"],[role="alertdialog"]') || (!panel && current.closest('[data-panel-tabs]'))
         || current.isContentEditable || current.matches('input, textarea, select'))) return;
       el.focus();
     });
     return () => cancelAnimationFrame(id);
   }, [visible, disabled]);
-  useEffect(() => {
-    // Show the newest question when it is asked or the panel reopens.
-    if (!sideQuestionOpen) return;
-    const frame = requestAnimationFrame(() => {
-      const box = sideQuestionScroll.current;
-      box?.lastElementChild?.lastElementChild?.scrollIntoView?.({ block: 'start' });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [sideQuestionOpen, sideQuestionCount]);
   const available: SlashItem[] = engineCommands?.length
     ? [
         ...engineCommands
           // Project/user skills first: they're what people come to the menu for.
-          .filter((c) => !['btw', 'fork'].includes(c.name) || (engine === 'codex' && !c.builtin))
+          .filter((c) => !['side', 'btw', 'fork'].includes(c.name) || (engine === 'codex' && !c.builtin))
           .filter((c) => c.name !== 'clear' || (engine === 'codex' && !c.builtin))
           .sort((a, b) => Number(a.builtin) - Number(b.builtin) || shortName(a).localeCompare(shortName(b)))
           .map((c) => ({
@@ -500,9 +446,13 @@ export function Composer({
         CLEAR,
       ]
     : SLASH;
-  const all = asking ? (engine === 'claude' ? [BTW] : []) : engine === 'claude'
-    ? [...available, ...CLAUDE_COMMANDS.filter(({ cmd }) => cmd !== '/fork' || (!queueOnSend && !!session && !changedAgent(session)))]
-    : available;
+  const sideCommands = opensSideChats ? SIDE_CHAT_COMMANDS : [];
+  const all = asking ? sideCommands : [
+    // A side chat goes on from its session, so it cannot start anew.
+    ...session?.side_of ? available.filter((command) => command !== CLEAR) : available,
+    ...sideCommands,
+    ...engine === 'claude' && !queueOnSend && session && !changedAgent(session) ? [FORK] : [],
+  ];
   const menuShown = typedSlash || typedSkill || slashOpen;
   const { refetch: refetchCommands } = commands;
   const wake = useRef(onNeedResume);
@@ -562,65 +512,20 @@ export function Composer({
     slashListRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' });
   }, [slashIdx, slash.length]);
 
-  async function askSideQuestion(question: string, clear = () => updateDraft(sessionId, (value) => value === draft ? emptyDraft : value), clearNow = false) {
-    const current = qc.getQueryData<SideQuestion>(sideQuestionKey);
-    const entries = current?.entries ?? [];
-    if (entries.some((entry) => entry.pending)) {
-      toast('A side question is already running.', 'error');
-      return;
-    }
-    if (!question && entries.length && !images.length) {
-      // A bare /btw reopens this session's earlier side questions.
-      qc.setQueryData<SideQuestion>(sideQuestionKey, { entries });
-      clear();
-      return;
-    }
-    if (!question || images.length) {
-      qc.setQueryData<SideQuestion>(sideQuestionKey, {
-        entries,
-        error: images.length ? 'Remove attachments before asking a side question.' : 'Enter a question after /btw.',
-      });
-      return;
-    }
-    if (clearNow) clear();
-    if (await runSideQuestion(question) && !clearNow) clear();
-  }
-
-  /** `prompt`: what the agent gets, which can hold more than the question that shows. Whether it was answered. */
-  async function runSideQuestion(question: string, prompt = question, citation?: Citation) {
-    const id = ++sideQuestionSeq;
-    const patch = (change: Partial<SideQuestionEntry>) => qc.setQueryData<SideQuestion>(sideQuestionKey, (value) => value && {
-      ...value,
-      entries: value.entries.map((entry) => entry.id === id ? { ...entry, ...change } : entry),
-    });
-    qc.setQueryData<SideQuestion>(sideQuestionKey, (value) => ({ entries: [...value?.entries ?? [], { id, question, citation, pending: true }] }));
+  /** False when no side chat was opened, and then the question stays where the user wrote it. */
+  async function openAside(question: string, attached?: Pick<Draft, 'images' | 'citations'>) {
+    if (!session || sendInFlight.current) return false;
+    sendInFlight.current = true;
+    setSending(true);
     try {
-      if (onNeedResume) await onNeedResume();
-      const answer = await api.sessionSideQuestion(sessionId, prompt);
-      patch({ answer, pending: false });
-      return true;
-    } catch (error) {
-      patch({ error: errMsg(error), pending: false });
-      return false;
+      return await openSideChat(qc, session, { text: question, ...attached }, !!question);
+    } finally {
+      sendInFlight.current = false;
+      setSending(false);
     }
   }
 
-  async function askInPanel() {
-    const question = aside.trim();
-    if (!question || askingAside || !sideQuestion) return;
-    const { entries, citation } = sideQuestion;
-    // Claude keeps nothing of a side question, so a further one brings the last answers along.
-    const earlier = entries.flatMap(({ question, citation, answer }) =>
-      answer ? [`${withCitation(question, citation)}\n\nYour answer:\n${answer}`] : []).slice(-5);
-    const prompt = [...(earlier.length ? ['Earlier side questions of the user, with your answers:', ...earlier, 'The side question now:'] : []),
-      withCitation(question, citation)].join('\n\n');
-    setAside('');
-    if (await runSideQuestion(question, prompt, citation)) return;
-    setAside((text) => text || question);
-    qc.setQueryData<SideQuestion>(sideQuestionKey, (value) => value && { ...value, citation: value.citation ?? citation });
-  }
-
-  async function forkSession(source: Session, forkKey: string, throughSeq?: number, draftText?: string) {
+  async function forkSession(source: Session, forkKey: string, throughSeq?: number) {
     if (onNeedResume) await onNeedResume();
     const requestId = forkRequests.get(forkKey) ?? crypto.randomUUID();
     forkRequests.set(forkKey, requestId);
@@ -628,7 +533,6 @@ export function Composer({
       ? await api.sessionFork(source.id, requestId)
       : await api.sessionFork(source.id, requestId, throughSeq);
     forkRequests.delete(forkKey);
-    if (draftText) setComposerDraft(next.id, draftText);
     await listSession(qc, next);
     replaceOnView(next.id);
   }
@@ -636,23 +540,7 @@ export function Composer({
   /** Unless the user went to another session meanwhile. */
   function replaceOnView(next: string) {
     const ui = useUiStore.getState();
-    if (session && ui.sessionByProject[session.project_id] === session.id) ui.setSessionOnView(session.project_id, next);
-  }
-
-  async function forkSideQuestion(entry: SideQuestionEntry) {
-    if (!session || !entry.answer || disabled || queueOnSend || sendInFlight.current) return;
-    sendInFlight.current = true;
-    setSending(true);
-    try {
-      await forkSession(session, `${sessionId}:side-question:${entry.id}`, undefined,
-        `Side question:\n${citationsPlainText(entry.question, entry.citation ? [entry.citation] : [])}\n\nClaude's answer:\n${entry.answer}`);
-      qc.setQueryData<SideQuestion>(sideQuestionKey, (current) => current && { ...current, hidden: true });
-    } catch (error) {
-      toast(errMsg(error), 'error');
-    } finally {
-      sendInFlight.current = false;
-      setSending(false);
-    }
+    if (session && ui.sessionByProject[session.project_id] === (session.side_of ?? session.id)) ui.setSessionOnView(session.project_id, next);
   }
 
   async function send(compact = false, throughSeq?: number) {
@@ -668,8 +556,13 @@ export function Composer({
       toast('This command is only available for Claude sessions.', 'error');
       return;
     }
-    if (!compact && command?.[1] === 'btw') {
-      await askSideQuestion(command[2] ?? '');
+    if (!compact && command && command[1] !== 'fork') {
+      if (session?.side_of) toast('Open another side chat from the main chat, or with + above.', 'error');
+      else if (await openAside(command[2]?.trim() ?? '', { images, citations })) updateDraft(sessionId, (current) => current === draft ? emptyDraft : current);
+      return;
+    }
+    if (!compact && clearCommand && session?.side_of) {
+      toast('A side chat cannot be cleared. Open another one with + above.', 'error');
       return;
     }
     const forking = !compact && command?.[1] === 'fork';
@@ -754,11 +647,16 @@ export function Composer({
   }
 
   useImperativeHandle(forkRef, () => (throughSeq) => send(false, throughSeq));
+  useEffect(() => {
+    if (sendNow) void send();
+  }, [sendNow]);
 
   function submit() {
-    // A pick or a skip would set the text of the answer field aside into the message.
-    if (asksAside) void askSideQuestion(sessionCommand?.[2] ?? '', () => asking.type(''), true);
-    else if (asking) asking.next();
+    if (asksAside) {
+      // Cleared at once: a pick or a skip would set the text of the answer field aside into the message.
+      asking.type('');
+      void openAside(sessionCommand[2]?.trim() ?? '').then((opened) => { if (!opened) asking.type(text); });
+    } else if (asking) asking.next();
     else if (!justAnswered()) void send();
   }
 
@@ -901,95 +799,6 @@ export function Composer({
     // Collapsed, it shrinks after the requests and the task roster above, so a short window still shows the toolbar.
     // With a question it shares the room with them, because the question can scroll as well.
     <div className={cn('flex min-h-0 flex-col gap-1.5', COLUMN, branch ? 'pb-2' : 'pb-6', expanded || asking ? 'shrink' : 'shrink-[0.0001]')}>
-      <Dialog open={sideQuestionOpen} onOpenChange={(open) => {
-        if (!open) qc.setQueryData<SideQuestion>(sideQuestionKey, (current) => current && { ...current, hidden: true });
-      }}>
-        {visible && sideQuestion && (
-          <div className="pointer-events-none absolute inset-0 z-30 overflow-clip">
-            <DialogContent
-              ref={sideQuestionSheet}
-              style={sideQuestionHeight === null ? undefined : { height: sideQuestionHeight }}
-              className="task-sheet pointer-events-auto absolute inset-x-4 bottom-2 flex h-1/2 max-h-[calc(100%-1rem)] flex-col rounded-lg border-[1.5px] border-edge bg-popover text-popover-foreground outline-none"
-              onOpenAutoFocus={(event) => {
-                event.preventDefault();
-                asideInput.current?.focus();
-              }}
-              onCloseAutoFocus={(event) => {
-                event.preventDefault();
-                if (!ta.current?.closest('[inert]')) ta.current?.focus();
-              }}>
-              <ResizeHandle side="left" orientation="horizontal" label="Resize side question"
-                value={sideQuestionHeight ?? sideQuestionSheet.current?.offsetHeight ?? SIDE_QUESTION_MIN} min={SIDE_QUESTION_MIN} max={Math.max(SIDE_QUESTION_MIN, viewportHeight - 80)}
-                onChange={setSideQuestionHeight} onReset={() => setSideQuestionHeight(null)} className="task-sheet-handle h-3!" />
-              <div className="flex shrink-0 items-center justify-between gap-2 px-4 pb-2 pt-4">
-                <DialogHeader title="Side question" />
-                <DialogClose asChild>
-                  <Button variant="muted" size="icon-sm" aria-label="Close"><X /></Button>
-                </DialogClose>
-              </div>
-              <div ref={sideQuestionScroll} role="region" aria-label="Side question response" tabIndex={0}
-                className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
-                <div className="flex flex-col gap-4">
-                  {!sideQuestion.entries.length && (
-                    <p className="text-sm text-muted-foreground">Claude answers from this conversation, and nothing is added to it.</p>
-                  )}
-                  {sideQuestion.entries.map((entry, i) => (
-                    <section key={entry.id} aria-label={`Side question ${i + 1}`}
-                      className={cn('flex flex-col gap-2', i > 0 && 'border-t border-border pt-4')}>
-                      {entry.citation && <CitationCard citation={entry.citation} />}
-                      <p className="whitespace-pre-wrap text-sm font-medium text-muted-foreground">{entry.question}</p>
-                      {entry.pending && (
-                        <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-                          <span aria-hidden="true"><Spinner /></span> Asking Claude…
-                        </div>
-                      )}
-                      {entry.error && <p role="alert" className="text-sm text-destructive">{entry.error}</p>}
-                      {entry.answer && (
-                        <>
-                          <Markdown text={entry.answer} />
-                          <Button type="button" variant="outline" size="sm" className="self-start"
-                            disabled={disabled || queueOnSend || sending}
-                            title={queueOnSend ? 'Wait for Claude and its prompt queue to finish before forking.' : undefined}
-                            onClick={() => void forkSideQuestion(entry)}>
-                            <GitFork /> Fork to new session
-                          </Button>
-                        </>
-                      )}
-                    </section>
-                  ))}
-                  {sideQuestion.error && <p role="alert" className="text-sm text-destructive">{sideQuestion.error}</p>}
-                </div>
-              </div>
-              <form className="flex shrink-0 flex-col gap-2 border-t border-border p-3" onSubmit={(event) => {
-                event.preventDefault();
-                void askInPanel();
-              }}>
-                {sideQuestion.citation && (
-                  <div className="flex items-start gap-1 text-sm">
-                    <CitationCard citation={sideQuestion.citation} className="min-w-0 flex-1" />
-                    <Button variant="muted" size="icon-sm" aria-label="Remove passage" className="shrink-0"
-                      onClick={() => qc.setQueryData<SideQuestion>(sideQuestionKey, (current) => current && { ...current, citation: undefined })}><X /></Button>
-                  </div>
-                )}
-                <div className="flex items-end gap-2">
-                  <textarea ref={asideInput} aria-label="Side question" rows={1} value={aside}
-                    placeholder={sideQuestion.citation ? 'Ask about this passage…' : 'Ask another side question…'}
-                    className="field-sizing-content max-h-32 min-h-8 flex-1 resize-none rounded-md border-[1.5px] border-input bg-code px-2 py-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    onChange={(event) => setAside(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
-                      event.preventDefault();
-                      void askInPanel();
-                    }} />
-                  <Button type="submit" size="icon" className="shrink-0" aria-label="Ask" disabled={disabled || askingAside || !aside.trim()}>
-                    <ArrowUp aria-hidden="true" />
-                  </Button>
-                </div>
-              </form>
-            </DialogContent>
-          </div>
-        )}
-      </Dialog>
       {!!queue?.entries.length && (
         <PromptQueue key={sessionId} queue={queue} sessionId={sessionId}
           blocked={working || stopping || queueUpdating || !!unavailable} updating={queueUpdating || !!unavailable} ended={!!onNeedResume}
