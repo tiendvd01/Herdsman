@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AppShell } from '@/components/layout/AppShell';
 import { qk } from '@/lib/queries';
 import { isDirty, usePanelStore } from '@/stores/usePanelStore';
+import { useUpdateStore } from '@/stores/useUpdateStore';
 import { fileOnView, resetPanels } from './testPanel';
 
 const native = vi.hoisted(() => ({
@@ -27,9 +28,8 @@ vi.mock('@/components/layout/Issues', () => ({ IssuesView: () => null, useIssueM
 vi.mock('@/components/notes/NoteCard', () => ({ useDueNotes: () => 0 }));
 vi.mock('@/components/project/ProjectBar', () => ({ ProjectBar: () => null }));
 vi.mock('@/components/layout/NavigationRail', () => ({ NavigationRail: () => null }));
-vi.mock('@/components/layout/StatusBar', () => ({
-  StatusBar: ({ updateVersion, onRestartToUpdate }: { updateVersion?: string; onRestartToUpdate: () => void }) =>
-    updateVersion ? <button onClick={onRestartToUpdate}>Restart to Update</button> : null,
+vi.mock('@/components/layout/StatusBar', async () => ({
+  StatusBar: (await import('@/components/layout/UpdateButton')).UpdateButton,
 }));
 vi.mock('@/components/layout/Sidebar', () => ({ Sidebar: () => null }));
 vi.mock('@/components/session/SessionPane', () => ({ SessionPane: () => null }));
@@ -42,6 +42,7 @@ afterEach(() => {
   native.isMac = false;
   vi.unstubAllEnvs();
   resetPanels();
+  useUpdateStore.setState({ step: 'idle', update: null, error: null });
   vi.clearAllMocks();
 });
 

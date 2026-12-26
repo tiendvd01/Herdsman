@@ -8,7 +8,7 @@ import { effectiveShortcut, shortcutLabel, useShortcutBindings } from '@/lib/key
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { Bell, Bot, Check, ChevronDown, Folder, GitPullRequest, Keyboard, Minus, Monitor, Moon, Paintbrush, Plug, Plus, NotebookPen, Search, Sun, X } from 'lucide-react';
+import { Bell, Bot, Check, ChevronDown, Folder, GitPullRequest, Info, Keyboard, Minus, Monitor, Moon, Paintbrush, Plug, Plus, NotebookPen, Search, Sun, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { api } from '@/lib/api';
 import { toast } from '@/components/ui/toast';
@@ -27,6 +27,7 @@ import { Switch } from '@/components/ui/switch';
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { AboutSettingsSection } from './AboutSettingsSection';
 import { NotesSettingsSection } from './NotesSettingsSection';
 
 const SECTIONS = [
@@ -38,6 +39,7 @@ const SECTIONS = [
   { id: 'integrations', label: 'Integrations', Icon: Plug, Content: IntegrationsSettingsSection },
   { id: 'github', label: 'GitHub', Icon: GitPullRequest, Content: GitHubSettingsSection },
   { id: 'notes', label: 'Notes', Icon: NotebookPen, Content: NotesSettingsSection },
+  { id: 'about', label: 'About', Icon: Info, Content: AboutSettingsSection },
 ] as const;
 type SettingsSection = (typeof SECTIONS)[number]['id'];
 
