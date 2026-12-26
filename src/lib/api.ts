@@ -663,4 +663,6 @@ export const api = {
   editorLspHover: (session: string, text: string, line: number, character: number) =>
     invoke<string | null>('editor_lsp_hover', { session, text, line, character }),
   editorLspClose: (session: string) => invoke<void>('editor_lsp_close', { session }),
+  /** Whether keys go past the programs that compose letters. */
+  secureInput: (on: boolean) => invoke<void>('secure_input', { on }),
 };

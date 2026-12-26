@@ -15,6 +15,7 @@ mod orchestration;
 mod pages;
 mod diagnostics;
 pub mod secrets;
+mod secure_input;
 mod editor_lsp;
 mod folder_terminal;
 mod process_manager;
@@ -709,8 +710,18 @@ pub fn run() {
             notify,
             exit_after_file_review,
             set_shortcut_accelerators,
+            secure_input::secure_input,
         ]))
+        // The page that turned it on is gone.
+        .on_page_load(|webview, page| {
+            if webview.label() == "main" && page.event() == tauri::webview::PageLoadEvent::Started {
+                secure_input::secure_input(false);
+            }
+        })
         .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Focused(false)) {
+                secure_input::secure_input(false);
+            }
             if cfg!(target_os = "macos") && window.label() == "main" {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();

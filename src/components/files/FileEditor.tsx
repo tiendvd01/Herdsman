@@ -21,10 +21,12 @@ import { api, errMsg } from '@/lib/api';
 import type { FolderRef } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { isDirty, usePanelStore, type FileTab } from '@/stores/usePanelStore';
+import { useUiStore } from '@/stores/useUiStore';
 import { useQueryClient } from '@tanstack/react-query';
 import { editorHover } from './editorHover';
 import { FilePath } from './FilePath';
 import { filePanelHeader } from './fileRows';
+import { vimMode, type FileCommands } from './vimMode';
 
 function focusFileSearch(view: EditorView) {
   openSearchPanel(view);
@@ -62,11 +64,24 @@ export function FileEditor({ view, file, folder, controls }: { view: string; fil
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<EditorView | null>(null);
   const qc = useQueryClient();
-  const save = useRef<() => void>(() => {});
-  save.current = () => {
-    void usePanelStore.getState().save(view, file.id)
-      .then(() => qc.invalidateQueries({ queryKey: ['files'] }))
-      .catch((error) => toast(errMsg(error), 'error'));
+  const vim = useUiStore((s) => s.vimMode);
+  const commands = useRef<FileCommands>(null!);
+  commands.current = {
+    save: async () => {
+      try {
+        await usePanelStore.getState().save(view, file.id);
+        void qc.invalidateQueries({ queryKey: ['files'] });
+        return true;
+      } catch (error) {
+        toast(errMsg(error), 'error');
+        return false;
+      }
+    },
+    close: (discard) => {
+      const { edit, close } = usePanelStore.getState();
+      if (discard && file.document) edit(view, file.id, file.document.text);
+      close(view, file.id);
+    },
   };
   const ready = !!file.document;
   const writable = !!file.document?.writable;
@@ -158,13 +173,15 @@ export function FileEditor({ view, file, folder, controls }: { view: string; fil
     const language = new Compartment();
     const config = {
       extensions: [
+        vim ? vimMode(commands) : [],
         EditorState.lineSeparator.of(lineEnding),
         EditorState.readOnly.of(!writable),
-        EditorView.editable.of(writable),
+        // Vim moves in a file that cannot be changed, for which it needs the focus.
+        EditorView.editable.of(writable || vim),
         EditorView.contentAttributes.of({ 'aria-label': 'File contents', spellcheck: 'false' }),
         lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(),
         search({ top: true }), history(), language.of([]), syntaxHighlighting(codeHighlightStyle), hover?.extensions ?? [],
-        keymap.of([{ key: 'Mod-s', run: () => { if (writable) save.current(); return true; } }, ...searchKeymap.filter(({ key }) => !key?.includes('Mod-g')), ...defaultKeymap, ...historyKeymap]),
+        keymap.of([{ key: 'Mod-s', run: () => { if (writable) void commands.current.save(); return true; } }, ...searchKeymap.filter(({ key }) => !key?.includes('Mod-g')), ...defaultKeymap, ...historyKeymap]),
         EditorView.updateListener.of((update) => {
           if (update.docChanged && !update.transactions.some((transaction) => transaction.annotation(Transaction.remote))) {
             usePanelStore.getState().edit(view, file.id, update.state.sliceDoc());
@@ -215,7 +232,7 @@ export function FileEditor({ view, file, folder, controls }: { view: string; fil
       editor.current = null;
       editorView.destroy();
     };
-  }, [view, file.id, file.path, folder?.projectId, folder?.sessionId, lineEnding, ready, writable]);
+  }, [view, file.id, file.path, folder?.projectId, folder?.sessionId, lineEnding, ready, writable, vim]);
 
   useEffect(() => {
     if (editor.current) showText(editor.current, text);
@@ -252,7 +269,7 @@ export function FileEditor({ view, file, folder, controls }: { view: string; fil
           </Button>
         ) : null}
         {writable ? (
-          <Button size="xs" variant="outline" disabled={!isDirty(file) || file.saving} onClick={() => save.current()}>
+          <Button size="xs" variant="outline" disabled={!isDirty(file) || file.saving} onClick={() => void commands.current.save()}>
             {file.saving ? <Spinner label="Saving" /> : <Save data-icon="inline-start" />}
             {file.saving ? 'Saving…' : 'Save'}
           </Button>
@@ -262,7 +279,8 @@ export function FileEditor({ view, file, folder, controls }: { view: string; fil
       <div className="flex min-h-0 min-w-0 flex-col">
       {file.loadError ? <div className="p-3"><Alert variant="destructive"><AlertCircle /><AlertDescription>{file.loadError}</AlertDescription></Alert></div> : null}
       {!ready && !file.loadError ? <p role="status" className="flex items-center gap-2 p-4 text-sm text-muted-foreground"><Spinner label="Loading" className="text-muted-foreground" />Loading file…</p> : null}
-      <div ref={host} hidden={showingPreview} className="min-h-0 flex-1" />
+      {/* The panels of CodeMirror would otherwise lie over a dialog. */}
+      <div ref={host} data-vim={vim ? '' : undefined} hidden={showingPreview} className="isolate min-h-0 flex-1" />
       {showingPreview && query !== null ? (
         <FindBar input={findInput} label="Find in preview" query={query}
           status={matches.length ? `${matchIndex + 1} of ${matches.length}` : needle ? 'No matches' : ''}

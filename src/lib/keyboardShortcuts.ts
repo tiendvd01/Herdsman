@@ -177,9 +177,11 @@ export function eventBinding(event: KeyboardEvent) {
 export function matchShortcut(event: KeyboardEvent) {
   const binding = eventBinding(event);
   if (!binding && !event.code?.startsWith('Numpad')) return;
+  // A shell and Vim have their own meaning for Ctrl, which stands for Cmd elsewhere.
+  const ownCtrl = IS_MAC && event.ctrlKey && event.target instanceof Element && event.target.closest('.terminal-viewport, [data-vim]');
   const exact = shortcuts.find(({ id, defaultKey }) => {
     const effective = effectiveShortcut(id);
-    return effective === binding || (binding && shortcutAliases(id, effective, defaultKey).includes(binding));
+    return effective === binding || (binding && !ownCtrl && shortcutAliases(id, effective, defaultKey).includes(binding));
   })?.id;
   if (exact) return exact;
   // Keep the existing zoom aliases while the corresponding default is active.

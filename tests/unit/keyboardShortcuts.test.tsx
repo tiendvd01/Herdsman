@@ -117,6 +117,33 @@ describe('keyboard shortcuts', () => {
     expect(useUiStore.getState().closeRequest?.id).toBe('s1');
   });
 
+  it('leaves Ctrl to a shell and to Vim on a Mac, but not the keys that the user chose', async () => {
+    vi.doMock('@/lib/platform', () => ({ IS_MAC: true }));
+    vi.resetModules();
+    const mac = await import('@/lib/keyboardShortcuts');
+    vi.doUnmock('@/lib/platform');
+    await mac.saveShortcut('sidebar', 'Control+Backquote');
+    render(
+      <>
+        <div className="terminal-viewport"><textarea aria-label="Terminal" /></div>
+        <div data-vim=""><textarea aria-label="File" /></div>
+        <textarea aria-label="Message" />
+      </>,
+    );
+    const match = (name: string, code: string, keys: KeyboardEventInit) => {
+      const event = new KeyboardEvent('keydown', { code, ...keys });
+      screen.getByRole('textbox', { name }).dispatchEvent(event);
+      return mac.matchShortcut(event);
+    };
+    const ctrl = (name: string) => ['KeyO', 'KeyP', 'KeyN', 'KeyK', 'Backquote'].map((code) => match(name, code, { ctrlKey: true }));
+    expect(ctrl('Message')).toEqual(['add-project', 'quick-open', 'new-session', 'palette', 'sidebar']);
+    for (const name of ['Terminal', 'File']) {
+      expect(ctrl(name)).toEqual([undefined, undefined, undefined, undefined, 'sidebar']);
+      expect(match(name, 'KeyP', { metaKey: true })).toBe('quick-open');
+      expect(match(name, 'Equal', { metaKey: true, shiftKey: true })).toBe('in');
+    }
+  });
+
   it('changes the theme in Settings, where the other shortcuts do nothing', () => {
     useUiStore.setState({ projectId: 'p1', sessionByProject: { p1: 's1' }, theme: 'system' });
     renderWith(<div role="dialog" data-state="open" />);
@@ -175,6 +202,18 @@ describe('keyboard shortcuts', () => {
     show(rest);
     press('KeyF');
     expect(found()).toEqual(['tab']);
+  });
+
+  it('turns Vim keys on and off, which are off from the start', () => {
+    render(<KeyboardShortcutsSection />);
+    const vimKeys = screen.getByRole('switch', { name: 'Vim keys in the file editor' });
+    for (const on of [true, false]) {
+      expect(useUiStore.getState().vimMode).toBe(!on);
+      fireEvent.click(vimKeys);
+      expect(useUiStore.getState().vimMode).toBe(on);
+      expect(vimKeys.getAttribute('aria-checked')).toBe(String(on));
+      expect(JSON.parse(localStorage.getItem('herdsman-ui')!).state.vimMode).toBe(on);
+    }
   });
 
   it('edits a binding, reports a conflict, and restores the default', async () => {

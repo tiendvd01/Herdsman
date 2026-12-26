@@ -130,6 +130,9 @@ interface UiState {
   uiFont: string; // Settings → Appearance
   codeFont: string;
   codeFontSize: number | null;
+  /** The editor of a file has the keys of Vim. */
+  vimMode: boolean;
+  setVimMode: (vimMode: boolean) => void;
   completionNotifications: boolean;
   completionSound: boolean;
   githubAccount: string | null;
@@ -270,6 +273,7 @@ export const useUiStore = create<UiState>()(
       uiFont: DEFAULT_FONT.ui,
       codeFont: DEFAULT_FONT.code,
       codeFontSize: null,
+      vimMode: false,
       completionNotifications: true,
       completionSound: true,
       githubAccount: null,
@@ -311,6 +315,7 @@ export const useUiStore = create<UiState>()(
       setUiFont: (uiFont) => set({ uiFont }),
       setCodeFont: (codeFont) => set({ codeFont }),
       setCodeFontSize: (size) => set({ codeFontSize: normalizeCodeFontSize(size) }),
+      setVimMode: (vimMode) => set({ vimMode }),
       setCompletionNotifications: (completionNotifications) => set({ completionNotifications }),
       setCompletionSound: (completionSound) => set({ completionSound }),
       setGitHubAccount: (githubAccount) => set({ githubAccount }),
@@ -383,6 +388,7 @@ export const useUiStore = create<UiState>()(
         uiFont: s.uiFont,
         codeFont: s.codeFont,
         codeFontSize: s.codeFontSize,
+        vimMode: s.vimMode,
         completionNotifications: s.completionNotifications,
         completionSound: s.completionSound,
         githubAccount: s.githubAccount,
