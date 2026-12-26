@@ -87,7 +87,7 @@
     "tool_update": { "tool_use_id": "string", "input?": "object", "progress?": "string" },
     "shell_update": { "tool_use_id": "string", "status?": ["running", "success", "failed", "declined", "interrupted", "unknown"], "output?": "string", "output_delta?": "string", "exit_code?": "number", "duration_ms?": "number", "truncated?": "boolean", "unavailable?": "boolean", "background?": "boolean" },
     "tool_result": { "tool_use_id": "string", "is_error": "boolean", "content": "string", "input?": "object", "status?": "string", "parts?": ["$tool_part"], "content_ref?": { "id": "string", "bytes": "integer" } },
-    "permission_request": { "id": "string", "tool": "string", "input": "object", "cwd": "string", "tool_use_id?": "string" },
+    "permission_request": { "id": "string", "tool": "string", "input": "object", "cwd": "string", "tool_use_id?": "string", "reason?": "string" },
     "permission_resolved": { "id": "string", "decision": ["allow", "deny", "cancelled"], "by": "string", "tool_use_id?": "string", "questions?": ["$ended_question"] },
     "permission_snapshot": { "ids": ["string"] },
     "permission_mode_changed": { "mode": "$mode" },

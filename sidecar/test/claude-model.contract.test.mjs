@@ -845,6 +845,53 @@ test('Claude AskUserQuestion returns answers keyed by the original question text
   assert.equal((await canUseTool('AskUserQuestion', input, { toolUseID: 'questions' })).behavior, 'deny');
 });
 
+test('Bypass sends a command that the deletion check stopped back to Claude, and other requests go to the user with their reason', async (t) => {
+  let canUseTool;
+  const requests = [];
+  const engine = createClaudeEngine({
+    cwd: '/tmp',
+    mode: 'bypass',
+    emit() {},
+    async requestPermission(tool, input, { reason }) {
+      requests.push([tool, reason]);
+      return { decision: 'allow' };
+    },
+  }, ({ options }) => {
+    ({ canUseTool } = options);
+    return { async *[Symbol.asyncIterator]() {}, async setPermissionMode() {} };
+  });
+  t.after(() => engine.shutdown());
+  await engine.prompt('go');
+  const ask = async (decisionReason, options, tool = 'Bash') => canUseTool(tool, { command: 'x' }, { toolUseID: 'x', decisionReason, ...options });
+
+  // The words of Claude Code 2.1.358.
+  const unread = "Claude Code can't be sure it read this command the way the shell will, so it can't rule out a dangerous removal.";
+  for (const reason of [
+    unread,
+    'Dangerous rm operation on working directory or its ancestor: /tmp',
+    'Dangerous rmdir operation on working directory or its ancestor: /tmp',
+    'This shell -c script runs rm and could not be checked',
+  ]) {
+    const result = await ask(reason);
+    assert.equal(result.behavior, 'deny', reason);
+    assert.match(result.message, /The user did not reject it/);
+    assert.ok(result.message.endsWith(reason));
+  }
+  assert.deepEqual(requests, []);
+
+  const rule = { matchedAskRule: { source: 'userSettings', toolName: 'Bash', ruleContent: 'rm:*' } };
+  assert.equal((await ask(unread, rule)).behavior, 'allow');
+  await ask('\u001b[1mHook asks\u001b[0m');
+  await ask('This command requires approval');
+  await ask(undefined);
+  await ask(unread, undefined, 'mcp__files__delete');
+  await engine.setPermissionMode('ask');
+  await ask(unread);
+  assert.deepEqual(requests, [
+    ['Bash', unread], ['Bash', 'Hook asks'], ['Bash', undefined], ['Bash', undefined], ['mcp__files__delete', unread], ['Bash', unread],
+  ]);
+});
+
 test('Claude resends with the previous transcript entry as the resume anchor', async (t) => {
   const root = await fs.realpath(tmpDataDir());
   const previousConfig = process.env.CLAUDE_CONFIG_DIR;

@@ -259,7 +259,7 @@ const extraEvents: Record<string, Record<string, unknown>[]> = {
   ],
   'side-2': [
     t(1, { ts: now - 3 * 6e4, type: 'user_message', text: 'Try it with one store', source: 'app' }),
-    t(2, { ts: now - 2 * 6e4, type: 'permission_request', id: 'perm_side', tool: 'Bash', input: { command: 'pnpm exec vitest run tests/unit/store.test.ts', description: 'Run the tests of the store' }, cwd: P.path }),
+    t(2, { ts: now - 2 * 6e4, type: 'permission_request', id: 'perm_side', tool: 'Bash', input: { command: 'pnpm exec vitest run tests/unit/store.test.ts', description: 'Run the tests of the store' }, cwd: P.path, reason: 'Permission rule Bash(pnpm exec vitest *) requires confirmation for this command.' }),
     t(3, { ts: now - 2 * 6e4, type: 'status', state: 'blocked', kind: 'permission' }),
   ],
   s5: [

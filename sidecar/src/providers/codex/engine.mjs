@@ -318,7 +318,7 @@ export function createCodexEngine(ctx) {
       approvals.set(id, controller);
       try {
         const result = await ctx.requestPermission(tool, input, {
-          tool_use_id: params.itemId, cwd: input.cwd || ctx.cwd,
+          tool_use_id: params.itemId, cwd: input.cwd || ctx.cwd, reason: params.reason || undefined,
         }, controller.signal);
         if (controller.signal.aborted) return;
         if (question) {
