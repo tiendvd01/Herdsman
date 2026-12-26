@@ -6,6 +6,7 @@ import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { CommandDialog } from '@/components/command/CommandDialog';
 import { ProjectBar } from '@/components/project/ProjectBar';
 import { SessionPane } from '@/components/session/SessionPane';
+import { SessionView } from '@/components/conversation/SessionView';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { leaveDetails } from '@/components/session/details/DetailsBlock';
 import type { OrchestrationWorker, Project, Session } from '@/lib/types';
@@ -161,6 +162,7 @@ it('opens over the session while there is no room, and closes with Esc, a press 
   fireEvent.pointerDown(toggle);
   fireEvent.click(toggle);
   expect(popover()).toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(box));
 
   press();
   fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
@@ -170,7 +172,8 @@ it('opens over the session while there is no room, and closes with Esc, a press 
   press();
   await act(() => new Promise((resolve) => setTimeout(resolve)));
   fireEvent.pointerDown(document.querySelector('main')!);
-  expect(popover()).toBeNull();
+  fireEvent.click(document.querySelector('main')!);
+  await waitFor(() => expect(popover()).toBeNull());
 
   press();
   expect(popover()).toBeTruthy();
@@ -207,4 +210,15 @@ it('takes the place of the strips and of the action button beside the session, b
   expect(popover()).toBeTruthy();
   expect(document.querySelector('section[aria-label="Active workers"]')).toBeTruthy();
   expect(document.querySelector('section[aria-label="Worktree setup"]')).toBeTruthy();
+});
+
+it('leaves the tasks of a side chat where they are, because the details are those of its session', async () => {
+  render(
+    <QueryClientProvider client={new QueryClient()}><TooltipProvider><SessionView session={{ ...sideChats[0], status: 'working' }} /></TooltipProvider></QueryClientProvider>,
+  );
+  await screen.findByText('Answer in c1');
+  act(() => useSessionStore.getState().applyEvents('c1', [
+    { type: 'activity_status', seq: 2, ts: 2, activity_id: 'claude-task:agent:1', label: 'reviewer', status: 'running', subagent: true },
+  ]));
+  expect(await screen.findByRole('button', { name: '1 subagent' })).toBeTruthy();
 });

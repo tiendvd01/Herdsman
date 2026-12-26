@@ -346,6 +346,7 @@ it('ends a side chat with its tab, and Undo brings it or its message back', asyn
 });
 
 it('tells on the row and above the message box that a side chat waits', async () => {
+  useUiStore.setState({ detailsOpen: false });
   sessions.push(testSession({ id: 'done', title: 'Since when?', side_of: 's1' }), testSession({ id: 'waits', title: 'Try it', side_of: 's1' }));
   terminals = [{ address: 't1', state: 'live' }];
   await show();
@@ -365,6 +366,9 @@ it('tells on the row and above the message box that a side chat waits', async ()
   expect(button()).toBeNull();
   act(() => useUiStore.setState({ rightOpen: false }));
   expect(button()).toBeTruthy();
+  // Beside the session, the details say it instead.
+  act(() => useUiStore.setState({ detailsOpen: true }));
+  expect(button()).toBeNull();
 
   // Settling the session ends it too, so the user is asked.
   requestClose(client, find('s1'));

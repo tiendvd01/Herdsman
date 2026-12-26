@@ -19,7 +19,7 @@ export function DetailsActions({ projectId, folder }: { projectId: string; folde
   if (!actions) return null;
   return (
     <DetailsBlock title="Actions" aside={
-      <Button variant="muted" size="icon-sm" aria-label="Add action" title="Add action" onClick={() => setEditing('new')}><Plus aria-hidden="true" /></Button>
+      <Button variant="muted" size="icon-sm" className="-mr-1" aria-label="Add action" title="Add action" onClick={() => setEditing('new')}><Plus aria-hidden="true" /></Button>
     }>
       {actions.length ? (
         <ul>

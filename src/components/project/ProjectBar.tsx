@@ -26,7 +26,7 @@ import { effectiveShortcut, shortcutLabel, useShortcutBindings } from '@/lib/key
 import { IS_MAC, TRAFFIC_LIGHTS_PAD } from '@/lib/platform';
 import { qk, useProjects, useSessionList, useSideChats } from '@/lib/queries';
 import { useSessionOnView, useView } from '@/lib/sessions';
-import { toggleDetails, toggleSidebar } from '@/lib/sidebarShortcuts';
+import { focusMessageBox, toggleDetails, toggleSidebar } from '@/lib/sidebarShortcuts';
 import type { Project, Session, SessionStatus } from '@/lib/types';
 import { useDetailsBeside, useDetailsFit, useLayoutWidths, usePanelShows } from '@/lib/useLayoutWidths';
 import { readProjectOrder, useNavigationOrder } from '@/lib/useNavigationOrder';
@@ -311,7 +311,10 @@ function DetailsToggle() {
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             // What the user went on to has the focus already.
-            if (document.activeElement === document.body) before.current?.focus();
+            if (document.activeElement !== document.body) return;
+            // WebKit gives a pressed button no focus, and takes it from the message box.
+            if (before.current?.isConnected && before.current !== document.body) before.current.focus();
+            else focusMessageBox();
           }}>
           <SessionDetails className="overflow-visible rounded-none border-0 bg-transparent" />
         </PopoverContent>

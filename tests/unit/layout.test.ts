@@ -1,6 +1,6 @@
 // width clamping, layout math for narrow windows, and the store migration.
 import { describe, expect, it } from 'vitest';
-import { clampWidth, COMPOSER, effectiveComposerHeight, layoutWidths, LEFT, MAIN_MIN, RAIL, railRoom, RIGHT } from '@/lib/layout';
+import { clampWidth, COMPOSER, detailsFit, effectiveComposerHeight, layoutWidths, LEFT, MAIN_MIN, RAIL, railRoom, RIGHT } from '@/lib/layout';
 import { migrateUi } from '@/stores/useUiStore';
 
 describe('clampWidth', () => {
@@ -99,5 +99,18 @@ describe('effectiveComposerHeight', () => {
   });
   it('never goes below the minimum in a very short window', () => {
     expect(effectiveComposerHeight(300, 100)).toBe(COMPOSER.min);
+  });
+});
+
+describe('detailsFit', () => {
+  const fits = (viewport: number, right: number, rightOpen = true) =>
+    detailsFit(layoutWidths({ left: 240, right, leftOpen: true, rightOpen, viewport, rail: railRoom(false, RAIL.def) }));
+
+  it('leaves the conversation 640 px beside the details', () => {
+    expect(fits(1728, 484)).toBe(true);
+    expect(fits(1728, 485)).toBe(false);
+    expect(fits(1728, RIGHT.def)).toBe(false);
+    expect(fits(1244, RIGHT.def, false)).toBe(true);
+    expect(fits(1243, RIGHT.def, false)).toBe(false);
   });
 });

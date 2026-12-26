@@ -117,7 +117,7 @@ function ActiveWorker({ sessionId, worker }: { sessionId: string; worker: Orches
         </div>
         {worker.note && <p className="order-4 basis-full truncate pl-8 text-xs text-muted-foreground @[20rem]:pl-0" title={worker.note}>{worker.note}</p>}
       </div>
-      <div className="order-2 flex shrink-0 gap-1">
+      <div className="order-2 flex shrink-0 gap-1 @max-[20rem]:-mr-1 @max-[20rem]:[&>button]:px-1">
         {started && workerSession && (
           <Tooltip content="Send a follow-up">
             <Button ref={messageButton} size="xs" variant="ghost" aria-expanded={writing} aria-label={`Message ${title}`}
