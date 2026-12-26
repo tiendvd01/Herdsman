@@ -94,8 +94,8 @@ export const ROLES: Role[] = [
   { key: 'error', cssVar: '--st-error', tailwind: true, derive: status(1, '#f87171', '#dc2626') },
   { key: 'done', cssVar: '--st-done', tailwind: true, derive: status(2, '#4ade80', '#16a34a') },
   { key: 'idle', cssVar: '--st-idle', tailwind: true, derive: (b) => b.ansi?.[8] ?? mix(b.background, b.foreground, b.dark ? 50 : 22) },
-  // Fills for what runs, which is grey, and for what is new for the user: done, waits and failed. `working`, `done`, `blocked` and `error` are the text colours.
-  { key: 'info', cssVar: '--info', tailwind: true, derive: (b) => mix(b.background, b.foreground, b.dark ? 85 : 32) },
+  // Fills for what runs, is done, waits for the user and failed. `working`, `done`, `blocked` and `error` are the text colours.
+  { key: 'info', cssVar: '--info', tailwind: true, derive: (b, c) => b.dark ? c('working') : '#b3d1fe' },
   { key: 'info_foreground', cssVar: '--info-foreground', tailwind: true, derive: readableOn('info') },
   { key: 'success', cssVar: '--success', tailwind: true, derive: (b, c) => b.dark ? c('done') : '#abe3b5' },
   { key: 'success_foreground', cssVar: '--success-foreground', tailwind: true, derive: readableOn('success') },

@@ -1,6 +1,6 @@
 export const fileRow = 'justify-start gap-1.5';
 export const selectedFileRow = 'border-edge bg-selected font-semibold hover:bg-selected';
-export const fileIcon = 'size-4 shrink-0 grayscale dark:brightness-125';
+export const fileIcon = 'size-4 shrink-0';
 /** The line over a file or over changes, below the tabs. */
 export const filePanelHeader = 'flex h-10 shrink-0 items-center gap-2 border-b border-border px-2 text-xs';
 

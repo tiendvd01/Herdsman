@@ -38,8 +38,8 @@ colors:
   on-error-container: '#1c1c1a'
   success: '#22683a'
   success-container: '#abe3b5'
-  info: '#1c1c1a'
-  info-container: '#b6b6b4'
+  info: '#254d9e'
+  info-container: '#b3d1fe'
   warning: '#1c1c1a'
   warning-container: '#ffe08a'
 typography:
@@ -112,13 +112,13 @@ agents across projects and git worktrees. Its look is a soft neobrutalism on
 neutral colors: white panels with a dark 1.5px outline float on a light grey
 ground, and the gaps between them divide the window. Corners are round and the
 one hard shadow is only 2px. Everything is grey, black or white, so that the few
-spots of color lead the eye to what needs the user.
+spots of color lead the eye to the state of things.
 
 Three rules carry the look:
 
 1. **An outline** marks a panel or something to use. Text, status chips and quiet rows have none.
 2. **The hard shadow** (2px right, 2px down, no blur) marks what to press first (New thread, Allow, Send), the card that waits for an answer, and what floats (menus, dialogs, the palette, toasts). Nothing else has a shadow.
-3. **Color** is for what there is for the user: yellow waits for them, soft red has failed, and green is done and not seen yet. Besides that only the added and deleted lines of git, code, charts and the colors that the user chose for a project or a provider have one. All else is grey and told apart by its shape, its weight or a word: what is selected, what works, icons, logos and chips.
+3. **Color** tells a state: blue works, yellow waits for the user, green is done, passed or connected, soft red has failed, and purple is merged. A state always has its color. It also tells apart what is hard to read by shape alone: the logos of agents, file types, the added and deleted lines of git, code, charts and the colors that the user chose for a project or a provider. All else is grey: what is selected, the icons of screens and buttons, and chips without a state.
 
 Spacing follows a compact 3.6px step and type sits at 12 to 13px, so a lot of
 information fits on screen. Light and dark themes are both first-class (plus
@@ -144,20 +144,20 @@ In Dark the outlines are light grey.
 - **Quiet Ink** (#5b5b57): descriptions, hints, times, inactive tabs.
 
 ### Functional States
-The first three are fills with Ink text, for robots, chips and meters.
+All four are fills with Ink text, for robots, chips and meters.
 
+- **Working Blue** (#b3d1fe): an agent, a tool or a check runs. The spinner of a step or a task that runs is #254d9e; one that only loads something has the color of the text around it.
 - **Waiting Yellow** (#ffe08a): an agent or somebody else waits for the user, such as a permission, a requested review or an unread mention.
-- **Done Green** (#abe3b5): the robot of a thread or an agent that is done. A thread loses it once the user has seen it. What passed, is connected or approved is a grey chip with a check.
+- **Done Green** (#abe3b5): done, passed, approved or connected, and a meter below 80%. The robot of a thread loses it once the user has seen the result.
 - **Failed Red** (#f8bab3): something failed, or the button deletes. Error text is #a42e26.
-- **Working Grey** (#b6b6b4, light in dark themes): an agent runs, a meter below 80%. Spinners have the color of the text around them.
 - An idle agent is hollow and dimmed. A sleeping one is the same with closed eyes.
 - **Git**: added #22683a on #e6f3e8, deleted #a42e26 on #fbe7e5, changed #223e76 on #d9e8fe.
 
 ### Identity
 - **Projects**: the letter tile is Fill with an outline. The user can give it teal #74e0d9, orange #fbbb87, pink #fdb0d4, lime #bfd58b, sky #8ed5fe or violet #d3bdfe, with an Ink letter. The colors are the same in every theme. The favicon or logo of a project takes the place of its letter everywhere, also when the project is closed. In the settings of the project the user can choose another picture, or one of the six colors, which shows the letter.
 - **Providers**: the mark of an account is the logo of its agent with a dot at its lower right in one of the six project colors and an Ink outline. A provider without a color shows the plain logo, and its name is in the tooltip.
-- Engine logos and file icons are drawn in grey.
-- Pull requests: the icon tells the state, in Ink while open and in Quiet Ink for a draft, a merged and a closed one, in lists, thread rows and details.
+- Engine logos and file icons have their own colors.
+- Pull requests: open is green, a draft grey, merged purple and closed red, in lists, thread rows and details. An open issue is green and a closed one purple.
 
 ## 3. Typography Rules
 
@@ -190,7 +190,7 @@ consistent 1.45 to 1.5, and titles that wrap in dialogs sit at 1.25.
 
 ### Navigation
 - The title bar lies on the Ground and has the open projects as tabs with their logo or letter tile. The selected tab is Paper with an outline. A yellow count says how many threads wait. At its right end, in line with the button that maximizes the side panel, is the one that hides and shows the panel. Only the screen of a project has it. Each of the two is a pressed toggle while it is on. Before it, in line with the right end of the title line of the thread, is the toggle of the thread details, a square with three lines.
-- The navigation rail is a panel like the others, so its outline sets it apart from the status bar. At its top are the app icon in an outlined Paper tile and the name of the app, over a line that meets the ones of the other headers. Every screen has a plain icon in Ink. Settings opens a dialog and sits below a hairline with the button that folds the rail. Open, the rail names its groups in Quiet Ink and shows a grey count of what is unread, or of the notes to review, as yellow is for what an agent waits for; folded, it shows only the icons, with hairlines between the groups and an Ink dot. The active screen is Here Grey with an outline.
+- The navigation rail is a panel like the others, so its outline sets it apart from the status bar. At its top are the app icon in an outlined Paper tile and the name of the app, over a line that meets the ones of the other headers. Every screen has a plain icon in Ink. Settings opens a dialog and sits below a hairline with the button that folds the rail. Open, the rail names its groups in Quiet Ink and shows a yellow count of what is unread, or of the notes to review; folded, it shows only the icons, with hairlines between the groups and a yellow dot. The active screen is Here Grey with an outline.
 - Settings are a large dialog, and the screen on view stays blurred behind a lighter scrim. On the left are the sections, like the rows of the rail; the header says Settings / the section, so the content has no title of its own.
 - The sidebar lists the threads of the project: a robot, the title and the time, and below them the branch and the engine. The selected row is Here Grey with an outline. While workers of a thread run or wait, a third line has a small robot for each in the color of its state, lying over each other with one that waits on top, and says how many there are and how many wait. The robots spread on hover. Settled threads are quiet: one line without a robot, with the engine, the title in Quiet Ink and the time.
 - The side panel has only the tabs that the user opened, with an icon, the name and a cross. The one on view is Here Grey with an outline, a file that the next one replaces is in italics, and a dot in place of the cross says that edits are not saved. The "+" after them and the list in an empty panel offer the same. An entry that cannot be opened yet is dimmed and says what it needs in place of its key. Files and changes lie on Paper below a thin line of controls, with their tree on the right. A worker has the robot of its state in place of the icon. A side chat has it too, and its first question as the name. While it waits out of view, an outlined pill with the yellow robot says so above the message box of its thread. The terminals of the folder come after the other tabs, with the robot of an action that runs or has failed in place of the icon. While one is on view, two buttons at the right end of the bar split it to the right or down. Terminals that share a tab have hairlines between them, and each has a thin line with its name and a cross; the name of the one with the focus is Ink, the others are Quiet Ink.
@@ -202,19 +202,19 @@ consistent 1.45 to 1.5, and titles that wrap in dialogs sit at 1.25.
 - Switches and checkboxes follow shadcn/ui shapes with Ink for the checked state. The chosen item of a radio group is Here Grey with an outline.
 
 ### Status
-- **Robots** show the state of a thread or an agent by their color and their eyes: upright eyes on solid grey work, round eyes on yellow wait, smiling eyes on green are done, crossed eyes on red have failed, and flat eyes on a hollow, dimmed head rest.
+- **Robots** show the state of a thread or an agent by their color and their eyes: upright eyes on blue work, round eyes on yellow wait, smiling eyes on green are done, crossed eyes on red have failed, and flat eyes on a hollow, dimmed head rest.
 - **Chips** are flat fills without an outline, so they do not look like buttons.
 - The issues of a repository are one card, and so are its pull requests: a Well band with the icon of its project, the name and the count folds the card, and the issues or pull requests follow as rows. The icon at the start of the band or of a row turns into its checkbox under the pointer, with the focus, and everywhere while something is selected. The actions for the selection are then on the line of the filters.
-- An unread issue or pull request has a bold title and a yellow dot with an outline, the same in every view. In the Inbox its chip says what somebody did last, with who and when. The chip of an unread one is yellow when it asks something of the user, such as a mention or a requested review, and all others are grey.
+- An unread issue or pull request has a bold title and a yellow dot with an outline, the same in every view. In the Inbox its chip says what somebody did last, with who and when. The chip of an unread one has the color of its state, such as yellow for a mention or a requested review and green for an approval, and it is grey once it is read.
 - In the Timeline what people wrote is a quiet card and an event is a line. What the user opened it for, such as the comment that mentions them or what is new in a pull request, is a card with a yellow outline and a yellow chip.
 - **Ear tags** (an outlined label with a hole at its round end) name the branch or the file that something works on, in headers and cards.
-- Usage meters are grey on a Well track, yellow from 80% and red from 95%.
+- Usage meters are green on a Well track, yellow from 80% and red from 95%.
 - Charts start with blue, then violet, amber and green.
-- On the Dashboard a provider has one color in the chart, the legend and the list of models: its own, else the one of its logo (orange for Claude, blue for Codex). These colors are deeper steps of the six project colors, the same in every theme, and a project has the step of the color that the user gave it, else grey. The types of tokens are steps of grey. The colors are in `SERIES` in `src/lib/usageSummary.ts`. The cards of the Dashboard are quiet cards.
+- On the Dashboard a provider has one color in the chart, the legend and the list of models: its own, else the one of its logo (orange for Claude, blue for Codex). These colors are deeper steps of the six project colors, the same in every theme, and a project has the step of the color that the user gave it, else grey. The types of tokens have a color each. The colors are in `SERIES` in `src/lib/usageSummary.ts`. The cards of the Dashboard are quiet cards.
 
 ### Conversation
 - The user's message is a Here Grey bubble with an outline and one tight corner (3px) at the bottom right. The agent's answer is plain text on the panel.
-- Tool calls are quiet cards with a chip for their result, which is grey unless it waits or has failed.
+- Tool calls are quiet cards with a chip for their result, in the color of its state.
 - A tool call is named in words, such as "Skill · claude-api" or "codegraph · explore". Its input and an answer in JSON are lists with a field on each line, and an answer in Markdown is drawn. JSON itself shows only deep inside such a list.
 - The message box is a white card with an outline. Its Send button is the main action, and Stop looks the same with a square. While it takes an answer, the main action is Next or Send answers, in words.
 - A question that has ended is a quiet card: the question in Quiet Ink, and the answer below it in medium weight.
@@ -243,18 +243,18 @@ reflow. Pointer-first sizing: 25 to 32px controls.
 ### Language to Use
 "Soft neobrutalism on neutral colors for a dense desktop developer tool; white
 rounded panels with a 1.5px ink outline floating on a grey ground; one small
-hard shadow for the main action; color only for what needs the user (yellow
-waits, red failed, green done), grey for all else, also for the selection;
+hard shadow for the main action; color only for states (blue works, yellow
+waits, green done, red failed, purple merged), grey for all else, also for the selection;
 Barlow 800 titles, Geist 13px UI type."
 
 ### Color References
 Ground #e5e5e4, Paper #fefefd, Tint #efefee, Fill #e1e1e0, Hairline #dbdbda,
-Ink #1c1c1a, Quiet Ink #5b5b57, Working Grey #b6b6b4, Waiting Yellow #ffe08a,
+Ink #1c1c1a, Quiet Ink #5b5b57, Working Blue #b3d1fe, Waiting Yellow #ffe08a,
 Done Green #abe3b5, Failed Red #f8bab3, Here Grey #e3e3e2.
 
 ### Component Prompts
 - "A navigation rail in a white outlined panel: plain Lucide icons with their names, in groups with quiet headings; the active one is light grey with an ink outline."
-- "A thread list in a white outlined panel: robot heads that are grey unless they wait, are done or have failed, a title and a time, below them a branch and a grey engine logo; the selected row is light grey with an outline."
+- "A thread list in a white outlined panel: robot heads in the color of their state, a title and a time, below them a branch and an engine logo; the selected row is light grey with an outline."
 - "A permission card: yellow header band with a robot, a title and an ear tag, a diff on white, an ink Allow button with a 2px hard shadow and an outlined Deny button."
 
 ### Incremental Iteration

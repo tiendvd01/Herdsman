@@ -192,13 +192,11 @@ function Tokens({ summary, period, nameOf, colors }: { summary: UsageSummary; pe
 
 const Swatch = ({ color }: { color?: string }) => <span aria-hidden="true" className="size-2.5 shrink-0 rounded-[3px]" style={{ background: color }} />;
 
-const shade = (pct: number) => `color-mix(in srgb, var(--foreground) ${pct}%, var(--surface))`;
-
 const TYPES = [
-  { key: 'cacheRead', label: 'Cache reads', color: shade(28) },
-  { key: 'cacheWrite', label: 'Cache writes', color: shade(48) },
-  { key: 'input', label: 'Uncached input', color: shade(70) },
-  { key: 'output', label: 'Output', color: shade(95) },
+  { key: 'cacheRead', label: 'Cache reads', color: SERIES[1] },
+  { key: 'cacheWrite', label: 'Cache writes', color: SERIES[4] },
+  { key: 'input', label: 'Uncached input', color: SERIES[3] },
+  { key: 'output', label: 'Output', color: SERIES[0] },
 ] as const;
 
 function Types({ totals }: { totals: UsageSummary['totals'] }) {

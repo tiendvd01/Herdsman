@@ -72,7 +72,7 @@ function StepList({ label, shown }: { label: string; shown: { step: string; stat
         {shown.map(({ step, state, text }) => (
           <li key={step} className="flex items-start gap-2">
             <span className="flex h-5 w-4 shrink-0 items-center justify-center">
-              {state === 'running' ? <Spinner /> : state === 'done' ? <Check aria-hidden="true" className="size-4" />
+              {state === 'running' ? <Spinner className="text-st-working" /> : state === 'done' ? <Check aria-hidden="true" className="size-4 text-st-done" />
                 : state === 'failed' ? <CircleX aria-label="Failed" className="size-4 text-destructive" />
                 : <TriangleAlert aria-label="Warning" className="size-4 text-warn-icon" />}
             </span>

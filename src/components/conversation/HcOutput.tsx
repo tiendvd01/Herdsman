@@ -55,7 +55,7 @@ export function HcOutput({ item, sessionId }: { item: HcShellItem; sessionId: st
         // The card says how the command went, this how the program in the terminal did.
         <div className="flex items-center justify-between gap-2 px-3 py-1.5 text-xs text-muted-foreground">
           <span className="min-w-0 truncate">{terminal.name || terminal.address}</span>
-          <Badge role="status" variant={status.startsWith('Failed') ? 'danger' : 'outline'}>{status}</Badge>
+          <Badge role="status" variant={status.startsWith('Failed') ? 'danger' : status === 'Succeeded' ? 'success' : status === 'Running' ? 'info' : 'outline'}>{status}</Badge>
         </div>
       )}
       {data && !data.complete && <p className="px-3 pb-1.5 text-xs text-muted-foreground">Only part of the terminal output is available.</p>}

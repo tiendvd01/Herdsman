@@ -79,7 +79,7 @@ export function NavigationRail({ unread, mentionsUnread = 0, notesDue = 0 }: { u
               <Icon aria-hidden="true" />
               {count > 0 && !expanded && (
                 <span aria-hidden="true" data-slot="unread-dot"
-                  className="pointer-events-none absolute -top-1 -right-1 size-2.5 rounded-full bg-foreground border-[1.5px] border-edge" />
+                  className="pointer-events-none absolute -top-1 -right-1 size-2.5 rounded-full bg-attention border-[1.5px] border-edge" />
               )}
             </span>
           </span>
@@ -88,7 +88,7 @@ export function NavigationRail({ unread, mentionsUnread = 0, notesDue = 0 }: { u
               initial={{ opacity: reduced ? 1 : 0 }} animate={{ opacity: 1 }}
               transition={interfaceTransition(reduced)}>
               <span className="min-w-0 flex-1 truncate text-left">{name}</span>
-              {count > 0 && <Count>{count}</Count>}
+              {count > 0 && <Count attention>{count}</Count>}
             </motion.span>
           )}
         </Button>

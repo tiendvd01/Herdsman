@@ -18,7 +18,7 @@ export function EngineIcon({ engine, provider, className, tooltip = true }: {
 }) {
   const { name, color } = useProvider(provider, engine);
   const url = ENGINE_ICON[engine];
-  const cls = cn('size-3.5 shrink-0 grayscale dark:brightness-125', className);
+  const cls = cn('size-3.5 shrink-0', className);
   const icon = (
     <span role="img" aria-label={name} data-engine={engine} className="relative inline-flex shrink-0">
       {url ? <img src={url} alt="" aria-hidden="true" draggable={false} className={cls} /> : <Bot aria-hidden="true" className={cls} />}
