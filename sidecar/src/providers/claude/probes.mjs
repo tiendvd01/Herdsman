@@ -1,4 +1,4 @@
-import { query } from '@anthropic-ai/claude-agent-sdk';
+import { forkSession, query } from '@anthropic-ai/claude-agent-sdk';
 import { run } from '../../launch.mjs';
 import { InputQueue, modelOptions, resolveClaudeCodeExecutable } from './engine.mjs';
 
@@ -76,4 +76,6 @@ export const probes = {
   models: (launch) => probeClaudeModels(launch),
   usage: (launch) => probeClaudeUsage(launch),
   running: ({ binary }) => readJson(binary, ['agents', '--json']),
+  /** Copies a conversation of this folder as far as it is written, also while its agent works. */
+  fork: async ({ cwd }, id) => (await forkSession(id, { dir: cwd })).sessionId,
 };

@@ -1,6 +1,7 @@
 // The side panel: the tabs that the user opened for the session on view, and the terminals of its folder below them.
 import { useEffect, useMemo, useRef, type KeyboardEvent } from 'react';
-import { FileDiff, FileText, FolderTree, Maximize2, Minimize2, Plus, SquareTerminal, X } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { FileDiff, FileText, FolderTree, Maximize2, MessagesSquare, Minimize2, Plus, SquareTerminal, X } from 'lucide-react';
 import { SessionLog } from '@/components/conversation/SessionLog';
 import { FileEditor } from '@/components/files/FileEditor';
 import { FileTree } from '@/components/files/FileTree';
@@ -13,20 +14,25 @@ import { Button, Kbd } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Empty, EmptyDescription, EmptyHeader } from '@/components/ui/empty';
 import { OverlayScrollbarX } from '@/components/ui/overlay-scrollbar';
+import { Spinner } from '@/components/ui/spinner';
+import { StatusDot } from '@/components/ui/status-dot';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { closeSideChat, openSideChat } from '@/lib/actions';
 import { PANEL_BESIDE_MIN, RIGHT } from '@/lib/layout';
-import { useView } from '@/lib/sessions';
+import { hasSideChats, useView } from '@/lib/sessions';
 import type { Folder, Session } from '@/lib/types';
-import { useLayoutWidths } from '@/lib/useLayoutWidths';
+import { useLayoutWidths, usePanelShows } from '@/lib/useLayoutWidths';
 import { cn } from '@/lib/utils';
-import { isUnsaved, usePanelStore, type DiffTab, type PanelTab } from '@/stores/usePanelStore';
-import { useUiStore } from '@/stores/useUiStore';
+import { isUnsaved, usePanelStore, type DiffTab, type PanelTab, type SideTab } from '@/stores/usePanelStore';
+import { robotState, useUiStore } from '@/stores/useUiStore';
 import { DiffPanel } from './DiffPanel';
 import type { WorktreePullsByProject } from './GitRemoteControls';
+import { SideChat, useSideChat } from './SideChat';
 
 const OPENERS = [
   { id: 'files', name: 'Files', key: 'f', Icon: FolderTree },
   { id: 'diff', name: 'Diff', key: 'd', Icon: FileDiff },
+  { id: 'side', name: 'Side chat', key: 's', Icon: MessagesSquare },
   { id: 'terminal', name: 'Terminal', key: 't', Icon: SquareTerminal },
 ] as const;
 type Opener = (typeof OPENERS)[number];
@@ -66,21 +72,25 @@ export function RightPanel({ pullRequestsByProject }: { pullRequestsByProject?: 
       />
     }>
       <aside className="tile flex h-full w-full flex-col bg-sidebar" aria-label="Side panel">
-        <PanelTabs view={view} session={session} folder={folder} maximized={maximized} pullRequestsByProject={pullRequestsByProject} />
+        <PanelTabs view={view} session={session} folder={folder} maximized={maximized} visible={visible} pullRequestsByProject={pullRequestsByProject} />
         {folder && !session?.folder_missing && <TerminalPanel folder={folder} visible={open && visible} />}
       </aside>
     </PanelReveal>
   );
 }
 
-function PanelTabs({ view, session, folder, maximized, pullRequestsByProject }: {
+function PanelTabs({ view, session, folder, maximized, visible, pullRequestsByProject }: {
   /** undefined while it is not known what is on view. */
   view: string | undefined;
   session?: Session | null;
   folder: Folder | null;
   maximized: boolean;
+  /** False while another screen shows. */
+  visible: boolean;
   pullRequestsByProject?: WorktreePullsByProject;
 }) {
+  const qc = useQueryClient();
+  const shows = usePanelShows() && visible;
   const { tabs, active: activeId } = usePanelStore((s) => view === undefined ? undefined : s.panels[view]) ?? NO_TABS;
   const active = tabs.find(({ id }) => id === activeId);
   const diff = tabs.find((tab): tab is DiffTab => tab.kind === 'diff');
@@ -88,7 +98,7 @@ function PanelTabs({ view, session, folder, maximized, pullRequestsByProject }: 
   const fileTree = useUiStore((s) => s.fileTree);
   const panel = useRef<HTMLDivElement>(null);
   const before = useRef({ view, count: tabs.length });
-  const openers = OPENERS.filter(({ id }) => folder && (id !== 'terminal' || !session?.folder_missing));
+  const openers = OPENERS.filter(({ id }) => folder && (id === 'side' ? !!session && hasSideChats(session) : id !== 'terminal' || !session?.folder_missing));
 
   // The panel takes the focus when the user opens something, not when a session comes on view again.
   useEffect(() => {
@@ -125,6 +135,7 @@ function PanelTabs({ view, session, folder, maximized, pullRequestsByProject }: 
     if (view === undefined) return;
     if (id === 'files') usePanelStore.getState().openFiles(view);
     else if (id === 'diff') usePanelStore.getState().openDiff(view);
+    else if (id === 'side') { if (session) void openSideChat(qc, session); }
     else useUiStore.getState().setTerminalsOpen(true);
   }
 
@@ -133,7 +144,7 @@ function PanelTabs({ view, session, folder, maximized, pullRequestsByProject }: 
       onValueChange={(id) => { if (view !== undefined) usePanelStore.getState().select(view, id); }}
       className="flex min-h-0 flex-1 flex-col outline-none">
       <div className="flex h-panel-bar shrink-0 items-center gap-1 border-b-[1.5px] border-edge px-3">
-        {view !== undefined && tabs.length > 0 && <TabStrip view={view} tabs={tabs} active={active} />}
+        {view !== undefined && tabs.length > 0 && <TabStrip view={view} session={session} tabs={tabs} active={active} />}
         {openers.length > 0 && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -170,6 +181,11 @@ function PanelTabs({ view, session, folder, maximized, pullRequestsByProject }: 
             <TabsContent key={`${view}:diff`} forceMount value={diff.id} hidden={active !== diff}
               className={cn('col-[1/3] row-[1/3] min-h-0 min-w-0 flex-col', active === diff && 'flex')}>
               <DiffPanel view={view} tab={diff} folder={folder} session={session} visible={active === diff} pullRequestsByProject={pullRequestsByProject} />
+            </TabsContent>
+          )}
+          {active.kind === 'side' && (
+            <TabsContent key={active.id} value={active.id} className="col-[1/3] row-[1/3] flex min-h-0 min-w-0 flex-col">
+              <SideChat view={view} tab={active} visible={shows} />
             </TabsContent>
           )}
           {active.kind === 'log' && session && (
@@ -241,7 +257,7 @@ function OpenerList({ openers, run, panel }: { openers: Opener[]; run: (opener: 
   );
 }
 
-function TabStrip({ view, tabs, active }: { view: string; tabs: PanelTab[]; active?: PanelTab }) {
+function TabStrip({ view, session, tabs, active }: { view: string; session?: Session | null; tabs: PanelTab[]; active?: PanelTab }) {
   const strip = useRef<HTMLDivElement>(null);
   const track = useRef<HTMLDivElement>(null);
   // A tab under the pointer stays where it is, or the second click of a double click would land on its close button.
@@ -255,7 +271,9 @@ function TabStrip({ view, tabs, active }: { view: string; tabs: PanelTab[]; acti
       <div ref={strip} className="overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <TabsList asChild aria-label="Side panel tabs" className="flex h-auto w-max gap-1 border-0 bg-transparent p-0">
           <div ref={track}>
-            {tabs.map((tab) => <TabChip key={tab.id} view={view} tab={tab} selected={tab === active} />)}
+            {tabs.map((tab) => tab.kind === 'side'
+              ? <SideChip key={tab.id} view={view} session={session} tab={tab} />
+              : <TabChip key={tab.id} view={view} tab={tab} selected={tab === active} />)}
           </div>
         </TabsList>
       </div>
@@ -264,18 +282,46 @@ function TabStrip({ view, tabs, active }: { view: string; tabs: PanelTab[]; acti
   );
 }
 
+const CHIP = 'flex h-7 shrink-0 items-center rounded-md border-[1.5px] border-transparent has-[[aria-selected=true]]:border-edge has-[[aria-selected=true]]:bg-selected';
+const CHIP_NAME = 'h-full max-w-40 shrink-0 select-none border-0 px-1.5 whitespace-nowrap focus-visible:ring-inset';
+const CHIP_CLOSE = 'group/close size-6 shrink-0 focus-visible:ring-inset focus-visible:ring-offset-0';
+
+/** Its robot tells the state of the side chat, also while another tab is on view. */
+function SideChip({ view, session, tab }: { view: string; session?: Session | null; tab: SideTab }) {
+  const qc = useQueryClient();
+  const { data: chat } = useSideChat(tab);
+  const live = useUiStore((s) => s.statuses[tab.id]);
+  const viewed = useUiStore((s) => s.viewedCompletions[tab.id]);
+  const name = chat?.title ?? 'New side chat';
+  return (
+    <div className={CHIP}>
+      <TabsTrigger value={tab.id} className={CHIP_NAME} title={`Side chat: ${name}`}>
+        {chat ? <StatusDot status={robotState(chat, live, viewed)} /> : <Spinner label="Opening the side chat" />}
+        <span className="truncate">{name}</span>
+      </TabsTrigger>
+      <Button variant="muted" size="icon-sm" data-close-tab="" aria-label={`Close ${name}`} title={`Close ${name}`} className={CHIP_CLOSE}
+        onClick={() => {
+          if (chat && session) void closeSideChat(qc, session, chat);
+          else usePanelStore.getState().close(view, tab.id);
+        }}>
+        <X aria-hidden="true" />
+      </Button>
+    </div>
+  );
+}
+
 const TAB_ICON = { files: FolderTree, diff: FileDiff, log: FileText };
 const TAB_NAME = { files: 'Files', diff: 'Diff', log: 'Log' };
 
-function TabChip({ view, tab, selected }: { view: string; tab: PanelTab; selected: boolean }) {
+function TabChip({ view, tab, selected }: { view: string; tab: Exclude<PanelTab, SideTab>; selected: boolean }) {
   const file = tab.kind === 'file' ? tab : undefined;
   const Icon = tab.kind === 'file' ? undefined : TAB_ICON[tab.kind];
   const name = tab.kind === 'file' ? tab.name : TAB_NAME[tab.kind];
   const unsaved = isUnsaved(tab);
   const keep = () => { if (file?.temporary) usePanelStore.getState().keep(view, tab.id); };
   return (
-    <div className="flex h-7 shrink-0 items-center rounded-md border-[1.5px] border-transparent has-[[aria-selected=true]]:border-edge has-[[aria-selected=true]]:bg-selected">
-      <TabsTrigger value={tab.id} className="h-full max-w-40 shrink-0 select-none border-0 px-1.5 whitespace-nowrap focus-visible:ring-inset"
+    <div className={CHIP}>
+      <TabsTrigger value={tab.id} className={CHIP_NAME}
         title={file && (file.temporary ? `${file.path}\nDouble-click to keep this tab` : file.path)}
         onDoubleClick={keep} onKeyDown={(event: KeyboardEvent) => { if (event.key === 'Enter' && selected) keep(); }}>
         {Icon ? <Icon aria-hidden="true" className="shrink-0" /> : <img src={materialFileIcon(name, false)} alt="" className={fileIcon} />}
@@ -283,7 +329,7 @@ function TabChip({ view, tab, selected }: { view: string; tab: PanelTab; selecte
         {unsaved && <span className="sr-only">, unsaved</span>}
       </TabsTrigger>
       <Button variant="muted" size="icon-sm" data-close-tab="" aria-label={`Close ${name}`} title={`Close ${name}`}
-        className="group/close size-6 shrink-0 focus-visible:ring-inset focus-visible:ring-offset-0"
+        className={CHIP_CLOSE}
         onClick={() => usePanelStore.getState().close(view, tab.id)}>
         {unsaved && <span aria-hidden="true" className="size-2 rounded-full bg-current group-hover/close:hidden group-focus-visible/close:hidden" />}
         <X aria-hidden="true" className={cn(unsaved && 'hidden group-hover/close:block group-focus-visible/close:block')} />

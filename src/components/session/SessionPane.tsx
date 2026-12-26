@@ -1,5 +1,5 @@
 // The centre of the screen of a project: the session on view with its title line.
-import { useLayoutEffect, useState } from 'react';
+import { useState } from 'react';
 import { PanelLeft, PanelRight } from 'lucide-react';
 import { SessionView } from '@/components/conversation/SessionView';
 import { ProjectActions } from '@/components/project/ProjectActions';
@@ -9,7 +9,7 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { effectiveShortcut, shortcutLabel, useShortcutBindings } from '@/lib/keyboardShortcuts';
 import { useSessionList, useWorktrees } from '@/lib/queries';
-import { sessionPlace, sessionTitle, useView } from '@/lib/sessions';
+import { sessionPlace, sessionTitle, useSeen, useView } from '@/lib/sessions';
 import { toggleSidebar } from '@/lib/sidebarShortcuts';
 import type { Session } from '@/lib/types';
 import { usePanelShows } from '@/lib/useLayoutWidths';
@@ -65,16 +65,7 @@ function Sessions({ onView, visible }: { onView?: Session; visible: boolean }) {
 }
 
 function SessionPanel({ session, onView }: { session: Session; onView: boolean }) {
-  // The user sees the result of a finished turn when the session is on view and the window has the focus.
-  const status = useUiStore((s) => onView ? s.statuses[session.id] : undefined);
-  useLayoutEffect(() => {
-    if (!onView) return;
-    const acknowledge = () => useUiStore.getState().acknowledgeCompletion(session);
-    if (document.hasFocus()) acknowledge();
-    window.addEventListener('focus', acknowledge);
-    return () => window.removeEventListener('focus', acknowledge);
-  }, [onView, session, status]);
-
+  useSeen(session, onView);
   return (
     // Hidden sessions stay laid out, because display:none would lose the scroll position of the virtualized conversation.
     <div aria-hidden={!onView || undefined} {...(!onView && { inert: '' })}

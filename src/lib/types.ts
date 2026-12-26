@@ -159,6 +159,8 @@ export interface Session {
   asleep?: boolean;
   /** Session that started this one as a worker. */
   coordinator_id: string | null;
+  /** The session beside which this one is a side chat. */
+  side_of: string | null;
   folder_missing: boolean;
   /** End of the last finished turn. */
   completed_at: number | null;
@@ -174,6 +176,7 @@ export interface SearchHit {
   project_id: string;
   project_name: string;
   session_title: string | null;
+  side_chat: boolean;
 }
 
 export interface StoredHistoryEntry {

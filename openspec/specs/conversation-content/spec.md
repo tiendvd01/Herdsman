@@ -61,7 +61,7 @@ A picture that a reply names by the path of a file SHALL show in the reply, also
 - **THEN** three thumbnails show below its steps, until the work of the turn is folded
 
 ### Requirement: Nothing loads from the web by itself
-What an agent writes SHALL NOT make the app request something from the web without the user, because the address can carry what the agent has read. A picture of another host than GitHub SHALL show as a link with its name. A chart or a diagram SHALL NOT load data or pictures. The same SHALL hold for plans, questions, side questions, notes and the preview of Markdown files, and in development too.
+What an agent writes SHALL NOT make the app request something from the web without the user, because the address can carry what the agent has read. A picture of another host than GitHub SHALL show as a link with its name. A chart or a diagram SHALL NOT load data or pictures. The same SHALL hold for plans, questions, side chats, notes and the preview of Markdown files, and in development too.
 
 #### Scenario: Picture on the web
 - **WHEN** a reply has a picture of example.com
@@ -87,17 +87,6 @@ The menu of a file SHALL offer to open the file, to open its uncommitted changes
 #### Scenario: File without changes
 - **WHEN** the user chooses "Open changes" for a file that has none
 - **THEN** the app says so
-
-### Requirement: A passage can be asked about aside
-When the user selects a passage of a conversation with Claude, the app SHALL offer to ask about it aside, next to citing it. Asking aside SHALL open the panel of the side questions with the passage, SHALL leave the message box as it is, and SHALL add nothing to the conversation. The panel SHALL take further questions, and Claude SHALL get the last ones with their answers. A question that could not be asked SHALL come back to the panel with its passage.
-
-#### Scenario: Question about a sentence
-- **WHEN** the user selects a sentence, chooses "Ask aside" and asks "Which loop?"
-- **THEN** the panel shows the answer below the passage, and the conversation has no new message
-
-#### Scenario: Agent without side questions
-- **WHEN** the agent of the session does not take side questions
-- **THEN** the app only offers to cite the passage
 
 ### Requirement: Agents know what the conversation can show
 The instructions of every new session of Claude and Codex, workers included, SHALL say how to show pictures, links to files, diagrams, charts and collapsed blocks, and when to use the tools that show a message or a page. They SHALL come after the instructions of the user and SHALL NOT replace them.

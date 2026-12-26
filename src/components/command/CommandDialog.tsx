@@ -309,7 +309,7 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
         group: 'Sessions',
         run: () => void openFoundSession(hit.session_id),
         node: <><History aria-hidden="true" className={icon} />
-          <ResultText title={hit.session_title ?? 'New session'} detail={[hit.project_name, hit.snippet].filter(Boolean).join(' · ')} /></>,
+          <ResultText title={hit.session_title ?? 'New session'} detail={[hit.project_name, hit.side_chat && 'Side chat', hit.snippet].filter(Boolean).join(' · ')} /></>,
       });
     }
   }

@@ -8,7 +8,7 @@ import { conversationRows, type ActivityRow, type ItemPosition } from './convers
 import { skipToken, useQuery } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { saveSessionScroll, sessionScroll } from '@/lib/sessionScroll';
-import { Activity, AlertCircle, Bot, Check, ChevronDown, ChevronRight, Copy, FileIcon, GitFork, Info, ListTodo, MessageCircleQuestionMark, Pencil, Quote, Reply, SquareTerminal, Terminal, TriangleAlert } from 'lucide-react';
+import { Activity, AlertCircle, Bot, Check, ChevronDown, ChevronRight, Copy, FileIcon, GitFork, Info, ListTodo, MessageCircleQuestionMark, MessageSquarePlus, MessagesSquare, Pencil, Quote, Reply, SquareTerminal, Terminal, TriangleAlert } from 'lucide-react';
 import { ENGINE_LABEL, findProvider, useProviderStore } from '@/stores/useProviderStore';
 import { selectSendingPrompt, useSessionStore, type Item, type SessionView } from '@/stores/useSessionStore';
 import { api, errMsg } from '@/lib/api';
@@ -86,8 +86,10 @@ function switchLine({ from, to }: Extract<Item, { kind: 'switch' }>, providers: 
 
 const estimatedRowHeight = 120;
 
-export function MessageList({ sessionId, visible = true, projectId, provider, workDir, working, agentName, transcript, workers, sendCount, onEditMessage, onFork, onCite, onAsk, jumpToCitationRef }: {
+export function MessageList({ sessionId, panelView = sessionId, visible = true, projectId, provider, workDir, working, agentName, transcript, workers, sendCount, onEditMessage, onFork, onCite, onAsk, onAddToChat, jumpToCitationRef }: {
   sessionId: string;
+  /** Whose side panel shows the files that the conversation names. */
+  panelView?: string;
   visible?: boolean;
   /** Set for the conversation of a session, whose reading position is kept. */
   projectId?: string;
@@ -102,8 +104,10 @@ export function MessageList({ sessionId, visible = true, projectId, provider, wo
   onEditMessage?: (text: string, seq: number) => void;
   onFork?: (throughSeq: number) => Promise<void>;
   onCite?: CiteMessage;
-  /** Asks the agent about a passage, beside the conversation. */
+  /** Takes a passage to a side chat. */
   onAsk?: (citation: Omit<Citation, 'id'>) => void;
+  /** Takes an answer of this side chat to the message box of its session. */
+  onAddToChat?: (text: string) => void;
   /** Shows the passage of a citation; false when its message is gone. */
   jumpToCitationRef?: Ref<(source: string, text: string) => boolean>;
 }) {
@@ -141,10 +145,10 @@ export function MessageList({ sessionId, visible = true, projectId, provider, wo
   const openFile = useCallback<OpenFile>((path, position) => {
     const request = ++fileRequest.current;
     const isCurrent = () => request === fileRequest.current;
-    void usePanelStore.getState().openSessionFile(sessionId, path, isCurrent, position).catch((error) => {
+    void usePanelStore.getState().openSessionFile(sessionId, path, isCurrent, position, panelView).catch((error) => {
       if (isCurrent()) toast(`Could not open file: ${errMsg(error)}`, 'error');
     });
-  }, [sessionId]);
+  }, [panelView, sessionId]);
   const previewScrollTop = useRef<number | null>(null);
   function closeImage() {
     const el = parentRef.current;
@@ -299,7 +303,7 @@ export function MessageList({ sessionId, visible = true, projectId, provider, wo
   useEffect(() => {
     const viewport = parentRef.current;
     const scope = findScope.current;
-    if (!onCite || !viewport || !scope) return;
+    if (!(onCite || onAsk) || !viewport || !scope) return;
     function updateSelection() {
       const selection = window.getSelection();
       const range = selection?.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0) : undefined;
@@ -543,9 +547,9 @@ export function MessageList({ sessionId, visible = true, projectId, provider, wo
                     ) : entry ? (
                       <Row transcript={transcript} sessionId={sessionId} index={entry.index} blockStart={entry.blockStart} blockEnd={entry.blockEnd}
                         turnStart={entry.turnStart} workDir={workDir} startsReply={startsReply} onSelect={selectImage} openFile={openFile} onEditMessage={onEditMessage} lockedSeq={lockedSeq}
-                        rowKey={entry.key} agentName={agentName} onCite={transcript ? undefined : onCite} onFileDiffOpen={preserveScrollOnFileOpen}
+                        rowKey={entry.key} agentName={agentName} onCite={transcript ? undefined : onCite} citable={!transcript && !!(onCite || onAsk)} onFileDiffOpen={preserveScrollOnFileOpen}
                         onJumpToCitation={transcript ? undefined : jumpFromCard}
-                        onFork={transcript ? undefined : onFork} open={disclosures.get(entry.key)} setOpen={setOpen} />
+                        onFork={transcript ? undefined : onFork} onAddToChat={transcript ? undefined : onAddToChat} open={disclosures.get(entry.key)} setOpen={setOpen} />
                     ) : sending && row.index === count ? (
                       <Message>
                         <MessageContent>
@@ -570,16 +574,19 @@ export function MessageList({ sessionId, visible = true, projectId, provider, wo
         </SelectImage.Provider>
         <ImagePreview image={selection} onClose={closeImage} />
       </MessageScrollerViewport>
-      {onCite && selectionAction && (
+      {/* While the message box holds an answer, a passage can still go to a side chat. */}
+      {(onCite || onAsk) && selectionAction && (
         <div role="group" aria-label="Selected passage" className="absolute z-20 flex rounded-md shadow-sm"
           style={{ top: selectionAction.top, left: selectionAction.left }} onMouseDown={(event) => event.preventDefault()}>
-          <Button variant="outline" size="sm" className={canAsk ? 'rounded-r-none focus-visible:z-10' : undefined} disabled={tooLong}
-            onClick={() => takeSelection((citation) => onCite(citation, { comment: true }))}>
-            <Quote aria-hidden="true" /> {tooLong ? 'Selection is too long to cite' : 'Cite'}
-          </Button>
+          {(onCite || tooLong) && (
+            <Button variant="outline" size="sm" className={canAsk ? 'rounded-r-none focus-visible:z-10' : undefined} disabled={tooLong}
+              onClick={() => takeSelection((citation) => onCite?.(citation, { comment: true }))}>
+              <Quote aria-hidden="true" /> {tooLong ? 'Selection is too long to cite' : 'Cite'}
+            </Button>
+          )}
           {canAsk && (
-            <Button variant="outline" size="sm" className="rounded-l-none border-l-0" onClick={() => takeSelection(onAsk)}>
-              <MessageCircleQuestionMark aria-hidden="true" /> Ask aside
+            <Button variant="outline" size="sm" className={onCite && 'rounded-l-none border-l-0'} onClick={() => takeSelection(onAsk)}>
+              <MessagesSquare aria-hidden="true" /> Side chat
             </Button>
           )}
         </div>
@@ -618,7 +625,7 @@ function TurnSummary({ end, collapsible, open, onToggle }: {
   );
 }
 
-const Row = memo(function Row({ transcript, sessionId, index, blockStart, blockEnd, turnStart, workDir, startsReply, onSelect, openFile, rowKey, open, setOpen, onEditMessage, lockedSeq, onFork, onCite, onJumpToCitation, agentName, onFileDiffOpen }: ItemPosition & {
+const Row = memo(function Row({ transcript, sessionId, index, blockStart, blockEnd, turnStart, workDir, startsReply, onSelect, openFile, rowKey, open, setOpen, onEditMessage, lockedSeq, onFork, onAddToChat, onCite, citable, onJumpToCitation, agentName, onFileDiffOpen }: ItemPosition & {
   turnStart?: number;
   workDir?: string;
   transcript?: ConversationTranscript;
@@ -627,8 +634,11 @@ const Row = memo(function Row({ transcript, sessionId, index, blockStart, blockE
   rowKey: string;
   agentName: string;
   onCite?: CiteMessage;
+  /** Whether a passage of the message can be taken somewhere. */
+  citable: boolean;
   onJumpToCitation?: JumpToCitation;
   onFork?: (throughSeq: number) => Promise<void>;
+  onAddToChat?: (text: string) => void;
   onEditMessage?: (text: string, seq: number) => void;
   lockedSeq: number;
   onFileDiffOpen: () => void;
@@ -647,7 +657,7 @@ const Row = memo(function Row({ transcript, sessionId, index, blockStart, blockE
     : shown ?? '';
   const author = item.kind !== 'user' ? (item.kind === 'assistant' && item.engine ? ENGINE_LABEL[item.engine] : agentName) : item.source === 'worker' ? 'Herdsman' : 'You';
   const message = item.kind === 'user' ? readCitations(text) : undefined;
-  const excerpt = !onCite ? '' : quoteExcerpt(message?.text ?? text) || (item.kind === 'user' && item.images.length
+  const excerpt = !citable ? '' : quoteExcerpt(message?.text ?? text) || (item.kind === 'user' && item.images.length
     ? attachmentCountLabel(item.images) : '');
   return (
     <>
@@ -664,7 +674,7 @@ const Row = memo(function Row({ transcript, sessionId, index, blockStart, blockE
           </div>
           {(item.kind === 'user' || item.kind === 'assistant' || shown !== undefined) && (
             <MessageActions text={message ? citationsPlainText(message.text, message.citations) : text} ts={item.ts} onEdit={item.kind === 'user' && item.source !== 'steer' && item.source !== 'worker' && text.trim() && seq != null && seq > lockedSeq && !transcript && onEditMessage
-              ? () => onEditMessage(text, seq) : undefined} onFork={fork}
+              ? () => onEditMessage(text, seq) : undefined} onFork={fork} onAddToChat={onAddToChat && item.kind !== 'user' && text.trim() ? () => onAddToChat(text.trim()) : undefined}
               onReply={onCite && excerpt ? () => onCite({ source: rowKey, author, text: excerpt }, { comment: false }) : undefined} />
           )}
         </MessageContent>
@@ -673,12 +683,13 @@ const Row = memo(function Row({ transcript, sessionId, index, blockStart, blockE
   );
 });
 
-function MessageActions({ text, ts, onEdit, onFork, onReply }: {
+function MessageActions({ text, ts, onEdit, onFork, onReply, onAddToChat }: {
   text: string;
   ts: number;
   onEdit?: () => void;
   onFork?: () => Promise<void>;
   onReply?: () => void;
+  onAddToChat?: () => void;
 }) {
   const [copied, setCopied] = useState(false);
   const [forking, setForking] = useState(false);
@@ -714,6 +725,11 @@ function MessageActions({ text, ts, onEdit, onFork, onReply }: {
               <Reply />
             </Button>
           </Tooltip>
+        )}
+        {onAddToChat && (
+          <Button type="button" variant="outline" size="xs" className="mx-1" onClick={onAddToChat}>
+            <MessageSquarePlus aria-hidden="true" /> Add to chat
+          </Button>
         )}
         {onFork && (
           <Tooltip content="Fork conversation">

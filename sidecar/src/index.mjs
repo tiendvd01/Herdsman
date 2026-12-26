@@ -18,7 +18,7 @@ import { listenStdin } from './stdin.mjs';
 import { applyLaunch, readPrivateFile } from './launch.mjs';
 import { loadProvider } from './providers/index.mjs';
 import { prepareToolResult } from './tool-result.mjs';
-import { CONDUCTOR_PROMPT, SHOW_PROMPT } from './conductor.mjs';
+import { CONDUCTOR_PROMPT, SHOW_PROMPT, SIDE_CHAT_NOTE } from './conductor.mjs';
 import { conversationRecord, eventsByAgent, isCommand } from './handoff.mjs';
 import { questionRecord } from './providers/user-question.mjs';
 
@@ -39,6 +39,7 @@ const { values: args } = parseArgs({
     'mcp-servers-file': { type: 'string' },
     'herdsman-mcp': { type: 'boolean' },
     conductor: { type: 'boolean' },
+    'side-chat': { type: 'boolean' },
     'mcp-denied-file': { type: 'string' },
     'metadata-recovered': { type: 'boolean' },
     resume: { type: 'boolean', default: false },
@@ -471,12 +472,13 @@ function promptText(text, files) {
     : text;
 }
 
-/** What the agent gets for a message. The first one after a switch also tells it about the conversation before. */
+/** What the agent gets for a message. The first one after a switch also tells it about the conversation before, and the first one in a side chat what that is. */
 function engineMessage(text, files, before = Infinity) {
   const message = promptText(text, files);
-  if (!lastSwitch || isCommand(text, args.engine) || told.some((seq) => seq < before)) return message;
-  const record = conversationRecord(log, { after: lastSwitch.seen_seq, before: lastSwitch.seq, attachmentPath });
-  return record ? `${record}\n\n${message}` : message;
+  if (isCommand(text, args.engine) || told.some((seq) => seq < before)) return message;
+  const first = lastSwitch ? conversationRecord(log, { after: lastSwitch.seen_seq, before: lastSwitch.seq, attachmentPath })
+    : args['side-chat'] && SIDE_CHAT_NOTE;
+  return first ? `${first}\n\n${message}` : message;
 }
 
 function submitPrompt(text, images = [], source = 'app', reasoning, queued, existingAttachments) {
@@ -777,7 +779,6 @@ async function waitForShutdown() {
 
 let effortPrompts = Promise.resolve();
 
-let sideQuestionPending = false;
 let rewinding = false;
 
 async function onCommand(cmd) {
@@ -792,7 +793,7 @@ async function onCommand(cmd) {
   switch (cmd.cmd) {
     case 'edit_prompt': {
       if (!engine.rewindBefore) throw Object.assign(new Error('This agent cannot rewind conversations.'), { code: 'unsupported' });
-      if (rewinding || status !== 'idle' || dispatchingPrompt || preparing || forking || sideQuestionPending
+      if (rewinding || status !== 'idle' || dispatchingPrompt || preparing || forking
         || pending.size || promptQueue.entries.length) {
         throw Object.assign(new Error('Wait for the agent and its prompt queue to finish before editing.'), { code: 'agent_busy' });
       }
@@ -1126,18 +1127,6 @@ async function onCommand(cmd) {
       if (status === 'working' || status === 'blocked') throw Object.assign(new Error('Wait for the current turn to finish.'), { code: 'reasoning_unavailable' });
       return;
     }
-    case 'side_question': {
-      if (!engine.askSideQuestion) throw Object.assign(new Error('This agent does not support side questions.'), { code: 'unsupported' });
-      const question = typeof cmd.question === 'string' ? cmd.question.trim() : '';
-      if (!question) throw Object.assign(new Error('Enter a question after /btw.'), { code: 'bad_prompt' });
-      if (sideQuestionPending) throw Object.assign(new Error('A side question is already running.'), { code: 'busy' });
-      sideQuestionPending = true;
-      try {
-        return { type: 'side_answer', answer: await engine.askSideQuestion(question) };
-      } finally {
-        sideQuestionPending = false;
-      }
-    }
     case 'fork_session':
     case 'fork_session_at': {
       if (!engine.forkConversation) throw Object.assign(new Error('This agent cannot fork conversations.'), { code: 'unsupported' });
@@ -1198,7 +1187,7 @@ async function onCommand(cmd) {
       // Reading the context window also holds prompts back, but only for a moment.
       for (let i = 0; i < 60 && preparing; i++) await new Promise((r) => setTimeout(r, 50));
       const requireIdle = () => {
-        if (shouldQueuePrompt() || dispatchingPrompt || sideQuestionPending || pending.size) {
+        if (shouldQueuePrompt() || dispatchingPrompt || pending.size) {
           throw Object.assign(new Error('Wait for the agent and its message queue to finish.'), { code: 'agent_busy' });
         }
       };

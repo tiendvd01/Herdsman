@@ -2,12 +2,13 @@
 import { isTauri } from '@tauri-apps/api/core';
 import type { QueryClient } from '@tanstack/react-query';
 import { api, errCode, errMsg, type PromptQueueAction } from './api';
-import { qk, sessionListQuery } from './queries';
+import type { Citation } from './citations';
+import { qk, sessionListQuery, sideChatsQuery } from './queries';
 import { isLastInWorktree } from './sessions';
 import type { ClaudeHit, FolderRef, Place, Project, Session } from './types';
 import { usePanelStore } from '@/stores/usePanelStore';
-import { NEW_SESSION, newSessionChats, newSessionKey, useUiStore, type Theme } from '@/stores/useUiStore';
-import { clearComposerDraft, moveComposerDraft, useDrafts } from '@/components/composer/Composer';
+import { NEW_SESSION, newSessionChats, newSessionKey, panelShows, useUiStore, type Theme } from '@/stores/useUiStore';
+import { addComposerCitation, clearComposerDraft, giveComposerDraft, moveComposerDraft, useDrafts, type Draft } from '@/components/composer/Composer';
 import { toast } from '@/components/ui/toast';
 
 const showError = (error: unknown) => toast(errMsg(error), 'error');
@@ -19,10 +20,12 @@ export function openInRex(folder: FolderRef | null) {
 
 export const openInZed = (folder: FolderRef) => void api.openInZed(folder).catch(showError);
 
-/** Puts a session that was just created in the list, so that it can be shown without waiting for the next fetch. */
+/** Puts a session that was just created in the list, so that it can be shown without waiting for the next fetch. A side chat has a tab instead. */
 export async function listSession(qc: QueryClient, session: Session) {
-  await qc.cancelQueries({ queryKey: qk.sessionList, exact: true });
-  qc.setQueryData<Session[]>(qk.sessionList, (sessions) => sessions && [...sessions.filter(({ id }) => id !== session.id), session]);
+  const queryKey = session.side_of ? qk.session(session.id) : qk.sessionList;
+  await qc.cancelQueries({ queryKey, exact: true });
+  if (session.side_of) qc.setQueryData(queryKey, session);
+  else qc.setQueryData<Session[]>(queryKey, (sessions) => sessions && [...sessions.filter(({ id }) => id !== session.id), session]);
   void qc.invalidateQueries({ queryKey: qk.allSessions });
   void qc.invalidateQueries({ queryKey: qk.allWorktrees });
 }
@@ -110,8 +113,13 @@ export async function openProject(qc: QueryClient, id: string) {
   useUiStore.getState().selectProject(id);
 }
 
-/** Shows a session in its project, which gets a tab when it has none. */
-export async function openSession(qc: QueryClient, session: Session) {
+/** Shows a session in its project, which gets a tab when it has none. A side chat shows beside its session. */
+export async function openSession(qc: QueryClient, session: Session): Promise<void> {
+  if (session.side_of) {
+    await openSession(qc, await api.sessionGet(session.side_of));
+    usePanelStore.getState().openSideChat(session.side_of, { kind: 'side', id: session.id });
+    return;
+  }
   const projects = qc.getQueryData<Project[]>(qk.projects) ?? [];
   // It was closed, or it is new because a conversation was held in a folder without a project.
   if (!projects.some(({ id }) => id === session.project_id)) await reopenSavedProject(qc, session.project_id);
@@ -126,12 +134,18 @@ export function requestClose(qc: QueryClient, session: Session) {
   usePanelStore.getState().leave(session.id, () => {
     if (!session.listed) return leaveSession(session);
     const sessions = qc.getQueryData<Session[]>(qk.sessionList) ?? [];
-    if (isLastInWorktree(session, sessions) || activeSessions([session]).length) useUiStore.setState({ closeRequest: session });
+    if (isLastInWorktree(session, sessions) || activeSessions([session, ...sideChatsOf(qc, session)]).length) useUiStore.setState({ closeRequest: session });
     else void closeSession(qc, session).catch(showError);
   });
 }
 
 function leaveSession(session: Session) {
+  // They end with a session that closes. A settled one closes only its view.
+  if (!session.listed) {
+    for (const tab of usePanelStore.getState().panels[session.id]?.tabs ?? []) {
+      if (tab.kind === 'side' && !tab.starting) void api.sessionClose(tab.id).catch(showError);
+    }
+  }
   useUiStore.getState().sessionClosed(session);
   usePanelStore.getState().release(session.id);
 }
@@ -155,6 +169,76 @@ export async function closeSession(qc: QueryClient, session: Session, options?: 
   }
 }
 
+export const sideChatsOf = (qc: QueryClient, { id }: Session) => (qc.getQueryData<Session[]>(qk.sideChats) ?? []).filter(({ side_of }) => side_of === id);
+
+/**
+ * Opens a side chat, which knows the conversation of the session up to now and goes on by itself. `draft` goes into its
+ * message box, from where `send` sends it. False when none was opened.
+ */
+export async function openSideChat(qc: QueryClient, session: Session, draft?: Partial<Draft>, send = false) {
+  const { id: view } = session;
+  const panel = usePanelStore.getState();
+  const place = crypto.randomUUID();
+  panel.openSideChat(view, { kind: 'side', id: place, starting: true });
+  let chat: Session;
+  try {
+    chat = await api.sideChatOpen(view);
+  } catch (error) {
+    panel.close(view, place);
+    showError(error);
+    return false;
+  }
+  qc.setQueryData(qk.session(chat.id), chat);
+  if (draft) giveComposerDraft(chat.id, draft);
+  if (!panel.replaceSideChat(view, place, { kind: 'side', id: chat.id, first: send ? 'send' : 'start' })) {
+    // The user has closed the tab or the session in the meantime.
+    clearComposerDraft(chat.id);
+    void api.sessionClose(chat.id).catch(showError);
+    return false;
+  }
+  void closeUnusedSideChats(qc, session, chat.id);
+  return true;
+}
+
+/** One that was never used gives way to the next, because it does not know what was said since. */
+async function closeUnusedSideChats(qc: QueryClient, session: Session, except: string) {
+  const unsent = (id: string) => useDrafts.getState().has(id);
+  for (const tab of usePanelStore.getState().panels[session.id]?.tabs ?? []) {
+    if (tab.kind !== 'side' || tab.starting || tab.id === except || unsent(tab.id)) continue;
+    // The backend knows first of a message.
+    const chat = await api.sessionGet(tab.id).catch(() => undefined);
+    if (chat && !chat.title && !unsent(chat.id)) void closeSideChat(qc, session, chat);
+  }
+}
+
+/** Takes a passage to the side chat on view while that is unused and knows the latest messages, else to a new one. */
+export function askAside(qc: QueryClient, session: Session, citation: Omit<Citation, 'id'>) {
+  const { active } = usePanelStore.getState().panels[session.id] ?? {};
+  const chat = active && panelShows(useUiStore.getState()) ? qc.getQueryData<Session>(qk.session(active)) : undefined;
+  if (chat && !chat.title && chat.created_at > session.updated_at) addComposerCitation(chat.id, citation);
+  else void openSideChat(qc, session, { citations: [{ ...citation, id: crypto.randomUUID() }] });
+}
+
+/** Closes a side chat and ends its agent. Undo brings it back, or opens a new one with the message that was not sent. */
+export async function closeSideChat(qc: QueryClient, session: Session, chat: Session) {
+  // shortcut: the message stays in memory for Undo, as in discardDraft.
+  const draft = useDrafts.getState().get(chat.id);
+  usePanelStore.getState().close(session.id, chat.id);
+  if (chat.title || draft) {
+    toast(chat.title ? `Closed the side chat “${chat.title}”.` : 'Closed the side chat.', 'info', { label: 'Undo', run: () => {
+      if (chat.title) usePanelStore.getState().openSideChat(session.id, { kind: 'side', id: chat.id });
+      else void openSideChat(qc, session, draft);
+    } });
+  }
+  try {
+    await api.sessionClose(chat.id);
+  } catch (error) {
+    showError(error);
+  } finally {
+    void qc.invalidateQueries({ queryKey: qk.allSessions });
+  }
+}
+
 /** For a focus that went away with the row of a closed session. */
 export function focusNewSession() {
   if (document.activeElement === document.body) document.querySelector<HTMLElement>('[data-new-session]')?.focus();
@@ -167,7 +251,7 @@ export function activeSessions(sessions: Session[]) {
 }
 
 export async function projectAgentCount(qc: QueryClient, projectId: string) {
-  const sessions = await qc.fetchQuery(sessionListQuery);
+  const sessions = (await Promise.all([qc.fetchQuery(sessionListQuery), qc.fetchQuery(sideChatsQuery)])).flat();
   return activeSessions(sessions.filter(({ project_id }) => project_id === projectId)).length;
 }
 

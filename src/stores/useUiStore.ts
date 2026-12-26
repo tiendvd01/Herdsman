@@ -1,6 +1,7 @@
 // UI selection (project, session, panels, theme); remembers the latest choice.
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import type { RobotState } from '@/components/ui/status-dot';
 import type { PermissionMode, Session, SessionStatus } from '@/lib/types';
 import { clampWidth, COMPOSER, layoutWidths, LEFT, RAIL, railRoom, RIGHT } from '@/lib/layout';
 import { DEFAULT_FONT } from '@/lib/fonts';
@@ -473,6 +474,12 @@ function completionKey(session: Session, live?: LiveStatus): string | undefined 
   if (status !== 'idle') return;
   const seq = asleep ? live?.completionSeq ?? session.completion_seq : live ? live.completionSeq : session.completion_seq;
   if (seq !== undefined) return `turn:${seq}`;
+}
+
+/** The robot of a session: like the state that its row shows, with an idle agent that sleeps. */
+export function robotState(session: Session, live?: LiveStatus, viewed?: string): RobotState {
+  const shown = shownStatus(session, live, viewed);
+  return shown === 'idle' && isAsleep(session, live) ? 'asleep' : shown;
 }
 
 /** The state that a row or a project shows: what the user has seen is idle. */

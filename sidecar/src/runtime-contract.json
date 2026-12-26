@@ -48,7 +48,6 @@
     "list_models": { "reasoning_effort?": "string|null" },
     "list_commands": {},
     "check_reasoning": { "model?": "string|null", "effort": "string|null" },
-    "side_question": { "question": "string" },
     "fork_session": {},
     "fork_session_at": { "through_seq": "integer" },
     "edit_prompt": { "id": "string", "before_seq": "integer", "text": "string", "reasoning_effort?": "string|null" },
@@ -68,7 +67,6 @@
     "models": { "models": [{ "value": "string", "display_name": "string", "description": "string", "default_reasoning_effort?": "string" }], "current": "string|null", "default_model?": "string|null", "default_reasoning_effort?": "string", "context_window?": "integer", "fast_mode?": "boolean" },
     "commands": { "commands": [{ "name": "string", "description?": "string", "argument_hint?": "string", "builtin?": "boolean" }] },
     "forked": { "engine_session_id": "string", "model": "string|null", "permission_mode": "$mode" },
-    "side_answer": { "answer": "string" },
     "background_tasks": { "tasks": [{ "id": "string", "label": "string", "item_id?": "string" }] },
     "subagent_output": { "text": "string", "events?": ["object"] }
   },

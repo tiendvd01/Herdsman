@@ -27,7 +27,7 @@ afterEach(() => {
 const session = testSession({ id: 'session-1', status: 'working' });
 
 function renderSession() {
-  mockIPC((command) => command === 'orchestration_workers' ? [] : null);
+  mockIPC((command) => command === 'orchestration_workers' || command === 'side_chat_list' ? [] : null);
   const client = new QueryClient();
   const page = (visible: boolean) => (
     <QueryClientProvider client={client}>

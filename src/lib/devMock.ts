@@ -54,7 +54,7 @@ const WORKTREES: Record<string, Worktree[]> = { p1: [FIX_LOGIN, worktree('dark-m
 const S = (id: string, project: Pick<Project, 'id' | 'path'>, title: string | null, status: SessionStatus, values: Partial<Session> = {}, tree?: Worktree): Session => ({
   id, project_id: project.id, work_dir: tree?.path ?? project.path, worktree: !!tree, branch: tree?.branch ?? null,
   engine: 'claude', provider_id: values.engine ?? 'claude', hc_terminal: `t${id}`, title, status, permission_mode: 'ask', model: 'claude-opus-5-5', reasoning_effort: null,
-  engine_session_id: null, earlier_threads: [], last_seen_seq: 0, listed: true, coordinator_id: null, folder_missing: false, completed_at: null,
+  engine_session_id: null, earlier_threads: [], last_seen_seq: 0, listed: true, coordinator_id: null, side_of: null, folder_missing: false, completed_at: null,
   created_at: now - 36e5, updated_at: now - 6e4, ended_at: null, ...values,
 });
 const SESSIONS = [
@@ -69,6 +69,9 @@ const SESSIONS = [
     provider_id: 'personal', model: 'claude-sonnet-5-5', completed_at: now - 5 * 36e5,
     earlier_threads: [{ engine: 'claude', provider_id: 'claude', engine_session_id: 'claude-personal-2' }],
   }),
+  // Beside s3: one that was answered, and one that waits.
+  S('side-1', P, 'Since when does the store have two copies?', 'idle', { side_of: 's3', completed_at: now - 8 * 6e4 }),
+  S('side-2', P, 'Try it with one store', 'blocked', { side_of: 's3' }),
   S('s4', P2, 'Rate limit', 'error', { completed_at: now - 26 * 36e5 }),
   // Its result was not looked at yet.
   S('s5', P2, 'Add request IDs', 'idle', { completion_seq: 2, completed_at: now - 5 * 6e4 }),
@@ -235,6 +238,18 @@ const extraEvents: Record<string, Record<string, unknown>[]> = {
     t(5, { ts: now - 5 * 36e5, type: 'session_started', engine: 'claude', provider_id: 'personal', model: 'claude-sonnet-5-5', cwd: P.path, permission_mode: 'ask', resumed: false }),
     t(6, { ts: now - 5 * 36e5, type: 'user_message', text: 'Do step 1.', source: 'app' }),
     t(7, { ts: now - 5 * 36e5, type: 'assistant_message', message_id: 'x2', blocks: [{ kind: 'text', text: 'The test fails, as expected. Step 2 is next.' }] }),
+  ],
+  'side-1': [
+    t(1, { ts: now - 9 * 6e4, type: 'user_message', text: 'Since when does the store have two copies?', source: 'app' }),
+    t(2, { ts: now - 9 * 6e4, type: 'tool_use', tool_use_id: 'side-git', tool: 'Bash', input: { command: 'git log --oneline -3 -- src/session.ts', description: 'Read the history of the store' } }),
+    t(3, { ts: now - 9 * 6e4, type: 'tool_result', tool_use_id: 'side-git', is_error: false, content: '4f1c2ab Write the store in parts' }),
+    t(4, { ts: now - 8 * 6e4, type: 'assistant_message', message_id: 'side-1', blocks: [{ kind: 'text', text: 'Since commit `4f1c2ab`, which writes the store in parts. Before that, `src/session.ts` had one copy.' }] }),
+    t(5, { ts: now - 8 * 6e4, type: 'turn_end', interrupted: false, duration_ms: 6100 }),
+  ],
+  'side-2': [
+    t(1, { ts: now - 3 * 6e4, type: 'user_message', text: 'Try it with one store', source: 'app' }),
+    t(2, { ts: now - 2 * 6e4, type: 'permission_request', id: 'perm_side', tool: 'Bash', input: { command: 'pnpm exec vitest run tests/unit/store.test.ts', description: 'Run the tests of the store' }, cwd: P.path }),
+    t(3, { ts: now - 2 * 6e4, type: 'status', state: 'blocked', kind: 'permission' }),
   ],
   s5: [
     t(1, { ts: now - 6 * 6e4, type: 'user_message', text: 'Give every request an ID and add it to the logs.', source: 'app' }),
@@ -473,7 +488,18 @@ export function installDevMock() {
           return terminal;
         }
         case 'session_list':
-          return SESSIONS.filter((session) => session.listed);
+        case 'side_chat_list':
+          return SESSIONS.filter((session) => session.listed && !session.side_of === (cmd === 'session_list'));
+        case 'side_chat_open':
+          return new Promise((resolve) => setTimeout(() => {
+            const { project_id, title: _, ...parent } = sessionOf(a.id)!;
+            const chat = S(crypto.randomUUID(), { id: project_id, path: parent.work_dir }, null, 'done', {
+              ...parent, id: crypto.randomUUID(), side_of: a.id, status: 'done', asleep: true, completed_at: null, created_at: Date.now(), updated_at: Date.now(),
+            });
+            SESSIONS.push(chat);
+            sessionsChanged(project_id);
+            resolve({ ...chat });
+          }, 700));
         case 'worktree_list':
           return WORKTREES[a.projectId] ?? [];
         case 'session_create':
@@ -527,8 +553,8 @@ export function installDevMock() {
         }
         case 'session_close': {
           const session = SESSIONS.find(({ id }) => id === a.id)!;
-          Object.assign(session, { listed: false, status: 'done' });
-          if ((args as { options: { delete_worktree?: boolean } }).options.delete_worktree) {
+          for (const ended of [session, ...SESSIONS.filter(({ side_of }) => side_of === a.id)]) Object.assign(ended, { listed: false, status: 'done' });
+          if ((args as { options?: { delete_worktree?: boolean } }).options?.delete_worktree) {
             WORKTREES[session.project_id] = WORKTREES[session.project_id].filter(({ path }) => path !== session.work_dir);
             session.folder_missing = true;
           }
@@ -811,7 +837,7 @@ export function installDevMock() {
               || (!session.title?.toLowerCase().includes(query) && !snippet)) return [];
             return [{
               session_id: session.id, seq: snippet ? 2 : 0, snippet, project_id: project.id,
-              project_name: project.name, session_title: session.title,
+              project_name: project.name, session_title: session.title, side_chat: !!session.side_of,
             }];
           });
         }

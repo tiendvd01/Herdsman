@@ -688,6 +688,12 @@ pub(crate) async fn call(
 ) -> AppResult<Value> {
     match method {
         "worker_start" => {
+            if session.side_of.is_some() {
+                return Err(AppError::new(
+                    "side_chat",
+                    "A side chat cannot start workers. The user can ask for one in the main chat.",
+                ));
+            }
             if session.engine == "codex" && session.permission_mode == "ask" {
                 return Err(AppError::new(
                     "read_only",

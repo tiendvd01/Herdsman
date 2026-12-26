@@ -544,6 +544,9 @@ export const api = {
     invoke<Session | null>('orchestration_coordinator', { sessionId }),
   /** The listed sessions of all projects. */
   sessionList: () => invoke<Session[]>('session_list'),
+  sideChatList: () => invoke<Session[]>('side_chat_list'),
+  /** Opens a side chat, which knows the conversation up to now. */
+  sideChatOpen: (id: string) => invoke<Session>('side_chat_open', { id }),
   sessionRename: (id: string, title: string) => invoke<void>('session_rename', { id, title }),
   /** Files with uncommitted changes that are lost when the worktree of this session is deleted. */
   worktreeDirtyFiles: (id: string) => invoke<string[]>('worktree_dirty_files', { id }),
@@ -578,7 +581,6 @@ export const api = {
   sessionSetPermissionMode: (id: string, mode: PermissionMode, confirmBypass = false) =>
     invoke<void>('session_set_permission_mode', { id, mode, confirmBypass }),
   sessionListModels: (id: string) => invoke<ModelList>('session_list_models', { id }),
-  sessionSideQuestion: (id: string, question: string) => invoke<string>('session_side_question', { id, question }),
   sessionEditPrompt: (id: string, beforeSeq: number, text: string, editId: string) => invoke<void>('session_edit_prompt', { id, beforeSeq, text, editId }),
   sessionFork: (id: string, requestId: string, throughSeq?: number) => invoke<Session>('session_fork', { id, requestId, throughSeq }),
   sessionListCommands: (id: string) => invoke<{ commands: SlashCommandInfo[] }>('session_list_commands', { id }),

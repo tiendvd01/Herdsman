@@ -31,7 +31,7 @@ export function launchFile(dir, launch, mode = 0o600) {
   return file;
 }
 
-export async function startSidecar({ dataDir, sid = 's1', mode = 'ask', engine = 'echo', inheritedModel, binary, providerId, providerFile, cwd = os.tmpdir(), projectSkillsPlugin, projectSkillsWarning, mcpServersFile, mcpDeniedFile, herdsmanMcp, conductor, model, pathEnv, env } = {}) {
+export async function startSidecar({ dataDir, sid = 's1', mode = 'ask', engine = 'echo', inheritedModel, binary, providerId, providerFile, cwd = os.tmpdir(), projectSkillsPlugin, projectSkillsWarning, mcpServersFile, mcpDeniedFile, herdsmanMcp, conductor, sideChat, model, pathEnv, env } = {}) {
   fs.rmSync(path.join(dataDir, 'sock', `${sid}.sock`), { force: true }); // socket cũ của tiến trình đã chết
   const args = [ENTRY, '--session', sid, '--cwd', cwd, '--engine', engine, '--permission-mode', mode, '--data-dir', dataDir];
   if (projectSkillsPlugin) args.push('--project-skills-plugin', projectSkillsPlugin);
@@ -40,6 +40,7 @@ export async function startSidecar({ dataDir, sid = 's1', mode = 'ask', engine =
   if (mcpDeniedFile) args.push('--mcp-denied-file', mcpDeniedFile);
   if (herdsmanMcp || conductor) args.push('--herdsman-mcp');
   if (conductor) args.push('--conductor');
+  if (sideChat) args.push('--side-chat');
   if (binary) args.push('--binary', binary);
   if (providerId) args.push('--provider-id', providerId);
   if (providerFile) args.push('--provider-file', providerFile);

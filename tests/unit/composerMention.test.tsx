@@ -8,7 +8,6 @@ import type { Session } from '@/lib/types';
 vi.mock('@/lib/api', () => ({
   api: {
     sessionCreate: vi.fn(),
-    sessionSideQuestion: vi.fn(async () => 'The config is quartz.toml.'),
     sessionFork: vi.fn(),
     sessionPromptQueue: vi.fn(),
     sessionPrompt: vi.fn(async () => undefined),

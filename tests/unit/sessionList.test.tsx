@@ -21,6 +21,7 @@ vi.mock('@/lib/api', () => ({
   api: {
     projectList: vi.fn(),
     sessionList: vi.fn(),
+    sideChatList: async () => [],
     sessionGet: vi.fn(),
     sessionRename: vi.fn(),
     sessionClose: vi.fn(),

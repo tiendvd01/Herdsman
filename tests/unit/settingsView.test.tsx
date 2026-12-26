@@ -13,6 +13,7 @@ vi.mock('@/lib/api', () => ({
     projectActionSave: vi.fn(),
     removedProjects: vi.fn(async () => []),
     sessionList: vi.fn(async () => []),
+    sideChatList: async () => [],
     githubAccounts: vi.fn(async () => [
       { login: 'personal-account', repositories: ['me/app'] },
       { login: 'work-account', repositories: ['acme/api', 'acme/web'] },

@@ -11,6 +11,7 @@ export const qk = {
   pullRequests: ['pull-requests'] as const,
   allSessions: ['sessions'] as const,
   sessionList: ['sessions', 'list'] as const,
+  sideChats: ['sessions', 'side'] as const,
   session: (id: string) => ['sessions', 'one', id] as const,
   sessionCommands: (id: string) => ['commands', id] as const,
   /** The mutation that runs while a session changes its agent. */
@@ -64,6 +65,9 @@ export const pullRequestsQuery = (githubAccount: string | null) => ({
 /** The listed sessions of all projects. */
 export const sessionListQuery = { queryKey: qk.sessionList, queryFn: api.sessionList };
 export const useSessionList = () => useQuery(sessionListQuery);
+/** The side chats that the user has not closed, of all sessions. */
+export const sideChatsQuery = { queryKey: qk.sideChats, queryFn: api.sideChatList };
+export const useSideChats = () => useQuery(sideChatsQuery);
 /** The linked worktrees of a project with the branch that Git has checked out there now. */
 export const useWorktrees = (projectId: string | null) =>
   useQuery({ queryKey: qk.worktrees(projectId ?? ''), queryFn: () => api.worktreeList(projectId!), enabled: !!projectId });

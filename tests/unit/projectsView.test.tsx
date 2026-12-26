@@ -19,6 +19,7 @@ vi.mock('@/lib/api', () => ({
     projectRestore: vi.fn(),
     removedProjects: vi.fn(),
     sessionList: vi.fn(),
+    sideChatList: async () => [],
   },
   errMsg: String,
 }));

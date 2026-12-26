@@ -1250,6 +1250,65 @@ async fn workers_imports_and_forks_go_on_with_another_account() {
 }
 
 #[tokio::test]
+async fn a_side_chat_answers_from_a_copy_while_its_session_works_and_ends_with_it() {
+    let tmp = tempfile::Builder::new().prefix("hsd-").tempdir_in("/tmp").unwrap();
+    let data_dir = tmp.path().canonicalize().unwrap();
+    let Some(env) = make_state(&data_dir, store::open(&data_dir.join("test.db")).unwrap()) else {
+        eprintln!("skipped: hc or node unavailable");
+        return;
+    };
+    let st = env.st.clone();
+    let home = data_dir.join("personal");
+    let account = providers::add(&st.db.lock(), "claude", "Personal", None, home.to_str()).unwrap().id;
+    let change = json!({"binary": fake_cli(&data_dir, "claude")});
+    providers::change(&st, &account, change.as_object().unwrap().clone()).await.unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let project = store::project_add(&st.db.lock(), "beside", work.path().to_str().unwrap()).unwrap();
+    let session = store::session_insert(&st.db.lock(), &store::Folder::project(&project), &account, "ask", Some("Plum")).unwrap();
+    let id = session.id.as_str();
+
+    // Its conversation, as Claude Code stores it.
+    let thread = "01234567-89ab-cdef-0123-456789abcdef";
+    let transcripts = home.join("projects").join(session.work_dir.replace(|c: char| !c.is_ascii_alphanumeric(), "-"));
+    std::fs::create_dir_all(&transcripts).unwrap();
+    std::fs::write(transcripts.join(format!("{thread}.jsonl")), format!("{}\n", json!({
+        "uuid": "00000000-0000-4000-8000-000000000001", "parentUuid": null, "type": "user", "sessionId": thread, "cwd": session.work_dir,
+        "timestamp": "2026-01-02T03:04:05.000Z", "message": {"role": "user", "content": "remember the word plum"},
+    }))).unwrap();
+    std::fs::create_dir_all(st.session_dir(id)).unwrap();
+    std::fs::write(st.session_dir(id).join("meta.json"), json!({"engine_session_id": thread, "permission_mode": "accept_edits"}).to_string()).unwrap();
+    let session = commands::resume_session(&st, id).await.unwrap();
+    agent::command(&st, id, json!({"cmd": "prompt", "text": "hold"})).await.unwrap();
+    wait_for(&data_dir, id, |event| event["type"] == "status" && event["state"] == "working", 10).await;
+
+    let chat = commands::open_side_chat(&st, id).await.unwrap();
+    assert_eq!((chat.side_of.as_deref(), chat.asleep, chat.permission_mode.as_str(), chat.work_dir.as_str()), (Some(id), true, "accept_edits", session.work_dir.as_str()));
+    let copy = chat.engine_session_id.clone().unwrap();
+    assert!(copy != thread && transcripts.join(format!("{copy}.jsonl")).is_file());
+    let woken = commands::resume_session(&st, &chat.id).await.unwrap();
+    let got = say(&env, &chat.id, "which word?").await;
+    assert!(got.starts_with("GOT <system-reminder>\nFrom here on you are in a side chat") && got.ends_with("\n\nwhich word?"), "{got}");
+    // As the app does with the first message.
+    store::session_set_title(&st.db.lock(), &chat.id, "which word?", true).unwrap();
+    let calls = std::fs::read_to_string(data_dir.join("claude.mjs.log")).unwrap();
+    assert!(calls.contains(&format!("--resume={copy}")), "{calls}");
+
+    assert!(!read_log(&data_dir, id).iter().any(|event| event["type"] == "assistant_message"), "the session still works");
+    std::fs::write(home.join("release"), "").unwrap();
+    let answer = wait_for(&data_dir, id, |event| event["type"] == "assistant_message", 10).await;
+    assert_eq!(answer["blocks"][0]["text"], "GOT hold");
+    assert!(!read_log(&data_dir, id).iter().any(|event| event.to_string().contains("which word?")));
+
+    commands::close_session(&st, id, Default::default()).await.unwrap();
+    for (ended, address) in [(id, session.hc_terminal), (chat.id.as_str(), woken.hc_terminal)] {
+        let hcc = st.hc().unwrap();
+        assert_ne!(hcc.get(address.as_deref().unwrap()).await.unwrap().state, "live");
+        hcc.rm(address.as_deref().unwrap()).await.unwrap();
+        assert!(!store::session_get(&st.db.lock(), ended).unwrap().listed);
+    }
+}
+
+#[tokio::test]
 async fn a_codex_conversation_from_history_opens_with_the_account_that_has_it() {
     let tmp = tempfile::Builder::new().prefix("hsh-").tempdir_in("/tmp").unwrap();
     let data_dir = tmp.path().canonicalize().unwrap();

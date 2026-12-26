@@ -12,7 +12,7 @@ import { testSession } from './testSession';
 
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => true }));
 vi.mock('@/lib/api', () => ({
-  api: { projectList: vi.fn(), sessionList: vi.fn(), historyStored: vi.fn(), worktreeList: vi.fn(), sessionResume: vi.fn() },
+  api: { projectList: vi.fn(), sessionList: vi.fn(), sideChatList: async () => [], historyStored: vi.fn(), worktreeList: vi.fn(), sessionResume: vi.fn() },
   errMsg: String,
   errCode: () => undefined,
 }));

@@ -21,6 +21,7 @@ vi.mock('@/lib/api', () => ({
   api: {
     projectList: vi.fn(async () => []),
     sessionList: vi.fn(async () => []),
+    sideChatList: async () => [],
     sessionClose: vi.fn(async () => null),
     worktreeList: vi.fn(async () => []),
     projectFiles: vi.fn(async () => []),
@@ -107,7 +108,7 @@ afterEach(() => {
   window.innerWidth = innerWidth;
 });
 
-it('offers files, changes and terminals while nothing is open, also by their keys', async () => {
+it('offers files, changes, a side chat and terminals while nothing is open, also by their keys', async () => {
   renderPane();
   expect(tabs()).toEqual([]);
   const list = () => screen.queryByRole('heading', { name: 'Open in the side panel' });
@@ -120,7 +121,7 @@ it('offers files, changes and terminals while nothing is open, also by their key
   expect(within(screen.getByRole('tabpanel', { name: 'Files' })).getByRole('textbox', { name: 'Search files' })).toBeTruthy();
 
   fireEvent.keyDown(screen.getByRole('button', { name: 'Open in the side panel' }), { key: 'Enter' });
-  expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['FilesF', 'DiffD', 'TerminalT']);
+  expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['FilesF', 'DiffD', 'Side chatS', 'TerminalT']);
   press(screen.getByRole('menu'), 'd');
   expect(screen.queryByRole('menu')).toBeNull();
   expect(tabs()).toEqual(['Files', 'Diff*']);

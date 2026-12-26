@@ -7,8 +7,9 @@ import contract from '../../sidecar/src/runtime-contract.json';
 import { runtimeContract } from '../../sidecar/src/runtime-contract.mjs';
 import { toast } from '@/components/ui/toast';
 import { loadProviders } from '@/stores/useProviderStore';
+import { usePanelStore } from '@/stores/usePanelStore';
 import { useSessionStore } from '@/stores/useSessionStore';
-import { useUiStore, type StartStep, type StepState, type WakeStep } from '@/stores/useUiStore';
+import { panelShows, useUiStore, type StartStep, type StepState, type WakeStep } from '@/stores/useUiStore';
 import { openSession } from './actions';
 import { api } from './api';
 import { IS_MAC } from './platform';
@@ -40,6 +41,13 @@ async function completionTitle(sessionId: string, title?: string | null) {
     if (session?.title?.trim()) return session.title;
   }
   return 'Session';
+}
+
+/** Whether the user sees this session: in the centre, or as a side chat in the side panel. */
+function isOnView(id: string) {
+  const ui = useUiStore.getState();
+  const session = ui.screen === 'projects' && !ui.settingsOpen && ui.projectId ? ui.sessionByProject[ui.projectId] : undefined;
+  return !!session && (session === id || (panelShows(ui) && usePanelStore.getState().panels[session]?.active === id));
 }
 
 let notifyReady: Promise<boolean> | null = null;
@@ -129,8 +137,7 @@ export function useBackendEvents() {
         }
         const title = asks ? 'Agent has a question'
           : state === 'error' && kind === 'stopped_by_restart' ? 'Agent stopped when hc restarted' : NOTIFY[state];
-        const viewingSession = ui.screen === 'projects' && !ui.settingsOpen && !!ui.projectId && ui.sessionByProject[ui.projectId] === session_id;
-        if (title && (asks || prev !== state) && (!document.hasFocus() || !viewingSession)) {
+        if (title && (asks || prev !== state) && (!document.hasFocus() || !isOnView(session_id))) {
           void sessionTitle().then((body) => notify(title, body, undefined, session_id)).catch(console.error);
         }
       }),

@@ -19,12 +19,21 @@ pub fn session_list(st: St<'_>) -> AppResult<Vec<Session>> {
     Ok(sessions.into_iter().map(|session| with_completion(&st, session)).collect())
 }
 
+/// The side chats that the user has not closed, of all sessions.
+#[tauri::command(async)]
+pub fn side_chat_list(st: St<'_>) -> AppResult<Vec<Session>> {
+    let chats = store::side_chats(&st.db.lock())?;
+    Ok(chats.into_iter().map(|chat| with_completion(&st, chat)).collect())
+}
+
 /// The sessions whose files a branch switch in this folder changes. They can belong to other projects of the repository.
 #[tauri::command]
 pub async fn session_checkout_peers(st: St<'_>, project_id: String, session_id: Option<String>) -> AppResult<Vec<String>> {
     let (folder, sessions) = {
         let db = st.db.lock();
-        (super::files::file_root(&db, &project_id, session_id.as_deref())?, store::session_list(&db)?)
+        let mut sessions = store::session_list(&db)?;
+        sessions.extend(store::side_chats(&db)?);
+        (super::files::file_root(&db, &project_id, session_id.as_deref())?, sessions)
     };
     Ok(git::checkout_peers(
         Path::new(&folder.work_dir),
@@ -350,11 +359,17 @@ async fn apply_effort(st: &AppState, session: &Session, effort: Option<String>) 
     Ok(())
 }
 
-/// Removes every trace of a session that never held a conversation.
+/// Removes every trace of a session that never held a conversation. A side chat without a message only has its copy of another one.
 pub(super) async fn discard_session(st: &AppState, session: &Session) {
     for terminal in agent::session_terminals(st, session).await.unwrap_or_default() {
         if let Ok(hc) = st.hc() {
             let _ = crate::folder_terminal::stop(hc, terminal).await;
+        }
+    }
+    if let (Some(_), Some(copy)) = (&session.side_of, &session.engine_session_id) {
+        let projects = crate::claude_history::projects_of(&st.db.lock(), &session.provider_id);
+        if let Some(path) = projects.and_then(|projects| crate::claude_history::session_path(&projects, copy)) {
+            let _ = std::fs::remove_file(path);
         }
     }
     let _ = std::fs::remove_dir_all(st.session_dir(&session.id));
@@ -469,7 +484,12 @@ fn record_prompt_activity(st: &AppState, id: &str, text: &str) -> AppResult<()> 
     let session = store::session_get(&db, id)?;
     if session.title.is_none() {
         let title = crate::claude_history::prompt_title(text);
-        store::session_set_title(&db, id, if title.is_empty() { "Attachment" } else { &title }, true)?;
+        let title = match title.as_str() {
+            "" if text.starts_with("<citations>") => "Cited passage",
+            "" => "Attachment",
+            title => title,
+        };
+        store::session_set_title(&db, id, title, true)?;
     }
     store::session_touch(&db, id)?;
     store::session_set_listed(&db, id, true)?;
@@ -700,14 +720,6 @@ pub async fn session_list_models(st: St<'_>, id: String) -> AppResult<Value> {
 }
 
 #[tauri::command]
-pub async fn session_side_question(st: St<'_>, id: String, question: String) -> AppResult<String> {
-    let reply = agent::command(&st, &id, json!({"cmd": "side_question", "question": question}))
-        .await.map_err(upgrade_session_command_error)?;
-    reply["answer"].as_str().map(str::to_owned)
-        .ok_or_else(|| AppError::new("empty_answer", "Claude did not return an answer. Try again."))
-}
-
-#[tauri::command]
 pub async fn session_edit_prompt(st: St<'_>, id: String, before_seq: u64, text: String, edit_id: String) -> AppResult<()> {
     let session = store::session_get(&st.db.lock(), &id)?;
     agent::command(&st, &id, json!({
@@ -767,6 +779,61 @@ pub async fn session_fork(st: St<'_>, id: String, request_id: String, through_se
             reply["permission_mode"].as_str().unwrap_or(&source.permission_mode),
         ).map(|fork| with_completion(&state, fork))
     }).await.map_err(|error| AppError::new("fork_failed", error.to_string()))?
+}
+
+#[tauri::command]
+pub async fn side_chat_open(st: St<'_>, id: String) -> AppResult<Session> {
+    open_side_chat(&st, &id).await
+}
+
+/// Opens a side chat: it knows the conversation up to now and goes on by itself, in the same folder and with the same settings.
+/// The agent of the session can work meanwhile, because only what it has written so far is copied.
+pub async fn open_side_chat(st: &AppState, id: &str) -> AppResult<Session> {
+    let session = store::session_get(&st.db.lock(), id)?;
+    // The last word of the agent may not have reached the database.
+    let metadata = crate::session_metadata::stored(&st.session_dir(id))?
+        .filter(|meta| crate::session_metadata::owner(meta).is_none_or(|owner| owner == session.provider_id))
+        .unwrap_or_default();
+    let thread = side_chat_source(&session, &metadata)?;
+    let copy = crate::providers::probe(st, &session.provider_id, &session.work_dir, &["fork", &thread], None).await?;
+    let copy = copy.as_str().filter(|copy| !copy.is_empty() && *copy != thread)
+        .ok_or_else(|| AppError::new("fork_failed", "Claude did not copy the conversation. Try again."))?;
+    save_side_chat(st, &session, copy, &metadata).await
+}
+
+/// The conversation that a side chat of this session starts from.
+fn side_chat_source(session: &Session, metadata: &Value) -> AppResult<String> {
+    if session.engine != "claude" || session.side_of.is_some() {
+        return Err(AppError::new("unsupported", "Side chats are only available beside a session with Claude."));
+    }
+    if session.folder_missing {
+        return Err(AppError::new("work_dir_missing", "The folder of this session no longer exists. Continue the session first."));
+    }
+    metadata["engine_session_id"].as_str().or(session.engine_session_id.as_deref()).map(str::to_owned)
+        .ok_or_else(|| AppError::new("no_conversation", "Send a message first. A side chat starts from what was said."))
+}
+
+async fn save_side_chat(st: &AppState, session: &Session, copy: &str, metadata: &Value) -> AppResult<Session> {
+    let mode = metadata["permission_mode"].as_str().unwrap_or(&session.permission_mode);
+    let model = metadata["model"].as_str().or(session.model.as_deref());
+    let chat = store::side_chat_insert(&st.db.lock(), session, copy, mode, model)?;
+    let dir = st.session_dir(&chat.id);
+    let saved = (|| -> AppResult<()> {
+        std::fs::create_dir_all(&dir)?;
+        crate::mcp::copy_choice(&st.session_dir(&session.id), &dir)?;
+        // Its agent starts like one that sleeps: with the first message.
+        let asleep = json!({"seq": 1, "ts": store::now_ms(), "type": "status", "state": "done", "kind": "asleep"});
+        std::fs::write(dir.join("events.ndjson"), format!("{asleep}\n"))?;
+        crate::session_metadata::write(&dir, &json!({
+            "engine_session_id": copy, "model": model, "permission_mode": mode, "fast_mode": metadata["fast_mode"] == true,
+        }))
+    })();
+    if let Err(error) = saved {
+        discard_session(st, &chat).await;
+        return Err(error);
+    }
+    st.emit("sessions:changed", json!({"project_id": chat.project_id}));
+    Ok(with_completion(st, chat))
 }
 
 fn upgrade_session_command_error(error: AppError) -> AppError {
@@ -943,6 +1010,10 @@ pub async fn switch_agent(st: &AppState, id: &str, provider: &str, model: Option
     let _session_lock = agent::lock_session_lifecycle(st, &before)?;
     if before.provider_id == provider {
         return Err(AppError::new("same_agent", "The session already has this agent."));
+    }
+    if before.side_of.is_some() {
+        // Another agent would not know the conversation that the side chat copied.
+        return Err(AppError::new("side_chat_agent", "A side chat keeps the agent of its session."));
     }
     let removed = crate::providers::is_removed(&st.db.lock(), &before.provider_id)?;
     let ended = live_session_terminal(&agent::session_terminals(st, &before).await?)?.is_none();
@@ -1180,7 +1251,7 @@ pub async fn close_session(st: &Arc<AppState>, id: &str, options: CloseOptions) 
     let _lifecycle = crate::folder_terminal::LIFECYCLE.lock().await;
     let session = store::session_get(&st.db.lock(), id)?;
     let _session_lock = agent::lock_session_lifecycle(st, &session)?;
-    let last_in_worktree = session.worktree && !store::session_list(&st.db.lock())?.iter()
+    let last_in_worktree = session.worktree && session.side_of.is_none() && !store::session_list(&st.db.lock())?.iter()
         .any(|other| other.id != session.id && other.work_dir == session.work_dir);
     // Everything that can refuse comes before anything is stopped.
     if options.delete_worktree {
@@ -1190,6 +1261,14 @@ pub async fn close_session(st: &Arc<AppState>, id: &str, options: CloseOptions) 
         if !options.confirm_dirty {
             require_clean(&session).await?;
         }
+    }
+    // They are about this conversation, so they end with it.
+    let side_chats = store::side_chats(&st.db.lock())?;
+    for chat in side_chats.iter().filter(|chat| chat.side_of.as_deref() == Some(id)) {
+        let _chat_lock = agent::lock_session_lifecycle(st, chat)?;
+        stop_runtime(st, chat, None, !options.keep_children).await?;
+        agent::close_view(st, &chat.id);
+        unlist(st, chat).await?;
     }
     stop_runtime(st, &session, None, !options.keep_children).await?;
     agent::close_view(st, id);
@@ -1201,11 +1280,7 @@ pub async fn close_session(st: &Arc<AppState>, id: &str, options: CloseOptions) 
     } else {
         None
     };
-    if session.title.is_none() {
-        discard_session(st, &session).await;
-    } else {
-        store::session_set_listed(&st.db.lock(), id, false)?;
-    }
+    unlist(st, &session).await?;
     st.emit("sessions:changed", json!({"project_id": session.project_id}));
     if session.title.is_some() {
         // The messages of a session that was never on view are not in the search index yet.
@@ -1213,6 +1288,15 @@ pub async fn close_session(st: &Arc<AppState>, id: &str, options: CloseOptions) 
         tauri::async_runtime::spawn_blocking(move || agent::backfill_session_index(&st, &session));
     }
     Ok(kept)
+}
+
+/// Takes a session out of the list. One without a message has nothing to come back to.
+async fn unlist(st: &AppState, session: &Session) -> AppResult<()> {
+    if session.title.is_some() {
+        return store::session_set_listed(&st.db.lock(), &session.id, false);
+    }
+    discard_session(st, session).await;
+    Ok(())
 }
 
 async fn require_clean(session: &Session) -> AppResult<()> {
@@ -1422,6 +1506,7 @@ mod tests {
         assert_eq!(agent_title(&short), "Login redirect");
         assert_eq!(prompt(&session(None), &"đăng nhập ".repeat(20)).chars().count(), 80);
         assert_eq!(prompt(&session(None), ""), "Attachment");
+        assert_eq!(prompt(&session(None), "<citations>\n[]\n</citations>"), "Cited passage");
 
         let renamed = session(None);
         prompt(&renamed, "Fix the login");
@@ -1838,6 +1923,151 @@ mod restore_tests {
             assert!(restore_worktree(&st, &restored).await.unwrap().is_none(), "it is there");
             std::fs::remove_dir_all(&path).unwrap();
         }
+    }
+}
+
+#[cfg(test)]
+mod side_chat_tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    const THREAD: &str = "00000000-89ab-cdef-0123-456789abcdef";
+
+    struct Beside {
+        _root: tempfile::TempDir,
+        st: Arc<AppState>,
+        session: Session,
+        transcripts: PathBuf,
+    }
+
+    impl Beside {
+        fn new() -> Self {
+            let root = tempfile::tempdir().unwrap();
+            let dir = root.path().canonicalize().unwrap();
+            let st = Arc::new(AppState::new(Box::new(|_, _| {}), store::open_memory().unwrap(), dir.join("data"), None, None, Default::default()));
+            let session = {
+                let db = st.db.lock();
+                // An account of its own, because the first one is that of the user.
+                let account = crate::providers::add(&db, "claude", "Personal", None, dir.join("personal").to_str()).unwrap().id;
+                let project = store::project_add(&db, "demo", dir.to_str().unwrap()).unwrap();
+                let session = store::session_insert(&db, &Folder::project(&project), &account, "ask", Some("Login")).unwrap();
+                store::session_set_reasoning_effort(&db, &session.id, Some("high"), None, None, false).unwrap();
+                store::session_set_field(&db, &session.id, "engine_session_id", Some(THREAD)).unwrap();
+                store::session_get(&db, &session.id).unwrap()
+            };
+            let transcripts = dir.join("personal/projects/-demo");
+            std::fs::create_dir_all(&transcripts).unwrap();
+            std::fs::create_dir_all(st.session_dir(&session.id)).unwrap();
+            let beside = Self { _root: root, st, session, transcripts };
+            std::fs::write(beside.transcript(THREAD), "conversation").unwrap();
+            beside
+        }
+
+        fn transcript(&self, thread: &str) -> PathBuf {
+            self.transcripts.join(format!("{thread}.jsonl"))
+        }
+
+        /// What follows on the answer of Claude Code, which has written its copy by then.
+        async fn open(&self, n: u8, metadata: &Value) -> Session {
+            let copy = format!("0000000{n}-89ab-cdef-0123-456789abcdef");
+            std::fs::write(self.transcript(&copy), "conversation").unwrap();
+            save_side_chat(&self.st, &self.session, &copy, metadata).await.unwrap()
+        }
+
+        fn ask(&self, chat: &Session, text: &str) -> Session {
+            record_prompt_activity(&self.st, &chat.id, text).unwrap();
+            self.find(chat).unwrap()
+        }
+
+        fn find(&self, session: &Session) -> AppResult<Session> {
+            store::session_get(&self.st.db.lock(), &session.id)
+        }
+
+        fn ids(&self, list: fn(&rusqlite::Connection) -> AppResult<Vec<Session>>) -> Vec<String> {
+            list(&self.st.db.lock()).unwrap().into_iter().map(|session| session.id).collect()
+        }
+
+        async fn close(&self, session: &Session) {
+            close_session(&self.st, &session.id, CloseOptions::default()).await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn a_side_chat_starts_asleep_with_the_settings_of_its_session() {
+        let beside = Beside::new();
+        let st = &beside.st;
+        std::fs::write(st.session_dir(&beside.session.id).join("mcp-selection.json"), "[\"search\"]").unwrap();
+        // The user has just changed the mode, which the database does not have yet.
+        let metadata = json!({"engine_session_id": THREAD, "permission_mode": "accept_edits", "model": "claude-big", "fast_mode": true});
+        let chat = beside.open(1, &metadata).await;
+
+        assert_eq!((chat.side_of.as_ref(), chat.folder(), &chat.provider_id), (Some(&beside.session.id), beside.session.folder(), &beside.session.provider_id));
+        assert_eq!((chat.permission_mode.as_str(), chat.model.as_deref(), chat.reasoning_effort.as_deref()), ("accept_edits", Some("claude-big"), Some("high")));
+        assert_eq!((chat.title.as_deref(), chat.asleep, chat.status.as_str()), (None, true, "done"));
+        assert_eq!((beside.ids(store::session_list), beside.ids(store::side_chats)), (vec![beside.session.id.clone()], vec![chat.id.clone()]));
+        let dir = st.session_dir(&chat.id);
+        assert_eq!(std::fs::read_to_string(dir.join("mcp-selection.json")).unwrap(), "[\"search\"]");
+        assert_eq!(crate::session_metadata::stored(&dir).unwrap().unwrap(), json!({
+            "engine_session_id": chat.engine_session_id, "permission_mode": "accept_edits", "model": "claude-big", "fast_mode": true,
+        }));
+
+        let asked = beside.ask(&chat, "Which config?\n\n<citations>\nThe user cited these passages.\n[]\n</citations>");
+        assert_eq!(asked.title.as_deref(), Some("Which config?"));
+        assert_eq!(switch_agent(st, &chat.id, "echo", None).await.unwrap_err().code, "side_chat_agent");
+        let hit = store::search(&st.db.lock(), "config", None, 5).unwrap().remove(0);
+        assert_eq!((hit.session_id, hit.side_chat), (chat.id, true));
+    }
+
+    #[tokio::test]
+    async fn only_a_conversation_with_claude_has_side_chats() {
+        let beside = Beside::new();
+        let source = |session: &Session, metadata: Value| side_chat_source(session, &metadata).map_err(|error| error.code);
+        assert_eq!(source(&beside.session, Value::Null).as_deref(), Ok(THREAD));
+        // The agent goes on in another thread after an edit.
+        assert_eq!(source(&beside.session, json!({"engine_session_id": "next"})).as_deref(), Ok("next"));
+        let chat = beside.open(1, &Value::Null).await;
+        assert_eq!(source(&chat, Value::Null), Err("unsupported".into()));
+        for (change, code) in [
+            (Session { engine: "codex".into(), ..beside.session.clone() }, "unsupported"),
+            (Session { engine_session_id: None, ..beside.session.clone() }, "no_conversation"),
+            (Session { folder_missing: true, ..beside.session.clone() }, "work_dir_missing"),
+        ] {
+            assert_eq!(source(&change, Value::Null), Err(code.into()));
+        }
+    }
+
+    #[tokio::test]
+    async fn an_unused_side_chat_leaves_nothing_behind_and_a_used_one_can_come_back() {
+        let beside = Beside::new();
+        let (unused, used) = (beside.open(1, &Value::Null).await, beside.open(2, &Value::Null).await);
+        beside.ask(&used, "Which config?");
+        let gone = |chat: &Session| {
+            assert_eq!(beside.find(chat).unwrap_err().code, "not_found");
+            assert!(!beside.st.session_dir(&chat.id).exists());
+            assert!(!beside.transcript(chat.engine_session_id.as_deref().unwrap()).exists());
+        };
+        let kept = |chat: &Session| {
+            assert!(!beside.find(chat).unwrap().listed);
+            assert!(beside.st.session_dir(&chat.id).exists());
+            assert!(beside.transcript(chat.engine_session_id.as_deref().unwrap()).exists());
+        };
+
+        for chat in [&unused, &used] {
+            beside.close(chat).await;
+        }
+        gone(&unused);
+        kept(&used);
+        assert!(beside.find(&beside.session).unwrap().listed);
+
+        // A message lists it again. Then it ends with its session.
+        beside.ask(&used, "And why?");
+        let another = beside.open(3, &Value::Null).await;
+        beside.close(&beside.session).await;
+        gone(&another);
+        for session in [&used, &beside.session] {
+            kept(session);
+        }
+        assert!(beside.ids(store::session_list).is_empty() && beside.ids(store::side_chats).is_empty());
     }
 }
 

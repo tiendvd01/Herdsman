@@ -128,7 +128,7 @@ describe('store actions and migration', () => {
     s.contentReset();
   });
   it('v1 → v2 adds zoom 1 and content step 0', () => {
-    expect(migrateUi({ rightWidth: 400 }, 1)).toMatchObject({ rightWidth: 400, zoom: 1, contentStep: 0 });
+    expect(migrateUi({ sidebarWidth: 250 }, 1)).toMatchObject({ sidebarWidth: 250, zoom: 1, contentStep: 0 });
   });
   it('v6 → v7 keeps the size of a chosen zoom and moves the default to the new 100%', () => {
     const zoomFrom = (zoom: number) => migrateUi({ zoom }, 6).zoom;

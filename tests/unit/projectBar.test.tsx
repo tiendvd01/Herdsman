@@ -18,6 +18,7 @@ vi.mock('@/lib/api', () => ({
     projectRestore: vi.fn(),
     projectRename: vi.fn(),
     sessionList: vi.fn(),
+    sideChatList: vi.fn(),
     sessionGet: vi.fn(),
   },
   errMsg: String,
@@ -35,6 +36,7 @@ beforeEach(() => {
   vi.mocked(api.projectIcon).mockResolvedValue(new ArrayBuffer(0));
   vi.mocked(api.removedProjects).mockResolvedValue([]);
   vi.mocked(api.sessionList).mockResolvedValue([]);
+  vi.mocked(api.sideChatList).mockResolvedValue([]);
   vi.mocked(api.sessionGet).mockRejectedValue('Session not found');
   useUiStore.setState({
     projectId: 'p1', screen: 'projects', sessionByProject: {}, statuses: {}, viewedCompletions: {}, closing: {}, addProjectOpen: false,
@@ -207,9 +209,9 @@ it('closes a project at once, offers Undo, and reopens it from Closed projects',
   // One agent waits by its stored status, one works by a live status, one works in another project.
   vi.mocked(api.sessionList).mockResolvedValue([
     testSession({ id: 'stored', project_id: 'p2', status: 'blocked' }),
-    testSession({ id: 'live', project_id: 'p2' }),
     testSession({ id: 'elsewhere', status: 'working' }),
   ]);
+  vi.mocked(api.sideChatList).mockResolvedValue([testSession({ id: 'live', project_id: 'p2', side_of: 'stored' })]);
   useUiStore.setState({ statuses: { live: { state: 'working', project_id: 'p2' } } });
   renderBar();
 
@@ -233,6 +235,7 @@ it('closes a project at once, offers Undo, and reopens it from Closed projects',
 
   vi.mocked(api.projectRestore).mockClear();
   vi.mocked(api.sessionList).mockResolvedValue([]);
+  vi.mocked(api.sideChatList).mockResolvedValue([]);
   act(() => useUiStore.setState({ statuses: {} }));
   await closeWithMenu('Remote');
   await waitFor(() => expect(screen.queryByRole('tab', { name: /Remote/ })).toBeNull());
@@ -317,14 +320,20 @@ it.each<[string, Partial<Session>[], string | RegExp | null]>([
   ['that one works, before a result', [{ status: 'working' }, { completion_seq: 3 }], 'A session is working'],
   ['that one has failed', [{ status: 'error' }, { completion_seq: 3 }], 'A session has failed'],
   ['that one has finished', [{ completion_seq: 3 }, {}], 'A session has finished'],
-  ['nothing', [{}], null],
+  ['that a side chat waits', [{}, { side_of: 's0', status: 'blocked' }], '1 session waits for an answer'],
+  ['nothing', [{}, { side_of: 's0', status: 'working' }, { side_of: 's0', completion_seq: 3 }], null],
 ])('says on the tab of another project %s', async (_, values, text) => {
-  vi.mocked(api.sessionList).mockResolvedValue(values.map((value, index) => testSession({ id: `s${index}`, project_id: 'p2', ...value })));
+  const all = values.map((value, index) => testSession({ id: `s${index}`, project_id: 'p2', ...value }));
+  vi.mocked(api.sessionList).mockResolvedValue(all.filter(({ side_of }) => !side_of));
+  vi.mocked(api.sideChatList).mockResolvedValue(all.filter(({ side_of }) => side_of));
   renderBar();
   const other = await tab('Remote');
   await waitFor(() => expect(api.sessionList).toHaveBeenCalled());
   if (text) await waitFor(() => expect(other).toBe(screen.getByRole('tab', { name: `Remote ${text}` })));
-  else expect(other).toBe(screen.getByRole('tab', { name: 'Remote' }));
+  else {
+    await waitFor(() => expect(api.sideChatList).toHaveBeenCalled());
+    expect(other).toBe(screen.getByRole('tab', { name: 'Remote' }));
+  }
   expect(within(await tab('Local')).queryByRole('img')).toBeNull();
 });
 

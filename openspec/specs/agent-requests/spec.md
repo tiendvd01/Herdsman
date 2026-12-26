@@ -89,11 +89,6 @@ When the agent of a session asks the user something, the session SHALL show the 
 - **WHEN** the user answers "/clear"
 - **THEN** the agent receives "/clear" as the answer and the session stays open
 
-#### Scenario: Side question before answering
-- **WHEN** Claude asks a question and the user sends "/btw what does the second option change?" from the message box
-- **THEN** the side question is answered in its own panel, and the question of Claude stays open
-- **AND** the message that the user was writing before is still there afterwards
-
 ### Requirement: The panel shows what the agent wrote
 The panel SHALL show the text of the question with its formatting, the short heading that the agent gave it, and each option with its description and its preview. A question that does not fit SHALL scroll inside the panel.
 

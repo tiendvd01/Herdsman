@@ -162,15 +162,18 @@ test('Claude Bash finds tools on the PATH the app passes, not the launcher PATH'
   }
 });
 
-test('Claude session commands return a side answer and a resumable fork', {
+test('Claude session commands return a resumable fork, and a side chat knows the conversation', {
   skip: process.env.HERDSMAN_SKIP_SMOKE === '1', timeout: 90000,
 }, async () => {
   const { getSessionMessages } = await import('@anthropic-ai/claude-agent-sdk');
+  const { probes } = await import('../src/providers/claude/probes.mjs');
   const dataDir = tmpDataDir();
   const cwd = path.join(dataDir, 'workspace');
   fs.mkdirSync(cwd);
   const sc = await startSidecar({ dataDir, cwd, engine: 'claude', model: CLAUDE_SMOKE_MODEL });
   let client;
+  let side;
+  let aside;
   try {
     client = await Client.connect(sc.sock);
     await client.hello();
@@ -181,10 +184,16 @@ test('Claude session commands return a side answer and a resumable fork', {
     const started = await client.waitFor((e) => e.type === 'engine_session' && e.engine_session_id, 25000);
     await client.waitFor((e) => e.type === 'status' && e.kind === 'turn_complete', 35000);
 
-    client.send({ cmd: 'side_question', question: 'Name the config file exactly.', req: 2 });
-    const answer = await client.waitFor((e) => e.req === 2, 30000);
-    assert.equal(answer.type, 'side_answer', JSON.stringify(answer));
-    assert.match(answer.answer, /basalt-6193\.toml/);
+    const copy = await probes.fork({ cwd }, started.engine_session_id);
+    fs.mkdirSync(path.join(dataDir, 'sessions/side'), { recursive: true });
+    fs.writeFileSync(path.join(dataDir, 'sessions/side/meta.json'), JSON.stringify({ engine_session_id: copy }));
+    side = await startSidecar({ dataDir, sid: 'side', cwd, engine: 'claude', model: CLAUDE_SMOKE_MODEL, sideChat: true });
+    aside = await Client.connect(side.sock);
+    await aside.hello();
+    await aside.subscribe(0);
+    aside.send({ cmd: 'prompt', text: 'Name the config file exactly.' });
+    const answer = await aside.waitFor((e) => e.type === 'assistant_message' && e.blocks.some(({ kind }) => kind === 'text'), 30000);
+    assert.match(JSON.stringify(answer.blocks), /basalt-6193\.toml/);
 
     client.send({ cmd: 'fork_session', req: 3 });
     const fork = await client.waitFor((e) => e.req === 3);
@@ -200,7 +209,9 @@ test('Claude session commands return a side answer and a resumable fork', {
     }
   } finally {
     client?.close();
+    aside?.close();
     await sc.stop();
+    await side?.stop();
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });

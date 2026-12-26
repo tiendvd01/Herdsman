@@ -5,7 +5,7 @@ import { terminalName } from '@/components/terminal/TerminalPanel';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Checkbox } from '@/components/ui/checkbox';
 import { toast } from '@/components/ui/toast';
-import { closeSession, focusNewSession } from '@/lib/actions';
+import { activeSessions, closeSession, focusNewSession, sideChatsOf } from '@/lib/actions';
 import { api, errMsg } from '@/lib/api';
 import { qk, useProjectSettings, useSessionList, useWorktrees } from '@/lib/queries';
 import { isLastInWorktree, sessionFolder, sessionPlace, sessionTitle } from '@/lib/sessions';
@@ -35,6 +35,7 @@ function Question({ session }: { session: Session }) {
   });
   const dirty = useQuery({ queryKey: ['worktree-dirty', id], queryFn: () => api.worktreeDirtyFiles(id), enabled: deleteWorktree, gcTime: 0, retry: false });
   const active = state === 'working' || state === 'blocked';
+  const activeAside = activeSessions(sideChatsOf(qc, session)).length;
 
   const dismiss = () => useUiStore.setState((s) => s.closeRequest?.id === id ? { closeRequest: null } : s);
   const close = useMutation({
@@ -54,10 +55,11 @@ function Question({ session }: { session: Session }) {
       title={`Settle “${sessionTitle(session)}”?`}
       description={[
         active && `The agent ${state === 'working' ? 'is working' : 'waits for your answer'} and will be stopped.`,
+        activeAside > 0 && (activeAside === 1 ? 'A side chat is still going on and ends too.' : `${activeAside} side chats are still going on and end too.`),
         last && 'No other session works in this worktree.',
         session.title && 'The session stays in Settled, where a message continues it.',
       ].filter(Boolean).join(' ')}
-      confirmLabel={deleteWorktree ? 'Settle and delete worktree' : active ? 'Stop and settle' : 'Settle session'}
+      confirmLabel={deleteWorktree ? 'Settle and delete worktree' : active || activeAside ? 'Stop and settle' : 'Settle session'}
       onConfirm={() => close.mutate()}
       onCloseAutoFocus={(event) => {
         event.preventDefault();
