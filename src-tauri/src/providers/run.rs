@@ -184,7 +184,11 @@ async fn launch_with(st: &AppState, provider: &Provider, binary: Option<PathBuf>
         // Claude would make an empty folder, in which nobody is signed in and no conversation exists.
         return Err(invalid(format!("The config folder of {} does not exist: {home}.", provider.name())));
     }
-    let (env, unset) = environment(provider.runtime, home, own_variables(st, provider, again).await?);
+    let (mut env, unset) = environment(provider.runtime, home, own_variables(st, provider, again).await?);
+    if let Some(size) = provider.settings.compact_at.filter(|_| provider.runtime == Runtime::Claude) {
+        // It wins over the settings files of Claude, but not over a variable that the user set here.
+        env.entry("CLAUDE_CODE_AUTO_COMPACT_WINDOW".to_owned()).or_insert_with(|| size.to_string());
+    }
     Ok(Launch { binary, args: provider.settings.args.clone(), env, unset })
 }
 
@@ -504,6 +508,23 @@ mod tests {
         let names: Vec<_> = output.lines().filter_map(|line| line.split_once('=')).collect();
         assert!(names.contains(&("REGION", "eu")) && names.iter().any(|(name, _)| *name == "PATH"));
         assert!(!names.iter().any(|(name, _)| *name == "HOME"));
+    }
+
+    #[tokio::test]
+    async fn agents_of_claude_get_the_size_at_which_to_compact() {
+        const SIZE: &str = "CLAUDE_CODE_AUTO_COMPACT_WINDOW";
+        let app = App::new();
+        for (id, change, expected) in [
+            ("claude", json!({}), None),
+            ("claude", json!({"compact_at": 300_000}), Some("300000")),
+            ("claude", json!({"env": [{"name": SIZE, "value": "400000", "secret": false}]}), Some("400000")),
+            ("claude", json!({"compact_at": null, "env": []}), None),
+            ("codex", json!({"compact_at": 300_000}), None),
+        ] {
+            app.set(id, change).await;
+            let launch = launch(&app.st, id).await.ok().unwrap();
+            assert_eq!(launch.env.get(SIZE).map(String::as_str), expected);
+        }
     }
 
     #[tokio::test]

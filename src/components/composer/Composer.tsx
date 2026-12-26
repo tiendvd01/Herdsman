@@ -13,6 +13,7 @@ import { useViewportHeight } from '@/lib/useLayoutWidths';
 import { isUnsaved, usePanelStore } from '@/stores/usePanelStore';
 import { isAsleep, useUiStore } from '@/stores/useUiStore';
 import { useSessionStore } from '@/stores/useSessionStore';
+import { useProvider } from '@/stores/useProviderStore';
 import type { PermissionMode, Session, SessionStatus, SlashCommandInfo } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -33,7 +34,7 @@ import { ModelSwitcher, useModelList } from './ModelSwitcher';
 import { findModel } from '@/lib/model';
 import { PromptQueue } from './PromptQueue';
 import { PromptInput, PromptInputTextarea, PromptInputFooter } from './PromptInput';
-import { UsageIndicators } from './UsageIndicators';
+import { tokenFormat, UsageIndicators } from './UsageIndicators';
 import { useBoxQuestion } from './useBoxQuestion';
 
 interface SlashItem {
@@ -76,6 +77,10 @@ const SLASH: SlashItem[] = [
   { cmd: '/init', desc: 'Create CLAUDE.md for the project' },
 ];
 
+/** How long Claude keeps what it has read of a conversation. After that, it reads everything again. */
+const CACHE_MS = 60 * 60_000;
+/** From this many tokens on, a conversation is compacted before it is read again. */
+const LARGE_CONTEXT = 200_000;
 const MIB = 1024 * 1024;
 const NATIVE_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 
@@ -363,6 +368,11 @@ export function Composer({
   });
   const steerable = !launch && !onNeedResume && status === 'working' && !!activeTurnId && (engine === 'codex' || engine === 'claude');
   const usageLimit = useSessionStore((state) => state.sessions[sessionId]?.usageLimit);
+  const compactsIdle = useProvider(session?.provider_id, engine ?? 'claude').compact_idle;
+  const contextUsed = useSessionStore((state) => state.sessions[sessionId]?.contextTokens?.used) ?? 0;
+  const turnEndedAt = useSessionStore((state) => state.sessions[sessionId]?.turnEndedAt);
+  /** The choice of the user for the next message. */
+  const [keepHistory, setKeepHistory] = useState(false);
   const queueOnSend = working || !!queue?.entries.length;
   const [queueUpdating, setQueueUpdating] = useState(false);
   const outcomes = useSessionStore((state) => state.sessions[sessionId]?.submissions);
@@ -408,8 +418,14 @@ export function Composer({
   // The user can want to know more before answering.
   const asksAside = !!asking && opensSideChats && !!sessionCommand && sessionCommand[1] !== 'fork';
   // Matches send(): /side, /btw, /fork, /clear and a bare /compact run at once instead of joining the queue.
-  const queuesOnSubmit = queueOnSend && !sessionCommand && !clearCommand && !(text.trim() === '/compact' && images.length === 0);
-  const submitLabel = queuesOnSubmit ? 'Queue message' : 'Send';
+  const runsAtOnce = !!sessionCommand || !!clearCommand || (text.trim() === '/compact' && images.length === 0);
+  const queuesOnSubmit = queueOnSend && !runsAtOnce;
+  // shortcut: the time is read when the box renders, as it does while the user types. A draft that waits past the hour is sent as its
+  // button says, so without a compaction. Add a timer if that matters.
+  const canCompactFirst = engine === 'claude' && compactsIdle && !queueOnSend && !runsAtOnce && contextUsed >= LARGE_CONTEXT
+    && !!turnEndedAt && Date.now() - turnEndedAt >= CACHE_MS;
+  const compactsFirst = canCompactFirst && !keepHistory;
+  const submitLabel = queuesOnSubmit ? 'Queue message' : compactsFirst ? 'Compact and send' : 'Send';
   // The session that comes on view takes the focus in its message box.
   // The box is disabled while a new session opens, so retry once it becomes usable.
   useEffect(() => {
@@ -597,7 +613,8 @@ export function Composer({
       ? previous?.text === outgoingText && previous.images === images ? previous.id : crypto.randomUUID()
       : undefined;
     const { startSendingPrompt, finishSendingPrompt } = useSessionStore.getState();
-    if (id && !queueOnSend && !useSessionStore.getState().sendingPrompts[sessionId]) {
+    // Behind a compaction, the message shows in the queue.
+    if (id && !queueOnSend && !compactsFirst && !useSessionStore.getState().sendingPrompts[sessionId]) {
       startSendingPrompt(sessionId, {
         id, text: outgoingText, attachments: images.map(({ name, media_type, url }) => ({
           name, media_type, ...(url ? {} : { kind: 'file' }),
@@ -623,11 +640,14 @@ export function Composer({
         if (directCompact) {
           await api.sessionPrompt(sessionId, body, attachments.images);
         } else if (id) {
+          // The agent works on it before this returns, so the message waits until the compaction ends.
+          if (compactsFirst) await api.sessionPrompt(sessionId, '/compact', []);
           queuedDrafts.set(sessionId, { text: outgoingText, images, citations, id });
           await api.sessionPromptQueue(sessionId, {
             kind: 'enqueue', message_id: id, text: outgoingText, ...attachments,
           });
           queuedDrafts.delete(sessionId);
+          setKeepHistory(false);
           if (!useSessionStore.getState().sessions[sessionId]) finishSendingPrompt(sessionId, id);
         }
         void qc.invalidateQueries({ queryKey: qk.allSessions });
@@ -1078,6 +1098,15 @@ export function Composer({
               title="Steer the running turn (Cmd/Ctrl+Enter)">
               Steer
             </Button>
+          )}
+          {canCompactFirst && (
+            <Tooltip contentClassName="max-w-72" content={`This conversation holds ${tokenFormat.format(contextUsed)} tokens. After this long break, Claude would have to read all of them again${
+              keepHistory ? '. Click to compact them first.' : ', so it compacts them first. Click to keep the full history.'}`}>
+              <Button size="sm" variant={keepHistory ? 'muted' : 'secondary'} className="shrink-0" aria-pressed={!keepHistory} disabled={disabled || sending}
+                onMouseDown={(event) => event.preventDefault()} onClick={() => setKeepHistory(!keepHistory)}>
+                Compact first
+              </Button>
+            </Tooltip>
           )}
           {working && (
             <Tooltip content={asking ? 'Stop' : 'Stop (Esc)'}>

@@ -534,3 +534,36 @@ describe('models', () => {
     await waitFor(() => expect(names()).toEqual(['Haiku', 'Opus', 'Sonnet', 'glm-5']));
   });
 });
+
+describe('compaction', () => {
+  it('saves both settings of a Claude provider at once', async () => {
+    renderPage();
+    const personal = await select('Personal');
+    const first = personal.getByRole('switch', { name: 'Compact first after a long break' });
+    expect(first.getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(first);
+    await waitFor(() => expect(api.providerChange).toHaveBeenLastCalledWith('personal', { compact_idle: false }));
+    expect(first.getAttribute('aria-checked')).toBe('false');
+
+    const size = personal.getByRole('combobox', { name: 'Compact automatically' });
+    const choose = async (name: string) => {
+      fireEvent.keyDown(size, { key: 'ArrowDown' });
+      fireEvent.click(await screen.findByRole('option', { name }));
+    };
+    expect(size.textContent).toBe('Claude decides');
+    await choose('300,000 tokens');
+    await waitFor(() => expect(api.providerChange).toHaveBeenLastCalledWith('personal', { compact_at: 300_000 }));
+    expect(size.textContent).toBe('300,000 tokens');
+    await choose('Claude decides');
+    await waitFor(() => expect(api.providerChange).toHaveBeenLastCalledWith('personal', { compact_at: null }));
+    expect(size.textContent).toBe('Claude decides');
+  });
+
+  it('is not there for Codex', async () => {
+    renderPage();
+    expect(screen.getByRole('heading', { name: 'Compaction' })).toBeTruthy();
+    const codex = await select('Codex');
+    expect(codex.getByRole('heading', { name: 'Agent' })).toBeTruthy();
+    expect(codex.queryByRole('heading', { name: 'Compaction' })).toBeNull();
+  });
+});

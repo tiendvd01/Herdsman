@@ -95,6 +95,7 @@ When you start a session, the React frontend sends a Tauri command to the Rust b
 
 - In the details of a provider you can set the program it runs, extra arguments, and environment variables, for example the address and the token of an endpoint that speaks the same protocol. A variable is secret unless you say otherwise. Herdsman keeps secret values in the Keychain and does not show them again.
 - Under **Models** you hide models from the model picker, mark favorites, change their order, and add a model by its ID.
+- **Compaction** is for Claude only. With **Compact first after a long break**, your first message after an hour compacts a conversation of 200,000 tokens or more before Claude gets it, because Claude would have to read all of it again. The message box then shows **Compact first**, which you can turn off to keep the full history. **Compact automatically** sets the size near which Claude compacts by itself.
 - A provider that is turned off is not offered for new sessions, and its usage is not shown in the status bar. **Remove** deletes the settings of an added provider and keeps its folder and its sessions.
 
 To continue a session with another account or agent, for example when an account reaches its limit, pick one of its models in the model picker of the session. The new agent gets a record of the conversation so far. A worker with the agent of its coordinator runs with the coordinator's account, and any other worker with the first provider of its agent that is on.

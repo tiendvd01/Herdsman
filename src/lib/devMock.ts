@@ -110,7 +110,7 @@ const sessionOf = (id?: string | null) => SESSIONS.find((session) => session.id 
 
 const newProvider = (id: string, engine: Provider['engine'], name: string, values: Partial<Provider> = {}): Provider => ({
   id, engine, name, color: null, enabled: true, removed: false, binary: null, home: null, args: [], env: [], usage: true,
-  models: { hidden: [], favorites: [], order: [], custom: [] }, ...values,
+  models: { hidden: [], favorites: [], order: [], custom: [] }, compact_idle: true, compact_at: null, ...values,
 });
 let providers = [
   newProvider('claude', 'claude', 'Claude'),
@@ -229,6 +229,9 @@ const extraEvents: Record<string, Record<string, unknown>[]> = {
     t(1, { ts: now - 4 * 36e5, type: 'session_started', engine: 'claude', provider_id: 'personal', model: 'claude-opus-5-5', cwd: P.path, permission_mode: 'ask', resumed: false }),
     t(2, { ts: now - 4 * 36e5, type: 'user_message', text: 'Translate the landing page into French.', source: 'app' }),
     t(3, { ts: now - 4 * 36e5, type: 'assistant_message', message_id: 'p1', blocks: [{ kind: 'text', text: 'The French page is in `src/pages/fr.md`.' }] }),
+    // Large, and longer ago than Claude keeps it, so the next message compacts it first.
+    t(4, { ts: now - 4 * 36e5, type: 'usage_snapshot', context_tokens: { used: 287_000, max: 1_000_000 }, limits: null }),
+    t(5, { ts: now - 4 * 36e5, type: 'turn_end', interrupted: false, duration_ms: 95_000 }),
   ],
   'personal-2': [
     t(1, { ts: now - 6 * 36e5, type: 'session_started', engine: 'claude', provider_id: 'claude', model: 'claude-opus-5-5', cwd: P.path, permission_mode: 'ask', resumed: false }),

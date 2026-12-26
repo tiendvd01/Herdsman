@@ -14,7 +14,7 @@ export const testSession = (values: Partial<Session> = {}): Session => ({
 export const testProvider = (values: Partial<Provider> = {}): Provider => ({
   id: 'personal', engine: 'claude', name: 'Personal', color: 1, enabled: true, removed: false,
   binary: null, home: '/home/.claude-personal', args: [], env: [], usage: true,
-  models: { hidden: [], favorites: [], order: [], custom: [] },
+  models: { hidden: [], favorites: [], order: [], custom: [] }, compact_idle: true, compact_at: null,
   ...values,
 });
 

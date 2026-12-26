@@ -3,7 +3,7 @@ import { useSessionStore } from '@/stores/useSessionStore';
 import { Meter } from '@/components/ui/meter';
 import { clampPct, levelOf } from '@/lib/usageFormat';
 
-const tokenFormat = new Intl.NumberFormat('en', {
+export const tokenFormat = new Intl.NumberFormat('en', {
   notation: 'compact',
   maximumFractionDigits: 2,
 });

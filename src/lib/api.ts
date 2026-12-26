@@ -496,7 +496,7 @@ export const api = {
   /** Without a home the provider uses the default folder of the CLI. The home of a removed provider brings that one back. */
   providerAdd: (values: { engine: 'claude' | 'codex' } & Pick<Provider, 'name' | 'color' | 'home'>) => invoke<Provider>('provider_add', values),
   /** A secret without a value keeps the one that is stored. A name that is left out of `env` goes with its secret. */
-  providerChange: (id: string, change: Partial<Pick<Provider, 'name' | 'color' | 'enabled' | 'binary' | 'args' | 'env' | 'usage' | 'models'>>) =>
+  providerChange: (id: string, change: Partial<Pick<Provider, 'name' | 'color' | 'enabled' | 'binary' | 'args' | 'env' | 'usage' | 'models' | 'compact_idle' | 'compact_at'>>) =>
     invoke<Provider>('provider_change', { id, change }),
   providerRemove: (id: string) => invoke<void>('provider_remove', { id }),
   providerStatus: (id: string) => invoke<ProviderStatus>('provider_status', { id }),

@@ -23,6 +23,10 @@ export interface Provider {
   /** Whether the app may read its usage. */
   usage: boolean;
   models: ModelPreferences;
+  /** Whether the first message after a long break compacts a large conversation of Claude. */
+  compact_idle: boolean;
+  /** The size in tokens near which Claude compacts by itself. Null leaves it to Claude. */
+  compact_at: number | null;
 }
 
 /** What the user set for the models of a provider, by their values. */

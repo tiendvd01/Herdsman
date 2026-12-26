@@ -7,6 +7,7 @@ import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { EngineIcon } from '@/components/ui/engine-icon';
 import { Input, Label } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
 import { toast } from '@/components/ui/toast';
@@ -42,6 +43,7 @@ export function ProviderDetails({ provider, status, onRemoved }: { provider: Pro
       <Row label="Show usage in the status bar" hint="When this is off, Herdsman does not ask the account how much of its limits it has used.">
         <Switch aria-label="Show usage in the status bar" checked={usage} onCheckedChange={(usage) => change.mutate(() => ({ usage }))} />
       </Row>
+      {engine === 'claude' && <Compaction provider={provider} />}
       <AgentForm provider={provider} status={status} />
       <ProviderModels provider={provider} installed={status.isPending ? undefined : status.data?.binary !== null} />
       {!builtIn && <Remove provider={provider} onRemoved={onRemoved} />}
@@ -158,6 +160,35 @@ function NameForm({ provider: { id, engine, name, color } }: { provider: Provide
       </div>
       {save.isError && <Alert variant="destructive"><AlertDescription>{errMsg(save.error)}</AlertDescription></Alert>}
     </form>
+  );
+}
+
+/** Sizes in tokens near which Claude can compact by itself. */
+const SIZES = [200_000, 300_000, 400_000, 500_000, 700_000, 1_000_000];
+
+function Compaction({ provider: { id, compact_idle, compact_at } }: { provider: Provider }) {
+  const titleId = useId();
+  const change = useProviderChange(id);
+  const idleLabel = 'Compact first after a long break';
+  const sizeLabel = 'Compact automatically';
+  return (
+    <section aria-labelledby={titleId} className="border-t border-border pt-4 pb-1">
+      <h4 id={titleId} className={TITLE}>Compaction</h4>
+      <div>
+        <Row label={idleLabel} hint="After an hour without a turn, Claude has to read a conversation again as a whole. If it holds 200,000 tokens or more, your next message compacts it first. The message box says so before you send, and lets you keep the full history.">
+          <Switch aria-label={idleLabel} checked={compact_idle} onCheckedChange={(compact_idle) => change.mutate(() => ({ compact_idle }))} />
+        </Row>
+        <Row label={sizeLabel} hint="Claude compacts by itself shortly before a conversation reaches this size. A smaller size uses less of your limits. Applies when an agent starts.">
+          <Select value={String(compact_at)} onValueChange={(size) => change.mutate(() => ({ compact_at: Number(size) || null }))}>
+            <SelectTrigger aria-label={sizeLabel} className="w-44"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="null">Claude decides</SelectItem>
+              {SIZES.map((size) => <SelectItem key={size} value={String(size)}>{size.toLocaleString('en')} tokens</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </Row>
+      </div>
+    </section>
   );
 }
 
