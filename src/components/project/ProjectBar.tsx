@@ -1,7 +1,7 @@
-// The title bar: a tab for each open project, and "+" to open another one.
+// The title bar: a tab for each open project, "+" to open another one, and the button of the side panel.
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Plus, X } from 'lucide-react';
+import { AlertTriangle, PanelRight, Plus, X } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { SidebarContextMenu } from '@/components/layout/SidebarContextMenu';
 import { AddProjectDialog } from '@/components/project/AddProjectDialog';
@@ -15,15 +15,18 @@ import { OverlayScrollbarX } from '@/components/ui/overlay-scrollbar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { StatusDot } from '@/components/ui/status-dot';
 import { toast } from '@/components/ui/toast';
-import { Tooltip } from '@/components/ui/tooltip';
+import { ShortcutHint, Tooltip } from '@/components/ui/tooltip';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { agentsKeepRunning, projectAgentCount, reopenSavedProject } from '@/lib/actions';
 import { api, errMsg } from '@/lib/api';
 import { usePathLabel } from '@/lib/homePath';
+import { effectiveShortcut, shortcutLabel, useShortcutBindings } from '@/lib/keyboardShortcuts';
 import { IS_MAC, TRAFFIC_LIGHTS_PAD } from '@/lib/platform';
 import { qk, useProjects, useSessionList, useSideChats } from '@/lib/queries';
 import { useSessionOnView } from '@/lib/sessions';
+import { toggleSidebar } from '@/lib/sidebarShortcuts';
 import type { Project, Session, SessionStatus } from '@/lib/types';
+import { usePanelShows } from '@/lib/useLayoutWidths';
 import { readProjectOrder, useNavigationOrder } from '@/lib/useNavigationOrder';
 import { cn } from '@/lib/utils';
 import { shownStatus, useUiStore } from '@/stores/useUiStore';
@@ -41,6 +44,7 @@ export function ProjectBar() {
   const addOpen = useUiStore((s) => s.addProjectOpen);
   // The list of projects stands above the tabs, so no tab is selected while it shows.
   const listShown = useUiStore((s) => s.screen === 'project-list');
+  const hasPanel = useUiStore((s) => s.screen === 'projects');
   const reorder = useNavigationOrder('projects', projects.map(({ id }) => id), 'horizontal', isSuccess);
   const projectsById = new Map(projects.map((project) => [project.id, project]));
   const bar = useRef<HTMLElement>(null);
@@ -103,7 +107,7 @@ export function ProjectBar() {
 
   return (
     <header ref={bar} data-tauri-drag-region
-      className={cn('flex h-shell-bar shrink-0 select-none items-center gap-1 pr-16',
+      className={cn('flex h-shell-bar shrink-0 select-none items-center gap-1 pr-6',
         IS_MAC ? TRAFFIC_LIGHTS_PAD : 'pl-2')}>
       {projects.length > 0 && (
         <div className="group/scroller relative min-w-0">
@@ -124,6 +128,9 @@ export function ProjectBar() {
         </div>
       )}
       <ClosedProjects projects={projects} />
+      {/* Stays free next to many tabs, so that the user can move the window. */}
+      <div data-tauri-drag-region className="min-w-16 flex-1 self-stretch" />
+      {hasPanel && <RightPanelToggle />}
       <AddProjectDialog open={addOpen} onOpenChange={useUiStore.getState().setAddProjectOpen} onAdded={selectProject} />
     </header>
   );
@@ -266,5 +273,24 @@ function ClosedProjects({ projects }: { projects: Project[] }) {
         </div>
       </PopoverContent>
     </Popover>
+  );
+}
+
+function RightPanelToggle() {
+  const binding = effectiveShortcut('side-panel', useShortcutBindings());
+  const rightOpen = usePanelShows();
+  return (
+    <Tooltip content={<ShortcutHint label={rightOpen ? 'Hide side panel' : 'Show side panel'} kbd={shortcutLabel(binding)} />}>
+      <Button
+        variant="muted"
+        size="icon-sm"
+        className="shrink-0 hover:bg-background/60"
+        aria-label={rightOpen ? 'Hide side panel' : 'Show side panel'}
+        aria-keyshortcuts={shortcutLabel(binding, true)}
+        aria-expanded={rightOpen}
+        onClick={() => toggleSidebar('right')}>
+        <PanelRight />
+      </Button>
+    </Tooltip>
   );
 }

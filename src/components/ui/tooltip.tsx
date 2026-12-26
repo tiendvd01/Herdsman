@@ -1,5 +1,6 @@
 import * as React from 'react';
 import * as T from '@radix-ui/react-tooltip';
+import { Kbd } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
 export const TooltipProvider = T.Provider;
@@ -21,5 +22,15 @@ export function Tooltip({ content, children, side = 'bottom', align, sideOffset 
         </T.Content>
       </T.Portal>
     </T.Root>
+  );
+}
+
+/** Tooltip text with its keyboard shortcut. */
+export function ShortcutHint({ label, kbd }: { label: string; kbd: string }) {
+  return (
+    <span className="flex items-center gap-2">
+      {label}
+      <Kbd className="bg-primary-foreground/15 text-primary-foreground">{kbd}</Kbd>
+    </span>
   );
 }
