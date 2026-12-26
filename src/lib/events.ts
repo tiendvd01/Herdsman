@@ -7,14 +7,14 @@ import contract from '../../sidecar/src/runtime-contract.json';
 import { runtimeContract } from '../../sidecar/src/runtime-contract.mjs';
 import { toast } from '@/components/ui/toast';
 import { loadProviders } from '@/stores/useProviderStore';
-import { usePanelStore } from '@/stores/usePanelStore';
+import { tabOnView, usePanelStore } from '@/stores/usePanelStore';
 import { useSessionStore } from '@/stores/useSessionStore';
 import { panelShows, useUiStore, type StartStep, type StepState, type WakeStep } from '@/stores/useUiStore';
 import { openSession } from './actions';
 import { api } from './api';
 import { IS_MAC } from './platform';
 import { qk, sessionListQuery } from './queries';
-import { folderName, sessionPlace } from './sessions';
+import { folderName, sessionFolder, sessionPlace } from './sessions';
 import type { AgentEvent, Session, SessionStatus } from './types';
 
 const { eventDisposition } = runtimeContract(contract);
@@ -47,7 +47,7 @@ async function completionTitle(sessionId: string, title?: string | null) {
 function isOnView(id: string) {
   const ui = useUiStore.getState();
   const session = ui.screen === 'projects' && !ui.settingsOpen && ui.projectId ? ui.sessionByProject[ui.projectId] : undefined;
-  return !!session && (session === id || (panelShows(ui) && usePanelStore.getState().panels[session]?.active === id));
+  return !!session && (session === id || (panelShows(ui) && tabOnView(usePanelStore.getState().panels[session]) === id));
 }
 
 let notifyReady: Promise<boolean> | null = null;
@@ -176,7 +176,7 @@ export function useBackendEvents() {
         const tell = (session?: Session) => toast(
           `“${name}” failed in ${session ? sessionPlace(session) : folderName(folder)}. ${error}`, 'error',
           session && address ? { label: 'Show terminal', run: () => {
-            useUiStore.getState().showTerminal(folder, address);
+            usePanelStore.getState().showTerminal(sessionFolder(session), address);
             void openSession(qc, session).catch(console.error);
           } } : undefined,
         );

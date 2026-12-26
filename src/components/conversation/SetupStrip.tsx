@@ -8,6 +8,7 @@ import { api } from '@/lib/api';
 import { qk } from '@/lib/queries';
 import { sessionFolder } from '@/lib/sessions';
 import type { Session } from '@/lib/types';
+import { usePanelStore } from '@/stores/usePanelStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { COLUMN } from './MessageList';
 
@@ -36,7 +37,7 @@ export function SetupStrip({ session, visible }: { session: Session; visible: bo
                 <span className="font-semibold">{terminalName(terminal, names, 1)}</span>
                 {code ? ` failed with exit code ${code}` : ' prepares the worktree'}
               </span>
-              <Button size="xs" variant="ghost" onClick={() => useUiStore.getState().showTerminal(folder.path, terminal.address)}>
+              <Button size="xs" variant="ghost" onClick={() => usePanelStore.getState().showTerminal(folder, terminal.address)}>
                 <SquareTerminal aria-hidden="true" /> Show terminal
               </Button>
             </li>

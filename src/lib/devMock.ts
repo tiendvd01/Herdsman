@@ -1,8 +1,9 @@
 // DEV ONLY: open http://localhost:1420/?mock in a browser to preview the UI without Tauri.
 // Fakes the backend with @tauri-apps/api/mocks and sample data; never loaded in a build.
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
+import type { Channel } from '@tauri-apps/api/core';
 import { emit } from '@tauri-apps/api/event';
-import type { GitIndexStatus, TerminalRef } from './api';
+import type { GitIndexStatus, TerminalRef, TerminalSplit } from './api';
 import type { AccountUsageSnapshot, OrchestrationWorker, Place, Project, ProjectAction, ProjectSettings, Provider, ProviderStatus, Session, SessionStatus, UsageRow, UserQuestion, Worktree } from './types';
 import { useSessionStore } from '@/stores/useSessionStore';
 
@@ -273,6 +274,7 @@ export function installDevMock() {
     { id: 'test', name: 'Tests', command: 'pnpm test', on_worktree_create: false },
   ] };
   const terminals: Record<string, TerminalRef[]> = {};
+  const viewers = new Map<string, Channel<ArrayBuffer>>();
   const projectSettings: Record<string, ProjectSettings> = {};
   const settingsOf = (id: string) => ({
     ...(projectSettings[id] ?? { new_worktree: false, branch_instructions: null, delete_on_close: false, delete_merged: false, delete_after_days: null }),
@@ -587,8 +589,22 @@ export function installDevMock() {
           terminals[folder] = terminals[folder].filter(({ address }) => address !== a.address);
           return null;
         }
-        case 'folder_terminal_create':
-          throw new Error('Terminal requires the desktop app.');
+        case 'folder_terminal_create': {
+          const { split } = args as { split?: TerminalSplit };
+          const terminal = { address: `m${++mockSeq}`, state: 'live', labels: split && { 'herdsman.tab': split.tab, 'herdsman.stacked': split.stacked ? '1' : '0' } } as TerminalRef;
+          (terminals[folderOf(a)] ??= []).push(terminal);
+          return new Promise((resolve) => setTimeout(() => resolve(terminal), 100));
+        }
+        // The mock has no shell, so a terminal only shows what the user types.
+        case 'folder_terminal_attach': {
+          const { output } = args as { output: Channel<ArrayBuffer> };
+          viewers.set(a.id, output);
+          output.onmessage(new TextEncoder().encode(`${folderOf(a)} $ `).buffer);
+          return null;
+        }
+        case 'folder_terminal_input':
+          viewers.get(a.id)?.onmessage(Uint8Array.from((args as { data: number[] }).data).buffer);
+          return null;
         case 'session_prompt_queue': {
           const { action } = args as { action: { kind: string; message_id: string; text: string } };
           const session = SESSIONS.find(({ id }) => id === a.id)!;

@@ -156,16 +156,11 @@ interface UiState {
   setDashboard: (change: Partial<UiState['dashboard']>) => void;
   terminalNames: Record<string, string>;
   setTerminalName: (address: string, name?: string) => void;
-  /** The side panel shows its terminals below its tabs. */
-  terminalsOpen: boolean;
-  /** The terminal on view in each folder, by the path of the folder. */
+  /** The terminal of each folder that the user was in last, by the path of the folder. */
   selectedTerminals: Record<string, string | undefined>;
-  selectTerminal: (folder: string, address?: string) => void;
-  /** Opens the side panel with this terminal. */
-  showTerminal: (folder: string, address: string) => void;
+  selectTerminal: (folder: string, address: string) => void;
   /** The ID of the action that the user ran last in each project. */
   lastActions: Record<string, string>;
-  setTerminalsOpen: (open: boolean) => void;
   setCollapsed: (projectId: string, collapsed: boolean) => void;
   setRightOpen: (o: boolean) => void;
   setPanelMaximized: (maximized: boolean) => void;
@@ -296,16 +291,9 @@ export const useUiStore = create<UiState>()(
         else delete terminalNames[address];
         return { terminalNames };
       }),
-      terminalsOpen: false,
       selectedTerminals: {},
       selectTerminal: (folder, address) => set((s) => ({ selectedTerminals: { ...s.selectedTerminals, [folder]: address } })),
-      showTerminal: (folder, address) => {
-        get().selectTerminal(folder, address);
-        get().setTerminalsOpen(true);
-        get().setRightOpen(true);
-      },
       lastActions: {},
-      setTerminalsOpen: (terminalsOpen) => set({ terminalsOpen }),
       setCollapsed: (projectId, collapsed) => set((s) => ({ collapsed: { ...s.collapsed, [projectId]: collapsed } })),
       // Without room beside the session, the panel lies over it.
       setRightOpen: (rightOpen) => set((s) => ({ rightOpen, panelMaximized: rightOpen && (s.panelMaximized || !panelShows({ ...s, rightOpen })) })),

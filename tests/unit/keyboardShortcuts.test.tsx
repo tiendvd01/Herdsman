@@ -73,29 +73,27 @@ describe('keyboard shortcuts', () => {
 
   it('closes the terminal or the tab with the focus, or else the session, and asks as their buttons do', () => {
     useUiStore.setState({ projectId: 'p1', sessionByProject: { p1: 's1' } });
-    const [first, second, file] = [vi.fn(), vi.fn(), vi.fn()];
-    const terminals = (
-      <section data-terminal-panel="">
-        <div><button role="tab" aria-selected={false} /><button data-close-tab="" onClick={first} /></div>
-        <div><button role="tab" aria-selected /><button data-close-tab="" onClick={second} /></div>
-        <textarea aria-label="Terminal input" />
-      </section>
-    );
-    const tabs = (
+    const [other, tab, part] = [vi.fn(), vi.fn(), vi.fn()];
+    renderWith(
       <section data-panel-tabs="" tabIndex={-1} aria-label="Tabs">
-        <div><button role="tab" aria-selected /><button data-close-tab="" onClick={file} /></div>
-      </section>
+        <div><button role="tab" aria-selected={false} /><button data-close-tab="" onClick={other} /></div>
+        <div><button role="tab" aria-selected /><button data-close-tab="" onClick={tab} /></div>
+        <div data-terminal-pane=""><textarea aria-label="Alone in its tab" /></div>
+        <div data-terminal-pane=""><button data-close-tab="" onClick={part} /><textarea aria-label="Part of a tab" /></div>
+      </section>,
     );
-    renderWith(<>{terminals}{tabs}</>);
-    const input = screen.getByRole('textbox', { name: 'Terminal input' });
-    input.focus();
+    const calls = () => [other, tab, part].map(({ mock }) => mock.calls.length);
+    screen.getByRole('textbox', { name: 'Alone in its tab' }).focus();
     expect(press('KeyW')).toBe(false);
     press('KeyW', { repeat: true });
-    expect([first, second, file].map(({ mock }) => mock.calls.length)).toEqual([0, 1, 0]);
+    expect(calls()).toEqual([0, 1, 0]);
+    screen.getByRole('textbox', { name: 'Part of a tab' }).focus();
+    press('KeyW');
+    expect(calls()).toEqual([0, 1, 1]);
 
     screen.getByRole('region', { name: 'Tabs' }).focus();
     press('KeyW');
-    expect([first, second, file].map(({ mock }) => mock.calls.length)).toEqual([0, 1, 1]);
+    expect(calls()).toEqual([0, 2, 1]);
     expect(useUiStore.getState().closeRequest).toBeNull();
 
     // An open tab does not keep the session from closing when the focus is elsewhere.
@@ -143,10 +141,15 @@ describe('keyboard shortcuts', () => {
     const scope = (name: string) => <div data-find-in-view="" ref={(element) => { element?.addEventListener('find-in-view', find[name]); }} />;
     const rest = (
       <>
-        <section data-terminal-panel=""><div data-find-in-view="" data-testid="terminal"><textarea aria-label="Terminal input" /></div></section>
         <section id="floating-terminal-panel"><button>Floating terminal</button>{scope('floating')}</section>
         <div {...{ inert: '' }} data-slot="chat">{scope('hidden')}</div>
-        <section data-panel-tabs=""><button>Tab</button>{scope('tab')}</section>
+        <section data-panel-tabs="">
+          <button>Tab</button>
+          {/* A terminal that is connected and not on view. */}
+          <div hidden><div data-find-in-view="" /></div>
+          {scope('tab')}
+          <div data-find-in-view="" data-testid="terminal"><textarea aria-label="Terminal input" /></div>
+        </section>
       </>
     );
     const chat = <div key="chat" data-slot="chat">{scope('chat')}</div>;

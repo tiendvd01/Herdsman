@@ -3,14 +3,14 @@ import { StatusDot } from '@/components/ui/status-dot';
 import { useSideChats } from '@/lib/queries';
 import { useWaitingSideChats } from '@/lib/sessions';
 import { usePanelShows } from '@/lib/useLayoutWidths';
-import { usePanelStore } from '@/stores/usePanelStore';
+import { tabOnView, usePanelStore } from '@/stores/usePanelStore';
 import { COLUMN } from './MessageList';
 
 /** Above the message box of a session: a side chat waits for the user where they do not see it. */
 export function WaitingSideChats({ sessionId }: { sessionId: string }) {
   const waiting = useWaitingSideChats(sessionId);
   const { data: chats = [] } = useSideChats();
-  const active = usePanelStore((s) => s.panels[sessionId]?.active);
+  const active = usePanelStore((s) => tabOnView(s.panels[sessionId]));
   const shows = usePanelShows();
   const [next] = waiting.filter(({ id }) => !shows || id !== active);
   if (!next) return null;

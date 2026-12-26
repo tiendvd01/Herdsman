@@ -1,7 +1,7 @@
-// The side panel: the tabs that the user opened for the session on view, and the terminals of its folder below them.
-import { useEffect, useMemo, useRef, type KeyboardEvent } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
-import { FileDiff, FileText, FolderTree, Maximize2, MessagesSquare, Minimize2, Plus, SquareTerminal, X } from 'lucide-react';
+// The side panel: the tabs that the user opened for the session on view, and those with the terminals of its folder.
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { FileDiff, FileText, FolderTree, Maximize2, MessagesSquare, Minimize2, Pencil, Plus, SquareSplitHorizontal, SquareSplitVertical, SquareTerminal, X } from 'lucide-react';
 import { SessionLog } from '@/components/conversation/SessionLog';
 import { FileEditor } from '@/components/files/FileEditor';
 import { FileTree } from '@/components/files/FileTree';
@@ -9,7 +9,9 @@ import { fileIcon } from '@/components/files/fileRows';
 import { materialFileIcon } from '@/components/files/materialFileIcons';
 import { PanelReveal } from '@/components/layout/PanelReveal';
 import { ResizeHandle } from '@/components/layout/ResizeHandle';
-import { TerminalPanel } from '@/components/terminal/TerminalPanel';
+import { SidebarContextMenu } from '@/components/layout/SidebarContextMenu';
+import { RenameDialog } from '@/components/project/RenameDialog';
+import { ActionState, TerminalPanel, useCloseTerminal, useTerminals, type NamedTerminal, type TerminalTab } from '@/components/terminal/TerminalPanel';
 import { Button, Kbd } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Empty, EmptyDescription, EmptyHeader } from '@/components/ui/empty';
@@ -17,13 +19,14 @@ import { OverlayScrollbarX } from '@/components/ui/overlay-scrollbar';
 import { Spinner } from '@/components/ui/spinner';
 import { StatusDot } from '@/components/ui/status-dot';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { closeSideChat, openSideChat } from '@/lib/actions';
+import { closeSideChat, newTerminal, openSideChat } from '@/lib/actions';
+import type { TerminalSplit } from '@/lib/api';
 import { PANEL_BESIDE_MIN, RIGHT } from '@/lib/layout';
 import { hasSideChats, useView } from '@/lib/sessions';
 import type { Folder, Session } from '@/lib/types';
 import { useLayoutWidths, usePanelShows } from '@/lib/useLayoutWidths';
 import { cn } from '@/lib/utils';
-import { isUnsaved, usePanelStore, type DiffTab, type PanelTab, type SideTab } from '@/stores/usePanelStore';
+import { isUnsaved, usePanelStore, type DiffTab, type Panel, type PanelTab, type SideTab } from '@/stores/usePanelStore';
 import { robotState, useUiStore } from '@/stores/useUiStore';
 import { DiffPanel } from './DiffPanel';
 import type { WorktreePullsByProject } from './GitRemoteControls';
@@ -37,7 +40,13 @@ const OPENERS = [
 ] as const;
 type Opener = (typeof OPENERS)[number];
 
-const NO_TABS: { tabs: PanelTab[]; active?: string } = { tabs: [] };
+const SPLITS = [
+  { name: 'Split right', stacked: false, Icon: SquareSplitHorizontal },
+  { name: 'Split down', stacked: true, Icon: SquareSplitVertical },
+];
+
+type Tab = PanelTab | TerminalTab;
+const NO_TABS: Panel = { tabs: [] };
 
 export function RightPanel({ pullRequestsByProject }: { pullRequestsByProject?: WorktreePullsByProject }) {
   const open = useUiStore((s) => s.rightOpen);
@@ -73,7 +82,6 @@ export function RightPanel({ pullRequestsByProject }: { pullRequestsByProject?: 
     }>
       <aside className="tile flex h-full w-full flex-col bg-sidebar" aria-label="Side panel">
         <PanelTabs view={view} session={session} folder={folder} maximized={maximized} visible={visible} pullRequestsByProject={pullRequestsByProject} />
-        {folder && !session?.folder_missing && <TerminalPanel folder={folder} visible={open && visible} />}
       </aside>
     </PanelReveal>
   );
@@ -91,14 +99,35 @@ function PanelTabs({ view, session, folder, maximized, visible, pullRequestsByPr
 }) {
   const qc = useQueryClient();
   const shows = usePanelShows() && visible;
-  const { tabs, active: activeId } = usePanelStore((s) => view === undefined ? undefined : s.panels[view]) ?? NO_TABS;
-  const active = tabs.find(({ id }) => id === activeId);
-  const diff = tabs.find((tab): tab is DiffTab => tab.kind === 'diff');
+  const { tabs: own, active: activeId, terminal } = usePanelStore((s) => view === undefined ? undefined : s.panels[view]) ?? NO_TABS;
+  const terminals = useTerminals(session?.folder_missing ? null : folder, visible);
+  const tabs: Tab[] = [...own, ...terminals.tabs];
+  const active = (terminal && terminals.tab) || own.find(({ id }) => id === activeId);
+  const diff = own.find((tab): tab is DiffTab => tab.kind === 'diff');
+  const start = useMutation({ mutationFn: (split?: TerminalSplit) => newTerminal(qc, folder!, split) });
   const opened = usePanelStore((s) => s.opened);
   const fileTree = useUiStore((s) => s.fileTree);
   const panel = useRef<HTMLDivElement>(null);
-  const before = useRef({ view, count: tabs.length });
+  const count = own.length + terminals.terminals.length;
+  const before = useRef({ view, count });
   const openers = OPENERS.filter(({ id }) => folder && (id === 'side' ? !!session && hasSideChats(session) : id !== 'terminal' || !session?.folder_missing));
+
+  useEffect(() => {
+    const { view: previous, count: earlier } = before.current;
+    before.current = { view, count };
+    const focused = document.activeElement as HTMLElement | null;
+    // The message box of the session that comes on view takes the focus, also from a terminal that is only hidden.
+    if (view !== previous && (focused === panel.current || focused?.closest('[data-panel-tabs] [hidden]'))) focused!.blur();
+    if (view !== previous || count >= earlier) return;
+    // The focus was in the tab that closed.
+    if (focused === document.body) panel.current!.focus({ preventScroll: true });
+    if (!active) useUiStore.getState().setPanelMaximized(false);
+  }, [view, count]);
+
+  // After the last terminal, the tab before it is on view again.
+  useEffect(() => {
+    if (view !== undefined && terminal && terminals.none) usePanelStore.getState().select(view, activeId);
+  }, [view, terminal, terminals.none]);
 
   // The panel takes the focus when the user opens something, not when a session comes on view again.
   useEffect(() => {
@@ -106,17 +135,6 @@ function PanelTabs({ view, session, folder, maximized, visible, pullRequestsByPr
     usePanelStore.setState({ opened: null });
     if (!panel.current!.contains(document.activeElement)) panel.current!.focus({ preventScroll: true });
   }, [opened, view]);
-
-  useEffect(() => {
-    const { view: previous, count } = before.current;
-    before.current = { view, count: tabs.length };
-    // The message box of the session that comes on view takes the focus.
-    if (view !== previous && document.activeElement === panel.current) panel.current!.blur();
-    if (view !== previous || tabs.length >= count) return;
-    // The focus was in the tab that closed.
-    if (document.activeElement === document.body) panel.current!.focus({ preventScroll: true });
-    if (!tabs.length) useUiStore.getState().setPanelMaximized(false);
-  }, [view, tabs.length]);
 
   useEffect(() => {
     if (!maximized) return;
@@ -136,20 +154,26 @@ function PanelTabs({ view, session, folder, maximized, visible, pullRequestsByPr
     if (id === 'files') usePanelStore.getState().openFiles(view);
     else if (id === 'diff') usePanelStore.getState().openDiff(view);
     else if (id === 'side') { if (session) void openSideChat(qc, session); }
-    else useUiStore.getState().setTerminalsOpen(true);
+    else start.mutate(undefined);
+  }
+
+  function select(id: string) {
+    const tab = terminals.tabs.find((tab) => tab.id === id);
+    if (view === undefined) return;
+    if (!tab) usePanelStore.getState().select(view, id);
+    else usePanelStore.getState().showTerminal(folder!, (tab === terminals.tab ? terminals.terminal! : tab.terminals[0]).address);
   }
 
   return (
     <Tabs ref={panel} data-panel-tabs="" tabIndex={-1} value={active?.id ?? ''} activationMode="manual"
-      onValueChange={(id) => { if (view !== undefined) usePanelStore.getState().select(view, id); }}
-      className="flex min-h-0 flex-1 flex-col outline-none">
+      onValueChange={select} className="flex min-h-0 flex-1 flex-col outline-none">
       <div className="flex h-panel-bar shrink-0 items-center gap-1 border-b-[1.5px] border-edge px-3">
-        {view !== undefined && tabs.length > 0 && <TabStrip view={view} session={session} tabs={tabs} active={active} />}
+        {view !== undefined && tabs.length > 0 && <TabStrip view={view} session={session} folder={folder} tabs={tabs} active={active} />}
         {openers.length > 0 && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="muted" size="icon-sm" className="shrink-0" aria-label="Open in the side panel" title="Open in the side panel">
-                <Plus aria-hidden="true" />
+                {start.isPending ? <Spinner label="Opening terminal" /> : <Plus aria-hidden="true" />}
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent onKeyDown={(event) => {
@@ -168,7 +192,14 @@ function PanelTabs({ view, session, folder, maximized, visible, pullRequestsByPr
             </DropdownMenuContent>
           </DropdownMenu>
         )}
-        <Button variant={maximized ? 'secondary' : 'muted'} size="icon-sm" className="ml-auto shrink-0" aria-label={maximized ? 'Restore side panel' : 'Maximize side panel'}
+        <span className="flex-1" />
+        {active?.kind === 'terminal' && SPLITS.map(({ name, stacked, Icon }) => (
+          <Button key={name} variant="muted" size="icon-sm" className="shrink-0" aria-label={name} title={name} disabled={start.isPending}
+            onClick={() => start.mutate({ tab: active.id, stacked })}>
+            <Icon aria-hidden="true" />
+          </Button>
+        ))}
+        <Button variant={maximized ? 'secondary' : 'muted'} size="icon-sm" className="shrink-0" aria-label={maximized ? 'Restore side panel' : 'Maximize side panel'}
           title={maximized ? 'Restore side panel (Esc)' : 'Maximize side panel'}
           onClick={() => useUiStore.getState().setPanelMaximized(!maximized)}>
           {maximized ? <Minimize2 /> : <Maximize2 />}
@@ -182,6 +213,10 @@ function PanelTabs({ view, session, folder, maximized, visible, pullRequestsByPr
               className={cn('col-[1/3] row-[1/3] min-h-0 min-w-0 flex-col', active === diff && 'flex')}>
               <DiffPanel view={view} tab={diff} folder={folder} session={session} visible={active === diff} pullRequestsByProject={pullRequestsByProject} />
             </TabsContent>
+          )}
+          {folder && terminals.tab && (
+            <TerminalPanel key={`${folder.path}:terminals`} className="col-[1/3] row-[1/3]" folder={folder} terminals={terminals.terminals}
+              tab={active.kind === 'terminal' ? active : undefined} focused={terminals.terminal} />
           )}
           {active.kind === 'side' && (
             <TabsContent key={active.id} value={active.id} className="col-[1/3] row-[1/3] flex min-h-0 min-w-0 flex-col">
@@ -257,7 +292,7 @@ function OpenerList({ openers, run, panel }: { openers: Opener[]; run: (opener: 
   );
 }
 
-function TabStrip({ view, session, tabs, active }: { view: string; session?: Session | null; tabs: PanelTab[]; active?: PanelTab }) {
+function TabStrip({ view, session, folder, tabs, active }: { view: string; session?: Session | null; folder: Folder | null; tabs: Tab[]; active?: Tab }) {
   const strip = useRef<HTMLDivElement>(null);
   const track = useRef<HTMLDivElement>(null);
   // A tab under the pointer stays where it is, or the second click of a double click would land on its close button.
@@ -271,8 +306,8 @@ function TabStrip({ view, session, tabs, active }: { view: string; session?: Ses
       <div ref={strip} className="overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <TabsList asChild aria-label="Side panel tabs" className="flex h-auto w-max gap-1 border-0 bg-transparent p-0">
           <div ref={track}>
-            {tabs.map((tab) => tab.kind === 'side'
-              ? <SideChip key={tab.id} view={view} session={session} tab={tab} />
+            {tabs.map((tab) => tab.kind === 'side' ? <SideChip key={tab.id} view={view} session={session} tab={tab} />
+              : tab.kind === 'terminal' ? <TerminalChip key={tab.id} folder={folder!} tab={tab} />
               : <TabChip key={tab.id} view={view} tab={tab} selected={tab === active} />)}
           </div>
         </TabsList>
@@ -307,6 +342,43 @@ function SideChip({ view, session, tab }: { view: string; session?: Session | nu
         <X aria-hidden="true" />
       </Button>
     </div>
+  );
+}
+
+/** Closing it ends all its terminals. */
+function TerminalChip({ folder, tab: { id, terminals } }: { folder: Folder; tab: TerminalTab }) {
+  const close = useCloseTerminal(folder);
+  const [renaming, setRenaming] = useState<NamedTerminal>();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const split = terminals.length > 1;
+  const name = terminals.map(({ name }) => name).join(', ');
+  return (
+    <>
+      <SidebarContextMenu label={`Options for ${name}`} row={
+        <div className={CHIP}>
+          <TabsTrigger ref={trigger} value={id} className={cn(CHIP_NAME, split && 'max-w-60')} title={terminals.map(({ name, address }) => `${name} · ${address}`).join('\n')}>
+            <ActionState terminals={terminals} />
+            <span className="truncate">{name}</span>
+          </TabsTrigger>
+          <Button variant="muted" size="icon-sm" data-close-tab="" aria-label={`Close ${name}`} title={`Close ${name}`} disabled={close.isPending} className={CHIP_CLOSE}
+            onClick={() => terminals.forEach(({ address }) => close.mutate(address))}>
+            <X aria-hidden="true" />
+          </Button>
+        </div>
+      }>
+        {terminals.map((terminal) => (
+          <DropdownMenuItem key={terminal.address} onSelect={() => setRenaming(terminal)}>
+            <Pencil aria-hidden="true" /> {split ? `Rename ${terminal.name}` : 'Rename'}
+          </DropdownMenuItem>
+        ))}
+      </SidebarContextMenu>
+      <RenameDialog open={!!renaming} title="Rename terminal" initial={renaming?.name ?? ''}
+        onOpenChange={() => {
+          setRenaming(undefined);
+          requestAnimationFrame(() => trigger.current?.focus());
+        }}
+        onSave={async (name) => useUiStore.getState().setTerminalName(renaming!.address, name)} />
+    </>
   );
 }
 

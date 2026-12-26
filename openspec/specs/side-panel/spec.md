@@ -2,12 +2,12 @@
 
 ## Purpose
 
-Defines the panel beside a session: the tabs that the user opens in it for files, changes, side chats and the log, how they close, and when the panel lies over the session.
+Defines the panel beside a session: the tabs that the user opens in it for files, changes, side chats, terminals and the log, how they close, and when the panel lies over the session.
 
 ## Requirements
 
 ### Requirement: The panel has only the tabs that the user opened
-The side panel SHALL have no fixed tabs. While nothing is open, it SHALL list what it offers: the files, the changes and the terminals of the folder on view, and side chats beside a session that can have them. The button "+" after the tabs SHALL offer the same. While the list or this menu shows, the first letter of an entry SHALL open it too, unless the user types elsewhere. Files, the Diff and the log of a session SHALL have one tab each, and so SHALL every open file and every side chat.
+The side panel SHALL have no fixed tabs. While nothing is open, it SHALL list what it offers: the files, the changes and the terminals of the folder on view, and side chats beside a session that can have them. The button "+" after the tabs SHALL offer the same. While the list or this menu shows, the first letter of an entry SHALL open it too, unless the user types elsewhere. Files, the Diff and the log of a session SHALL have one tab each, and so SHALL every open file, every side chat and every terminal that the user did not put beside another one.
 
 #### Scenario: Nothing open
 - **WHEN** nothing is open and the user presses D with the focus in the panel
@@ -24,6 +24,25 @@ The side panel SHALL have no fixed tabs. While nothing is open, it SHALL list wh
 #### Scenario: File without a project
 - **WHEN** no project is open and the user opens a file by its path
 - **THEN** the side panel shows that file
+
+### Requirement: Terminals are tabs that can be split
+"Terminal" SHALL start a shell in the folder on view, in a new tab. The tabs of the terminals SHALL come after the others and SHALL show in every session of the folder, but what is on view SHALL be up to each session. The user SHALL be able to split a terminal to the right or down, which starts another shell in the same tab. The terminals of one tab SHALL all lie the way that was chosen last, and SHALL do so again after a restart of the app. Closing one of them SHALL end that one, and closing the tab SHALL end all of them. A terminal that ends by itself SHALL go too. When the last terminal is gone, the panel SHALL show what was on view before the terminals.
+
+#### Scenario: Split
+- **WHEN** "Dev server" is on view and the user chooses "Split down"
+- **THEN** the same tab shows a new shell below it, which has the focus
+
+#### Scenario: One of two closes
+- **WHEN** two terminals share a tab and the user closes one of them
+- **THEN** the other one has the whole tab and the focus, and goes on
+
+#### Scenario: Last other tab closes
+- **WHEN** a terminal runs, the Diff is the only other tab, and the user closes it with Cmd/Ctrl+W and presses these keys again
+- **THEN** the terminal keeps running
+
+#### Scenario: Session comes on view
+- **WHEN** the user selects a session whose panel shows a terminal
+- **THEN** the terminal is on view, and the message box has the focus
 
 ### Requirement: Tabs belong to their session
 Each session SHALL have its own tabs, and so SHALL the new session chats of a project together. Selecting another session or project SHALL keep them, with unsaved edits, until the user returns. Tabs SHALL come back after a restart of the app, and SHALL go when their session is closed.

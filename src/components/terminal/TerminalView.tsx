@@ -17,12 +17,13 @@ import { Button } from '@/components/ui/button';
 
 let nextFontAlias = 0;
 
-export default function TerminalView({ folder, address, live, visible = true, onCloseWindow }: {
+export default function TerminalView({ folder, address, live, focused = true, onCloseWindow }: {
   /** undefined for a floating terminal, which belongs to no folder. */
   folder?: Folder;
   address: string;
   live: boolean;
-  visible?: boolean;
+  /** Takes the focus once this is true. */
+  focused?: boolean;
   onCloseWindow?: () => Promise<void>;
 }) {
   const container = useRef<HTMLDivElement>(null);
@@ -144,14 +145,21 @@ export default function TerminalView({ folder, address, live, visible = true, on
   }, [folder?.path, address, attempt, onCloseWindow]);
 
   useEffect(() => {
-    if (!visible) return;
-    if (finding) {
-      find(query, 1, true);
-      findInput.current?.focus();
-    } else {
-      renderer.current?.terminal.focus();
-    }
-  }, [visible, folder?.path, address, attempt]);
+    if (!focused) return;
+    // A press on its tab gives the focus to the tab after this.
+    const frame = requestAnimationFrame(() => {
+      // The side panel has the focus when the user opens something there, not when a session comes on view.
+      const panel = container.current?.closest('[data-panel-tabs]');
+      if (panel && !panel.contains(document.activeElement)) return;
+      if (finding) {
+        find(query, 1, true);
+        findInput.current?.focus();
+      } else {
+        renderer.current?.terminal.focus();
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focused, folder?.path, address, attempt]);
 
   useEffect(() => {
     const view = renderer.current;

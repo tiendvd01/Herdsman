@@ -33,6 +33,7 @@ vi.mock('@/lib/api', () => ({
     gitRemoteStatus: vi.fn(async () => null),
     gitBranches: vi.fn(async () => null),
     folderTerminalList: vi.fn(async () => []),
+    folderTerminalCreate: vi.fn(),
     folderTerminalStop: vi.fn(async () => {}),
     terminalRead: vi.fn(async () => 'log'),
   },
@@ -95,10 +96,11 @@ beforeEach(() => {
   vi.clearAllMocks();
   window.innerWidth = 1440;
   vi.mocked(api.sessionList).mockResolvedValue(SESSIONS);
+  vi.mocked(api.folderTerminalList).mockResolvedValue([]);
   resetPanels();
   useUiStore.setState({
     projectId: 'p1', sessionByProject: { p1: 's1', p2: 's3' }, screen: 'projects', statuses: {}, closeRequest: null, closing: {},
-    rightOpen: true, panelMaximized: false, railOpen: true, sidebarOpen: true, fileTree: true, terminalsOpen: false,
+    rightOpen: true, panelMaximized: false, railOpen: true, sidebarOpen: true, fileTree: true, selectedTerminals: {},
   });
 });
 
@@ -128,9 +130,17 @@ it('offers files, changes, a side chat and terminals while nothing is open, also
 
   fireEvent.click(screen.getByRole('button', { name: 'Close Diff' }));
   fireEvent.click(screen.getByRole('button', { name: 'Close Files' }));
+  vi.mocked(api.folderTerminalCreate).mockImplementation(async () => {
+    const terminal = { address: 't1', state: 'live' };
+    vi.mocked(api.folderTerminalList).mockResolvedValue([terminal]);
+    return terminal;
+  });
   press(document.body, 't');
-  expect(useUiStore.getState().terminalsOpen).toBe(true);
-  expect(list()).toBeTruthy();
+  press(document.body, 't');
+  expect(await inPanel().findByText('Connected to t1')).toBeTruthy();
+  expect(list()).toBeNull();
+  expect(tabs()).toEqual(['Terminal 1*']);
+  expect(api.folderTerminalCreate).toHaveBeenCalledOnce();
 });
 
 it('takes the focus for what the user opens, and keeps it when a tab closes', async () => {

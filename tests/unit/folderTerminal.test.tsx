@@ -1,4 +1,4 @@
-// The terminals of a folder in the side panel: all its sessions and the new session chat share them.
+// The terminals of a folder as tabs of the side panel: all its sessions and the new session chat share them.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -14,7 +14,9 @@ import { useBackendEvents } from '@/lib/events';
 import { IS_MAC } from '@/lib/platform';
 import { qk } from '@/lib/queries';
 import type { Folder, FolderRef } from '@/lib/types';
+import { tabOnView, usePanelStore } from '@/stores/usePanelStore';
 import { useUiStore } from '@/stores/useUiStore';
+import { resetPanels } from './testPanel';
 import { testSession } from './testSession';
 
 vi.mock('@/lib/api', () => ({
@@ -32,11 +34,14 @@ vi.mock('@/lib/api', () => ({
   errMsg: String,
 }));
 vi.mock('@/components/conversation/SessionView', () => ({
-  SessionView: ({ session }: { session: { id: string } }) => <div data-testid={`session-view-${session.id}`} />,
+  SessionView: ({ session: { id } }: { session: { id: string } }) => <div data-testid={`session-view-${id}`}><textarea id={`composer-${id}`} /></div>,
 }));
 vi.mock('@/components/session/NewSessionChat', () => ({ NewSessionChat: () => <div>New session chat</div> }));
+vi.mock('@/components/conversation/SessionLog', () => ({ SessionLog: () => <div>The log</div> }));
 vi.mock('@/components/terminal/TerminalView', () => ({
-  default: ({ address }: { address: string }) => <div>Connected to {address}</div>,
+  default: ({ address, focused }: { address: string; focused: boolean }) => (
+    <div>Connected to {address}<textarea aria-label={`Input of ${address}`} data-focused={focused} /></div>
+  ),
 }));
 
 const PROJECT = '/project';
@@ -62,12 +67,23 @@ function renderPane() {
 }
 
 const showSession = (id: string | null) => act(() => { useUiStore.getState().showSession('p1', id); });
-const region = () => screen.getByRole('region', { name: 'Terminal panel' });
-const panel = () => within(region());
-async function createTerminal() {
-  const create = await panel().findByRole<HTMLButtonElement>('button', { name: 'Create terminal' });
-  await waitFor(() => expect(create.disabled).toBe(false));
-  fireEvent.click(create);
+const panel = () => within(screen.getByRole('complementary', { name: 'Side panel' }));
+const tab = (name: string, selected = true) => panel().findByRole('tab', { name, selected });
+const tabs = () => panel().queryAllByRole('tab').map((tab) => tab.textContent!.trim() + (tab.getAttribute('aria-selected') === 'true' ? '*' : ''));
+const connection = (address: string) => panel().findByText(`Connected to ${address}`);
+const hidden = (element: Element) => !!element.closest('[hidden]');
+const input = (address: string) => screen.getByRole<HTMLTextAreaElement>('textbox', { name: `Input of ${address}`, hidden: true });
+const press = (code: string, target: Element = document.activeElement ?? document.body) =>
+  fireEvent.keyDown(target, { ...(IS_MAC ? { metaKey: true } : { ctrlKey: true }), code });
+const toggle = (values = {}) => fireEvent.keyDown(document.activeElement ?? document.body, { metaKey: true, code: 'KeyJ', key: 'j', ...values });
+const created = () => vi.mocked(api.folderTerminalCreate).mock.calls;
+
+async function openTerminal() {
+  const { length } = created();
+  fireEvent.keyDown(panel().getByRole('button', { name: 'Open in the side panel' }), { key: 'Enter' });
+  fireEvent.click(await screen.findByRole('menuitem', { name: /Terminal/ }));
+  await waitFor(() => expect(created()).toHaveLength(length + 1));
+  return connection(`t${length + 1}`);
 }
 
 beforeEach(() => {
@@ -75,9 +91,9 @@ beforeEach(() => {
   const terminals = new Map<string, TerminalRef[]>();
   let next = 1;
   vi.mocked(api.folderTerminalList).mockImplementation(async (folder) => [...terminals.get(pathOf(folder)) ?? []]);
-  vi.mocked(api.folderTerminalCreate).mockImplementation(async (folder) => {
+  vi.mocked(api.folderTerminalCreate).mockImplementation(async (folder, split) => {
     const path = pathOf(folder);
-    const terminal = { address: `t${next++}`, state: 'live' };
+    const terminal = { address: `t${next++}`, state: 'live', labels: split && { 'herdsman.tab': split.tab, 'herdsman.stacked': split.stacked ? '1' : '0' } } as TerminalRef;
     terminals.set(path, [...terminals.get(path) ?? [], terminal]);
     return terminal;
   });
@@ -85,84 +101,130 @@ beforeEach(() => {
     const path = pathOf(folder);
     terminals.set(path, (terminals.get(path) ?? []).filter((terminal) => terminal.address !== address));
   });
+  resetPanels();
   useUiStore.setState({
-    projectId: 'p1', sessionByProject: { p1: 's1' }, rightOpen: true, screen: 'projects',
-    terminalsOpen: false, terminalNames: {}, selectedTerminals: {}, lastActions: {}, statuses: {}, closeRequest: null, closing: {},
+    projectId: 'p1', sessionByProject: { p1: 's1' }, rightOpen: true, panelMaximized: false, screen: 'projects',
+    terminalNames: {}, selectedTerminals: {}, lastActions: {}, statuses: {}, closeRequest: null, closing: {},
   });
 });
 
 describe('terminals of the folder on view', () => {
-  it('keeps the session on view while terminals open, switch and collapse', async () => {
+  it('opens each terminal in a tab of its own, which ends it when it closes', async () => {
     renderPane();
     const session = screen.getByTestId('session-view-s1');
-    expect(api.folderTerminalCreate).not.toHaveBeenCalled();
-    await createTerminal();
-    const first = await panel().findByRole('tab', { name: 'Terminal 1' });
-    expect(vi.mocked(api.folderTerminalCreate).mock.calls[0][0]).toEqual(folder('s1'));
-    const connection = await panel().findByText('Connected to t1');
+    act(() => usePanelStore.getState().openLog('s1'));
+    const first = await openTerminal();
+    expect(created()[0]).toEqual([folder('s1'), undefined]);
+    expect(tabs()).toEqual(['Log', 'Terminal 1*']);
     expect(screen.getByTestId('session-view-s1')).toBe(session);
-    expect(session.closest('[inert]')).toBeNull();
+    const second = await openTerminal();
+    expect(tabs()).toEqual(['Log', 'Terminal 1', 'Terminal 2*']);
+    expect([first, second].map(hidden)).toEqual([true, false]);
 
-    fireEvent.click(panel().getByRole('button', { name: 'New terminal' }));
-    expect(await panel().findByRole('tab', { name: 'Terminal 2', selected: true })).toBeTruthy();
-    expect(await panel().findByText('Connected to t2')).toBeTruthy();
-    expect(api.folderTerminalCreate).toHaveBeenCalledTimes(2);
-    expect(connection.closest('[role="tabpanel"][hidden]')).toBeTruthy();
-
-    fireEvent.mouseDown(first, { button: 0 });
-    expect(connection.closest('[role="tabpanel"][hidden]')).toBeNull();
-    const toggle = panel().getByRole('button', { name: 'Terminal', expanded: true });
-    fireEvent.click(toggle);
-    expect(panel().getByRole('tab', { name: 'Terminal 1', selected: true })).toBe(first);
-    const second = panel().getByRole('tab', { name: 'Terminal 2' });
-    expect(connection.closest('[hidden]')).toBeTruthy();
+    // Another tab only hides them.
+    fireEvent.mouseDown(await tab('Log', false), { button: 0 });
+    expect(panel().getByText('The log')).toBeTruthy();
+    expect([first, second].map(hidden)).toEqual([true, true]);
+    fireEvent.mouseDown(await tab('Terminal 1', false), { button: 0 });
+    expect(await connection('t1')).toBe(first);
+    expect([first, second].map(hidden)).toEqual([false, true]);
     expect(api.folderTerminalStop).not.toHaveBeenCalled();
 
-    fireEvent.mouseDown(second, { button: 0 });
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    expect(panel().getByRole('tab', { name: 'Terminal 2', selected: true })).toBe(second);
-    fireEvent.click(toggle);
-    fireEvent.click(second);
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    fireEvent.mouseDown(first, { button: 0 });
-    expect(panel().getByText('Connected to t1')).toBe(connection);
-
-    const close = panel().getByRole('button', { name: 'Delete Terminal 1' });
-    act(() => close.focus());
-    fireEvent.keyDown(close, { ...(IS_MAC ? { metaKey: true } : { ctrlKey: true }), code: 'KeyW' });
-    await waitFor(() => expect(panel().queryByText('Connected to t1')).toBeNull());
-    expect(panel().getByRole('tab', { name: 'Terminal 1', selected: true }).getAttribute('title')).toBe('t2');
+    act(() => input('t1').focus());
+    press('KeyW');
+    await waitFor(() => expect(tabs()).toEqual(['Log', 'Terminal 1*']));
     expect(api.folderTerminalStop).toHaveBeenCalledExactlyOnceWith(folder('s1'), 't1');
+    expect(hidden(second)).toBe(false);
+    fireEvent.click(panel().getByRole('button', { name: 'Close Terminal 1' }));
+    // What was on view before the terminals is again.
+    await waitFor(() => expect(tabs()).toEqual(['Log*']));
+    await waitFor(() => expect(tabOnView(usePanelStore.getState().panels.s1)).toBe('log'));
     expect(useUiStore.getState().closeRequest).toBeNull();
+  });
+
+  it('does not go on to a terminal when the last other tab closes', async () => {
+    renderPane();
+    await openTerminal();
+    act(() => usePanelStore.getState().openLog('s1'));
+    act(() => panel().getByRole('button', { name: 'Close Log' }).focus());
+    press('KeyW');
+    expect(tabs()).toEqual(['Terminal 1']);
+    expect(panel().getByRole('heading', { name: 'Open in the side panel' })).toBeTruthy();
+    press('KeyW');
+    expect(api.folderTerminalStop).not.toHaveBeenCalled();
+  });
+
+  it('splits a terminal to the right or down, and closes the parts one by one or together', async () => {
+    renderPane();
+    const first = await openTerminal();
+    expect(panel().queryByRole('group', { name: 'Terminal 1' })!.querySelector('button')).toBeNull();
+    fireEvent.click(panel().getByRole('button', { name: 'Split right' }));
+    await connection('t2');
+    expect(created()[1]).toEqual([folder('s1'), { tab: 't1', stacked: false }]);
+    fireEvent.click(panel().getByRole('button', { name: 'Split down' }));
+    const third = await connection('t3');
+    expect(created()[2]).toEqual([folder('s1'), { tab: 't1', stacked: true }]);
+    expect(tabs()).toEqual(['Terminal 1, Terminal 2, Terminal 3*']);
+    expect([first, await connection('t2'), third].map(hidden)).toEqual([false, false, false]);
+    expect(await connection('t1')).toBe(first);
+    const focused = () => ['t1', 't2', 't3'].filter((address) => screen.queryByRole('textbox', { name: `Input of ${address}` })?.dataset.focused === 'true');
+    expect(focused()).toEqual(['t3']);
+
+    // Only the one with the focus closes, and the one next to it follows.
+    act(() => input('t2').focus());
+    expect(focused()).toEqual(['t2']);
+    press('KeyW');
+    await waitFor(() => expect(tabs()).toEqual(['Terminal 1, Terminal 2*']));
+    expect(vi.mocked(api.folderTerminalStop).mock.calls).toEqual([[folder('s1'), 't2']]);
+    expect(focused()).toEqual(['t3']);
+
+    // A press on its name goes to the other one, whose tab is the same after the first one is gone.
+    fireEvent.click(panel().getByRole('button', { name: 'Terminal 1' }));
+    expect(focused()).toEqual(['t1']);
+    fireEvent.click(panel().getByRole('button', { name: 'Close Terminal 1' }));
+    await waitFor(() => expect(tabs()).toEqual(['Terminal 1*']));
+    expect(await connection('t3')).toBe(third);
+    fireEvent.click(panel().getByRole('button', { name: 'Split right' }));
+    await connection('t4');
+    expect(created()[3][1]).toEqual({ tab: 't1', stacked: false });
+
+    await openTerminal();
+    expect(tabs()).toEqual(['Terminal 1, Terminal 2', 'Terminal 3*']);
+    fireEvent.click(panel().getByRole('button', { name: 'Close Terminal 1, Terminal 2' }));
+    await waitFor(() => expect(tabs()).toEqual(['Terminal 1*']));
+    expect(vi.mocked(api.folderTerminalStop).mock.calls.slice(2).map(([, address]) => address)).toEqual(['t3', 't4']);
   });
 
   it('brings the tab of a new terminal into view', async () => {
     const shown = vi.fn();
     Element.prototype.scrollIntoView = function () { shown(this.textContent); };
     renderPane();
-    await createTerminal();
-    await panel().findByRole('tab', { name: 'Terminal 1' });
-    fireEvent.click(panel().getByRole('button', { name: 'New terminal' }));
-    await panel().findByRole('tab', { name: 'Terminal 2', selected: true });
+    await openTerminal();
+    await openTerminal();
     expect(shown).toHaveBeenLastCalledWith('Terminal 2');
   });
 
-  it('shows the same terminals in every session of a folder and in the new session chat', async () => {
+  it('has the same terminals in every session of a folder and in the new session chat', async () => {
     renderPane();
-    await createTerminal();
-    const connection = await panel().findByText('Connected to t1');
-
+    const first = await openTerminal();
     showSession('s2');
-    expect(panel().getByText('Connected to t1')).toBe(connection);
+    // What is on view is up to each session.
+    expect(tabs()).toEqual(['Terminal 1']);
+    expect(panel().getByRole('heading', { name: 'Open in the side panel' })).toBeTruthy();
+    fireEvent.mouseDown(await tab('Terminal 1', false), { button: 0 });
+    const again = await connection('t1');
+    showSession('s1');
+    expect(tabs()).toEqual(['Terminal 1*']);
+    expect(await connection('t1')).toBe(again);
+    expect(again).not.toBe(first);
+
     showSession(null);
     expect(screen.getByText('New session chat')).toBeTruthy();
-    expect(panel().getByText('Connected to t1')).toBe(connection);
-    fireEvent.click(panel().getByRole('button', { name: 'New terminal' }));
-    expect(await panel().findByText('Connected to t2')).toBeTruthy();
-    expect(vi.mocked(api.folderTerminalCreate).mock.calls[1][0]).toEqual(folder());
-
+    expect(tabs()).toEqual(['Terminal 1']);
+    await openTerminal();
+    expect(created()[1][0]).toEqual(folder());
     showSession('s1');
-    expect(panel().getAllByRole('tab').map((tab) => tab.title)).toEqual(['t1', 't2']);
+    expect(tabs()).toEqual(['Terminal 1', 'Terminal 2*']);
     expect(api.folderTerminalStop).not.toHaveBeenCalled();
   });
 
@@ -171,24 +233,26 @@ describe('terminals of the folder on view', () => {
     const terminal = (exit?: string) => ({ address: 'a1', state: 'live', labels: {
       'herdsman.action': 'dev', 'herdsman.action_name': 'Dev server', ...(exit && { 'herdsman.exit': exit }),
     } });
+    const shell = { address: 't9', state: 'live', labels: { 'herdsman.tab': 'a1', 'herdsman.stacked': '1' } };
     vi.mocked(api.projectActionList).mockResolvedValue([action]);
     vi.mocked(api.folderTerminalList).mockResolvedValue([{ address: 't1', state: 'live' }, terminal()]);
     vi.mocked(api.projectActionRun).mockResolvedValue(terminal());
     useUiStore.setState({ rightOpen: false });
     const client = renderPane();
     fireEvent.click(await screen.findByRole('button', { name: 'Run Dev server' }));
-    await waitFor(region);
-    expect(await panel().findByRole('tab', { name: 'Running Dev server', selected: true })).toBeTruthy();
+    expect(await screen.findByRole('tab', { name: 'Running Dev server', selected: true })).toBeTruthy();
     expect(vi.mocked(api.projectActionRun)).toHaveBeenLastCalledWith(folder('s1'), 'dev');
-    expect(await panel().findByText('Connected to a1')).toBeTruthy();
-    expect(panel().getByRole('tab', { name: 'Terminal 1', selected: false })).toBeTruthy();
+    expect(await connection('a1')).toBeTruthy();
+    expect(await tab('Terminal 1', false)).toBeTruthy();
 
-    const ended = (exit: string) => act(() => { client.setQueryData(qk.folderTerminals(PROJECT), [{ address: 't1', state: 'live' }, terminal(exit)]); });
+    const ended = (exit: string) => act(() => { client.setQueryData(qk.folderTerminals(PROJECT), [{ address: 't1', state: 'live' }, terminal(exit), shell]); });
     ended('1');
-    expect(await panel().findByRole('tab', { name: 'Failed Dev server', selected: true })).toBeTruthy();
+    // Also when it shares its tab.
+    expect(await tab('Failed Dev server, Terminal 3')).toBeTruthy();
+    expect(panel().getByRole('button', { name: 'Failed Dev server' })).toBeTruthy();
     for (const exit of ['0', '130']) {
       ended(exit);
-      expect(await panel().findByRole('tab', { name: 'Dev server', selected: true })).toBeTruthy();
+      expect(await tab('Dev server, Terminal 3')).toBeTruthy();
     }
 
     // The new session chat has no session, so the action runs in the project folder.
@@ -201,40 +265,24 @@ describe('terminals of the folder on view', () => {
   });
 
   it('keeps the terminals of a worktree apart', async () => {
-    vi.mocked(api.folderTerminalList).mockImplementation(async (folder) => pathOf(folder) === PROJECT ? [
-      { address: 'existing', state: 'live' },
-    ] : []);
-    vi.mocked(api.folderTerminalCreate).mockResolvedValueOnce({ address: 'worktree-shell', state: 'live' });
     renderPane();
-    expect((await panel().findAllByRole('tab')).map((tab) => tab.title)).toEqual(['existing']);
-
+    await openTerminal();
     showSession('s3');
-    expect(screen.queryByTitle('existing')).toBeNull();
-    expect(api.folderTerminalCreate).not.toHaveBeenCalled();
-    await createTerminal();
-    await waitFor(() => expect(vi.mocked(api.folderTerminalCreate).mock.calls[0]?.[0]).toEqual(folder('s3', WORKTREE)));
+    await waitFor(() => expect(api.folderTerminalList).toHaveBeenLastCalledWith(folder('s3', WORKTREE)));
+    expect(tabs()).toEqual([]);
+    await openTerminal();
+    expect(created()[1][0]).toEqual(folder('s3', WORKTREE));
+    expect(tabs()).toEqual(['Terminal 1*']);
     expect(api.folderTerminalStop).not.toHaveBeenCalled();
   });
 
-  it('keeps the terminal renderer mounted while another screen is open', async () => {
-    useUiStore.setState({ terminalsOpen: true });
-    vi.mocked(api.folderTerminalList).mockResolvedValue([
-      { address: 't1', state: 'live' },
-      { address: 't2', state: 'live' },
-    ]);
+  it('keeps the terminals connected while another screen is open', async () => {
     renderPane();
-    const second = await screen.findByRole('tab', { name: 'Terminal 2' });
-    fireEvent.mouseDown(second, { button: 0 });
-    const connection = await screen.findByText('Connected to t2');
-
+    const first = await openTerminal();
     act(() => useUiStore.getState().setScreen('notes'));
-    expect(screen.getByText('Connected to t2')).toBe(connection);
-    expect(connection.closest('[role="tabpanel"][hidden]')).toBeTruthy();
-
     act(() => useUiStore.getState().setScreen('projects'));
-    expect(screen.getByRole('tab', { name: 'Terminal 2', selected: true })).toBe(second);
-    expect(screen.getByText('Connected to t2')).toBe(connection);
-    expect(connection.closest('[role="tabpanel"][hidden]')).toBeNull();
+    expect(await connection('t1')).toBe(first);
+    expect(tabs()).toEqual(['Terminal 1*']);
   });
 
   it.each([
@@ -242,154 +290,102 @@ describe('terminals of the folder on view', () => {
     ['hc failure', 'hc:connection', { connected: false }],
   ])('removes a terminal after %s', async (reason, event, payload) => {
     mockIPC(() => null, { shouldMockEvents: true });
-    useUiStore.setState({ terminalsOpen: true });
-    const list = vi.mocked(api.folderTerminalList);
-    list.mockResolvedValue([{ address: 't1', state: 'live' }]);
     const client = renderPane();
+    act(() => usePanelStore.getState().openLog('s1'));
+    await openTerminal();
     renderHook(useBackendEvents, {
       wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
     });
-    expect(await screen.findByText('Connected to t1')).toBeTruthy();
 
+    const list = vi.mocked(api.folderTerminalList);
     if (reason === 'shell exit') list.mockResolvedValue([]);
     else list.mockRejectedValue(new Error('hc is unavailable'));
     await act(() => emit(event, payload));
 
-    await waitFor(() => expect(screen.queryByRole('tab', { name: 'Terminal 1' })).toBeNull());
+    await waitFor(() => expect(tabs()).toEqual(['Log*']));
     expect(api.folderTerminalStop).not.toHaveBeenCalled();
+    // When hc is back, the terminal is on view again.
+    await waitFor(() => expect(usePanelStore.getState().panels.s1?.terminal).toBe(reason === 'shell exit' ? undefined : 'shown'));
   });
 
-  it('reveals, collapses, and reopens the terminals with Command+J', async () => {
-    useUiStore.setState({ rightOpen: false, terminalsOpen: true });
-    vi.mocked(api.folderTerminalList).mockResolvedValue([{ address: 't1', state: 'live' }]);
-    renderPane();
-    const shortcut = { metaKey: true, code: 'KeyJ', key: 'j' };
-    fireEvent.keyDown(document.body, { ...shortcut, metaKey: false, ctrlKey: true });
-    expect(useUiStore.getState().rightOpen).toBe(false);
-    fireEvent.keyDown(document.body, shortcut);
-    const connection = await screen.findByText('Connected to t1');
-    expect(connection.closest('[hidden]')).toBeNull();
-    fireEvent.keyDown(connection, { ...shortcut, repeat: true });
-    expect(connection.closest('[hidden]')).toBeNull();
-    fireEvent.keyDown(connection, shortcut);
-    expect(connection.closest('[hidden]')).toBeTruthy();
-    expect(useUiStore.getState().rightOpen).toBe(true);
-    fireEvent.keyDown(document.body, shortcut);
-    expect(connection.closest('[hidden]')).toBeNull();
-  });
-
-  it('keeps the panel open and allows retry when the first shell fails to start', async () => {
-    vi.mocked(api.folderTerminalCreate).mockRejectedValueOnce(new Error('Shell unavailable'));
-    renderPane();
-    fireEvent.click(panel().getByRole('button', { name: 'Terminal', expanded: false }));
-    await createTerminal();
-    expect(await panel().findByText('Error: Shell unavailable')).toBeTruthy();
-    expect(panel().getByRole('button', { name: 'Terminal', expanded: true })).toBeTruthy();
-    expect(api.folderTerminalCreate).toHaveBeenCalledTimes(1);
-    fireEvent.click(panel().getByRole('button', { name: 'Create terminal' }));
-    expect(await panel().findByText('Connected to t1')).toBeTruthy();
-  });
-
-  it('resizes the terminal vertically and restores its height after expanding', async () => {
-    renderPane();
-    const toggle = panel().getByRole('button', { name: 'Terminal', expanded: false });
-    fireEvent.click(toggle);
-    await createTerminal();
-    await panel().findByText('Connected to t1');
-    const handle = panel().getByRole('separator', { name: 'Resize terminal panel' });
-    const { style } = region();
-    const initialHeight = parseFloat(style.height);
-    fireEvent.pointerDown(handle, { button: 0, clientY: 400, pointerId: 1 });
-    fireEvent.pointerMove(handle, { clientY: 350, pointerId: 1 });
-    fireEvent.pointerUp(handle, { pointerId: 1 });
-    expect(parseFloat(style.height)).toBeGreaterThan(initialHeight);
-    fireEvent.keyDown(handle, { key: 'ArrowDown' });
-    const adjustedHeight = style.height;
-    expect(parseFloat(adjustedHeight)).toBeLessThan(initialHeight + 50);
-    fireEvent.click(toggle);
-    expect(style.height).toBe('');
-    expect(panel().queryByRole('separator')).toBeNull();
-    fireEvent.click(toggle);
-    expect(style.height).toBe(adjustedHeight);
-  });
-
-  it('offers terminal creation when an empty side panel is opened', async () => {
+  it('shows the terminal used last with Command+J, or a new one, and then what was there before', async () => {
     useUiStore.setState({ rightOpen: false });
     renderPane();
-    expect(screen.queryByRole('region', { name: 'Terminal panel' })).toBeNull();
-    expect(api.folderTerminalCreate).not.toHaveBeenCalled();
+    toggle({ metaKey: false, ctrlKey: true });
+    expect(useUiStore.getState().rightOpen).toBe(false);
+    toggle();
+    // The first one has not started yet.
+    toggle();
+    expect(hidden(await screen.findByText('Connected to t1'))).toBe(false);
+    expect(created()).toHaveLength(1);
+    toggle({ repeat: true });
+    expect(tabs()).toEqual(['Terminal 1*']);
+    toggle();
+    expect(useUiStore.getState().rightOpen).toBe(false);
 
-    act(() => useUiStore.getState().setRightOpen(true));
-    await screen.findByRole('region', { name: 'Terminal panel' });
-    expect(panel().getByRole('button', { name: 'Terminal', expanded: false })).toBeTruthy();
-    expect(panel().queryByRole('tab')).toBeNull();
-    await createTerminal();
-    expect(await panel().findByRole('tab', { name: 'Terminal 1' })).toBeTruthy();
-    expect(api.folderTerminalCreate).toHaveBeenCalledTimes(1);
+    act(() => usePanelStore.getState().openLog('s1'));
+    await openTerminal();
+    fireEvent.mouseDown(await tab('Terminal 1', false), { button: 0 });
+    fireEvent.mouseDown(await tab('Log', false), { button: 0 });
+    toggle();
+    await waitFor(() => expect(tabs()).toEqual(['Log', 'Terminal 1*', 'Terminal 2']));
+    act(() => input('t1').focus());
+    toggle();
+    expect(tabs()).toEqual(['Log*', 'Terminal 1', 'Terminal 2']);
+    expect(document.activeElement?.id).toBe('composer-s1');
+    expect(created()).toHaveLength(2);
   });
 
-  it.each(['succeeded', 'failed'])('keeps the create button visible while the list loads again after the first request %s', async (initialRequest) => {
-    useUiStore.setState({ terminalsOpen: true, statuses: { s1: { state: 'working' } } });
-    const list = vi.mocked(api.folderTerminalList);
-    if (initialRequest === 'failed') list.mockRejectedValueOnce(new Error('hc is unavailable'));
-    const client = renderPane();
-    const button = await panel().findByRole('button', { name: 'Create terminal' });
-
-    let completeRefresh!: () => void;
-    list.mockReturnValueOnce(new Promise((resolve) => { completeRefresh = () => resolve([]); }));
-    const queryKey = qk.folderTerminals(PROJECT);
-    await act(async () => {
-      void client.invalidateQueries({ queryKey });
-      // Flush the query observer's scheduled notification while the request is still pending.
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-
-    try {
-      expect(client.isFetching({ queryKey })).toBe(1);
-      expect(panel().getByRole('button', { name: 'Create terminal' })).toBe(button);
-    } finally {
-      await act(async () => { completeRefresh(); });
-    }
-  });
-
-  it('renames and deletes an inactive terminal from the collapsed panel', async () => {
+  it('says why a terminal did not start, and starts it on retry', async () => {
+    vi.mocked(api.folderTerminalCreate).mockRejectedValueOnce(new Error('Shell unavailable'));
     renderPane();
-    await createTerminal();
-    const first = await panel().findByRole('tab', { name: 'Terminal 1' });
-    fireEvent.click(panel().getByRole('button', { name: 'New terminal' }));
-    await panel().findByRole('tab', { name: 'Terminal 2', selected: true });
-    const toggle = panel().getByRole('button', { name: 'Terminal', expanded: true });
-    fireEvent.click(toggle);
+    fireEvent.click(panel().getByRole('button', { name: /^Terminal/ }));
+    expect(await screen.findByText('Error: Shell unavailable')).toBeTruthy();
+    expect(tabs()).toEqual([]);
+    fireEvent.click(panel().getByRole('button', { name: /^Terminal/ }));
+    expect(await connection('t1')).toBeTruthy();
+  });
 
-    // Kept, because the dialog hides everything else from role queries.
-    const terminals = panel();
-    fireEvent.contextMenu(first, { clientX: 120, clientY: 20 });
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Rename' }));
-    const dialog = within(await screen.findByRole('dialog', { name: 'Rename terminal' }));
-    fireEvent.change(dialog.getByRole('textbox', { name: 'Name' }), { target: { value: 'Dev server' } });
-    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
-    expect(await terminals.findByRole('tab', { name: 'Dev server', selected: false })).toBe(first);
-    expect(useUiStore.getState().terminalNames.t1).toBe('Dev server');
+  it('renames a terminal from the menu of its tab', async () => {
+    renderPane();
+    await openTerminal();
+    const rename = async (item: string, name: string) => {
+      fireEvent.contextMenu(panel().getByRole('tab'), { clientX: 120, clientY: 20 });
+      fireEvent.click(await screen.findByRole('menuitem', { name: item }));
+      const dialog = within(await screen.findByRole('dialog', { name: 'Rename terminal' }));
+      fireEvent.change(dialog.getByRole('textbox', { name: 'Name' }), { target: { value: name } });
+      fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+      // The dialog hides the panel until it is gone.
+      return screen.findByRole('tab');
+    };
+    const renamed = await rename('Rename', 'Dev server');
+    expect(tabs()).toEqual(['Dev server*']);
+    expect(useUiStore.getState().terminalNames).toEqual({ t1: 'Dev server' });
+    await waitFor(() => expect(document.activeElement).toBe(renamed));
 
-    fireEvent.click(panel().getByRole('button', { name: 'Delete Dev server' }));
-    await waitFor(() => expect(panel().queryByRole('tab', { name: 'Dev server' })).toBeNull());
-    expect(api.folderTerminalStop).toHaveBeenCalledExactlyOnceWith(folder('s1'), 't1');
-    expect(panel().getByRole('tab', { selected: true }).getAttribute('title')).toBe('t2');
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(panel().getByRole('button', { name: 'Split right' }));
+    await connection('t2');
+    await rename('Rename Terminal 2', 'Tests');
+    expect(tabs()).toEqual(['Dev server, Tests*']);
+
+    // The name goes with its terminal.
+    fireEvent.click(panel().getByRole('button', { name: 'Close Dev server' }));
+    expect(await tab('Tests')).toBeTruthy();
+    expect(useUiStore.getState().terminalNames).toEqual({ t2: 'Tests' });
   });
 
   it('keeps the terminal available when stopping fails and closes it on retry', async () => {
     vi.mocked(api.folderTerminalStop).mockRejectedValueOnce(new Error('Stop failed'));
     renderPane();
-    await createTerminal();
-    const close = await panel().findByRole<HTMLButtonElement>('button', { name: 'Delete Terminal 1' });
+    await openTerminal();
+    const close = panel().getByRole<HTMLButtonElement>('button', { name: 'Close Terminal 1' });
     fireEvent.click(close);
     expect(await screen.findByText('Error: Stop failed')).toBeTruthy();
     await waitFor(() => expect(close.disabled).toBe(false));
-    expect(panel().getByRole('tab', { name: 'Terminal 1' })).toBeTruthy();
+    expect(tabs()).toEqual(['Terminal 1*']);
 
     fireEvent.click(close);
-    await waitFor(() => expect(panel().queryByRole('tab', { name: 'Terminal 1' })).toBeNull());
+    await waitFor(() => expect(tabs()).toEqual([]));
     expect(api.folderTerminalStop).toHaveBeenCalledTimes(2);
   });
 });

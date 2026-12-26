@@ -5,8 +5,8 @@ import { persist } from 'zustand/middleware';
 import { toast } from '@/components/ui/toast';
 import { api, errMsg, type GitIndexArea, type ProjectFileDocument } from '@/lib/api';
 import { folderName } from '@/lib/sessions';
-import type { FolderRef } from '@/lib/types';
-import { useUiStore } from './useUiStore';
+import type { Folder, FolderRef } from '@/lib/types';
+import { newSessionKey, panelShows, useUiStore } from './useUiStore';
 
 export type FilePosition = { line: number; column?: number };
 
@@ -63,11 +63,22 @@ export interface SideTab {
 
 export type PanelTab = FileTab | DiffTab | SideTab | { kind: 'files'; id: 'files' } | { kind: 'log'; id: 'log' };
 
-interface Panel {
+export interface Panel {
   tabs: PanelTab[];
-  /** The ID of the tab on view. */
+  /** The ID of the tab on view. While a terminal is on view, that of the one that shows again after it. */
   active?: string;
+  /**
+   * A terminal is on view. Its tab is not one of these, because all sessions of the folder have it.
+   * `revealed`: the panel was closed before.
+   */
+  terminal?: 'shown' | 'revealed';
 }
+
+/** The ID of the tab on view. None while a terminal is. */
+export const tabOnView = (panel: Panel | undefined) => panel?.terminal ? undefined : panel?.active;
+
+/** The view that has this folder, as `useView` names it. */
+export const viewOf = ({ projectId, sessionId }: FolderRef) => sessionId ?? newSessionKey(projectId);
 
 export const isDirty = (tab: PanelTab | undefined) =>
   tab?.kind === 'file' && tab.document !== undefined && tab.draft !== tab.document.text;
@@ -96,8 +107,11 @@ interface PanelState {
   openSideChat: (view: string, tab: SideTab) => void;
   /** Puts another state of a side chat into its tab. False when the user has closed the tab. */
   replaceSideChat: (view: string, id: string, tab: SideTab) => boolean;
+  /** Shows a terminal in the view that has this folder. */
+  showTerminal: (folder: Folder, address: string) => void;
   setScope: (view: string, scope: DiffScope) => void;
-  select: (view: string, id: string) => void;
+  /** Without an ID no tab is on view. */
+  select: (view: string, id?: string) => void;
   /** A temporary tab stays from now on. */
   keep: (view: string, id: string) => void;
   close: (view: string, id: string) => void;
@@ -189,18 +203,28 @@ export const usePanelStore = create<PanelState>()(persist((set, get) => {
       const panel = get().panels[view];
       if (!panel?.tabs.some((other) => other.id === id)) return false;
       set(({ panels }) => ({ panels: { ...panels, [view]: {
-        tabs: panel.tabs.map((other) => other.id === id ? tab : other), active: panel.active === id ? tab.id : panel.active,
+        ...panel, tabs: panel.tabs.map((other) => other.id === id ? tab : other), active: panel.active === id ? tab.id : panel.active,
       } } }));
       return true;
+    },
+    showTerminal: (folder, address) => {
+      const view = viewOf(folder);
+      const ui = useUiStore.getState();
+      ui.selectTerminal(folder.path, address);
+      set(({ panels }) => ({
+        panels: { ...panels, [view]: { tabs: [], ...panels[view], terminal: panelShows(ui) ? panels[view]?.terminal ?? 'shown' : 'revealed' } },
+        opened: { view },
+      }));
+      ui.setRightOpen(true);
     },
     setScope: (view, scope) => patch(view, 'diff', { scope, target: undefined }),
     select: (view, id) => set(({ panels }) => ({ panels: { ...panels, [view]: { tabs: panels[view]?.tabs ?? [], active: id } } })),
     keep: (view, id) => patch(view, id, { temporary: false }),
     close: (view, id) => get().leave(view, () => set(({ panels }) => {
-      const { tabs = [], active } = panels[view] ?? {};
+      const { tabs = [], active, terminal } = panels[view] ?? {};
       const at = tabs.findIndex((tab) => tab.id === id);
       const others = tabs.filter((tab) => tab.id !== id);
-      return { panels: { ...panels, [view]: { tabs: others, active: active === id ? (others[at] ?? others[at - 1])?.id : active } } };
+      return { panels: { ...panels, [view]: { tabs: others, active: active === id ? (others[at] ?? others[at - 1])?.id : active, terminal } } };
     }), id),
     release: (view) => set(({ panels: { [view]: _, ...panels } }) => ({ panels })),
     refresh: (view, id) => {

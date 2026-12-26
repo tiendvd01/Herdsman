@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { motion } from 'motion/react';
 import { RotateCcw } from 'lucide-react';
-import { askAside, listSession } from '@/lib/actions';
+import { askAside, listSession, openTerminal } from '@/lib/actions';
 import { api, errMsg } from '@/lib/api';
 import { interfaceTransition, useReduceInterfaceMotion } from '@/lib/interfaceMotion';
 import { changedAgent, hasSideChats, sessionFolder, sessionPlace, useLiveStatus } from '@/lib/sessions';
@@ -19,7 +19,6 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader } from '@/components/
 import { StatusDot } from '@/components/ui/status-dot';
 import { toast } from '@/components/ui/toast';
 import { WakeSteps } from '@/components/session/StartSteps';
-import { cacheTerminal } from '@/components/terminal/TerminalPanel';
 import { COLUMN, MessageList, type CiteMessage } from './MessageList';
 import { CitationCard } from './CitationCard';
 import { RunCommand } from './CodeBlock';
@@ -225,9 +224,7 @@ export function SessionView({ session, visible = true, first, onFirst }: {
     if (starting.current) return;
     starting.current = true;
     try {
-      const terminal = await api.folderCommandRun(folder, command);
-      await cacheTerminal(qc, folder, terminal);
-      useUiStore.getState().showTerminal(folder.path, terminal.address);
+      await openTerminal(qc, folder, await api.folderCommandRun(folder, command));
     } catch (error) {
       toast(errMsg(error), 'error');
     } finally {

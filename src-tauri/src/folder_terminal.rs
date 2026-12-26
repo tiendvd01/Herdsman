@@ -5,6 +5,7 @@ use crate::state::AppState;
 use crate::store::{self, Folder};
 use parking_lot::Mutex;
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
+use serde::Deserialize;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::sync::Arc;
@@ -89,8 +90,21 @@ pub(crate) fn labels(folder: &Folder) -> Vec<(&'static str, String)> {
     ]
 }
 
-async fn create(hc: &Hc, folder: &Folder) -> AppResult<Terminal> {
-    hc.run(&[], &folder.work_dir, &labels(folder)).await
+/// Puts a new terminal into a tab of the side panel that has one already.
+#[derive(Deserialize)]
+pub(crate) struct Split {
+    /// The address of the terminal with which the tab began.
+    tab: String,
+    /// From then on the terminals of the tab are below each other, or else side by side.
+    stacked: bool,
+}
+
+async fn create(hc: &Hc, folder: &Folder, split: Option<Split>) -> AppResult<Terminal> {
+    let mut labels = labels(folder);
+    if let Some(Split { tab, stacked }) = split {
+        labels.extend([("herdsman.tab", tab), ("herdsman.stacked", u8::from(stacked).to_string())]);
+    }
+    hc.run(&[], &folder.work_dir, &labels).await
 }
 
 pub(crate) async fn stop(hc: &Hc, terminal: Terminal) -> AppResult<()> {
@@ -118,10 +132,11 @@ pub(crate) async fn folder_terminal_create(
     st: St<'_>,
     project_id: String,
     session_id: Option<String>,
+    split: Option<Split>,
 ) -> AppResult<Terminal> {
     let _lifecycle = LIFECYCLE.lock().await;
     let folder = file_root(&st.db.lock(), &project_id, session_id.as_deref())?;
-    create(st.hc()?, &folder).await
+    create(st.hc()?, &folder, split).await
 }
 
 #[tauri::command]
@@ -627,11 +642,16 @@ mod tests {
         let folder = file_root(&db, &project.id, Some(&session.id)).unwrap();
         let dir = folder.work_dir.as_str();
 
-        let project_terminal = create(hc, &main).await.unwrap();
+        let project_terminal = create(hc, &main, None).await.unwrap();
         assert_eq!(project_terminal.cwd, main.work_dir);
-        let first = create(hc, &folder).await.unwrap();
-        let second = create(hc, &folder).await.unwrap();
+        let first = create(hc, &folder, None).await.unwrap();
+        let split = serde_json::from_value(serde_json::json!({ "tab": first.address, "stacked": true })).unwrap();
+        let second = create(hc, &folder, split).await.unwrap();
         assert_eq!(first.cwd, folder.work_dir);
+        // hc keeps the tab of a terminal, so that it is the same in every session and after a restart of the app.
+        let tab = |t: &Terminal| [t.label("herdsman.tab"), t.label("herdsman.stacked")].map(|label| label.map(str::to_owned));
+        assert_eq!(tab(&second), [Some(first.address.clone()), Some("1".into())]);
+        assert_eq!(list(hc, dir, false).await.unwrap().iter().map(tab).collect::<Vec<_>>(), [[None, None], tab(&second)]);
         // The other session of the worktree has the same terminals, the project folder has its own.
         let shared = file_root(&db, &project.id, Some(&other.id)).unwrap().work_dir;
         let addresses = |terminals: Vec<Terminal>| terminals.into_iter().map(|t| t.address).collect::<Vec<_>>();

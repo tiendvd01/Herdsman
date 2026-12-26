@@ -14,7 +14,7 @@ import { openFindInView } from '@/lib/findInView';
 import { IS_MAC } from '@/lib/platform';
 import { runZoomAction } from '@/lib/zoomShortcuts';
 import { api, errMsg } from '@/lib/api';
-import { cycleTheme, openClaudeConversation, openInZed, openProject, openSession, requestClose, showNewSession } from '@/lib/actions';
+import { cycleTheme, openClaudeConversation, openInZed, openProject, openSession, requestClose, showNewSession, toggleTerminal } from '@/lib/actions';
 import { useSavedProjects, useSessionList } from '@/lib/queries';
 import { sessionPlace, sessionTime, sessionTitle, useView } from '@/lib/sessions';
 import { readProjectOrder } from '@/lib/useNavigationOrder';
@@ -22,7 +22,7 @@ import { toast } from '@/components/ui/toast';
 import type { CodexHistoryEntry, Provider } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { findProvider, isOn, needsName, useProviderStore } from '@/stores/useProviderStore';
-import { isAsleep, panelShows, useUiStore } from '@/stores/useUiStore';
+import { isAsleep, useUiStore } from '@/stores/useUiStore';
 import { isDialogOpen, toggleSidebar } from '@/lib/sidebarShortcuts';
 import { usePanelShows } from '@/lib/useLayoutWidths';
 import { QuickOpenFiles, quickOpenNavigation } from '@/components/files/QuickOpenFiles';
@@ -129,12 +129,7 @@ export function CommandDialog() {
         case 'theme': cycleTheme(); break;
         case 'sidebar': toggleSidebar('left'); break;
         case 'side-panel': toggleSidebar('right'); break;
-        case 'workspace-terminal': {
-          const open = !panelShows(ui) || !ui.terminalsOpen;
-          ui.setTerminalsOpen(open);
-          if (open) ui.setRightOpen(true);
-          break;
-        }
+        case 'workspace-terminal': if (folder) void toggleTerminal(qc, folder); break;
         case 'in': case 'out': case 'reset': case 'text-in': case 'text-out': case 'text-reset':
           runZoomAction(id);
           break;

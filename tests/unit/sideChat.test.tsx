@@ -18,8 +18,11 @@ import { useUiStore } from '@/stores/useUiStore';
 import { fileOnView, resetPanels } from './testPanel';
 import { testSession } from './testSession';
 
+vi.mock('@/components/terminal/TerminalView', () => ({ default: () => null }));
+
 type Args = Record<string, unknown>;
 let sessions: Session[];
+let terminals: { address: string; state: string }[];
 let calls: { command: string; args: Args }[];
 /** What each session said, and the agents that sleep. */
 let logs: Record<string, AgentEvent[]>;
@@ -66,6 +69,7 @@ async function backend(command: string, args: Args) {
     if (session.title) Object.assign(session, { listed: false, status: 'done' });
     else sessions = sessions.filter((other) => other !== session);
   }
+  if (command === 'folder_terminal_list') return terminals;
   if (command === 'session_file_exists') return true;
   if (command === 'session_file_read') return { projectId: 'p1', path: 'src/loop.ts', document: { text: 'loop', writable: true } };
   if (command === 'session_list_commands') return { commands: [{ name: 'review', description: 'Review', builtin: true }] };
@@ -113,10 +117,17 @@ async function open() {
 }
 
 beforeEach(() => {
+  // jsdom has no text layout for CodeMirror to measure.
+  const createRange = document.createRange.bind(document);
+  vi.spyOn(document, 'createRange').mockImplementation(() => Object.assign(createRange(), {
+    getClientRects: () => [],
+    getBoundingClientRect: () => new DOMRect(),
+  }));
   // Without a layout the conversation shows no messages.
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(120);
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800);
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 600, 360));
+  terminals = [];
   sessions = [testSession({ id: 's1', title: 'First' }), testSession({ id: 'codex', title: 'Second', engine: 'codex' })];
   logs = { s1: [say('The loop stops early.')], codex: [say('The loop stops early.')] };
   calls = [];
@@ -132,7 +143,7 @@ beforeEach(() => {
   window.innerWidth = 1440;
   useUiStore.setState({
     projectId: 'p1', sessionByProject: { p1: 's1' }, screen: 'projects', statuses: {}, viewedCompletions: {}, waking: {}, closeRequest: null, closing: {},
-    rightOpen: true, panelMaximized: false, terminalsOpen: false,
+    rightOpen: true, panelMaximized: false,
   });
 });
 
@@ -314,6 +325,7 @@ it('ends a side chat with its tab, and Undo brings it or its message back', asyn
 
 it('tells on the row and above the message box that a side chat waits', async () => {
   sessions.push(testSession({ id: 'done', title: 'Since when?', side_of: 's1' }), testSession({ id: 'waits', title: 'Try it', side_of: 's1' }));
+  terminals = [{ address: 't1', state: 'live' }];
   await show();
   render(<QueryClientProvider client={client}><TooltipProvider><SessionRow session={find('s1')} place="Project folder" onView /></TooltipProvider></QueryClientProvider>);
   const row = within(document.querySelector<HTMLElement>('[data-session-id="s1"]')!);
@@ -323,7 +335,11 @@ it('tells on the row and above the message box that a side chat waits', async ()
   act(() => useUiStore.getState().setStatus('waits', { state: 'blocked', project_id: 'p1' }));
   expect(row.getByRole('img', { name: 'A side chat waits for you' })).toBeTruthy();
   fireEvent.click(button()!);
-  await waitFor(() => expect(tabs()).toEqual(['Try it*']));
+  await waitFor(() => expect(tabs()).toEqual(['Try it*', 'Terminal 1']));
+  expect(button()).toBeNull();
+  fireEvent.mouseDown(panel().getByRole('tab', { name: 'Terminal 1' }), { button: 0 });
+  expect(button()).toBeTruthy();
+  fireEvent.click(button()!);
   expect(button()).toBeNull();
   act(() => useUiStore.setState({ rightOpen: false }));
   expect(button()).toBeTruthy();

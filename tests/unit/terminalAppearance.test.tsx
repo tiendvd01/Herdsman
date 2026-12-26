@@ -116,19 +116,35 @@ it('updates and refits the existing terminal when Code font or size changes with
   }
 });
 
-it('focuses a terminal that is shown again, and keeps its connection for another session of the folder', () => {
+it('focuses a terminal that is shown again, and keeps its connection for another session of the folder', async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   checks.focus.mockClear();
-  const view = render(<TerminalView folder={folder} address="t1" live visible={false} />);
+  const view = render(<TerminalView folder={folder} address="t1" live focused={false} />);
+  const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
   try {
+    await frame();
     expect(checks.focus).not.toHaveBeenCalled();
     view.rerender(<TerminalView folder={folder} address="t1" live />);
+    await frame();
     expect(checks.focus).toHaveBeenCalledTimes(1);
 
     const attached = checks.attach.mock.calls.length;
     view.rerender(<TerminalView folder={{ ...folder, sessionId: 's2' }} address="t1" live />);
+    await frame();
     expect(checks.attach).toHaveBeenCalledTimes(attached);
     expect(checks.focus).toHaveBeenCalledTimes(1);
+
+    // In the side panel it leaves the focus in the message box when its session comes on view.
+    const inPanel = (focused: boolean) => (
+      <><textarea aria-label="Message" /><div data-panel-tabs="" tabIndex={-1} aria-label="Panel"><TerminalView folder={folder} address="t1" live focused={focused} /></div></>
+    );
+    for (const [label, count] of [['Message', 1], ['Panel', 2]] as const) {
+      view.rerender(inPanel(false));
+      screen.getByLabelText(label).focus();
+      view.rerender(inPanel(true));
+      await frame();
+      expect(checks.focus).toHaveBeenCalledTimes(count);
+    }
   } finally {
     view.unmount();
     vi.unstubAllGlobals();

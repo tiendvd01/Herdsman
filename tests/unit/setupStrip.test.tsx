@@ -3,6 +3,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { SetupStrip } from '@/components/conversation/SetupStrip';
 import { api } from '@/lib/api';
+import { usePanelStore } from '@/stores/usePanelStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { testSession } from './testSession';
 
@@ -19,7 +20,8 @@ function show(values = session) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  useUiStore.setState({ terminalNames: {}, selectedTerminals: {}, rightOpen: false, terminalsOpen: false });
+  usePanelStore.setState({ panels: {} });
+  useUiStore.setState({ terminalNames: {}, selectedTerminals: {}, rightOpen: false });
 });
 
 it('shows the actions that prepare the worktree and those that failed, with their terminals', async () => {
@@ -34,7 +36,8 @@ it('shows the actions that prepare the worktree and those that failed, with thei
     'Install prepares the worktree Show terminal', 'Index failed with exit code 7 Show terminal',
   ]);
   fireEvent.click(within(rows[1]).getByRole('button', { name: 'Show terminal' }));
-  expect(useUiStore.getState()).toMatchObject({ rightOpen: true, terminalsOpen: true, selectedTerminals: { '/worktrees/login': 't2' } });
+  expect(useUiStore.getState()).toMatchObject({ rightOpen: true, selectedTerminals: { '/worktrees/login': 't2' } });
+  expect(usePanelStore.getState().panels.s1?.terminal).toBeTruthy();
 });
 
 it.each([
