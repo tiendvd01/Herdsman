@@ -1,6 +1,6 @@
 import { connectCodex, isFastTier, readModels, readThread, sameDirectory, verifyAccount } from './connection.mjs';
 import { userQuestions } from '../user-question.mjs';
-import { listCodexProjectSkills } from './skills.mjs';
+import { listCodexProjectSkills, skillCommands } from './skills.mjs';
 import { codexFileChangeInput, createCodexActivity } from './activity.mjs';
 import { CODEX_WORKER_NOTE } from '../../conductor.mjs';
 
@@ -765,7 +765,7 @@ export function createCodexEngine(ctx) {
       const { skills } = await projectSkills();
       return [
         { name: 'compact', description: 'Compact context', argument_hint: '', builtin: true },
-        ...[...skills.values()].map(({ name, description }) => ({ name, description, argument_hint: '', builtin: false })),
+        ...skillCommands(skills),
       ];
     },
     prompt(text, images, submission) {

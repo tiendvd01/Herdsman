@@ -32,6 +32,7 @@ vi.mock('@/lib/api', () => ({
     projectSettingsGet: vi.fn(),
     sessionListModels: vi.fn(),
     sessionListCommands: vi.fn(),
+    projectFilesSearch: vi.fn(),
   },
   errMsg: (error: Error) => error.message,
   errCode: (error: { code?: string }) => error.code,
@@ -742,6 +743,107 @@ describe('the provider', () => {
   });
 });
 
+describe('the message box', () => {
+  const COMMANDS = [
+    { name: 'compact', description: 'Compact context', argument_hint: '', builtin: true },
+    { name: 'clear', description: 'Clear', argument_hint: '', builtin: true },
+    { name: 'review', description: 'Review changes', argument_hint: '', builtin: true },
+    { name: 'herdsman-project:delivery', description: 'Open a delivery session', argument_hint: '[link]', builtin: false, plugin: 'herdsman-project' },
+  ];
+  const catalog = (commands = COMMANDS) => ({ current: null, default_model: 'baseline', models: [], commands });
+  const type = (value: string) => fireEvent.change(message(), { target: { value, selectionStart: value.length } });
+  const commandsButton = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Slash commands' });
+  const listed = async () => within(await screen.findByRole('listbox', { name: 'Slash commands' })).getAllByRole('option').map(({ title }) => title.split('\n')[0]);
+
+  it('offers the commands of the agent that need no conversation, and starts the session with the one that was picked', async () => {
+    vi.mocked(api.modelCatalog).mockResolvedValue(catalog());
+    openChat();
+    type('/');
+    expect((await screen.findByRole('status')).textContent).toBe('Loading commands…');
+    expect(await listed()).toEqual(['/herdsman-project:delivery', 'Review changes']);
+    expect(screen.queryByRole('status')).toBeNull();
+    type('/deliv');
+    fireEvent.keyDown(message(), { key: 'Enter' });
+    expect(message().value).toBe('/herdsman-project:delivery ');
+    expect(api.sessionCreate).not.toHaveBeenCalled();
+    type('/herdsman-project:delivery the login');
+    await send();
+    await waitFor(() => expect(vi.mocked(api.sessionPromptQueue).mock.lastCall?.[1]).toMatchObject({ text: '/herdsman-project:delivery the login' }));
+    expect(api.sessionListCommands).not.toHaveBeenCalled();
+  });
+
+  it('puts a command from the button before the draft, and has none to offer where the agent has none', async () => {
+    vi.mocked(api.modelCatalog).mockImplementation(async (_, provider) => catalog(provider === 'codex' ? [] : COMMANDS));
+    openChat();
+    type('fix the login');
+    fireEvent.click(commandsButton());
+    fireEvent.click(await screen.findByRole('option', { name: /\/review/ }));
+    expect(message().value).toBe('/review fix the login');
+    await pick('Codex');
+    await waitFor(() => expect(commandsButton().disabled).toBe(true));
+  });
+
+  it('completes a skill of Codex after $', async () => {
+    vi.mocked(api.modelCatalog).mockResolvedValue(catalog([{ name: 'shadcn', description: 'Components', argument_hint: '', builtin: false }]));
+    openChat();
+    await pick('Codex');
+    type('$sh');
+    expect(await listed()).toEqual(['Components']);
+    fireEvent.keyDown(message(), { key: 'Tab' });
+    expect(message().value).toBe('$shadcn ');
+  });
+
+  it('asks for the commands again only once they are stale', async () => {
+    vi.mocked(api.modelCatalog).mockResolvedValue(catalog());
+    openChat();
+    const openMenu = async () => { type('/'); await listed(); type(''); };
+    await openMenu();
+    await openMenu();
+    expect(api.modelCatalog).toHaveBeenCalledTimes(1);
+    act(() => { void client.invalidateQueries({ queryKey: ['model-catalog', 'p1'], refetchType: 'none' }); });
+    await openMenu();
+    expect(api.modelCatalog).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['/compact', '/clear', '/fork', '/side Why?'])('starts no session with %s, which needs a conversation', async (command) => {
+    openChat();
+    type(command);
+    await send();
+    expect(await screen.findByText('This command needs a conversation. Send a message first.')).toBeTruthy();
+    expect(message().value).toBe(command);
+    expect(api.sessionCreate).not.toHaveBeenCalled();
+  });
+
+  it('finds files where the agent will work: in the project folder, or in the worktree that was picked', async () => {
+    vi.mocked(api.projectFilesSearch).mockResolvedValue([{ name: 'main.ts', path: 'src/main.ts', directory: false, ignored: false }]);
+    const search = () => vi.mocked(api.projectFilesSearch).mock.lastCall;
+    openChat();
+    type('look at @mai');
+    await waitFor(() => expect(search()).toEqual([{ projectId: 'p1', path: '/repo', worktree: undefined }, 'mai', true]));
+    await openPlaces();
+    fireEvent.click(screen.getByRole('option', { name: /feature\/login/ }));
+    await waitFor(() => expect(search()).toEqual([{ projectId: 'p1', path: '/worktrees/login', worktree: '/worktrees/login' }, 'mai', true]));
+    fireEvent.click(await screen.findByRole('option', { name: /main\.ts/ }));
+    expect(message().value).toBe('look at @src/main.ts ');
+  });
+
+  it('has the larger editor, and no menu over a message that is on its way', async () => {
+    vi.mocked(api.modelCatalog).mockResolvedValue(catalog());
+    vi.mocked(api.sessionCreate).mockReturnValue(new Promise(() => {}));
+    openChat();
+    fireEvent.click(screen.getByRole('button', { name: 'Expand editor' }));
+    expect(screen.getByRole('separator', { name: 'Resize editor' })).toBeTruthy();
+    fireEvent.keyDown(message(), { key: 'Escape' });
+    expect(screen.getByRole('button', { name: 'Expand editor' })).toBeTruthy();
+    type('/review');
+    await listed();
+    await send();
+    await waitFor(() => expect(message().disabled).toBe(true));
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(commandsButton().disabled).toBe(true);
+  });
+});
+
 describe('the controls', () => {
   const permissions = () => /Permissions: (.+)$/.exec(picker().getAttribute('aria-label')!)?.[1];
   const names = (modes: Awaited<ReturnType<typeof openModes>>, filter = {}) =>
@@ -798,6 +900,22 @@ describe('the controls', () => {
     await send();
     await waitFor(() => expect(api.sessionCreate).toHaveBeenCalledOnce());
     expect(vi.mocked(api.sessionCreate).mock.lastCall?.[0].permissionMode).toBeUndefined();
+  });
+
+  it('names the saved effort that the session starts with, unless another model is picked', async () => {
+    vi.mocked(api.settingsGet).mockImplementation(async (key) => key === 'claude_reasoning_effort_preference' ? 'high' : null);
+    vi.mocked(api.modelCatalog).mockResolvedValue({
+      current: null, default_model: 'baseline', models: ['baseline', 'advanced'].map((value) => (
+        { value, display_name: value[0].toUpperCase() + value.slice(1), description: '', reasoning_efforts: [{ value: 'high' }] })),
+    });
+    openChat();
+    await waitFor(() => expect(picker().getAttribute('aria-label')).toBe('Model: Baseline, High effort, Permissions: Auto'));
+    await pick('Advanced');
+    expect(picker().getAttribute('aria-label')).toBe('Model: Advanced, Permissions: Auto');
+    writeMessage();
+    await send();
+    await waitFor(() => expect(onView()).toBe('s1'));
+    expect(api.sessionSetReasoningEffort).not.toHaveBeenCalled();
   });
 
   it('can start with the default model when the models do not load', async () => {

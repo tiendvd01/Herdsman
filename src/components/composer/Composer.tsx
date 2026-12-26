@@ -3,7 +3,7 @@ import { TruncatedText } from '@/components/ui/truncated-text';
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { ArrowUp, FileIcon, FolderIcon, Gauge, ImageIcon, Maximize2, Minimize2, Paperclip, Slash, Square, X } from 'lucide-react';
 import { create } from 'zustand';
-import { useIsMutating, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useIsMutating, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { api, errCode, errMsg, type PromptQueueAction } from '@/lib/api';
 import { closeSession, createSession, listSession, openSideChat } from '@/lib/actions';
 import { qk } from '@/lib/queries';
@@ -14,7 +14,7 @@ import { isUnsaved, usePanelStore } from '@/stores/usePanelStore';
 import { isAsleep, useUiStore } from '@/stores/useUiStore';
 import { useSessionStore } from '@/stores/useSessionStore';
 import { useProvider } from '@/stores/useProviderStore';
-import type { PermissionMode, Session, SessionStatus, SlashCommandInfo } from '@/lib/types';
+import type { Engine, Folder, PermissionMode, Session, SessionStatus, SlashCommandInfo } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Tooltip } from '@/components/ui/tooltip';
@@ -242,6 +242,11 @@ function UsageLimitBanner({ text, blocked, resetsAt, account }: { text: string; 
 type Launch = {
   controls: ReactNode;
   draftKey: string;
+  engine: Engine;
+  /** Where the agent will work, or the project folder when that is a worktree that does not exist yet. */
+  folder: Folder & { worktree?: string };
+  /** Has the commands that the agent will have. */
+  catalog: UseQueryResult<{ commands?: SlashCommandInfo[] }>;
   /** Takes over the draft. Missing while nothing can be sent. */
   onSend?: (prompt: Extract<PromptQueueAction, { kind: 'enqueue' }>) => void;
 };
@@ -300,7 +305,7 @@ export function Composer({
   sendNow?: boolean;
 }) {
   const sessionId = session?.id ?? launch!.draftKey;
-  const engine = session?.engine;
+  const engine = session?.engine ?? launch!.engine;
   // A sleeping agent is not asked for its lists: that would wake it for nothing.
   const asleep = useUiStore((s) => !!session && isAsleep(session, s.statuses[session.id]));
   const modelList = useModelList(sessionId, !!session && !ended && !asleep).data;
@@ -368,7 +373,7 @@ export function Composer({
   });
   const steerable = !launch && !onNeedResume && status === 'working' && !!activeTurnId && (engine === 'codex' || engine === 'claude');
   const usageLimit = useSessionStore((state) => state.sessions[sessionId]?.usageLimit);
-  const compactsIdle = useProvider(session?.provider_id, engine ?? 'claude').compact_idle;
+  const compactsIdle = useProvider(session?.provider_id, engine).compact_idle;
   const contextUsed = useSessionStore((state) => state.sessions[sessionId]?.contextTokens?.used) ?? 0;
   const turnEndedAt = useSessionStore((state) => state.sessions[sessionId]?.turnEndedAt);
   /** The choice of the user for the next message. */
@@ -377,9 +382,11 @@ export function Composer({
   const [queueUpdating, setQueueUpdating] = useState(false);
   const outcomes = useSessionStore((state) => state.sessions[sessionId]?.submissions);
   const changingReasoning = useIsMutating({ mutationKey: ['reasoning-effort', sessionId] }) > 0;
-  const typedSlash = !launch && text.startsWith('/') && !/\s/.test(text);
-  const typedSkill = !launch && engine === 'codex' && text.startsWith('$') && !/\s/.test(text);
-  const clearCommand = !launch && images.length === 0 && !/[\r\n]/.test(text)
+  /** The message is on its way into a new session, so the menus must not change it. */
+  const starting = !!launch && !!disabled;
+  const typedSlash = text.startsWith('/') && !/\s/.test(text);
+  const typedSkill = engine === 'codex' && text.startsWith('$') && !/\s/.test(text);
+  const clearCommand = images.length === 0 && !/[\r\n]/.test(text)
     ? /^\/clear(?:\s+(.+))?$/.exec(text.trim())
     : null;
   useEffect(() => {
@@ -404,17 +411,18 @@ export function Composer({
     }
   }, [asking, citations, draft, images, outcomes, queue, sending, sessionId, text]);
   // Engine-reported commands: built-ins plus the project's/user's skills and custom commands.
-  const commands = useQuery({
+  const agentCommands = useQuery({
     queryKey: qk.sessionCommands(sessionId),
     queryFn: () => api.sessionListCommands(sessionId),
     enabled: !!session && !asleep,
     staleTime: 30_000,
     retry: (n, e) => errCode(e) !== 'unsupported' && n < 1,
   });
+  const commands = launch?.catalog ?? agentCommands;
   const engineCommands = commands.data?.commands;
-  const sessionCommand = launch ? null : SESSION_COMMAND.exec(text.trim());
+  const sessionCommand = SESSION_COMMAND.exec(text.trim());
   /** Whether the user can open side chats from here. */
-  const opensSideChats = engine === 'claude' && !session?.side_of;
+  const opensSideChats = engine === 'claude' && !!session && !session.side_of;
   // The user can want to know more before answering.
   const asksAside = !!asking && opensSideChats && !!sessionCommand && sessionCommand[1] !== 'fork';
   // Matches send(): /side, /btw, /fork, /clear and a bare /compact run at once instead of joining the queue.
@@ -461,37 +469,40 @@ export function Composer({
           })),
         CLEAR,
       ]
-    : SLASH;
+    : launch ? [] : SLASH;
   const sideCommands = opensSideChats ? SIDE_CHAT_COMMANDS : [];
+  // A side chat goes on from its session, so it cannot start anew. A new session has nothing to clear or to compact yet.
+  const leftOut = launch ? ['/clear', '/compact'] : session?.side_of ? ['/clear'] : [];
   const all = asking ? sideCommands : [
-    // A side chat goes on from its session, so it cannot start anew.
-    ...session?.side_of ? available.filter((command) => command !== CLEAR) : available,
+    ...available.filter(({ cmd }) => !leftOut.includes(cmd)),
     ...sideCommands,
     ...engine === 'claude' && !queueOnSend && session && !changedAgent(session) ? [FORK] : [],
   ];
-  const menuShown = typedSlash || typedSkill || slashOpen;
+  const menuShown = !starting && (typedSlash || typedSkill || slashOpen);
   const { refetch: refetchCommands } = commands;
   const wake = useRef(onNeedResume);
   wake.current = onNeedResume;
   // Pick up skills added mid-session when the menu opens (cached for 30s). A sleeping agent wakes for them.
+  // A CLI has to start to answer for a new session, so there an answer counts until it is stale.
   useEffect(() => {
-    if (!menuShown) return;
-    if (!asleep) void refetchCommands();
+    if (!menuShown || (launch && !commands.isStale)) return;
+    if (!asleep) void refetchCommands({ cancelRefetch: false });
     else void wake.current?.().catch((error) => toast(errMsg(error), 'error'));
   }, [asleep, menuShown, refetchCommands]);
-  const slash = typedSlash || typedSkill ? all.filter((s) => {
+  const slash = starting ? [] : typedSlash || typedSkill ? all.filter((s) => {
     const prefix = typedSlash && s.cmd.startsWith('$') ? '$' + text.slice(1) : text;
     return s.cmd.startsWith(prefix) || !!s.label?.startsWith(text);
   }) : slashOpen && !asking ? all : [];
-  // `@` file mentions: the token before the caret, searched in the folder of the session.
+  // `@` file mentions: the token before the caret, searched where the agent works.
+  const folder = session ? sessionFolder(session) : launch!.folder;
   const [caret, setCaret] = useState<number | null>(null);
   const [mentionIdx, setMentionIdx] = useState(0);
   const [mentionDismissed, setMentionDismissed] = useState<string | null>(null);
-  const mentionMatch = session && caret !== null ? MENTION.exec(text.slice(0, caret)) : null;
+  const mentionMatch = !starting && caret !== null ? MENTION.exec(text.slice(0, caret)) : null;
   const mentionQuery = mentionMatch && mentionDismissed !== text ? mentionMatch[1] : null;
   const mentionSearch = useQuery({
-    queryKey: ['projectFilesSearch', session?.work_dir, mentionQuery, 'mention'],
-    queryFn: () => api.projectFilesSearch(sessionFolder(session!), mentionQuery!, true),
+    queryKey: ['projectFilesSearch', folder.path, mentionQuery, 'mention'],
+    queryFn: () => api.projectFilesSearch(folder, mentionQuery!, true),
     enabled: mentionQuery !== null,
     staleTime: 10_000,
   });
@@ -566,6 +577,10 @@ export function Composer({
     if ((!body && !citations.length) || disabled || (launch && !launch.onSend) || sendInFlight.current || (!compact && (changingReasoning || readingAttachments))) return;
     if (!forkFromMessage && !compact && unconfirmedSteers.has(draft)) {
       toast('Check the conversation for the steered message before editing and sending this draft again.', 'error');
+      return;
+    }
+    if (launch && runsAtOnce) {
+      toast('This command needs a conversation. Send a message first.', 'error');
       return;
     }
     if (!compact && command && engine !== 'claude') {
@@ -807,7 +822,7 @@ export function Composer({
   }
 
   const placeholder = asking ? (asking.question.options.length ? 'Pick an option, or type your own answer…' : 'Type your answer…')
-    : unavailable ?? (launch ? 'Describe the task…' : status === 'blocked'
+    : unavailable ?? (launch ? 'Describe a task… type / for commands, @ for files' : status === 'blocked'
     ? `${agentName} is waiting for your answer — your message will be queued…`
     : working
       ? `${agentName} is working — your message will be queued…`
@@ -850,6 +865,9 @@ export function Composer({
           </div>
         </div>
       ) : null}
+      {launch && menuShown && commands.isLoading && (
+        <p role="status" className="shrink-0 rounded-lg border-[1.5px] border-edge bg-popover px-3 py-2 text-xs text-muted-foreground shadow-sm">Loading commands…</p>
+      )}
       {mentions.length ? (
         <div className="flex max-h-72 shrink-[100] flex-col rounded-lg border-[1.5px] border-edge bg-popover p-1 shadow-sm" style={menuFloor(mentions.length)}>
           <span className="shrink-0 px-2 py-1.5 text-xs font-medium text-muted-foreground">Files</span>
@@ -1058,33 +1076,34 @@ export function Composer({
                 <Paperclip />
               </Button>
             </Tooltip>}
-            {session ? <>
-              {!asking && <><Tooltip content={expanded ? 'Collapse editor (Esc)' : 'Expand editor'}>
-                <Button
-                  variant={expanded ? 'secondary' : 'muted'}
-                  size="icon-sm"
-                  className="shrink-0"
-                  aria-label={expanded ? 'Collapse editor' : 'Expand editor'}
-                  aria-pressed={expanded}
-                  onClick={toggleExpanded}
-                  disabled={disabled}
-                >
-                  {expanded ? <Minimize2 /> : <Maximize2 />}
-                </Button>
-              </Tooltip>
+            {!asking && <><Tooltip content={expanded ? 'Collapse editor (Esc)' : 'Expand editor'}>
               <Button
-                variant={slashOpen ? 'secondary' : 'muted'}
+                variant={expanded ? 'secondary' : 'muted'}
                 size="icon-sm"
-                aria-label="Slash commands"
-                aria-expanded={slash.length > 0}
                 className="shrink-0"
-                onClick={() => setSlashOpen((o) => !o)}
+                aria-label={expanded ? 'Collapse editor' : 'Expand editor'}
+                aria-pressed={expanded}
+                onClick={toggleExpanded}
+                disabled={disabled}
               >
-                <Slash />
-              </Button></>}
+                {expanded ? <Minimize2 /> : <Maximize2 />}
+              </Button>
+            </Tooltip>
+            <Button
+              variant={slashOpen ? 'secondary' : 'muted'}
+              size="icon-sm"
+              aria-label="Slash commands"
+              aria-expanded={slash.length > 0}
+              className="shrink-0"
+              disabled={starting || (launch && !commands.isLoading && !all.length)}
+              onClick={() => setSlashOpen((o) => !o)}
+            >
+              <Slash />
+            </Button></>}
+            {session ? (
               <ModelSwitcher session={session} mode={mode} disabled={!onSwitched && (disabled || (!!onNeedResume && !asleep))} busy={working || sending}
                 ended={ended} onSwitched={onSwitched} onWake={asleep ? onNeedResume : undefined} />
-            </> : launch.controls}
+            ) : launch.controls}
           </div>
           {asking && asking.index > 0 && (
             <Button size="sm" variant="outline" className="shrink-0" disabled={asking.sending}

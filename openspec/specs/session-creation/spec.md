@@ -23,6 +23,26 @@ The sidebar SHALL offer "New session" above the list of sessions. Choosing it SH
 - **WHEN** the user sends the first message and opens another session before the agent has started
 - **THEN** the new session appears in the list, and the session on view does not change
 
+### Requirement: The first message is written as in a session
+The message box of the new session chat SHALL offer the larger editor, the commands of the chosen provider after "/" and from the commands button, the skills of Codex after "$", and files after "@". The commands SHALL include the skills that are enabled for the project. The files SHALL be those of the folder where the agent will work, or of the project folder when that is a worktree that does not exist yet. The chat SHALL NOT offer commands that need a conversation, and SHALL keep the message instead of starting a session when the user sends one.
+
+#### Scenario: Command for the first message
+- **WHEN** the user chooses "New session", types "/deliv" and picks "/delivery"
+- **THEN** the message box holds the command, and no session was created
+- **AND** sending it starts a session whose agent runs the command
+
+#### Scenario: Commands not known yet
+- **WHEN** the user types "/" before the CLI of the provider has answered
+- **THEN** the chat says that the commands are loading, and lists them when they are there
+
+#### Scenario: Files of a worktree
+- **WHEN** the user picks a worktree and types "@" with the name of a file that only this worktree has
+- **THEN** the file is offered
+
+#### Scenario: Command that needs a conversation
+- **WHEN** the user sends "/compact" as the first message
+- **THEN** the app says that it needs a conversation, the message stays, and no session was created
+
 ### Requirement: A session that cannot start keeps the message
 When a session cannot start, the app SHALL show the reason, keep the message, its attachments and the choices in the new session chat, and leave no session, no worktree and no branch that it created behind. When the session has started but did not take the message, the message SHALL be in the message box of that session.
 
@@ -133,7 +153,7 @@ Every new session SHALL take the model, the reasoning effort and the permission 
 - **THEN** the next session of "Personal" starts with it, and the next one of "Claude" does not
 
 ### Requirement: The default permission mode is named
-While the user has chosen no permission mode, the model picker of the new session chat SHALL show the mode that a new session of the chosen provider takes, including Bypass, and mark it as the default.
+While the user has chosen no permission mode, the model picker of the new session chat SHALL show the mode that a new session of the chosen provider takes, including Bypass, and mark it as the default. While the user has chosen neither a model nor a reasoning effort, it SHALL show the saved reasoning effort when the default model has it.
 
 #### Scenario: Saved Bypass
 - **WHEN** the last mode chosen in a Claude session was Bypass

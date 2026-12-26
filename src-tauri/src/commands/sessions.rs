@@ -209,10 +209,7 @@ async fn prepare_folder(st: &AppState, project: &Project, provider: &str, place:
     let (branch, commit) = match place {
         Place::Project => return Ok(Prepared { folder: Folder::project(project), new_worktree: false, new_branch: false }),
         Place::Worktree { path } => {
-            let real = tokio::fs::canonicalize(&path).await.ok();
-            let worktree = git::linked_worktrees(repo).await?.into_iter()
-                .find(|worktree| Some(Path::new(&worktree.path)) == real.as_deref())
-                .ok_or_else(|| AppError::new("worktree_unavailable", "This folder is not a worktree of the project."))?;
+            let worktree = git::linked_worktree(repo, &path).await?;
             let folder = Folder { project_id: project.id.clone(), work_dir: worktree.path, worktree: true, branch: worktree.branch };
             return Ok(Prepared { folder, new_worktree: false, new_branch: false });
         }

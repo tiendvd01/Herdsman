@@ -866,7 +866,7 @@ export function createClaudeEngine(ctx, runQuery = query) {
 }
 
 /** Gộp hàng trùng tên: hàng built-in thắng (đúng thứ tự Claude Code chọn khi chạy /name). */
-function mapCommands(list) {
+export function mapCommands(list) {
   const byName = new Map();
   for (const c of list) {
     if (!c?.name) continue;

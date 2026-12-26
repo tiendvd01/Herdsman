@@ -492,6 +492,19 @@ pub async fn prepare_missing(st: &AppState, session: &store::Session) -> Vec<Str
     prepare_with(st, session, stage_if_missing).await
 }
 
+/// What a new session of this provider would get, for a question to Claude before there is one. It goes away with the folder.
+pub async fn stage_for_question(st: &AppState, project_id: &str, provider: &str) -> AppResult<tempfile::TempDir> {
+    let (project, raw) = read_config(st, project_id)?;
+    let data = st.data_dir.clone();
+    let home = crate::providers::home_of(&st.db.lock(), provider);
+    blocking(move || {
+        let folder = tempfile::tempdir()?;
+        stage(&data, Path::new(&project.path), home.as_deref(), folder.path(), &decode(raw.as_deref())?)?;
+        Ok(folder)
+    })
+    .await
+}
+
 async fn prepare_with(
     st: &AppState,
     session: &store::Session,
@@ -753,6 +766,10 @@ mod tests {
         };
         // Only the first account has a skill of this name itself.
         write_skill(&root.join("work/skills"), "herdsman-test-review", "OWN");
+        for (provider, staged) in [(&session.provider_id, false), (&personal, true)] {
+            let folder = stage_for_question(&st, &session.project_id, provider).await.unwrap();
+            assert_eq!(plugin_path(folder.path()).is_dir(), staged);
+        }
         let plugin = plugin_path(&st.session_dir(&session.id));
         // Without hc the start ends after the skills are staged.
         assert_eq!(crate::agent::spawn_new_sidecar(&st, &session).await.unwrap_err().code, "hc_missing");

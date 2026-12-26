@@ -138,10 +138,17 @@ test('a CLI that needs Node finds it in the PATH of the app', (t) => {
 
 test('models, usage and conversations are asked with the arguments of the user', (t) => {
   const claude = setup(t, 'claude');
+  const review = { name: 'review', description: 'Review', argument_hint: '[file]', builtin: true };
   assert.deepEqual(claude.ask('models').answer, {
     models: [{ value: 'haiku', display_name: 'Haiku', description: 'Small', reasoning_efforts: [] }], current: null,
-    default_model: 'claude-big', default_reasoning_efforts: [{ value: 'low' }, { value: 'high' }],
+    default_model: 'claude-big', default_reasoning_efforts: [{ value: 'low' }, { value: 'high' }], commands: [review],
   });
+  // The skills that the app adds to a session are among its commands too.
+  const plugin = path.join(claude.dir, 'project-skills');
+  fs.mkdirSync(plugin);
+  assert.deepEqual(claude.ask('models', {}, plugin).answer.commands, [
+    review, { name: 'herdsman-project:delivery', description: 'Delivery', argument_hint: '', builtin: false, plugin: 'herdsman-project' },
+  ]);
   assert.deepEqual(claude.ask('usage').answer.limits, { seven_day: { pct: 7, resets_at: null } });
   // Where the app names no program, the probe looks for one as a session does, not on the PATH alone.
   const own = claude.ask('models', { binary: undefined, path: claude.home, env: { ...claude.launch.env, HERDSMAN_CLAUDE_PATH: claude.binary } });
@@ -151,7 +158,7 @@ test('models, usage and conversations are asked with the arguments of the user',
   assert.deepEqual(claude.calls().at(-1).args, ['agents', '--json']);
 
   const codex = setup(t, 'codex');
-  assert.deepEqual(codex.ask('models').answer, { models: [], default_model: null, current: null });
+  assert.deepEqual(codex.ask('models').answer, { models: [], default_model: null, current: null, commands: [] });
   assert.equal(codex.ask('usage').answer, null);
   assert.deepEqual(codex.ask('threads').answer, []);
   fs.mkdirSync(path.join(codex.home, 'test-threads'));

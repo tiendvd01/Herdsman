@@ -101,6 +101,14 @@ pub async fn linked_worktrees(dir: &Path) -> AppResult<Vec<Worktree>> {
     Ok(worktrees)
 }
 
+/// The linked worktree in this folder.
+pub async fn linked_worktree(dir: &Path, path: &str) -> AppResult<Worktree> {
+    let real = tokio::fs::canonicalize(path).await.ok();
+    linked_worktrees(dir).await?.into_iter()
+        .find(|worktree| Some(Path::new(&worktree.path)) == real.as_deref())
+        .ok_or_else(|| AppError::new("worktree_unavailable", "This folder is not a worktree of the project."))
+}
+
 /// Every worktree that Git knows and its branch: the primary one, and those whose folder is gone too.
 pub async fn registered_worktrees(dir: &Path) -> AppResult<Vec<(PathBuf, Option<String>)>> {
     Ok(git(dir, &["worktree", "list", "--porcelain", "-z"]).await?.split("\0\0").filter_map(|record| {

@@ -32,6 +32,10 @@ async function skillDirectories(folder, root) {
   return new Map(candidates.filter(Boolean));
 }
 
+/** The skills as commands of the message box. */
+export const skillCommands = (skills) =>
+  [...skills.values()].map(({ name, description }) => ({ name, description, argument_hint: '', builtin: false }));
+
 export async function listCodexProjectSkills(rpc, cwd) {
   const folder = await realpath(cwd);
   const [agents, claude] = await Promise.all([
