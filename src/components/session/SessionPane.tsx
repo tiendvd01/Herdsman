@@ -1,18 +1,17 @@
 // The centre of the screen of a project: the session on view with its title line.
 import { useState } from 'react';
-import { PanelLeft, PanelRight } from 'lucide-react';
+import { PanelLeft } from 'lucide-react';
 import { SessionView } from '@/components/conversation/SessionView';
 import { ProjectActions } from '@/components/project/ProjectActions';
-import { Button, Kbd } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { EarTag } from '@/components/ui/ear-tag';
-import { Tooltip } from '@/components/ui/tooltip';
+import { ShortcutHint, Tooltip } from '@/components/ui/tooltip';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { effectiveShortcut, shortcutLabel, useShortcutBindings } from '@/lib/keyboardShortcuts';
 import { useSessionList, useWorktrees } from '@/lib/queries';
 import { sessionPlace, sessionTitle, useSeen, useView } from '@/lib/sessions';
 import { toggleSidebar } from '@/lib/sidebarShortcuts';
 import type { Session } from '@/lib/types';
-import { usePanelShows } from '@/lib/useLayoutWidths';
 import { cn } from '@/lib/utils';
 import { useUiStore } from '@/stores/useUiStore';
 import { NewSessionChat } from './NewSessionChat';
@@ -37,7 +36,6 @@ export function SessionPane({ visible = true }: { visible?: boolean }) {
         </>}
         <span className="flex-1" />
         {project && <ProjectActions key={project.id} projectId={project.id} folder={(session ? session.folder_missing : project.missing) ? null : folder} />}
-        <RightPanelToggle />
       </header>
       <div className="relative flex min-h-0 flex-1 flex-col">
         {project && <Sessions key={project.id} onView={session ?? undefined} visible={visible} />}
@@ -90,33 +88,5 @@ function SidebarToggle() {
         <PanelLeft />
       </Button>
     </Tooltip>
-  );
-}
-
-function RightPanelToggle() {
-  const binding = effectiveShortcut('side-panel', useShortcutBindings());
-  const rightOpen = usePanelShows();
-  return (
-    <Tooltip content={<ShortcutHint label={rightOpen ? 'Hide side panel' : 'Show side panel'} kbd={shortcutLabel(binding)} />}>
-      <Button
-        variant="muted"
-        size="icon-sm"
-        aria-label={rightOpen ? 'Hide side panel' : 'Show side panel'}
-        aria-keyshortcuts={shortcutLabel(binding, true)}
-        aria-expanded={rightOpen}
-        onClick={() => toggleSidebar('right')}>
-        <PanelRight />
-      </Button>
-    </Tooltip>
-  );
-}
-
-/** Tooltip text with its keyboard shortcut. */
-function ShortcutHint({ label, kbd }: { label: string; kbd: string }) {
-  return (
-    <span className="flex items-center gap-2">
-      {label}
-      <Kbd className="bg-primary-foreground/15 text-primary-foreground">{kbd}</Kbd>
-    </span>
   );
 }

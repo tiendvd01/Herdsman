@@ -103,7 +103,6 @@ it('shows one session with its title, where it works and its menu, without tabs'
   expect(titleLine().getByText('Project folder')).toBeTruthy();
   expect(titleLine().getByRole('button', { name: 'Options for session First' })).toBeTruthy();
   expect(titleLine().getByRole('button', { name: /sidebar$/ })).toBeTruthy();
-  expect(titleLine().getByRole('button', { name: /side panel$/ })).toBeTruthy();
   expect(screen.queryByRole('tab')).toBeNull();
 
   showSession('p1', 's3');

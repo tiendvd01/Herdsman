@@ -319,7 +319,7 @@ describe('terminals of the folder on view', () => {
     expect(screen.queryByRole('region', { name: 'Terminal panel' })).toBeNull();
     expect(api.folderTerminalCreate).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Show side panel' }));
+    act(() => useUiStore.getState().setRightOpen(true));
     await screen.findByRole('region', { name: 'Terminal panel' });
     expect(panel().getByRole('button', { name: 'Terminal', expanded: false })).toBeTruthy();
     expect(panel().queryByRole('tab')).toBeNull();

@@ -91,6 +91,17 @@ it('selects no project while the list of projects shows, and keeps a tab reachab
   expect(useUiStore.getState().screen).toBe('projects');
 });
 
+it('hides and shows the side panel, and has no button for it on a screen without one', () => {
+  useUiStore.setState({ rightOpen: true, panelMaximized: true });
+  renderBar();
+  fireEvent.click(screen.getByRole('button', { name: 'Hide side panel', expanded: true }));
+  expect(useUiStore.getState()).toMatchObject({ rightOpen: false, panelMaximized: false });
+  fireEvent.click(screen.getByRole('button', { name: 'Show side panel', expanded: false }));
+  expect(useUiStore.getState().rightOpen).toBe(true);
+  act(() => useUiStore.setState({ screen: 'notes' }));
+  expect(screen.queryByRole('button', { name: /side panel$/ })).toBeNull();
+});
+
 it('selects the first project when the selected one is not open', async () => {
   useUiStore.setState({ projectId: 'closed', screen: 'notes' });
   renderBar();
