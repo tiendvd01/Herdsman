@@ -302,10 +302,10 @@ fn valid_args(runtime: Runtime, args: Vec<String>) -> AppResult<Vec<String>> {
         for arg in &args {
             match arg.split('=').next() {
                 Some("--dangerously-skip-permissions") => return Err(invalid(
-                    "--dangerously-skip-permissions turns off all questions in every mode. Choose Bypass in a session instead.",
+                    "--dangerously-skip-permissions turns off all questions in every mode. Choose Bypass in a thread instead.",
                 )),
                 Some("--settings") => return Err(invalid(
-                    "--settings has no effect in some sessions. Use variables, or the settings file in the config folder.",
+                    "--settings has no effect in some threads. Use variables, or the settings file in the config folder.",
                 )),
                 _ => {}
             }
@@ -747,7 +747,7 @@ mod tests {
         let own = add_claude(&st, "Own", Some(&dir.path().join("own"))).unwrap().id;
         let variable = |name: &str| json!({"env": [{"name": name, "value": "x", "secret": true}]});
         for (id, change, reason) in [
-            ("claude", json!({"args": ["--verbose", "--dangerously-skip-permissions"]}), "Choose Bypass in a session"),
+            ("claude", json!({"args": ["--verbose", "--dangerously-skip-permissions"]}), "Choose Bypass in a thread"),
             ("claude", json!({"args": ["--settings=/tmp/settings.json"]}), "Use variables"),
             ("claude", json!({"args": "--verbose"}), "Could not read"),
             ("claude", variable("PATH"), "Herdsman needs it"),

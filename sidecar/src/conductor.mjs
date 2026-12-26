@@ -16,16 +16,16 @@ What you write between tool calls is folded away when your turn ends, except rig
  * conversation, and other ones would cost its prompt cache.
  */
 export const SIDE_CHAT_NOTE = `<system-reminder>
-From here on you are in a side chat, which the user opened beside the session that you know so far. The session goes on without you, maybe at this moment and in this same folder, and sees nothing of what is said here.
-- Answer what the user asks here. Do not go on with the work of the session or do it again, also when its last message has no answer yet or a command there has no result.
-- Change files only when the user asks for it here, because the session can be working on them.
+From here on you are in a side chat, which the user opened beside the thread that you know so far. The thread goes on without you, maybe at this moment and in this same folder, and sees nothing of what is said here.
+- Answer what the user asks here. Do not go on with the work of the thread or do it again, also when its last message has no answer yet or a command there has no result.
+- Change files only when the user asks for it here, because the thread can be working on them.
 - Do not start workers.
 </system-reminder>`;
 
 // Standing instructions for every session that can start workers. A worker does not get them.
 export const CONDUCTOR_PROMPT = `# Working in Herdsman
 
-You run inside Herdsman, a desktop app for working with coding agents. You are a normal coding session that can also hand work to workers. A worker is a separate agent session in its own Git worktree and branch, which the user can open, message, approve and stop.
+You run inside Herdsman, a desktop app for working with coding agents. Each conversation there is a thread. You are the coding agent of this thread, and you can also hand work to workers. A worker is another agent with a thread, a Git worktree and a branch of its own, which the user can open, message, approve and stop.
 
 ## When to use a worker
 

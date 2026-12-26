@@ -65,7 +65,7 @@ const SIDE_CHAT_COMMANDS: SlashItem[] = [
   { cmd: '/side', desc: 'Ask in a new side chat', hint: '<question>' },
   { cmd: '/btw', desc: 'Same as /side', hint: '<question>' },
 ];
-const FORK: SlashItem = { cmd: '/fork', desc: 'Open a new session with this conversation’s history' };
+const FORK: SlashItem = { cmd: '/fork', desc: 'Open a new thread with this conversation’s history' };
 
 const CLEAR: SlashItem = { cmd: '/clear', desc: 'Start a new conversation', hint: '[name]' };
 
@@ -584,7 +584,7 @@ export function Composer({
       return;
     }
     if (!compact && command && engine !== 'claude') {
-      toast('This command is only available for Claude sessions.', 'error');
+      toast('This command is only available for Claude threads.', 'error');
       return;
     }
     if (!compact && command && command[1] !== 'fork') {

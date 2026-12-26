@@ -40,7 +40,7 @@ async function completionTitle(sessionId: string, title?: string | null) {
     const session = await api.sessionGet(sessionId).catch(() => null);
     if (session?.title?.trim()) return session.title;
   }
-  return 'Session';
+  return 'Thread';
 }
 
 /** Whether the user sees this session: in the centre, or as a side chat in the side panel. */
@@ -91,7 +91,7 @@ export function useBackendEvents() {
           const disposition = eventDisposition(event);
           if (disposition === 'invalid' || disposition === 'unsupported') {
             contractError = disposition === 'unsupported'
-              ? 'This session contains an unsupported required update. Update Herdsman to continue.'
+              ? 'This thread contains an unsupported required update. Update Herdsman to continue.'
               : invalidMessage;
             break;
           }
@@ -123,7 +123,7 @@ export function useBackendEvents() {
           queryKey: ['session', session_id],
           queryFn: () => api.sessionGet(session_id),
           retry: false,
-        }).then((session) => session.title ?? 'Session', () => 'Session');
+        }).then((session) => session.title ?? 'Thread', () => 'Thread');
         if (
           (state === 'idle' || kind === 'turn_complete') && seq !== undefined && ts !== undefined && ts >= performance.timeOrigin
           && seq > (notifiedTurns.get(session_id) ?? 0)
@@ -157,7 +157,7 @@ export function useBackendEvents() {
       }),
       listen('sessions:changed', refreshSessions),
       listen<{ branch: string; reason: 'merged' | 'unused' }>('worktree:deleted', ({ payload: { branch, reason } }) => {
-        const text = `Deleted the worktree of ${branch}, because ${reason === 'merged' ? 'its pull request is merged' : 'no session used it for a while'}. The branch stays.`;
+        const text = `Deleted the worktree of ${branch}, because ${reason === 'merged' ? 'its pull request is merged' : 'no thread used it for a while'}. The branch stays.`;
         toast(text);
         // It is mostly deleted while nobody looks, and the toast goes after some seconds.
         if (!document.hasFocus()) void notify('Worktree deleted', text).catch(console.error);

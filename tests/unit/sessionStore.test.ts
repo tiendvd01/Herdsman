@@ -180,13 +180,13 @@ describe('applyEvent', () => {
 
   it('shows the storage error and recovery notice in the same session', () => {
     const v = view();
-    applyEvent(v, ev({ seq: 1, type: 'error', message: 'Could not save session metadata.' }));
+    applyEvent(v, ev({ seq: 1, type: 'error', message: 'Could not save thread metadata.' }));
     applyEvent(v, ev({ seq: 2, type: 'status', state: 'error', kind: 'metadata_write' }));
     expect(v.status).toBe('error');
-    applyEvent(v, ev({ seq: 3, type: 'session_notice', message: 'Session metadata was recovered.' }));
+    applyEvent(v, ev({ seq: 3, type: 'session_notice', message: 'Thread metadata was recovered.' }));
     expect(v.items).toMatchObject([
-      { kind: 'notice', tone: 'error', text: 'Could not save session metadata.' },
-      { kind: 'notice', tone: 'info', text: 'Session metadata was recovered.' },
+      { kind: 'notice', tone: 'error', text: 'Could not save thread metadata.' },
+      { kind: 'notice', tone: 'info', text: 'Thread metadata was recovered.' },
     ]);
   });
 

@@ -475,7 +475,7 @@ pub fn session_set_reasoning_effort(
         params![id, effort, model, previous],
     )?;
     if updated == 0 {
-        return Err(AppError::new("reasoning_changed", "The session changed. Check the model and try again."));
+        return Err(AppError::new("reasoning_changed", "The thread changed. Check the model and try again."));
     }
     if remember {
         let session = session_get(&tx, id)?;
@@ -537,7 +537,7 @@ pub fn session_switch_agent(
         params![left.id, engine, provider, thread, model, mode, since_seq, left.provider_id, effort],
     )?;
     if updated == 0 {
-        return Err(AppError::new("session_changed", "The session changed. Try again."));
+        return Err(AppError::new("session_changed", "The thread changed. Try again."));
     }
     // The provider that leaves can have a row too, from the version before.
     tx.execute(

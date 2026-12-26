@@ -14,7 +14,7 @@ export function SessionLog({ sessionId, terminal }: { sessionId: string; termina
   async function exportDiagnostics() {
     setExporting(true);
     try {
-      if (await api.sessionExportDiagnostics(sessionId)) toast('Session diagnostics exported');
+      if (await api.sessionExportDiagnostics(sessionId)) toast('Thread diagnostics exported');
     } catch (e) {
       toast(errMsg(e), 'error');
     } finally {
@@ -35,7 +35,7 @@ export function SessionLog({ sessionId, terminal }: { sessionId: string; termina
           </div>
           <TerminalView key={terminal} terminal={terminal} />
         </>
-      ) : <p className="text-sm text-muted-foreground">This session has no terminal in hc yet.</p>}
+      ) : <p className="text-sm text-muted-foreground">This thread has no terminal in hc yet.</p>}
     </div>
   );
 }

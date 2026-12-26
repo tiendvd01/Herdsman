@@ -251,7 +251,7 @@ function AgentForm({ provider: { id, engine, home, binary, args, env }, status: 
             <textarea id={`${inputId}-args`} aria-describedby={`${inputId}-args-hint`} rows={3} spellCheck={false}
               value={draft.args ?? args.join('\n')} onChange={(event) => edit({ args: event.target.value })}
               className="rounded-md border-[1.5px] border-input bg-code px-3 py-2 font-mono text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50" />
-            <p id={`${inputId}-args-hint`} className={HINT}>One argument in each line. What a session sets itself, such as its mode, wins over them.</p>
+            <p id={`${inputId}-args-hint`} className={HINT}>One argument in each line. What a thread sets itself, such as its mode, wins over them.</p>
           </div>
           <KeyValueRows allowPlain label="Environment variables" keyLabel="Variable" onChange={(env) => edit({ env })}
             rows={draft.env ?? env.map(({ name, value, secret }) => ({ key: name, value: value ?? '', plain: !secret, stored: secret ? name : undefined }))} />
@@ -282,14 +282,14 @@ function Remove({ provider: { id, name, home }, onRemoved }: { provider: Provide
   return (
     <section className="flex flex-col items-start gap-2 border-t border-border py-4">
       <h4 className={TITLE}>Remove provider</h4>
-      <p className={HINT}>Its config folder and its sessions stay.</p>
+      <p className={HINT}>Its config folder and its threads stay.</p>
       <Button ref={button} size="sm" variant="outline" disabled={remove.isPending} onClick={() => setConfirming(true)}>Remove {name}</Button>
       <ConfirmDialog open={confirming} onOpenChange={setConfirming} destructive confirmLabel="Remove provider" title={`Remove ${name}?`}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           button.current?.focus();
         }}
-        description={`Its settings and secret values are deleted. ${home ? `The folder ${pathLabel(home)}` : 'Its config folder'} stays, with the account signed in. Its sessions can only go on with another provider. Agents that run with it go on until they end.`}
+        description={`Its settings and secret values are deleted. ${home ? `The folder ${pathLabel(home)}` : 'Its config folder'} stays, with the account signed in. Its threads can only go on with another provider. Agents that run with it go on until they end.`}
         onConfirm={() => {
           setConfirming(false);
           remove.mutate();

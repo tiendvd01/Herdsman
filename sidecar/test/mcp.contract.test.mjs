@@ -81,7 +81,7 @@ test('an unreadable MCP file becomes a warning and the session still opens', asy
   await c.hello();
   await c.subscribe(0);
   const warning = await c.waitFor((e) => e.type === 'project_skills_warning');
-  assert.equal(warning.message, 'Could not load MCP servers for this session');
+  assert.equal(warning.message, 'Could not load MCP servers for this thread');
   assert.equal(fs.existsSync(file), false);
   await c.waitFor((e) => e.type === 'session_started');
 });
@@ -142,7 +142,7 @@ test('an unreadable deny file becomes a warning and the session still opens', as
   await c.hello();
   await c.subscribe(0);
   const warning = await c.waitFor((e) => e.type === 'project_skills_warning');
-  assert.equal(warning.message, 'Could not load disabled MCP servers for this session');
+  assert.equal(warning.message, 'Could not load disabled MCP servers for this thread');
   await c.waitFor((e) => e.type === 'session_started');
 });
 

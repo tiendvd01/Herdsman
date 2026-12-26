@@ -24,7 +24,7 @@ export function SessionMenu({ session, onView, row }: { session: Session; onView
   const logChosen = useRef(false);
   const folder = sessionFolder(session);
   const gone = session.folder_missing;
-  const label = `Options for session ${sessionTitle(session)}`;
+  const label = `Options for thread ${sessionTitle(session)}`;
 
   const editor = (name: string, id: 'open-in-zed', open: typeof openInZed) => {
     const shortcut = onView && !gone ? effectiveShortcut(id, bindings) : undefined;
@@ -52,7 +52,7 @@ export function SessionMenu({ session, onView, row }: { session: Session; onView
       <DropdownMenuGroup>
         <DropdownMenuItem onSelect={() => { logChosen.current = true; }}>View log</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => setRenaming(true)}>Rename</DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => requestClose(qc, session)}>Settle session</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => requestClose(qc, session)}>Settle thread</DropdownMenuItem>
       </DropdownMenuGroup>
     </>
   );
@@ -62,7 +62,7 @@ export function SessionMenu({ session, onView, row }: { session: Session; onView
       {row ? <SidebarContextMenu row={row} label={label} onClosed={onClosed}>{items}</SidebarContextMenu> : (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button ref={trigger} variant="muted" size="icon-sm" className="shrink-0" aria-label={label} title="Session menu"><MoreHorizontal /></Button>
+            <Button ref={trigger} variant="muted" size="icon-sm" className="shrink-0" aria-label={label} title="Thread menu"><MoreHorizontal /></Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" onCloseAutoFocus={(event) => {
             event.preventDefault();
@@ -71,7 +71,7 @@ export function SessionMenu({ session, onView, row }: { session: Session; onView
           }}>{items}</DropdownMenuContent>
         </DropdownMenu>
       )}
-      <RenameDialog open={renaming} onOpenChange={setRenaming} title="Rename session" initial={session.title ?? ''}
+      <RenameDialog open={renaming} onOpenChange={setRenaming} title="Rename thread" initial={session.title ?? ''}
         onSave={async (title) => {
           await api.sessionRename(session.id, title);
           void qc.invalidateQueries({ queryKey: qk.allSessions });

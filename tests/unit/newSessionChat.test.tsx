@@ -490,7 +490,7 @@ describe('a new worktree', () => {
     });
     step('name', 'running', '');
     step('fetch', 'warning', 'Could not fetch origin/main.');
-    const steps = () => within(screen.getByRole('status', { name: 'Starting the session' })).getAllByRole('listitem').map((item) => item.textContent);
+    const steps = () => within(screen.getByRole('status', { name: 'Starting the thread' })).getAllByRole('listitem').map((item) => item.textContent);
     expect(steps()).toEqual(['Naming the branch…', 'Could not fetch origin/main.']);
     step('name', 'done', 'fix/login');
     step('worktree', 'running', 'fix/login');
@@ -519,7 +519,7 @@ describe('the start', () => {
     openChat();
     writeMessage();
     await send();
-    expect(await screen.findByText('Starting the session…')).toBeTruthy();
+    expect(await screen.findByText('Starting the thread…')).toBeTruthy();
     expect(message().disabled).toBe(true);
     expect(placeButton().disabled).toBe(true);
     expect(sendButton().disabled).toBe(true);
@@ -592,7 +592,7 @@ describe('the start', () => {
     writeMessage();
     await attachNotes();
     await send();
-    expect(await screen.findByText('The session has started, but its first message was not sent. Send failed')).toBeTruthy();
+    expect(await screen.findByText('The thread has started, but its first message was not sent. Send failed')).toBeTruthy();
     expect(onView()).toBe('s1');
     expect(message().value).toBe('');
     cleanup();
@@ -617,7 +617,7 @@ describe('the start', () => {
     await pick('Advanced');
     writeMessage();
     await send();
-    expect(await screen.findByText('The session has started, but its first message was not sent. Unknown model')).toBeTruthy();
+    expect(await screen.findByText('The thread has started, but its first message was not sent. Unknown model')).toBeTruthy();
     expect(api.sessionPromptQueue).not.toHaveBeenCalled();
     expect(onView()).toBe('s1');
   });

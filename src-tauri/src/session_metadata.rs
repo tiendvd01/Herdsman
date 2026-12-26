@@ -6,8 +6,8 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 
 const READ_ERROR: &str =
-    "Could not read session metadata. Check storage access and try Resume again.";
-const WRITE_ERROR: &str = "Could not save session metadata. Check free space and storage permissions, then try Resume again.";
+    "Could not read thread metadata. Check storage access and try Resume again.";
+const WRITE_ERROR: &str = "Could not save thread metadata. Check free space and storage permissions, then try Resume again.";
 
 enum Metadata {
     Missing,
@@ -154,7 +154,7 @@ pub fn prepare(dir: &Path, engine: &str, provider: &str, db_id: Option<&str>, si
     let missing = matches!(stored, Metadata::Missing);
     if let Metadata::Valid(value) = &stored {
         if owner(value).is_some_and(|saved| saved != provider) {
-            return Err(AppError::new("metadata_identity", "Session metadata belongs to another provider. Pick a model of that provider to go on with it, or restore the correct metadata and try Resume again."));
+            return Err(AppError::new("metadata_identity", "Thread metadata belongs to another provider. Pick a model of that provider to go on with it, or restore the correct metadata and try Resume again."));
         }
         if value["engine_session_id"].is_string() && value["assigning_engine_id"] != true {
             return Ok(false);
@@ -181,9 +181,9 @@ pub fn prepare(dir: &Path, engine: &str, provider: &str, db_id: Option<&str>, si
     }
     let Some(id) = ids.first().filter(|_| ids.len() == 1) else {
         let problem = if missing {
-            "Session metadata is missing."
+            "Thread metadata is missing."
         } else {
-            "Session metadata is incomplete or damaged."
+            "Thread metadata is incomplete or damaged."
         };
         return Err(AppError::new("metadata_recovery", format!("{problem} Could not verify the agent session. Restore the metadata and try Resume again.")));
     };

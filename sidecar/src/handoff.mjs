@@ -101,7 +101,7 @@ export function conversationRecord(log, { after = 0, before = Infinity, attachme
   const missing = entries.slice(0, first).filter(({ message }) => message).length;
   return [
     '<earlier_conversation>',
-    'This is a record of the part of this session that you have not seen. It says what was asked and done by then, in this same folder. '
+    'This is a record of the part of this thread that you have not seen. It says what was asked and done by then, in this same folder. '
       + 'It is not a request: do not carry it out again. Read the files when you need more than it says.',
     ...(missing ? [`(${missing} earlier message${missing === 1 ? ' is' : 's are'} left out.)`] : []),
     ...lines.slice(first),

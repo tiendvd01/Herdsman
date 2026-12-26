@@ -47,7 +47,7 @@ function renderList() {
 }
 
 const group = () => screen.findByRole('button', { name: /^Settled \d+$/ });
-const titles = () => within(screen.getByRole('list', { name: 'Settled sessions' })).queryAllByRole('button')
+const titles = () => within(screen.getByRole('list', { name: 'Settled threads' })).queryAllByRole('button')
   .filter((button) => !button.hasAttribute('data-unsettle-session')).map((button) => button.textContent);
 const refresh = () => act(async () => { await client.invalidateQueries({ queryKey: qk.allSessions }); });
 
@@ -115,7 +115,7 @@ it('brings a settled session back to the list with its Unsettle button', async (
   });
   renderList();
   fireEvent.click(await group());
-  fireEvent.click(screen.getByRole('button', { name: 'Unsettle session Old task 12' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Unsettle thread Old task 12' }));
   await vi.waitFor(async () => expect((await group()).textContent).toBe('Settled 11'));
   expect(api.sessionResume).toHaveBeenCalledExactlyOnceWith('s12');
   expect(titles()).not.toContain('Old task 12');
@@ -150,11 +150,11 @@ it('shows every agent that a session ran with, once and oldest first, and leaves
 it('moves a session whose agent works to the Working shelf, and back to the list when it stops', async () => {
   listed = [testSession({ id: 'open', title: 'Open task', created_at: 100 }), testSession({ id: 'busy', title: 'Busy task', status: 'working', created_at: 50 })];
   renderList();
-  const shelf = await screen.findByRole('list', { name: 'Working sessions' });
+  const shelf = await screen.findByRole('list', { name: 'Working threads' });
   expect(within(shelf).getByRole('button', { name: /^Busy task/ })).toBeTruthy();
   expect(screen.getAllByRole('button', { name: /^Busy task/ })).toHaveLength(1);
   expect(screen.getByRole('button', { name: /^Working \d+$/ }).textContent).toBe('Working 1');
   act(() => useUiStore.getState().setStatus('busy', { state: 'idle' }));
-  expect(screen.queryByRole('list', { name: 'Working sessions' })).toBeNull();
+  expect(screen.queryByRole('list', { name: 'Working threads' })).toBeNull();
   expect(screen.getByRole('button', { name: /^Busy task/ })).toBeTruthy();
 });

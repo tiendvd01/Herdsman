@@ -828,7 +828,7 @@ export function createClaudeEngine(ctx, runQuery = query) {
     async forkConversation(target, history) {
       const dir = ctx.cwd;
       const messages = resumeId && await getSessionMessages(resumeId, target ? { dir } : { dir, limit: 1 });
-      if (!messages?.length) throw new Error('Send a message to Claude before forking this session.');
+      if (!messages?.length) throw new Error('Send a message to Claude before forking this thread.');
       if (!target) return forkSession(resumeId, { dir });
 
       const message = target.type === 'user_message'

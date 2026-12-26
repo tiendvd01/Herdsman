@@ -8,7 +8,7 @@ import { qk, useProjects, useSessionList, useSideChats } from './queries';
 import type { Folder, Session, SessionStatus, Worktree } from './types';
 
 /** A session has no title before its first message. */
-export const sessionTitle = ({ title }: Session) => title ?? 'New session';
+export const sessionTitle = ({ title }: Session) => title ?? 'New thread';
 
 export const folderName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 

@@ -154,11 +154,11 @@ export function SessionView({ session, visible = true, first, onFirst }: {
   const notice = view?.error ? {
     title: session.listed ? 'Could not connect to the agent' : 'Could not load the whole conversation', text: view.error, failed: true,
   } : orphaned ? { title: `${provider.name} was removed`, text: pickProvider } : folderGone && restores.data ? {
-    title: 'The worktree of this session was deleted', text: `It is made again from ${restores.data} when you continue.`,
+    title: 'The worktree of this thread was deleted', text: `It is made again from ${restores.data} when you continue.`,
   } : folderGone ? {
-    title: 'The folder of this session no longer exists',
-    text: cannotContinue ? 'The session cannot continue without the project folder.'
-      : restores.isLoading ? 'Checking where the session can continue…' : 'The session continues in the project folder.',
+    title: 'The folder of this thread no longer exists',
+    text: cannotContinue ? 'The thread cannot continue without the project folder.'
+      : restores.isLoading ? 'Checking where the thread can continue…' : 'The thread continues in the project folder.',
   } : stopped && !quiet ? {
     title: stoppedByRestart ? 'The agent stopped when hc restarted'
       : status === 'error' ? 'The agent stopped unexpectedly' : 'The agent is stopped',

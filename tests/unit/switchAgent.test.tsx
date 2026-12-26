@@ -161,7 +161,7 @@ describe('a session whose agent has ended', () => {
     expect(screen.getByRole('button', { name: 'Resume' })).toBeTruthy();
     fireEvent.change(messageBox(), { target: { value: 'Do step 1' } });
     openPicker();
-    expect(await screen.findByText('Resume the session to change its model.')).toBeTruthy();
+    expect(await screen.findByText('Resume the thread to change its model.')).toBeTruthy();
     fireEvent.click(rail('Codex'));
     expect(await screen.findByText('Codex gets the conversation so far.')).toBeTruthy();
     fireEvent.click(await screen.findByRole('option', { name: /Opus/ }));
@@ -188,7 +188,7 @@ describe('a session whose agent has ended', () => {
     useProviderStore.setState({ providers: testProviders([testProvider({ removed: true })]) });
     // From History, so it is not in the list yet.
     const session = ended({ provider_id: 'personal', listed: false });
-    const queue = { type: 'prompt_queue', reason: 'Session restarted.', entries: [{ id: 'q1', text: 'Then test it', attachments: [], state: 'waiting' }] };
+    const queue = { type: 'prompt_queue', reason: 'Agent session restarted.', entries: [{ id: 'q1', text: 'Then test it', attachments: [], state: 'waiting' }] };
     const { count, events, finish } = await show(session, [start('personal'), say('Plan it'), queue], { ended: true, switched: { ...session, provider_id: 'claude', status: 'idle', listed: true } });
     expect((await screen.findByText('Personal was removed')).closest('[role="status"]')?.textContent)
       .toBe('Personal was removedPick a model of another provider to continue the conversation.');
@@ -223,7 +223,7 @@ describe('a session whose agent has ended', () => {
     useProviderStore.setState({ providers: testProviders([testProvider({ removed: true })]) });
     // The agent is idle, but runs with another account.
     const { count, events } = await show(testSession({ provider_id: 'personal', model: 'claude-opus-5-5' }), [start('personal'), say('Plan it')]);
-    const refused = 'The agent of this session runs with another account. Resume the session to start it with the right one.';
+    const refused = 'The agent of this thread runs with another account. Resume the thread to start it with the right one.';
     events([], { closed: true, error: refused });
     expect(await screen.findByText(refused)).toBeTruthy();
     openPicker();
@@ -251,13 +251,13 @@ describe('a session whose agent has ended', () => {
   it('cannot change its provider without a project folder', async () => {
     const { client } = await show(ended({ folder_missing: true }), log, { ended: true });
     act(() => { client.setQueryData(qk.projects, [{ id: 'p1', name: 'Project', path: '/project', missing: true }]); });
-    expect(await screen.findByText('The session cannot continue without the project folder.')).toBeTruthy();
+    expect(await screen.findByText('The thread cannot continue without the project folder.')).toBeTruthy();
     expect(screen.getByRole<HTMLButtonElement>('button', { name: /^Model: / }).disabled).toBe(true);
   });
 });
 
 it('keeps the picker off while the folder of a live agent is gone', async () => {
   await show(testSession({ folder_missing: true }), [start('claude'), say('Plan it')]);
-  expect(await screen.findByText('The folder of this session no longer exists')).toBeTruthy();
+  expect(await screen.findByText('The folder of this thread no longer exists')).toBeTruthy();
   expect(screen.getByRole<HTMLButtonElement>('button', { name: /^Model: / }).disabled).toBe(true);
 });

@@ -357,7 +357,7 @@ it('shows only messages waiting behind an immediate send', () => {
 it('requires confirmation before retrying a message with unconfirmed delivery', async () => {
   renderComposer();
   act(() => useSessionStore.getState().applyEvents('s1', [{
-    type: 'prompt_queue', seq: 1, ts: 1, reason: 'Session restarted.',
+    type: 'prompt_queue', seq: 1, ts: 1, reason: 'Agent session restarted.',
     entries: [{ id: 'uncertain-id', text: 'Possibly sent', attachments: [], state: 'uncertain' }],
   }]));
   fireEvent.click(screen.getByText('1 queued · Delivery unconfirmed').closest('summary')!);

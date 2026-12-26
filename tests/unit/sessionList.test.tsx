@@ -102,7 +102,7 @@ function renderSidebar(pulls?: Pulls) {
 }
 
 const newSession = () => document.querySelector<HTMLElement>('[data-new-session]')!;
-const nav = () => within(screen.getByRole('navigation', { name: 'Sessions' }));
+const nav = () => within(screen.getByRole('navigation', { name: 'Threads' }));
 const title = (name: string) => screen.findByRole('button', { name: new RegExp(`^${name}`) });
 const row = async (name: string) => within((await title(name)).closest<HTMLElement>('[data-session-id]')!);
 const names = () => Array.from(document.querySelectorAll('[data-session-id]'), (element) => element.getAttribute('data-session-id'));
@@ -137,11 +137,11 @@ describe('rows', () => {
   it('says that there are no sessions, and offers none without a project', async () => {
     list();
     renderSidebar();
-    expect(await screen.findByText('No sessions yet')).toBeTruthy();
+    expect(await screen.findByText('No threads yet')).toBeTruthy();
     expect(newSession().getAttribute('aria-current')).toBe('page');
     act(() => useUiStore.setState({ projectId: null }));
     expect(document.querySelector('[data-new-session]')).toBeNull();
-    expect(screen.queryByText('No sessions yet')).toBeNull();
+    expect(screen.queryByText('No threads yet')).toBeNull();
   });
 
   it('shows a failed request and tries again', async () => {
@@ -169,7 +169,7 @@ describe('rows', () => {
     expect((await row('In the project')).getByRole('img', { name: 'Codex' })).toBeTruthy();
     expect((await row('Without a branch')).getByText('detached')).toBeTruthy();
     expect((await row('Folder gone')).getByText('feature/gone')).toBeTruthy();
-    expect(document.querySelector('[data-session-id="e"]')!.textContent).toContain('New session');
+    expect(document.querySelector('[data-session-id="e"]')!.textContent).toContain('New thread');
   });
 
   it('tells two accounts of one agent apart, also for a worker and a draft', async () => {
@@ -439,7 +439,7 @@ describe('order', () => {
 describe('menu', () => {
   async function openMenu(name: string) {
     fireEvent.contextMenu(await title(name));
-    return within(await screen.findByRole('menu', { name: `Options for session ${name}` }));
+    return within(await screen.findByRole('menu', { name: `Options for thread ${name}` }));
   }
 
   it('opens the folder of a session in other apps', async () => {
@@ -470,7 +470,7 @@ describe('menu', () => {
     for (const name of ['Open in Zed', 'Open in Terminal']) {
       expect(menu.getByRole('menuitem', { name }).getAttribute('aria-disabled')).toBe('true');
     }
-    expect(menu.getByRole('menuitem', { name: 'Settle session' }).getAttribute('aria-disabled')).toBeNull();
+    expect(menu.getByRole('menuitem', { name: 'Settle thread' }).getAttribute('aria-disabled')).toBeNull();
   });
 
   it('renames a session', async () => {
@@ -488,7 +488,7 @@ describe('menu', () => {
 });
 
 describe('closing', () => {
-  const close = async (name: string) => fireEvent.click(await screen.findByRole('button', { name: `Settle session ${name}` }));
+  const close = async (name: string) => fireEvent.click(await screen.findByRole('button', { name: `Settle thread ${name}` }));
   const closed = (name: string) => waitFor(() => expect(screen.queryByRole('button', { name: new RegExp(`^${name}`) })).toBeNull());
 
   it('closes an idle session at once and shows the new session chat in its place', async () => {
@@ -506,7 +506,7 @@ describe('closing', () => {
   it('leaves another session on view and moves the focus out of the closed row', async () => {
     list({ id: 'a', title: 'Final task' }, { id: 'b', title: 'Other task' });
     renderSidebar();
-    (await screen.findByRole('button', { name: 'Settle session Other task' })).focus();
+    (await screen.findByRole('button', { name: 'Settle thread Other task' })).focus();
     await close('Other task');
     await closed('Other task');
     expect((await title('Final task')).getAttribute('aria-current')).toBe('page');
@@ -531,7 +531,7 @@ describe('closing', () => {
     expect(await title('Final task')).toBeTruthy();
 
     fireEvent.contextMenu(await title('Final task'));
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Settle session' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Settle thread' }));
     dialog = within(screen.getByRole('alertdialog'));
     fireEvent.click(dialog.getByRole('button', { name: 'Stop and settle' }));
     await closed('Final task');
@@ -551,7 +551,7 @@ describe('closing', () => {
     const dialog = within(screen.getByRole('alertdialog'));
     expect(await dialog.findByText('Dev server, Terminal 2, Worktree setup')).toBeTruthy();
     expect(dialog.getByRole<HTMLInputElement>('checkbox').checked).toBe(false);
-    fireEvent.click(dialog.getByRole('button', { name: 'Settle session' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Settle thread' }));
     await closed('Final task');
     expect(api.folderTerminalStop).not.toHaveBeenCalled();
     expect(api.sessionClose).toHaveBeenCalledWith('a', undefined);
@@ -572,7 +572,7 @@ describe('closing', () => {
     const box = dialog.getByRole<HTMLInputElement>('checkbox');
     expect(box.checked).toBe(true);
     fireEvent.click(box);
-    fireEvent.click(dialog.getByRole('button', { name: 'Settle session' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Settle thread' }));
     await closed('Final task');
     expect(api.sessionClose).toHaveBeenCalledWith('a', undefined);
   });
@@ -629,7 +629,7 @@ describe('closing', () => {
     fireEvent.click(screen.getByRole('checkbox'));
     fireEvent.click(await screen.findByRole('button', { name: 'Settle and delete worktree' }));
     await closed('Final task');
-    expect(await screen.findByText('The session is settled, but its worktree could not be deleted. The worktree is locked.')).toBeTruthy();
+    expect(await screen.findByText('The thread is settled, but its worktree could not be deleted. The worktree is locked.')).toBeTruthy();
   });
 
   it('stays neutral while the agent ends, and keeps a session that cannot be closed', async () => {
@@ -639,12 +639,12 @@ describe('closing', () => {
     renderSidebar();
     await close('Final task');
     setStatus('s1', { state: 'done' });
-    expect((await row('Final task')).getByRole('img', { name: 'Settling session' })).toBeTruthy();
+    expect((await row('Final task')).getByRole('img', { name: 'Settling thread' })).toBeTruthy();
     expect((await row('Final task')).queryByRole('img', { name: 'Done' })).toBeNull();
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Settle session Final task' }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Settle thread Final task' }).disabled).toBe(true);
     await act(async () => { fail('hc is not running.'); });
     expect(await screen.findByText('hc is not running.')).toBeTruthy();
-    expect((await row('Final task')).queryByRole('img', { name: 'Settling session' })).toBeNull();
+    expect((await row('Final task')).queryByRole('img', { name: 'Settling thread' })).toBeNull();
     expect((await title('Final task')).getAttribute('aria-current')).toBe('page');
   });
 });

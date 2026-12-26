@@ -83,7 +83,7 @@ const renderDialog = (client = newClient()) => render(<QueryClientProvider clien
 function openPalette(client?: QueryClient) {
   renderDialog(client);
   fireEvent.keyDown(window, { key: 'k', metaKey: true });
-  return screen.getByRole('combobox', { name: 'Search sessions, projects or commands' });
+  return screen.getByRole('combobox', { name: 'Search threads, projects or commands' });
 }
 const showSession = (projectId: string, id: string | null) => act(() => { useUiStore.getState().showSession(projectId, id); });
 
@@ -180,7 +180,7 @@ describe('CommandDialog', () => {
     const trigger = screen.getByRole('button', { name: 'Open commands' });
     trigger.focus();
     fireEvent.click(trigger);
-    const search = screen.getByRole('combobox', { name: 'Search sessions, projects or commands' });
+    const search = screen.getByRole('combobox', { name: 'Search threads, projects or commands' });
     expect(document.activeElement).toBe(search);
 
     fireEvent.keyDown(search, { key: 'Escape' });
@@ -189,7 +189,7 @@ describe('CommandDialog', () => {
 
   it('searches in the selected project, keeps the query when the scope changes, and opens a closed session', async () => {
     const input = openPalette();
-    const scope = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Session scope' });
+    const scope = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Thread scope' });
     // The scope is limited once the saved projects are loaded.
     await waitFor(() => expect(scope.value).toBe('project'));
     expect(await screen.findByText('Fix login')).toBeTruthy();
@@ -211,8 +211,8 @@ describe('CommandDialog', () => {
   it('finds a listed session by its title or branch and shows it at once', async () => {
     vi.mocked(api.search).mockResolvedValue([]);
     const input = openPalette();
-    fireEvent.click(screen.getByRole('button', { name: 'Sessions' }));
-    fireEvent.change(screen.getByRole('combobox', { name: 'Session scope' }), { target: { value: 'all' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Threads' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Thread scope' }), { target: { value: 'all' } });
     fireEvent.change(input, { target: { value: 'deploy' } });
     const row = (await screen.findByText('Deploy preview')).closest('button')!;
     await waitFor(() => expect(row.textContent).toContain('Remote › deploy'));
@@ -229,7 +229,7 @@ describe('CommandDialog', () => {
     }]);
     vi.mocked(api.claudeOpen).mockResolvedValue(session);
     openPalette();
-    fireEvent.change(screen.getByRole('combobox', { name: 'Session scope' }), { target: { value: 'all' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Thread scope' }), { target: { value: 'all' } });
     fireEvent.click(await screen.findByText('CLI conversation'));
     await waitFor(() => expect(useUiStore.getState()).toMatchObject({ projectId: 'p-cli', sessionByProject: { 'p-cli': session.id } }));
     expect(api.claudeOpen).toHaveBeenCalledWith('cli-id', 'claude');
@@ -269,13 +269,13 @@ describe('CommandDialog', () => {
     expect((await screen.findByRole('option', { name: /Local/ })).textContent).toContain(digit(1));
     expect(screen.getByRole('option', { name: /Remote/ }).textContent).toContain(digit(2));
     fireEvent.click(screen.getByRole('button', { name: 'Actions' }));
-    await run(/^Settle session/);
+    await run(/^Settle thread/);
     await waitFor(() => expect(api.sessionClose).toHaveBeenCalledWith('s1', undefined));
-    await run(/^New session in Local/);
+    await run(/^New thread in Local/);
     expect(useUiStore.getState().sessionByProject.p1).toBeNull();
     fireEvent.keyDown(window, { key: 'k', metaKey: true });
-    await screen.findByRole('option', { name: /^New session in Local/ });
-    expect(screen.queryByRole('option', { name: /^Settle session/ })).toBeNull();
+    await screen.findByRole('option', { name: /^New thread in Local/ });
+    expect(screen.queryByRole('option', { name: /^Settle thread/ })).toBeNull();
   });
 
   it('opens Settings over the screen on view from both the command palette and the shortcut', () => {
@@ -310,7 +310,7 @@ describe('CommandDialog', () => {
   it('keeps category results separate and activates the highlighted action', async () => {
     const input = openPalette();
     fireEvent.change(input, { target: { value: 'login' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Sessions' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Threads' }));
     expect(await screen.findByText('Fix login')).toBeTruthy();
     fireEvent.change(input, { target: { value: 'Local' } });
     fireEvent.click(screen.getByRole('button', { name: 'Projects' }));
@@ -343,12 +343,12 @@ describe('CommandDialog', () => {
     fireEvent.change(input, { target: { value: 'missing' } });
     const results = screen.getByRole('listbox', { name: 'Results' });
     expect(await within(results).findByText('No results')).toBeTruthy();
-    expect(results.contains(screen.getByText('No sessions in this project.'))).toBe(false);
+    expect(results.contains(screen.getByText('No threads in this project.'))).toBe(false);
     expect(within(screen.getByRole('dialog', { name: 'Command menu' })).getAllByRole('status').map((el) => el.textContent))
-      .toEqual(['No sessions in this project.']);
+      .toEqual(['No threads in this project.']);
     await act(async () => { resolveOld([hits[1]]); });
     expect(screen.queryByText('Old rewrite')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Search all sessions' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Search all threads' })).toBeTruthy();
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(useUiStore.getState().cmdOpen).toBe(false);
   });
@@ -357,19 +357,19 @@ describe('CommandDialog', () => {
     vi.mocked(api.search).mockImplementation(async (_, project) => project === 'p1' ? [] : [hits[2]]);
     const input = openPalette();
     fireEvent.change(input, { target: { value: 'shared content' } });
-    expect(screen.queryByRole('button', { name: 'Search all sessions' })).toBeNull();
-    expect(await screen.findByText('No sessions in this project.')).toBeTruthy();
-    const scope = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Session scope' });
+    expect(screen.queryByRole('button', { name: 'Search all threads' })).toBeNull();
+    expect(await screen.findByText('No threads in this project.')).toBeTruthy();
+    const scope = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Thread scope' });
     expect(scope.value).toBe('project');
 
-    const widen = screen.getByRole('button', { name: 'Search all sessions' });
+    const widen = screen.getByRole('button', { name: 'Search all threads' });
     expect(screen.getByRole('listbox', { name: 'Results' }).contains(widen)).toBe(false);
     widen.focus();
     fireEvent.click(widen);
     expect(scope.value).toBe('all');
     expect(document.activeElement).toBe(input);
     expect(await screen.findByText('Deploy preview')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Search all sessions' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Search all threads' })).toBeNull();
     expect(api.search).toHaveBeenLastCalledWith('shared content', undefined);
   });
 
@@ -377,7 +377,7 @@ describe('CommandDialog', () => {
     vi.mocked(api.search).mockResolvedValue([]);
     const input = openPalette();
     fireEvent.change(input, { target: { value: 'theme' } });
-    expect(await screen.findByText('No sessions in this project.')).toBeTruthy();
+    expect(await screen.findByText('No threads in this project.')).toBeTruthy();
     expect(screen.getByRole('option', { name: /Toggle theme/ })).toBeTruthy();
     expect(screen.queryByText('No results')).toBeNull();
     expect(api.search).toHaveBeenCalledWith('theme', 'p1');
@@ -386,15 +386,15 @@ describe('CommandDialog', () => {
     fireEvent.change(input, { target: { value: 'toggle' } });
     expect(await screen.findByText('Some results could not be loaded.')).toBeTruthy();
     expect(screen.getByRole('option', { name: /Toggle theme/ })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Search all sessions' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Search all threads' })).toBeNull();
 
     vi.mocked(api.search).mockResolvedValue([]);
-    fireEvent.change(screen.getByRole('combobox', { name: 'Session scope' }), { target: { value: 'all' } });
-    expect(screen.getByText('Searching sessions…')).toBeTruthy();
-    await waitFor(() => expect(screen.queryByText('Searching sessions…')).toBeNull());
+    fireEvent.change(screen.getByRole('combobox', { name: 'Thread scope' }), { target: { value: 'all' } });
+    expect(screen.getByText('Searching threads…')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText('Searching threads…')).toBeNull());
     expect(api.search).toHaveBeenLastCalledWith('toggle', undefined);
     expect(screen.queryByText('Some results could not be loaded.')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Search all sessions' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Search all threads' })).toBeNull();
 
     fireEvent.change(input, { target: { value: 'missing' } });
     await waitFor(() => expect(within(screen.getByRole('dialog', { name: 'Command menu' })).getAllByRole('status')
@@ -404,7 +404,7 @@ describe('CommandDialog', () => {
   it('searches all sessions when no project is selected', async () => {
     useUiStore.setState({ projectId: null });
     const input = openPalette();
-    const scope = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Session scope' });
+    const scope = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Thread scope' });
     expect(scope.value).toBe('all');
     expect(within(scope).getByRole<HTMLOptionElement>('option', { name: /Current project/ }).disabled).toBe(true);
     fireEvent.change(input, { target: { value: 'shared' } });
@@ -428,7 +428,7 @@ describe('Codex conversations', () => {
     expect(screen.getByText('Codex conversations')).toBeTruthy();
     expect(option('Thread c')).toBeNull();
     expect(api.historyCodex).toHaveBeenLastCalledWith('codex', 'p1');
-    fireEvent.change(screen.getByRole('combobox', { name: 'Session scope' }), { target: { value: 'all' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Thread scope' }), { target: { value: 'all' } });
     expect((await screen.findByRole('option', { name: /Thread c/ })).textContent).toBe('Thread cRemote');
     expect(api.historyCodex).toHaveBeenLastCalledWith('codex', undefined);
 

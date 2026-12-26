@@ -122,8 +122,8 @@ pub async fn session_export_diagnostics(
             .dialog()
             .file()
             .set_parent(&window)
-            .set_title("Export Session Diagnostics")
-            .set_file_name("herdsman-session-diagnostics.json")
+            .set_title("Export Thread Diagnostics")
+            .set_file_name("herdsman-thread-diagnostics.json")
             .blocking_save_file()
         else {
             return Ok(false);
@@ -160,7 +160,7 @@ pub async fn session_export_diagnostics(
         Ok(true)
     })
     .await
-    .map_err(|_| AppError::new("diagnostic_export", "Could not export session diagnostics."))?
+    .map_err(|_| AppError::new("diagnostic_export", "Could not export thread diagnostics."))?
 }
 
 #[cfg(test)]

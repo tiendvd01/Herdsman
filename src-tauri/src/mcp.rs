@@ -491,7 +491,7 @@ fn launch_servers(
     for id in ids {
         match server_get(db, &id)? {
             Some(server) => out.push(server),
-            None => warnings.push("An MCP server chosen for this session was removed".into()),
+            None => warnings.push("An MCP server chosen for this thread was removed".into()),
         }
     }
     Ok(out)
@@ -623,7 +623,7 @@ pub fn prepare_launch(st: &AppState, session: &store::Session, fresh: bool) -> V
     };
     // The Keychain can wait for the user, which must not hold back everything else that needs the database.
     let result = chosen.and_then(|(servers, warnings)| write_servers(&servers, &*st.secrets, &dir, warnings));
-    result.unwrap_or_else(|_| vec!["Could not attach MCP servers for this session".into()])
+    result.unwrap_or_else(|_| vec!["Could not attach MCP servers for this thread".into()])
 }
 
 #[cfg(test)]

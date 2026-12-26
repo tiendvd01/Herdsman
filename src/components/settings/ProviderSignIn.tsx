@@ -97,7 +97,7 @@ export function ProviderSignIn({ provider: { id, engine, name } }: { provider: P
       {/* The sign-in goes on in the browser, so a click beside the dialog must not end it. */}
       <DialogContent className={asking ? undefined : 'w-[min(720px,calc(100%-32px))]'} onInteractOutside={(event) => event.preventDefault()}>
         <DialogHeader title={asking ? `Sign in to ${name} with another account?` : `Sign in to ${name}`} description={asking
-          ? `The sessions of ${name}${id === engine ? ` and the ${engine} command in a terminal` : ''} go on with the new account. To keep both accounts, add a provider with a folder of its own.`
+          ? `The threads of ${name}${id === engine ? ` and the ${engine} command in a terminal` : ''} go on with the new account. To keep both accounts, add a provider with a folder of its own.`
           : 'Finish in the browser. It signs in the account that is open there.'} />
         {failure && <Alert variant="destructive"><AlertDescription>{failure}</AlertDescription></Alert>}
         {terminal && (

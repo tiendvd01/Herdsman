@@ -545,7 +545,7 @@ fn stage(data: &Path, cwd: &Path, home: Option<&Path>, session: &Path, config: &
     fs::create_dir(root.join(".claude-plugin"))?;
     fs::write(
         root.join(".claude-plugin/plugin.json"),
-        r#"{"name":"herdsman-project","description":"Skills enabled for this Herdsman session"}"#,
+        r#"{"name":"herdsman-project","description":"Skills enabled for this Herdsman thread"}"#,
     )?;
     let skills_dir = root.join("skills");
     fs::create_dir(&skills_dir)?;

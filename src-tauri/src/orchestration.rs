@@ -169,7 +169,7 @@ pub(crate) fn orchestration_open_worker(
     store::session_get(
         &db,
         &worker_id.ok_or_else(|| {
-            AppError::new("worker_unavailable", "This worker has no session to open.")
+            AppError::new("worker_unavailable", "This worker has no thread to open.")
         })?,
     )
 }
@@ -464,7 +464,7 @@ fn reserve(db: &Connection, coordinator: &str, input: &StartInput) -> AppResult<
     match existing {
         Some(worker) if worker.title == input.title && worker.spec == input.spec && worker.engine == input.engine => Ok((worker, false)),
         Some(_) => Err(AppError::new("worker_request_conflict", "Use a new request ID for a different task.")),
-        None => Err(AppError::new("worker_limit", "A coordinator can have two active workers. Worker sessions cannot start nested workers.")),
+        None => Err(AppError::new("worker_limit", "A coordinator can have two active workers. Workers cannot start nested workers.")),
     }
 }
 
@@ -618,7 +618,7 @@ pub(crate) fn recover(st: &Arc<AppState>) -> AppResult<()> {
                 fail(
                     &st,
                     &worker.id,
-                    AppError::new("worker_unavailable", "The worker session is unavailable."),
+                    AppError::new("worker_unavailable", "The thread of the worker is unavailable."),
                 );
             }
         });
@@ -661,7 +661,7 @@ fn report(db: &Connection, caller: &str, input: &Report) -> AppResult<Worker> {
     {
         return Err(AppError::new(
             "worker_report_refused",
-            "The dispatch does not accept a report from this session.",
+            "The dispatch does not accept a report from this thread.",
         ));
     }
     Ok(worker)
@@ -788,7 +788,7 @@ pub(crate) async fn call(
             if updated == 0 {
                 return Err(AppError::new(
                     "worker_report_refused",
-                    "The dispatch does not accept progress from this session.",
+                    "The dispatch does not accept progress from this thread.",
                 ));
             }
             changed(st);

@@ -33,7 +33,7 @@ import { EngineIcon } from '@/components/ui/engine-icon';
 import { NativeSelect } from '@/components/ui/input';
 import { StatusDot } from '@/components/ui/status-dot';
 
-const CATEGORIES = ['All', 'Sessions', 'Projects', 'Actions', 'Settings'] as const;
+const CATEGORIES = ['All', 'Threads', 'Projects', 'Actions', 'Settings'] as const;
 type Category = (typeof CATEGORIES)[number];
 type Entry = { key: string; group: string; run: () => void; node: React.ReactNode; kbd?: string };
 /** As many as the search of Claude conversations gives. */
@@ -218,7 +218,7 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
   const scoped = everywhere ? undefined : project;
   const query = q.trim();
   const needle = query.toLowerCase();
-  const showsSessions = category === 'All' || category === 'Sessions';
+  const showsSessions = category === 'All' || category === 'Threads';
   // The search waits until it is known what it is limited to.
   const scopeKnown = !projectId || !projectsQuery.isPending;
   const searchEnabled = showsSessions && scopeKnown && !!query && debounced === query;
@@ -289,7 +289,7 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
       found.add(session.id);
       entries.push({
         key: 's-' + session.id,
-        group: 'Sessions',
+        group: 'Threads',
         run: () => ui.showSession(session.project_id, session.id),
         node: <><StatusDot status={isAsleep(session, statuses[session.id]) ? 'asleep' : statuses[session.id]?.state ?? session.status} className="size-6.5" />
           <ResultText title={sessionTitle(session)} Icon={session.worktree ? GitBranch : Folder}
@@ -301,10 +301,10 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
       found.add(hit.session_id);
       entries.push({
         key: 's-' + hit.session_id,
-        group: 'Sessions',
+        group: 'Threads',
         run: () => void openFoundSession(hit.session_id),
         node: <><History aria-hidden="true" className={icon} />
-          <ResultText title={hit.session_title ?? 'New session'} detail={[hit.project_name, hit.side_chat && 'Side chat', hit.snippet].filter(Boolean).join(' · ')} /></>,
+          <ResultText title={hit.session_title ?? 'New thread'} detail={[hit.project_name, hit.side_chat && 'Side chat', hit.snippet].filter(Boolean).join(' · ')} /></>,
       });
     }
   }
@@ -367,8 +367,8 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
   }) : [];
 
   const commands: { label: string; category?: Category; kbd?: string; Icon: typeof Plus; run: () => void; show?: boolean; keywords?: string }[] = [
-    { label: `New session in ${project?.name}`, kbd: hotkey('new-session'), Icon: Plus, run: () => { if (project) showNewSession(project.id); }, show: !!project && !project.closed },
-    { label: 'Settle session', kbd: hotkey('close-tab'), Icon: X, run: () => { if (onView) requestClose(qc, onView); }, show: !!onView },
+    { label: `New thread in ${project?.name}`, kbd: hotkey('new-session'), Icon: Plus, run: () => { if (project) showNewSession(project.id); }, show: !!project && !project.closed },
+    { label: 'Settle thread', kbd: hotkey('close-tab'), Icon: X, run: () => { if (onView) requestClose(qc, onView); }, show: !!onView },
     { label: 'Quick Open File', kbd: hotkey('quick-open'), Icon: Search, run: openFiles },
     { label: 'Add project', kbd: hotkey('add-project'), Icon: FolderPlus, run: () => { ui.setScreen('projects'); ui.setAddProjectOpen(true); } },
     { label: sidebarOpen ? 'Hide sidebar' : 'Show sidebar', kbd: hotkey('sidebar'), Icon: PanelLeft, run: () => toggleSidebar('left') },
@@ -434,7 +434,7 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
           aria-expanded={entries.length > 0}
           aria-controls={resultsId}
           aria-activedescendant={selectedEntry ? optionId(selectedEntry.key) : undefined}
-          aria-label="Search sessions, projects or commands"
+          aria-label="Search threads, projects or commands"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => {
@@ -467,10 +467,10 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
         </div>
         {showsSessions && (
           <label className="flex max-w-full">
-            <span className="sr-only">Session scope</span>
+            <span className="sr-only">Thread scope</span>
             <NativeSelect value={scoped ? 'project' : 'all'} onChange={(e) => setEverywhere(e.target.value === 'all')}
               className="h-8 w-auto max-w-full text-xs font-medium">
-              <option value="all">All sessions</option>
+              <option value="all">All threads</option>
               <option value="project" disabled={!project}>{project ? `Current project — ${project.name}` : 'Current project — none selected'}</option>
             </NativeSelect>
           </label>
@@ -506,14 +506,14 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
           );
         })}
       </div>
-      {searching && <p role="status" className="border-t border-border px-4 py-2 text-xs text-muted-foreground">Searching sessions…</p>}
+      {searching && <p role="status" className="border-t border-border px-4 py-2 text-xs text-muted-foreground">Searching threads…</p>}
       {(searchError || browseError) && <p role="alert" className="border-t border-border bg-failed px-4 py-2 text-xs text-failed-foreground">Some results could not be loaded.</p>}
       {unreadCodex.map((text) => <p key={text} role="alert" className="border-t border-border px-4 py-2 text-xs text-destructive">{text}</p>)}
       {offerAllSessions && (
         <div className="flex shrink-0 items-center gap-2 border-t border-border px-4 py-1.5 text-xs">
-          <p role="status" className="min-w-0 flex-1">No sessions in this project.</p>
+          <p role="status" className="min-w-0 flex-1">No threads in this project.</p>
           <Button variant="outline" size="xs" onClick={() => { setEverywhere(true); inputRef.current?.focus(); }}>
-            Search all sessions
+            Search all threads
           </Button>
         </div>
       )}

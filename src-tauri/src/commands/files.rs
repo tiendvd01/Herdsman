@@ -18,7 +18,7 @@ pub(crate) fn file_root(db: &rusqlite::Connection, project_id: &str, session_id:
     };
     let session = store::session_get(db, session_id)?;
     if session.project_id != project_id {
-        return Err(AppError::new("session_unavailable", "This session belongs to another project."));
+        return Err(AppError::new("session_unavailable", "This thread belongs to another project."));
     }
     Ok(session.folder())
 }

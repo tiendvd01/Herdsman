@@ -72,7 +72,7 @@ function ChatForm({ repository, link, close }: { repository: string; link: Link;
   const sorted = [...projects.data ?? []].sort((a, b) => Number(ofRepository(b.id)) - Number(ofRepository(a.id)));
   const project = sorted.find((item) => item.id === chosenProject) ?? sorted[0];
   const choices: Choice[] = project ? [
-    { key: 'new', label: 'New session', Icon: Plus, add: () => add(project.id) },
+    { key: 'new', label: 'New thread', Icon: Plus, add: () => add(project.id) },
     ...sessionGroups(sessions.filter(({ project_id }) => project_id === project.id)).map(({ session }) => (
       { key: session.id, label: sessionTitle(session), note: sessionPlace(session), add: () => add(project.id, session) })),
   ] : [];
@@ -109,7 +109,7 @@ function ChatForm({ repository, link, close }: { repository: string; link: Link;
     }
   }
 
-  if (projects.isPending) return <p role="status" className="text-sm text-muted-foreground">Loading sessions…</p>;
+  if (projects.isPending) return <p role="status" className="text-sm text-muted-foreground">Loading threads…</p>;
   if (!project || !choice) return <p className="text-sm text-muted-foreground">Open a project to add this to its chat.</p>;
   return (
     <>
@@ -130,9 +130,9 @@ function ChatForm({ repository, link, close }: { repository: string; link: Link;
             </button>
           </PopoverTrigger>
           <PopoverContent align="start" className="flex w-(--popup-anchor-width) flex-col gap-2 p-2">
-            <Input role="combobox" aria-label="Search sessions" aria-autocomplete="list" aria-expanded={shown.length > 0}
+            <Input role="combobox" aria-label="Search threads" aria-autocomplete="list" aria-expanded={shown.length > 0}
               aria-controls={shown.length > 0 ? id : undefined} aria-activedescendant={activeId} autoComplete="off" autoFocus
-              placeholder="Search sessions…" value={search}
+              placeholder="Search threads…" value={search}
               onChange={(event) => { setSearch(event.target.value); setActive(0); }} onKeyDown={onKeyDown} />
             {shown.length > 0 ? (
               <div id={id} role="listbox" aria-label="Chats" className="flex max-h-80 flex-col overflow-y-auto overscroll-contain">
@@ -146,7 +146,7 @@ function ChatForm({ repository, link, close }: { repository: string; link: Link;
                   </div>
                 ))}
               </div>
-            ) : <p role="status" className="px-2 py-1 text-sm text-muted-foreground">No session matches.</p>}
+            ) : <p role="status" className="px-2 py-1 text-sm text-muted-foreground">No thread matches.</p>}
           </PopoverContent>
         </Popover>
       </div>

@@ -114,7 +114,7 @@ export function ProcessManager() {
                       {p.session && !p.leftover && (
                         <Button size="sm" variant="ghost" onClick={() => {
                           void openSession(client, p.session!).catch((error) => toast(errMsg(error), 'error'));
-                        }}>Open session</Button>
+                        }}>Open thread</Button>
                       )}
                       <Button size="sm" variant="outline" aria-label={`Stop ${p.name}`}
                         disabled={stop.isPending || processes.isError}

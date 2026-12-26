@@ -88,7 +88,7 @@ it('tells which action failed in a new worktree and shows its terminal', async (
 });
 
 it.each([
-  ['merged', 'its pull request is merged'], ['unused', 'no session used it for a while'],
+  ['merged', 'its pull request is merged'], ['unused', 'no thread used it for a while'],
 ])('says which worktree was deleted because it was %s', async (reason, text) => {
   const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(reason === 'merged');
   mountEvents();
@@ -144,7 +144,7 @@ it('still notifies when the session remains untitled', async () => {
   sessionGet.mockResolvedValue({ title: null });
   await act(async () => status('untitled', 'idle', { seq: 1, ts: Date.now(), title: null }));
   await vi.advanceTimersByTimeAsync(6000);
-  expect(nativeNotify).toHaveBeenCalledExactlyOnceWith('Agent finished', 'Session', true, 'untitled');
+  expect(nativeNotify).toHaveBeenCalledExactlyOnceWith('Agent finished', 'Thread', true, 'untitled');
 });
 
 it('notifies for a finished turn while a shell keeps the session working', async () => {

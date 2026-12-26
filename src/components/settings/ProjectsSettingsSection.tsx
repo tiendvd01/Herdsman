@@ -217,8 +217,8 @@ function Worktrees({ projectId }: { projectId: string }) {
       )}
       <div className="flex max-w-2xl flex-wrap items-center justify-between gap-x-6 gap-y-2">
         <div className="flex min-w-40 flex-1 flex-col gap-0.5">
-          <Label htmlFor={`${id}-place`} className="font-semibold">New sessions start in</Label>
-          <p id={`${id}-place-hint`} className="text-xs text-muted-foreground">You can choose another place in each new session.</p>
+          <Label htmlFor={`${id}-place`} className="font-semibold">New threads start in</Label>
+          <p id={`${id}-place-hint`} className="text-xs text-muted-foreground">You can choose another place in each new thread.</p>
         </div>
         <NativeSelect id={`${id}-place`} aria-describedby={`${id}-place-hint`} className="h-8.5 w-48" disabled={!settings}
           value={settings?.new_worktree ? 'worktree' : 'project'} onChange={(event) => save.mutate({ new_worktree: event.target.value === 'worktree' })}>
@@ -233,7 +233,7 @@ function Worktrees({ projectId }: { projectId: string }) {
           When the pull request of the branch is merged
         </label>
         <div className="flex flex-wrap items-center gap-2">
-          <label htmlFor={`${id}-days`}>When no session used the worktree</label>
+          <label htmlFor={`${id}-days`}>When no thread used the worktree</label>
           <NativeSelect id={`${id}-days`} className="h-8.5 w-36" value={days ?? ''}
             onChange={(event) => save.mutate({ delete_after_days: Number(event.target.value) || null })}>
             <option value="">Never</option>
@@ -243,12 +243,12 @@ function Worktrees({ projectId }: { projectId: string }) {
         </div>
         <p id={`${id}-delete-hint`} className="text-xs text-muted-foreground">
           Only worktrees that the app made, and none with changes that are not committed or with a running agent or terminal.
-          Ignored files such as .env are deleted too. The branch and the conversations stay, and a session gets its worktree back when you continue it.
+          Ignored files such as .env are deleted too. The branch and the conversations stay, and a thread gets its worktree back when you continue it.
         </p>
       </fieldset>
       <label className="flex max-w-2xl items-center gap-2 text-sm">
         <Checkbox checked={!!settings?.delete_on_close} disabled={!settings} onChange={(event) => save.mutate({ delete_on_close: event.target.checked })} />
-        Preselect “Also delete the worktree” when I settle its last session
+        Preselect “Also delete the worktree” when I settle its last thread
       </label>
       <form className="flex max-w-2xl flex-col gap-2" onSubmit={(event) => {
         event.preventDefault();
@@ -280,7 +280,7 @@ function Actions({ projectId }: { projectId: string }) {
   return (
     <section className="flex flex-col items-start gap-2 py-4">
       <h3 className="font-display text-[15px] font-extrabold">Actions</h3>
-      <p className="text-xs text-muted-foreground">Commands that you run from the title line of a session, or that prepare each new worktree.</p>
+      <p className="text-xs text-muted-foreground">Commands that you run from the title line of a thread, or that prepare each new worktree.</p>
       {actions.isError && (
         <div className="flex items-center gap-2">
           <p role="alert" className="text-sm">Could not load actions.</p>

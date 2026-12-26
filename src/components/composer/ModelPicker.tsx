@@ -86,7 +86,7 @@ export function ModelPicker({
   const level = effort ?? defaultEffort;
   const permission = mode && `Permissions: ${modeLabel(engine, mode)}`;
   const note = other ? other.locked ?? other.hint(other.provider.name) : locked;
-  const speedHint = fast === null ? 'Restart this session to use fast mode.'
+  const speedHint = fast === null ? 'Restart the agent session to use fast mode.'
     : current && !current.fast_tier ? `${label} has no fast mode.`
     : 'Faster replies at a higher cost.';
 

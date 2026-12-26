@@ -54,7 +54,7 @@ describe('DashboardView', () => {
     expect(screen.getByRole('radio', { name: '7 days' }).getAttribute('aria-checked')).toBe('true');
     expect(tile('Tokens processed')).toContain('100,000');
     expect(tile('Cache hit rate')).toBe('84%');
-    expect(tile('Sessions')).toBe('1');
+    expect(tile('Threads')).toBe('1');
 
     fireEvent.click(screen.getByRole('radio', { name: 'Past 24 hours' }));
     await waitFor(() => expect(report).toHaveBeenCalledTimes(2));

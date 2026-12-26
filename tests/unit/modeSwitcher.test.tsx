@@ -112,7 +112,7 @@ it.each([['claude', 'claude', 'Claude'], ['codex', 'codex', 'Codex'], ['claude',
       renderPicker('ask', engine, provider);
       await openModes();
       fireEvent.click(mode('Bypass'));
-      expect(await screen.findByText(new RegExp(`This becomes the default for new ${name} sessions until you change modes\\.`))).toBeTruthy();
+      expect(await screen.findByText(new RegExp(`This becomes the default for new ${name} threads until you change modes\\.`))).toBeTruthy();
     } finally {
       useProviderStore.setState(useProviderStore.getInitialState(), true);
     }

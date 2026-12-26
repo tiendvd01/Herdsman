@@ -337,7 +337,7 @@ function ReviewNotes({ view, projectId, session }: { view: string; projectId: st
           </li>
         ))}
       </ul>
-      {!canDraft && <p className="text-xs text-muted-foreground">This session cannot take the notes now.</p>}
+      {!canDraft && <p className="text-xs text-muted-foreground">This thread cannot take the notes now.</p>}
       <Button disabled={!canDraft} onClick={addToDraft}>Add notes to agent draft</Button>
     </footer>
   );

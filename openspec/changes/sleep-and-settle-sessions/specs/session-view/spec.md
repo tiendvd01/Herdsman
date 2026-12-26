@@ -42,5 +42,5 @@ A menu beside the title SHALL offer to open the folder of the session in Zed and
 - **THEN** the row and the title line show that name
 
 #### Scenario: Settle from the list
-- **WHEN** the user opens the context menu of a row and chooses "Settle session"
+- **WHEN** the user opens the context menu of a row and chooses "Settle thread"
 - **THEN** the session is settled as with the settle control of the row

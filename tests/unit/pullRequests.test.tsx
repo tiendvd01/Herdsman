@@ -856,10 +856,10 @@ it('adds only the link of a pull request to a session or a new session that the 
   const project = within(picker).getByRole<HTMLSelectElement>('combobox', { name: 'Project' });
   expect([...project.options].map(({ text }) => text)).toEqual(['Project A', 'Local Folder']);
   expect(project.value).toBe('a');
-  expect(within(picker).getByRole('button', { name: /^Chat/ }).textContent).toBe('New session');
+  expect(within(picker).getByRole('button', { name: /^Chat/ }).textContent).toBe('New thread');
   // Only the sessions of the chosen project. The search narrows them, and Enter picks the first match.
-  expect(within(openChats(picker)).getAllByRole('option').map(({ textContent }) => textContent)).toEqual(['New session', 'Fix the savefix-save']);
-  const search = screen.getByRole('combobox', { name: 'Search sessions' });
+  expect(within(openChats(picker)).getAllByRole('option').map(({ textContent }) => textContent)).toEqual(['New thread', 'Fix the savefix-save']);
+  const search = screen.getByRole('combobox', { name: 'Search threads' });
   fireEvent.change(search, { target: { value: 'SAVE' } });
   expect(within(screen.getByRole('listbox', { name: 'Chats' })).getAllByRole('option').map((option) => option.getAttribute('aria-selected'))).toEqual(['true']);
   expect(screen.getByRole('option', { name: /^Fix the save/ })).toBeTruthy();
@@ -873,7 +873,7 @@ it('adds only the link of a pull request to a session or a new session that the 
   fireEvent.click(screen.getByRole('button', { name: 'Pull Requests' }));
   picker = await openPicker();
   fireEvent.change(within(picker).getByRole('combobox', { name: 'Project' }), { target: { value: 'c' } });
-  expect(within(picker).getByRole('button', { name: /^Chat/ }).textContent).toBe('New session');
+  expect(within(picker).getByRole('button', { name: /^Chat/ }).textContent).toBe('New thread');
   fireEvent.click(within(picker).getByRole('button', { name: 'Add to chat' }));
   await waitFor(() => expect(useUiStore.getState()).toMatchObject({ screen: 'projects', projectId: 'c', sessionByProject: { c: null } }));
   expect(composer.useDrafts.getState().get(newSessionChats(useUiStore.getState(), 'c').current)?.text).toBe('https://github.com/me/a/pull/4');

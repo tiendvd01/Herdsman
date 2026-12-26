@@ -1117,7 +1117,7 @@ async fn an_agent_of_an_earlier_version_asks_for_a_restart() {
         }
     });
     let error = commands::switch_agent(&st, &session.id, "echo", None).await.unwrap_err();
-    assert_eq!((error.code.as_str(), error.message.as_str()), ("unsupported", "Restart this session to change its agent."));
+    assert_eq!((error.code.as_str(), error.message.as_str()), ("unsupported", "Restart the agent session before you change the agent."));
     assert_eq!(st.hc().unwrap().get(&terminal.address).await.unwrap().state, "live");
     assert_eq!(store::session_get(&st.db.lock(), &session.id).unwrap().engine, "claude");
     agent.abort();

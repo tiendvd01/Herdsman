@@ -27,7 +27,7 @@ export function SessionPane({ visible = true }: { visible?: boolean }) {
         <SidebarToggle />
         {session !== undefined && (
           <h1 className="min-w-0 font-display text-[17px] font-extrabold">
-            <TruncatedText className="block truncate">{session ? sessionTitle(session) : 'New session'}</TruncatedText>
+            <TruncatedText className="block truncate">{session ? sessionTitle(session) : 'New thread'}</TruncatedText>
           </h1>
         )}
         {session && <>

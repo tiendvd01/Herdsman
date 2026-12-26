@@ -17,7 +17,7 @@ const SCOPE = { project: 'Claude project', local: 'Claude local', user: 'Claude 
 const target = (server: McpServerView) =>
   server.transport === 'stdio' ? [server.command, ...server.args].filter(Boolean).join(' ') : server.url ?? '';
 const BUILT_IN_NAME = 'herdsman';
-const BUILT_IN_DESCRIPTION = 'Lets agents inspect their session, create Git worktrees and start workers in this project. Available in Claude and Codex.';
+const BUILT_IN_DESCRIPTION = 'Lets agents inspect their thread, create Git worktrees and start workers in this project. Available in Claude and Codex.';
 
 export function ProjectMcpSection({ projectId }: { projectId: string }) {
   const queryClient = useQueryClient();
@@ -71,7 +71,7 @@ export function ProjectMcpSection({ projectId }: { projectId: string }) {
       {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
       {catalog.data && (
         <>
-          <p className="text-xs text-muted-foreground">Servers you add and enable apply to new Claude sessions in this project.</p>
+          <p className="text-xs text-muted-foreground">Servers you add and enable apply to new Claude threads in this project.</p>
           {!showBuiltIn && servers?.length === 0 && native?.length === 0 && (
             <p className="text-sm text-muted-foreground">No matching MCP servers.</p>
           )}
@@ -116,7 +116,7 @@ export function ProjectMcpSection({ projectId }: { projectId: string }) {
           </ul>
           <section aria-labelledby="mcp-native-title" className="flex flex-col gap-2 border-t border-border pt-4">
             <h3 id="mcp-native-title" className="font-display text-[15px] font-extrabold">Loaded by Claude</h3>
-            <p className="text-xs text-muted-foreground">Turn a server off to keep it out of new Claude sessions in this project. Claude's config files stay unchanged.</p>
+            <p className="text-xs text-muted-foreground">Turn a server off to keep it out of new Claude threads in this project. Claude's config files stay unchanged.</p>
             {!term && native?.length === 0 && <p className="text-xs text-muted-foreground">Claude loads no MCP servers of its own for this project.</p>}
             <ul className="divide-y divide-border">
               {native?.map((server) => (
@@ -153,7 +153,7 @@ export function ProjectMcpSection({ projectId }: { projectId: string }) {
         onOpenChange={(open) => { if (!open) setRemoving(undefined); }}
         title="Remove MCP server?"
         description={removing?.projects.length
-          ? `New Claude sessions in these projects stop getting ${removing.server.name}: ${removing.projects.join(', ')}.`
+          ? `New Claude threads in these projects stop getting ${removing.server.name}: ${removing.projects.join(', ')}.`
           : 'No projects use this server.'}
         confirmLabel="Remove server"
         destructive
