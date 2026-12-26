@@ -1,6 +1,6 @@
 // The spinner for loading, and the robot that shows the state of a session.
 import { describe, expect, it } from 'vitest';
-import { render } from '@testing-library/react';
+import { fireEvent, render } from '@testing-library/react';
 import { EYES, STATUS_LABEL, StatusDot } from '@/components/ui/status-dot';
 import { Spinner } from '@/components/ui/spinner';
 
@@ -34,6 +34,16 @@ describe('status robot', () => {
     rerender(<StatusDot status="done" />);
     expect(eyes.every((eye) => eye.isConnected)).toBe(true);
     expect(open()).toEqual([EYES.done.d]);
+  });
+
+  it('ends the last pulse before it stops', () => {
+    const { container, rerender } = render(<StatusDot status="working" />);
+    rerender(<StatusDot status="done" />);
+    const light = container.querySelector('.hs-pulse')!;
+    expect(light).toBeTruthy();
+    // React listens for the name with the prefix, as jsdom knows no animations.
+    fireEvent(light, new Event('webkitAnimationIteration', { bubbles: true }));
+    expect(container.querySelector('.hs-pulse')).toBeNull();
   });
 
   it('is hidden from screen readers without a label', () => {

@@ -3,6 +3,7 @@ import { ChevronDown, Files } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { usePathLabel } from '@/lib/homePath';
 import { useSessionStore, type Item } from '@/stores/useSessionStore';
+import { Kept } from '@/components/ui/kept';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { stepStatus, type Disclosure } from './ActivityTrace';
 import { Diff, DiffStat, diffStats } from './Diff';
@@ -84,7 +85,7 @@ export function TurnChanges({ sessionId, transcript, workDir, start, end, disclo
   }
 
   return (
-    <details className="group/turn-changes mt-3 overflow-hidden rounded-lg border border-border text-sm"
+    <details className="group/turn-changes hs-opens mt-3 overflow-hidden rounded-lg border border-border text-sm"
       open={open}>
       <summary
         className="flex h-9.5 cursor-pointer list-none items-center gap-2 px-3 hover:bg-accent/50"
@@ -97,12 +98,12 @@ export function TurnChanges({ sessionId, transcript, workDir, start, end, disclo
         <DiffStat add={add} del={del} />
         <ChevronDown aria-hidden="true" className="size-3.5 text-muted-foreground group-open/turn-changes:rotate-180" />
       </summary>
-      {open && (
+      <Kept open={open}>
         <ul aria-label="Files changed in this turn" className="divide-y divide-border border-t border-border">
           {Array.from(files, ([path, file]) => (
             <li key={path}>
               {file.patches.length ? (
-                <details className="group/turn-file" open={openedFiles.has(path)}>
+                <details className="group/turn-file hs-opens" open={openedFiles.has(path)}>
                   <summary
                     className="flex h-9.5 cursor-pointer list-none items-center gap-2 px-3 hover:bg-accent/50"
                     onClick={(event) => {
@@ -114,11 +115,11 @@ export function TurnChanges({ sessionId, transcript, workDir, start, end, disclo
                     <DiffStat add={file.add} del={file.del} />
                     <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground group-open/turn-file:rotate-180" />
                   </summary>
-                  {openedFiles.has(path) && (
+                  <Kept open={openedFiles.has(path)}>
                     <div className="divide-y divide-border border-t border-border">
                       {file.patches.map((lines, index) => <Diff key={index} file={path} lines={lines} bare />)}
                     </div>
-                  )}
+                  </Kept>
                 </details>
               ) : (
                 <div className="flex h-9.5 items-center gap-2 pr-8 pl-3">
@@ -129,7 +130,7 @@ export function TurnChanges({ sessionId, transcript, workDir, start, end, disclo
             </li>
           ))}
         </ul>
-      )}
+      </Kept>
     </details>
   );
 }

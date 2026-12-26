@@ -127,6 +127,47 @@
   }
 }
 
+/* What opens under a line, a <details> or a box with data-open: its height follows, and cuts off the rest until all of it is there.
+   Its content is one child that is always there, see Kept. A plain 0fr does not shut in newer versions of WebKit. */
+.hs-opens:not(details) {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.hs-opens:not(details, [data-open]) {
+  grid-template-rows: minmax(0, 0fr);
+  overflow-y: clip;
+  visibility: hidden;
+}
+/* The same for the part of a <details> that it hides, in rules of their own for engines without that name.
+   WebKit cannot delay content-visibility, so visibility hides it. */
+.hs-opens::details-content {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  content-visibility: visible;
+}
+details.hs-opens:not([open])::details-content {
+  grid-template-rows: minmax(0, 0fr);
+  overflow-y: clip;
+  visibility: hidden;
+}
+.hs-opens > :not(summary) {
+  align-self: start;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hs-opens:not(details) {
+    transition: grid-template-rows 200ms cubic-bezier(0.4, 0, 0.2, 1), visibility 200ms;
+  }
+  .hs-opens[data-open] {
+    transition: grid-template-rows 200ms cubic-bezier(0.4, 0, 0.2, 1), overflow-y 0s 200ms allow-discrete;
+  }
+  .hs-opens::details-content {
+    transition: grid-template-rows 200ms cubic-bezier(0.4, 0, 0.2, 1), visibility 200ms;
+  }
+  .hs-opens[open]::details-content {
+    transition: grid-template-rows 200ms cubic-bezier(0.4, 0, 0.2, 1), overflow-y 0s 200ms allow-discrete;
+  }
+}
+
 @keyframes hs-pulse {
   0%,
   100% {

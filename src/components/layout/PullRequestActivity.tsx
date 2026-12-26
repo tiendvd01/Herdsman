@@ -138,7 +138,7 @@ export function Disclosure({ summary, startsOpen = false, onToggle, children }: 
   // From then on only the user opens and closes it.
   const [open] = useState(startsOpen);
   return (
-    <details open={open} onToggle={onToggle} className="overflow-hidden rounded-lg border border-border bg-surface">
+    <details open={open} onToggle={onToggle} className="hs-opens overflow-hidden rounded-lg border border-border bg-surface">
       <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 px-3 py-2 text-xs hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
         <ChevronRight aria-hidden="true" className="size-4 shrink-0 [[open]>summary>&]:rotate-90" />
         {summary}

@@ -28,7 +28,8 @@ function useGlide() {
   const mounted = useRef(false);
   useEffect(() => { mounted.current = true; }, []);
   return (id: string) => ({
-    layout: 'position', layoutId: id, initial: mounted.current && { opacity: 0 }, animate: { opacity: 1 },
+    // In the colour of the sidebar, so that the text of a row does not mix with what it passes.
+    className: 'bg-sidebar', layout: 'position', layoutId: id, initial: mounted.current && { opacity: 0 }, animate: { opacity: 1 },
     // Slower than a panel and soft at both ends, as the way to another shelf can be long.
     transition: { duration: reduced ? 0 : 0.3, ease: [0.4, 0, 0.2, 1] },
   } as const);
@@ -129,7 +130,7 @@ function Shelf({ label, count, open, onToggle, list, className, glide, children,
   return (
     <div className={cn('flex flex-col gap-0.5 pt-2', className)}>
       <motion.button {...glide(list)} type="button" data-row="" aria-expanded={open} aria-controls={list} onClick={onToggle}
-        className="flex h-7 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sidebar-ring">
+        className="flex h-7 items-center gap-1.5 rounded-md bg-sidebar px-2 text-xs font-medium text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sidebar-ring">
         <ChevronRight aria-hidden="true" className={cn('size-3.5', open && 'rotate-90')} />
         {label}{' '}
         <Count className="ml-auto">{count}</Count>

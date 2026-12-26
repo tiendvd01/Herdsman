@@ -7,6 +7,7 @@ import { parsePatch, type GitPatchLine } from '@/components/files/gitPatch';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Kept } from '@/components/ui/kept';
 import { toast } from '@/components/ui/toast';
 import { api, errMsg, type GitHubItemAction, type PullItem, type PullRequestFile } from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -137,20 +138,20 @@ const ChangedFile = memo(function ChangedFile({ file, head, startsOpen, threads,
     <details open={open} onToggle={(event) => {
       setOpen(event.currentTarget.open);
       if (!event.currentTarget.open && editing) close();
-    }} className="overflow-hidden rounded-lg border border-border bg-surface">
+    }} className="hs-opens overflow-hidden rounded-lg border border-border bg-surface">
       <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-xs hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
         <ChevronRight aria-hidden="true" className="size-4 shrink-0 [[open]>summary>&]:rotate-90" />
         <span role="img" aria-label={label} title={label} className={cn(gitStatusMarker, className)}>{marker}</span>
         <span className="min-w-0 flex-1 font-mono wrap-anywhere">{original && `${original} → `}{filename}</span>
         <DiffStat add={additions} del={deletions} />
       </summary>
-      {open && (
+      <Kept open={open}>
         <div className="border-t border-border">
           {patch ? (
             <Diff file={filename} original={original ?? undefined} lines={lines} maxHeight={100000} bare lineControl={lineControl} belowLine={belowLine} />
           ) : <p className="px-3 py-2 text-xs text-muted-foreground">GitHub has no text diff for this file.</p>}
         </div>
-      )}
+      </Kept>
     </details>
   );
 });

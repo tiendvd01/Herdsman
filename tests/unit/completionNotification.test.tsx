@@ -83,7 +83,7 @@ it('tells which action failed in a new worktree and shows its terminal', async (
   // It could not start, so it has no terminal.
   failed({ folder: '/worktrees/other', error: 'could not run hc' });
   expect((await screen.findByText('“Worktree setup” failed in other. could not run hc'))).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Show terminal' })).toBeNull();
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Show terminal' })).toBeNull());
   fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
 });
 

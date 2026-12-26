@@ -2,6 +2,8 @@
 import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { X } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import { interfaceTransition, useReduceInterfaceMotion } from '@/lib/interfaceMotion';
 import { Button } from './button';
 import { StatusDot } from './status-dot';
 
@@ -39,7 +41,7 @@ function ToastItem({ t }: { t: Toast }) {
       onPointerLeave={() => setHovered(false)}
       onFocus={() => setFocused(true)}
       onBlur={(e) => setFocused(e.currentTarget.contains(e.relatedTarget))}
-      className="flex max-w-[380px] items-center gap-3 border-[1.5px] border-edge rounded-lg bg-popover py-2 pr-2 pl-3 text-xs text-popover-foreground shadow-sm appear"
+      className="flex max-w-[380px] items-center gap-3 border-[1.5px] border-edge rounded-lg bg-popover py-2 pr-2 pl-3 text-xs text-popover-foreground shadow-sm"
     >
       {t.tone === 'error' && <StatusDot status="error" label="" className="size-6 self-start" />}
       <span className="min-w-0 flex-1 wrap-anywhere">{t.text}</span>
@@ -56,11 +58,18 @@ function ToastItem({ t }: { t: Toast }) {
 
 export function Toaster() {
   const items = useToasts((s) => s.items);
+  const reduced = useReduceInterfaceMotion();
   return (
-    <div className="pointer-events-none fixed bottom-4 right-4 z-[60] flex flex-col gap-2 [&>*]:pointer-events-auto">
-      {items.map((t) => (
-        <ToastItem key={t.id} t={t} />
-      ))}
+    <div className="pointer-events-none fixed bottom-4 right-4 z-[60] flex flex-col [&>*]:pointer-events-auto">
+      <AnimatePresence>
+        {items.map((t) => (
+          // The others make room for it, and close up again. One that leaves takes no more clicks.
+          <motion.div key={t.id} initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0, pointerEvents: 'none' }} transition={interfaceTransition(reduced)}>
+            <div className="pt-2"><ToastItem t={t} /></div>
+          </motion.div>
+        ))}
+      </AnimatePresence>
     </div>
   );
 }

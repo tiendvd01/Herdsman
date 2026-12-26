@@ -69,10 +69,10 @@ it('cuts off a long message until the user or a search wants all of it', () => {
   ));
   show();
   const all = screen.getByRole('button', { name: 'Show full message' });
-  expect(all.previousElementSibling?.className).toContain('max-h-44');
+  expect(all.previousElementSibling?.className).toContain('mask-b');
   fireEvent.click(all);
   const less = screen.getByRole('button', { name: 'Show less' });
-  expect(less.previousElementSibling?.className).toBe('');
+  expect(less.previousElementSibling?.className).not.toContain('mask-b');
   fireEvent.click(less);
 
   act(() => { openFindInView(screen.getByRole('region', { name: 'Conversation' })); });

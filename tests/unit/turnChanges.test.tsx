@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MessageList } from '@/components/conversation/MessageList';
 import { conversationRows } from '@/components/conversation/conversationRows';
@@ -40,7 +40,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it('shows the completed Codex turn diff per file without counting individual edits again', () => {
+it('shows the completed Codex turn diff per file without counting individual edits again', async () => {
   const patch = [
     'diff --git a/src/app.ts b/src/app.ts',
     '--- a/src/app.ts',
@@ -75,12 +75,12 @@ it('shows the completed Codex turn diff per file without counting individual edi
   expect(diff.queryByText('intermediate app')).toBeNull();
   expect(diff.queryByText('deleted text')).toBeNull();
   fireEvent.click(summary);
-  expect(screen.queryByRole('list', { name: 'Files changed in this turn' })).toBeNull();
+  await waitFor(() => expect(screen.queryByRole('list', { name: 'Files changed in this turn' })).toBeNull());
   fireEvent.click(summary);
   expect(screen.getByRole('list', { name: 'Files changed in this turn' })).toBeTruthy();
 });
 
-it('groups successful recorded edits by path in replayed history and keeps turns separate', () => {
+it('groups successful recorded edits by path in replayed history and keeps turns separate', async () => {
   apply([
     { type: 'user_message', source: 'app', text: 'Update both files' },
     edit('first', '/project/src/app.ts', 'first version', 'second version'),
@@ -103,6 +103,7 @@ it('groups successful recorded edits by path in replayed history and keeps turns
   expect(second.textContent).toContain('+1 −1');
 
   fireEvent.click(second);
+  await waitFor(() => expect(screen.getAllByRole('list', { name: 'Files changed in this turn' })).toHaveLength(1));
   const files = within(screen.getByRole('list', { name: 'Files changed in this turn' }));
   expect(files.getAllByRole('listitem')).toHaveLength(1);
   fireEvent.click(files.getByText('src/app.ts'));

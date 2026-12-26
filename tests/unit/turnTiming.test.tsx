@@ -6,6 +6,7 @@ import { useSessionStore } from '@/stores/useSessionStore';
 vi.mock('@tanstack/react-virtual', () => ({
   useVirtualizer: ({ count }: { count: number }) => ({
     getTotalSize: () => count * 120,
+    containerRef: () => {},
     getVirtualItems: () => Array.from({ length: count }, (_, index) => ({ key: index, index, start: index * 120 })),
     scrollToIndex: () => {},
   }),

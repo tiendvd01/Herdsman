@@ -1,3 +1,4 @@
+import { Kept } from '@/components/ui/kept';
 import { Trace, TraceIcon, TraceLine, TraceTitle } from '@/components/ui/trace';
 import { FileLink, FileLinkButton, ToolOutputLinks, useFileLinkTarget, type OpenFile } from './fileLinks';
 import { usePathLabel } from '@/lib/homePath';
@@ -236,7 +237,7 @@ export function ToolCard({ item, disconnected = false, openFile, sessionId, ownO
         <pre className="m-0 line-clamp-3 whitespace-pre-wrap break-all px-3 pb-2 font-mono text-xs text-muted-foreground">{preview}</pre>
       ) : null}
       {item.progress && (!item.result || open) ? <p className="break-words px-3 pb-2 text-xs text-muted-foreground">{item.progress}</p> : null}
-      {open ? (
+      <div className="hs-opens" data-open={open || undefined}><Kept open={open}>
         <div className="border-t border-border bg-code">
           {sources.length > 0 && (
             <ul aria-label="Search sources" className="flex flex-wrap gap-2 px-3 py-2">
@@ -301,7 +302,7 @@ export function ToolCard({ item, disconnected = false, openFile, sessionId, ownO
             <ToolResultContent key={result.content_ref?.id ?? item.key} tool={item.tool} result={result} sessionId={sessionId} openFile={openFile} renderText={renderText} />
           ) : null}
         </div>
-      ) : null}
+      </Kept></div>
     </Trace>
   );
 }

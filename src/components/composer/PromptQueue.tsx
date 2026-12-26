@@ -30,7 +30,7 @@ export function PromptQueue({ queue, sessionId, blocked, updating, ended, update
 
   return (
     <Trace role="region" aria-label="Message queue" className="rounded-lg border border-border bg-surface px-3 py-2">
-      <details className="group/queue" data-slot="trace-collapsible">
+      <details className="group/queue hs-opens" data-slot="trace-collapsible">
         <summary className="w-fit cursor-pointer list-none rounded-md focus-visible:ring-2 focus-visible:ring-ring">
           <TraceLine>
             <TraceIcon><ListTodo /></TraceIcon>
