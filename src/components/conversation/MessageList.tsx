@@ -8,7 +8,7 @@ import { conversationRows, type ActivityRow, type ItemPosition } from './convers
 import { skipToken, useQuery } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { saveSessionScroll, sessionScroll } from '@/lib/sessionScroll';
-import { Activity, AlertCircle, Bot, Check, ChevronDown, ChevronRight, Copy, FileIcon, GitFork, Info, ListTodo, MessageCircleQuestionMark, MessageSquarePlus, MessagesSquare, NotebookPen, Pencil, Quote, Reply, SquareTerminal, Terminal, TriangleAlert } from 'lucide-react';
+import { Activity, AlertCircle, Bot, Check, ChevronDown, ChevronRight, Copy, CornerDownRight, FileIcon, GitFork, Info, ListTodo, MessageCircleQuestionMark, MessageSquarePlus, MessagesSquare, NotebookPen, Pencil, Quote, Reply, SquareTerminal, Terminal, TriangleAlert } from 'lucide-react';
 import { ENGINE_LABEL, findProvider, useProviderStore } from '@/stores/useProviderStore';
 import { selectSendingPrompt, useSessionStore, type Item, type SessionView } from '@/stores/useSessionStore';
 import { api, errMsg } from '@/lib/api';
@@ -926,6 +926,11 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
               <div className="mb-1 flex items-center gap-1 text-xs text-muted-foreground">
                 <Bot className="size-3" /> From Herdsman
               </div>
+            ) : item.source === 'steer' ? (
+              <div role={sending ? 'status' : undefined} className="mb-1 flex items-center gap-1 text-xs text-muted-foreground">
+                {sending ? <span aria-hidden="true"><Spinner /></span> : <CornerDownRight aria-hidden="true" className="size-3" />}
+                {sending ? 'Steering…' : 'Steered'}
+              </div>
             ) : null}
             {citations.length > 0 && (
               <ul aria-label="Citations" className={cn('flex flex-col gap-1.5', text && 'mb-2')}>
@@ -940,7 +945,7 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
             )}
             <Fold text={text} what="message" disclosure={disclosure}>{renderText(text)}</Fold>
           </BubbleContent>
-          {sending && (
+          {sending && item.source !== 'steer' && (
             <span role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <span aria-hidden="true"><Spinner /></span> Sending…
             </span>

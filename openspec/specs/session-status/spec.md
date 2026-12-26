@@ -7,7 +7,7 @@ Defines how the app tells the user whether the agent of a session is working or 
 ## Requirements
 
 ### Requirement: The message box says when the agent waits for the user
-While a session waits for the user to answer a request, its empty message box SHALL say that the agent is waiting for an answer and that a new message will be queued. While the message box takes the answer to a question itself, it SHALL invite the user to type an answer instead. While the agent works and nothing waits for the user, it SHALL say that the agent is working and that a new message will be queued.
+While a session waits for the user to answer a request, its empty message box SHALL say that the agent is waiting for an answer and that a new message will be queued. While the message box takes the answer to a question itself, it SHALL invite the user to type an answer instead. While the agent works and nothing waits for the user, it SHALL say that the agent is working and that a new message will steer it, or be queued when the turn cannot take one.
 
 #### Scenario: Waiting for approval
 - **WHEN** the agent waits for the user to approve an action
@@ -16,7 +16,7 @@ While a session waits for the user to answer a request, its empty message box SH
 
 #### Scenario: Working
 - **WHEN** the agent works and nothing waits for the user
-- **THEN** the empty message box says that the agent is working and that a message will be queued
+- **THEN** the empty message box says that the agent is working and that a message will steer it
 
 #### Scenario: Question at the message box
 - **WHEN** a question of the agent is open at the message box

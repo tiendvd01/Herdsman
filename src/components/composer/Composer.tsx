@@ -261,6 +261,11 @@ function promptAttachments(images: DraftAttachment[]) {
   };
 }
 
+/** The attachments as the message shows them while it is on its way. */
+const sendingAttachments = (images: DraftAttachment[]) => images.map(({ name, media_type, url }) => ({
+  name, media_type, ...(url ? {} : { kind: 'file' as const }),
+}));
+
 export function Composer({
   session,
   status = 'idle',
@@ -435,12 +440,14 @@ export function Composer({
   // Matches send(): /side, /btw, /fork, /clear and a bare /compact run at once instead of joining the queue.
   const runsAtOnce = !!sessionCommand || !!clearCommand || (text.trim() === '/compact' && images.length === 0);
   const queuesOnSubmit = queueOnSend && !runsAtOnce;
+  // A command or a skill of Codex starts a turn of its own, so it waits in the queue.
+  const steersOnSubmit = queuesOnSubmit && steerable && !text.trimStart().startsWith('/') && !(engine === 'codex' && text.trimStart().startsWith('$'));
   // shortcut: the time is read when the box renders, as it does while the user types. A draft that waits past the hour is sent as its
   // button says, so without a compaction. Add a timer if that matters.
   const canCompactFirst = engine === 'claude' && compactsIdle && !queueOnSend && !runsAtOnce && contextUsed >= LARGE_CONTEXT
     && !!turnEndedAt && Date.now() - turnEndedAt >= CACHE_MS;
   const compactsFirst = canCompactFirst && !keepHistory;
-  const submitLabel = queuesOnSubmit ? 'Queue message' : compactsFirst ? 'Compact and send' : 'Send';
+  const submitLabel = steersOnSubmit ? 'Steer' : queuesOnSubmit ? 'Queue message' : compactsFirst ? 'Compact and send' : 'Send';
   // The session that comes on view takes the focus in its message box.
   // The box is disabled while a new session opens, so retry once it becomes usable.
   useEffect(() => {
@@ -638,9 +645,7 @@ export function Composer({
     // Behind a compaction, the message shows in the queue.
     if (id && !queueOnSend && !compactsFirst && !useSessionStore.getState().sendingPrompts[sessionId]) {
       startSendingPrompt(sessionId, {
-        id, text: outgoingText, attachments: images.map(({ name, media_type, url }) => ({
-          name, media_type, ...(url ? {} : { kind: 'file' }),
-        })),
+        id, text: outgoingText, attachments: sendingAttachments(images),
       });
     }
     try {
@@ -699,7 +704,7 @@ export function Composer({
       asking.type('');
       void openAside(sessionCommand[2]?.trim() ?? '').then((opened) => { if (!opened) asking.type(text); });
     } else if (asking) asking.next();
-    else if (!justAnswered()) void send();
+    else if (!justAnswered()) void (steersOnSubmit ? steer() : send());
   }
 
   /** For a question that the agent does not wait for. The running turn gets the answer when it can take a message. */
@@ -717,46 +722,57 @@ export function Composer({
   }
 
   async function steer() {
-    if (disabled || stopping || sendInFlight.current || readingAttachments || justAnswered()) return;
-    const body = text.trim();
-    if (!hasMessage) return;
-    if (!steerable || body.startsWith('/')) {
-      toast('This message cannot steer the current turn. Use Enter to queue it.', 'error');
-      return;
-    }
+    if (disabled || stopping || sendInFlight.current || changingReasoning || readingAttachments) return;
     if (unconfirmedSteers.has(draft)) {
       toast('Check the conversation for the steered message before editing and sending this draft again.', 'error');
       return;
     }
+    const outgoing = withCitations(text.trim(), citations);
     const queued = queuedDrafts.get(sessionId);
-    const outgoing = withCitations(body, citations);
-    if (queued?.text === outgoing && queued.images === images) {
-      toast('Wait for the previous send to be confirmed before steering.', 'error');
-      return;
-    }
+    // The queue may have it from an earlier try, and knows it by its ID.
+    if (queued?.text === outgoing && queued.images === images) return send();
     const id = crypto.randomUUID();
+    const message = { message_id: id, text: outgoing, ...promptAttachments(images) };
+    const { startSendingPrompt, finishSendingPrompt } = useSessionStore.getState();
     sendInFlight.current = true;
     setSending(true);
+    startSendingPrompt(sessionId, { id, text: outgoing, attachments: sendingAttachments(images), source: 'steer' });
+    // The agent can take seconds to confirm it, and the user can write the next message meanwhile.
+    updateDraft(sessionId, () => emptyDraft);
+    setExpanded(false);
+    ta.current?.focus();
     onSend?.();
+    /** Puts the message back, before what the user has written since. */
+    const restore = () => updateDraft(sessionId, (current) => current === emptyDraft ? draft : {
+      ...current,
+      text: [draft.text, current.text].filter(Boolean).join('\n\n'),
+      images: [...draft.images, ...current.images],
+      citations: [...draft.citations, ...current.citations],
+    });
     try {
-      await api.sessionPromptQueue(sessionId, {
-        kind: 'steer', message_id: id, expected_turn_id: activeTurnId, text: outgoing, ...promptAttachments(images),
-      });
-      updateDraft(sessionId, (current) => current === draft ? emptyDraft : current);
+      await api.sessionPromptQueue(sessionId, { kind: 'steer', expected_turn_id: activeTurnId!, ...message });
+      if (!useSessionStore.getState().sessions[sessionId]) finishSendingPrompt(sessionId, id);
     } catch (error) {
-      const code = errCode(error);
-      if (useSessionStore.getState().sessions[sessionId]?.submissions[id]?.status === 'accepted') {
-        updateDraft(sessionId, (current) => current === draft ? emptyDraft : current);
-      } else if (code === 'steer_unconfirmed' || code === 'timeout' || code === 'sidecar_closed') {
-        unconfirmedSteers.add(draft);
+      if (useSessionStore.getState().sessions[sessionId]?.submissions[id]?.status === 'accepted') return;
+      finishSendingPrompt(sessionId, id);
+      if (['steer_unconfirmed', 'timeout', 'sidecar_closed'].includes(errCode(error) ?? '')) {
+        restore();
+        unconfirmedSteers.add(useDrafts.getState().get(sessionId)!);
         toast('Steer delivery is unconfirmed. Check the conversation before sending this draft again.', 'error');
-      } else {
-        toast(errMsg(error), 'error');
+        return;
+      }
+      // The turn has ended or cannot take a message now, so it waits like any other.
+      try {
+        queuedDrafts.set(sessionId, { ...draft, text: outgoing, id });
+        await api.sessionPromptQueue(sessionId, { kind: 'enqueue', ...message });
+        queuedDrafts.delete(sessionId);
+      } catch (queueError) {
+        restore();
+        toast(errMsg(queueError), 'error');
       }
     } finally {
       sendInFlight.current = false;
       setSending(false);
-      ta.current?.focus();
     }
   }
 
@@ -837,7 +853,7 @@ export function Composer({
     : unavailable ?? (launch ? 'Describe a task… type / for commands, @ for files' : status === 'blocked'
     ? `${agentName} is waiting for your answer — your message will be queued…`
     : working
-      ? `${agentName} is working — your message will be queued…`
+      ? `${agentName} is working — your message will ${steerable ? 'steer it' : 'be queued'}…`
       : `Message ${agentName}… type / for commands, @ for files`));
 
   const showStop = working && !hasMessage;
@@ -968,7 +984,7 @@ export function Composer({
                 }}
                 onJump={onJumpToCitation && citation.source ? () => onJumpToCitation(citation) : undefined}
                 onSend={() => setSendAfterComment((count) => count + 1)}
-                sendLabel={queuesOnSubmit ? 'Queue' : 'Send'}
+                sendLabel={steersOnSubmit ? 'Steer' : queuesOnSubmit ? 'Queue' : 'Send'}
                 canSend={!disabled && !(launch && !launch.onSend) && !sending}
                 focusText={() => ta.current?.focus({ preventScroll: true })} />
             ))}
@@ -1017,7 +1033,7 @@ export function Composer({
           onKeyDown={(e) => {
             if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.nativeEvent.isComposing && working && !launch && !asking) {
               e.preventDefault();
-              void steer();
+              if (!justAnswered()) void send();
               return;
             }
             if (mentions.length && !e.nativeEvent.isComposing) {
@@ -1129,11 +1145,11 @@ export function Composer({
               Back
             </Button>
           )}
-          {!asking && steerable && hasMessage && !text.trimStart().startsWith('/') && (
+          {!asking && steersOnSubmit && hasMessage && (
             <Button size="sm" type="button" variant="outline" className="shrink-0 appear"
-              disabled={disabled || sending || stopping || readingAttachments > 0} onClick={() => void steer()}
-              title="Steer the running turn (Cmd/Ctrl+Enter)">
-              Steer
+              disabled={disabled || sending || changingReasoning || readingAttachments > 0} onClick={() => void send()}
+              title="Send after this turn (Cmd/Ctrl+Enter)">
+              Queue
             </Button>
           )}
           {suggestion && (

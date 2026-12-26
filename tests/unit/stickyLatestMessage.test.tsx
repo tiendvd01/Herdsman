@@ -106,7 +106,7 @@ it('replaces the conversation viewport when Resume reloads chat history', async 
   expect(screen.getAllByText('Reply 0')).toHaveLength(1);
 });
 
-it.each(['claude', 'codex'] as const)('uses the active %s turn for Steer and keeps regular Enter queued', async (engine) => {
+it.each(['claude', 'codex'] as const)('steers the active %s turn on Enter and queues on Cmd+Enter', async (engine) => {
   const session = testSession({ id: engine, engine, status: 'working' });
   const submit = vi.fn();
   mockIPC((command, args) => {
@@ -120,7 +120,16 @@ it.each(['claude', 'codex'] as const)('uses the active %s turn for Steer and kee
     if (command === 'session_list_commands') return { commands: [] };
     if (command === 'side_chat_list') return [];
     if (command === 'session_list_models') return { models: [] };
-    if (command === 'session_prompt_queue') return submit(args);
+    if (command === 'session_prompt_queue') {
+      submit(args);
+      const { action } = args as { action: { kind: string; message_id: string; text: string } };
+      if (action.kind === 'steer') {
+        const seq = useSessionStore.getState().sessions[engine].lastSeq + 1;
+        useSessionStore.getState().applyEvents(engine, [
+          { type: 'user_message', seq, ts: seq, text: action.text, source: 'steer', submission_id: action.message_id },
+        ]);
+      }
+    }
   });
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -133,7 +142,7 @@ it.each(['claude', 'codex'] as const)('uses the active %s turn for Steer and kee
   await waitFor(() => expect(box.disabled).toBe(false));
 
   fireEvent.change(box, { target: { value: 'Queue this' } });
-  await act(async () => fireEvent.keyDown(box, { key: 'Enter' }));
+  await act(async () => fireEvent.keyDown(box, { key: 'Enter', metaKey: true }));
   expect(submit).toHaveBeenCalledWith(expect.objectContaining({
     action: expect.objectContaining({ kind: 'enqueue', text: 'Queue this' }),
   }));
@@ -141,7 +150,7 @@ it.each(['claude', 'codex'] as const)('uses the active %s turn for Steer and kee
   submit.mockImplementationOnce(() => { throw { code: 'steer_unconfirmed', message: 'Unconfirmed' }; });
   fireEvent.change(box, { target: { value: 'Steer this' } });
   expect(screen.getByRole('button', { name: 'Steer' })).toBeTruthy();
-  await act(async () => fireEvent.keyDown(box, { key: 'Enter', metaKey: true }));
+  await act(async () => fireEvent.keyDown(box, { key: 'Enter' }));
   expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({
     action: expect.objectContaining({ kind: 'steer', text: 'Steer this', expected_turn_id: 'turn-a' }),
   }));
@@ -149,7 +158,7 @@ it.each(['claude', 'codex'] as const)('uses the active %s turn for Steer and kee
 
   await act(async () => fireEvent.keyDown(box, { key: 'Enter' }));
   expect(submit).toHaveBeenCalledTimes(2);
-  fireEvent.click(screen.getByRole('button', { name: 'Reply to message' }));
+  fireEvent.click(screen.getAllByRole('button', { name: 'Reply to message' })[0]);
   fireEvent.change(box, { target: { value: 'Updated steer' } });
   await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Steer' })));
   expect(submit).toHaveBeenCalledTimes(3);
@@ -161,14 +170,68 @@ it.each(['claude', 'codex'] as const)('uses the active %s turn for Steer and kee
   expect(box.value).toBe('');
 
   // Citations alone steer the turn too.
-  fireEvent.click(screen.getByRole('button', { name: 'Reply to message' }));
+  fireEvent.click(screen.getAllByRole('button', { name: 'Reply to message' })[0]);
   expect(screen.queryByRole('button', { name: 'Stop' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Steer' })).toBeTruthy();
-  await act(async () => fireEvent.keyDown(box, { key: 'Enter', metaKey: true }));
+  await act(async () => fireEvent.keyDown(box, { key: 'Enter' }));
   expect(submit).toHaveBeenCalledTimes(4);
   expect(steered().kind).toBe('steer');
   expect(readCitations(steered().text)).toMatchObject({ text: '', citations: [{ author: 'You', text: 'Running prompt' }] });
-  expect(screen.queryByRole('list', { name: 'Citations' })).toBeNull();
+  expect(within(box.closest('form')!).queryByRole('list', { name: 'Citations' })).toBeNull();
+});
+
+it('marks a message as being steered until the agent has it, and queues one that the turn cannot take', async () => {
+  const session = testSession({ id: 'steering', engine: 'claude', status: 'working' });
+  const answers: { action: { kind: string; message_id: string; text: string }; resolve: () => void; reject: (error: unknown) => void }[] = [];
+  mockIPC((command, args) => {
+    if (command === 'session_open') {
+      useSessionStore.getState().applyEvents('steering', [
+        { type: 'status', state: 'working', kind: null, seq: 1, ts: 1 },
+        { type: 'user_message', seq: 2, ts: 2, text: 'Running prompt', source: 'app', agent_turn_id: 'turn-a' },
+      ]);
+    }
+    if (command === 'session_list_commands') return { commands: [] };
+    if (command === 'side_chat_list') return [];
+    if (command === 'session_list_models') return { models: [] };
+    if (command === 'session_prompt_queue') {
+      return new Promise<void>((resolve, reject) => answers.push({ ...(args as Pick<typeof answers[0], 'action'>), resolve, reject }));
+    }
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <TooltipProvider>
+        <SessionView session={session} />
+      </TooltipProvider>
+    </QueryClientProvider>,
+  );
+  const box = screen.getByLabelText('Message the agent') as HTMLTextAreaElement;
+  await waitFor(() => expect(box.disabled).toBe(false));
+
+  fireEvent.change(box, { target: { value: 'Use the other file' } });
+  await act(async () => fireEvent.keyDown(box, { key: 'Enter' }));
+  expect(box.value).toBe('');
+  expect(screen.getByText('Steering…').parentElement!.textContent).toContain('Use the other file');
+  fireEvent.change(box, { target: { value: 'Written meanwhile' } });
+  await act(async () => {
+    useSessionStore.getState().applyEvents('steering', [
+      { type: 'user_message', seq: 3, ts: 3, text: 'Use the other file', source: 'steer', submission_id: answers[0].action.message_id },
+    ]);
+    answers[0].resolve();
+  });
+  expect(screen.queryByText('Steering…')).toBeNull();
+  expect(screen.getByText('Steered').parentElement!.textContent).toContain('Use the other file');
+  expect(screen.getAllByText('Use the other file')).toHaveLength(1);
+  expect(box.value).toBe('Written meanwhile');
+
+  await act(async () => fireEvent.keyDown(box, { key: 'Enter' }));
+  await act(async () => answers[1].reject({ code: 'agent_busy', message: 'The turn has ended' }));
+  expect(answers[2].action).toMatchObject({ kind: 'enqueue', message_id: answers[1].action.message_id, text: 'Written meanwhile' });
+  expect(screen.queryByText('Steering…')).toBeNull();
+  // Nothing is lost when the queue does not take it either.
+  fireEvent.change(box, { target: { value: 'And this' } });
+  await act(async () => answers[2].reject({ code: 'message_storage', message: 'No space' }));
+  expect(box.value).toBe('Written meanwhile\n\nAnd this');
+  fireEvent.change(box, { target: { value: '' } });
 });
 
 it.each([['Quoting Codex', 'Codex'], ['Replying to You', 'You']])('shows a quote sent before citations, %s, as a card', (attribution, author) => {

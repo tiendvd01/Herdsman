@@ -670,16 +670,22 @@ export function createClaudeEngine(ctx, runQuery = query) {
       input.push(message);
     },
     async steer(text, images, { id, expectedTurnId, accept }) {
-      if (!q || input.closed || betweenTurns || interrupted || selfStartedTurn ||
-          !queuedPromptId || expectedTurnId !== queuedPromptId || pendingSubmission ||
-          (initial?.prompt && !initial.hasOutput)) {
-        throw new Error('Claude no longer has the active turn this message was meant for.');
-      }
-      if (!cancelQueuedOnStop || typeof q.request !== 'function') {
-        throw new Error('Update Claude Code to steer a turn safely.');
-      }
-      if (compacting) throw new Error('Wait for Claude to finish compacting before steering.');
-      if (pendingSteer || unconfirmedSteer) throw new Error('Wait for Claude to acknowledge the previous steer.');
+      const checkSteerable = () => {
+        if (!q || input.closed || betweenTurns || interrupted || selfStartedTurn ||
+            !queuedPromptId || expectedTurnId !== queuedPromptId || pendingSubmission ||
+            (initial?.prompt && !initial.hasOutput)) {
+          throw new Error('Claude no longer has the active turn this message was meant for.');
+        }
+        if (!cancelQueuedOnStop || typeof q.request !== 'function') {
+          throw new Error('Update Claude Code to steer a turn safely.');
+        }
+        if (compacting) throw new Error('Wait for Claude to finish compacting before steering.');
+        if (pendingSteer || unconfirmedSteer) throw new Error('Wait for Claude to acknowledge the previous steer.');
+      };
+      checkSteerable();
+      // The message cuts off the current step, and with it any subagent that Claude waits for, unless that goes on in the background.
+      await q.backgroundTasks();
+      checkSteerable();
       await new Promise((resolve, reject) => {
         const timer = setTimeout(() => {
           // The host can still consume the input after the UI request times out.

@@ -6,13 +6,24 @@ Defines how the user sends, queues and stops work from the message box, picks co
 
 ## Requirements
 
-### Requirement: Queueing is a visible action while the agent works
-While the agent works, the message box SHALL offer a "Queue message" button whenever it holds text, with Stop as a separate button beside it. With no text, the main button SHALL be Stop. Enter SHALL keep queueing the message and Cmd/Ctrl+Enter SHALL keep steering the running turn. While the message box takes the answer to a question, its main button SHALL lead through the questions instead, Enter and Cmd/Ctrl+Enter SHALL do the same as that button, and Stop SHALL stay beside it.
+### Requirement: A message sent while the agent works steers it
+While a turn that can take a message runs, the main button SHALL be "Steer" whenever the message box holds text, Enter SHALL do the same, and the running turn SHALL get the message. A "Queue" button and Cmd/Ctrl+Enter SHALL send the message after the turn instead. A command, a skill of Codex, and a message for a turn that cannot take one SHALL join the queue, and the main button SHALL then read "Queue message". Stop SHALL be a separate button beside them. With no text, the main button SHALL be Stop. While the message box takes the answer to a question, its main button SHALL lead through the questions instead, Enter and Cmd/Ctrl+Enter SHALL do the same as that button, and Stop SHALL stay beside it.
 
 #### Scenario: Text typed while working
-- **WHEN** the agent works and the user has typed a message
-- **THEN** a "Queue message" button takes the place of Send and a separate Stop button is shown next to it
-- **AND** choosing "Queue message" queues the message and the agent keeps working
+- **WHEN** the agent works and the user sends a message with Enter
+- **THEN** the running turn gets the message, and the message box is empty at once
+
+#### Scenario: Queue instead
+- **WHEN** the agent works and the user presses Cmd/Ctrl+Enter or "Queue"
+- **THEN** the message waits in the queue and the agent keeps working
+
+#### Scenario: Turn that cannot take it
+- **WHEN** the turn ends before it takes the message, or Claude compacts the conversation
+- **THEN** the message joins the queue
+
+#### Scenario: Subagent runs
+- **WHEN** Claude waits for a subagent or a command and the user steers
+- **THEN** the subagent or the command goes on in the background, and Claude reads the message
 
 #### Scenario: Empty box while working
 - **WHEN** the agent works and the message box is empty
@@ -22,6 +33,13 @@ While the agent works, the message box SHALL offer a "Queue message" button when
 - **WHEN** the agent waits for the answers to two questions
 - **THEN** the main button reads "Next" on the first question and "Send answers" on the second, with Stop beside it
 - **AND** nothing in the message box offers to queue or to steer
+
+### Requirement: A steered message says so
+A message SHALL say "Steering…" above its text until the agent has it, and "Steered" from then on. When its delivery cannot be confirmed, the message SHALL go back into the message box, before what the user has written since.
+
+#### Scenario: Message on its way
+- **WHEN** the user steers and the agent has not taken the message yet
+- **THEN** the conversation shows the message with "Steering…" above its text, and the user can write the next one
 
 ### Requirement: Stop names its keyboard shortcut
 The Stop button SHALL tell the user that Esc in the message box also stops the agent. While the message box takes the answer to a question, Esc SHALL NOT stop the agent, and the button SHALL NOT name it.
