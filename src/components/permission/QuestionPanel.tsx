@@ -10,7 +10,8 @@ import { isDialogOpen } from '@/lib/sidebarShortcuts';
 import { cn } from '@/lib/utils';
 import type { AnswersInProgress } from './useAnswers';
 
-const onBand = 'text-current hover:bg-current/10 hover:text-current active:bg-current/20 focus-visible:ring-current focus-visible:ring-offset-0';
+/** For a quiet button on the yellow band of a card that waits for the user. */
+export const onBand = 'text-current hover:bg-current/10 hover:text-current active:bg-current/20 focus-visible:ring-current focus-visible:ring-offset-0';
 
 /** The number that a key press picks for this panel. */
 function pickedNumber(event: KeyboardEvent, panel: Element) {

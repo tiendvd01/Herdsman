@@ -34,6 +34,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0024_drop_pull_request_events.sql"),
     include_str!("../migrations/0025_side_chats.sql"),
     include_str!("../migrations/0026_project_icons.sql"),
+    include_str!("../migrations/0027_review_notes.sql"),
 ];
 
 pub fn now_ms() -> i64 {
@@ -769,7 +770,7 @@ mod tests {
         migrate(&c).unwrap();
         assert_eq!(project_get(&c, "project").unwrap().path, "/demo");
         assert_eq!(setting_get(&c, "theme").unwrap().as_deref(), Some("dark"));
-        assert_eq!(c.query_row("SELECT body FROM notes", [], |row| row.get::<_, String>(0)).unwrap(), "Indexes");
+        assert_eq!(c.query_row("SELECT answer FROM notes", [], |row| row.get::<_, String>(0)).unwrap(), "Indexes");
         assert!(session_all(&c).unwrap().is_empty());
         let mut retired = c.prepare("SELECT id FROM retired ORDER BY id").unwrap();
         let retired = retired.query_map([], |row| row.get(0)).unwrap().collect::<Result<Vec<String>, _>>().unwrap();
@@ -781,6 +782,30 @@ mod tests {
         let item = IndexItem { session_id: &session.id, project_id: &project.id, seq: 1, role: "user", text: "Read the example first" };
         index_messages(&c, &[item], &session.id, 1).unwrap();
         assert_eq!(search(&c, "example", None, 10).unwrap()[0].snippet, "Read the [[example]] first");
+    }
+
+    #[test]
+    fn the_text_of_a_day_becomes_a_note_to_review() {
+        // An app that ran an earlier version of the migration has this table.
+        let titled = "DROP TABLE notes;
+            CREATE TABLE notes (id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, note_date TEXT NOT NULL,
+              created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+            CREATE INDEX notes_by_date ON notes (note_date DESC, updated_at DESC);
+            INSERT INTO notes VALUES ('note', 'Title', 'Indexes', '2026-01-02', 5, 6);";
+        let current = "INSERT INTO notes (id, note_date, body, created_at, updated_at) VALUES ('note', '2026-01-02', 'Indexes', 5, 6);";
+        for table in [titled, current] {
+            let c = Connection::open_in_memory().unwrap();
+            for sql in &MIGRATIONS[..26] {
+                c.execute_batch(sql).unwrap();
+            }
+            c.pragma_update(None, "user_version", 26).unwrap();
+            c.execute_batch(table).unwrap();
+            migrate(&c).unwrap();
+            let note = c.query_row("SELECT question, answer, due_at, reviewed_at FROM notes", [], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, Option<i64>>(3)?))
+            }).unwrap();
+            assert_eq!(note, ("What did you learn on 2026-01-02?".into(), "Indexes".into(), 5, None));
+        }
     }
 
     #[test]
@@ -998,7 +1023,7 @@ mod tests {
                VALUES ('session', 'project', '/demo', 0, 'claude', 'ask', 1, 1);",
         ).unwrap();
         migrate(&c).unwrap();
-        assert_eq!(c.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0)).unwrap(), 26);
+        assert_eq!(c.pragma_query_value(None, "user_version", |r| r.get::<_, usize>(0)).unwrap(), MIGRATIONS.len());
         for _ in 0..2 {
             c.execute(
                 "INSERT OR IGNORE INTO usage_turns (session_id, seq, model, project_id, provider_id, engine, ended_at,

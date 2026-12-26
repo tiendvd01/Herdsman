@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { motion } from 'motion/react';
 import { RotateCcw } from 'lucide-react';
-import { askAside, listSession, openTerminal } from '@/lib/actions';
+import { askAside, listSession, noteDown, openTerminal } from '@/lib/actions';
 import { api, errMsg } from '@/lib/api';
 import { interfaceTransition, useReduceInterfaceMotion } from '@/lib/interfaceMotion';
 import { changedAgent, hasSideChats, sessionFolder, sessionPlace, useLiveStatus } from '@/lib/sessions';
@@ -207,6 +207,7 @@ export function SessionView({ session, visible = true, first, onFirst }: {
   const jumpToCitationRef = useRef<((source: string, text: string) => boolean) | null>(null);
   const cite = useCallback<CiteMessage>((citation, options) => addComposerCitation(session.id, citation, options), [session.id]);
   const askBeside = useCallback((citation: Omit<Citation, 'id'>) => askAside(qc, session, citation), [qc, session]);
+  const note = useCallback((passage: string, message?: string) => void noteDown(qc, passage, message), [qc]);
   const addToChat = useCallback((text: string) => {
     if (!sideOf) return;
     addComposerCitation(sideOf, { author: SIDE_CHAT, text });
@@ -271,7 +272,7 @@ export function SessionView({ session, visible = true, first, onFirst }: {
           <RunCommand.Provider value={folderGone ? null : runCommand}>
             <MessageList key={session.id} sessionId={session.id} panelView={panelView} visible={visible} projectId={session.project_id} provider={session.provider_id} workDir={session.work_dir} working={working} agentName={agentName}
               sendCount={sendCount} workers={workers} onCite={canCompose && !answering ? cite : undefined} jumpToCitationRef={jumpToCitationRef}
-              onAsk={hasSideChats(session) ? askBeside : undefined} onAddToChat={sideOf ? addToChat : undefined}
+              onAsk={hasSideChats(session) ? askBeside : undefined} onAddToChat={sideOf ? addToChat : undefined} onNote={note}
               onEditMessage={canEdit ? editMessage : undefined} onFork={canFork ? forkConversation : undefined} />
           </RunCommand.Provider>
         </SessionFolder.Provider>

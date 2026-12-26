@@ -124,7 +124,7 @@ export function CommandDialog() {
         case 'settings': ui.setCmdOpen(false); ui.setSettingsOpen(true); break;
         case 'add-project': ui.setScreen('projects'); ui.setAddProjectOpen(true); break;
         case 'new-session': if (ui.projectId) showNewSession(ui.projectId); break;
-        case 'new-note': ui.setNoteDialog({}); break;
+        case 'new-note': ui.setNoteDialog({ text: window.getSelection()?.toString() }); break;
         case 'open-in-zed': if (folder) openInZed(folder); break;
         case 'theme': cycleTheme(); break;
         case 'sidebar': toggleSidebar('left'); break;
@@ -373,8 +373,8 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
     { label: 'Add project', kbd: hotkey('add-project'), Icon: FolderPlus, run: () => { ui.setScreen('projects'); ui.setAddProjectOpen(true); } },
     { label: sidebarOpen ? 'Hide sidebar' : 'Show sidebar', kbd: hotkey('sidebar'), Icon: PanelLeft, run: () => toggleSidebar('left') },
     { label: rightOpen ? 'Hide side panel' : 'Show side panel', kbd: hotkey('side-panel'), Icon: PanelRight, run: () => toggleSidebar('right') },
-    { label: 'New note', kbd: hotkey('new-note'), Icon: NotebookPen, keywords: 'notes concept learn ai write', run: () => ui.setNoteDialog({}) },
-    { label: 'Open notes', Icon: NotebookPen, keywords: 'notes concepts learned', run: () => ui.setScreen('notes') },
+    { label: 'New note', kbd: hotkey('new-note'), Icon: NotebookPen, keywords: 'notes concept learn remember ai write', run: () => ui.setNoteDialog({}) },
+    { label: 'Open notes', Icon: NotebookPen, keywords: 'notes concepts learned review spaced repetition', run: () => ui.setScreen('notes') },
     // Notes already have their own Open command.
     ...RAIL_SCREENS.filter(({ id }) => id !== 'notes')
       .map(({ id, name, Icon }) => ({ label: `Open ${name}`, Icon, run: () => ui.setScreen(id) })),

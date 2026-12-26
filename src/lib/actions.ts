@@ -3,6 +3,7 @@ import { isTauri } from '@tauri-apps/api/core';
 import type { QueryClient } from '@tanstack/react-query';
 import { api, errCode, errMsg, type PromptQueueAction, type TerminalRef, type TerminalSplit } from './api';
 import type { Citation } from './citations';
+import { startOfDay } from './noteSchedule';
 import { qk, sessionListQuery, sideChatsQuery } from './queries';
 import { isLastInWorktree } from './sessions';
 import { focusMessageBox, toggleSidebar } from './sidebarShortcuts';
@@ -13,6 +14,27 @@ import { addComposerCitation, clearComposerDraft, giveComposerDraft, moveCompose
 import { toast } from '@/components/ui/toast';
 
 const showError = (error: unknown) => toast(errMsg(error), 'error');
+
+/** Claude writes notes about a text. The first review is on the next day, when the text is no longer fresh in the mind. */
+export async function writeNotes(qc: QueryClient, material: string, model: string) {
+  const notes = await api.noteWrite(material, model, startOfDay(Date.now(), 1));
+  await qc.invalidateQueries({ queryKey: qk.notes });
+  return notes;
+}
+
+/** Writes notes about a passage while the user goes on. `message` is the one that the passage is from. */
+export async function noteDown(qc: QueryClient, passage: string, message = passage) {
+  const ui = useUiStore.getState();
+  toast('Claude is writing a note…');
+  try {
+    const notes = await writeNotes(qc, message === passage ? passage : `# Message\n${message}\n\n# Passage\n${passage}`, ui.notesModel);
+    if (!notes.length) toast('Claude found nothing to remember in this text.');
+    else toast(`${notes.length === 1 ? 'Saved a note.' : `Saved ${notes.length} notes.`} The first review is tomorrow.`, 'info',
+      { label: 'View', run: () => ui.setNoteDialog({ written: notes.map(({ id }) => id) }) });
+  } catch (error) {
+    showError(error);
+  }
+}
 
 export function openInRex(folder: FolderRef | null) {
   if (isTauri()) void api.openInRex(folder).catch(showError);
