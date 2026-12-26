@@ -63,6 +63,10 @@ A row SHALL mark a session that waits for the user, one that works, and one that
 - **WHEN** the agent of a session asks for approval
 - **THEN** its row is marked as waiting for the user, and not as working
 
+#### Scenario: Time of the work
+- **WHEN** the agent of a session works
+- **THEN** its row counts, each second and in place of the time of the session, how long the turn has worked without the waits for the user, also after the app restarts
+
 #### Scenario: Result seen
 - **WHEN** a session finishes while another one is on view, and the user then opens it
 - **THEN** its row is marked as finished until it is opened, and not afterwards

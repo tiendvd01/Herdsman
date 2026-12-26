@@ -170,6 +170,8 @@ export interface Session {
   folder_missing: boolean;
   /** End of the last finished turn. */
   completed_at: number | null;
+  /** Start of the turn while the agent works, moved on by the time it waited for the user. */
+  working_since?: number | null;
   created_at: number;
   updated_at: number;
   ended_at: number | null;

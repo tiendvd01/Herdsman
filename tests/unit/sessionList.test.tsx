@@ -241,6 +241,18 @@ describe('rows', () => {
     expect(await marks()).toEqual(['Asleep']);
   });
 
+  it('counts how long the agent has worked in place of the time, until it stops or waits', async () => {
+    list({ title: 'First', status: 'working', completed_at: NOW - 5 * MINUTE });
+    sessions[0].working_since = Date.now() - 125_000;
+    renderSidebar();
+    expect((await row('First')).getByText(/^2m \ds$/)).toBeTruthy();
+    expect((await row('First')).queryByText('5m')).toBeNull();
+    await waitFor(async () => expect((await row('First')).getByText('2m 6s')).toBeTruthy(), { timeout: 2000 });
+    setStatus('s1', { state: 'blocked' });
+    expect((await row('First')).queryByText(/^2m/)).toBeNull();
+    expect((await row('First')).getByText('5m')).toBeTruthy();
+  });
+
   it('keeps the mark of a turn that the user has not seen when the session sleeps', async () => {
     list({ title: 'First' });
     renderSidebar();

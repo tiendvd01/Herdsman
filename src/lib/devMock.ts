@@ -61,7 +61,7 @@ const S = (id: string, project: Pick<Project, 'id' | 'path'>, title: string | nu
 const SESSIONS = [
   // No model set, like a fresh session on the engine default.
   S('s1', P, 'Draw the login flow', 'blocked', { model: null, completed_at: now - 12 * 6e4 }, FIX_LOGIN),
-  S('s2', P, 'Write e2e tests', 'working', { permission_mode: 'accept_edits', created_at: now - 40 * 6e4 }, FIX_LOGIN),
+  S('s2', P, 'Write e2e tests', 'working', { permission_mode: 'accept_edits', created_at: now - 40 * 6e4, working_since: now - 154e3 }, FIX_LOGIN),
   S('s3', P, 'Split the store', 'idle', { permission_mode: 'bypass', completed_at: now - 17e4 }),
   S('codex-reasoning', P, 'Review store changes', 'idle', { engine: 'codex', model: 'codex-preview', completed_at: now - 3 * 36e5 }),
   S('s6', P, 'Rework the settings page', 'blocked'),
@@ -304,6 +304,7 @@ export function installDevMock() {
   const say = (session: Session, state: SessionStatus, event: Record<string, unknown>) => {
     const ev = { seq: ++mockSeq, ts: Date.now(), ...event };
     (extraEvents[session.id] ??= []).push(ev);
+    if (session.status !== state) session.working_since = state === 'working' ? ev.ts : null;
     session.status = state;
     if (state === 'idle') Object.assign(session, { completed_at: ev.ts, completion_seq: ev.seq });
     void emit('session:events', { session_id: session.id, events: [ev, { seq: ++mockSeq, ts: ev.ts, type: 'status', state, kind: null }] });

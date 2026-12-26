@@ -44,6 +44,7 @@ pub async fn session_checkout_peers(st: St<'_>, project_id: String, session_id: 
 pub(super) fn with_completion(st: &AppState, mut session: Session) -> Session {
     let log = st.session_dir(&session.id).join("events.ndjson");
     session.completed_at = agent::last_turn_completed_at(&log);
+    session.working_since = (session.status == "working").then(|| agent::working_since(&log)).flatten();
     // A settled session has no agent to wake, whatever its log says.
     session.asleep = session.listed && session.status == "done" && agent::asleep_in_log(&log);
     if session.status == "idle" || session.asleep {
