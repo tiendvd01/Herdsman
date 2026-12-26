@@ -142,6 +142,9 @@ beforeAll(() => {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  // Without a layout the conversation shows no messages.
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(120);
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800);
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(qk.sessionList, [other]);
   useDrafts.setState(new Map(), true);
@@ -475,7 +478,7 @@ describe('a new worktree', () => {
     await waitFor(() => expect(place()).toEqual({ kind: 'project' }));
   });
 
-  it('shows the steps of the start and keeps the message when the user cancels', async () => {
+  it('lists what the start has to do, and keeps the message when the user cancels', async () => {
     let fail!: (error: object) => void;
     vi.mocked(api.sessionCreate).mockReturnValue(new Promise((_, reject) => { fail = reject; }));
     vi.mocked(api.sessionCreateCancel).mockResolvedValue(true);
@@ -488,14 +491,18 @@ describe('a new worktree', () => {
       const ui = useUiStore.getState();
       ui.setNewSession(startId!, { steps: { ...ui.newSessions[startId!]!.steps, [step]: { state, detail } } });
     });
+    const steps = () => within(screen.getByRole('status', { name: 'Starting the thread' })).getAllByRole('listitem').map((item) => item.textContent);
+    expect(steps()).toEqual(['Name the branch', 'Fetch origin/main', 'Create the worktree', 'Start the agent']);
+    // The message is in the conversation already, and no longer in the box.
+    expect(screen.getByText(/Add a regression test/)).toBeTruthy();
+    expect(message().value).toBe('');
     step('name', 'running', '');
     step('fetch', 'warning', 'Could not fetch origin/main.');
-    const steps = () => within(screen.getByRole('status', { name: 'Starting the thread' })).getAllByRole('listitem').map((item) => item.textContent);
-    expect(steps()).toEqual(['Naming the branch…', 'Could not fetch origin/main.']);
+    expect(steps()).toEqual(['Naming the branch…', 'Could not fetch origin/main.', 'Create the worktree', 'Start the agent']);
     step('name', 'done', 'fix/login');
     step('worktree', 'running', 'fix/login');
-    expect(steps()).toEqual(['Named the branch fix/login', 'Could not fetch origin/main.', 'Creating the worktree…']);
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(steps()).toEqual(['Named the branch fix/login', 'Could not fetch origin/main.', 'Creating the worktree…', 'Start the agent']);
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
     expect(api.sessionCreateCancel).toHaveBeenCalledWith(startId);
     await act(async () => { fail({ code: 'cancelled', message: 'The start was cancelled.' }); });
     expect(message().value).toBe('Continue login\nAdd a regression test');
@@ -504,11 +511,11 @@ describe('a new worktree', () => {
 
     // Nothing of the last start is left, and an agent that starts cannot be cancelled.
     await send();
-    expect(screen.queryByRole('list')).toBeNull();
+    expect(steps()).toEqual(['Name the branch', 'Fetch origin/main', 'Create the worktree', 'Start the agent']);
     step('worktree', 'done', 'fix/login');
     step('agent', 'running', '');
-    expect(steps()).toEqual(['Created the worktree', 'Starting the agent…']);
-    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    expect(steps().slice(2)).toEqual(['Created the worktree', 'Starting the agent…']);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Stop' }).disabled).toBe(true);
   });
 });
 
@@ -520,13 +527,15 @@ describe('the start', () => {
     writeMessage();
     await send();
     expect(await screen.findByText('Starting the thread…')).toBeTruthy();
-    expect(message().disabled).toBe(true);
-    expect(placeButton().disabled).toBe(true);
-    expect(sendButton().disabled).toBe(true);
+    expect(message().readOnly).toBe(true);
+    expect(message().value).toBe('');
+    expect(screen.getByText(/Add a regression test/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Where to run/ })).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Stop' }).disabled).toBe(true);
     // Still locked when the user comes back to the chat, and then goes to another session.
     cleanup();
     renderChat();
-    expect(message().disabled).toBe(true);
+    expect(message().readOnly).toBe(true);
     cleanup();
     act(() => { useUiStore.getState().showSession('p1', 'other'); });
     await act(async () => { finish(created); });
@@ -838,7 +847,7 @@ describe('the message box', () => {
     type('/review');
     await listed();
     await send();
-    await waitFor(() => expect(message().disabled).toBe(true));
+    await waitFor(() => expect(message().readOnly).toBe(true));
     expect(screen.queryByRole('listbox')).toBeNull();
     expect(commandsButton().disabled).toBe(true);
   });

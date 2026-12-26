@@ -39,7 +39,6 @@ The system SHALL keep the message for a coordinator whose agent is not running, 
 #### Scenario: Coordinator asleep
 - **WHEN** a worker ends while its coordinator sleeps
 - **THEN** the coordinator wakes with its earlier conversation and gets the message, without the user
-- **AND** its conversation shows the steps of the start
 
 #### Scenario: Herdsman was restarted
 - **WHEN** Herdsman closes after a worker ended and before its coordinator was woken

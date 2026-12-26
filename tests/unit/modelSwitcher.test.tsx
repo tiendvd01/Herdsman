@@ -394,24 +394,27 @@ describe('ModelSwitcher', () => {
     expect(screen.queryByRole('option')).toBeNull();
   });
 
-  it('wakes a sleeping agent once when the picker opens, and asks it for nothing before', async () => {
+  it('lists the models for a sleeping agent without waking it, and wakes it for a choice', async () => {
     const wake = vi.fn(async () => {});
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const view = (onWake?: () => Promise<void>) => (
+    const view = (
       <QueryClientProvider client={qc}>
-        <TooltipProvider><ModelSwitcher session={testSession({ model: 'claude-opus-5-5' })} mode="ask" onWake={onWake} /></TooltipProvider>
+        <TooltipProvider><ModelSwitcher session={testSession({ model: 'claude-opus-5-5' })} mode="ask" asleep onWake={wake} /></TooltipProvider>
       </QueryClientProvider>
     );
-    const { rerender } = render(view(wake));
+    vi.mocked(api.modelCatalog).mockResolvedValue({ models: MODELS, current: 'haiku', default_model: 'claude-opus-5-5' } as never);
+    render(view);
     await act(async () => {});
     expect(api.sessionListModels).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: /^Model:/ }));
-    expect(wake).toHaveBeenCalledOnce();
+    const options = await screen.findAllByRole('option');
+    expect(options).toHaveLength(MODELS.length);
+    expect(wake).not.toHaveBeenCalled();
     expect(api.sessionListModels).not.toHaveBeenCalled();
-    // Awake, the open picker lists the models of the agent.
-    rerender(view());
-    expect(await screen.findAllByRole('option')).toHaveLength(MODELS.length);
+    fireEvent.click(options.find((option) => option.getAttribute('aria-selected') !== 'true')!);
+    await waitFor(() => expect(api.sessionSetModel).toHaveBeenCalledOnce());
     expect(wake).toHaveBeenCalledOnce();
+    expect(wake.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(api.sessionSetModel).mock.invocationCallOrder[0]);
   });
 
   it('is disabled when the composer is disabled', () => {

@@ -1,57 +1,42 @@
 // How the start of a session proceeds. It can be cancelled until the agent starts. A wake of a session shows its steps too.
-import { useState } from 'react';
-import { Check, CircleX, TriangleAlert } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { Check, Circle, CircleX, TriangleAlert } from 'lucide-react';
 import { Spinner } from '@/components/ui/spinner';
-import { toast } from '@/components/ui/toast';
-import { api, errMsg } from '@/lib/api';
 import type { Session } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import type { NewSession, StartStep, StepState, WakeStep } from '@/stores/useUiStore';
 
-const LABELS: [StartStep, (detail: string) => string, (detail: string) => string][] = [
-  ['name', () => 'Naming the branch…', (branch) => `Named the branch ${branch}`],
-  ['fetch', (base) => `Fetching ${base}…`, (base) => `Fetched ${base}`],
-  ['worktree', () => 'Creating the worktree…', () => 'Created the worktree'],
-  ['agent', () => 'Starting the agent…', () => ''],
+export const STARTING = 'Starting the thread…';
+
+/** Per step: what it will do, does and did. */
+const LABELS: [StartStep, (detail: string) => [string, string, string]][] = [
+  ['name', (branch) => ['Name the branch', 'Naming the branch…', `Named the branch ${branch}`]],
+  ['fetch', (base) => [`Fetch ${base}`, `Fetching ${base}…`, `Fetched ${base}`]],
+  ['worktree', () => ['Create the worktree', 'Creating the worktree…', 'Created the worktree']],
+  ['agent', () => ['Start the agent', 'Starting the agent…', 'Started the agent']],
 ];
 
-export function StartSteps({ chat, steps }: { chat: string; steps: NewSession['steps'] }) {
-  const [cancelling, setCancelling] = useState(false);
-  const shown = LABELS.flatMap(([step, running, done]) => {
-    const { state, detail } = steps[step] ?? {};
-    return state && detail !== undefined ? [{ step, state, text: state === 'warning' ? detail : (state === 'done' ? done : running)(detail) }] : [];
-  });
-  // In the project folder there is nothing to do but to start the agent.
-  if (!shown.some(({ step }) => step !== 'agent')) {
-    return <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner /> Starting the thread…</p>;
-  }
-
-  async function cancel() {
-    setCancelling(true);
-    try {
-      if (!await api.sessionCreateCancel(chat)) setCancelling(false);
-    } catch (error) {
-      setCancelling(false);
-      toast(errMsg(error), 'error');
-    }
-  }
-
-  return (
-    <div className="flex max-w-full flex-col items-center gap-4">
-      <StepList label="Starting the thread" shown={shown} />
-      {!steps.agent && <Button size="sm" variant="outline" disabled={cancelling} onClick={() => void cancel()}>{cancelling ? 'Cancelling…' : 'Cancel'}</Button>}
-    </div>
-  );
+/** What the start of a thread in a new worktree has to do, in full from its first moment, so that the list keeps its height. */
+export function StartSteps({ steps }: { steps: NewSession['steps'] }) {
+  return <StepList label="Starting the thread" shown={LABELS.flatMap(([step, label]) => {
+    const { state, detail } = steps[step] ?? { state: 'waiting' as const, detail: '' };
+    if (!steps[step] && step !== 'agent') return [];
+    const [todo, doing, did] = label(detail);
+    return [{ step, state, text: state === 'warning' ? detail : state === 'waiting' ? todo : state === 'done' ? did : doing }];
+  })} />;
 }
+
+export const engineStart = ({ engine, engine_session_id: thread }: Session) => engine === 'codex'
+  ? thread ? 'Resuming the Codex session' : 'Starting Codex'
+  : thread ? 'Resuming the Claude session' : 'Starting Claude';
+
+/** What a thread shows in the place of "Working" until its agent works. */
+export interface Starting { label: string; steps?: NewSession['steps'] }
 
 const WAKE_LABELS: [WakeStep, (session: Session, detail: string) => string][] = [
   ['folder', (_, detail) => detail === 'worktree' ? 'Making the worktree again' : detail === 'project' ? 'Going on in the project folder' : 'Finding the folder'],
   ['terminal', () => 'Starting the hc terminal'],
   ['agent', () => 'Starting the agent'],
-  ['engine', ({ engine, engine_session_id: thread }) => engine === 'codex'
-    ? thread ? 'Resuming the Codex session' : 'Starting Codex'
-    : thread ? 'Resuming the Claude session' : 'Starting Claude'],
+  ['engine', engineStart],
 ];
 
 /** The steps of the start of the agent of a session, each checked when done; a failed one says why. */
@@ -73,6 +58,7 @@ function StepList({ label, shown }: { label: string; shown: { step: string; stat
           <li key={step} className="flex items-start gap-2">
             <span className="flex h-5 w-4 shrink-0 items-center justify-center">
               {state === 'running' ? <Spinner className="text-st-working" /> : state === 'done' ? <Check aria-hidden="true" className="size-4 text-st-done" />
+                : state === 'waiting' ? <Circle aria-hidden="true" className="size-3 text-muted-foreground" />
                 : state === 'failed' ? <CircleX aria-label="Failed" className="size-4 text-destructive" />
                 : <TriangleAlert aria-label="Warning" className="size-4 text-warn-icon" />}
             </span>

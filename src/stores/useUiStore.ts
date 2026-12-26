@@ -27,7 +27,7 @@ export type StartStep = 'name' | 'fetch' | 'worktree' | 'agent';
 /** A step of the start of a session that sleeps or whose agent stopped. */
 export type WakeStep = 'folder' | 'terminal' | 'agent' | 'engine';
 export interface StepState {
-  state: 'running' | 'done' | 'warning' | 'failed';
+  state: 'waiting' | 'running' | 'done' | 'warning' | 'failed';
   detail: string;
 }
 

@@ -32,6 +32,7 @@ import {
   AttachmentGroup, AttachmentMedia, AttachmentTitle, AttachmentTrigger,
 } from '@/components/ui/attachment';
 import { Badge } from '@/components/ui/badge';
+import { useModelCatalog } from './ModelPicker';
 import { ModelSwitcher, useModelList } from './ModelSwitcher';
 import { findModel } from '@/lib/model';
 import { PromptQueue } from './PromptQueue';
@@ -249,9 +250,31 @@ type Launch = {
   folder: Folder & { worktree?: string };
   /** Has the commands that the agent will have. */
   catalog: UseQueryResult<{ commands?: SlashCommandInfo[] }>;
+  /** Ends the start, while that is still possible. */
+  onCancel?: () => void;
   /** Takes over the draft. Missing while nothing can be sent. */
   onSend?: (prompt: Extract<PromptQueueAction, { kind: 'enqueue' }>) => void;
 };
+
+/** Resolves once the conversation shows the message behind its compaction, or no longer has it. */
+function compactionShows(sessionId: string, id: string) {
+  const { showWaitingPrompt } = useSessionStore.getState();
+  return new Promise<void>((resolve) => {
+    const settled = () => {
+      const sending = useSessionStore.getState().sendingPrompts[sessionId];
+      return sending?.id !== id || !!sending.waits?.shown;
+    };
+    if (settled()) return resolve();
+    // Claude seldom takes this long to say that it compacts.
+    const timer = setTimeout(() => showWaitingPrompt(sessionId, id), 1500);
+    const stop = useSessionStore.subscribe(() => {
+      if (!settled()) return;
+      clearTimeout(timer);
+      stop();
+      resolve();
+    });
+  });
+}
 
 function promptAttachments(images: DraftAttachment[]) {
   const files = images.filter((file) => !file.url).map(({ name, data_b64 }) => ({ name, data_b64 }));
@@ -327,7 +350,9 @@ export function Composer({
     ? modelList?.context_window : undefined;
   const contextWindow = currentWindow ?? modelOption?.context_window;
   const qc = useQueryClient();
-  const draft = useDrafts((drafts) => drafts.get(sessionId) ?? emptyDraft);
+  const starting = !!launch && !!disabled;
+  // A sent message shows in the conversation. Its draft stays until the session has it, and comes back when the start fails.
+  const draft = useDrafts((drafts) => (!starting && drafts.get(sessionId)) || emptyDraft);
   const ta = useRef<HTMLTextAreaElement>(null);
   const typedAt = useRef(0);
   const questionEndedAt = useRef(0);
@@ -360,6 +385,7 @@ export function Composer({
     updateDraft(sessionId, (current) => ({ ...current, images: update(current.images) }));
   const [preview, setPreview] = useState<ImageSelection | null>(null);
   const [sending, setSending] = useState(false);
+  const [waits, setWaits] = useState(false);
   const [readingAttachments, setReadingAttachments] = useState(0);
   const [stopping, setStopping] = useState(false);
   const sendInFlight = useRef(false);
@@ -383,7 +409,8 @@ export function Composer({
   });
   const steerable = !launch && !onNeedResume && status === 'working' && !!activeTurnId && (engine === 'codex' || engine === 'claude');
   const usageLimit = useSessionStore((state) => state.sessions[sessionId]?.usageLimit);
-  const compactsIdle = useProvider(session?.provider_id, engine).compact_idle;
+  const provider = useProvider(session?.provider_id, engine);
+  const compactsIdle = provider.compact_idle;
   const contextUsed = useSessionStore((state) => state.sessions[sessionId]?.contextTokens?.used) ?? 0;
   const turnEndedAt = useSessionStore((state) => state.sessions[sessionId]?.turnEndedAt);
   /** The choice of the user for the next message. */
@@ -395,7 +422,6 @@ export function Composer({
   const outcomes = useSessionStore((state) => state.sessions[sessionId]?.submissions);
   const changingReasoning = useIsMutating({ mutationKey: ['reasoning-effort', sessionId] }) > 0;
   /** The message is on its way into a new session, so the menus must not change it. */
-  const starting = !!launch && !!disabled;
   const typedSlash = text.startsWith('/') && !/\s/.test(text);
   const typedSkill = engine === 'codex' && text.startsWith('$') && !/\s/.test(text);
   const clearCommand = images.length === 0 && !/[\r\n]/.test(text)
@@ -430,7 +456,10 @@ export function Composer({
     staleTime: 30_000,
     retry: (n, e) => errCode(e) !== 'unsupported' && n < 1,
   });
-  const commands = launch?.catalog ?? agentCommands;
+  const menuWanted = typedSlash || typedSkill || slashOpen;
+  // To open the menu is no reason to wake an agent.
+  const sleepingCommands = useModelCatalog(session?.project_id ?? null, provider, asleep && menuWanted);
+  const commands = launch?.catalog ?? (asleep ? sleepingCommands : agentCommands);
   const engineCommands = commands.data?.commands;
   const sessionCommand = SESSION_COMMAND.exec(text.trim());
   /** Whether the user can open side chats from here. */
@@ -447,6 +476,7 @@ export function Composer({
   const canCompactFirst = engine === 'claude' && compactsIdle && !queueOnSend && !runsAtOnce && contextUsed >= LARGE_CONTEXT
     && !!turnEndedAt && Date.now() - turnEndedAt >= CACHE_MS;
   const compactsFirst = canCompactFirst && !keepHistory;
+  const waitingId = useSessionStore((s) => s.sendingPrompts[sessionId]?.waits && s.sendingPrompts[sessionId]?.id);
   const submitLabel = steersOnSubmit ? 'Steer' : queuesOnSubmit ? 'Queue message' : compactsFirst ? 'Compact and send' : 'Send';
   // The session that comes on view takes the focus in its message box.
   // The box is disabled while a new session opens, so retry once it becomes usable.
@@ -492,16 +522,12 @@ export function Composer({
     ...sideCommands,
     ...engine === 'claude' && !queueOnSend && session && !changedAgent(session) ? [FORK] : [],
   ];
-  const menuShown = !starting && (typedSlash || typedSkill || slashOpen);
+  const menuShown = !starting && menuWanted;
   const { refetch: refetchCommands } = commands;
-  const wake = useRef(onNeedResume);
-  wake.current = onNeedResume;
-  // Pick up skills added mid-session when the menu opens (cached for 30s). A sleeping agent wakes for them.
-  // A CLI has to start to answer for a new session, so there an answer counts until it is stale.
+  // Pick up skills added mid-session when the menu opens (cached for 30s).
+  // A CLI has to start to answer for a new session or a sleeping agent, so there an answer counts until it is stale.
   useEffect(() => {
-    if (!menuShown || (launch && !commands.isStale)) return;
-    if (!asleep) void refetchCommands({ cancelRefetch: false });
-    else void wake.current?.().catch((error) => toast(errMsg(error), 'error'));
+    if (menuShown && !asleep && !(launch && !commands.isStale)) void refetchCommands({ cancelRefetch: false });
   }, [asleep, menuShown, refetchCommands]);
   const slash = starting ? [] : typedSlash || typedSkill ? all.filter((s) => {
     const prefix = typedSlash && s.cmd.startsWith('$') ? '$' + text.slice(1) : text;
@@ -624,7 +650,10 @@ export function Composer({
       return;
     }
     if (launch) {
-      launch.onSend?.({ kind: 'enqueue', message_id: crypto.randomUUID(), text: withCitations(body, citations), ...promptAttachments(images) });
+      const id = crypto.randomUUID();
+      const outgoingText = withCitations(body, citations);
+      useSessionStore.getState().startSendingPrompt(sessionId, { id, text: outgoingText, attachments: sendingAttachments(images) });
+      launch.onSend?.({ kind: 'enqueue', message_id: id, text: outgoingText, ...promptAttachments(images) });
       return;
     }
     // /clear closes this session, and its tabs with it.
@@ -642,11 +671,15 @@ export function Composer({
       ? previous?.text === outgoingText && previous.images === images ? previous.id : crypto.randomUUID()
       : undefined;
     const { startSendingPrompt, finishSendingPrompt } = useSessionStore.getState();
-    // Behind a compaction, the message shows in the queue.
-    if (id && !queueOnSend && !compactsFirst && !useSessionStore.getState().sendingPrompts[sessionId]) {
-      startSendingPrompt(sessionId, {
-        id, text: outgoingText, attachments: sendingAttachments(images),
-      });
+    const prompt = { text: outgoingText, attachments: sendingAttachments(images) };
+    if (id && !queueOnSend && !compactsFirst && !useSessionStore.getState().sendingPrompts[sessionId]) startSendingPrompt(sessionId, { id, ...prompt });
+    // While a sleeping agent starts, the next message can be written.
+    const sentAhead = asleep && !!onNeedResume && !!id && !compactsFirst;
+    // Behind a compaction, the message stays in the box until the conversation shows that Claude compacts.
+    setWaits(!!id && compactsFirst);
+    if (sentAhead) {
+      updateDraft(sessionId, (current) => current === draft ? emptyDraft : current);
+      setExpanded(false);
     }
     try {
       if (id) onSend?.();
@@ -668,13 +701,17 @@ export function Composer({
           await api.sessionPrompt(sessionId, body, attachments.images);
         } else if (id) {
           // The agent works on it before this returns, so the message waits until the compaction ends.
-          if (compactsFirst) await api.sessionPrompt(sessionId, '/compact', []);
+          if (compactsFirst) {
+            startSendingPrompt(sessionId, { id, ...prompt, waits: {} });
+            await api.sessionPrompt(sessionId, '/compact', []);
+          }
           queuedDrafts.set(sessionId, { text: outgoingText, images, citations, id });
           await api.sessionPromptQueue(sessionId, {
             kind: 'enqueue', message_id: id, text: outgoingText, ...attachments,
           });
           queuedDrafts.delete(sessionId);
           setKeepHistory(false);
+          if (compactsFirst) await compactionShows(sessionId, id);
           if (!useSessionStore.getState().sessions[sessionId]) finishSendingPrompt(sessionId, id);
         }
         void qc.invalidateQueries({ queryKey: qk.allSessions });
@@ -685,10 +722,16 @@ export function Composer({
       }
     } catch (e) {
       if (id) finishSendingPrompt(sessionId, id);
+      // It goes back in front of what was written since.
+      if (sentAhead) updateDraft(sessionId, (current) => current === emptyDraft ? draft : {
+        ...current, text: [draft.text, current.text].filter(Boolean).join('\n\n'),
+        images: [...draft.images, ...current.images], citations: [...draft.citations, ...current.citations],
+      });
       toast(errMsg(e), 'error');
     } finally {
       sendInFlight.current = false;
       setSending(false);
+      setWaits(false);
       if (!forkFromMessage) ta.current?.focus();
     }
   }
@@ -755,6 +798,8 @@ export function Composer({
     } catch (error) {
       if (useSessionStore.getState().sessions[sessionId]?.submissions[id]?.status === 'accepted') return;
       finishSendingPrompt(sessionId, id);
+      // The user took it back.
+      if (errCode(error) === 'steer_cancelled') return;
       if (['steer_unconfirmed', 'timeout', 'sidecar_closed'].includes(errCode(error) ?? '')) {
         restore();
         unconfirmedSteers.add(useDrafts.getState().get(sessionId)!);
@@ -851,13 +896,13 @@ export function Composer({
 
   // Not seen while there is a suggestion: it keeps room for the text and its key over the box, and tells a screen reader of the key.
   const placeholder = suggestion ? `${suggestion} (Tab to use)` : asking ? (asking.question.options.length ? 'Pick an option, or type your own answer…' : 'Type your answer…')
-    : unavailable ?? (launch ? 'Describe a task… type / for commands, @ for files' : status === 'blocked'
+    : unavailable ?? (starting ? `${agentName} is starting…` : launch ? 'Describe a task… type / for commands, @ for files' : status === 'blocked'
     ? `${agentName} is waiting for your answer — your message will be queued…`
     : working
       ? `${agentName} is working — your message will ${steerable ? 'steer it' : 'be queued'}…`
       : `Message ${agentName}… type / for commands, @ for files`);
 
-  const showStop = working && !hasMessage;
+  const showStop = (working || starting) && !hasMessage;
   const reducedMotion = useReduceInterfaceMotion();
 
   return (
@@ -865,7 +910,7 @@ export function Composer({
     // With a question it shares the room with them, because the question can scroll as well.
     <div className={cn('flex min-h-0 flex-col gap-1.5', COLUMN, branch ? 'pb-2' : 'pb-6', expanded || asking ? 'shrink' : 'shrink-[0.0001]')}>
       {!!queue?.entries.length && (
-        <PromptQueue key={sessionId} queue={queue} sessionId={sessionId}
+        <PromptQueue key={sessionId} queue={queue} shown={waitingId} sessionId={sessionId}
           blocked={working || stopping || queueUpdating || !!unavailable} updating={queueUpdating || !!unavailable} ended={!!onNeedResume}
           updateQueue={updateQueue} onSelect={setPreview} />
       )}
@@ -895,7 +940,7 @@ export function Composer({
           </div>
         </div>
       ) : null}
-      {launch && menuShown && commands.isLoading && (
+      {(launch || asleep) && menuShown && commands.isLoading && (
         <p role="status" className="shrink-0 rounded-lg border-[1.5px] border-edge bg-popover px-3 py-2 text-xs text-muted-foreground shadow-sm">Loading commands…</p>
       )}
       {mentions.length ? (
@@ -968,7 +1013,7 @@ export function Composer({
             className="task-sheet-handle"
           />
         ) : null}
-        {!launch && <UsageIndicators sessionId={sessionId} contextWindow={contextWindow}
+        {(!launch || starting) && <UsageIndicators sessionId={sessionId} contextWindow={contextWindow}
           onCompact={engine === 'claude' || engine === 'codex' ? () => void send(true) : undefined}
           compactDisabled={disabled || working || sending} />}
         {citations.length > 0 && (
@@ -1014,8 +1059,8 @@ export function Composer({
             ref={ta}
             rows={2}
             value={text}
-            disabled={asking ? false : disabled}
-            readOnly={asking?.sending}
+            disabled={asking || starting ? false : disabled}
+            readOnly={asking?.sending || starting || waits}
             aria-describedby={asking && `question-${sessionId}`}
             onChange={(e) => {
               setText(e.target.value);
@@ -1026,6 +1071,7 @@ export function Composer({
             }}
             onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
             onPaste={(e) => {
+              if (starting || waits) return;
               const files = [...e.clipboardData.files];
               if (files.some((f) => f.type.startsWith('image/'))) {
                 e.preventDefault();
@@ -1107,9 +1153,9 @@ export function Composer({
             </div>
           )}
         </div>
-        <PromptInputFooter className={launch ? 'items-end' : undefined}>
+        <PromptInputFooter className={launch && !starting ? 'items-end' : undefined}>
           <div className={cn('-my-1 -ml-1 flex min-w-0 flex-1 items-center gap-0.5 px-1 py-1',
-            launch ? 'flex-wrap' : 'overflow-x-auto [scrollbar-width:none]')}>
+            launch && !starting ? 'flex-wrap' : 'overflow-x-auto [scrollbar-width:none]')}>
             <input
               ref={fileRef}
               type="file"
@@ -1151,7 +1197,7 @@ export function Composer({
             </Button></>}
             {session ? (
               <ModelSwitcher session={session} mode={mode} disabled={!onSwitched && (disabled || (!!onNeedResume && !asleep))} busy={working || sending}
-                ended={ended} onSwitched={onSwitched} onWake={asleep ? onNeedResume : undefined} />
+                ended={ended} onSwitched={onSwitched} asleep={asleep} onWake={asleep ? onNeedResume : undefined} />
             ) : launch.controls}
           </div>
           {asking && asking.index > 0 && (
@@ -1176,14 +1222,15 @@ export function Composer({
               </Button>
             </Tooltip>
           )}
-          {working && (
+          {(working || starting) && (
             // It makes room for the button that sends as soon as there is a message.
             <motion.div layout="position" layoutDependency={showStop} transition={interfaceTransition(reducedMotion)} className="shrink-0">
-              <Tooltip content={asking ? 'Stop' : 'Stop (Esc)'}>
+              <Tooltip content={asking || starting ? 'Stop' : 'Stop (Esc)'}>
                 {/* It takes the place of the button that sends, and starts with the look that one had. */}
                 <Button size="icon" className="starting:border-border starting:bg-code starting:text-muted-foreground starting:shadow-none" type="button"
-                  onClick={() => { void interrupt(); ta.current?.focus(); }} disabled={disabled || stopping}
-                  aria-label="Stop" aria-keyshortcuts={asking ? undefined : 'Escape'}>
+                  onClick={() => { if (starting) return launch?.onCancel?.(); void interrupt(); ta.current?.focus(); }}
+                  disabled={starting ? !launch?.onCancel : disabled || stopping}
+                  aria-label="Stop" aria-keyshortcuts={asking || starting ? undefined : 'Escape'}>
                   <Square aria-hidden="true" fill="currentColor" />
                 </Button>
               </Tooltip>

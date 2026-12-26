@@ -6,6 +6,8 @@ import type { AccountUsageSnapshot, ActivityKind, ActivityStatus, ActivityStep, 
 import { modelLabel } from '@/lib/model';
 
 /** An agent and the ID of its provider. */
+import type { NewSession } from './useUiStore';
+
 type Agent = { engine: Engine; provider: string };
 
 export type Item =
@@ -77,6 +79,8 @@ export interface SessionView extends Partial<Agent> {
   /** What the user may want to write next, until a turn starts. */
   suggestion?: string;
   submissions: Record<string, { status: 'accepted' | 'rejected' | 'unknown'; message?: string }>;
+  /** Herdsman put the agent to sleep, so its next start is not one that the user asked for. */
+  asleep?: boolean;
   loaded: boolean;
   /** The log was read to its end. Before that, a request can look open that a later event closes. */
   synced?: boolean;
@@ -111,12 +115,19 @@ interface EventBatchMeta {
   clearStreaming?: boolean;
 }
 
-type SendingPrompt = { id: string; text: string; attachments: ChatAttachment[]; source?: string };
+type SendingPrompt = {
+  id: string; text: string; attachments: ChatAttachment[]; source?: string;
+  /** For the first message of a thread: how far its start is. */
+  steps?: NewSession['steps'];
+  /** Claude compacts the conversation before it gets this one. `queued` once the agent holds it, `shown` once the compaction is in the conversation. */
+  waits?: { queued?: boolean; shown?: boolean };
+};
 
 interface State {
   sendingPrompts: Record<string, SendingPrompt>;
   startSendingPrompt: (sid: string, prompt: SendingPrompt) => void;
   finishSendingPrompt: (sid: string, id: string) => void;
+  showWaitingPrompt: (sid: string, id: string) => void;
   sessions: Record<string, SessionView>;
   /** Hạn mức 5h/tuần thuộc tài khoản: lấy snapshot từ poll riêng của từng provider. */
   limits: Partial<Record<string, Partial<Record<keyof UsageLimits, LimitWindow & { ts: number }>>>>;
@@ -131,7 +142,8 @@ export function selectSendingPrompt(state: State, sid: string) {
   const queue = view?.closed ? undefined : view?.promptQueue;
   const head = queue?.entries[0];
   if (head && head.id === queue?.immediate_id && !queue.reason && head.state !== 'uncertain') return head;
-  return state.sendingPrompts[sid];
+  const sending = state.sendingPrompts[sid];
+  return sending?.waits && !sending.waits.shown ? undefined : sending;
 }
 
 /** What the log says of the agent. After a switch that failed, its last words are those of a provider that the session does not have. */
@@ -208,7 +220,7 @@ export function applyEvent(v: SessionView, ev: AgentEvent) {
           }
         }
       }
-      if (ev.resumed && v.items.length && (v.switchSeq == null || v.switchSeq !== v.lastSeq)) v.items.push({ kind: 'notice', key, tone: 'info', text: 'Agent resumed — the conversation continues.', ts: ev.ts });
+      if (ev.resumed && !v.asleep && v.items.length && (v.switchSeq == null || v.switchSeq !== v.lastSeq)) v.items.push({ kind: 'notice', key, tone: 'info', text: 'Agent resumed — the conversation continues.', ts: ev.ts });
       break;
     case 'agent_switched': {
       const to = agentOf(ev.to, ev.to_provider_id);
@@ -432,6 +444,7 @@ export function applyEvent(v: SessionView, ev: AgentEvent) {
       break;
     case 'status':
       v.status = ev.state;
+      v.asleep = ev.state === 'done' && ev.kind === 'asleep';
       if (ev.state === 'working') {
         delete v.suggestion;
         v.turnStartedAt ??= ev.ts;
@@ -542,6 +555,10 @@ export const useSessionStore = create<State>()(
       finishSendingPrompt: (sid, id) => set((s) => {
         if (s.sendingPrompts[sid]?.id === id) delete s.sendingPrompts[sid];
       }),
+      showWaitingPrompt: (sid, id) => set((s) => {
+        const sending = s.sendingPrompts[sid];
+        if (sending?.id === id && sending.waits) sending.waits.shown = true;
+      }),
       limits: {},
       applyLimits: (provider, snapshot) => set((s) => applyLimits(s, provider, snapshot)),
       applyEvents: (sid, events, meta) => {
@@ -557,7 +574,13 @@ export const useSessionStore = create<State>()(
             if (ev.seq != null && ev.seq <= v.lastSeq) continue;
             applyEvent(v, ev);
             const sending = s.sendingPrompts[sid];
-            if (sending && (
+            if (sending?.waits && ev.type === 'activity_status' && ev.label === 'Compacting context') sending.waits.shown = true;
+            else if (sending?.waits && ev.type === 'prompt_queue') {
+              const holds = ev.entries.some(({ id }) => id === sending.id);
+              // A queue that has stopped says why and offers what to do. Until then the conversation shows the message.
+              if (holds ? ev.reason : sending.waits.queued) delete s.sendingPrompts[sid];
+              else sending.waits.queued = holds;
+            } else if (sending && (
               (ev.type === 'prompt_queue' && ev.entries.some(({ id }) => id === sending.id)) ||
               ((ev.type === 'user_message' || ev.type === 'prompt_submission') && ev.submission_id === sending.id)
             )) delete s.sendingPrompts[sid];

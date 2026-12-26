@@ -10,11 +10,12 @@ import { ShortcutHint, Tooltip } from '@/components/ui/tooltip';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { effectiveShortcut, shortcutLabel, useShortcutBindings } from '@/lib/keyboardShortcuts';
 import { useSessionList, useWorktrees } from '@/lib/queries';
-import { sessionPlace, sessionTitle, useSeen, useView } from '@/lib/sessions';
+import { sessionPlace, sessionTitle, useNewSessionChats, useSeen, useView } from '@/lib/sessions';
 import { toggleSidebar } from '@/lib/sidebarShortcuts';
 import type { Session } from '@/lib/types';
 import { useDetailsBeside } from '@/lib/useLayoutWidths';
 import { cn } from '@/lib/utils';
+import { useSessionStore } from '@/stores/useSessionStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { NewSessionChat } from './NewSessionChat';
 import { SessionDetails } from './SessionDetails';
@@ -24,6 +25,9 @@ export function SessionPane({ visible = true }: { visible?: boolean }) {
   const { project, session, folder, view } = useView();
   const { data: worktrees } = useWorktrees(session?.worktree ? session.project_id : null);
   const beside = useDetailsBeside();
+  const chat = useNewSessionChats(project?.id ?? '').current;
+  /** The first message of a thread that starts, which names it. */
+  const first = useSessionStore((s) => session === null ? s.sendingPrompts[chat]?.text : undefined);
 
   return (
     <>
@@ -32,12 +36,12 @@ export function SessionPane({ visible = true }: { visible?: boolean }) {
         {session?.coordinator_id && <CoordinatorCrumb key={session.id} sessionId={session.id} />}
         {session !== undefined && (
           <h1 className="min-w-0 font-display text-[17px] font-extrabold">
-            <TruncatedText className="block truncate">{session ? sessionTitle(session) : 'New thread'}</TruncatedText>
+            <TruncatedText className="block truncate">{session ? sessionTitle(session) : first?.trim().slice(0, 80) || 'New thread'}</TruncatedText>
           </h1>
         )}
         {session && <>
           {/* A worker has its branch below the message box too, and its title needs the room more. */}
-          <EarTag className={cn('max-w-[40%] shrink-0', session.coordinator_id && '@max-[40rem]/title:hidden')}>{sessionPlace(session, worktrees)}</EarTag>
+          <EarTag className={cn('max-w-[40%] shrink-0 appear', session.coordinator_id && '@max-[40rem]/title:hidden')}>{sessionPlace(session, worktrees)}</EarTag>
           <SessionMenu key={session.id} session={session} onView />
         </>}
         <span className="flex-1" />

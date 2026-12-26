@@ -92,7 +92,8 @@ export function ModePicker({ engine, mode, modes, defaultMode, onMode, children 
   );
 }
 
-export function ModeSwitcher({ session, mode }: { session: Session; mode: PermissionMode }) {
+/** `onWake`: the agent sleeps, and a choice wakes it. */
+export function ModeSwitcher({ session, mode, onWake }: { session: Session; mode: PermissionMode; onWake?: () => Promise<void> }) {
   const qc = useQueryClient();
   const [confirm, setConfirm] = useState(false);
   const focused = useRef<HTMLElement | null>(null);
@@ -100,6 +101,7 @@ export function ModeSwitcher({ session, mode }: { session: Session; mode: Permis
 
   async function setMode(m: PermissionMode, confirmBypass = false) {
     try {
+      await onWake?.();
       await api.sessionSetPermissionMode(session.id, m, confirmBypass);
       qc.invalidateQueries({ queryKey: qk.allSessions });
     } catch (e) {

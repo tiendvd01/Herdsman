@@ -2,21 +2,23 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Composer, useDrafts } from '@/components/composer/Composer';
+import { BranchLabel } from '@/components/composer/BranchPicker';
 import { ModelPicker, useModelCatalog } from '@/components/composer/ModelPicker';
 import { ModePicker, modesFor } from '@/components/composer/ModeSwitcher';
-import { COLUMN } from '@/components/conversation/MessageList';
+import { COLUMN, MessageList } from '@/components/conversation/MessageList';
 import { Button } from '@/components/ui/button';
+import { toast } from '@/components/ui/toast';
 import { startSession } from '@/lib/actions';
-import { api } from '@/lib/api';
+import { api, errMsg } from '@/lib/api';
 import { findModel } from '@/lib/model';
 import { useNewSessionChats } from '@/lib/sessions';
 import type { PermissionMode, Project, Provider } from '@/lib/types';
 import { cn } from '@/lib/utils';
-import { chatProvider, isOn, TURN_ON, useProviderStore } from '@/stores/useProviderStore';
+import { chatProvider, ENGINE_LABEL, isOn, TURN_ON, useProviderStore } from '@/stores/useProviderStore';
 import { NEW_SESSION, useUiStore, type NewSession } from '@/stores/useUiStore';
 import { HerdDrawing } from './HerdDrawing';
+import { STARTING } from './StartSteps';
 import { BasePicker, PlacePicker, usePlace } from './PlacePicker';
-import { StartSteps } from './StartSteps';
 
 /** What the user last chose in a session of this provider. */
 const useSaved = ({ id, engine }: Provider, choice: 'permission_mode' | 'reasoning_effort') => useQuery({
@@ -64,19 +66,30 @@ function Chat({ chat, project, visible = true }: { chat: string; project: Projec
     || findModel(model || defaultModel, models)?.reasoning_efforts || [];
   const { place } = where;
   const worktree = place?.kind === 'worktree' ? place.path : undefined;
+  const branch = chosen.steps.worktree?.detail
+    || (where.choice.kind === 'project' ? where.info?.current : where.label);
+  const cancellable = !!chosen.steps.worktree && !chosen.steps.agent;
+  const [cancelling, setCancelling] = useState(false);
+  async function cancel() {
+    setCancelling(true);
+    try {
+      await api.sessionCreateCancel(chat);
+    } catch (error) {
+      toast(errMsg(error), 'error');
+    } finally {
+      setCancelling(false);
+    }
+  }
 
   return (
     <div data-slot="chat" className="flex min-h-0 flex-1 flex-col">
       {/* In a low window the drawing shrinks, and then it goes, so that the text and the message box keep their place. */}
-      <div className="@container-[size] flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-6 py-4 text-center">
-        {starting
-          ? <StartSteps chat={chat} steps={chosen.steps} />
-          : <>
-            <HerdDrawing className="mb-4 hidden min-h-0 w-130 max-w-full [@container(min-height:13rem)]:block" />
-            <h2 className="font-display text-xl leading-tight font-extrabold text-balance [@container(min-height:13rem)]:text-[29px]">What do you want to work on?</h2>
-            <p className="mt-1 max-w-full truncate text-sm text-muted-foreground">{project.name}</p>
-          </>}
-      </div>
+      {starting ? <MessageList sessionId={chat} visible={visible} working={false} starting={{ label: STARTING, steps: chosen.steps }} agentName={ENGINE_LABEL[engine] ?? 'Agent'} />
+      : <div className="@container-[size] flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-6 py-4 text-center">
+        <HerdDrawing className="mb-4 hidden min-h-0 w-130 max-w-full [@container(min-height:13rem)]:block" />
+        <h2 className="font-display text-xl leading-tight font-extrabold text-balance [@container(min-height:13rem)]:text-[29px]">What do you want to work on?</h2>
+        <p className="mt-1 max-w-full truncate text-sm text-muted-foreground">{project.name}</p>
+      </div>}
       <div className={cn(COLUMN, 'flex shrink-0 flex-col gap-1 pb-2 text-xs empty:hidden')}>
         {error && usable && <p role="alert" className="text-sm break-words text-destructive">{error}</p>}
         {cannotStart && !project.missing && <p role="status" className="text-destructive">{cannotStart}</p>}
@@ -91,15 +104,17 @@ function Chat({ chat, project, visible = true }: { chat: string; project: Projec
             <p role="status" className={cn('break-words', where.problem ? 'text-destructive' : 'text-muted-foreground')}>{where.hint}</p>
           )}
       </div>
-      <Composer visible={visible} disabled={starting} launch={{
+      <Composer visible={visible} disabled={starting} agentName={ENGINE_LABEL[engine] ?? 'Agent'}
+        branch={starting && branch && <span className={cn('flex min-w-0 items-center', where.choice.kind === 'project' && 'h-6')}><BranchLabel label={branch} /></span>} launch={{
+        onCancel: starting && cancellable && !cancelling ? () => void cancel() : undefined,
         draftKey: chat, engine, catalog,
         folder: { projectId: project.id, path: worktree ?? project.path, worktree },
         onSend: place && usable && !project.missing ? (prompt) => void startSession(qc, project.id, chat, place, prompt) : undefined,
         controls: <>
-          <PlacePicker where={where} disabled={starting || project.missing} open={picking} onOpenChange={setPicking}
-            onChange={(place) => choose({ place })} />
-          <BasePicker where={where} disabled={starting || project.missing} open={pickingBase} onOpenChange={setPickingBase}
-            onChange={(place) => choose({ place })} />
+          {!starting && <PlacePicker where={where} disabled={project.missing} open={picking} onOpenChange={setPicking}
+            onChange={(place) => choose({ place })} />}
+          {!starting && <BasePicker where={where} disabled={project.missing} open={pickingBase} onOpenChange={setPickingBase}
+            onChange={(place) => choose({ place })} />}
           <ModelPicker provider={provider} locked={cannotStart} list={catalog} disabled={starting}
             onProvider={(id) => choose({ provider: id, model: '', effort: '', fast: false, mode: '' })}
             model={model || defaultModel || null}

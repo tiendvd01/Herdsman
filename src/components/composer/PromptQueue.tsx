@@ -11,8 +11,10 @@ import type { ImageSelection } from '@/components/conversation/ImagePreview';
 import type { PromptQueueAction } from '@/lib/api';
 import type { PromptQueue as Queue } from '@/lib/types';
 
-export function PromptQueue({ queue, sessionId, blocked, updating, ended, updateQueue, onSelect }: {
+export function PromptQueue({ queue, shown, sessionId, blocked, updating, ended, updateQueue, onSelect }: {
   queue: Queue;
+  /** The message that the conversation shows while it waits. */
+  shown?: string;
   sessionId: string;
   blocked: boolean;
   updating: boolean;
@@ -23,7 +25,7 @@ export function PromptQueue({ queue, sessionId, blocked, updating, ended, update
 }) {
   const [retryId, setRetryId] = useState<string | null>(null);
   const [edit, setEdit] = useState<{ id: string; original: string; text: string; citations: Citation[] } | null>(null);
-  const entries = queue.entries.filter((entry) => entry.id !== queue.immediate_id);
+  const entries = queue.entries.filter((entry) => entry.id !== queue.immediate_id && entry.id !== shown);
   if (!entries.length) return null;
   const head = entries[0];
   const unconfirmed = head?.state === 'uncertain';

@@ -29,6 +29,17 @@ export type ConversationRow = (MessageRow | ActivityRow | TurnSummaryRow | Worke
 /** The tools of Claude whose result is the plan or the checklist. */
 const PLAN_TOOLS = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'ExitPlanMode']);
 
+const COMPACTIONS = new Set(['Compacting context', 'Context compacted', 'Context compaction failed']);
+
+/** How a compaction of the conversation goes. Undefined for everything else. */
+export function compactionStatus(item: Item): ActivityStatus | undefined {
+  if (item.kind === 'activity_status' && COMPACTIONS.has(item.label)) return item.status;
+  // Codex tells it like the call of a tool.
+  if (item.kind === 'tool' && item.tool === 'Context' && item.input.description === 'Compact conversation') {
+    return !item.result ? 'running' : item.result.is_error ? 'failed' : 'completed';
+  }
+}
+
 const activeStatuses = new Set<ActivityStatus>(['running', 'pending', 'blocked', 'idle']);
 
 /** `provider`: the one that the session has. */
@@ -72,6 +83,7 @@ export function conversationRows(items: readonly Item[] = [], workers?: readonly
       if (row.kind === 'turn_summary') continue;
       if (row.kind === 'message') {
         const item = items[row.index];
+        if (compactionStatus(item)) continue;
         // What the agent showed is work too, but stays.
         if ((item.kind === 'tool' || item.kind === 'activity_status') && replyIndex !== undefined) workBeforeReply = true;
         // One that ends after its turn stays, as the user can be reading it.
@@ -121,14 +133,14 @@ export function conversationRows(items: readonly Item[] = [], workers?: readonly
         if (item.sections.some((section) => section.trim()) || item.steps?.length) (item.activity === 'plan' ? message : step)(key, { index });
         break;
       case 'activity_status':
-        if (item.subagent || item.agentId) message(key, { index });
+        if (item.subagent || item.agentId || compactionStatus(item)) message(key, { index });
         else step(key, { index });
         break;
       case 'tool':
         if (subagentCalls.has(item.tool_use_id)) break;
         // A failed call says why, and a call of a subagent has no checklist.
         if (item.result ? item.repeated && !item.result.is_error : PLAN_TOOLS.has(item.tool)) break;
-        (isShown(item) ? message : step)(key, { index });
+        (isShown(item) || compactionStatus(item) ? message : step)(key, { index });
         break;
       case 'permission_boundary':
         group = undefined;
@@ -144,7 +156,8 @@ export function conversationRows(items: readonly Item[] = [], workers?: readonly
           for (const activity of turnGroups) activity.closed = true;
           turnGroups = [];
         }
-        message(item.submissionId ? `prompt:${item.submissionId}` : key, { index });
+        // The line of the compaction stands for the command, which the app sends by itself after a long break.
+        if (item.text.trim() !== '/compact' || item.images.length) message(item.submissionId ? `prompt:${item.submissionId}` : key, { index });
         if (item.source !== 'steer') turnRowStart = rows.length;
         replyBoundary = rows.length;
         break;

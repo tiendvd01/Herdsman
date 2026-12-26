@@ -28,7 +28,7 @@ import { createSession, openSideChat } from '@/lib/actions';
 import { toast } from '@/components/ui/toast';
 import { clearComposerDraft, Composer } from '@/components/composer/Composer';
 import { useProviderStore } from '@/stores/useProviderStore';
-import { useSessionStore } from '@/stores/useSessionStore';
+import { selectSendingPrompt, useSessionStore } from '@/stores/useSessionStore';
 import { testProvider, testProviders, testSession } from './testSession';
 
 const MINUTE = 60_000;
@@ -90,8 +90,12 @@ describe('a large conversation after a night', () => {
     type('Go on');
     fireEvent.click(button('Compact and send'));
     await waitFor(() => expect(calls).toEqual(['wake', '/compact', 'queue Go on']));
-    // The queue shows the message, so the conversation does not have it in advance.
-    expect(useSessionStore.getState().sendingPrompts.s1).toBeUndefined();
+    // The message stays in the box until the conversation shows the compaction, and then waits below that.
+    const box = screen.getByLabelText('Message the agent') as HTMLTextAreaElement;
+    const waiting = () => selectSendingPrompt(useSessionStore.getState(), 's1');
+    expect([box.value, waiting()]).toEqual(['Go on', undefined]);
+    apply({ type: 'activity_status', activity_id: 'c1', label: 'Compacting context', status: 'running' });
+    expect(waiting()?.text).toBe('Go on');
     await waitFor(() => expect((screen.getByLabelText('Message the agent') as HTMLTextAreaElement).value).toBe(''));
 
     // The agent has answered, so nothing has to be read again.

@@ -118,6 +118,10 @@ function namesInput(frame, id) {
     (frame.type === 'user' && frame.uuid === id);
 }
 
+function steerCancelled() {
+  return Object.assign(new Error('The message was taken back.'), { code: 'steer_cancelled' });
+}
+
 function steerUnconfirmed() {
   return Object.assign(new Error('Could not confirm whether Claude received the message.'), { code: 'steer_unconfirmed' });
 }
@@ -173,6 +177,10 @@ export function createClaudeEngine(ctx, runQuery = query) {
   let queuedPromptId;
   let stepInputId;
   let pendingSteer;
+  /** A steered message before Claude is given it. */
+  let preparedSteer;
+  /** The user took back a message that may have cut off a step already. */
+  let tookBack = false;
   let unconfirmedSteer = false;
   let compacting = false;
   let cancelQueuedOnStop = false;
@@ -228,7 +236,8 @@ export function createClaudeEngine(ctx, runQuery = query) {
         error = steerUnconfirmed();
       }
     }
-    unconfirmedSteer = true;
+    tookBack = error.code === 'steer_cancelled';
+    unconfirmedSteer = !tookBack;
     steer.reject(error);
     steer.onFailure?.();
   }
@@ -413,6 +422,23 @@ export function createClaudeEngine(ctx, runQuery = query) {
       outputTokens += tokens - (previous ?? 0);
       ctx.emit('turn_usage', { output_tokens: outputTokens }, { live: true });
     }
+    /** Has Claude go on with the turn when the step was cut off by a message that the user took back. */
+    function goesOn(msg) {
+      const cut = tookBack && !interrupted && msg.terminal_reason?.startsWith('aborted');
+      tookBack = false;
+      if (!cut) return false;
+      lastResultId = msg.uuid;
+      mainMessageId = null;
+      ctx.emit('delta', { message_id: null, text: '', parent_tool_use_id: null }, { live: true });
+      stepInputId = randomUUID();
+      input.push({
+        ...claudeUserMessage('The user took back the message that interrupted you, before you could read it. Go on with what you were doing.', [], resumeId),
+        // The end of a turn with another origin is not counted as that of the user.
+        uuid: stepInputId, origin: { kind: 'human' },
+      });
+      return true;
+    }
+
     async function finishResult(msg) {
       clearTimeout(stopTimer);
       selfStartedTurn = false;
@@ -624,8 +650,8 @@ export function createClaudeEngine(ctx, runQuery = query) {
           break;
         case 'command_lifecycle':
           if (pendingSteer?.id === msg.command_uuid && msg.state === 'cancelled') {
-            // Cancellation may follow a consumed message whose receipt was lost.
-            settleSteer(steerUnconfirmed());
+            // Cancellation may follow a consumed message whose receipt was lost, unless the user took it back.
+            settleSteer(pendingSteer.cancelling ? steerCancelled() : steerUnconfirmed());
           }
           break;
         case 'result': {
@@ -644,7 +670,7 @@ export function createClaudeEngine(ctx, runQuery = query) {
             // A priority input interrupts the current API step. Wait for the receipt
             // and result of its continuation before releasing the app's turn queue.
             lastResultId = msg.uuid;
-            pendingSteer.onFailure = () => { void finishResult(msg).catch(publishEngineError); };
+            pendingSteer.onFailure = () => { if (!goesOn(msg)) void finishResult(msg).catch(publishEngineError); };
             mainMessageId = null;
             ctx.emit('delta', { message_id: null, text: '', parent_tool_use_id: null }, { live: true });
             break;
@@ -654,6 +680,7 @@ export function createClaudeEngine(ctx, runQuery = query) {
             pendingSteer.onFailure = undefined;
             settleSteer(steerUnconfirmed());
           }
+          if (goesOn(msg)) break;
           await finishResult(msg);
           break;
         }
@@ -671,6 +698,7 @@ export function createClaudeEngine(ctx, runQuery = query) {
       betweenTurns = false;
       selfStartedTurn = false;
       unconfirmedSteer = false;
+      tookBack = false;
       compacting = false;
       if (!running) start(rewindSourceId ? submission?.effort : undefined);
       const message = claudeUserMessage(text, images, resumeId);
@@ -702,7 +730,13 @@ export function createClaudeEngine(ctx, runQuery = query) {
       };
       checkSteerable();
       // The message cuts off the current step, and with it any subagent that Claude waits for, unless that goes on in the background.
-      await q.backgroundTasks();
+      const prepared = preparedSteer = { id };
+      try {
+        await q.backgroundTasks();
+      } finally {
+        if (preparedSteer === prepared) preparedSteer = undefined;
+      }
+      if (prepared.cancelled) throw steerCancelled();
       checkSteerable();
       await new Promise((resolve, reject) => {
         const timer = setTimeout(() => {
@@ -720,6 +754,20 @@ export function createClaudeEngine(ctx, runQuery = query) {
           origin: { kind: 'human' },
         });
       });
+    },
+    /** Takes back a steered message that Claude has not read yet. False when it is too late for that. */
+    async cancelSteer(id) {
+      if (preparedSteer?.id === id) return preparedSteer.cancelled = true;
+      const steer = pendingSteer;
+      if (steer?.id !== id) return false;
+      steer.cancelling = true;
+      try {
+        const { response } = await q.request({ subtype: 'cancel_async_message', message_uuid: id });
+        if (response?.cancelled && pendingSteer === steer) settleSteer(steerCancelled());
+        return !!response?.cancelled;
+      } finally {
+        steer.cancelling = false;
+      }
     },
     async listBackgroundTasks() {
       return tasks?.running() ?? [];

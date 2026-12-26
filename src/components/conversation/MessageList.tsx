@@ -1,14 +1,14 @@
 import { findText, renderedMatches, reveal } from '@/lib/renderedFind';
 // Long conversations use a virtual list; each row subscribes on its own so deltas only re-render the live part.
-import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react';
+import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { motion } from 'motion/react';
 import { useShallow } from 'zustand/react/shallow';
 import { ActivityTrace, activityStatusLabel, stepStatus, waitingCalls, type Disclosure } from './ActivityTrace';
-import { conversationRows, type ActivityRow, type ItemPosition } from './conversationRows';
+import { compactionStatus, conversationRows, type ActivityRow, type ItemPosition } from './conversationRows';
 import { skipToken, useQuery } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { saveSessionScroll, sessionScroll } from '@/lib/sessionScroll';
-import { Activity, AlertCircle, Bot, Check, ChevronDown, ChevronRight, Copy, CornerDownRight, FileIcon, GitFork, Info, ListTodo, MessageCircleQuestionMark, MessageSquarePlus, MessagesSquare, NotebookPen, Pencil, Quote, Reply, SquareTerminal, Terminal, TriangleAlert } from 'lucide-react';
+import { Activity, AlertCircle, Bot, Check, ChevronDown, ChevronRight, Clock, Copy, CornerDownRight, FileIcon, GitFork, Info, ListTodo, Minimize2, MessageCircleQuestionMark, MessageSquarePlus, MessagesSquare, NotebookPen, Pencil, Quote, Reply, SquareTerminal, Terminal, TriangleAlert, X } from 'lucide-react';
 import { ENGINE_LABEL, findProvider, useProviderStore } from '@/stores/useProviderStore';
 import { selectSendingPrompt, useSessionStore, type Item, type SessionView } from '@/stores/useSessionStore';
 import { api, errMsg } from '@/lib/api';
@@ -35,7 +35,7 @@ import { usePanelStore } from '@/stores/usePanelStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { isHcShell } from '@/lib/hcShell';
 import { clockTime, cn } from '@/lib/utils';
-import type { ChatAttachment, OrchestrationWorker, Provider } from '@/lib/types';
+import type { ActivityStatus, ChatAttachment, OrchestrationWorker, Provider } from '@/lib/types';
 import { ImagePreview, ImageThumbnail, UnavailableImage, type ImageSelection } from './ImagePreview';
 import { Markdown } from './Markdown';
 import { hasPictures, SelectImage, ToolImages } from './SessionImages';
@@ -46,6 +46,8 @@ import { splitWebLinks } from './WebLink';
 import { FileLink, fileParts, fileReference, type OpenFile } from './fileLinks';
 import { ToolCard } from './ToolCard';
 import { WorkerActivity } from './WorkerActivity';
+import { StartSteps, type Starting } from '@/components/session/StartSteps';
+import { Kept } from '@/components/ui/kept';
 import { TurnChanges } from './TurnChanges';
 import { AgentStatus, hcSubagentStatus, SubagentTrace } from '@/components/panels/SubagentTrace';
 
@@ -86,7 +88,7 @@ function switchLine({ from, to }: Extract<Item, { kind: 'switch' }>, providers: 
 
 const estimatedRowHeight = 120;
 
-export function MessageList({ sessionId, panelView = sessionId, visible = true, projectId, provider, workDir, working, agentName, transcript, workers, sendCount, onEditMessage, onFork, onCite, onAsk, onAddToChat, onNote, jumpToCitationRef }: {
+export function MessageList({ sessionId, panelView = sessionId, visible = true, projectId, provider, workDir, working, agentName, transcript, workers, starting, sendCount, onCancelSending, onEditMessage, onFork, onCite, onAsk, onAddToChat, onNote, jumpToCitationRef }: {
   sessionId: string;
   /** Whose side panel shows the files that the conversation names. */
   panelView?: string;
@@ -100,7 +102,10 @@ export function MessageList({ sessionId, panelView = sessionId, visible = true, 
   agentName: string;
   transcript?: ConversationTranscript;
   workers?: OrchestrationWorker[];
+  starting?: Starting;
   sendCount?: number;
+  /** Takes back the message that is on its way. Missing when that is not possible. */
+  onCancelSending?: (messageId: string) => Promise<void>;
   onEditMessage?: (text: string, seq: number) => void;
   onFork?: (throughSeq: number) => Promise<void>;
   onCite?: CiteMessage;
@@ -123,6 +128,9 @@ export function MessageList({ sessionId, panelView = sessionId, visible = true, 
   const sending = useSessionStore((s) => transcript ? undefined : selectSendingPrompt(s, sessionId));
   const count = conversation.length;
   const streamIndex = count + Number(!!sending);
+  const lastRow = conversation[count - 1];
+  /** The status line stands right below a message of the user, or at the top. */
+  const afterMessage = !!sending || !lastRow || (lastRow.kind === 'message' && items?.[lastRow.index]?.kind === 'user');
   const setOpen = useCallback((key: string, open: boolean) => {
     setDisclosures((previous) => previous.get(key) === open ? previous : new Map(previous).set(key, open));
   }, []);
@@ -549,7 +557,7 @@ export function MessageList({ sessionId, panelView = sessionId, visible = true, 
               const startsReply = previousKind === undefined || previousKind === 'user';
               const kind = entry?.kind === 'message' ? items?.[entry.index]?.kind : undefined;
               const animateIn = !reducedMotion && stick.current && appended && row.index >= previousCount
-                && (kind === 'user' || (kind === 'assistant' && !lastConversation.hasStreamText));
+                && (kind === 'user' || (kind === 'assistant' && !lastConversation.hasStreamText) || (entry?.kind === 'message' && !!items && !!compactionStatus(items[entry.index])));
               return (
                 <div
                   key={row.key}
@@ -583,13 +591,14 @@ export function MessageList({ sessionId, panelView = sessionId, visible = true, 
                         <MessageContent>
                           <ItemView item={{ kind: 'user', key: String(row.key), source: sending.source ?? 'app', ts: 0,
                             text: sending.text, images: sending.attachments }}
-                            sessionId={sessionId} onSelect={selectImage} openFile={openFile} onJumpToCitation={jumpFromCard} sending />
+                            sessionId={sessionId} onSelect={selectImage} openFile={openFile} onJumpToCitation={jumpFromCard} sending waits={'waits' in sending && !!sending.waits}
+                            onCancel={onCancelSending && (() => void onCancelSending(sending.id))} />
                         </MessageContent>
                       </Message>
                     ) : (
                       <Message>
                         <MessageContent>
-                          <StreamRow transcript={transcript} sessionId={sessionId} visible={visible} show={hasStream || working} working={working} agentName={agentName} openFile={openFile}
+                          <StreamRow transcript={transcript} sessionId={sessionId} visible={visible} show={hasStream || working || !!starting} working={working} starting={starting} afterMessage={afterMessage} agentName={agentName} openFile={openFile}
                             animateReply={stick.current && !reducedMotion && lastConversation.sessionId === sessionId && !lastConversation.hasStreamText} />
                         </MessageContent>
                       </Message>
@@ -901,8 +910,11 @@ function SessionToolCard({ item, sessionId, openFile, disclosure, status }: {
   );
 }
 
-function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, disclosure, status, sending, onJumpToCitation }: {
+function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, disclosure, status, sending, waits, onCancel, onJumpToCitation }: {
   sending?: boolean;
+  /** It is sent once Claude has compacted the conversation. */
+  waits?: boolean;
+  onCancel?: () => void;
   onJumpToCitation?: JumpToCitation;
   blockStart?: number;
   blockEnd?: number;
@@ -913,6 +925,8 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
   onSelect: (image: ImageSelection) => void;
   openFile: OpenFile;
 }) {
+  const compaction = compactionStatus(item);
+  if (compaction) return <CompactionLine status={status ?? compaction} />;
   switch (item.kind) {
     case 'user': {
       const { text, citations } = readCitations(item.text);
@@ -941,7 +955,7 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
               ))}
             </div>
           )}
-          <BubbleContent className="text-content whitespace-pre-wrap">
+          <BubbleContent className={cn('text-content whitespace-pre-wrap', sending && (waits || item.source === 'steer') && 'border-dashed border-muted-foreground bg-transparent text-muted-foreground')}>
             {item.source === 'hc_send' ? (
               <div className="mb-1 flex items-center gap-1 text-xs text-muted-foreground">
                 <Terminal className="size-3" /> via hc send
@@ -969,10 +983,21 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
             )}
             <Fold text={text} what="message" disclosure={disclosure}>{renderText(text)}</Fold>
           </BubbleContent>
-          {sending && item.source !== 'steer' && (
-            <span role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <span aria-hidden="true"><Spinner /></span> Sending…
-            </span>
+          {sending && (
+            // As high as the buttons that follow, so that nothing moves once the message has arrived.
+            <div className="-mt-1 flex h-7 items-center gap-1.5 text-xs text-muted-foreground">
+              {item.source !== 'steer' && (
+                <span role="status" className="flex items-center gap-1.5">
+                  {waits ? <><Clock aria-hidden="true" className="size-3" /> Waits until Claude has compacted</>
+                    : <><span aria-hidden="true"><Spinner /></span> Sending…</>}
+                </span>
+              )}
+              {onCancel && (
+                <Button type="button" variant="muted" size="icon-sm" aria-label="Cancel message" title="Cancel message" onClick={onCancel}>
+                  <X />
+                </Button>
+              )}
+            </div>
           )}
         </Bubble>
       );
@@ -1107,6 +1132,19 @@ function Plan({ sessionId, text, openFile, disclosure }: { sessionId: string; te
   );
 }
 
+/** A line across the conversation, below which the agent only knows the summary of what is above. */
+function CompactionLine({ status }: { status: ActivityStatus }) {
+  const label = { running: 'Compacting context…', completed: 'Context compaction', failed: 'Context compaction failed' }[status as string] ?? 'Context compaction stopped';
+  return (
+    <div className="flex items-center gap-3 pt-4 text-sm text-muted-foreground before:h-px before:flex-1 before:bg-muted-foreground/40 after:h-px after:flex-1 after:bg-muted-foreground/40">
+      <span role="status" className="flex items-center gap-2">
+        {status === 'running' ? <span aria-hidden="true"><Spinner className="size-3.5" /></span> : <Minimize2 aria-hidden="true" className="size-3.5" />}
+        {label}
+      </span>
+    </div>
+  );
+}
+
 function SwitchNotice({ item }: { item: Extract<Item, { kind: 'switch' }> }) {
   return <Notice tone="info">{switchLine(item, useProviderStore((s) => s.providers))}</Notice>;
 }
@@ -1136,12 +1174,24 @@ function WorkingDetails({ startedAt, workedMs, outputTokens }: { startedAt: numb
   return ` (${formatElapsed(elapsed)}${tokens})`;
 }
 
-function StreamRow({ transcript, sessionId, visible, show, working, agentName, openFile, animateReply }: {
+/** Fades in, but not when it takes over from the chat of the first message, where it shows already. */
+function StatusLine({ starting, children }: { starting: boolean; children: ReactNode }) {
+  const [fades] = useState(!starting);
+  return (
+    <div role={starting ? 'status' : undefined} className={cn('flex items-center gap-2 font-sans text-sm tabular-nums text-muted-foreground', fades && 'appear')}>
+      {children}
+    </div>
+  );
+}
+
+function StreamRow({ transcript, sessionId, visible, show, working, starting, afterMessage, agentName, openFile, animateReply }: {
   sessionId: string;
   visible: boolean;
   transcript?: ConversationTranscript;
   show: boolean;
   working: boolean;
+  starting?: Starting;
+  afterMessage: boolean;
   agentName: string;
   openFile: OpenFile;
   animateReply: boolean;
@@ -1157,14 +1207,13 @@ function StreamRow({ transcript, sessionId, visible, show, working, agentName, o
   const workedMs = useSessionStore((s) => transcript ? undefined : s.sessions[sessionId]?.turnWorkedMs);
   const blocked = useSessionStore((s) => !transcript && s.sessions[sessionId]?.status === 'blocked');
   const outputTokens = useSessionStore((s) => transcript ? undefined : s.sessions[sessionId]?.turnOutputTokens);
-  const lastKind = useSessionStore((s) => {
-    const items = transcript ? transcript.items : s.sessions[sessionId]?.items;
-    return items?.[items.length - 1]?.kind;
-  });
+  // The list folds away once the agent works, with its last step done.
+  const steps = useRef(starting?.steps);
+  if (starting) steps.current = starting.steps;
   if (!show) return <div className="h-6" />;
   return (
     <div className="pb-6">
-      {lastKind === undefined || lastKind === 'user' ? <div className="pt-2" /> : null}
+      {afterMessage ? <div className="pt-2" /> : null}
       <div className="pt-2">
         {text && (
           <motion.div
@@ -1176,15 +1225,24 @@ function StreamRow({ transcript, sessionId, visible, show, working, agentName, o
             <span className="hs-caret text-foreground" aria-label={`${agentName} is replying`} />
           </motion.div>
         )}
-        {working && (
-          <div className="flex items-center gap-2 font-sans text-sm tabular-nums text-muted-foreground appear">
+        {(working || starting) && (
+          <StatusLine starting={!!starting}>
             <StatusDot status={blocked ? 'blocked' : 'working'} label="" className="size-5" />
-            <span key={String(blocked)} className="appear">
-              {blocked ? 'Waiting for input' : 'Working'}
-              {(startedAt != null || workedMs != null) && (
+            <span key={String(blocked)} className={blocked ? 'appear' : undefined}>
+              {blocked ? 'Waiting for input' : working ? 'Working' : starting?.label}
+              {working && (startedAt != null || workedMs != null) && (
                 <WorkingDetails key={`${sessionId}:${startedAt}`} startedAt={startedAt ?? null} workedMs={workedMs ?? 0} outputTokens={outputTokens} />
               )}
             </span>
+          </StatusLine>
+        )}
+        {steps.current?.worktree && (
+          <div className="hs-opens" data-open={!!starting || undefined}>
+            <Kept open={!!starting}>
+              <div className="pt-3 pl-6">
+                <StartSteps steps={starting?.steps ?? { ...steps.current, agent: { state: 'done', detail: '' } }} />
+              </div>
+            </Kept>
           </div>
         )}
       </div>
