@@ -270,6 +270,42 @@ describe('shortcuts', () => {
     expect(useUiStore.getState().sessionByProject.p1).toBe('s2');
   });
 
+  it('offers what the panel can open while the focus is in there, and a letter chooses', async () => {
+    startTerminals();
+    renderPane();
+    const menu = () => screen.queryByRole('menu');
+    const focusPanel = () => act(() => panel()!.querySelector<HTMLElement>('[data-panel-tabs]')!.focus());
+    // An empty panel lists it already.
+    focusPanel();
+    chord('KeyT');
+    expect(menu()).toBeNull();
+    expect(tabs()).toEqual([]);
+    press(document.activeElement!, 't');
+    const terminal = await inPanel().findByText('Connected to t1');
+    expect(tabs()).toEqual(['Terminal 1*']);
+
+    act(() => terminal.focus());
+    chord('KeyT');
+    expect(menu()).toBeTruthy();
+    await waitFor(() => expect(menu()!.contains(document.activeElement)).toBe(true));
+    chord('KeyT');
+    expect(menu()).toBeTruthy();
+    press(menu()!, 'Escape');
+    expect(menu()).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(terminal));
+    expect(api.folderTerminalCreate).toHaveBeenCalledOnce();
+
+    chord('KeyT');
+    press(menu()!, 'f');
+    expect(menu()).toBeNull();
+    expect(tabs()).toEqual(['Files*', 'Terminal 1']);
+    await waitFor(() => expect(document.activeElement).toBe(inPanel().getByRole('textbox', { name: 'Search files' })));
+    chord('KeyT');
+    press(menu()!, 't');
+    await inPanel().findByText('Connected to t2');
+    expect(tabs()).toEqual(['Files', 'Terminal 1', 'Terminal 2*']);
+  });
+
   it('splits the terminal with the focus, and leaves the keys alone elsewhere', async () => {
     startTerminals();
     renderPane();

@@ -8,7 +8,7 @@ import { ALargeSmall, BellDot, FileDiff, Folder, FolderPlus, FolderTree, GitBran
 import { contentPx, formatZoom } from '@/lib/uiZoom';
 import { isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { closeFocusedTab, effectiveShortcut, matchShortcut, pressInChat, selectPanelTab, selectProjectTab, shortcutLabel, syncShortcutMenu, tabPositions, useShortcutBindings } from '@/lib/keyboardShortcuts';
+import { closeFocusedTab, effectiveShortcut, matchShortcut, offerPanelTabs, pressInChat, selectPanelTab, selectProjectTab, shortcutLabel, syncShortcutMenu, tabPositions, useShortcutBindings } from '@/lib/keyboardShortcuts';
 import type { ShortcutId } from '@/lib/keyboardShortcuts';
 import { openFindInView } from '@/lib/findInView';
 import { IS_MAC } from '@/lib/platform';
@@ -130,8 +130,8 @@ export function CommandDialog() {
       if (!id) return;
       const { session, folder } = latest.current;
       const onProject = ui.screen === 'projects' && !!folder;
-      if ((id === 'open-in-zed' || id === 'workspace-terminal' || id === 'new-terminal') && (!onProject || session?.folder_missing)) return;
-      if ((id === 'files' || id === 'diff' || id === 'maximize-panel') && !onProject) return;
+      if ((id === 'open-in-zed' || id === 'workspace-terminal') && (!onProject || session?.folder_missing)) return;
+      if ((id === 'new-terminal' || id === 'files' || id === 'diff' || id === 'maximize-panel') && !onProject) return;
       const inside = (selector: string) => e.target instanceof Element ? e.target.closest(selector) : null;
       // The text of a file has a use for these keys: a comment, and the next occurrence of a word.
       if (id === 'shortcuts' && inside('.cm-editor')) return;
@@ -175,7 +175,8 @@ export function CommandDialog() {
         case 'split-right': case 'split-down':
           inside('[data-panel-tabs]')?.querySelector<HTMLElement>(`[data-split="${id}"]`)?.click();
           break;
-        case 'waiting': case 'model': case 'files': case 'diff': case 'new-terminal': case 'maximize-panel': case 'shortcuts':
+        case 'new-terminal': if (!offerPanelTabs() && !session?.folder_missing) runOnView(id, qc, latest.current); break;
+        case 'waiting': case 'model': case 'files': case 'diff': case 'maximize-panel': case 'shortcuts':
           runOnView(id, qc, latest.current);
           break;
         default: selectProjectTab(Number(id.slice('tab-'.length)));

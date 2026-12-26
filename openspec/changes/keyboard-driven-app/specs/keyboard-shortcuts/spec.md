@@ -79,7 +79,7 @@ Page Up and Page Down SHALL scroll the conversation while the focus is in its me
 - **THEN** the changes scroll
 
 ### Requirement: Keys open and arrange the side panel
-Shortcuts SHALL open the files (Cmd/Ctrl+Shift+E), the Diff (Cmd/Ctrl+Shift+G) and a new terminal (Cmd/Ctrl+T) of the folder on view, with the focus there. Cmd/Ctrl+Shift+Enter SHALL maximize and restore the panel, and SHALL open a closed one for it. While the focus is in a terminal of the panel, Cmd/Ctrl+D SHALL split it to the right and Cmd/Ctrl+Shift+D down.
+Shortcuts SHALL open the files (Cmd/Ctrl+Shift+E), the Diff (Cmd/Ctrl+Shift+G) and a new terminal (Cmd/Ctrl+T) of the folder on view, with the focus there. While the focus is in the panel, Cmd/Ctrl+T SHALL offer everything that the panel can open instead. Cmd/Ctrl+Shift+Enter SHALL maximize and restore the panel, and SHALL open a closed one for it. While the focus is in a terminal of the panel, Cmd/Ctrl+D SHALL split it to the right and Cmd/Ctrl+Shift+D down.
 
 #### Scenario: Files
 - **WHEN** the side panel is closed and the user presses Cmd/Ctrl+Shift+E and then the down arrow and Enter
@@ -125,7 +125,7 @@ When a shortcut that the user saved earlier uses the default keys of a shortcut 
 
 #### Scenario: Keys are taken
 - **WHEN** the user had given Cmd/Ctrl+T to "Toggle Theme" before the update
-- **THEN** these keys still change the theme, every other saved shortcut stays, and Settings shows "New Terminal" as unassigned
+- **THEN** these keys still change the theme, every other saved shortcut stays, and Settings shows "New Terminal or Tab" as unassigned
 
 ### Requirement: Details beside a list do not switch the shortcuts off
 While the details of a pull request or an issue are open beside their list, the shortcuts SHALL work as on every other screen.
