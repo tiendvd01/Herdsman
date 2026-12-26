@@ -10,11 +10,6 @@ permissions:
 jobs:
   bundle:
     runs-on: macos-latest
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        target: [aarch64-apple-darwin, x86_64-apple-darwin]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -24,8 +19,6 @@ jobs:
         with:
           version: '12.18.0'
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
       - name: Verify the release tag
         run: node -e 'if (process.env.GITHUB_REF_NAME !== "v" + require("./src-tauri/tauri.conf.json").version) process.exit(1)'
       - run: pnpm install --frozen-lockfile
@@ -44,6 +37,6 @@ jobs:
           releaseName: Herdsman ${{ github.ref_name }}
           releaseDraft: true
           args: >-
-            --target ${{ matrix.target }}
+            --target aarch64-apple-darwin
             --bundles app
             --config '{"bundle":{"createUpdaterArtifacts":true}}'

@@ -70,7 +70,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDVEOURFN0JENEI1NTg5MjMKUldRamlWVkx2ZWVkWFo1bFdtcTd1L25tSUZUSzFBNXBybjFhRDRsMlNEeGd4UGgwaFdRMnc2WGEK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQyMjVEMDREODMwOUFEQkEKUldTNnJRbURUZEFsMGgrUXFqb1V5MHIrQnRaTTNocmo4dlc0ZlBpaUtKZzk0QkUweXJZWkg5WksK",
       "endpoints": [
         "https://github.com/tiendvd01/herdsman/releases/latest/download/latest.json"
       ]
