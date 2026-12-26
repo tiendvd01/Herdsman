@@ -6,7 +6,7 @@ import { FolderX } from 'lucide-react';
 import { ModuleHeader } from '@/components/layout/ModuleHeader';
 import { usageQuery } from '@/components/layout/AccountUsage';
 import { Chart } from '@/components/conversation/Chart';
-import { ProjectIcon } from '@/components/project/ProjectsView';
+import { projectColor, ProjectIcon } from '@/components/project/ProjectsView';
 import { Empty, EmptyDescription, EmptyHeader } from '@/components/ui/empty';
 import { EngineIcon } from '@/components/ui/engine-icon';
 import { NativeSelect } from '@/components/ui/input';
@@ -108,7 +108,7 @@ export function DashboardView() {
               <Breakdown title="Projects" items={summary.byProject.map((item) => {
                 const project = projects?.find(({ id }) => id === item.projectId);
                 return {
-                  ...item, key: item.projectId, note: item.removed && '(removed)', color: project && SERIES[project.sort % SERIES.length],
+                  ...item, key: item.projectId, note: item.removed && '(removed)', color: project && SERIES[projectColor(project) - 1],
                   icon: project ? <ProjectIcon project={project} className="size-4" /> : <FolderX aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />,
                 };
               })} />

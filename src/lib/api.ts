@@ -488,8 +488,12 @@ export const api = {
   projectRestore: (id: string) => invoke<Project>('project_restore', { id }),
   projectRename: (id: string, name: string) => invoke<Project>('project_rename', { id, name }),
   projectDelete: (id: string, permanent = false) => invoke<void>('project_delete', { id, confirm: true, permanent }),
-  /** The favicon or logo in the folder of the project; empty when it has none. */
+  /** The picture that the user chose, else the favicon or logo in the folder of the project; empty when it has none. */
   projectIcon: (projectId: string) => invoke<ArrayBuffer>('project_icon', { projectId }),
+  /** Shows the letter in this color; null shows the picture again. */
+  projectColorSet: (projectId: string, color: number | null) => invoke<Project>('project_color_set', { projectId, color }),
+  /** Shows a copy of the picture in this file; null makes the project look as at the start. */
+  projectPictureSet: (projectId: string, file: string | null) => invoke<Project>('project_picture_set', { projectId, file }),
 
   /** Also those that the user removed. */
   providerList: () => invoke<Provider[]>('provider_list'),

@@ -444,6 +444,13 @@ export function installDevMock() {
         case 'mcp_server_save':
         case 'mcp_project_toggle':
           throw new Error('Managing MCP servers requires the desktop app.');
+        // There is no dialog for a file here, so a picture can only be reset.
+        case 'project_picture_set':
+        case 'project_color_set': {
+          const project = projects.find((x) => x.id === a.projectId)!;
+          project.color = Number(a.color) || null;
+          return { ...project };
+        }
         case 'project_rename': {
           const pr = projects.find((x) => x.id === a.id);
           if (pr) pr.name = a.name;

@@ -1,14 +1,17 @@
 import { Toaster } from '@/components/ui/toast';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { act, fireEvent, render as rtlRender, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
+vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn() }));
 vi.mock('@/lib/api', () => ({
   api: {
     projectList: vi.fn(async () => [{ id: 'alpha', name: 'Alpha', path: '/projects/alpha' }, { id: 'beta', name: 'Beta', path: '/projects/beta', missing: true }]),
     projectRename: vi.fn(),
     projectIcon: vi.fn(async () => new ArrayBuffer(0)),
+    projectColorSet: vi.fn(),
+    projectPictureSet: vi.fn(),
     projectActionList: vi.fn(),
     projectSettingsGet: vi.fn(),
     projectSettingsSet: vi.fn(),
@@ -33,12 +36,14 @@ vi.mock('@/lib/api', () => ({
   errMsg: String,
 }));
 
+import { open } from '@tauri-apps/plugin-dialog';
 import { api } from '@/lib/api';
 import { SettingsDialog } from '@/components/settings/SettingsView';
 import { ProjectsSettingsSection } from '@/components/settings/ProjectsSettingsSection';
 import { ProjectSkillsSection } from '@/components/settings/ProjectSkillsSection';
 import { applyFonts, useThemeEffect } from '@/lib/theme';
 import { builtinThemes } from '@/theme/catalog';
+import type { Project } from '@/lib/types';
 import { useZoomEffect } from '@/lib/zoomShortcuts';
 import { useUiStore } from '@/stores/useUiStore';
 import { useThemeFiles } from '@/theme/files';
@@ -149,35 +154,68 @@ describe('SettingsDialog', () => {
     expect(within(dialog).getByText('The project will stay in Herdsman. You can reopen it from Closed projects. Could not check for running agents.')).toBeTruthy();
   });
 
-  it('looks for the icon of a project again only when the user asks for it', async () => {
-    const picture = new Uint8Array([137, 80, 78, 71]).buffer;
-    vi.mocked(api.projectIcon).mockClear().mockResolvedValue(picture);
-    Object.assign(URL, { createObjectURL: vi.fn().mockReturnValueOnce('blob:old').mockReturnValueOnce('blob:new') });
+  it('gives a project a picture, a color, or again what its folder has', async () => {
+    let project: Project = { id: 'alpha', name: 'Alpha', path: '/projects/alpha', sort: 0, created_at: 0, missing: false, color: null };
+    const list = vi.mocked(api.projectList).getMockImplementation()!;
+    onTestFinished(() => { vi.mocked(api.projectList).mockImplementation(list); });
+    vi.mocked(api.projectList).mockImplementation(async () => [project]);
+    vi.mocked(api.projectColorSet).mockImplementation(async (_, color) => project = { ...project, color });
+    vi.mocked(api.projectPictureSet).mockImplementation(async () => project = { ...project, color: null });
+    vi.mocked(api.projectIcon).mockClear().mockResolvedValue(new Uint8Array([137, 80, 78, 71]).buffer);
+    Object.assign(URL, { createObjectURL: vi.fn().mockReturnValueOnce('blob:folder').mockReturnValueOnce('blob:chosen') });
     render(<><ProjectsSettingsSection /><Toaster /></>);
-    const open = async (name: RegExp) => fireEvent.click(within(await screen.findByRole('list', { name: 'Registered projects' })).getByRole('button', { name }));
-    const icon = () => document.querySelector('section img')?.getAttribute('src');
-    await open(/Alpha/);
-    await waitFor(() => expect(icon()).toBe('blob:old'));
-    fireEvent.click(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('button', { name: 'Projects' }));
-    await open(/Alpha/);
-    expect(icon()).toBe('blob:old');
+    const enter = async () => fireEvent.click(within(await screen.findByRole('list', { name: 'Registered projects' })).getByRole('button', { name: /Alpha/ }));
+    const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+    const icon = () => {
+      const [shown] = screen.getByRole('heading', { name: 'Icon' }).parentElement!.querySelectorAll<HTMLElement>('img, span[aria-hidden]');
+      return shown.getAttribute('src') ?? [shown.textContent, shown.style.background];
+    };
+    await enter();
+    await waitFor(() => expect(icon()).toBe('blob:folder'));
+    // The folder is not read again on its own.
+    press('Projects');
+    await enter();
+    expect(icon()).toBe('blob:folder');
     expect(api.projectIcon).toHaveBeenCalledOnce();
 
-    fireEvent.error(document.querySelector('section img')!);
-    expect(icon()).toBeUndefined();
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh icon' }));
-    expect(await screen.findByText('Refreshed the icon.')).toBeTruthy();
-    expect(icon()).toBe('blob:new');
+    vi.mocked(open).mockResolvedValueOnce(null);
+    press('Choose picture…');
+    vi.mocked(open).mockResolvedValue('/pictures/logo.png');
+    press('Choose picture…');
+    await waitFor(() => expect(icon()).toBe('blob:chosen'));
+    expect(vi.mocked(api.projectPictureSet).mock.calls).toEqual([['alpha', '/pictures/logo.png']]);
 
-    vi.mocked(api.projectIcon).mockRejectedValueOnce('The database is locked.');
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh icon' }));
-    expect(await screen.findByText('The database is locked.')).toBeTruthy();
-    expect(icon()).toBe('blob:new');
+    fireEvent.click(screen.getByRole('radio', { name: 'Teal' }));
+    await waitFor(() => expect(icon()).toEqual(['A', 'var(--project-2)']));
+    expect(screen.getByRole('radio', { name: 'Teal' }).getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(screen.getByRole('radio', { name: 'None' }));
+    await waitFor(() => expect(icon()).toBe('blob:chosen'));
+    expect(vi.mocked(api.projectColorSet).mock.calls).toEqual([['alpha', 2], ['alpha', null]]);
+
+    // The first of two quick choices is saved late, and the last one still stays.
+    let finish: (() => void) | undefined;
+    vi.mocked(api.projectColorSet).mockImplementationOnce((_, color) => new Promise((resolve) => {
+      finish = () => resolve(project = { ...project, color });
+    }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Pink' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Sky' }));
+    await waitFor(() => expect(finish).toBeDefined());
+    finish!();
+    await waitFor(() => expect(icon()).toEqual(['A', 'var(--project-6)']));
+    expect(project.color).toBe(6);
+    fireEvent.click(screen.getByRole('radio', { name: 'None' }));
+    await waitFor(() => expect(icon()).toBe('blob:chosen'));
+
+    vi.mocked(api.projectPictureSet).mockRejectedValueOnce('The file is too large.');
+    press('Choose picture…');
+    expect(await screen.findByText('The file is too large.')).toBeTruthy();
+    expect(icon()).toBe('blob:chosen');
 
     vi.mocked(api.projectIcon).mockResolvedValue(new ArrayBuffer(0));
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh icon' }));
+    press('Reset icon');
     expect(await screen.findByText('The project folder has no favicon or logo.')).toBeTruthy();
-    expect(icon()).toBeUndefined();
+    expect(api.projectPictureSet).toHaveBeenLastCalledWith('alpha', null);
+    expect(icon()).toEqual(['A', 'var(--project-1)']);
   });
 
   it('shows project settings inline, saves edits, and returns through the breadcrumb', async () => {

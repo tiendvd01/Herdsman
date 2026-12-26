@@ -105,14 +105,18 @@ function ProjectCard({ project, onDelete }: { project: Project; onDelete?: () =>
   );
 }
 
-/** The favicon or logo that the project has in its folder, else its first letter. `sort` is its number, which moving the tabs does not change, so the letter keeps its colour. */
-export function ProjectIcon({ project: { id, name, sort }, className }: { project: Project; className?: string }) {
-  const { data: url, isPending } = useQuery(projectIconQuery(id));
+/** The colour that the user chose, else one by `sort`, the number of the project, which moving the tabs does not change. */
+export const projectColor = ({ color, sort }: Project) => color ?? sort % 6 + 1;
+
+/** The picture of the project. Without one, or when the user chose a colour, its first letter. */
+export function ProjectIcon({ project, className }: { project: Project; className?: string }) {
+  const { id, name, color } = project;
+  const { data: url, isPending } = useQuery({ ...projectIconQuery(id), enabled: !color });
   const [broken, setBroken] = useState<string>();
-  if (url && url !== broken) return <img src={url} alt="" className={cn('size-5 shrink-0 rounded-[5px] object-contain', className)} onError={() => setBroken(url)} />;
+  if (!color && url && url !== broken) return <img src={url} alt="" className={cn('size-5 shrink-0 rounded-[5px] object-contain', className)} onError={() => setBroken(url)} />;
   return (
-    <span aria-hidden="true" style={{ background: `var(--project-${sort % 6 + 1})` }}
-      className={cn('grid size-5 shrink-0 place-items-center rounded-[5px] border-[1.5px] border-edge font-display text-[11px] leading-none font-extrabold text-project-foreground', className, isPending && 'invisible')}>
+    <span aria-hidden="true" style={{ background: `var(--project-${projectColor(project)})` }}
+      className={cn('grid size-5 shrink-0 place-items-center rounded-[5px] border-[1.5px] border-edge font-display text-[11px] leading-none font-extrabold text-project-foreground', className, !color && isPending && 'invisible')}>
       {(name.match(/\p{L}/u)?.[0] ?? name[0])?.toUpperCase()}
     </span>
   );

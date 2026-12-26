@@ -175,6 +175,16 @@ it('keeps the picture of a project when everything is read again, and shows one 
   expect(vi.mocked(api.projectIcon).mock.calls.filter(([id]) => id === 'p1')).toHaveLength(1);
 });
 
+it('shows the letter in the color that the user chose, also when there is a picture', async () => {
+  saved[0].color = 5;
+  renderView();
+  for (const place of [await card('Shop'), screen.getByRole('tab', { name: /Shop/ })]) {
+    const letter = within(place).getByText('S');
+    expect([letter.style.background, letter.classList.contains('invisible')]).toEqual(['var(--project-5)', false]);
+  }
+  expect(api.projectIcon).not.toHaveBeenCalledWith('p1');
+});
+
 it('offers to add a project, also when there is none', async () => {
   saved = [];
   renderView();

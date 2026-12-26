@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { open } from '@tauri-apps/plugin-dialog';
 import { ChevronRight, Plus } from 'lucide-react';
 import { ActionDialog } from '@/components/project/ActionDialog';
 import { AddProjectDialog } from '@/components/project/AddProjectDialog';
@@ -17,6 +18,7 @@ import { api, errMsg } from '@/lib/api';
 import { projectIconQuery, qk, useProjectActions, useProjectSettings, useSavedProjects } from '@/lib/queries';
 import type { Project, ProjectAction, ProjectSettings } from '@/lib/types';
 import { useUiStore } from '@/stores/useUiStore';
+import { ColorPicker } from './providerSettings';
 
 export function ProjectsSettingsSection() {
   const projects = useSavedProjects();
@@ -86,20 +88,46 @@ function ProjectSettings({ project }: { project: Project }) {
   const [draftName, setDraftName] = useState<string | null>(null);
   const [closing, setClosing] = useState(false);
   const name = draftName ?? project.name;
+  const update = (updated: Project) => {
+    qc.setQueryData<Project[]>(qk.savedProjects, (projects) => projects?.map((item) => item.id === updated.id ? updated : item));
+    return qc.invalidateQueries({ queryKey: qk.projects });
+  };
   const rename = useMutation({
     mutationFn: (name: string) => api.projectRename(project.id, name),
     onSuccess: (updated) => {
-      qc.setQueryData<Project[]>(qk.savedProjects, (projects) => projects?.map((item) => item.id === updated.id ? updated : item));
       setDraftName(null);
-      return qc.invalidateQueries({ queryKey: qk.projects });
+      return update(updated);
     },
   });
   const canSaveName = !!name.trim() && name.trim() !== project.name && !rename.isPending;
-  const icon = useQuery(projectIconQuery(project.id));
-  async function refreshIcon() {
-    const { data, error } = await icon.refetch();
-    if (error) toast(errMsg(error), 'error');
-    else toast(data ? 'Refreshed the icon.' : 'The project folder has no favicon or logo.');
+  const icon = useQuery({ ...projectIconQuery(project.id), enabled: false });
+  // One after the other, so that the last choice is the one that stays.
+  const scope = { id: `project-icon:${project.id}` };
+  const setColor = useMutation({
+    scope,
+    mutationFn: (color: number | null) => api.projectColorSet(project.id, color),
+    networkMode: 'always',
+    onSuccess: update,
+    onError: (error) => toast(errMsg(error), 'error'),
+  });
+  const setPicture = useMutation({
+    scope,
+    mutationFn: (file: string | null) => api.projectPictureSet(project.id, file),
+    networkMode: 'always',
+    onSuccess: async (updated, file) => {
+      // The picture is read before the color goes, so that no other icon shows in between.
+      const { data, error } = await icon.refetch();
+      if (error) toast(errMsg(error), 'error');
+      else if (!file) toast(data ? 'The icon is the one in the project folder.' : 'The project folder has no favicon or logo.');
+      return update(updated);
+    },
+    onError: (error) => toast(errMsg(error), 'error'),
+  });
+  async function choosePicture() {
+    // As in TYPES of project_icon.rs.
+    const extensions = ['svg', 'png', 'ico', 'jpg', 'jpeg', 'webp', 'gif', 'avif'];
+    const file = await open({ title: 'Choose a picture', filters: [{ name: 'Pictures', extensions }] });
+    if (file) setPicture.mutate(file);
   }
 
   return (
@@ -124,10 +152,12 @@ function ProjectSettings({ project }: { project: Project }) {
       </form>
       <section className="flex flex-col items-start gap-2 py-4">
         <h3 className="font-display text-[15px] font-extrabold">Icon</h3>
-        <p className="text-xs text-muted-foreground">The favicon or logo in the project folder, else the first letter of the name. Refresh it after that file has changed.</p>
-        <div className="flex items-center gap-3">
+        <p className="text-xs text-muted-foreground">Choose a picture, or a color for the first letter of the name. Reset looks for a favicon or logo in the project folder again.</p>
+        <div className="flex flex-wrap items-center gap-3">
           <ProjectIcon project={project} className="size-9 rounded-md text-lg" />
-          <Button size="sm" variant="outline" disabled={project.missing} onClick={() => void refreshIcon()}>Refresh icon</Button>
+          <Button size="sm" variant="outline" onClick={() => void choosePicture()}>Choose picture…</Button>
+          <Button size="sm" variant="outline" onClick={() => setPicture.mutate(null)}>Reset icon</Button>
+          <ColorPicker value={project.color ?? null} onChange={(color) => setColor.mutate(color)} />
         </div>
       </section>
       <Worktrees projectId={project.id} />

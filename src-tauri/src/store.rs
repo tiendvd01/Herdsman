@@ -33,6 +33,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0023_usage.sql"),
     include_str!("../migrations/0024_drop_pull_request_events.sql"),
     include_str!("../migrations/0025_side_chats.sql"),
+    include_str!("../migrations/0026_project_icons.sql"),
 ];
 
 pub fn now_ms() -> i64 {
@@ -106,6 +107,8 @@ pub struct Project {
     pub created_at: i64,
     pub missing: bool,
     pub closed: bool,
+    /// One of the project colors, for its letter instead of a picture.
+    pub color: Option<u8>,
 }
 
 fn project_row(r: &Row) -> rusqlite::Result<Project> {
@@ -118,6 +121,7 @@ fn project_row(r: &Row) -> rusqlite::Result<Project> {
         sort: r.get(3)?,
         created_at: r.get(4)?,
         closed: r.get(5)?,
+        color: r.get(6)?,
     })
 }
 
@@ -126,13 +130,13 @@ pub fn project_list(c: &Connection) -> AppResult<Vec<Project>> {
 }
 
 pub fn project_list_by_status(c: &Connection, removed: Option<bool>) -> AppResult<Vec<Project>> {
-    let mut st = c.prepare("SELECT id, name, path, sort, created_at, removed_at IS NOT NULL FROM projects WHERE ?1 IS NULL OR (removed_at IS NOT NULL) = ?1 ORDER BY sort, created_at")?;
+    let mut st = c.prepare("SELECT id, name, path, sort, created_at, removed_at IS NOT NULL, color FROM projects WHERE ?1 IS NULL OR (removed_at IS NOT NULL) = ?1 ORDER BY sort, created_at")?;
     let rows = st.query_map([removed], project_row)?.collect::<Result<Vec<_>, _>>()?;
     Ok(rows)
 }
 
 pub fn project_get(c: &Connection, id: &str) -> AppResult<Project> {
-    Ok(c.query_row("SELECT id, name, path, sort, created_at, removed_at IS NOT NULL FROM projects WHERE id = ?1", [id], project_row)?)
+    Ok(c.query_row("SELECT id, name, path, sort, created_at, removed_at IS NOT NULL, color FROM projects WHERE id = ?1", [id], project_row)?)
 }
 
 pub fn project_add(c: &Connection, name: &str, path: &str) -> AppResult<Project> {
@@ -159,6 +163,21 @@ pub fn project_add(c: &Connection, name: &str, path: &str) -> AppResult<Project>
 pub fn project_rename(c: &Connection, id: &str, name: &str) -> AppResult<Project> {
     c.execute("UPDATE projects SET name = ?2 WHERE id = ?1", params![id, name])?;
     project_get(c, id)
+}
+
+pub fn project_set_color(c: &Connection, id: &str, color: Option<u8>) -> AppResult<Project> {
+    c.execute("UPDATE projects SET color = ?2 WHERE id = ?1", params![id, color])?;
+    project_get(c, id)
+}
+
+/// The picture shows instead of a color that was chosen before.
+pub fn project_set_picture(c: &Connection, id: &str, picture: Option<&[u8]>) -> AppResult<Project> {
+    c.execute("UPDATE projects SET color = NULL, picture = ?2 WHERE id = ?1", params![id, picture])?;
+    project_get(c, id)
+}
+
+pub fn project_picture(c: &Connection, id: &str) -> AppResult<Option<Vec<u8>>> {
+    Ok(c.query_row("SELECT picture FROM projects WHERE id = ?1", [id], |r| r.get(0))?)
 }
 
 pub fn project_delete(c: &Connection, id: &str) -> AppResult<()> {
@@ -824,6 +843,25 @@ mod tests {
     }
 
     #[test]
+    fn a_project_keeps_the_icon_that_the_user_chose() {
+        let c = open_memory().unwrap();
+        let (project, _) = seed(&c);
+        assert_eq!((project.color, project_picture(&c, &project.id).unwrap()), (None, None));
+        assert_eq!(project_set_picture(&c, &project.id, Some(b"logo")).unwrap().color, None);
+        // The picture stays below a color, and shows again without it.
+        assert_eq!(project_set_color(&c, &project.id, Some(6)).unwrap().color, Some(6));
+        assert!(project_set_color(&c, &project.id, Some(7)).is_err());
+        project_delete(&c, &project.id).unwrap();
+        assert_eq!(project_restore(&c, &project.id).unwrap().color, Some(6));
+        assert_eq!(project_picture(&c, &project.id).unwrap().as_deref(), Some(&b"logo"[..]));
+        // A new picture shows at once, and none is as at the start.
+        assert_eq!(project_set_picture(&c, &project.id, Some(b"other")).unwrap().color, None);
+        project_set_picture(&c, &project.id, None).unwrap();
+        assert_eq!(project_picture(&c, &project.id).unwrap(), None);
+        assert_eq!(project_set_color(&c, "missing", None).unwrap_err().code, "not_found");
+    }
+
+    #[test]
     fn purging_project_cascades_and_clears_its_search_index() {
         let mut c = open_memory().unwrap();
         let (project, session) = seed(&c);
@@ -960,7 +998,7 @@ mod tests {
                VALUES ('session', 'project', '/demo', 0, 'claude', 'ask', 1, 1);",
         ).unwrap();
         migrate(&c).unwrap();
-        assert_eq!(c.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0)).unwrap(), 25);
+        assert_eq!(c.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0)).unwrap(), 26);
         for _ in 0..2 {
             c.execute(
                 "INSERT OR IGNORE INTO usage_turns (session_id, seq, model, project_id, provider_id, engine, ended_at,
