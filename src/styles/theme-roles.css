@@ -111,7 +111,7 @@
   --st-error: #a42e26;
   --st-done: #22683a;
   --st-idle: #cdcdcb;
-  --info: #b3d1fe;
+  --info: #b6b6b4;
   --info-foreground: #1c1c1a;
   --success: #abe3b5;
   --success-foreground: #1c1c1a;
@@ -119,7 +119,7 @@
   --attention-foreground: #1c1c1a;
   --failed: #f8bab3;
   --failed-foreground: #1c1c1a;
-  --selected: #e4defe;
+  --selected: #e3e3e2;
   --project-1: #d3bdfe;
   --project-2: #74e0d9;
   --project-3: #fbbb87;
@@ -212,7 +212,7 @@
   --st-error: #f6aca4;
   --st-done: #93dba8;
   --st-idle: #8b8b86;
-  --info: #a4c4ff;
+  --info: #d2d2d0;
   --info-foreground: #1c1c1d;
   --success: #93dba8;
   --success-foreground: #1c1c1d;
@@ -220,7 +220,7 @@
   --attention-foreground: #1c1c1d;
   --failed: #f6aca4;
   --failed-foreground: #1c1c1d;
-  --selected: #3e365f;
+  --selected: #3e3e3f;
   --project-1: #d3bdfe;
   --project-2: #74e0d9;
   --project-3: #fbbb87;
@@ -236,7 +236,7 @@
   --diff-add-fg: #93dba8;
   --diff-del-fg: #f6aca4;
   --diff-mod-fg: #bbd2fa;
-  --git-ignored-fg: #a7a7a6;
+  --git-ignored-fg: #a9a9a8;
   --git-graph-blue: #60a5fa;
   --git-graph-orange: #fb923c;
   --git-graph-green: #4ade80;

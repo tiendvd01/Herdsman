@@ -6,7 +6,7 @@ import { FolderX } from 'lucide-react';
 import { ModuleHeader } from '@/components/layout/ModuleHeader';
 import { usageQuery } from '@/components/layout/AccountUsage';
 import { Chart } from '@/components/conversation/Chart';
-import { projectColor, ProjectIcon } from '@/components/project/ProjectsView';
+import { ProjectIcon } from '@/components/project/ProjectsView';
 import { Empty, EmptyDescription, EmptyHeader } from '@/components/ui/empty';
 import { EngineIcon } from '@/components/ui/engine-icon';
 import { NativeSelect } from '@/components/ui/input';
@@ -108,7 +108,7 @@ export function DashboardView() {
               <Breakdown title="Projects" items={summary.byProject.map((item) => {
                 const project = projects?.find(({ id }) => id === item.projectId);
                 return {
-                  ...item, key: item.projectId, note: item.removed && '(removed)', color: project && SERIES[projectColor(project) - 1],
+                  ...item, key: item.projectId, note: item.removed && '(removed)', color: project?.color ? SERIES[project.color - 1] : undefined,
                   icon: project ? <ProjectIcon project={project} className="size-4" /> : <FolderX aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />,
                 };
               })} />
@@ -192,11 +192,13 @@ function Tokens({ summary, period, nameOf, colors }: { summary: UsageSummary; pe
 
 const Swatch = ({ color }: { color?: string }) => <span aria-hidden="true" className="size-2.5 shrink-0 rounded-[3px]" style={{ background: color }} />;
 
+const shade = (pct: number) => `color-mix(in srgb, var(--foreground) ${pct}%, var(--surface))`;
+
 const TYPES = [
-  { key: 'cacheRead', label: 'Cache reads', color: SERIES[1] },
-  { key: 'cacheWrite', label: 'Cache writes', color: SERIES[4] },
-  { key: 'input', label: 'Uncached input', color: SERIES[3] },
-  { key: 'output', label: 'Output', color: SERIES[0] },
+  { key: 'cacheRead', label: 'Cache reads', color: shade(28) },
+  { key: 'cacheWrite', label: 'Cache writes', color: shade(48) },
+  { key: 'input', label: 'Uncached input', color: shade(70) },
+  { key: 'output', label: 'Output', color: shade(95) },
 ] as const;
 
 function Types({ totals }: { totals: UsageSummary['totals'] }) {

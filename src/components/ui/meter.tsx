@@ -1,7 +1,7 @@
 import { levelOf } from '@/lib/usageFormat';
 import { cn } from '@/lib/utils';
 
-const LEVEL_FILL = { normal: 'bg-success', warn: 'bg-attention', danger: 'bg-failed' };
+const LEVEL_FILL = { normal: 'bg-info', warn: 'bg-attention', danger: 'bg-failed' };
 
 /** How full something is, from 0 to 100. The text next to it says the same, so screen readers skip it. */
 export function Meter({ pct, fill = LEVEL_FILL[levelOf(pct)], className }: { pct: number; fill?: string; className?: string }) {

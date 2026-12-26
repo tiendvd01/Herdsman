@@ -1,6 +1,6 @@
 import { motion } from 'motion/react';
 import { interfaceTransition, useReduceInterfaceMotion } from '@/lib/interfaceMotion';
-import { useEffect, useRef, type CSSProperties } from 'react';
+import { useEffect, useRef } from 'react';
 import { Activity, CircleDot, Folders, GitPullRequest, Layers, LayoutDashboard, NotebookPen, PanelLeftClose, PanelLeftOpen, Plug, Settings, Terminal } from 'lucide-react';
 import lightIconUrl from '@/assets/herdsman_lightmode.png';
 import darkIconUrl from '@/assets/herdsman_darkmode.png';
@@ -14,11 +14,10 @@ import { useThemeColors } from '@/lib/theme';
 import { useUiStore, type Screen } from '@/stores/useUiStore';
 import { ResizeHandle } from './ResizeHandle';
 
-/** Each group has its own colour, behind the icons of its screens. */
 const RAIL_GROUPS = [
-  { id: 'work', label: 'Work', color: 'var(--project-6)' },
-  { id: 'agents', label: 'Agents', color: 'var(--project-3)' },
-  { id: 'monitor', label: 'Monitor', color: 'var(--project-5)' },
+  { id: 'work', label: 'Work' },
+  { id: 'agents', label: 'Agents' },
+  { id: 'monitor', label: 'Monitor' },
 ] as const;
 
 type RailGroup = (typeof RAIL_GROUPS)[number]['id'];
@@ -64,7 +63,7 @@ export function NavigationRail({ unread, mentionsUnread = 0, notesDue = 0 }: { u
   const unreadCount: Partial<Record<Screen, number>> = { 'pull-requests': unread, 'issue-mentions': mentionsUnread, notes: notesDue };
   const toggleLabel = expanded ? 'Collapse navigation' : 'Expand navigation';
   const ToggleIcon = expanded ? PanelLeftClose : PanelLeftOpen;
-  const screenButton = ({ id, name, Icon }: (typeof RAIL_SCREENS)[number] | typeof SETTINGS, color?: string) => {
+  const screenButton = ({ id, name, Icon }: (typeof RAIL_SCREENS)[number] | typeof SETTINGS) => {
     const count = id === 'settings' ? 0 : unreadCount[id] ?? 0;
     const current = screen === id || (id === 'project-list' && screen === 'projects');
     return (
@@ -76,13 +75,11 @@ export function NavigationRail({ unread, mentionsUnread = 0, notesDue = 0 }: { u
           onClick={() => id === 'settings' ? setSettingsOpen(true) : setScreen(id)}>
           {/* As wide as the folded button inside its outline, so the icon stays in place while the rail opens and closes. */}
           <span className="flex w-[calc(--spacing(9)-3px)] shrink-0 justify-center">
-            <span style={{ '--tint': color } as CSSProperties}
-              className={cn('relative grid size-6 place-items-center rounded-sm bg-foreground/10',
-                color && 'bg-[color-mix(in_srgb,var(--tint)_45%,var(--sidebar))] dark:bg-[color-mix(in_srgb,var(--tint)_22%,var(--sidebar))] dark:text-(--tint)')}>
+            <span className="relative grid size-6 place-items-center">
               <Icon aria-hidden="true" />
               {count > 0 && !expanded && (
                 <span aria-hidden="true" data-slot="unread-dot"
-                  className="pointer-events-none absolute -top-1 -right-1 size-2.5 rounded-full bg-attention border-[1.5px] border-edge" />
+                  className="pointer-events-none absolute -top-1 -right-1 size-2.5 rounded-full bg-foreground border-[1.5px] border-edge" />
               )}
             </span>
           </span>
@@ -91,7 +88,7 @@ export function NavigationRail({ unread, mentionsUnread = 0, notesDue = 0 }: { u
               initial={{ opacity: reduced ? 1 : 0 }} animate={{ opacity: 1 }}
               transition={interfaceTransition(reduced)}>
               <span className="min-w-0 flex-1 truncate text-left">{name}</span>
-              {count > 0 && <Count attention>{count}</Count>}
+              {count > 0 && <Count>{count}</Count>}
             </motion.span>
           )}
         </Button>
@@ -124,7 +121,7 @@ export function NavigationRail({ unread, mentionsUnread = 0, notesDue = 0 }: { u
             </motion.span>
           )}
         </div>
-        {RAIL_GROUPS.map(({ id: group, label, color }, index) => (
+        {RAIL_GROUPS.map(({ id: group, label }, index) => (
           <div key={group} role="group" aria-label={label} className="flex shrink-0 flex-col gap-0.5">
             {/* The first group gets its heading only in the open rail; the others keep their height, so the buttons stay in place. */}
             <motion.div aria-hidden="true" className="flex shrink-0 items-center overflow-hidden px-1.5"
@@ -137,7 +134,7 @@ export function NavigationRail({ unread, mentionsUnread = 0, notesDue = 0 }: { u
                 </motion.span>
               ) : index > 0 && <span data-slot="rail-divider" className="h-px flex-1 bg-edge/30" />}
             </motion.div>
-            {RAIL_SCREENS.filter((entry) => entry.group === group).map((entry) => screenButton(entry, color))}
+            {RAIL_SCREENS.filter((entry) => entry.group === group).map((entry) => screenButton(entry))}
           </div>
         ))}
         <div className="mt-auto shrink-0 pt-2">

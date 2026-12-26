@@ -71,7 +71,7 @@ function LineThread({ thread, replying, onReply, onClose }: { thread: Thread; re
       if (!event.currentTarget.open && replying) onClose();
     }} summary={
       <>
-        <Badge variant={thread.isResolved ? 'success' : 'warn'}>{thread.isResolved ? 'Resolved' : 'Unresolved'}</Badge>
+        <Badge variant={thread.isResolved ? 'outline' : 'warn'}>{thread.isResolved ? 'Resolved' : 'Unresolved'}</Badge>
         <span className="text-muted-foreground">{thread.comments.length} {thread.comments.length === 1 ? 'comment' : 'comments'}</span>
       </>
     }>

@@ -110,10 +110,10 @@ export function PullRequestStatusChip({ value, variant, icon: Icon, avatar }: { 
 
 type Chip = ComponentProps<typeof PullRequestStatusChip>;
 const statuses: Record<string, Chip> = {
-  success: { value: 'Passed', variant: 'success', icon: Check },
+  success: { value: 'Passed', variant: 'outline', icon: Check },
   failure: { value: 'Failed', variant: 'danger', icon: X },
-  in_progress: { value: 'Running', variant: 'info', icon: LoaderCircle },
-  queued: { value: 'Queued', variant: 'info', icon: Clock },
+  in_progress: { value: 'Running', variant: 'outline', icon: LoaderCircle },
+  queued: { value: 'Queued', variant: 'outline', icon: Clock },
   pending: { value: 'Pending', variant: 'muted', icon: Clock },
   waiting: { value: 'Waiting', variant: 'warn', icon: Clock },
   skipped: { value: 'Skipped', variant: 'muted', icon: Minus },
@@ -121,7 +121,7 @@ const statuses: Record<string, Chip> = {
   neutral: { value: 'Neutral', variant: 'muted', icon: Minus },
   timed_out: { value: 'Timed out', variant: 'danger', icon: CircleAlert },
   action_required: { value: 'Action required', variant: 'warn', icon: CircleAlert },
-  approved: { value: 'Approved', variant: 'success', icon: Check },
+  approved: { value: 'Approved', variant: 'outline', icon: Check },
   changes_requested: { value: 'Changes requested', variant: 'warn', icon: MessageSquareWarning },
   commented: { value: 'Commented', variant: 'muted', icon: Minus },
   dismissed: { value: 'Dismissed', variant: 'muted', icon: Minus },
@@ -290,7 +290,7 @@ export function PullRequestTimeline({ query, account, repository, number, commen
         show: (mark?: string) => <>
           <TimelineAuthor author={first?.author} at={first?.createdAt} mark={mark} note={<>
             <span className={cn('min-w-0 wrap-anywhere', thread.path && 'font-mono')}>{thread.path || 'Review thread'}{line ? `:${line}` : ''}</span>
-            <Badge variant={thread.isResolved ? 'success' : 'warn'}>{thread.isResolved ? 'Resolved' : 'Unresolved'}</Badge>
+            <Badge variant={thread.isResolved ? 'outline' : 'warn'}>{thread.isResolved ? 'Resolved' : 'Unresolved'}</Badge>
             {thread.isOutdated && <Badge>Outdated</Badge>}
           </>} />
           {first ? <GitHubDetailMarkdown body={first.body} /> : <p className="text-xs text-muted-foreground">No comments are available for this thread.</p>}

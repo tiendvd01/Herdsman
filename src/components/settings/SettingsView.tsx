@@ -207,8 +207,8 @@ function ThemePreviewGroup({ dark }: { dark: boolean }) {
   const options = catalog.themes.filter((t) => t.appearance === (dark ? 'dark' : 'light'));
   const value = pickTheme(catalog, stored, dark).id; // a missing or wrong-brightness choice shows the default
   const label = dark ? 'Dark' : 'Light';
-  // An agent that works, is done, waits or has failed, then what is selected.
-  const fills = ['bg-info', 'bg-success', 'bg-attention', 'bg-failed', 'bg-selected'];
+  // What is new for the user: an agent is done, waits or has failed.
+  const fills = ['bg-success', 'bg-attention', 'bg-failed'];
   return (
     <div className="flex flex-col gap-1">
       <h3 className="text-sm font-semibold">{label}</h3>

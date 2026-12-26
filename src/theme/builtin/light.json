@@ -31,7 +31,6 @@
     "error": "#a42e26",
     "done": "#22683a",
     "idle": "#cdcdcb",
-    "selected": "#e4defe",
     "warn_icon": "#805015",
     "danger_bg": "#fbe7e5",
     "diff_add": "#e6f3e8",

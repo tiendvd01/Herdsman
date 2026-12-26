@@ -109,16 +109,11 @@ it('selects the first project when the selected one is not open', async () => {
   expect(useUiStore.getState().screen).toBe('notes');
 });
 
-it('gives each project a colour that stays when another one is closed', async () => {
-  const colour = async (name: string) => (await tab(name)).querySelector('span')!.getAttribute('style');
+it('colours the letter of a project only when the user chose a colour', async () => {
+  vi.mocked(api.projectList).mockResolvedValue([local, { ...remote, color: 2 }]);
   renderBar();
-  const remoteColour = await colour('Remote');
-  expect(remoteColour).toMatch(/--project-2/);
-  expect(await colour('Local')).not.toBe(remoteColour);
-  vi.mocked(api.projectList).mockResolvedValue([remote]);
-  await closeWithMenu('Local');
-  await waitFor(() => expect(tabNames()).toEqual(['RRemote']));
-  expect(await colour('Remote')).toBe(remoteColour);
+  const colour = async (name: string) => (await tab(name)).querySelector('span')!.style.background;
+  expect([await colour('Local'), await colour('Remote')]).toEqual(['', 'var(--project-2)']);
 });
 
 it('reaches and moves the tabs with the keyboard and keeps their order', async () => {

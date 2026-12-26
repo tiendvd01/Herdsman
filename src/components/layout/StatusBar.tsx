@@ -55,7 +55,7 @@ export function StatusBar({ folder }: { folder: Parameters<typeof openInRex>[0] 
             <span tabIndex={0} aria-live="polite"
               className="inline-flex items-center gap-1.5 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               <span aria-hidden="true" className={cn('size-2.5 rounded-full border-[1.5px] border-edge',
-                isError || (data && !connected) ? 'bg-failed' : connected ? 'bg-success' : 'bg-st-idle')} />
+                isError || (data && !connected) ? 'bg-failed' : connected ? 'bg-info' : 'bg-background')} />
               <span aria-hidden="true">hc</span>
               <span className="sr-only">{label}</span>
             </span>

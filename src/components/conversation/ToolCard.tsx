@@ -223,7 +223,7 @@ export function ToolCard({ item, disconnected = false, openFile, sessionId, ownO
             )}
             {diff ? <DiffStat {...diffStats(diff.lines)} /> : null}
             {item.steps ? <span className="shrink-0 font-mono text-xs text-muted-foreground">{item.steps} steps</span> : null}
-            <Badge variant={waits ? 'warn' : bad ? 'danger' : shown === 'Succeeded' ? 'success' : runs ? 'info' : 'outline'}>
+            <Badge variant={waits ? 'warn' : bad ? 'danger' : 'outline'}>
               {waits ? <Clock aria-hidden="true" /> : bad ? <X aria-hidden="true" /> : shown === 'Succeeded' ? <Check aria-hidden="true" />
                 : runs ? <span aria-hidden="true"><Spinner className="text-current" /></span> : null}
               {shown}
