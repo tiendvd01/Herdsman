@@ -6,8 +6,8 @@ import type { SessionStatus } from '@/lib/types';
 export type RobotState = SessionStatus | 'asleep';
 
 export const HEAD: Record<RobotState, string> = {
-  idle: 'fill-st-idle',
-  asleep: 'fill-st-idle',
+  idle: 'fill-background',
+  asleep: 'fill-background',
   working: 'fill-info',
   blocked: 'fill-attention',
   done: 'fill-success',
@@ -36,7 +36,7 @@ export const STATUS_LABEL: Record<RobotState, string> = {
 export function StatusDot({ status, className, label = STATUS_LABEL[status] }: { status: RobotState; className?: string; label?: string }) {
   const eyes = EYES[status];
   return (
-    <svg viewBox="0 0 24 24" className={cn('size-4.5 shrink-0', className)}
+    <svg viewBox="0 0 24 24" className={cn('size-4.5 shrink-0', (status === 'idle' || status === 'asleep') && 'opacity-60', className)}
       {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}>
       <g strokeWidth="1.6" className={cn('stroke-edge', HEAD[status])}>
         <path d="M12 7V4" />

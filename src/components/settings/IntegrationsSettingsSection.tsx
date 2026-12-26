@@ -7,9 +7,9 @@ import { Spinner } from '@/components/ui/spinner';
 import { api, errMsg } from '@/lib/api';
 
 const statuses = {
-  connected: { label: 'Connected', variant: 'success' },
+  connected: { label: 'Connected', variant: 'outline' },
   disconnected: { label: 'Disconnected', variant: 'danger' },
-  detected: { label: 'Detected', variant: 'success' },
+  detected: { label: 'Detected', variant: 'outline' },
   missing: { label: 'Not found', variant: 'outline' },
 } as const;
 

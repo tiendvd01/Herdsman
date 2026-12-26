@@ -62,8 +62,8 @@ export function IssueDetails({ issue, url, toComment, headingRef, actions, onOpe
       headingRef={headingRef}
       onOpen={onOpen}
       status={<>
-        {state === 'OPEN' && <Badge variant="success"><CircleDot aria-hidden="true" />Open</Badge>}
-        {state === 'CLOSED' && <Badge variant="merged"><CircleCheck aria-hidden="true" />Closed</Badge>}
+        {state === 'OPEN' && <Badge><CircleDot aria-hidden="true" />Open</Badge>}
+        {state === 'CLOSED' && <Badge><CircleCheck aria-hidden="true" />Closed</Badge>}
         {reason === 'assign' && <Badge><UserRoundCheck aria-hidden="true" />Assigned</Badge>}
         {reason === 'mention' && <Badge><AtSign aria-hidden="true" />Mentioned</Badge>}
       </>}

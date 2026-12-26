@@ -14,7 +14,7 @@ import { usePanelStore, viewOf } from '@/stores/usePanelStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { DetailsBlock, DetailsRow, detailsLine, leaveDetails } from './DetailsBlock';
 
-const PASSED = { label: 'Passed', icon: Check, color: 'text-diff-add-fg' };
+const PASSED = { label: 'Passed', icon: Check, color: 'text-muted-foreground' };
 const FAILED = { label: 'Failed', icon: X, color: 'text-destructive' };
 const RUNNING = { label: 'Running', icon: LoaderCircle, color: 'text-muted-foreground' };
 const CHECKS: Record<string, typeof PASSED> = { SUCCESS: PASSED, FAILURE: FAILED, ERROR: FAILED, PENDING: RUNNING, EXPECTED: RUNNING };

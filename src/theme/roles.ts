@@ -94,8 +94,8 @@ export const ROLES: Role[] = [
   { key: 'error', cssVar: '--st-error', tailwind: true, derive: status(1, '#f87171', '#dc2626') },
   { key: 'done', cssVar: '--st-done', tailwind: true, derive: status(2, '#4ade80', '#16a34a') },
   { key: 'idle', cssVar: '--st-idle', tailwind: true, derive: (b) => b.ansi?.[8] ?? mix(b.background, b.foreground, b.dark ? 50 : 22) },
-  // Fills for what runs, is done, waits for the user and failed. `working`, `done`, `blocked` and `error` are the text colours.
-  { key: 'info', cssVar: '--info', tailwind: true, derive: (b, c) => b.dark ? c('working') : '#b3d1fe' },
+  // Fills for what runs, which is grey, and for what is new for the user: done, waits and failed. `working`, `done`, `blocked` and `error` are the text colours.
+  { key: 'info', cssVar: '--info', tailwind: true, derive: (b) => mix(b.background, b.foreground, b.dark ? 85 : 32) },
   { key: 'info_foreground', cssVar: '--info-foreground', tailwind: true, derive: readableOn('info') },
   { key: 'success', cssVar: '--success', tailwind: true, derive: (b, c) => b.dark ? c('done') : '#abe3b5' },
   { key: 'success_foreground', cssVar: '--success-foreground', tailwind: true, derive: readableOn('success') },
@@ -104,8 +104,8 @@ export const ROLES: Role[] = [
   { key: 'failed', cssVar: '--failed', tailwind: true, derive: (b, c) => b.dark ? c('error') : '#f8bab3' },
   { key: 'failed_foreground', cssVar: '--failed-foreground', tailwind: true, derive: readableOn('failed') },
   // Where the user is: the selected row, tab or view, and what they wrote.
-  { key: 'selected', cssVar: '--selected', tailwind: true, derive: (b) => b.dark ? mix(b.background, '#6535ac', 30) : mix(b.background, '#8061ff', 16) },
-  // Tells projects apart. The first project has the second colour, so violet, the hue of what is selected, comes last.
+  { key: 'selected', cssVar: '--selected', tailwind: true, derive: (b) => mix(b.background, b.foreground, b.dark ? 16 : 12) },
+  // The colours that the user can give a project or a provider. Without one it is grey.
   ...['#d3bdfe', '#74e0d9', '#fbbb87', '#fdb0d4', '#bfd58b', '#8ed5fe'].map((color, i): Role => (
     { key: `project_${i + 1}`, cssVar: `--project-${i + 1}`, tailwind: false, derive: () => color })),
   { key: 'project_foreground', cssVar: '--project-foreground', tailwind: true, derive: () => '#1c1c1a' },
@@ -113,7 +113,7 @@ export const ROLES: Role[] = [
   { key: 'danger_bg', cssVar: '--danger-bg', tailwind: true, derive: (b, c) => mix(b.background, c('error'), 10) },
   { key: 'diff_add', cssVar: '--diff-add', tailwind: true, derive: (b, c) => mix(b.background, c('done'), 12) },
   { key: 'diff_del', cssVar: '--diff-del', tailwind: true, derive: (b, c) => mix(b.background, c('error'), 12) },
-  { key: 'diff_mod', cssVar: '--diff-mod', tailwind: true, derive: (b, c) => mix(b.background, c('info'), b.dark ? 14 : 50) },
+  { key: 'diff_mod', cssVar: '--diff-mod', tailwind: true, derive: (b, c) => b.dark ? mix(b.background, c('working'), 14) : mix(b.background, '#b3d1fe', 50) },
   { key: 'diff_add_fg', cssVar: '--diff-add-fg', tailwind: true, derive: (b, c) => mix(c('done'), b.foreground, 30) },
   { key: 'diff_del_fg', cssVar: '--diff-del-fg', tailwind: true, derive: (b, c) => mix(c('error'), b.foreground, 30) },
   { key: 'diff_mod_fg', cssVar: '--diff-mod-fg', tailwind: true, derive: (b, c) => mix(c('working'), b.foreground, 30) },

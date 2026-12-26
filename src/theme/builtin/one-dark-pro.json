@@ -10,6 +10,7 @@
     "primary": "#d18be5",
     "ring": "#61afef",
     "working": "#61afef",
+    "selected": "#353942",
     "error": "#f1848e",
     "done": "#98c379",
     "blocked": "#e5c07b",

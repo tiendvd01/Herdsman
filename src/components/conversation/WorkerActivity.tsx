@@ -48,7 +48,7 @@ export function WorkerRosterRow({ sessionId, worker }: { sessionId: string; work
     <>
       <EngineIcon engine={worker.engine} provider={worker.provider_id} />
       <span className="min-w-0 flex-1 truncate text-left" title={worker.title}>{worker.title}</span>
-      <Badge variant={worker.state === 'failed' ? 'danger' : worker.state === 'succeeded' ? 'success' : 'outline'}>
+      <Badge variant={worker.state === 'failed' ? 'danger' : 'outline'}>
         {workerStatusLabel[worker.state]}
       </Badge>
     </>

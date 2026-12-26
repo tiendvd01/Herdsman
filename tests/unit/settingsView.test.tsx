@@ -219,7 +219,7 @@ describe('SettingsDialog', () => {
     press('Reset icon');
     expect(await screen.findByText('The project folder has no favicon or logo.')).toBeTruthy();
     expect(api.projectPictureSet).toHaveBeenLastCalledWith('alpha', null);
-    expect(icon()).toEqual(['A', 'var(--project-1)']);
+    expect(icon()).toEqual(['A', '']);
   });
 
   it('shows project settings inline, saves edits, and returns through the breadcrumb', async () => {
@@ -529,7 +529,7 @@ describe('SettingsDialog', () => {
       const frappeBackground = getBackground('catppuccin-frappe');
       const preview = frappe.firstElementChild as HTMLElement;
       expect(preview.style.getPropertyValue('--background')).toBe(frappeBackground);
-      expect(preview.lastElementChild?.lastElementChild?.children).toHaveLength(5);
+      expect(preview.lastElementChild?.lastElementChild?.children).toHaveLength(3);
 
       fireEvent.click(mode.getByRole('radio', { name: 'Dark' }));
       fireEvent.click(frappe);

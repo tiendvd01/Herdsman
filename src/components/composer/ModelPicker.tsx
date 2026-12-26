@@ -113,7 +113,7 @@ export function ModelPicker({
           {level && <span className="shrink-0 font-normal text-muted-foreground @max-[24rem]/composer:hidden">{effortLabel(level)}</span>}
           {isFast && <Zap aria-hidden="true" className="size-3! fill-current" />}
           {mode && <ModeIcon engine={engine} mode={mode} className={mode === 'bypass'
-            ? 'size-4.5! rounded-sm border border-edge bg-attention p-0.5 text-attention-foreground' : 'size-3.5! text-muted-foreground'} />}
+            ? 'size-3.5! text-warn-icon' : 'size-3.5! text-muted-foreground'} />}
           <ChevronDown aria-hidden="true" className="size-3.5! text-muted-foreground" />
         </Button>
       </PopoverTrigger>

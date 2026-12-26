@@ -105,9 +105,6 @@ function ProjectCard({ project, onDelete }: { project: Project; onDelete?: () =>
   );
 }
 
-/** The colour that the user chose, else one by `sort`, the number of the project, which moving the tabs does not change. */
-export const projectColor = ({ color, sort }: Project) => color ?? sort % 6 + 1;
-
 /** The picture of the project. Without one, or when the user chose a colour, its first letter. */
 export function ProjectIcon({ project, className }: { project: Project; className?: string }) {
   const { id, name, color } = project;
@@ -115,8 +112,8 @@ export function ProjectIcon({ project, className }: { project: Project; classNam
   const [broken, setBroken] = useState<string>();
   if (!color && url && url !== broken) return <img src={url} alt="" className={cn('size-5 shrink-0 rounded-[5px] object-contain', className)} onError={() => setBroken(url)} />;
   return (
-    <span aria-hidden="true" style={{ background: `var(--project-${projectColor(project)})` }}
-      className={cn('grid size-5 shrink-0 place-items-center rounded-[5px] border-[1.5px] border-edge font-display text-[11px] leading-none font-extrabold text-project-foreground', className, !color && isPending && 'invisible')}>
+    <span aria-hidden="true" style={color ? { background: `var(--project-${color})` } : undefined}
+      className={cn('grid size-5 shrink-0 place-items-center rounded-[5px] border-[1.5px] border-edge font-display text-[11px] leading-none font-extrabold', color ? 'text-project-foreground' : 'bg-secondary', className, !color && isPending && 'invisible')}>
       {(name.match(/\p{L}/u)?.[0] ?? name[0])?.toUpperCase()}
     </span>
   );

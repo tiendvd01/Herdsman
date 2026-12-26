@@ -11,6 +11,7 @@
     "primary": "#d4a9ef",
     "ring": "#babbf1",
     "working": "#99b6f4",
+    "selected": "#454a5f",
     "error": "#f0a0a2",
     "done": "#a6d189",
     "blocked": "#e5c890",
