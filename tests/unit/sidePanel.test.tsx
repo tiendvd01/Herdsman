@@ -24,6 +24,7 @@ vi.mock('@/lib/api', () => ({
     projectList: vi.fn(async () => []),
     sessionList: vi.fn(async () => []),
     sideChatList: async () => [],
+    sideChatOpen: vi.fn(),
     sessionClose: vi.fn(async () => null),
     worktreeList: vi.fn(async () => []),
     projectFiles: vi.fn(async () => []),
@@ -146,6 +147,25 @@ it('offers files, changes, a side chat and terminals while nothing is open, also
   expect(list()).toBeNull();
   expect(tabs()).toEqual(['Terminal 1*']);
   expect(api.folderTerminalCreate).toHaveBeenCalledOnce();
+});
+
+it('says what a side chat needs where none can be opened', () => {
+  const client = renderPane();
+  act(() => { client.setQueryData(qk.sessionList, [...SESSIONS, testSession({ id: 's4', title: 'Fourth', engine: 'codex' })]); });
+  const entry = () => inPanel().getByRole<HTMLButtonElement>('button', { name: /^Side chat/ });
+  expect(entry().disabled).toBe(false);
+  for (const id of [null, 's4']) {
+    act(() => useUiStore.getState().setSessionOnView('p1', id));
+    expect(entry().textContent).toBe('Side chatNeeds a thread with Claude');
+    expect(entry().disabled).toBe(true);
+    press(document.body, 's');
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Open in the side panel' }), { key: 'Enter' });
+    press(screen.getByRole('menu'), 's');
+    expect(screen.getByRole('menuitem', { name: /^Side chat/ }).getAttribute('aria-disabled')).toBe('true');
+    press(screen.getByRole('menu'), 'Escape');
+    expect(tabs()).toEqual([]);
+  }
+  expect(api.sideChatOpen).not.toHaveBeenCalled();
 });
 
 it('takes the focus for what the user opens, and keeps it when a tab closes', async () => {
