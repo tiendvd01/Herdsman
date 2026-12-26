@@ -200,6 +200,9 @@ export function FileTree({ folder, view }: { folder: Folder; view: string }) {
               event.preventDefault();
               event.stopPropagation();
               clearSearch();
+            } else if (event.key === 'ArrowDown' && host.current) {
+              event.preventDefault();
+              host.current.focus();
             } else if (event.key === 'Enter' && absolute && rows.length > 0 && !event.nativeEvent.isComposing) {
               event.preventDefault();
               select(rows[0]);

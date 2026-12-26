@@ -10,6 +10,10 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+/** The item after the one at this place or before it, round the ends. From nowhere (-1), the first or the last one. */
+export const nextOf = <T>(items: T[], at: number, step: 1 | -1): T | undefined =>
+  items[at < 0 && step < 0 ? items.length - 1 : (at + step + items.length) % items.length];
+
 export function timeAgo(ms: number | null | undefined): string {
   if (!ms) return '';
   const s = Math.max(0, Math.round((Date.now() - ms) / 1000));

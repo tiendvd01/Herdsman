@@ -2,6 +2,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { Sidebar } from '@/components/layout/Sidebar';
 import { SessionList } from '@/components/session/SessionList';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { api } from '@/lib/api';
@@ -67,6 +68,19 @@ it('shows the number of settled sessions, collapsed, and ten of them at a time, 
   expect(titles()).toHaveLength(12);
   expect(screen.queryByRole('button', { name: /more$/ })).toBeNull();
   expect(screen.getByRole('button', { name: /^Open task/ })).toBeTruthy();
+});
+
+it('leads from the last session into the group with the arrow keys', async () => {
+  render(<QueryClientProvider client={client}><TooltipProvider><Sidebar /></TooltipProvider></QueryClientProvider>);
+  const header = await group();
+  (await screen.findByRole('button', { name: /^Open task/ })).focus();
+  const down = () => fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+  down();
+  expect(document.activeElement).toBe(header);
+  // Enter on a button is a click.
+  fireEvent.click(header);
+  down();
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Old task 12' }));
 });
 
 it('shows a settled session when it is chosen, and leaves it settled', async () => {

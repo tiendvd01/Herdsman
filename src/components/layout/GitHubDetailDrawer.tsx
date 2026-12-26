@@ -40,6 +40,7 @@ export function GitHubDetailDrawer({ kind, itemKey, headingRef, triggerRef, fall
       }}>
         <DialogPanel
           ref={(panel) => { if (panel) panel.inert = !itemKey; }}
+          data-beside=""
           aria-describedby={undefined}
           aria-hidden={!itemKey || undefined}
           // The area clips the top and bottom lines, because the panel under the drawer has its own there.

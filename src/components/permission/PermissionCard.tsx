@@ -1,11 +1,13 @@
 // Confirmation composition adapted from shadcn/ui AI Elements (MIT).
 import { usePathLabel } from '@/lib/homePath';
 // Allow/Deny card: diff for Edit/Write, the full command for Bash. Never expires on its own.
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, errMsg } from '@/lib/api';
+import { effectiveShortcut, shortcutLabel, useShortcutBindings } from '@/lib/keyboardShortcuts';
+import { cn } from '@/lib/utils';
 import type { PermissionReq } from '@/stores/useSessionStore';
 import { ItemActions, ItemContent, ItemTitle } from '@/components/ui/item';
-import { Button } from '@/components/ui/button';
+import { Button, Kbd } from '@/components/ui/button';
 import { EarTag } from '@/components/ui/ear-tag';
 import { StatusDot } from '@/components/ui/status-dot';
 import { toast } from '@/components/ui/toast';
@@ -26,13 +28,28 @@ function askTitle(agent: string, tool: string, name: string) {
   return `${agent} wants to use ${name}`;
 }
 
-export function PermissionCard({ sessionId, req, agentName = 'Agent', focusSessionId = sessionId }: {
+/** A card takes no key before this (ms), so that a press that was meant for the one before cannot allow what nobody has read. */
+const UNREAD_MS = 500;
+
+export function PermissionCard({ sessionId, req, agentName = 'Agent', focusSessionId = sessionId, keys = false }: {
   sessionId: string;
   req: PermissionReq;
   agentName?: string;
   /** Whose message box gets the focus when the card closes. */
   focusSessionId?: string;
+  /** The keys for Allow and Deny are for this card. */
+  keys?: boolean;
 }) {
+  const bindings = useShortcutBindings();
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (!keys) return;
+    const timer = setTimeout(() => setReady(true), UNREAD_MS);
+    return () => {
+      clearTimeout(timer);
+      setReady(false);
+    };
+  }, [keys]);
   const [busy, setBusy] = useState<'allow' | 'deny' | null>(null);
   const deciding = useRef(false);
   const cardRef = useComposerFocusOnClose<HTMLDivElement>(focusSessionId);
@@ -54,6 +71,18 @@ export function PermissionCard({ sessionId, req, agentName = 'Agent', focusSessi
       deciding.current = false;
       setBusy(null);
     }
+  }
+
+  function answer(decision: 'allow' | 'deny', label: string) {
+    const binding = keys && !busy ? effectiveShortcut(decision, bindings) : '';
+    return (
+      <Button variant={decision === 'deny' ? 'outline' : undefined} onClick={() => decide(decision)} disabled={!!busy}
+        data-decision={ready ? decision : undefined} aria-keyshortcuts={ready && binding ? shortcutLabel(binding, true) : undefined}>
+        {label}
+        {/* Holds its place from the start, so that no button moves under the pointer. */}
+        {binding && <Kbd aria-hidden="true" className={cn(decision === 'allow' && 'bg-primary-foreground/15 text-primary-foreground', !ready && 'invisible')}>{shortcutLabel(binding)}</Kbd>}
+      </Button>
+    );
   }
 
   return (
@@ -83,12 +112,8 @@ export function PermissionCard({ sessionId, req, agentName = 'Agent', focusSessi
         )}
         {/* Keeps the answer in reach when a low window makes a worker's card scroll. At 0, rounding leaves a line of the command below it. */}
         <ItemActions className="sticky -bottom-px flex-wrap border-t border-border bg-background p-3 [@media(max-height:30rem)]:py-1.5">
-          <Button onClick={() => decide('allow')} disabled={!!busy}>
-            {plan ? 'Approve plan' : busy === 'allow' ? 'Allowing…' : 'Allow'}
-          </Button>
-          <Button variant="outline" onClick={() => decide('deny')} disabled={!!busy}>
-            {plan ? 'Keep planning' : busy === 'deny' ? 'Denying…' : 'Deny'}
-          </Button>
+          {answer('allow', plan ? 'Approve plan' : busy === 'allow' ? 'Allowing…' : 'Allow')}
+          {answer('deny', plan ? 'Keep planning' : busy === 'deny' ? 'Denying…' : 'Deny')}
           {plan && <CopyButton what="plan" className="ml-auto h-9" copy={() => navigator.clipboard.writeText(plan)} />}
         </ItemActions>
       </div>

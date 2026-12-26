@@ -5,6 +5,7 @@ import { Kbd } from '@/components/ui/button';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { effectiveShortcut, shortcutLabel, useShortcutBindings } from '@/lib/keyboardShortcuts';
 import { LEFT } from '@/lib/layout';
+import { navigateRows } from '@/lib/navigateRows';
 import { useProjects } from '@/lib/queries';
 import { useLayoutWidths } from '@/lib/useLayoutWidths';
 import { useUiStore } from '@/stores/useUiStore';
@@ -34,7 +35,7 @@ export function Sidebar({ pullRequestsByProject }: { pullRequestsByProject?: Rec
         onReset={() => ui().setSidebarWidth(LEFT.def)}
       />
     }>
-      <SidebarLayout aria-label="Sidebar" className="w-full gap-2 pt-2">
+      <SidebarLayout aria-label="Sidebar" className="w-full gap-2 pt-2" onKeyDown={(event) => navigateRows(event, event.currentTarget, '[data-row]')}>
         <button
           type="button"
           onClick={() => ui().setCmdOpen(true)}

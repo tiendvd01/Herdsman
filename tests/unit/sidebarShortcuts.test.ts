@@ -83,6 +83,16 @@ describe('sidebar bindings', () => {
     expect(useUiStore.getState().rightOpen).toBe(true);
   });
 
+  it('works beside the open details of a pull request', () => {
+    const details = document.createElement('div');
+    details.setAttribute('role', 'dialog');
+    details.dataset.state = 'open';
+    details.dataset.beside = '';
+    document.body.append(details);
+    press(details, 'b');
+    expect(useUiStore.getState().sidebarOpen).toBe(false);
+  });
+
   it('still works while an inline (non-modal) permission card is shown', () => {
     const card = document.createElement('div');
     card.setAttribute('role', 'alertdialog');
@@ -96,5 +106,104 @@ describe('sidebar bindings', () => {
     (document.getElementById('search') as HTMLInputElement).focus();
     press(document.activeElement!, 'b');
     expect(document.activeElement?.id).toBe('composer-s1');
+  });
+
+  describe('areas', () => {
+    const focused = () => document.activeElement?.id || document.activeElement?.tagName;
+    const move = (arrow: 'ArrowLeft' | 'ArrowRight') => {
+      press(document.activeElement!, arrow, { code: arrow, altKey: true });
+      return focused();
+    };
+    const page = (key: 'PageUp' | 'PageDown') => press(document.activeElement!, key, { code: key, metaKey: false, ctrlKey: false });
+    const element = (id: string) => document.getElementById(id)!;
+
+    beforeEach(() => {
+      document.body.insertAdjacentHTML('beforeend', `
+        <aside aria-label="Sidebar"><button data-new-session id="new"></button><button aria-current="page" id="row"></button></aside>
+        <main tabindex="-1">
+          <div inert><div data-slot="chat"><div data-page-keys></div><textarea id="composer-hidden"></textarea></div></div>
+          <div data-slot="chat"><div data-page-keys id="conversation"></div><textarea id="composer-s1"></textarea></div>
+        </main>
+        <section data-panel-tabs id="panel" tabindex="-1">
+          <button role="tab" id="tab"></button><input id="search" />
+          <div hidden><div data-page-keys></div><div data-terminal-pane><textarea id="hidden"></textarea></div></div>
+          <div data-terminal-pane><textarea id="one"></textarea></div><div data-terminal-pane><textarea id="two"></textarea></div>
+        </section>`);
+    });
+
+    it('leads from the threads to the message box, the side panel and each terminal of its tab, and back', () => {
+      // Without a focus it starts from the conversation.
+      expect(move('ArrowRight')).toBe('one');
+      expect(move('ArrowRight')).toBe('two');
+      expect(move('ArrowRight')).toBe('two');
+      expect(move('ArrowLeft')).toBe('one');
+      expect(move('ArrowLeft')).toBe('composer-s1');
+      expect(move('ArrowLeft')).toBe('row');
+      expect(move('ArrowLeft')).toBe('row');
+      expect(move('ArrowRight')).toBe('composer-s1');
+      element('tab').focus();
+      expect(move('ArrowLeft')).toBe('composer-s1');
+    });
+
+    it('passes over what is hidden, and gives an empty side panel the focus itself', () => {
+      element('row').closest('aside')!.setAttribute('inert', '');
+      element('composer-s1').focus();
+      expect(move('ArrowLeft')).toBe('composer-s1');
+      element('panel').innerHTML = '<button>Files</button>';
+      expect(move('ArrowRight')).toBe('panel');
+      // A maximized panel lies over the conversation.
+      document.querySelector('main')!.setAttribute('inert', '');
+      element('row').closest('aside')!.removeAttribute('inert');
+      expect(move('ArrowLeft')).toBe('row');
+      expect(move('ArrowRight')).toBe('panel');
+    });
+
+    it('gives the focus to the text of a file, also when it can only be read', () => {
+      const file = (editable: boolean) => {
+        element('panel').innerHTML = `<button role="tab"></button><div class="cm-scroller" id="scroller" tabindex="-1">
+          <div class="cm-content" id="text" ${editable ? 'contenteditable="true" tabindex="0"' : 'contenteditable="false"'}></div></div>
+          <div role="tree" id="tree" tabindex="0"></div>`;
+        element('composer-s1').focus();
+        return move('ArrowRight');
+      };
+      expect(file(true)).toBe('text');
+      expect(file(false)).toBe('scroller');
+    });
+
+    it('scrolls the conversation by a page from the message box, unless the message is longer than the box', () => {
+      const conversation = element('conversation');
+      Object.defineProperty(conversation, 'clientHeight', { value: 500 });
+      conversation.scrollTop = 1000;
+      // The conversation goes on following its end until the wheel turns.
+      const wheel = vi.fn();
+      conversation.addEventListener('wheel', wheel);
+      const box = element('composer-s1');
+      box.focus();
+      expect(page('PageUp').defaultPrevented).toBe(true);
+      expect(conversation.scrollTop).toBe(550);
+      expect(wheel).toHaveBeenCalledOnce();
+      expect(page('PageDown').defaultPrevented).toBe(true);
+      expect(conversation.scrollTop).toBe(1000);
+      expect(focused()).toBe('composer-s1');
+      Object.defineProperty(box, 'scrollHeight', { value: 300 });
+      expect(page('PageUp').defaultPrevented).toBe(false);
+      expect(conversation.scrollTop).toBe(1000);
+    });
+
+    it('scrolls the changes from the side panel, and leaves the keys to a field, a terminal and the sidebar', () => {
+      element('panel').insertAdjacentHTML('beforeend', '<div data-page-keys id="changes"><button id="file"></button></div>');
+      Object.defineProperty(element('changes'), 'clientHeight', { value: 100 });
+      for (const id of ['panel', 'tab']) {
+        element(id).focus();
+        expect(page('PageDown').defaultPrevented).toBe(true);
+      }
+      expect(element('changes').scrollTop).toBe(180);
+      // Inside of the changes the browser scrolls them.
+      for (const id of ['file', 'search', 'one', 'row']) {
+        element(id).focus();
+        expect(page('PageDown').defaultPrevented).toBe(false);
+      }
+      expect(element('changes').scrollTop).toBe(180);
+    });
   });
 });

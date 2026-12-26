@@ -436,6 +436,31 @@ describe('order', () => {
   });
 });
 
+it('moves through the rows with the arrow keys, or with j and k, and shows one with Enter only', async () => {
+  list({ id: 'a', title: 'First' }, { id: 'b', title: 'Second' }, { id: 'c', title: 'Busy', status: 'working' });
+  renderSidebar();
+  const first = await title('First');
+  const press = (key: string, options = {}) => {
+    fireEvent.keyDown(document.activeElement!, { key, ...options });
+    return document.activeElement;
+  };
+  first.focus();
+  expect(press('ArrowDown')).toBe(await title('Second'));
+  const shelf = screen.getByRole('button', { name: 'Working 1' });
+  expect(press('j')).toBe(shelf);
+  expect(press('ArrowDown')).toBe(await title('Busy'));
+  expect(press('ArrowDown')).toBe(await title('Busy'));
+  expect(press('k')).toBe(shelf);
+  expect(press('Home')).toBe(newSession());
+  expect(press('End')).toBe(await title('Busy'));
+  expect(press('ArrowUp', { metaKey: true })).toBe(await title('Busy'));
+  expect(first.getAttribute('aria-current')).toBe('page');
+  // The buttons of a row are no rows.
+  const settle = (await row('First')).getByRole('button', { name: 'Settle thread First' });
+  settle.focus();
+  expect(press('ArrowDown')).toBe(settle);
+});
+
 describe('menu', () => {
   async function openMenu(name: string) {
     fireEvent.contextMenu(await title(name));

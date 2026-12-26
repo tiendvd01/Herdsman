@@ -82,12 +82,13 @@ export function KeyboardShortcutsSection() {
           resetAllButton.current?.focus();
         }} />
       <ul>
-        {matches.map(({ id, label, defaultKey }) => {
+        {matches.map(({ id, group, label, defaultKey }, index) => {
           const binding = effectiveShortcut(id, bindings);
           const rowError = error?.id === id ? error.message : undefined;
           const errorId = `shortcut-error-${id}`;
           return (
             <li key={id} className="flex flex-wrap items-center justify-between gap-2 border-t border-border py-2">
+              {group !== matches[index - 1]?.group && <h3 className="basis-full pt-4 font-display text-[15px] font-extrabold">{group}</h3>}
               <div>
                 <div className="text-sm font-semibold">{label}</div>
                 <div className="text-xs text-muted-foreground">Default {shortcutLabel(defaultKey)}</div>

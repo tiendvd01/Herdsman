@@ -1,26 +1,10 @@
-import { useState, type KeyboardEvent } from 'react';
+import { useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { fileRow } from '@/components/files/fileRows';
 import { Button } from '@/components/ui/button';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import type { ChangedFile } from '@/lib/types';
 import { cn } from '@/lib/utils';
-
-export function navigateChangedFiles(event: KeyboardEvent<HTMLUListElement>) {
-  const rows = Array.from(event.currentTarget.querySelectorAll('button')).filter((row) => !row.closest('[hidden]'));
-  const index = rows.findIndex((row) => row === event.target);
-  if (index < 0) return;
-  let next: number;
-  switch (event.key) {
-    case 'ArrowDown': next = Math.min(index + 1, rows.length - 1); break;
-    case 'ArrowUp': next = Math.max(index - 1, 0); break;
-    case 'Home': next = 0; break;
-    case 'End': next = rows.length - 1; break;
-    default: return;
-  }
-  event.preventDefault();
-  rows[next].focus();
-}
 
 interface ChangedDirectory<File extends ChangedFile> {
   folders: Map<string, ChangedDirectory<File>>;

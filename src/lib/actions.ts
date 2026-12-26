@@ -5,11 +5,12 @@ import { api, errCode, errMsg, type PromptQueueAction, type TerminalRef, type Te
 import type { Citation } from './citations';
 import { startOfDay } from './noteSchedule';
 import { qk, sessionListQuery, sideChatsQuery } from './queries';
-import { isLastInWorktree } from './sessions';
+import { isLastInWorktree, sessionShelves } from './sessions';
 import { focusMessageBox, toggleSidebar } from './sidebarShortcuts';
-import type { ClaudeHit, Folder, FolderRef, Place, Project, Session } from './types';
+import type { ClaudeHit, Folder, FolderRef, Place, Project, Session, SessionStatus } from './types';
+import { nextOf } from './utils';
 import { tabOnView, usePanelStore, viewOf } from '@/stores/usePanelStore';
-import { NEW_SESSION, newSessionChats, newSessionKey, panelShows, useUiStore, type Theme } from '@/stores/useUiStore';
+import { NEW_SESSION, newSessionChats, newSessionKey, panelShows, shownStatus, useUiStore, type Theme } from '@/stores/useUiStore';
 import { addComposerCitation, clearComposerDraft, giveComposerDraft, moveComposerDraft, useDrafts, type Draft } from '@/components/composer/Composer';
 import { toast } from '@/components/ui/toast';
 
@@ -197,6 +198,43 @@ export async function openSession(qc: QueryClient, session: Session): Promise<vo
   qc.setQueryData(qk.session(session.id), session);
   useUiStore.getState().showSession(session.project_id, session.id);
   void qc.invalidateQueries({ queryKey: qk.allSessions });
+}
+
+/** Shows the session below the one on view in the sidebar, or above it, with the focus in its message box. */
+export function showNextSession(qc: QueryClient, onView: Session | null | undefined, step: 1 | -1) {
+  const { projectId, statuses, collapsed, showSession } = useUiStore.getState();
+  const { listed, working } = sessionShelves(
+    (qc.getQueryData<Session[]>(qk.sessionList) ?? []).filter(({ project_id }) => project_id === projectId), statuses);
+  // Showing a collapsed worker would open its group.
+  const rows = [...listed, ...working].flatMap(({ session, workers }) => collapsed[session.id] ? [session] : [session, ...workers]);
+  const next = nextOf(rows, rows.findIndex(({ id }) => id === onView?.id), step);
+  if (!next) return;
+  showSession(next.project_id, next.id);
+  requestAnimationFrame(focusMessageBox);
+}
+
+/** Shows the next session or side chat of any project that waits for the user, and after those the ones with a result that they have not seen. */
+export async function showWaitingSession(qc: QueryClient, onView: Session | null | undefined) {
+  const ui = useUiStore.getState();
+  const inState = (key: readonly unknown[], ...states: SessionStatus[]) => (qc.getQueryData<Session[]>(key) ?? [])
+    .filter((session) => !ui.closing[session.id] && states.includes(shownStatus(session, ui.statuses[session.id], ui.viewedCompletions[session.id])));
+  const waiting = [...inState(qk.sessionList, 'blocked'), ...inState(qk.sideChats, 'blocked'), ...inState(qk.sessionList, 'error', 'done')];
+  const aside = onView && panelShows(ui) ? tabOnView(usePanelStore.getState().panels[onView.id]) : undefined;
+  const isOnView = ({ id }: Session) => ui.screen === 'projects' && !!onView && (id === onView.id || id === aside);
+  // From the last one on view, so that each press goes on, and round the end.
+  const at = waiting.reduce((last, session, index) => isOnView(session) ? index : last, -1);
+  const next = [...waiting.slice(at + 1), ...waiting].find((session) => !isOnView(session));
+  if (!next) {
+    toast('No other thread is waiting for you.');
+    return;
+  }
+  try {
+    await openSession(qc, next);
+    // The side panel takes the focus for a side chat.
+    if (!next.side_of) requestAnimationFrame(focusMessageBox);
+  } catch (error) {
+    showError(error);
+  }
 }
 
 /** Closes a session. Asks first about unsaved edits, and when its agent runs or its worktree has no other session. */

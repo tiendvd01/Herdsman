@@ -55,7 +55,14 @@ export function SettingsDialog() {
           // While a shortcut is recorded, Esc only ends the recording.
           if (document.querySelector('[data-record-shortcut]')) event.preventDefault();
         }}
-        onOpenAutoFocus={() => { opener.current = document.activeElement; }}
+        onOpenAutoFocus={(event) => {
+          opener.current = document.activeElement;
+          // Who looks up a shortcut goes on typing.
+          const search = useUiStore.getState().settingsSection && (event.target as HTMLElement).querySelector<HTMLElement>('input[type="search"]');
+          if (!search) return;
+          event.preventDefault();
+          search.focus();
+        }}
         onCloseAutoFocus={(event) => {
           // The dialog has no trigger, so it would leave the focus nowhere.
           event.preventDefault();
@@ -69,7 +76,7 @@ export function SettingsDialog() {
 }
 
 function SettingsView() {
-  const [section, setSection] = useState<SettingsSection>('appearance');
+  const [section, setSection] = useState<SettingsSection>(useUiStore.getState().settingsSection ?? 'appearance');
   const { label, Content } = SECTIONS.find((item) => item.id === section) ?? SECTIONS[0];
   return (
     <>

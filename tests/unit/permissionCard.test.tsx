@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
 import { PermissionCard } from '@/components/permission/PermissionCard';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { api } from '@/lib/api';
@@ -22,6 +22,29 @@ it.each(['Allow', 'Deny'] as const)('shows the full command before %s and respon
     fireEvent.click(button);
   }
   expect(send).toHaveBeenCalledExactlyOnceWith('session', 'command', decision.toLowerCase());
+});
+
+afterEach(() => { vi.useRealTimers(); });
+
+it('shows its keys once it has been on top for half a second, without moving its buttons', () => {
+  vi.useFakeTimers();
+  const req = { id: 'command', tool: 'Bash', input: { command: 'ls' }, cwd: '', ts: 0 };
+  const { rerender } = render(<PermissionCard sessionId="session" req={req} />, { wrapper: TooltipProvider });
+  const allow = () => screen.getByRole('button', { name: 'Allow' });
+  const hint = () => allow().querySelector('kbd');
+  expect(hint()).toBeNull();
+  rerender(<PermissionCard sessionId="session" req={req} keys />);
+  expect(hint()!.classList.contains('invisible')).toBe(true);
+  expect(allow().hasAttribute('data-decision')).toBe(false);
+  act(() => { vi.advanceTimersByTime(499); });
+  expect(allow().hasAttribute('data-decision')).toBe(false);
+  act(() => { vi.advanceTimersByTime(1); });
+  expect(allow().dataset.decision).toBe('allow');
+  expect(screen.getByRole('button', { name: 'Deny' }).dataset.decision).toBe('deny');
+  expect(hint()!.classList.contains('invisible')).toBe(false);
+  expect(allow().getAttribute('aria-keyshortcuts')).toMatch(/Y$/);
+  rerender(<PermissionCard sessionId="session" req={req} />);
+  expect(allow().hasAttribute('data-decision')).toBe(false);
 });
 
 it('renders a reviewable diff before accepting an edit', () => {

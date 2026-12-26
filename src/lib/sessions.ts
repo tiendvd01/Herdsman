@@ -43,6 +43,13 @@ export function sessionGroups(sessions: Session[]) {
     .map((session) => ({ session, workers: newestFirst.filter(({ coordinator_id }) => coordinator_id === session.id) }));
 }
 
+/** The two parts of the sidebar: below the others are those whose session works. */
+export function sessionShelves(sessions: Session[], statuses: Record<string, { state: SessionStatus } | undefined>) {
+  const groups = sessionGroups(sessions);
+  const works = ({ session }: (typeof groups)[number]) => (statuses[session.id]?.state ?? session.status) === 'working';
+  return { listed: groups.filter((group) => !works(group)), working: groups.filter(works) };
+}
+
 /** What is on view in a project: a session, null for a new session chat, undefined while that is not known. */
 export function useSessionOnView(projectId: string | null): Session | null | undefined {
   const entry = useUiStore((s) => projectId ? s.sessionByProject[projectId] : undefined);

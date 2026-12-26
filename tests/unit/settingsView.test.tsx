@@ -328,6 +328,18 @@ describe('SettingsDialog', () => {
     expect(screen.getByRole('button', { name: 'Appearance' }).getAttribute('aria-current')).toBe('page');
   });
 
+  it('opens at the list of shortcuts when that is asked for, and at Appearance after that', () => {
+    useUiStore.setState({ settingsOpen: false });
+    render(<SettingsDialog />);
+    const section = () => screen.getByRole('button', { current: 'page' }).textContent;
+    act(() => useUiStore.getState().setSettingsOpen(true, 'keyboard-shortcuts'));
+    expect(section()).toBe('Keyboard Shortcuts');
+    expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Search shortcuts' }));
+    act(() => useUiStore.getState().setSettingsOpen(false));
+    act(() => useUiStore.getState().setSettingsOpen(true));
+    expect(section()).toBe('Appearance');
+  });
+
   it('stays open when Esc ends the recording of a shortcut', () => {
     render(<SettingsDialog />);
     fireEvent.click(screen.getByRole('button', { name: 'Keyboard Shortcuts' }));

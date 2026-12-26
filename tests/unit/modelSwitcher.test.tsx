@@ -22,6 +22,7 @@ vi.mock('@/components/ui/toast', () => ({ toast: vi.fn() }));
 import { api } from '@/lib/api';
 import { ModelSwitcher } from '@/components/composer/ModelSwitcher';
 import { toast } from '@/components/ui/toast';
+import { pressInChat } from '@/lib/keyboardShortcuts';
 import type { Session } from '@/lib/types';
 import { useProviderStore } from '@/stores/useProviderStore';
 import { useSessionStore } from '@/stores/useSessionStore';
@@ -113,6 +114,28 @@ describe('ModelSwitcher', () => {
     fireEvent.keyDown(screen.getByRole('combobox', { name: 'Search models' }), { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(api.sessionSetModel).not.toHaveBeenCalled();
+  });
+
+  it('gives the focus back to the control that had it, or else to the message box', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}><TooltipProvider>
+        <main tabIndex={-1} data-slot="chat">
+          <button>Row</button>
+          <form><textarea id="composer-s1" aria-label="Message" /><ModelSwitcher session={testSession({ model: 'claude-opus-5-5' })} mode="ask" /></form>
+        </main>
+      </TooltipProvider></QueryClientProvider>,
+    );
+    const message = screen.getByRole('textbox', { name: 'Message' });
+    // A press of the mouse leaves the focus on what is around a button in WebKit.
+    for (const [before, after] of [[message, message], [screen.getByRole('button', { name: 'Row' }), undefined], [screen.getByRole('main'), message]]) {
+      before!.focus();
+      act(() => pressInChat('[data-model-picker]'));
+      const search = await screen.findByRole('combobox', { name: 'Search models' });
+      await waitFor(() => expect(document.activeElement).toBe(search));
+      fireEvent.keyDown(search, { key: 'Escape' });
+      await waitFor(() => expect(document.activeElement).toBe(after ?? before));
+    }
   });
 
   it('lists a current model the engine does not name', async () => {

@@ -19,6 +19,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Spinner } from '@/components/ui/spinner';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { api, errMsg, type GitIndexArea } from '@/lib/api';
+import { navigateRows } from '@/lib/navigateRows';
 import { qk } from '@/lib/queries';
 import { useNewSessionChats } from '@/lib/sessions';
 import type { BranchInfo, Folder, GitChange, Session, SessionStatus } from '@/lib/types';
@@ -26,7 +27,7 @@ import { cn, timeAgo, timeShort } from '@/lib/utils';
 import { usePanelStore, type DiffScope, type DiffTab } from '@/stores/usePanelStore';
 import { useSessionStore, type SessionView } from '@/stores/useSessionStore';
 import { useUiStore } from '@/stores/useUiStore';
-import { ChangedDirectoryRows, changedFileRow, groupChangedFiles, inTreeOrder, navigateChangedFiles } from './ChangedDirectoryRows';
+import { ChangedDirectoryRows, changedFileRow, groupChangedFiles, inTreeOrder } from './ChangedDirectoryRows';
 import { GitRemoteControls, useGitRemoteStatus, type WorktreePullsByProject } from './GitRemoteControls';
 
 const AREAS = ['conflicts', 'staged', 'unstaged'] as const;
@@ -158,7 +159,7 @@ export function DiffPanel({ view, tab: { scope, target }, folder, session, visib
       </header>
       <div className="flex min-h-0 flex-1">
         {/* The list keeps the place of the reader itself, see ChangedFile. */}
-        <div key={JSON.stringify([scope, base])} ref={list} className="relative min-h-0 min-w-0 flex-1 space-y-2 overflow-auto p-2 [overflow-anchor:none]">
+        <div key={JSON.stringify([scope, base])} ref={list} data-page-keys="" className="relative min-h-0 min-w-0 flex-1 space-y-2 overflow-auto p-2 [overflow-anchor:none]">
           {noBase ? <Nothing>This repository has no branch to compare with.</Nothing>
             : error ? <Alert variant="destructive"><AlertDescription>{errMsg(error)}</AlertDescription></Alert>
             : changes === undefined ? <p role="status" className="flex items-center gap-2 p-1 text-xs text-muted-foreground"><Spinner />Loading changes…</p>
@@ -291,7 +292,7 @@ function ChangedTree({ changes, onPick }: { changes: Change[]; onPick: (key: str
     return files.length > 0 && (
       <div key={title ?? 'all'}>
         {title && <h3 className="flex min-h-7 items-center px-2 text-xs font-medium text-muted-foreground">{title}</h3>}
-        <ul aria-label={title ?? 'Files'} onKeyDown={navigateChangedFiles}>
+        <ul aria-label={title ?? 'Files'} onKeyDown={(event) => navigateRows(event, event.currentTarget)}>
           <ChangedDirectoryRows directory={groupChangedFiles(files)} renderFile={renderFile} />
         </ul>
       </div>

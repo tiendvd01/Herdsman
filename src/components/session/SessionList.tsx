@@ -11,7 +11,7 @@ import { StatusDot } from '@/components/ui/status-dot';
 import { showNewSession } from '@/lib/actions';
 import { api, errMsg } from '@/lib/api';
 import { qk, useSessionList, useWorktrees } from '@/lib/queries';
-import { sessionGroups, sessionPlace, sessionTime, sessionTitle, useNewSessionChats, useSessionOnView } from '@/lib/sessions';
+import { sessionPlace, sessionShelves, sessionTime, sessionTitle, useNewSessionChats, useSessionOnView } from '@/lib/sessions';
 import type { Project, Session } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { useUiStore } from '@/stores/useUiStore';
@@ -65,15 +65,13 @@ export function SessionList({ project, pulls }: { project: Project; pulls?: Proj
     // Its session exists only once the agent starts. Naming the branch and fetching can take a while before that.
     return (start?.steps.agent && start.startedAt) || Infinity;
   }));
-  const groups = sessionGroups((list.data ?? []).filter(({ project_id, title, created_at }) =>
-    project_id === project.id && (title || created_at < startedAt)));
-  const withoutRow = onView === null && !rows.includes(current);
   // A session whose agent works moves to the Working shelf near the bottom, as in T3 Code, and comes back when it stops.
-  const working = groups.filter(({ session }) => (statuses[session.id]?.state ?? session.status) === 'working');
-  const listedGroups = groups.filter((group) => !working.includes(group));
+  const { listed, working } = sessionShelves((list.data ?? []).filter(({ project_id, title, created_at }) =>
+    project_id === project.id && (title || created_at < startedAt)), statuses);
+  const withoutRow = onView === null && !rows.includes(current);
   const [workingOpen, setWorkingOpen] = useState(true);
 
-  function groupItem({ session, workers }: (typeof groups)[number]) {
+  function groupItem({ session, workers }: (typeof listed)[number]) {
     const { id } = session;
     const open = !collapsed[id];
     const states = workers.map((worker) => statuses[worker.id]?.state ?? worker.status);
@@ -111,7 +109,7 @@ export function SessionList({ project, pulls }: { project: Project; pulls?: Proj
 
   return (
     <>
-      <Button data-new-session variant="raised" size="sm" className="h-8.5 shrink-0 justify-start px-2"
+      <Button data-new-session data-row="" variant="raised" size="sm" className="h-8.5 shrink-0 justify-start px-2"
         aria-current={withoutRow ? 'page' : undefined} onClick={() => showNewSession(project.id)}>
         <Plus aria-hidden="true" /> New thread
       </Button>
@@ -122,13 +120,13 @@ export function SessionList({ project, pulls }: { project: Project; pulls?: Proj
               {errMsg(list.error)}
               <Button variant="outline" size="xs" onClick={() => void list.refetch()}>Retry</Button>
             </div>
-          ) : groups.length + rows.length === 0 && <p className="px-2 py-6 text-center text-xs text-muted-foreground">No threads yet</p>}
+          ) : listed.length + working.length + rows.length === 0 && <p className="px-2 py-6 text-center text-xs text-muted-foreground">No threads yet</p>}
         <ul className="flex flex-col gap-0.5">
           {rows.map((chat) => (
             <li key={chat}><NewSessionRow projectId={project.id} chat={chat} onView={chat === onViewChat} /></li>
           ))}
-          {rows.length > 0 && listedGroups.length > 0 && <li aria-hidden="true" className="mx-2 my-1 h-px bg-sidebar-border/60" />}
-          {listedGroups.map(groupItem)}
+          {rows.length > 0 && listed.length > 0 && <li aria-hidden="true" className="mx-2 my-1 h-px bg-sidebar-border/60" />}
+          {listed.map(groupItem)}
         </ul>
         {working.length > 0 && (
           <Shelf label="Working" count={working.length} open={workingOpen} onToggle={() => setWorkingOpen(!workingOpen)}
@@ -158,7 +156,7 @@ function Shelf({ label, count, open, onToggle, list, className, children, after 
 }) {
   return (
     <div className={cn('flex flex-col gap-0.5 pt-2', className)}>
-      <button type="button" aria-expanded={open} aria-controls={list} onClick={onToggle}
+      <button type="button" data-row="" aria-expanded={open} aria-controls={list} onClick={onToggle}
         className="flex h-7 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sidebar-ring">
         <ChevronRight aria-hidden="true" className={cn('size-3.5', open && 'rotate-90')} />
         {label}{' '}

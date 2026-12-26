@@ -82,6 +82,23 @@ When you start a thread, the React frontend sends a Tauri command to the Rust ba
 4. **Review the result.** Open changed files, inspect diffs and commit history, or use the terminal of the thread’s folder. You can edit a file in the side panel, and with **Vim keys in the file editor** under **Settings → Keyboard Shortcuts** you do so as in Vim.
 5. **Pick up where you left off.** A thread that you settle stays in the sidebar under **Settled**. Look there or in the Command Palette for an earlier thread and continue its conversation.
 
+### Without the mouse
+
+`Cmd+/` shows all shortcuts, which you can change there, and the Command Palette (`Cmd+K`) shows them beside its commands. These carry you through a round with several agents:
+
+| Keys | What they do |
+| --- | --- |
+| `Cmd+Shift+J` | Go to the next thread that waits for you or has news, in any project. |
+| `Cmd+Shift+]`, `Cmd+Shift+[` | Go to the next or the previous thread, or to another tab while the focus is in the side panel. |
+| `Cmd+Y`, `Cmd+Option+Z` | Allow or deny the request on top. |
+| `Page Up`, `Page Down` | Scroll the conversation from the message box, or the changes in the side panel. |
+| `Cmd+Shift+G`, `Cmd+Shift+E` | Open the diff or the files. |
+| `Cmd+T`, `Cmd+D`, `Cmd+Shift+D` | Open a terminal, or split the one with the focus to the right or down. |
+| `Cmd+Shift+Return` | Maximize the side panel. |
+| `Cmd+Option+Left`, `Cmd+Option+Right` | Move the focus between the threads, the message box, the side panel and its terminals. |
+| `Cmd+Option+/` | Choose the model and the permissions. |
+| `Up`, `Down`, or `k`, `j` | Move through the threads, the pull requests and the issues. `Return` opens one. |
+
 ### Accounts of Claude and Codex
 
 **Settings → Providers** lists the accounts that threads run with. Claude and Codex are there from the start and use the program, the sign-in and the settings that the CLIs have on your Mac. For each provider the page shows who is signed in, which version runs, and whether a newer one exists. **Refresh** checks again, **Sign in** runs the sign-in of the CLI in a terminal, and **Update** lets the CLI update itself.
