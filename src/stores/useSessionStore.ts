@@ -72,6 +72,8 @@ export interface SessionView extends Partial<Agent> {
   contextTokens?: ContextTokens | null;
   model: string | null | undefined;
   promptQueue?: PromptQueue;
+  /** What the user may want to write next, until a turn starts. */
+  suggestion?: string;
   submissions: Record<string, { status: 'accepted' | 'rejected' | 'unknown'; message?: string }>;
   loaded: boolean;
   /** The log was read to its end. Before that, a request can look open that a later event closes. */
@@ -244,6 +246,7 @@ export function applyEvent(v: SessionView, ev: AgentEvent) {
       break;
     case 'history_rewind': {
       delete v.activeTurnId;
+      delete v.suggestion;
       v.asked = v.asked?.filter(({ seq }) => seq < ev.before_seq);
       const cut = v.items.findIndex((item) => item.kind === 'user' && item.seq === ev.before_seq);
       if (cut >= 0) {
@@ -428,6 +431,7 @@ export function applyEvent(v: SessionView, ev: AgentEvent) {
     case 'status':
       v.status = ev.state;
       if (ev.state === 'working') {
+        delete v.suggestion;
         v.turnStartedAt ??= ev.ts;
       } else if (ev.state === 'blocked') {
         if (v.turnStartedAt != null) {
@@ -508,6 +512,9 @@ export function applyEvent(v: SessionView, ev: AgentEvent) {
       }
       break;
     }
+    case 'prompt_suggestion':
+      v.suggestion = ev.text;
+      break;
     case 'project_skills_warning':
       v.items.push({ kind: 'notice', key, tone: 'info', text: `Project skills skipped: ${ev.message}`, ts: ev.ts });
       break;

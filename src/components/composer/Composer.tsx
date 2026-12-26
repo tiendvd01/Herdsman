@@ -1,7 +1,7 @@
 import { TruncatedText } from '@/components/ui/truncated-text';
 // Message box: send, paste/attach images, slash commands, interrupt a turn; permission mode.
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
-import { ArrowUp, FileIcon, FolderIcon, Gauge, ImageIcon, Maximize2, Minimize2, Paperclip, Slash, Square, X } from 'lucide-react';
+import { ArrowRight, ArrowUp, FileIcon, FolderIcon, Gauge, ImageIcon, Maximize2, Minimize2, Paperclip, Slash, Square, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { create } from 'zustand';
 import { useIsMutating, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
@@ -18,7 +18,7 @@ import { useSessionStore } from '@/stores/useSessionStore';
 import { useProvider } from '@/stores/useProviderStore';
 import type { Engine, Folder, PermissionMode, Session, SessionStatus, SlashCommandInfo } from '@/lib/types';
 import { cn } from '@/lib/utils';
-import { Button } from '@/components/ui/button';
+import { Button, Kbd } from '@/components/ui/button';
 import { Tooltip } from '@/components/ui/tooltip';
 import { toast } from '@/components/ui/toast';
 import { ImagePreview, type ImageSelection } from '@/components/conversation/ImagePreview';
@@ -384,6 +384,8 @@ export function Composer({
   /** The choice of the user for the next message. */
   const [keepHistory, setKeepHistory] = useState(false);
   const queueOnSend = working || !!queue?.entries.length;
+  const suggested = useSessionStore((state) => state.sessions[sessionId]?.suggestion);
+  const suggestion = asking || text || disabled || unavailable || sending || queueOnSend ? undefined : suggested;
   const [queueUpdating, setQueueUpdating] = useState(false);
   const outcomes = useSessionStore((state) => state.sessions[sessionId]?.submissions);
   const changingReasoning = useIsMutating({ mutationKey: ['reasoning-effort', sessionId] }) > 0;
@@ -826,12 +828,17 @@ export function Composer({
     requestAnimationFrame(() => ta.current?.setSelectionRange(insert.length, insert.length));
   }
 
-  const placeholder = asking ? (asking.question.options.length ? 'Pick an option, or type your own answer…' : 'Type your answer…')
+  function takeSuggestion() {
+    setText(suggestion!);
+    ta.current?.focus();
+  }
+
+  const placeholder = suggestion ?? (asking ? (asking.question.options.length ? 'Pick an option, or type your own answer…' : 'Type your answer…')
     : unavailable ?? (launch ? 'Describe a task… type / for commands, @ for files' : status === 'blocked'
     ? `${agentName} is waiting for your answer — your message will be queued…`
     : working
       ? `${agentName} is working — your message will be queued…`
-      : `Message ${agentName}… type / for commands, @ for files`);
+      : `Message ${agentName}… type / for commands, @ for files`));
 
   const showStop = working && !hasMessage;
   const reducedMotion = useReduceInterfaceMotion();
@@ -1042,6 +1049,11 @@ export function Composer({
               pickSlash(slash[Math.min(slashIdx, slash.length - 1)].cmd);
               return;
             }
+            if (suggestion && (e.key === 'Tab' || e.key === 'ArrowRight') && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              takeSuggestion();
+              return;
+            }
             if (e.key === 'Escape') {
               if (slash.length) {
                 setSlashOpen(false);
@@ -1123,6 +1135,15 @@ export function Composer({
               title="Steer the running turn (Cmd/Ctrl+Enter)">
               Steer
             </Button>
+          )}
+          {suggestion && (
+            <Tooltip content="Use the suggestion (Tab or →)">
+              <Button size="sm" variant="muted" className="shrink-0 px-2 appear" aria-label="Use the suggestion (Tab)"
+                onMouseDown={(event) => event.preventDefault()} onClick={takeSuggestion}>
+                <Kbd aria-hidden="true">Tab</Kbd>
+                <ArrowRight aria-hidden="true" />
+              </Button>
+            </Tooltip>
           )}
           {canCompactFirst && (
             <Tooltip contentClassName="max-w-72" content={`This conversation holds ${tokenFormat.format(contextUsed)} tokens. After this long break, Claude would have to read all of them again${
