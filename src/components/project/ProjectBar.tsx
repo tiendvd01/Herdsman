@@ -107,7 +107,8 @@ export function ProjectBar() {
 
   return (
     <header ref={bar} data-tauri-drag-region
-      className={cn('flex h-shell-bar shrink-0 select-none items-center gap-1 pr-6',
+      // The edge, outline and padding of the side panel, so that its button is in line with the one in its header.
+      className={cn('flex h-shell-bar shrink-0 select-none items-center gap-1 border-r-[1.5px] border-transparent pr-2',
         IS_MAC ? TRAFFIC_LIGHTS_PAD : 'pl-2')}>
       {projects.length > 0 && (
         <div className="group/scroller relative min-w-0">
@@ -284,7 +285,7 @@ function RightPanelToggle() {
       <Button
         variant="muted"
         size="icon-sm"
-        className="shrink-0 hover:bg-background/60"
+        className="mr-3 shrink-0 hover:bg-background/60"
         aria-label={rightOpen ? 'Hide side panel' : 'Show side panel'}
         aria-keyshortcuts={shortcutLabel(binding, true)}
         aria-expanded={rightOpen}
