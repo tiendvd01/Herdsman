@@ -27,7 +27,7 @@ import { isDialogOpen, toggleSidebar } from '@/lib/sidebarShortcuts';
 import { usePanelShows } from '@/lib/useLayoutWidths';
 import { QuickOpenFiles, quickOpenNavigation } from '@/components/files/QuickOpenFiles';
 import { RAIL_SCREENS } from '@/components/layout/NavigationRail';
-import { ProjectLetter } from '@/components/layout/ProjectPickerSidebar';
+import { ProjectIcon } from '@/components/project/ProjectsView';
 import { Button, Kbd } from '@/components/ui/button';
 import { EngineIcon } from '@/components/ui/engine-icon';
 import { NativeSelect } from '@/components/ui/input';
@@ -324,7 +324,7 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
         group: 'Projects',
         run: () => void openProject(qc, p.id).catch((error) => toast(errMsg(error), 'error')),
         kbd: position && hotkey(`tab-${position}`),
-        node: <><ProjectLetter name={p.name} sort={p.sort} className="size-6.5" />
+        node: <><ProjectIcon project={p} className="size-6.5" />
           <ResultText title={p.name} detail={pathLabel(p.path)} /></>,
       });
     }

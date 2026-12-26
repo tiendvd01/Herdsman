@@ -132,6 +132,25 @@ it('lists a pull request once in the Inbox and keeps its read state in every vie
   expect(screen.getByRole('tab', { name: /^Inbox.*1/ })).toBeTruthy();
 });
 
+it('shows the icon of a project on its card, also when the project is closed', async () => {
+  Object.assign(URL, { createObjectURL: () => 'blob:logo-of-b' });
+  native.invoke.mockImplementation(async (command, args) => {
+    // Only the open projects have a tab.
+    if (command === 'project_list') return [{ id: 'a', name: 'Project A', path: '/a', sort: 1 }];
+    if (command === 'project_icon') return args.projectId === 'b' ? new Uint8Array([137, 80, 78, 71]).buffer : new ArrayBuffer(0);
+    if (command === 'pull_requests_refresh') return detailFixture();
+    if (command === 'pull_request_inbox') return [update('1', 4, 'News in A'), update('2', 4, 'News in B', { repository: 'me/b' })];
+  });
+  renderDetailsShell();
+  // By its project here, and by its repository in the Inbox.
+  for (const view of [/^Overview/, /^Inbox/]) {
+    chooseView(view);
+    const card = await screen.findByRole('region', { name: /^me\/b/ });
+    await waitFor(() => expect(card.querySelector('img')?.getAttribute('src')).toBe('blob:logo-of-b'));
+    expect(within(screen.getByRole('region', { name: /^me\/a/ })).getByText('P')).toBeTruthy();
+  }
+});
+
 it('says why the Inbox cannot be read', async () => {
   native.invoke.mockImplementation(async (command) => {
     if (command === 'pull_requests_refresh') return detailFixture();

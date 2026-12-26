@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Tooltip } from '@/components/ui/tooltip';
-import { useGitHubProjects, useProjects } from '@/lib/queries';
+import { useGitHubProjects } from '@/lib/queries';
 import { cn } from '@/lib/utils';
 
 interface GitHubListLayoutProps<View extends string> {
@@ -154,11 +154,10 @@ function SelectIcon({ icon, className, ...box }: SelectBoxProps & { icon: ReactN
   );
 }
 
-/** The icon of the project, or of the first one that has the repository. */
+/** The icon of the project, or of the first one that has the repository. The lists show closed projects too. */
 function RepositoryIcon({ repository, projectId }: { repository: string; projectId?: string }) {
-  const first = useGitHubProjects().data?.find((project) => project.repository.toLowerCase() === repository.toLowerCase())?.id;
-  const project = useProjects().data?.find((item) => item.id === (projectId ?? first));
-  return project ? <ProjectIcon project={project} className="size-4.5 text-xs" /> : <FolderGit2 aria-hidden="true" className="size-4 text-muted-foreground" />;
+  const project = useGitHubProjects().data?.find((item) => projectId ? item.id === projectId : item.repository.toLowerCase() === repository.toLowerCase());
+  return project ? <ProjectIcon project={project} className="size-4.5 text-xs/none" /> : <FolderGit2 aria-hidden="true" className="size-4 text-muted-foreground" />;
 }
 
 interface RepositoryCardProps {

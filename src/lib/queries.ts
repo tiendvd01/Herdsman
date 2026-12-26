@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { queryOptions, useQuery } from '@tanstack/react-query';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import type { PullRequestSnapshot } from '@/components/layout/PullRequests';
 import { api, errCode, errMsg } from './api';
@@ -44,6 +44,24 @@ export const useAppInfo = () => useQuery({ queryKey: qk.appInfo, queryFn: api.ap
 export const useProjects = () => useQuery({ queryKey: qk.projects, queryFn: () => api.projectList(), networkMode: 'always' });
 export const savedProjectsQuery = { queryKey: qk.savedProjects, queryFn: () => api.projectList(true), networkMode: 'always' as const };
 export const useSavedProjects = (enabled = true) => useQuery({ ...savedProjectsQuery, enabled });
+/** The address of the favicon or logo that the project has in its folder; null when it has none. */
+export const projectIconQuery = (projectId: string) => queryOptions({
+  queryKey: ['project-icon-url', projectId],
+  queryFn: async () => {
+    const bytes = await api.projectIcon(projectId);
+    if (!bytes.byteLength) return null;
+    // The webview knows the other formats by their bytes.
+    const svg = new TextDecoder().decode(bytes.slice(0, 64)).trimStart().startsWith('<');
+    // Never revoked: every place shows this one address, so the picture is there at once.
+    return URL.createObjectURL(new Blob([bytes], { type: svg ? 'image/svg+xml' : '' }));
+  },
+  networkMode: 'always',
+  retry: false,
+  refetchOnWindowFocus: false,
+  // Only the settings of the project replace a picture that was found.
+  staleTime: ({ state }) => state.data ? 'static' : 0,
+  gcTime: Infinity,
+});
 export const useGitHubProjects = () => useQuery({
   queryKey: [...qk.projects, 'github'],
   queryFn: api.githubProjects,

@@ -1,7 +1,7 @@
 import { SidebarLayout } from './SidebarLayout';
+import { ProjectIcon } from '@/components/project/ProjectsView';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription } from '@/components/ui/empty';
-import { cn } from '@/lib/utils';
 import type { Project } from '@/lib/types';
 
 interface Props {
@@ -14,16 +14,6 @@ interface Props {
 }
 
 const row = 'h-auto min-h-8.5 shrink-0 justify-start gap-2 px-2 py-1 text-left aria-[current]:border-edge aria-[current]:bg-selected aria-[current]:font-semibold';
-
-/** The first letter of a project, also on its tab in the title bar when it has no picture. `sort` is its number, which moving the tabs does not change, so it keeps its colour. */
-export function ProjectLetter({ name, sort, className }: { name: string; sort: number; className?: string }) {
-  return (
-    <span aria-hidden="true" style={{ background: `var(--project-${sort % 6 + 1})` }}
-      className={cn('grid size-5 shrink-0 place-items-center rounded-[5px] border-[1.5px] border-edge font-display text-[11px] leading-none font-extrabold text-project-foreground', className)}>
-      {(name.match(/\p{L}/u)?.[0] ?? name[0])?.toUpperCase()}
-    </span>
-  );
-}
 
 export function ProjectPickerSidebar({ projects, selectedId, allProjectsId, pending, onRetry, onSelect }: Props) {
   const names = new Set<string>();
@@ -54,14 +44,14 @@ export function ProjectPickerSidebar({ projects, selectedId, allProjectsId, pend
             All projects
           </Button>
         )}
-        {projects.map(({ id, name, path, sort }) => (
-          <Button key={id} size="sm" variant="ghost"
-            aria-current={selectedId === id ? 'true' : undefined} title={path}
-            className={row} onClick={() => onSelect(id)}>
-            <ProjectLetter name={name} sort={sort} />
+        {projects.map((project) => (
+          <Button key={project.id} size="sm" variant="ghost"
+            aria-current={selectedId === project.id ? 'true' : undefined} title={project.path}
+            className={row} onClick={() => onSelect(project.id)}>
+            <ProjectIcon project={project} />
             <span className="min-w-0">
-              <span className="block truncate">{name}</span>
-              {duplicates.has(name) && <span className="block whitespace-normal break-all text-xs text-muted-foreground">{path}</span>}
+              <span className="block truncate">{project.name}</span>
+              {duplicates.has(project.name) && <span className="block whitespace-normal break-all text-xs text-muted-foreground">{project.path}</span>}
             </span>
           </Button>
         ))}
