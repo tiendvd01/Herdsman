@@ -3,7 +3,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { openOriginal, type WorktreePull } from '@/components/layout/PullRequests';
 import { Button } from '@/components/ui/button';
 import { api, errMsg, type GitRemoteStatus } from '@/lib/api';
-import { qk } from '@/lib/queries';
 import type { Folder } from '@/lib/types';
 
 export function useGitRemoteStatus(folder: Folder | null) {
@@ -48,7 +47,6 @@ export function GitRemoteControls({ folder, status, pullRequestsByProject }: {
     setError(undefined);
     try {
       await api.gitPushBranch(folder, branch, head);
-      await queryClient.invalidateQueries({ queryKey: qk.gitHistory(folder.path) });
     } catch (error) {
       setError(errMsg(error));
     } finally {
@@ -58,7 +56,7 @@ export function GitRemoteControls({ folder, status, pullRequestsByProject }: {
   }
 
   return (
-    <section aria-label="Git remote" className="shrink-0 border-t border-border px-4 py-2">
+    <section aria-label="Git remote" className="shrink-0 border-t border-border px-3 py-2">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <div className="min-w-0 flex-1 text-xs" title={upstream ?? remote ?? undefined}>
           <div className="truncate font-semibold">{branch ?? (head ? 'Detached HEAD' : 'No commits')}</div>

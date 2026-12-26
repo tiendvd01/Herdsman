@@ -40,14 +40,14 @@ On every screen, Cmd/Ctrl+1 to Cmd/Ctrl+9 SHALL select the project at that place
 - **THEN** the selected project and the screen do not change
 
 ### Requirement: Closing closes what the user works in
-Cmd/Ctrl+W SHALL close the terminal that has the focus, or else what the drawer shows, or else the session on view. It SHALL ask what the close controls ask. It MUST NOT close a project or the window.
+Cmd/Ctrl+W SHALL close the terminal or the tab of the side panel in which the focus is, or else the session on view. With the focus in a panel without tabs, it SHALL close nothing. It SHALL ask what the close controls ask. It MUST NOT close a project or the window.
 
-#### Scenario: File open
-- **WHEN** the drawer shows a file and the user presses Cmd/Ctrl+W
-- **THEN** the drawer closes and the session stays open
+#### Scenario: Focus in a file
+- **WHEN** the focus is in a file of the side panel and the user presses Cmd/Ctrl+W
+- **THEN** the tab of the file closes and the session stays open
 
-#### Scenario: No file open
-- **WHEN** nothing is open in the drawer and the user presses Cmd/Ctrl+W in a session whose agent works
+#### Scenario: Focus in the message box
+- **WHEN** a file is open in the side panel, the focus is in the message box and the user presses Cmd/Ctrl+W in a session whose agent works
 - **THEN** the app asks before it closes the session
 
 #### Scenario: Terminal has the focus
@@ -55,7 +55,7 @@ Cmd/Ctrl+W SHALL close the terminal that has the focus, or else what the drawer 
 - **THEN** that terminal closes, and the file and the session stay open
 
 #### Scenario: New session chat on view
-- **WHEN** nothing is open in the drawer, the new session chat is on view and the user presses Cmd/Ctrl+W
+- **WHEN** the new session chat is on view with the focus in its message box and the user presses Cmd/Ctrl+W
 - **THEN** nothing closes, and the message of the new session is kept
 
 ### Requirement: One shortcut starts a session

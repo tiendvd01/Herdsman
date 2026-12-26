@@ -11,7 +11,7 @@ import { qk } from '@/lib/queries';
 import { changedAgent, sessionFolder } from '@/lib/sessions';
 import { COMPOSER, effectiveComposerHeight } from '@/lib/layout';
 import { useViewportHeight } from '@/lib/useLayoutWidths';
-import { isDirty, useFileStore } from '@/stores/useFileStore';
+import { isUnsaved, usePanelStore } from '@/stores/usePanelStore';
 import { isAsleep, useUiStore } from '@/stores/useUiStore';
 import { useSessionStore } from '@/stores/useSessionStore';
 import type { PermissionMode, Session, SessionStatus, SlashCommandInfo } from '@/lib/types';
@@ -465,9 +465,9 @@ export function Composer({
     const id = requestAnimationFrame(() => {
       const el = ta.current;
       if (!el || el.closest('[inert]')) return;
-      // Leave focus alone when the user is in a dialog, the drawer or another text field.
+      // Leave focus alone when the user is in a dialog, the side panel or another text field.
       const current = document.activeElement as HTMLElement | null;
-      if (current && current !== document.body && (current.closest('[role="dialog"],[role="alertdialog"],[data-drawer]')
+      if (current && current !== document.body && (current.closest('[role="dialog"],[role="alertdialog"],[data-panel-tabs]')
         || current.isContentEditable || current.matches('input, textarea, select'))) return;
       el.focus();
     });
@@ -689,9 +689,9 @@ export function Composer({
       launch.onSend?.({ kind: 'enqueue', message_id: crypto.randomUUID(), text: withCitations(body, citations), ...promptAttachments(images) });
       return;
     }
-    // /clear closes this session, and its drawer with it.
-    if (!forking && !compact && clearCommand && isDirty(useFileStore.getState().items[sessionId])) {
-      useFileStore.getState().leave(sessionId, () => void send());
+    // /clear closes this session, and its tabs with it.
+    if (!forking && !compact && clearCommand && usePanelStore.getState().panels[sessionId]?.tabs.some(isUnsaved)) {
+      usePanelStore.getState().leave(sessionId, () => void send());
       return;
     }
     sendInFlight.current = true;

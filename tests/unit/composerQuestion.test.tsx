@@ -101,7 +101,7 @@ it('sends what is typed as the answer and gives the box back afterwards', async 
   expect(panel()?.textContent).toContain('Which API?');
   expect(screen.getByText('Claude asks: Which API?').getAttribute('role')).toBe('status');
   expect(document.getElementById(answerBox().getAttribute('aria-describedby')!)?.textContent).toBe('Claude asks: Which API?');
-  // The file drawer gives the focus back to the first element whose ID starts like this.
+  // A side column that is hidden gives the focus to the first element whose ID starts like this.
   expect(document.querySelector('[id^="composer-s1"]')).toBe(answerBox());
   expect(answerBox().placeholder).toBe('Pick an option, or type your own answer…');
   expect(button('Send answer').disabled).toBe(true);

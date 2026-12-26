@@ -12,7 +12,7 @@ import { effectiveShortcut, shortcutLabel, useShortcutBindings } from '@/lib/key
 import { qk } from '@/lib/queries';
 import { sessionFolder, sessionTitle } from '@/lib/sessions';
 import type { Session } from '@/lib/types';
-import { useFileStore } from '@/stores/useFileStore';
+import { usePanelStore } from '@/stores/usePanelStore';
 import { useUiStore } from '@/stores/useUiStore';
 
 /** `onView`: the shortcuts for the session on view work for this one. */
@@ -35,12 +35,12 @@ export function SessionMenu({ session, onView, row }: { session: Session; onView
       </DropdownMenuItem>
     );
   };
-  /** The drawer takes the focus, so it opens after the menu has given the focus back. */
+  /** The log takes the focus, so it opens after the menu has given the focus back. */
   function onClosed() {
     if (!logChosen.current) return;
     logChosen.current = false;
     if (!onView) useUiStore.getState().showSession(session.project_id, session.id);
-    useFileStore.getState().openLog(session.id);
+    usePanelStore.getState().openLog(session.id);
   }
   const items = (
     <>

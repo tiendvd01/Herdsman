@@ -156,7 +156,7 @@ All four are fills with Ink text, for robots, chips and meters.
 ### Identity
 - **Projects**: the letter tile is teal #74e0d9, orange #fbbb87, pink #fdb0d4, lime #bfd58b, sky #8ed5fe or violet #d3bdfe, with an Ink letter. A project keeps its color when tabs move or close. The colors are the same in every theme. On its tab and in the list of projects, the favicon or logo of a project takes the place of its letter.
 - **Providers**: the mark of an account is the logo of its agent with a dot at its lower right in one of the six project colors and an Ink outline. A provider without a color shows the plain logo, and its name is in the tooltip.
-- Engine logos and file icons have their own colors. The lines of the Git graph are blue, orange, green, purple and red, and the names of branches have the tint of their line.
+- Engine logos and file icons have their own colors.
 - Pull requests: open is green, a draft grey, merged purple and closed red, in lists, session rows and details.
 
 ## 3. Typography Rules
@@ -192,7 +192,7 @@ consistent 1.45 to 1.5, and titles that wrap in dialogs sit at 1.25.
 - The navigation rail is a panel like the others, so its outline sets it apart from the status bar. At its top are the app icon in an outlined Paper tile and the name of the app, over a line that meets the ones of the other headers. Every screen has its icon in a small tile in the color of its group: sky for Work, orange for Agents, lime for Monitor, and grey for Settings, which opens a dialog and sits below a hairline with the button that folds the rail. The tiles are light tints with Ink icons; in dark themes the icon has the color and the tile is a dark tint of it. Open, the rail names its groups in Quiet Ink and shows a yellow count of what is unread; folded, it shows only the app icon and the tiles, with hairlines between the groups and a yellow dot. The active screen is Here Violet with an outline.
 - Settings are a large dialog, and the screen on view stays blurred behind a lighter scrim. On the left are the sections, like the rows of the rail; the header says Settings / the section, so the content has no title of its own.
 - The sidebar lists the sessions of the project: a robot, the title and the time, and below them the branch and the engine. The selected row is Here Violet with an outline. Workers hang on elbow lines under their coordinator. Settled sessions are quiet: one line without a robot, with the engine, the title in Quiet Ink and the time.
-- The side panel has icon tabs (files, agents, Git, history).
+- The side panel has only the tabs that the user opened, with an icon, the name and a cross. The one on view is Here Violet with an outline, a file that the next one replaces is in italics, and a dot in place of the cross says that edits are not saved. The "+" after them and the list in an empty panel offer the same. Files and changes lie on Paper below a thin line of controls, with their tree on the right.
 - The status bar lies on the Ground and says as much as it can with icons; the words are in the tooltips. On the left, the dot of hc and a robot with a count for the sessions that work and that wait. On the right, CPU, memory and disk as an icon in Quiet Ink and a percentage, both yellow from 80% and red from 95%, then the buttons for usage and the terminal, then the version in Quiet Ink, with short hairlines between the three.
 
 ### Inputs & Forms
@@ -221,7 +221,7 @@ consistent 1.45 to 1.5, and titles that wrap in dialogs sit at 1.25.
 
 ### Grid & Structure
 Full-window desktop shell, no max width. Columns from left to right: navigation
-rail (184px, folded 64px), sessions (232px), session, side panel (308px).
+rail (184px, folded 64px), sessions (232px), session, side panel (600px).
 The session takes the rest, and its conversation stays centered.
 
 ### Whitespace Strategy

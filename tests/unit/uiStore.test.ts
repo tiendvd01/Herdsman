@@ -1,5 +1,6 @@
 import { afterEach, expect, it } from 'vitest';
 import { NEW_SESSION, isAsleep, newSessionChats, newSessionKey, shownStatus, useUiStore } from '@/stores/useUiStore';
+import { RIGHT } from '@/lib/layout';
 import type { Session } from '@/lib/types';
 import { testSession } from './testSession';
 
@@ -94,26 +95,38 @@ it('keeps the new session chats of each project, newest first, with their own ch
   expect(localStorage.getItem('herdsman-ui')).not.toMatch(/newSession/);
 });
 
-it('keeps theme, fonts and widths of version 5 and drops its workspaces', async () => {
+it('keeps theme, fonts and the sidebar of version 5 and drops its workspaces', async () => {
   const kept = {
     projectId: 'p1', theme: 'dark', darkTheme: 'dark', uiFont: 'inter', codeFont: 'menlo', codeFontSize: 14,
-    sidebarWidth: 300, rightWidth: 420, zoom: 1.2, rightTab: 'files',
+    sidebarWidth: 300, zoom: 1.2,
   };
   localStorage.setItem('herdsman-ui', JSON.stringify({ version: 5, state: {
-    ...kept, zoom: 1.1, workspaceId: 'w1', sessionByWorkspace: { w1: 's1' }, recentWorkspaceIds: ['w1'], reopenedWorkspaceIds: ['w1'],
+    ...kept, zoom: 1.1, rightWidth: 420, rightTab: 'files', workspaceId: 'w1', sessionByWorkspace: { w1: 's1' }, recentWorkspaceIds: ['w1'], reopenedWorkspaceIds: ['w1'],
     collapsed: { p1: true }, workspaceTerminalNames: { t1: 'Server' }, viewedCompletions: { s1: 'turn:4' },
   } }));
   await useUiStore.persist.rehydrate();
-  expect(ui()).toMatchObject({ ...kept, sessionByProject: {}, collapsed: {}, viewedCompletions: {} });
+  // The side panel has files and changes now, so it starts with the width for them.
+  expect(ui()).toMatchObject({ ...kept, rightWidth: RIGHT.def, sessionByProject: {}, collapsed: {}, viewedCompletions: {} });
 
   ui().showSession('p1', null);
   const saved = JSON.parse(localStorage.getItem('herdsman-ui')!);
-  expect(saved).toMatchObject({ version: 7, state: { ...kept, sessionByProject: { p1: null } } });
+  expect(saved).toMatchObject({ version: 8, state: { ...kept, sessionByProject: { p1: null } } });
   expect(JSON.stringify(saved)).not.toContain('orkspaceId');
 });
 
-it('opens the Agents tab for a saved History tab, which is gone', async () => {
-  localStorage.setItem('herdsman-ui', JSON.stringify({ version: 7, state: { rightTab: 'history' } }));
-  await useUiStore.persist.rehydrate();
-  expect(ui().rightTab).toBe('agents');
+it('puts the side panel over the session in a window without room for both, and beside it otherwise', () => {
+  const width = window.innerWidth;
+  try {
+    window.innerWidth = 960;
+    ui().setRightOpen(true);
+    expect(ui()).toMatchObject({ rightOpen: true, panelMaximized: true });
+    ui().setRightOpen(false);
+    expect(ui()).toMatchObject({ rightOpen: false, panelMaximized: false });
+    // A folded rail leaves enough.
+    useUiStore.setState({ railOpen: false });
+    ui().showTerminal('/project', 't1');
+    expect(ui()).toMatchObject({ rightOpen: true, panelMaximized: false, terminalsOpen: true });
+  } finally {
+    window.innerWidth = width;
+  }
 });

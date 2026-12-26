@@ -1,7 +1,8 @@
 export const fileRow = 'justify-start gap-1.5';
 export const selectedFileRow = 'border-edge bg-selected font-semibold hover:bg-selected';
 export const fileIcon = 'size-4 shrink-0';
-export const filePanelHeader = 'flex h-panel-bar shrink-0 items-center gap-2 border-b-[1.5px] border-edge px-3 text-xs';
+/** The line over a file or over changes, below the tabs. */
+export const filePanelHeader = 'flex h-10 shrink-0 items-center gap-2 border-b border-border px-2 text-xs';
 
 const conflictStatuses = new Set(['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU']);
 const added = 'bg-diff-add text-diff-add-fg';

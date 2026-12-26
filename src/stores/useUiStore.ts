@@ -2,17 +2,16 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { PermissionMode, Session, SessionStatus } from '@/lib/types';
-import { clampWidth, COMPOSER, LEFT, RAIL, RIGHT } from '@/lib/layout';
+import { clampWidth, COMPOSER, layoutWidths, LEFT, RAIL, railRoom, RIGHT } from '@/lib/layout';
 import { DEFAULT_FONT } from '@/lib/fonts';
 import type { UsagePeriod } from '@/lib/usageSummary';
-import { clampContentStep, clampZoom, CONTENT_STEP, nextZoom, normalizeCodeFontSize, ZOOM_DEFAULT } from '@/lib/uiZoom';
+import { clampContentStep, clampZoom, CONTENT_STEP, currentZoomFactor, nextZoom, normalizeCodeFontSize, ZOOM_DEFAULT } from '@/lib/uiZoom';
 
 export type Theme = 'system' | 'light' | 'dark';
 /** theme ids picked for Light and for Dark (built-in `light`/`paper`/`dark` or a custom theme file name). */
 export const isThemeId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 64;
 /** `project-list` shows every saved project, `projects` the one whose tab is selected. */
 export type Screen = 'project-list' | 'projects' | 'pull-requests' | 'issue-mentions' | 'notes' | 'skills' | 'mcp' | 'dashboard' | 'hc-terminals' | 'processes';
-export type RightTab = 'agents' | 'files' | 'project-files';
 
 interface LiveStatus {
   state: SessionStatus;
@@ -107,14 +106,18 @@ interface UiState {
   /** Takes a chat away with its choices. An empty chat takes its place on view. */
   removeNewSession: (projectId: string, chat: string) => void;
   collapsed: Record<string, boolean>;
-  rightTab: RightTab;
-  gitTreeView: boolean;
-  gitCompareTreeView: boolean;
   rightOpen: boolean;
+  /** The side panel lies over the session (not persisted). */
+  panelMaximized: boolean;
+  /** Whether the tree shows beside a file, and beside the changes. */
+  fileTree: boolean;
+  diffTree: boolean;
   rightWidth: number; // saved width of the right side panel (px)
   sidebarOpen: boolean;
   sidebarWidth: number; // saved width of the left sidebar (px)
   railWidth: number; // saved width of the open navigation rail (px)
+  /** Whether the navigation rail names its screens (not persisted). */
+  railOpen: boolean;
   composerHeight: number; // saved height of the expanded composer editor (px)
   theme: Theme;
   lightTheme: string;
@@ -144,8 +147,6 @@ interface UiState {
   skippedQuestions: Record<string, number>;
   skipQuestions: (sessionId: string, seq: number) => void;
   // Transient UI state (not persisted)
-  agentOutput: { sessionId: string; toolKey: string } | null;
-  showAgentOutput: (sessionId: string, toolKey: string) => void;
   cmdOpen: boolean;
   addProjectOpen: boolean;
   screen: Screen;
@@ -154,7 +155,7 @@ interface UiState {
   setDashboard: (change: Partial<UiState['dashboard']>) => void;
   terminalNames: Record<string, string>;
   setTerminalName: (address: string, name?: string) => void;
-  /** The side panel shows its terminals in place of its tabs. */
+  /** The side panel shows its terminals below its tabs. */
   terminalsOpen: boolean;
   /** The terminal on view in each folder, by the path of the folder. */
   selectedTerminals: Record<string, string | undefined>;
@@ -165,10 +166,10 @@ interface UiState {
   lastActions: Record<string, string>;
   setTerminalsOpen: (open: boolean) => void;
   setCollapsed: (projectId: string, collapsed: boolean) => void;
-  setRightTab: (t: RightTab) => void;
-  toggleGitTreeView: () => void;
-  toggleGitCompareTreeView: () => void;
   setRightOpen: (o: boolean) => void;
+  setPanelMaximized: (maximized: boolean) => void;
+  toggleFileTree: () => void;
+  toggleDiffTree: () => void;
   setRightWidth: (px: number) => void;
   setSidebarOpen: (o: boolean) => void;
   setSidebarWidth: (px: number) => void;
@@ -254,18 +255,15 @@ export const useUiStore = create<UiState>()(
         };
       }),
       collapsed: {},
-      rightTab: 'agents',
-      agentOutput: null,
-      showAgentOutput: (sessionId, toolKey) => set({
-        agentOutput: { sessionId, toolKey }, rightTab: 'agents', rightOpen: true,
-      }),
-      gitTreeView: false,
-      gitCompareTreeView: false,
       rightOpen: true,
+      panelMaximized: false,
+      fileTree: true,
+      diffTree: false,
       rightWidth: RIGHT.def,
       sidebarOpen: true,
       sidebarWidth: LEFT.def,
       railWidth: RAIL.def,
+      railOpen: true,
       composerHeight: COMPOSER.def,
       theme: 'system',
       lightTheme: 'light',
@@ -302,15 +300,17 @@ export const useUiStore = create<UiState>()(
       selectTerminal: (folder, address) => set((s) => ({ selectedTerminals: { ...s.selectedTerminals, [folder]: address } })),
       showTerminal: (folder, address) => {
         get().selectTerminal(folder, address);
-        set({ rightOpen: true, terminalsOpen: true });
+        get().setTerminalsOpen(true);
+        get().setRightOpen(true);
       },
       lastActions: {},
       setTerminalsOpen: (terminalsOpen) => set({ terminalsOpen }),
       setCollapsed: (projectId, collapsed) => set((s) => ({ collapsed: { ...s.collapsed, [projectId]: collapsed } })),
-      setRightTab: (rightTab) => set({ rightTab, rightOpen: true }),
-      toggleGitTreeView: () => set((s) => ({ gitTreeView: !s.gitTreeView })),
-      toggleGitCompareTreeView: () => set((s) => ({ gitCompareTreeView: !s.gitCompareTreeView })),
-      setRightOpen: (rightOpen) => set({ rightOpen }),
+      // Without room beside the session, the panel lies over it.
+      setRightOpen: (rightOpen) => set((s) => ({ rightOpen, panelMaximized: rightOpen && (s.panelMaximized || !panelShows({ ...s, rightOpen })) })),
+      setPanelMaximized: (panelMaximized) => set({ panelMaximized }),
+      toggleFileTree: () => set((s) => ({ fileTree: !s.fileTree })),
+      toggleDiffTree: () => set((s) => ({ diffTree: !s.diffTree })),
       setRightWidth: (px) => set({ rightWidth: clampWidth(px, RIGHT) }),
       setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
       setSidebarWidth: (px) => set({ sidebarWidth: clampWidth(px, LEFT) }),
@@ -364,23 +364,21 @@ export const useUiStore = create<UiState>()(
     }),
     {
       name: 'herdsman-ui',
-      version: 7,
+      version: 8,
       migrate: migrateUi,
       // Saved widths may be stale or corrupt: always clamp them back into range.
       merge: (persisted, current) => {
-        const p = (persisted ?? {}) as Partial<Omit<UiState, 'rightTab'>> & { rightTab?: RightTab | 'tasks' | 'log' | 'history' };
-        // Tabs that are gone: settled sessions are in the sidebar now, and outside conversations in the palette.
-        const rightTab = p.rightTab === 'tasks' || p.rightTab === 'log' || p.rightTab === 'history' ? 'agents' : p.rightTab ?? current.rightTab;
+        const p = (persisted ?? {}) as Partial<UiState>;
         return { ...current, ...p,
-          rightTab, sidebarWidth: clampWidth(p.sidebarWidth, LEFT), railWidth: clampWidth(p.railWidth, RAIL), rightWidth: clampWidth(p.rightWidth, RIGHT), composerHeight: clampWidth(p.composerHeight, COMPOSER), zoom: clampZoom(p.zoom), contentStep: clampContentStep(p.contentStep), codeFontSize: normalizeCodeFontSize(p.codeFontSize), lightTheme: isThemeId(p.lightTheme) ? p.lightTheme : 'light', darkTheme: isThemeId(p.darkTheme) ? p.darkTheme : 'dark', completionNotifications: p.completionNotifications !== false, completionSound: p.completionSound !== false };
+          sidebarWidth: clampWidth(p.sidebarWidth, LEFT), railWidth: clampWidth(p.railWidth, RAIL), rightWidth: clampWidth(p.rightWidth, RIGHT), composerHeight: clampWidth(p.composerHeight, COMPOSER), zoom: clampZoom(p.zoom), contentStep: clampContentStep(p.contentStep), codeFontSize: normalizeCodeFontSize(p.codeFontSize), lightTheme: isThemeId(p.lightTheme) ? p.lightTheme : 'light', darkTheme: isThemeId(p.darkTheme) ? p.darkTheme : 'dark', completionNotifications: p.completionNotifications !== false, completionSound: p.completionSound !== false };
       },
       partialize: (s) => ({
         projectId: s.projectId,
         sessionByProject: s.sessionByProject,
         collapsed: s.collapsed,
-        rightTab: s.rightTab,
-        gitCompareTreeView: s.gitCompareTreeView,
         rightOpen: s.rightOpen,
+        fileTree: s.fileTree,
+        diffTree: s.diffTree,
         rightWidth: s.rightWidth,
         terminalNames: s.terminalNames,
         lastActions: s.lastActions,
@@ -408,11 +406,17 @@ export const useUiStore = create<UiState>()(
   ),
 );
 
-/** v0 → v1: the two-step `rightWide` toggle became a pixel `rightWidth`; the left sidebar gained `sidebarWidth`. */
+/** Whether the side panel is on view: a narrow window hides an open one that does not lie over the session. */
+export const panelShows = (s: Pick<UiState, 'rightOpen' | 'panelMaximized' | 'sidebarWidth' | 'rightWidth' | 'sidebarOpen' | 'railOpen' | 'railWidth'>) =>
+  s.rightOpen && (s.panelMaximized || layoutWidths({
+    left: s.sidebarWidth, right: s.rightWidth, leftOpen: s.sidebarOpen, rightOpen: true,
+    viewport: window.innerWidth / currentZoomFactor(), rail: railRoom(s.railOpen, s.railWidth),
+  }).right > 0);
+
+/** v0 → v1: the left sidebar gained `sidebarWidth`. */
 export function migrateUi(persisted: unknown, version: number): Partial<UiState> {
   const p = { ...((persisted ?? {}) as Record<string, unknown>) };
   if (version < 1) {
-    p.rightWidth = p.rightWide === true ? RIGHT.wide : RIGHT.def;
     p.sidebarWidth = LEFT.def;
     delete p.rightWide;
   }
@@ -444,6 +448,12 @@ export function migrateUi(persisted: unknown, version: number): Partial<UiState>
   if (version < 7 && p.zoom !== ZOOM_DEFAULT) {
     // 100% became the size of the old 90%: a zoom the user chose keeps its size, the default takes the new one.
     p.zoom = clampZoom((p.zoom as number) / 0.9);
+  }
+  if (version < 8) {
+    // The side panel had lists. Files and changes need more room.
+    delete p.rightWidth;
+    delete p.rightTab;
+    delete p.gitCompareTreeView;
   }
   return p as Partial<UiState>;
 }

@@ -9,7 +9,7 @@ const renderRail = (unread = 0) => render(<TooltipProvider><NavigationRail unrea
 const names = (element: HTMLElement) => within(element).getAllByRole('button').map((button) => button.getAttribute('aria-label'));
 const headings = () => ['Work', 'Agents', 'Monitor'].filter((label) => screen.queryByText(label));
 
-beforeEach(() => useUiStore.setState({ screen: 'projects' }));
+beforeEach(() => useUiStore.setState({ screen: 'projects', railOpen: true }));
 afterEach(cleanup);
 
 it('shows the screens in three named groups, with Settings apart at the bottom', () => {

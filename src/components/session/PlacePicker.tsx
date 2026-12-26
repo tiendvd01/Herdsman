@@ -202,7 +202,7 @@ interface Option<T> {
 }
 
 /** A text field with the options that match it. The user can also enter what is not among them. */
-function SearchList<T>({ label, listLabel, placeholder, value, invalid, hint, options, onType, onPick, onEnter }: {
+export function SearchList<T>({ label, listLabel, placeholder, value, invalid, hint, options, onType, onPick, onEnter }: {
   label: string;
   listLabel: string;
   placeholder: string;

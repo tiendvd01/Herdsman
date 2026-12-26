@@ -1,4 +1,4 @@
-import { ArrowUpRight, ChevronRight, GitBranch } from 'lucide-react';
+import { ArrowUpRight, ChevronRight, FileDiff } from 'lucide-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { EngineIcon } from '@/components/ui/engine-icon';
 import { Badge } from '@/components/ui/badge';
@@ -9,7 +9,7 @@ import { openSession } from '@/lib/actions';
 import { api, errMsg } from '@/lib/api';
 import type { OrchestrationWorker } from '@/lib/types';
 import { clockTime } from '@/lib/utils';
-import { useUiStore } from '@/stores/useUiStore';
+import { usePanelStore } from '@/stores/usePanelStore';
 
 export const workerStatusLabel: Record<OrchestrationWorker['state'], string> = {
   starting: 'Setting up',
@@ -27,8 +27,9 @@ export function useOpenWorker(sessionId: string, dispatchId: string) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: async (showChanges: boolean) => {
-      await openSession(client, await api.orchestrationOpenWorker(sessionId, dispatchId));
-      if (showChanges) useUiStore.getState().setRightTab('files');
+      const session = await api.orchestrationOpenWorker(sessionId, dispatchId);
+      await openSession(client, session);
+      if (showChanges) usePanelStore.getState().openDiff(session.id);
     },
     onError: (error) => toast(errMsg(error), 'error'),
   });
@@ -90,7 +91,7 @@ export function WorkerActivity({ sessionId, worker, phase, ts }: {
                   <ArrowUpRight data-icon="inline-start" aria-hidden="true" /> Open worker
                 </Button>
                 {!started && <Button variant="ghost" size="xs" disabled={open.isPending} onClick={() => open.mutate(true)}>
-                  <GitBranch data-icon="inline-start" aria-hidden="true" /> Open Git
+                  <FileDiff data-icon="inline-start" aria-hidden="true" /> Open diff
                 </Button>}
               </div>
             )}

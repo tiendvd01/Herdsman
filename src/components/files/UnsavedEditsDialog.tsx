@@ -1,24 +1,24 @@
-// Asks about unsaved edits before their file leaves the drawer, before its session is closed and before the app quits.
+// Asks about unsaved edits before the tab of their file closes, before its session is closed and before the app quits.
 import { useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader } from '@/components/ui/dialog';
 import { errMsg } from '@/lib/api';
-import { isDirty, useFileStore, type FileItem } from '@/stores/useFileStore';
+import { isDirty, usePanelStore, type FileTab } from '@/stores/usePanelStore';
 
 export function UnsavedEditsDialog() {
-  const question = useFileStore((s) => s.question);
-  const file = useFileStore((s) => question && s.items[question.view]);
+  const question = usePanelStore((s) => s.question);
+  const file = usePanelStore((s) => question && s.panels[question.view]?.tabs.find(({ id }) => id === question.id));
   return question && file?.kind === 'file' && <Question key={file.id} file={file} {...question} />;
 }
 
-function Question({ file, view, then }: { file: FileItem; view: string; then: () => void }) {
+function Question({ file, view, then }: { file: FileTab; view: string; then: () => void }) {
   const invoker = useRef(document.activeElement);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const qc = useQueryClient();
-  const cancel = () => useFileStore.setState({ question: null });
+  const cancel = () => usePanelStore.setState({ question: null });
 
   function goOn() {
     cancel();
@@ -29,9 +29,9 @@ function Question({ file, view, then }: { file: FileItem; view: string; then: ()
     setBusy(true);
     setError('');
     try {
-      await useFileStore.getState().save(view);
+      await usePanelStore.getState().save(view, file.id);
       void qc.invalidateQueries({ queryKey: ['files'] });
-      if (isDirty(useFileStore.getState().items[view])) throw new Error(`Save the latest edits to ${file.name} before closing.`);
+      if (isDirty(usePanelStore.getState().panels[view]?.tabs.find(({ id }) => id === file.id))) throw new Error(`Save the latest edits to ${file.name} before closing.`);
       goOn();
     } catch (failure) {
       setError(errMsg(failure));
@@ -50,7 +50,7 @@ function Question({ file, view, then }: { file: FileItem; view: string; then: ()
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={cancel}>Cancel</Button>
           <Button variant="outline" disabled={busy} onClick={() => {
-            useFileStore.getState().edit(view, file.document!.text);
+            usePanelStore.getState().edit(view, file.id, file.document!.text);
             goOn();
           }}>Discard</Button>
           <Button disabled={busy} onClick={() => void save()}>{busy ? 'Saving…' : 'Save'}</Button>

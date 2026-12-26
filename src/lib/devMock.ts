@@ -738,17 +738,17 @@ export function installDevMock() {
             : [];
         case 'git_history':
           return { commits: [
-            { id: '1', short_id: '23abcde', subject: 'Merge session changes', parents: ['2', '3'], branches: [{ name: 'origin/develop', remote: true }] },
-            { id: '2', short_id: '45abcde', subject: 'Refine file tree', parents: ['4'], branches: [{ name: 'develop', remote: false }] },
-            { id: '3', short_id: '67abcde', subject: 'Update README', parents: ['4'] },
-            { id: '4', short_id: '89abcde', subject: 'Initial commit', parents: [] },
+            { id: '1', short_id: '23abcde', subject: 'Merge session changes', time: now - 6e6 },
+            { id: '2', short_id: '45abcde', subject: 'Refine file tree', time: now - 3e7 },
+            { id: '3', short_id: '67abcde', subject: 'Update README', time: now - 2e8 },
+            { id: '4', short_id: '89abcde', subject: 'Initial commit', time: now - 9e8 },
           ], truncated: false };
         case 'git_index_status':
           return {
             staged: [],
             unstaged: [
-              { path: 'README.md', status: 'M', original: null },
-              { path: 'src/auth/pkce.ts', status: '??', original: null },
+              { path: 'README.md', status: 'M', original: null, added: 1, deleted: 1, version: '1' },
+              { path: 'src/auth/pkce.ts', status: '??', original: null, added: 1, deleted: 0, version: '1' },
             ],
             conflicts: [],
           } satisfies GitIndexStatus;
@@ -759,11 +759,14 @@ export function installDevMock() {
           return '';
         case 'git_commit_changes':
           return a.commit === '4' ? [] : [
-            { path: 'README.md', status: 'M', original: null },
-            { path: 'src/session.ts', status: 'A', original: null },
+            { path: 'README.md', status: 'M', original: null, added: 1, deleted: 1, version: '1' },
+            { path: 'src/session.ts', status: 'A', original: null, added: 1, deleted: 1, version: '1' },
           ];
         case 'git_branch_changes':
-          return [{ path: 'src/auth/pkce.ts', status: 'A', original: null }, { path: 'README.md', status: 'M', original: null }];
+          return [
+            { path: 'src/auth/pkce.ts', status: 'A', original: null, added: 1, deleted: 1, version: '1' },
+            { path: 'README.md', status: 'M', original: null, added: 1, deleted: 1, version: '1' },
+          ];
         case 'git_branch_file_diff':
           return `@@ -1 +1 @@\n-# Agents\n+# Herdsman vs ${a.base}`;
         case 'git_commit_file_diff':

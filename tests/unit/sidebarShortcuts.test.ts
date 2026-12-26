@@ -34,7 +34,7 @@ describe('sidebar bindings', () => {
     });
   });
   beforeEach(() => {
-    useUiStore.setState({ sidebarOpen: true, rightOpen: true, rightTab: 'files', rightWidth: 500, cmdOpen: false });
+    useUiStore.setState({ sidebarOpen: true, rightOpen: true, panelMaximized: false, rightWidth: 500, cmdOpen: false });
     render(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(CommandDialog)));
   });
   afterAll(() => vi.unstubAllGlobals());
@@ -61,10 +61,10 @@ describe('sidebar bindings', () => {
     expect(useUiStore.getState().sidebarOpen).toBe(true);
   });
 
-  it('toggles the right panel, blocks reload, keeps its tab and width', () => {
+  it('toggles the right panel, blocks reload and keeps its width', () => {
     const e = press(window, 'r');
     expect(e.defaultPrevented).toBe(true);
-    expect(useUiStore.getState()).toMatchObject({ rightOpen: false, rightTab: 'files', rightWidth: 500 });
+    expect(useUiStore.getState()).toMatchObject({ rightOpen: false, rightWidth: 500 });
     press(window, 'r');
     expect(useUiStore.getState().rightOpen).toBe(true);
   });

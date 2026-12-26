@@ -12,6 +12,7 @@ import type {
   AppInfo,
   ThemeFile,
   BranchInfo,
+  GitChange,
   GitHistory,
   OrchestrationWorker,
   ChangedFile,
@@ -41,7 +42,7 @@ export type PromptQueueAction =
 
 export type GitIndexArea = 'staged' | 'unstaged' | 'conflicts';
 
-export type GitIndexStatus = Record<GitIndexArea, (ChangedFile & { original: string | null })[]>;
+export type GitIndexStatus = Record<GitIndexArea, GitChange[]>;
 
 export interface ProjectSkillId {
   source_id: string;
@@ -630,11 +631,11 @@ export const api = {
   gitIndexDiff: ({ projectId, sessionId }: FolderRef, path: string, area: GitIndexArea) =>
     invoke<string>('git_index_diff', { projectId, sessionId, path, area }),
   commitChanges: ({ projectId, sessionId }: FolderRef, commit: string) =>
-    invoke<(ChangedFile & { original: string | null })[]>('git_commit_changes', { projectId, sessionId, commit }),
+    invoke<GitChange[]>('git_commit_changes', { projectId, sessionId, commit }),
   commitFileDiff: ({ projectId, sessionId }: FolderRef, commit: string, path: string, original?: string) =>
     invoke<string>('git_commit_file_diff', { projectId, sessionId, commit, path, original }),
   branchChanges: ({ projectId, sessionId }: FolderRef, base: string) =>
-    invoke<(ChangedFile & { original: string | null })[]>('git_branch_changes', { projectId, sessionId, base }),
+    invoke<GitChange[]>('git_branch_changes', { projectId, sessionId, base }),
   branchFileDiff: ({ projectId, sessionId }: FolderRef, base: string, path: string, original?: string) =>
     invoke<string>('git_branch_file_diff', { projectId, sessionId, base, path, original }),
   projectFilesChanged: ({ projectId, sessionId }: FolderRef) => invoke<ChangedFile[]>('project_files_changed', { projectId, sessionId }),

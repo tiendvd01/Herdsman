@@ -8,7 +8,7 @@ import { ALargeSmall, Folder, FolderPlus, GitBranch, History, Moon, NotebookPen,
 import { contentPx, formatZoom } from '@/lib/uiZoom';
 import { isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { closeTerminalOrDrawer, effectiveShortcut, matchShortcut, selectProjectTab, shortcutLabel, syncShortcutMenu, tabPositions, useShortcutBindings } from '@/lib/keyboardShortcuts';
+import { closeFocusedTab, effectiveShortcut, matchShortcut, selectProjectTab, shortcutLabel, syncShortcutMenu, tabPositions, useShortcutBindings } from '@/lib/keyboardShortcuts';
 import type { ShortcutId } from '@/lib/keyboardShortcuts';
 import { openFindInView } from '@/lib/findInView';
 import { IS_MAC } from '@/lib/platform';
@@ -22,8 +22,9 @@ import { toast } from '@/components/ui/toast';
 import type { CodexHistoryEntry, Provider } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { findProvider, isOn, needsName, useProviderStore } from '@/stores/useProviderStore';
-import { isAsleep, useUiStore } from '@/stores/useUiStore';
+import { isAsleep, panelShows, useUiStore } from '@/stores/useUiStore';
 import { isDialogOpen, toggleSidebar } from '@/lib/sidebarShortcuts';
+import { usePanelShows } from '@/lib/useLayoutWidths';
 import { QuickOpenFiles, quickOpenNavigation } from '@/components/files/QuickOpenFiles';
 import { RAIL_SCREENS } from '@/components/layout/NavigationRail';
 import { ProjectLetter } from '@/components/layout/ProjectPickerSidebar';
@@ -82,10 +83,10 @@ export function CommandDialog() {
   const previousFocus = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    /** Closes the terminal that has the focus, or else what the drawer shows, or else the session on view. */
+    /** Closes the terminal or the tab in which the focus is, or else the session on view. */
     function closeOnView() {
       const { session } = latest.current;
-      if (useUiStore.getState().screen === 'projects' && !closeTerminalOrDrawer() && session) requestClose(qc, session);
+      if (useUiStore.getState().screen === 'projects' && !closeFocusedTab() && session) requestClose(qc, session);
     }
     const onKey = (e: KeyboardEvent) => {
       if (e.isComposing || e.defaultPrevented || document.querySelector('[data-record-shortcut]')) return;
@@ -129,9 +130,9 @@ export function CommandDialog() {
         case 'sidebar': toggleSidebar('left'); break;
         case 'side-panel': toggleSidebar('right'); break;
         case 'workspace-terminal': {
-          const open = !ui.rightOpen || !ui.terminalsOpen;
+          const open = !panelShows(ui) || !ui.terminalsOpen;
           ui.setTerminalsOpen(open);
-          if (open && !ui.rightOpen) ui.setRightOpen(true);
+          if (open) ui.setRightOpen(true);
           break;
         }
         case 'in': case 'out': case 'reset': case 'text-in': case 'text-out': case 'text-reset':
@@ -210,7 +211,7 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
   const projectId = useUiStore((s) => s.projectId);
   const providers = useProviderStore((s) => s.providers);
   const statuses = useUiStore((s) => s.statuses);
-  const rightOpen = useUiStore((s) => s.rightOpen);
+  const rightOpen = usePanelShows();
   const sidebarOpen = useUiStore((s) => s.sidebarOpen);
   const zoom = useUiStore((s) => s.zoom);
   const contentStep = useUiStore((s) => s.contentStep);

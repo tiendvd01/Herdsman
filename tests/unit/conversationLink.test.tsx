@@ -4,8 +4,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Markdown } from '@/components/conversation/Markdown';
 import { SessionFolder } from '@/components/conversation/fileLinks';
 import { api } from '@/lib/api';
-import { useFileStore } from '@/stores/useFileStore';
+import { usePanelStore } from '@/stores/usePanelStore';
 import { useUiStore } from '@/stores/useUiStore';
+import { resetPanels } from './testPanel';
 
 const toast = vi.hoisted(() => vi.fn());
 vi.mock('@/components/ui/toast', () => ({ toast }));
@@ -43,7 +44,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
-  useFileStore.setState({ items: {}, opened: null, question: null });
+  resetPanels();
 });
 
 it('opens a pull request or an issue of a project in the app, and says how the pull request is', () => {
@@ -88,7 +89,9 @@ it('copies the whole path of a file and opens its uncommitted changes', async ()
 
   menu('src/a.ts');
   fireEvent.click(screen.getByRole('menuitem', { name: 'Open changes' }));
-  await vi.waitFor(() => expect(useFileStore.getState().items.session).toMatchObject({ kind: 'changes', path: 'src/a.ts', area: 'staged' }));
+  await vi.waitFor(() => expect(usePanelStore.getState().panels.session).toMatchObject({
+    active: 'diff', tabs: [{ kind: 'diff', scope: { kind: 'uncommitted' }, target: { path: 'src/a.ts', area: 'staged' } }],
+  }));
   menu('/work/src/b.ts');
   fireEvent.click(screen.getByRole('menuitem', { name: 'Open changes' }));
   await vi.waitFor(() => expect(toast).toHaveBeenCalledWith('This file has no uncommitted changes.'));

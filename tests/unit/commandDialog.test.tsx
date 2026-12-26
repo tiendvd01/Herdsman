@@ -6,7 +6,6 @@ import { CommandDialog } from '@/components/command/CommandDialog';
 import { RAIL_SCREENS } from '@/components/layout/NavigationRail';
 import { api } from '@/lib/api';
 import { qk } from '@/lib/queries';
-import { useFileStore } from '@/stores/useFileStore';
 import { HomeDirectory } from '@/lib/homePath';
 import { IS_MAC } from '@/lib/platform';
 import type { SearchHit } from '@/lib/types';
@@ -15,6 +14,7 @@ import { useUiStore } from '@/stores/useUiStore';
 import { Toaster } from '@/components/ui/toast';
 import type { CodexHistoryEntry } from '@/lib/types';
 import { testProvider, testProviders, testSession } from './testSession';
+import { fileOnView, resetPanels } from './testPanel';
 
 vi.mock('@/lib/api', () => ({
   api: {
@@ -66,7 +66,7 @@ beforeEach(() => {
     cmdOpen: false, addProjectOpen: false, screen: 'projects', sidebarOpen: true, rightOpen: true,
     projectId: 'p1', sessionByProject: { p1: 's1', p2: 's3' }, collapsed: {}, statuses: {}, closing: {}, closeRequest: null,
   });
-  useFileStore.setState({ items: {}, opened: null, question: null });
+  resetPanels();
 });
 
 /** What is on view is known at once, as in the running app. */
@@ -121,7 +121,7 @@ it('opens nested files of the session on view and external home paths from Quick
   fireEvent.keyDown(input, { key: 'g', ctrlKey: true });
   fireEvent.keyDown(input, { key: 'Enter' });
   expect(api.projectFileRead).toHaveBeenCalledWith(folder, 'tests/AppShell.test.tsx');
-  expect(useFileStore.getState().items.s1).toMatchObject({ position: { line: 12, column: 3 } });
+  expect(fileOnView('s1')).toMatchObject({ position: { line: 12, column: 3 } });
 
   const external = open();
   fireEvent.change(external, { target: { value: '~/Documents/nt' } });

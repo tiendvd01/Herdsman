@@ -1,6 +1,6 @@
 // display widths of the two sidebars for the current window size (kept apart from layout.ts so the store can import it).
 import { useEffect, useState } from 'react';
-import { layoutWidths, type LayoutWidths } from '@/lib/layout';
+import { layoutWidths, railRoom, type LayoutWidths } from '@/lib/layout';
 import { useUiStore } from '@/stores/useUiStore';
 import { currentZoomFactor } from '@/lib/uiZoom';
 
@@ -24,7 +24,14 @@ export function useLayoutWidths(): LayoutWidths {
   const right = useUiStore((s) => s.rightWidth);
   const leftOpen = useUiStore((s) => s.sidebarOpen);
   const rightOpen = useUiStore((s) => s.rightOpen);
-  return layoutWidths({ left, right, leftOpen, rightOpen, viewport });
+  const rail = useUiStore((s) => railRoom(s.railOpen, s.railWidth));
+  return layoutWidths({ left, right, leftOpen, rightOpen, viewport, rail });
+}
+
+/** Whether the side panel is on view, beside the session or over it. */
+export function usePanelShows(): boolean {
+  const maximized = useUiStore((s) => s.panelMaximized);
+  return useLayoutWidths().right > 0 || maximized;
 }
 
 /** window height in CSS px (same zoom handling as the width). */
