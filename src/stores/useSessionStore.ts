@@ -23,6 +23,8 @@ export type Item =
       result?: ToolResult;
       progress?: string;
       previewOutput?: boolean;
+      /** The plan or the checklist says what this call says. */
+      repeated?: boolean;
       shell?: ShellUpdate & { permission?: 'waiting' | 'denied' | 'cancelled' };
       steps: number;
       ts: number;
@@ -313,6 +315,8 @@ export function applyEvent(v: SessionView, ev: AgentEvent) {
       if (ev.section != null && ev.delta) item.sections[ev.section] = (item.sections[ev.section] ?? '') + ev.delta;
       if (ev.steps) item.steps = ev.steps;
       if (ev.complete !== undefined) item.complete = ev.complete;
+      const tool = ev.tool_use_id ? v.items[v.toolIndex[ev.tool_use_id]] : undefined;
+      if (tool?.kind === 'tool') tool.repeated = true;
       break;
     }
     case 'activity_status': {

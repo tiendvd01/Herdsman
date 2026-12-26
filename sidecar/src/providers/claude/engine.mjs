@@ -515,6 +515,7 @@ export function createClaudeEngine(ctx, runQuery = query) {
             if (ev?.type === 'message_start') {
               stopEndedTurn = false;
               startSelfStartedTurn();
+              activity.answered();
               mainMessageId = ev.message?.id ?? null;
               updateContext(ev.message?.usage);
               updateOutputTokens(mainMessageId, ev.message?.usage?.output_tokens);
@@ -546,6 +547,7 @@ export function createClaudeEngine(ctx, runQuery = query) {
           if (!msg.parent_tool_use_id) {
             if (msg.error) assistantError = msg.error;
             else {
+              activity.answered();
               lastAssistantUsage = msg.message?.usage ?? lastAssistantUsage;
               updateContext(msg.message?.usage);
               updateOutputTokens(msg.message?.id, msg.message?.usage?.output_tokens);
@@ -583,8 +585,9 @@ export function createClaudeEngine(ctx, runQuery = query) {
             const results = content.filter((part) => part.type === 'tool_result');
             for (const b of results) {
               const structured = results.length === 1 ? msg.tool_use_result?.structuredContent : undefined;
-              ctx.emit('tool_result', { tool_use_id: b.tool_use_id, is_error: !!b.is_error, ...toolResult(b.content, structured) });
+              // The checklist comes first, or the step that it replaces shows for a moment.
               activity.result(b, msg.tool_use_result);
+              ctx.emit('tool_result', { tool_use_id: b.tool_use_id, is_error: !!b.is_error, ...toolResult(b.content, structured) });
             }
           }
           break;

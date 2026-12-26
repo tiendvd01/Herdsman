@@ -51,6 +51,16 @@ it('keeps a plan in the conversation once the user has decided about it', () => 
   expect(screen.queryByRole('button', { name: 'Show full plan' })).toBeNull();
 });
 
+it('counts the finished steps of a plan that a turn leaves open', () => {
+  store.applyEvents(sessionId, events(
+    { type: 'user_message', text: 'Go', source: 'app' },
+    { type: 'activity_text', activity_id: 'list', activity: 'checklist', steps: [{ step: 'One', status: 'completed' }, { step: 'Two', status: 'pending' }] },
+  ));
+  show();
+  expect(screen.getByText('Plan progress · 1/2')).toBeTruthy();
+  expect(screen.queryByText('Status unknown')).toBeNull();
+});
+
 it('cuts off a long message until the user or a search wants all of it', () => {
   const lines = Array.from({ length: 30 }, (_, index) => `line ${index}`).join('\n');
   store.applyEvents(sessionId, events(

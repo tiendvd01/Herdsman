@@ -954,8 +954,9 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
       const text = planText(item);
       if (item.activity === 'checklist') {
         if (!text && !item.steps?.length) return null;
+        const count = item.steps?.length ? ` · ${item.steps.filter((step) => step.status === 'completed').length}/${item.steps.length}` : '';
         return (
-          <Reasoning title="Plan progress" disclosure={disclosure} status={status}>
+          <Reasoning title={`Plan progress${count}`} disclosure={disclosure} status={count && status === 'unknown' ? undefined : status}>
             <section aria-label="Plan progress" className="text-content">
               {text && <div className="mb-2"><Markdown sessionId={sessionId} text={text} openFile={openFile} /></div>}
               <ul className="flex flex-col gap-1">
