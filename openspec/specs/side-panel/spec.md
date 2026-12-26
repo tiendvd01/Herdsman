@@ -7,11 +7,15 @@ Defines the panel beside a session: the tabs that the user opens in it for files
 ## Requirements
 
 ### Requirement: The panel has only the tabs that the user opened
-The side panel SHALL have no fixed tabs. While nothing is open, it SHALL list what it offers: the files, the changes and the terminals of the folder on view, and side chats. While what is on view cannot have a side chat, that entry SHALL say what it needs and SHALL open nothing. The button "+" after the tabs SHALL offer the same. While the list or this menu shows, the first letter of an entry SHALL open it too, unless the user types elsewhere. Files, the Diff and the log of a session SHALL have one tab each, and so SHALL every open file, every side chat, every worker and every terminal that the user did not put beside another one.
+The side panel SHALL have no fixed tabs. While nothing is open, it SHALL list what it offers: the files, the changes and the terminals of the folder on view, and side chats. While what is on view cannot have a side chat, that entry SHALL say what it needs and SHALL open nothing. The button "+" after the tabs SHALL offer the same in a menu, and so SHALL Cmd/Ctrl+T while the focus is in a panel with something on view. When the menu closes without a choice, the focus SHALL be back where it was. While the list or this menu shows, the first letter of an entry SHALL open it too, unless the user types elsewhere. Files, the Diff and the log of a session SHALL have one tab each, and so SHALL every open file, every side chat, every worker and every terminal that the user did not put beside another one.
 
 #### Scenario: Nothing open
 - **WHEN** nothing is open and the user presses D with the focus in the panel
 - **THEN** the panel shows the Diff tab
+
+#### Scenario: Another tab by keys
+- **WHEN** the focus is in a terminal of the panel and the user presses Cmd/Ctrl+T and then F
+- **THEN** the panel shows the files with the focus there, and no terminal starts
 
 #### Scenario: The user writes a message
 - **WHEN** nothing is open and the user types "f" in the message box

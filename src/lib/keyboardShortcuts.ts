@@ -22,7 +22,7 @@ export const shortcuts = [
   { id: 'open-in-zed', group: 'Files and terminals', label: 'Open in Zed', defaultKey: key('KeyG') },
   // A saved shortcut is stored under its ID, so this one keeps the ID of an older version.
   { id: 'workspace-terminal', group: 'Files and terminals', label: 'Toggle Terminal', defaultKey: 'Meta+KeyJ' },
-  { id: 'new-terminal', group: 'Files and terminals', label: 'New Terminal', defaultKey: key('KeyT') },
+  { id: 'new-terminal', group: 'Files and terminals', label: 'New Terminal or Tab', defaultKey: key('KeyT') },
   { id: 'split-right', group: 'Files and terminals', label: 'Split Terminal Right', defaultKey: key('KeyD') },
   { id: 'split-down', group: 'Files and terminals', label: 'Split Terminal Down', defaultKey: key('Shift+KeyD') },
   { id: 'close-tab', group: 'Files and terminals', label: 'Close Terminal or Tab, Settle Thread', defaultKey: key('KeyW') },
@@ -225,6 +225,16 @@ export function selectPanelTab(step: 1 | -1) {
   // A tab answers to a press of the mouse button, not to a click.
   nextOf(tabs, tabs.findIndex((tab) => tab.getAttribute('aria-selected') === 'true'), step)?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
   return tabs.length > 0;
+}
+
+/** Opens the menu with what the side panel offers, when the focus is in there. An empty panel lists it already. False when the focus is elsewhere. */
+export function offerPanelTabs() {
+  const focused = document.activeElement;
+  const panel = focused?.closest('[data-panel-tabs]');
+  // Its button answers to a key, not to a click.
+  panel?.querySelector('[data-panel-menu]')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+  // A second press leaves the open menu as it is.
+  return !!(panel ?? focused?.closest('[role="menu"]'));
 }
 
 /** Presses a button of the conversation in which the focus is, or else of the session on view, or else of the side chat. */

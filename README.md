@@ -94,7 +94,8 @@ When you start a thread, the React frontend sends a Tauri command to the Rust ba
 | `Cmd+Y`, `Cmd+Option+Z` | Allow or deny the request on top. |
 | `Page Up`, `Page Down` | Scroll the conversation from the message box, or the changes in the side panel. |
 | `Cmd+Shift+G`, `Cmd+Shift+E` | Open the diff or the files. |
-| `Cmd+T`, `Cmd+D`, `Cmd+Shift+D` | Open a terminal, or split the one with the focus to the right or down. |
+| `Cmd+T` | Open a terminal. While the focus is in the side panel, choose what to open there by its letter. |
+| `Cmd+D`, `Cmd+Shift+D` | Split the terminal with the focus to the right or down. |
 | `Cmd+Shift+Return` | Maximize the side panel. |
 | `Cmd+Shift+I` | Show or hide the thread details. |
 | `Cmd+Option+Left`, `Cmd+Option+Right` | Move the focus between the threads, the message box, the side panel and its terminals. |

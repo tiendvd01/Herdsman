@@ -24,6 +24,7 @@ import { api, type TerminalSplit } from '@/lib/api';
 import { PANEL_BESIDE_MIN, RIGHT } from '@/lib/layout';
 import { effectiveShortcut, shortcutLabel, useShortcutBindings, type ShortcutId } from '@/lib/keyboardShortcuts';
 import { hasSideChats, useView } from '@/lib/sessions';
+import { focusSidePanel } from '@/lib/sidebarShortcuts';
 import type { Folder, Session } from '@/lib/types';
 import { useLayoutWidths, usePanelShows } from '@/lib/useLayoutWidths';
 import { cn } from '@/lib/utils';
@@ -117,6 +118,9 @@ function PanelTabs({ view, session, folder, maximized, visible, pullRequestsByPr
   const panel = useRef<HTMLDivElement>(null);
   const count = own.length + terminals.terminals.length;
   const before = useRef({ view, count });
+  const [offers, setOffers] = useState(false);
+  /** Where the focus was before the menu, until the user chooses something in it. */
+  const back = useRef<HTMLElement | null>(null);
   const openers = OPENERS
     .filter(({ id }) => folder && (id === 'files' || id === 'diff' || !session?.folder_missing))
     .map((opener): Opener => opener.id === 'side' && !(session && hasSideChats(session)) ? { ...opener, needs: 'Needs a thread with Claude' } : opener);
@@ -193,20 +197,28 @@ function PanelTabs({ view, session, folder, maximized, visible, pullRequestsByPr
       <div className="flex h-panel-bar shrink-0 items-center gap-1 border-b-[1.5px] border-edge px-3">
         {view !== undefined && tabs.length > 0 && <TabStrip view={view} session={session} folder={folder} tabs={tabs} active={active} />}
         {openers.length > 0 && (
-          <DropdownMenu>
+          <DropdownMenu open={offers} onOpenChange={(open) => {
+            if (open) back.current = document.activeElement as HTMLElement;
+            setOffers(open);
+          }}>
             <DropdownMenuTrigger asChild>
-              <Button variant="muted" size="icon-sm" className="shrink-0" aria-label="Open in the side panel" title="Open in the side panel">
+              <Button variant="muted" size="icon-sm" className="shrink-0" data-panel-menu={active ? '' : undefined}
+                aria-label="Open in the side panel" title={withKey('Open in the side panel', 'new-terminal')}>
                 {start.isPending ? <Spinner label="Opening terminal" /> : <Plus aria-hidden="true" />}
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent onKeyDown={(event) => {
+            <DropdownMenuContent onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              if (back.current) back.current.focus();
+              else focusSidePanel();
+            }} onKeyDown={(event) => {
               const opener = openers.find(({ key }) => key === event.key.toLowerCase());
               if (!opener || event.metaKey || event.ctrlKey || event.altKey) return;
               event.preventDefault();
               event.currentTarget.querySelector<HTMLElement>(`[data-key=${opener.key}]`)?.click();
             }}>
               {openers.map((opener) => (
-                <DropdownMenuItem key={opener.id} data-key={opener.key} disabled={!!opener.needs} onSelect={() => run(opener)}>
+                <DropdownMenuItem key={opener.id} data-key={opener.key} disabled={!!opener.needs} onSelect={() => { back.current = null; run(opener); }}>
                   <opener.Icon aria-hidden="true" className="text-muted-foreground" />
                   {opener.name}
                   {opener.needs ? <span className="ml-auto pl-4">{opener.needs}</span>
