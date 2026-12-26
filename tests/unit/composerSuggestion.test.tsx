@@ -58,7 +58,9 @@ it.each([
   ['the button', () => !fireEvent.click(button()!)],
 ])('puts the suggestion into the box with %s and does not send it', (_, take) => {
   render(composer('idle'));
-  expect(box().placeholder).toBe('run the tests');
+  expect(screen.getByText('run the tests')).toBeTruthy();
+  // The box says it as well, for a screen reader.
+  expect(box().placeholder).toBe('run the tests (Tab to use)');
   take();
   expect(box().value).toBe('run the tests');
   expect(document.activeElement).toBe(box());
@@ -77,7 +79,7 @@ it('leaves other keys alone, and shows the suggestion again once the box is empt
   fireEvent.change(box(), { target: { value: 'my own' } });
   expect(button()).toBeNull();
   fireEvent.change(box(), { target: { value: '' } });
-  expect(box().placeholder).toBe('run the tests');
+  expect(button()).toBeTruthy();
 });
 
 it('suggests nothing while the agent works', () => {
