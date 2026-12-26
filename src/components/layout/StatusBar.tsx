@@ -18,7 +18,7 @@ const divider = <span aria-hidden="true" className="mx-1 h-3.5 w-px shrink-0 bg-
 function SessionCount({ status, count, text }: { status: 'working' | 'blocked'; count: number; text: string }) {
   return (
     <Tooltip side="top" content={text}>
-      <span className="inline-flex items-center gap-1.5 tabular-nums">
+      <span className="inline-flex items-center gap-1.5 tabular-nums appear">
         <StatusDot status={status} label="" />
         <span aria-hidden="true">{count}</span>
         <span className="sr-only">{text}</span>
@@ -54,7 +54,7 @@ export function StatusBar({ folder }: { folder: Parameters<typeof openInRex>[0] 
             {/* The dot says the state; the words are in the tooltip and for screen readers. */}
             <span tabIndex={0} aria-live="polite"
               className="inline-flex items-center gap-1.5 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              <span aria-hidden="true" className={cn('size-2.5 rounded-full border-[1.5px] border-edge',
+              <span aria-hidden="true" className={cn('size-2.5 rounded-full border-[1.5px] border-edge transition-colors motion-reduce:transition-none',
                 isError || (data && !connected) ? 'bg-failed' : connected ? 'bg-success' : 'bg-background')} />
               <span aria-hidden="true">hc</span>
               <span className="sr-only">{label}</span>

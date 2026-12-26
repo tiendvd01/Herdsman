@@ -2,10 +2,12 @@ import { TruncatedText } from '@/components/ui/truncated-text';
 // Message box: send, paste/attach images, slash commands, interrupt a turn; permission mode.
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { ArrowUp, FileIcon, FolderIcon, Gauge, ImageIcon, Maximize2, Minimize2, Paperclip, Slash, Square, X } from 'lucide-react';
+import { motion } from 'motion/react';
 import { create } from 'zustand';
 import { useIsMutating, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { api, errCode, errMsg, type PromptQueueAction } from '@/lib/api';
 import { closeSession, createSession, listSession, openSideChat } from '@/lib/actions';
+import { interfaceTransition, useReduceInterfaceMotion } from '@/lib/interfaceMotion';
 import { qk } from '@/lib/queries';
 import { changedAgent, sessionFolder } from '@/lib/sessions';
 import { COMPOSER, effectiveComposerHeight } from '@/lib/layout';
@@ -832,6 +834,7 @@ export function Composer({
       : `Message ${agentName}… type / for commands, @ for files`);
 
   const showStop = working && !hasMessage;
+  const reducedMotion = useReduceInterfaceMotion();
 
   return (
     // Collapsed, it shrinks after the requests and the task roster above, so a short window still shows the toolbar.
@@ -1115,7 +1118,7 @@ export function Composer({
             </Button>
           )}
           {!asking && steerable && hasMessage && !text.trimStart().startsWith('/') && (
-            <Button size="sm" type="button" variant="outline" className="shrink-0"
+            <Button size="sm" type="button" variant="outline" className="shrink-0 appear"
               disabled={disabled || sending || stopping || readingAttachments > 0} onClick={() => void steer()}
               title="Steer the running turn (Cmd/Ctrl+Enter)">
               Steer
@@ -1124,20 +1127,24 @@ export function Composer({
           {canCompactFirst && (
             <Tooltip contentClassName="max-w-72" content={`This conversation holds ${tokenFormat.format(contextUsed)} tokens. After this long break, Claude would have to read all of them again${
               keepHistory ? '. Click to compact them first.' : ', so it compacts them first. Click to keep the full history.'}`}>
-              <Button size="sm" variant={keepHistory ? 'muted' : 'secondary'} className="shrink-0" aria-pressed={!keepHistory} disabled={disabled || sending}
+              <Button size="sm" variant={keepHistory ? 'muted' : 'secondary'} className="shrink-0 appear" aria-pressed={!keepHistory} disabled={disabled || sending}
                 onMouseDown={(event) => event.preventDefault()} onClick={() => setKeepHistory(!keepHistory)}>
                 Compact first
               </Button>
             </Tooltip>
           )}
           {working && (
-            <Tooltip content={asking ? 'Stop' : 'Stop (Esc)'}>
-              <Button size="icon" className="shrink-0" type="button"
-                onClick={() => { void interrupt(); ta.current?.focus(); }} disabled={disabled || stopping}
-                aria-label="Stop" aria-keyshortcuts={asking ? undefined : 'Escape'}>
-                <Square aria-hidden="true" fill="currentColor" />
-              </Button>
-            </Tooltip>
+            // It makes room for the button that sends as soon as there is a message.
+            <motion.div layout="position" layoutDependency={showStop} transition={interfaceTransition(reducedMotion)} className="shrink-0">
+              <Tooltip content={asking ? 'Stop' : 'Stop (Esc)'}>
+                {/* It takes the place of the button that sends, and starts with the look that one had. */}
+                <Button size="icon" className="starting:border-border starting:bg-code starting:text-muted-foreground starting:shadow-none" type="button"
+                  onClick={() => { void interrupt(); ta.current?.focus(); }} disabled={disabled || stopping}
+                  aria-label="Stop" aria-keyshortcuts={asking ? undefined : 'Escape'}>
+                  <Square aria-hidden="true" fill="currentColor" />
+                </Button>
+              </Tooltip>
+            </motion.div>
           )}
           {asking ? (
             <Button size="sm" type="submit" className="shrink-0" disabled={!asking.ready || asking.sending}
@@ -1147,7 +1154,7 @@ export function Composer({
           ) : !showStop && (
             <Button
               size="icon"
-              className="shrink-0"
+              className="shrink-0 appear"
               type="submit"
               disabled={disabled || (launch && !launch.onSend) || !hasMessage || sending || changingReasoning || readingAttachments > 0}
               aria-label={submitLabel}

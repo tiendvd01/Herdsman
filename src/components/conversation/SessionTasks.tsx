@@ -152,7 +152,7 @@ export function TaskGroupList({ sessionId, groups, headings = false }: { session
       {headings && <div className="px-2 py-1 font-display text-[15px] font-extrabold">{label}</div>}
       <ul aria-label={label}>
         {entries.map((entry) => (
-          <li key={entry.key}>
+          <li key={entry.key} className="appear">
             <Button type="button" variant="ghost" size="sm" className="w-full justify-start gap-2 px-2"
               aria-haspopup="dialog" onClick={(event) => openTask(sessionId, entry, event.currentTarget)}>
               <span aria-hidden="true">
@@ -223,14 +223,14 @@ export function SessionTasks({ session, items, workers = [], pill = true }: {
             toggleRoster();
           }
         }}>
-          <Button ref={summary} type="button" variant="outline" size="xs" className="shrink-0 rounded-full px-3"
+          <Button ref={summary} type="button" variant="outline" size="xs" className="shrink-0 rounded-full px-3 appear"
             aria-expanded={expanded} aria-controls={expanded ? rosterId : undefined} onClick={toggleRoster}>
             <span aria-hidden="true">
               {robot ? <StatusDot status={robot === 'blocked' ? 'blocked' : 'working'} label="" className="size-5!" />
                 : active.some((entry) => entry.status === 'running') ? <Spinner className="text-st-working" /> : active.some(isSubagent) ? <Bot /> : <Terminal />}
             </span>
             {counts.length ? counts.join(' · ') : 'Recent tasks'}
-            {expanded ? <ChevronDown /> : <ChevronUp />}
+            <ChevronUp className={cn(expanded && 'rotate-180')} />
           </Button>
           {expanded && (
             <div id={rosterId} role="region" aria-label="Thread tasks"

@@ -40,7 +40,7 @@ export function WorkerStrip({ sessionId, workers }: { sessionId: string; workers
   const active = workers.filter(({ finished_at }) => finished_at === null);
   if (!active.length) return null;
   return (
-    <section aria-label="Active workers" className={`${COLUMN} pb-2`}>
+    <section aria-label="Active workers" className={`${COLUMN} pb-2 appear`}>
       <div className="rounded-lg border-[1.5px] border-edge bg-code">
         <div className="flex h-9 items-center justify-between px-3">
           <span className="font-display text-[15px] font-extrabold">Workers</span>
@@ -104,7 +104,7 @@ function ActiveWorker({ sessionId, worker }: { sessionId: string; worker: Orches
 
   return (
     // Too narrow for the buttons beside the text, they share the line of the title and the rest goes below it.
-    <li className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2 py-1.5 @[20rem]:pl-3">
+    <li className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2 py-1.5 @[20rem]:pl-3 appear">
       <StatusDot status={dot[state] ?? 'working'} label="" className="size-6" />
       <div className="contents min-w-40 flex-1 @[20rem]:block">
         <div className="contents flex-wrap items-baseline gap-x-2 text-sm @[20rem]:flex">

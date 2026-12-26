@@ -156,8 +156,8 @@ function SelectIcon({ icon, className, ...box }: SelectBoxProps & { icon: ReactN
   const selecting = box.selection.active;
   return (
     <label className={cn('relative z-1 -m-2 grid shrink-0 cursor-pointer place-items-center p-2 *:col-start-1 *:row-start-1', className)}>
-      <span className={cn('pointer-events-none grid h-5 w-4.5 place-items-center', selecting ? 'opacity-0' : 'group-hover:opacity-0 group-has-focus-visible:opacity-0')}>{icon}</span>
-      <SelectBox {...box} className={selecting ? undefined : 'opacity-0 group-hover:opacity-100 group-has-focus-visible:opacity-100'} />
+      <span className={cn('pointer-events-none grid h-5 w-4.5 place-items-center transition-opacity motion-reduce:transition-none', selecting ? 'opacity-0' : 'group-hover:opacity-0 group-has-focus-visible:opacity-0')}>{icon}</span>
+      <SelectBox {...box} className={cn('transition-opacity motion-reduce:transition-none', !selecting && 'opacity-0 group-hover:opacity-100 group-has-focus-visible:opacity-100')} />
     </label>
   );
 }
@@ -186,7 +186,7 @@ export function RepositoryCard({ noun, repository, projectId, keys, selection, f
   const titleId = `${noun}-${projectId ?? repository}`.replace(' ', '-').toLowerCase();
   return (
     <section aria-labelledby={titleId} className="overflow-hidden rounded-lg border-[1.5px] border-edge bg-surface">
-      <div className="group relative flex min-h-9 items-center gap-3 bg-code px-3 hover:bg-accent">
+      <div className="group relative flex min-h-9 items-center gap-3 bg-code px-3 transition-colors motion-reduce:transition-none hover:bg-accent">
         <SelectIcon icon={<RepositoryIcon repository={repository} projectId={projectId} />} label={`Select all ${noun.toLowerCase()} in ${repository}`} keys={keys} selection={selection} />
         <h2 id={titleId} className="min-w-0 flex-1 text-sm font-semibold">
           <button type="button" data-row="" aria-expanded={expanded} onClick={() => folds.toggle(projectId ?? repository)}
@@ -225,7 +225,7 @@ interface GitHubRowProps {
 
 export function GitHubRow({ rowKey, name, label, icon, title, unread, open, selection, titleNote, metadata, summary, actions, onOpen }: GitHubRowProps) {
   return (
-    <li className="group relative flex min-w-0 items-center gap-3 p-3 outline-edge hover:bg-muted has-checked:bg-selected has-aria-expanded:z-10 has-aria-expanded:bg-selected has-aria-expanded:outline-[1.5px]">
+    <li className="group relative flex min-w-0 items-center gap-3 p-3 outline-edge transition-colors motion-reduce:transition-none hover:bg-muted has-checked:bg-selected has-aria-expanded:z-10 has-aria-expanded:bg-selected has-aria-expanded:outline-[1.5px]">
       <button type="button" aria-label={label} aria-haspopup="dialog" aria-expanded={open} data-github-detail-trigger data-row=""
         className="absolute inset-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         onClick={(event) => onOpen(event.currentTarget)} />
@@ -239,8 +239,8 @@ export function GitHubRow({ rowKey, name, label, icon, title, unread, open, sele
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">{metadata}</div>
       </div>
       <div className="grid shrink-0 items-center justify-items-end">
-        {summary && <div className="col-start-1 row-start-1 flex items-center gap-3 text-xs text-muted-foreground group-hover:invisible group-has-focus-visible:invisible">{summary}</div>}
-        <div className="pointer-events-none relative col-start-1 row-start-1 flex gap-1 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-has-focus-visible:pointer-events-auto group-has-focus-visible:opacity-100">{actions}</div>
+        {summary && <div className="col-start-1 row-start-1 flex items-center gap-3 text-xs text-muted-foreground transition-[opacity,visibility] motion-reduce:transition-none group-hover:invisible group-hover:opacity-0 group-has-focus-visible:invisible group-has-focus-visible:opacity-0">{summary}</div>}
+        <div className="pointer-events-none relative col-start-1 row-start-1 flex gap-1 opacity-0 transition-opacity motion-reduce:transition-none group-hover:pointer-events-auto group-hover:opacity-100 group-has-focus-visible:pointer-events-auto group-has-focus-visible:opacity-100">{actions}</div>
       </div>
     </li>
   );

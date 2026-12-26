@@ -99,7 +99,7 @@ function ProviderRow({ provider: { id, engine, name, enabled }, status, selected
   const state = enabled ? stateOf(status) : 'Off';
   const outdated = isOutdated(status.data);
   return (
-    <li className={cn('relative flex items-center gap-2 rounded-md border-[1.5px] border-transparent px-2 py-1.5 hover:bg-accent', selected && 'border-edge bg-selected hover:bg-selected')}>
+    <li className={cn('relative flex items-center gap-2 rounded-md border-[1.5px] border-transparent px-2 py-1.5 transition-colors motion-reduce:transition-none hover:bg-accent', selected && 'border-edge bg-selected hover:bg-selected')}>
       <button type="button" aria-label={[name, state, outdated && 'Newer version available'].filter(Boolean).join(', ')} aria-current={selected ? 'true' : undefined}
         title={state === 'Could not check' ? status.error ? errMsg(status.error) : status.data?.problem ?? undefined : undefined} onClick={onSelect}
         className="absolute inset-0 cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring" />

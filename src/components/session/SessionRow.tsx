@@ -1,4 +1,5 @@
 // A session in the sidebar: a robot that tells its state, its title over where it works, and its time.
+import { useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useShallow } from 'zustand/react/shallow';
 import { Archive, ArchiveRestore, Folder, GitBranch, SquarePen, X } from 'lucide-react';
@@ -8,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { EngineIcon } from '@/components/ui/engine-icon';
 import { Spinner } from '@/components/ui/spinner';
 import { toast } from '@/components/ui/toast';
-import { StatusDot } from '@/components/ui/status-dot';
+import { StatusDot, type RobotState } from '@/components/ui/status-dot';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { useDrafts } from '@/components/composer/Composer';
 import { discardDraft, listSession, openSession, requestClose, showNewSession } from '@/lib/actions';
@@ -22,7 +23,7 @@ import { placeIcon, usePlace } from './PlacePicker';
 import { SessionMenu } from './SessionMenu';
 
 // The first column is the place of the robot. The list sets its width.
-const rowClass = (onView: boolean) => cn('group/row relative grid cursor-pointer select-none grid-cols-[var(--robot)_minmax(0,1fr)] gap-x-2 gap-y-0.5 rounded-md border-[1.5px] border-transparent px-2 py-1.5 transition-colors *:col-start-2 motion-reduce:transition-none hover:bg-muted data-menu-open:bg-accent',
+const rowClass = (onView: boolean) => cn('group/row relative grid cursor-pointer select-none grid-cols-[var(--robot)_minmax(0,1fr)] gap-x-2 gap-y-0.5 rounded-md border-[1.5px] border-transparent px-2 py-1.5 transition *:col-start-2 motion-reduce:transition-none hover:bg-muted data-menu-open:bg-accent',
   onView && 'border-edge bg-selected hover:bg-selected data-menu-open:bg-selected');
 const titleClass = (onView: boolean) => cn('flex h-full min-w-0 flex-1 items-center rounded-sm text-left text-sm focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sidebar-ring',
   onView ? 'font-semibold' : 'font-medium');
@@ -30,7 +31,19 @@ const titleClass = (onView: boolean) => cn('flex h-full min-w-0 flex-1 items-cen
 const ROBOT = 'absolute top-1/2 left-2 size-(--robot) -translate-y-1/2';
 const BUSY = cn(ROBOT, 'p-1.5 text-muted-foreground');
 const CLOSE = 'size-5 opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 focus-visible:ring-inset focus-visible:ring-offset-0 disabled:opacity-0 [&_svg]:size-3';
+const TIME = 'pointer-events-none text-xs text-muted-foreground tabular-nums transition-opacity motion-reduce:transition-none';
 const SECOND_LINE = 'flex h-4 items-center gap-1.5 text-xs text-muted-foreground';
+
+const lastStates = new Map<string, RobotState>();
+/** Another shelf makes the row anew: its robot goes on from the state it had, and so still blinks into the next one. */
+function useShownState(id: string, state: RobotState) {
+  const [shown, setShown] = useState(() => lastStates.get(id) ?? state);
+  useEffect(() => {
+    lastStates.set(id, state);
+    setShown(state);
+  }, [id, state]);
+  return shown;
+}
 
 export function SessionRow({ session, place, pull, onView, workers }: {
   session: Session;
@@ -52,6 +65,7 @@ export function SessionRow({ session, place, pull, onView, workers }: {
   const workerStates = useUiStore(useShallow((s) => workers.map((worker) => s.statuses[worker.id]?.state ?? worker.status)));
   const workerWaits = workerStates.includes('blocked');
   const state = asksAside || workerWaits ? 'blocked' : robotState(session, live, viewed);
+  const shownState = useShownState(session.id, state);
   const PlaceIcon = session.worktree ? GitBranch : Folder;
   const pullState = pull && PULL_STATE[pull.state === 'OPEN' && pull.isDraft ? 'DRAFT' : pull.state];
   const select = () => useUiStore.getState().showSession(session.project_id, session.id);
@@ -59,18 +73,18 @@ export function SessionRow({ session, place, pull, onView, workers }: {
   return (
     <SessionMenu session={session} onView={onView} row={
       <div data-session-id={session.id}
-        className={rowClass(onView)}
+        className={cn(rowClass(onView), closing && 'opacity-60')}
         onClick={(event) => { if (!(event.target as Element).closest('button')) select(); }}>
         <div className="flex h-5 items-center gap-1">
           <button type="button" data-row="" aria-current={onView ? 'page' : undefined} onClick={select} className={titleClass(onView)}>
             <TruncatedText className="min-w-0 flex-1 truncate">{title}</TruncatedText>
             {' '}
             {closing ? <Spinner label="Settling thread" className={BUSY} />
-              : <StatusDot status={state} label={state === 'idle' ? '' : live?.state === 'blocked' ? undefined : asksAside ? 'A side chat waits for you' : workerWaits ? 'A worker waits for you' : undefined} className={ROBOT} />}
+              : <StatusDot status={shownState} label={state === 'idle' ? '' : live?.state === 'blocked' ? undefined : asksAside ? 'A side chat waits for you' : workerWaits ? 'A worker waits for you' : undefined} className={ROBOT} />}
           </button>
           <span className="grid shrink-0 items-center justify-items-end *:col-start-1 *:row-start-1">
             {/* A transparent element still lies over the button, so the time must let the clicks through. */}
-            <time dateTime={new Date(time).toISOString()} className={cn('pointer-events-none text-xs text-muted-foreground tabular-nums',
+            <time dateTime={new Date(time).toISOString()} className={cn(TIME,
               !closing && 'group-hover/row:opacity-0 group-has-[[data-close-session]:focus-visible]/row:opacity-0')}>
               <span aria-hidden="true">{timeShort(time)}</span>
               <span className="sr-only">{timeAgo(time)}</span>
@@ -109,7 +123,7 @@ function WorkersLine({ workers, states }: { workers: Session[]; states: SessionS
   const count = `${active.length} worker${active.length === 1 ? '' : 's'}`;
   const verb = waiting === 1 ? 'waits' : 'wait';
   return (
-    <div className={cn(SECOND_LINE, 'group/workers')} title={active.map(({ worker, state }) => `${sessionTitle(worker)}: ${state === 'blocked' ? 'waits for you' : 'working'}`).join('\n')}>
+    <div className={cn(SECOND_LINE, 'group/workers appear')} title={active.map(({ worker, state }) => `${sessionTitle(worker)}: ${state === 'blocked' ? 'waits for you' : 'working'}`).join('\n')}>
       <span aria-hidden="true" className="flex shrink-0">
         {active.map(({ worker, state }) => <StatusDot key={worker.id} status={state} label=""
           className="size-4! transition-[margin] not-first:-ml-2 group-hover/workers:not-first:ml-0.5 motion-reduce:transition-none" />)}
@@ -167,7 +181,7 @@ export function SettledRow({ session, place, onView }: { session: Session; place
           </span>
         )}
         <span className="grid shrink-0 items-center justify-items-end *:col-start-1 *:row-start-1">
-          <time dateTime={new Date(time).toISOString()} className={cn('pointer-events-none text-xs text-muted-foreground tabular-nums',
+          <time dateTime={new Date(time).toISOString()} className={cn(TIME,
             unsettle.isPending ? 'opacity-0' : 'group-hover/row:opacity-0 group-has-[[data-unsettle-session]:focus-visible]/row:opacity-0')}>
             <span aria-hidden="true">{timeShort(time)}</span>
             <span className="sr-only">{timeAgo(time)}</span>

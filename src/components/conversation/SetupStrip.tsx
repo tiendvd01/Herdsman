@@ -26,7 +26,7 @@ export function SetupStrip({ session, visible }: { session: Session; visible: bo
   const setups = terminals.filter(({ labels }) => labels?.['herdsman.setup'] && !['0', '130'].includes(labels['herdsman.exit'] ?? ''));
   if (!setups.length) return null;
   return (
-    <section aria-label="Worktree setup" className={`${COLUMN} pb-2`}>
+    <section aria-label="Worktree setup" className={`${COLUMN} pb-2 appear`}>
       <ul className="divide-y divide-border rounded-lg border border-border bg-surface">
         {setups.map((terminal) => {
           const code = terminal.labels?.['herdsman.exit'];

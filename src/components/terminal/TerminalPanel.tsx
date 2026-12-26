@@ -90,8 +90,8 @@ export function actionState({ labels }: TerminalRef): 'working' | 'error' | unde
 
 export function ActionState({ terminals }: { terminals: TerminalRef[] }) {
   const states = terminals.map(actionState);
-  if (states.includes('error')) return <><StatusDot status="error" label="Failed" />{' '}</>;
-  if (states.includes('working')) return <><StatusDot status="working" label="Running" />{' '}</>;
+  if (states.includes('error')) return <><StatusDot status="error" label="Failed" className="appear" />{' '}</>;
+  if (states.includes('working')) return <><StatusDot status="working" label="Running" className="appear" />{' '}</>;
   return <SquareTerminal className="shrink-0" aria-hidden="true" />;
 }
 

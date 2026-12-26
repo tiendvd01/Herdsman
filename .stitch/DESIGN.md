@@ -212,6 +212,13 @@ consistent 1.45 to 1.5, and titles that wrap in dialogs sit at 1.25.
 - Charts start with blue, then violet, amber and green.
 - On the Dashboard a provider has one color in the chart, the legend and the list of models: its own, else the one of its logo (orange for Claude, blue for Codex). These colors are deeper steps of the six project colors, the same in every theme, and a project has the step of the color that the user gave it, else grey. The types of tokens have a color each. The colors are in `SERIES` in `src/lib/usageSummary.ts`. The cards of the Dashboard are quiet cards.
 
+### Motion
+- No state jumps. Colors, dimming and arrows change in 150ms, and what a new state brings in fades in (`appear`, 200ms). Only the highlight that follows the arrow keys in a menu moves at once.
+- A robot blinks into its next state: the old eyes shut, its color changes, the new eyes open.
+- A thread glides to its new place in the sidebar (300ms), also from one group to another. A new one fades in, and one that is being settled is dimmed.
+- Stop grows out of the resting Send button, and moves aside when a message brings Send back. A project tab opens and closes the place of its robot.
+- With reduced motion all of it changes at once.
+
 ### Conversation
 - The user's message is a Here Grey bubble with an outline and one tight corner (3px) at the bottom right. The agent's answer is plain text on the panel.
 - Tool calls are quiet cards with a chip for their result, in the color of its state.
