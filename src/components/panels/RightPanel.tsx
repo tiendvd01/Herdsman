@@ -136,12 +136,24 @@ function PanelTabs({ view, session, folder, maximized, visible, pullRequestsByPr
     if (!panel.current!.contains(document.activeElement)) panel.current!.focus({ preventScroll: true });
   }, [opened, view]);
 
+  // With Vim keys the text of a file takes the focus from the panel, or from its tab.
+  const loaded = active?.kind === 'file' && !!active.document;
+  useEffect(() => {
+    // A press on its tab gives the focus to the tab after this.
+    const frame = requestAnimationFrame(() => {
+      const focused = document.activeElement;
+      if (focused !== panel.current && !focused?.closest('[data-panel-tabs] [role="tablist"]')) return;
+      panel.current!.querySelector<HTMLElement>('[data-vim] .cm-content')?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [opened, active?.id, loaded]);
+
   useEffect(() => {
     if (!maximized) return;
     const restore = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
       // Esc has a meaning of its own there.
-      if (event.target instanceof Element && event.target.closest('[data-slot="prompt-input"], .terminal-viewport')) return;
+      if (event.target instanceof Element && event.target.closest('[data-slot="prompt-input"], .terminal-viewport, [data-vim]')) return;
       event.preventDefault();
       useUiStore.getState().setPanelMaximized(false);
     };

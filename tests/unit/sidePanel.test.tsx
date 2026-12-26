@@ -14,7 +14,7 @@ import { closeFocusedTab } from '@/lib/keyboardShortcuts';
 import { qk } from '@/lib/queries';
 import { usePanelStore } from '@/stores/usePanelStore';
 import { useUiStore } from '@/stores/useUiStore';
-import { fileOnView, resetPanels } from './testPanel';
+import { fileOnView, mockTextSize, resetPanels } from './testPanel';
 import { testSession } from './testSession';
 
 vi.mock('@/lib/api', () => ({
@@ -36,6 +36,7 @@ vi.mock('@/lib/api', () => ({
     folderTerminalCreate: vi.fn(),
     folderTerminalStop: vi.fn(async () => {}),
     terminalRead: vi.fn(async () => 'log'),
+    secureInput: vi.fn(async () => {}),
   },
   errMsg: String,
 }));
@@ -91,6 +92,7 @@ function renderPane() {
   return client;
 }
 
+mockTextSize();
 const { innerWidth } = window;
 beforeEach(() => {
   vi.clearAllMocks();
@@ -100,7 +102,7 @@ beforeEach(() => {
   resetPanels();
   useUiStore.setState({
     projectId: 'p1', sessionByProject: { p1: 's1', p2: 's3' }, screen: 'projects', statuses: {}, closeRequest: null, closing: {},
-    rightOpen: true, panelMaximized: false, railOpen: true, sidebarOpen: true, fileTree: true, selectedTerminals: {},
+    rightOpen: true, panelMaximized: false, vimMode: false, railOpen: true, sidebarOpen: true, fileTree: true, selectedTerminals: {},
   });
 });
 
@@ -164,6 +166,41 @@ it('takes the focus for what the user opens, and keeps it when a tab closes', as
   expect(closeFocusedTab()).toBe(true);
   messageBox().focus();
   expect(closeFocusedTab()).toBe(false);
+});
+
+it('gives the focus to the text of a file with Vim keys, but not from the tree or for a session that comes on view', async () => {
+  useUiStore.setState({ vimMode: true });
+  renderPane();
+  const inText = () => waitFor(() => expect(document.activeElement).toBe(fileContents()));
+  /** Waits until everything that takes the focus after a change has done so. */
+  const settled = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 60)); });
+  screen.getByRole('button', { name: 'Open from s1' }).focus();
+  await openFile('s1', 'src/app.ts');
+  await inText();
+  openLog('s1');
+  act(() => { closeFocusedTab(); });
+  expect(tabs()).toEqual(['app.ts*']);
+  await inText();
+
+  const tree = within(inPanel().getByRole('region', { name: 'Files' })).getByRole('textbox', { name: 'Search files' });
+  act(() => tree.focus());
+  await openFile('s1', 'src/other.ts');
+  await settled();
+  expect(tabs()).toEqual(['other.ts*']);
+  expect(document.activeElement).toBe(tree);
+
+  act(() => inPanel().getByRole('tab', { name: 'other.ts' }).focus());
+  const { id } = fileOnView('s1')!;
+  act(() => store.select('s1'));
+  act(() => store.select('s1', id));
+  await inText();
+
+  showSession('p1', 's2');
+  await openFile('s2', 'src/app.ts');
+  await inText();
+  showSession('p1', 's1');
+  await settled();
+  expect(fileContents().contains(document.activeElement)).toBe(false);
 });
 
 it('keeps a temporary file with a double click, or with Enter on its tab', async () => {
@@ -270,6 +307,15 @@ it('lies over the session when maximized, until Esc that nothing else takes', as
   press(document.activeElement!, 'Escape');
   expect(maximized()).toBe(false);
   expect(tabs()).toEqual(['app.ts*']);
+
+  // Vim has its own use for Esc, in normal mode too.
+  act(() => { useUiStore.setState({ vimMode: true, panelMaximized: true }); });
+  press(fileContents(), 'i');
+  press(fileContents(), 'Escape');
+  press(fileContents(), 'Escape');
+  expect(maximized()).toBe(true);
+  press(panel()!.querySelector('[data-panel-tabs]')!, 'Escape');
+  expect(maximized()).toBe(false);
 
   // Nothing is left to read over the session.
   fireEvent.click(inPanel().getByRole('button', { name: 'Maximize side panel' }));

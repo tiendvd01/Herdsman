@@ -3,14 +3,21 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Button, Kbd } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
 import { errMsg } from '@/lib/api';
 import {
   effectiveShortcut, eventBinding, saveShortcut, shortcutLabel, shortcuts, syncShortcutMenu, useShortcutBindings,
   type ShortcutId,
 } from '@/lib/keyboardShortcuts';
+import { useUiStore } from '@/stores/useUiStore';
+import { Row } from './Row';
+
+const VIM_KEYS = 'Vim keys in the file editor';
 
 export function KeyboardShortcutsSection() {
   const bindings = useShortcutBindings();
+  const vimMode = useUiStore((s) => s.vimMode);
+  const setVimMode = useUiStore((s) => s.setVimMode);
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<ShortcutId>();
   const [candidate, setCandidate] = useState('');
@@ -56,6 +63,9 @@ export function KeyboardShortcutsSection() {
   });
   return (
     <div className="flex flex-col gap-3 py-2">
+      <Row label={VIM_KEYS} hint="A file opens in normal mode. “jk” leaves insert mode, “:w” saves and “:q” closes.">
+        <Switch aria-label={VIM_KEYS} checked={vimMode} onCheckedChange={setVimMode} />
+      </Row>
       <div className="flex items-center gap-2">
         <Input type="search" className="h-8" aria-label="Search shortcuts" placeholder="Search shortcuts" value={query}
           disabled={!!editing || pending} onChange={(event) => setQuery(event.target.value)} />
