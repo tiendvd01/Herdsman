@@ -24,8 +24,8 @@ export function DetailsPlan({ sessionId }: { sessionId: string }) {
         {steps.map(({ step, status }, index) => (
           <li key={index} className={cn('flex items-start gap-2 py-1', status === 'completed' && 'text-muted-foreground', status === 'inProgress' && 'font-semibold')}>
             <span className="flex h-4 w-4 shrink-0 items-center justify-center">
-              {status === 'completed' ? <Check role="img" aria-label="Done" className="size-3.5 text-muted-foreground" />
-                : status === 'inProgress' ? <Spinner label="In progress" />
+              {status === 'completed' ? <Check role="img" aria-label="Done" className="size-3.5 text-st-done" />
+                : status === 'inProgress' ? <Spinner label="In progress" className="text-st-working" />
                 : <Circle role="img" aria-label="Pending" className="size-3 text-muted-foreground" />}
             </span>
             <span className="min-w-0 wrap-anywhere">{step}</span>

@@ -111,7 +111,7 @@
   --st-error: #a42e26;
   --st-done: #22683a;
   --st-idle: #cdcdcb;
-  --info: #b6b6b4;
+  --info: #b3d1fe;
   --info-foreground: #1c1c1a;
   --success: #abe3b5;
   --success-foreground: #1c1c1a;
@@ -212,7 +212,7 @@
   --st-error: #f6aca4;
   --st-done: #93dba8;
   --st-idle: #8b8b86;
-  --info: #d2d2d0;
+  --info: #a4c4ff;
   --info-foreground: #1c1c1d;
   --success: #93dba8;
   --success-foreground: #1c1c1d;

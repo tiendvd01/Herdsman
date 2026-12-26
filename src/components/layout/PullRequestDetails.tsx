@@ -34,26 +34,26 @@ type Status = ComponentProps<typeof PullRequestStatusChip>;
 const unknown: Status = { value: 'Unknown', variant: 'muted', icon: CircleHelp };
 const failed: Status = { value: 'Failed', variant: 'danger', icon: X };
 const ciStatus: Record<string, Status> = {
-  SUCCESS: { value: 'Passed', variant: 'outline', icon: Check },
+  SUCCESS: { value: 'Passed', variant: 'success', icon: Check },
   FAILURE: failed,
   ERROR: failed,
-  PENDING: { value: 'Running', variant: 'outline', icon: LoaderCircle },
-  EXPECTED: { value: 'Pending', variant: 'outline', icon: Clock },
+  PENDING: { value: 'Running', variant: 'info', icon: LoaderCircle },
+  EXPECTED: { value: 'Pending', variant: 'info', icon: Clock },
 };
 
 const reviewStatus: Record<string, Status> = {
-  APPROVED: { value: 'Approved', variant: 'outline', icon: Check },
+  APPROVED: { value: 'Approved', variant: 'success', icon: Check },
   CHANGES_REQUESTED: { value: 'Changes requested', variant: 'warn', icon: MessageSquareWarning },
   REVIEW_REQUIRED: { value: 'Review required', variant: 'muted', icon: Eye },
 };
 
-/** The review and the base branch are left out when there is nothing to tell. Yellow only for what the user can act on, such as a requested review or the own branch that is behind. Red only for what failed or conflicts. */
+/** The review and the base branch are left out when there is nothing to tell. Yellow only for what the user can act on, such as a requested review or the own branch that is behind. Blue only for what runs. */
 export function pullRequestProgress(pr: Omit<PullRequest, 'role'> & { role?: PullRequest['role'] }) {
   const status = pr.state?.toLowerCase();
-  const state: Status = status === 'merged' ? { value: 'Merged', variant: 'outline', icon: GitMerge }
-    : status === 'closed' ? { value: 'Closed', variant: 'outline', icon: GitPullRequestClosed }
+  const state: Status = status === 'merged' ? { value: 'Merged', variant: 'merged', icon: GitMerge }
+    : status === 'closed' ? { value: 'Closed', variant: 'danger', icon: GitPullRequestClosed }
     : pr.isDraft ? { value: 'Draft', variant: 'muted', icon: GitPullRequestDraft }
-    : { value: 'Open', variant: 'outline', icon: GitPullRequest };
+    : { value: 'Open', variant: 'success', icon: GitPullRequest };
   const review = reviewStatus[pr.reviewDecision ?? ''];
   const over = status === 'merged' || status === 'closed';
   const base: Status | undefined = over || pr.mergeStateStatus === 'UNKNOWN' ? undefined

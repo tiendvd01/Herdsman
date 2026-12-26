@@ -156,7 +156,7 @@ export function TaskGroupList({ sessionId, groups, headings = false }: { session
             <Button type="button" variant="ghost" size="sm" className="w-full justify-start gap-2 px-2"
               aria-haspopup="dialog" onClick={(event) => openTask(sessionId, entry, event.currentTarget)}>
               <span aria-hidden="true">
-                {isSubagent(entry) ? <StatusDot status={activityRobot[entry.status] ?? 'idle'} label="" className="size-5!" /> : <Icon className={cn(entry.status !== 'running' && 'text-muted-foreground')} />}
+                {isSubagent(entry) ? <StatusDot status={activityRobot[entry.status] ?? 'idle'} label="" className="size-5!" /> : <Icon className={cn(entry.status === 'running' && 'text-st-working')} />}
               </span>
               <span className={cn('min-w-0 flex-1 truncate text-left', !isSubagent(entry) && 'font-mono text-xs')}
                 title={entry.label}>{entry.label}</span>
@@ -227,7 +227,7 @@ export function SessionTasks({ session, items, workers = [], pill = true }: {
             aria-expanded={expanded} aria-controls={expanded ? rosterId : undefined} onClick={toggleRoster}>
             <span aria-hidden="true">
               {robot ? <StatusDot status={robot === 'blocked' ? 'blocked' : 'working'} label="" className="size-5!" />
-                : active.some((entry) => entry.status === 'running') ? <Spinner /> : active.some(isSubagent) ? <Bot /> : <Terminal />}
+                : active.some((entry) => entry.status === 'running') ? <Spinner className="text-st-working" /> : active.some(isSubagent) ? <Bot /> : <Terminal />}
             </span>
             {counts.length ? counts.join(' · ') : 'Recent tasks'}
             {expanded ? <ChevronDown /> : <ChevronUp />}

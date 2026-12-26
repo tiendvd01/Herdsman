@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'react';
 import { ChevronRight, FileDiff, PanelRight } from 'lucide-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { EngineIcon } from '@/components/ui/engine-icon';
@@ -25,6 +26,10 @@ export const workerStatusLabel: Record<OrchestrationWorker['state'], string> = {
   stopped: 'Stopped',
 };
 
+const BADGE: Partial<Record<OrchestrationWorker['state'], ComponentProps<typeof Badge>['variant']>> = {
+  starting: 'info', delivering: 'info', running: 'info', blocked: 'warn', disconnected: 'danger', succeeded: 'success', failed: 'danger',
+};
+
 export function useOpenWorker(sessionId: string, dispatchId: string) {
   const client = useQueryClient();
   return useMutation({
@@ -48,7 +53,7 @@ export function WorkerRosterRow({ sessionId, worker }: { sessionId: string; work
     <>
       <EngineIcon engine={worker.engine} provider={worker.provider_id} />
       <span className="min-w-0 flex-1 truncate text-left" title={worker.title}>{worker.title}</span>
-      <Badge variant={worker.state === 'failed' ? 'danger' : 'outline'}>
+      <Badge variant={BADGE[worker.state]}>
         {workerStatusLabel[worker.state]}
       </Badge>
     </>

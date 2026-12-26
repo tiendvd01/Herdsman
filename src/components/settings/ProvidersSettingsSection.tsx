@@ -111,7 +111,7 @@ function ProviderRow({ provider: { id, engine, name, enabled }, status, selected
           {outdated && <CircleArrowUp aria-hidden="true" className="size-3.5 shrink-0" />}
         </span>
         <span className="flex h-5 items-center text-xs text-muted-foreground">
-          {state === 'Not signed in' ? <Badge variant="warn">{state}</Badge> : state === 'Could not check' ? <Badge variant="danger">{state}</Badge> : state}
+          {state === 'Signed in' ? <Badge variant="success">{state}</Badge> : state === 'Not signed in' ? <Badge variant="warn">{state}</Badge> : state === 'Could not check' ? <Badge variant="danger">{state}</Badge> : state}
         </span>
       </span>
       <Switch className="relative" aria-label={`Enable ${name}`} checked={enabled} onCheckedChange={(enabled) => change.mutate(() => ({ enabled }))} />

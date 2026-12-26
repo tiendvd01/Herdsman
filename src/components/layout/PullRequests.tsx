@@ -33,7 +33,7 @@ function sourceKey({ account, repository }: { account?: string; repository?: str
 const reasons = {
   review_requested: { label: 'Review requested', activity: 'Review requested', variant: 'warn', Icon: Eye },
   changes_requested: { label: 'Changes requested', activity: 'Reviewed', variant: 'warn', Icon: MessageSquareWarning },
-  approved: { label: 'Approved', activity: 'Reviewed', variant: 'outline', Icon: Check },
+  approved: { label: 'Approved', activity: 'Reviewed', variant: 'success', Icon: Check },
   mention: { label: 'Mentioned', activity: 'Commented', variant: 'warn', Icon: AtSign },
   comment: { label: 'Commented', activity: 'Commented', variant: 'outline', Icon: MessageSquare },
   assign: { label: 'Assigned', activity: undefined, variant: 'warn', Icon: UserRoundCheck },
