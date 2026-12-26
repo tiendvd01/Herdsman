@@ -39,7 +39,8 @@ const OPENERS = [
   { id: 'side', name: 'Side chat', key: 's', Icon: MessagesSquare },
   { id: 'terminal', name: 'Terminal', key: 't', Icon: SquareTerminal },
 ] as const;
-type Opener = (typeof OPENERS)[number];
+/** `needs` says what is missing while it cannot be opened. */
+type Opener = (typeof OPENERS)[number] & { needs?: string };
 
 const SPLITS = [
   { id: 'split-right', name: 'Split right', stacked: false, Icon: SquareSplitHorizontal },
@@ -116,7 +117,9 @@ function PanelTabs({ view, session, folder, maximized, visible, pullRequestsByPr
   const panel = useRef<HTMLDivElement>(null);
   const count = own.length + terminals.terminals.length;
   const before = useRef({ view, count });
-  const openers = OPENERS.filter(({ id }) => folder && (id === 'side' ? !!session && hasSideChats(session) : id !== 'terminal' || !session?.folder_missing));
+  const openers = OPENERS
+    .filter(({ id }) => folder && (id === 'files' || id === 'diff' || !session?.folder_missing))
+    .map((opener): Opener => opener.id === 'side' && !(session && hasSideChats(session)) ? { ...opener, needs: 'Needs a thread with Claude' } : opener);
 
   useEffect(() => {
     const { view: previous, count: earlier } = before.current;
@@ -169,8 +172,8 @@ function PanelTabs({ view, session, folder, maximized, visible, pullRequestsByPr
     return () => window.removeEventListener('keydown', restore);
   }, [maximized]);
 
-  function run({ id }: Opener) {
-    if (view === undefined) return;
+  function run({ id, needs }: Opener) {
+    if (view === undefined || needs) return;
     if (id === 'files') usePanelStore.getState().openFiles(view);
     else if (id === 'diff') usePanelStore.getState().openDiff(view);
     else if (id === 'side') { if (session) void openSideChat(qc, session); }
@@ -203,10 +206,11 @@ function PanelTabs({ view, session, folder, maximized, visible, pullRequestsByPr
               event.currentTarget.querySelector<HTMLElement>(`[data-key=${opener.key}]`)?.click();
             }}>
               {openers.map((opener) => (
-                <DropdownMenuItem key={opener.id} data-key={opener.key} onSelect={() => run(opener)}>
+                <DropdownMenuItem key={opener.id} data-key={opener.key} disabled={!!opener.needs} onSelect={() => run(opener)}>
                   <opener.Icon aria-hidden="true" className="text-muted-foreground" />
                   {opener.name}
-                  <Kbd aria-hidden="true" className="ml-auto">{opener.key.toUpperCase()}</Kbd>
+                  {opener.needs ? <span className="ml-auto pl-4">{opener.needs}</span>
+                    : <Kbd aria-hidden="true" className="ml-auto">{opener.key.toUpperCase()}</Kbd>}
                 </DropdownMenuItem>
               ))}
             </DropdownMenuContent>
@@ -313,10 +317,10 @@ function OpenerList({ openers, run, panel }: { openers: Opener[]; run: (opener: 
       <div className="w-full max-w-xs">
         <h2 className="mb-3 text-center text-sm font-medium">Open in the side panel</h2>
         {openers.map((opener) => (
-          <Button key={opener.id} variant="ghost" size="sm" className="w-full justify-start gap-2 px-2 text-sm font-normal" onClick={() => run(opener)}>
+          <Button key={opener.id} variant="ghost" size="sm" className="w-full justify-start gap-2 px-2 text-sm font-normal" disabled={!!opener.needs} onClick={() => run(opener)}>
             <opener.Icon aria-hidden="true" />
             <span className="flex-1 text-left">{opener.name}</span>
-            <Kbd aria-hidden="true">{opener.key.toUpperCase()}</Kbd>
+            {opener.needs ? <span className="text-xs">{opener.needs}</span> : <Kbd aria-hidden="true">{opener.key.toUpperCase()}</Kbd>}
           </Button>
         ))}
       </div>

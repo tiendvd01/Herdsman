@@ -274,10 +274,10 @@ it('has Claude write a note about a passage, with the message around it, or abou
 
 it('offers side chats only beside a conversation with Claude', async () => {
   await show();
-  expect(panel().getByRole('button', { name: /^Side chat/ })).toBeTruthy();
+  expect(panel().getByRole<HTMLButtonElement>('button', { name: /^Side chat/ }).disabled).toBe(false);
   act(() => useUiStore.getState().showSession('p1', 'codex'));
   await waitFor(() => expect(main().getAllByText('The loop stops early.').length).toBe(2));
-  expect(panel().queryByRole('button', { name: /^Side chat/ })).toBeNull();
+  expect(panel().getByRole<HTMLButtonElement>('button', { name: /^Side chat/ }).disabled).toBe(true);
   await act(async () => { await usePanelStore.getState().openLog('codex'); });
 
   act(() => useUiStore.getState().showSession('p1', 's1'));

@@ -16,7 +16,7 @@ A side chat SHALL start from a copy of what the session has said and done up to 
 
 #### Scenario: Session without a message
 - **WHEN** nothing was sent in a session yet, or its agent is Codex
-- **THEN** no side chat is offered
+- **THEN** no side chat can be opened, and the side panel says that it needs a thread with Claude
 
 ### Requirement: Side chats open from where the question comes up
 The user SHALL be able to open a side chat in the side panel, from a selected passage, which goes along as a citation, and with /side or /btw in the message box, which sends the question that follows. The message box SHALL keep what else was in it. While a new side chat is unused, another passage SHALL join it, unless the session has moved on since. A side chat that nobody used SHALL give way to the next one. When none can be opened, the app SHALL say why, and the question SHALL stay where the user wrote it.
