@@ -3,9 +3,9 @@ import { Button } from '@/components/ui/button';
 import { StatusDot } from '@/components/ui/status-dot';
 import { Tooltip } from '@/components/ui/tooltip';
 import { openInRex } from '@/lib/actions';
-import { useAppInfo } from '@/lib/queries';
+import { useAppInfo, useSessionList, useSideChats } from '@/lib/queries';
 import { cn } from '@/lib/utils';
-import { useUiStore } from '@/stores/useUiStore';
+import { isWaiting, useUiStore } from '@/stores/useUiStore';
 import { useUpdateStore } from '@/stores/useUpdateStore';
 import { AccountUsage } from './AccountUsage';
 import { ResourceUsage } from './ResourceUsage';
@@ -15,7 +15,7 @@ import { version } from '../../../src-tauri/tauri.conf.json';
 const divider = <span aria-hidden="true" className="mx-1 h-3.5 w-px shrink-0 bg-edge/30 first:hidden" />;
 
 /** The robot of the state and how many sessions have it; the words are in the tooltip and for screen readers. */
-function SessionCount({ status, count, text }: { status: 'working' | 'blocked'; count: number; text: string }) {
+function SessionCount({ status, count, text }: { status: 'working' | 'waiting' | 'blocked'; count: number; text: string }) {
   return (
     <Tooltip side="top" content={text}>
       <span className="inline-flex items-center gap-1.5 tabular-nums appear">
@@ -31,7 +31,10 @@ export function StatusBar({ folder }: { folder: Parameters<typeof openInRex>[0] 
   const { update, step } = useUpdateStore();
   const { data, isError } = useAppInfo();
   const statuses = useUiStore((s) => s.statuses);
-  const running = Object.values(statuses).filter(({ state }) => state === 'working').length;
+  const { data: sessions = [] } = useSessionList();
+  const { data: sideChats = [] } = useSideChats();
+  const inBackground = [...sessions, ...sideChats].filter((session) => statuses[session.id] && isWaiting(session, statuses[session.id])).length;
+  const running = Object.values(statuses).filter(({ state }) => state === 'working').length - inBackground;
   const waiting = Object.values(statuses).filter(({ state }) => state === 'blocked').length;
   const connected = data?.hc_connected;
   const label = isError ? 'hc status unavailable'
@@ -61,7 +64,8 @@ export function StatusBar({ folder }: { folder: Parameters<typeof openInRex>[0] 
             </span>
           </Tooltip>
           {connected && !isError && running > 0 && <SessionCount status="working" count={running} text={`${running} running`} />}
-          {connected && !isError && waiting > 0 && <SessionCount status="blocked" count={waiting} text={`${waiting} waiting`} />}
+          {connected && !isError && inBackground > 0 && <SessionCount status="waiting" count={inBackground} text={`${inBackground} waiting for a background task`} />}
+          {connected && !isError && waiting > 0 && <SessionCount status="blocked" count={waiting} text={`${waiting} waiting for you`} />}
           {data && !data.node_path && (
             <Tooltip content="Node.js not found — agents cannot run">
               <AlertTriangle className="size-3.5 text-destructive" aria-label="Node.js not found" />

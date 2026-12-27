@@ -94,7 +94,7 @@
     "model_fallback": { "message": "string", "unavailable_model?": "string" },
     "model_changed": { "model": "string", "previous": "string|null" },
     "prompt_queue": { "reason": "string|null", "entries": ["$queue_entry"], "immediate_id?": "string" },
-    "status": { "state": "$state", "kind?": "string|null" },
+    "status": { "state": "$state", "kind?": "string|null", "waiting?": "boolean" },
     "usage_snapshot": { "provider?": ["claude", "codex"], "context_pct?": "number|null", "context_tokens?": "$context|null", "limits?": "$limits|null" },
     "turn_usage": { "output_tokens": "integer" },
     "turn_end": { "interrupted": "boolean", "is_error?": "boolean", "usage?": "$usage|null", "cost_usd?": "number|null", "duration_ms?": "number|null", "completed_at?": "number", "cost_scope?": ["session", "turn"], "model?": "string|null", "model_usage?": "object|null" },

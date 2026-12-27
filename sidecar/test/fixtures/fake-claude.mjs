@@ -1,6 +1,7 @@
 // A Claude CLI for tests, which calls no model. It writes its arguments and its account variables next to its copy.
 // Files in CLAUDE_CONFIG_DIR control it: `auth.json` is what `auth status` says, `update-fails` makes `update` fail.
-// It answers "hold" once there is a file `release`, and ends at "die".
+// It answers "hold" once there is a file `release`, and ends at "die". At "serve" it starts a background command, which ends
+// with the file `release`: then it starts a turn by itself.
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
@@ -53,7 +54,13 @@ else if (args[0] === 'update') {
     while (text === 'hold' && !has('release')) await new Promise((resolve) => setTimeout(resolve, 20));
     const frame = { session_id, parent_tool_use_id: null, user_message_uuid: uuid };
     send({ type: 'system', subtype: 'init', session_id, model: 'claude-big' });
+    const task = { type: 'system', task_id: 'serve', tool_use_id: 'serve', session_id };
+    if (text === 'serve') send({ ...task, subtype: 'task_started', task_type: 'local_bash', is_backgrounded: true, description: 'Serve' });
     send({ type: 'assistant', ...frame, message: { id: `msg-${uuid}`, model: 'claude-big', content: [{ type: 'text', text: `GOT ${text}` }] } });
     send({ type: 'result', subtype: 'success', is_error: false, uuid: `result-${uuid}`, ...frame });
+    if (text !== 'serve') return;
+    while (!has('release')) await new Promise((resolve) => setTimeout(resolve, 20));
+    send({ ...task, subtype: 'task_notification', status: 'completed' });
+    send({ type: 'system', subtype: 'session_state_changed', state: 'running', session_id });
   });
 }

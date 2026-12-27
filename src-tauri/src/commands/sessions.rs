@@ -45,6 +45,7 @@ pub(super) fn with_completion(st: &AppState, mut session: Session) -> Session {
     let log = st.session_dir(&session.id).join("events.ndjson");
     session.completed_at = agent::last_turn_completed_at(&log);
     session.working_since = (session.status == "working").then(|| agent::working_since(&log)).flatten();
+    session.waiting = session.status == "working" && agent::waiting_in_log(&log);
     // A settled session has no agent to wake, whatever its log says.
     session.asleep = session.listed && session.status == "done" && agent::asleep_in_log(&log);
     if session.status == "idle" || session.asleep {
@@ -1519,6 +1520,28 @@ mod tests {
 
         write(json!({"type": "status", "seq": 3, "state": "done", "kind": null}));
         assert!(!read().asleep, "a stopped session is not asleep");
+    }
+
+    #[test]
+    fn a_session_whose_turn_is_over_waits_for_its_background_commands() {
+        let root = tempfile::tempdir().unwrap();
+        let st = AppState::new(Box::new(|_, _| {}), store::open_memory().unwrap(), root.path().join("data"), None, None, Default::default());
+        let project = store::project_add(&st.db.lock(), "demo", root.path().to_str().unwrap()).unwrap();
+        let session = store::session_insert(&st.db.lock(), &Folder::project(&project), "claude", "ask", None).unwrap();
+        let dir = st.session_dir(&session.id);
+        std::fs::create_dir_all(&dir).unwrap();
+        let waiting = json!({"type": "status", "seq": 1, "ts": 10, "state": "working", "kind": "turn_complete", "waiting": true});
+        let works = json!({"type": "status", "seq": 2, "ts": 20, "state": "working", "kind": null});
+        for (status, events, expected) in [
+            ("working", vec![&waiting], (true, Some(10))),
+            ("working", vec![&waiting, &works], (false, Some(20))),
+            ("idle", vec![&waiting], (false, None)),
+        ] {
+            store::session_set_status(&st.db.lock(), &session.id, status).unwrap();
+            std::fs::write(dir.join("events.ndjson"), events.iter().map(|event| event.to_string()).collect::<Vec<_>>().join("\n")).unwrap();
+            let read = with_completion(&st, store::session_get(&st.db.lock(), &session.id).unwrap());
+            assert_eq!((read.waiting, read.working_since), expected);
+        }
     }
 
     #[tokio::test]

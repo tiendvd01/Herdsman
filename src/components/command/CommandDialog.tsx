@@ -23,7 +23,7 @@ import type { CodexHistoryEntry, Provider } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { findProvider, isOn, needsName, useProviderStore } from '@/stores/useProviderStore';
 import { usePanelStore } from '@/stores/usePanelStore';
-import { isAsleep, useUiStore } from '@/stores/useUiStore';
+import { isAsleep, isWaiting, useUiStore } from '@/stores/useUiStore';
 import { focusArea, focusSidePanel, isDialogOpen, scrollPage, toggleDetails, toggleSidebar } from '@/lib/sidebarShortcuts';
 import { useDetailsBeside, usePanelShows } from '@/lib/useLayoutWidths';
 import { QuickOpenFiles, quickOpenNavigation } from '@/components/files/QuickOpenFiles';
@@ -340,7 +340,7 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
         key: 's-' + session.id,
         group: 'Threads',
         run: () => ui.showSession(session.project_id, session.id),
-        node: <><StatusDot status={isAsleep(session, statuses[session.id]) ? 'asleep' : statuses[session.id]?.state ?? session.status} className="size-6.5" />
+        node: <><StatusDot status={isAsleep(session, statuses[session.id]) ? 'asleep' : isWaiting(session, statuses[session.id]) ? 'waiting' : statuses[session.id]?.state ?? session.status} className="size-6.5" />
           <ResultText title={sessionTitle(session)} Icon={session.worktree ? GitBranch : Folder}
             detail={[projects.find(({ id }) => id === session.project_id)?.name, sessionPlace(session)].filter(Boolean).join(' › ')} /></>,
       });

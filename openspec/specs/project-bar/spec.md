@@ -38,7 +38,7 @@ The user SHALL be able to change the order of the tabs by dragging them and with
 - **THEN** that project still has the first tab
 
 ### Requirement: A project tab shows that its sessions need attention
-The tab of a project SHALL show how many of its sessions wait for the user. When none waits, it SHALL show that a session is working, and when none works, that a session has finished or failed since the user last viewed it. The tab SHALL say the same in text for assistive technology.
+The tab of a project SHALL show how many of its sessions wait for the user. When none waits, it SHALL show that a session is working, when none works, that one waits for a background task, and when none does that either, that a session has finished or failed since the user last viewed it. The tab SHALL say the same in text for assistive technology.
 
 #### Scenario: Session of another project waits
 - **WHEN** a session of a project that is not selected asks for approval

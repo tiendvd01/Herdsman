@@ -54,12 +54,15 @@ it('opens the folder on view in Rex and reports launch errors', async () => {
 });
 
 it.each([
-  ['one working and one waiting', { a: 'working', b: 'blocked', c: 'idle' }, ['1 running', '1 waiting']],
-  ['only waiting', { b: 'blocked' }, ['1 waiting']],
+  ['one working and one waiting', { a: 'working', b: 'blocked', c: 'idle' }, ['1 running', '1 waiting for you']],
+  ['only waiting', { b: 'blocked' }, ['1 waiting for you']],
+  ['one working and one with a background task', { a: 'working', background: 'working' }, ['1 running', '1 waiting for a background task']],
 ] as const)('counts running and waiting sessions apart: %s', (_, states, expected) => {
   const appInfo = vi.spyOn(api, 'appInfo').mockImplementation(() => new Promise(() => {}));
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
   client.setQueryData(qk.appInfo, { hc_connected: true, hc_path: '/bin/hc', node_path: '/bin/node' });
+  client.setQueryData(qk.sessionList, [{ id: 'background', status: 'working', waiting: true }]);
+  client.setQueryData(qk.sideChats, []);
   useUiStore.setState({ statuses: Object.fromEntries(Object.entries(states).map(([id, state]) => [id, { state }])) });
   render(
     <QueryClientProvider client={client}>
@@ -69,7 +72,7 @@ it.each([
     </QueryClientProvider>,
   );
 
-  expect(screen.getAllByText(/^\d+ (running|waiting)$/).map((node) => node.textContent)).toEqual(expected);
+  expect(screen.getAllByText(/^\d+ (running|waiting .+)$/).map((node) => node.textContent)).toEqual(expected);
   appInfo.mockRestore();
 });
 

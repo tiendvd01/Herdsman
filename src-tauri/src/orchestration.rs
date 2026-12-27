@@ -460,7 +460,7 @@ fn reserve(db: &Connection, coordinator: &str, input: &StartInput) -> AppResult<
          SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, 'starting', ?8
          WHERE NOT EXISTS (SELECT 1 FROM worker_dispatches WHERE worker_session_id = ?2)
            AND (SELECT count(*) FROM worker_dispatches
-                WHERE coordinator_session_id = ?2 AND state IN ('starting', 'delivering', 'running')) < 2
+                WHERE coordinator_session_id = ?2 AND state IN ('starting', 'delivering', 'running')) < 10
          ON CONFLICT(coordinator_session_id, request_id) DO NOTHING",
         params![id, coordinator, input.request_id, input.title, input.spec, input.engine, branch, store::now_ms()],
     )?;
@@ -475,7 +475,7 @@ fn reserve(db: &Connection, coordinator: &str, input: &StartInput) -> AppResult<
     match existing {
         Some(worker) if worker.title == input.title && worker.spec == input.spec && worker.engine == input.engine => Ok((worker, false)),
         Some(_) => Err(AppError::new("worker_request_conflict", "Use a new request ID for a different task.")),
-        None => Err(AppError::new("worker_limit", "A coordinator can have two active workers. Workers cannot start nested workers.")),
+        None => Err(AppError::new("worker_limit", "A coordinator can have ten active workers. Workers cannot start nested workers.")),
     }
 }
 
@@ -851,8 +851,11 @@ mod tests {
             "worker_request_conflict"
         );
         let (two, _) = reserve(&db, &coordinator.id, &input("second", "codex")).unwrap();
+        for number in 3..=10 {
+            reserve(&db, &coordinator.id, &input(&number.to_string(), "codex")).unwrap();
+        }
         assert_eq!(
-            reserve(&db, &coordinator.id, &input("third", "codex"))
+            reserve(&db, &coordinator.id, &input("11", "codex"))
                 .unwrap_err()
                 .code,
             "worker_limit"

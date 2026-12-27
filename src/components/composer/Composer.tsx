@@ -434,6 +434,8 @@ export function Composer({
     return view?.closed || view?.syncError ? undefined : view?.activeTurnId;
   });
   const steerable = !launch && !onNeedResume && status === 'working' && !!activeTurnId && (engine === 'codex' || engine === 'claude');
+  /** The turn is over and only its background commands go on, so a message does not have to wait. */
+  const waiting = useSessionStore((state) => status === 'working' && !!state.sessions[sessionId]?.waiting);
   const usageLimit = useSessionStore((state) => state.sessions[sessionId]?.usageLimit);
   const provider = useProvider(session?.provider_id, engine);
   const compactsIdle = provider.compact_idle;
@@ -503,7 +505,7 @@ export function Composer({
     && !!turnEndedAt && Date.now() - turnEndedAt >= CACHE_MS;
   const compactsFirst = canCompactFirst && !keepHistory;
   const waitingId = useSessionStore((s) => s.sendingPrompts[sessionId]?.waits && s.sendingPrompts[sessionId]?.id);
-  const submitLabel = steersOnSubmit ? 'Steer' : queuesOnSubmit ? 'Queue message' : compactsFirst ? 'Compact and send' : 'Send';
+  const submitLabel = steersOnSubmit ? 'Steer' : queuesOnSubmit && (!waiting || queue?.entries.length) ? 'Queue message' : compactsFirst ? 'Compact and send' : 'Send';
   // The session that comes on view takes the focus in its message box.
   // The box is disabled while a new session opens, so retry once it becomes usable.
   useEffect(() => {
@@ -937,6 +939,7 @@ export function Composer({
   const placeholder = suggestion ? `${suggestion} (Tab to use)` : asking ? (asking.question.options.length ? 'Pick an option, or type your own answer…' : 'Type your answer…')
     : unavailable ?? (starting ? `${agentName} is starting…` : launch ? 'Describe a task… type / for commands, @ for files' : status === 'blocked'
     ? `${agentName} is waiting for your answer — your message will be queued…`
+    : waiting ? `${agentName} is waiting for a background task — your message will be ${queue?.entries.length ? 'queued' : 'sent right away'}…`
     : working
       ? `${agentName} is working — your message will ${steerable ? 'steer it' : 'be queued'}…`
       : `Message ${agentName}… type / for commands, @ for files`);

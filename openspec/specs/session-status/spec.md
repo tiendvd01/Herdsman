@@ -6,6 +6,21 @@ Defines how the app tells the user whether the agent of a session is working or 
 
 ## Requirements
 
+### Requirement: Waiting for a background task is not working
+When the turn of an agent is over and only commands that it started in the background go on, the app SHALL say that the session waits, and not that it works: in the conversation, in the session list, in the message box, in the status bar and on the tab of the project. It SHALL count the time of the wait from the end of the turn, and the time of the next turn from the start of that turn. A command that runs within a turn is part of the work.
+
+#### Scenario: Build in the background
+- **WHEN** the agent starts a build in the background and ends its turn
+- **THEN** the conversation says "Waiting" with the time since the end of the turn, and does not say "Working"
+
+#### Scenario: Command ends
+- **WHEN** the command ends and the agent goes on by itself
+- **THEN** the conversation says "Working" and counts from the start of this turn
+
+#### Scenario: Message during the wait
+- **WHEN** the user sends a message while the agent only waits for a background command
+- **THEN** the message starts a turn right away, as the empty message box says
+
 ### Requirement: The message box says when the agent waits for the user
 While a session waits for the user to answer a request, its empty message box SHALL say that the agent is waiting for an answer and that a new message will be queued. While the message box takes the answer to a question itself, it SHALL invite the user to type an answer instead. While the agent works and nothing waits for the user, it SHALL say that the agent is working and that a new message will steer it, or be queued when the turn cannot take one.
 
@@ -34,7 +49,7 @@ The system SHALL label a conversation step whose action waits for the user's app
 - **THEN** the step shows the result of the edit
 
 ### Requirement: The status bar counts running and waiting sessions apart
-The status bar SHALL count the sessions whose agent is working apart from the sessions that wait for the user.
+The status bar SHALL count the sessions whose agent is working apart from the sessions that wait for the user and from those that only wait for a background task.
 
 #### Scenario: One working, one waiting
 - **WHEN** one session is working and another waits for approval

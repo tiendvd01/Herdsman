@@ -57,11 +57,15 @@ A row SHALL show the title and the time of the session, and below them the branc
 - **THEN** that pull request opens on GitHub
 
 ### Requirement: A row shows the state of its session
-A row SHALL mark a session that waits for the user, one that works, and one that has finished or failed since the user last viewed it, each in its own way and also in text for assistive technology.
+A row SHALL mark a session that waits for the user, one that works, one that only waits for a background task, and one that has finished or failed since the user last viewed it, each in its own way and also in text for assistive technology.
 
 #### Scenario: Waiting for approval
 - **WHEN** the agent of a session asks for approval
 - **THEN** its row is marked as waiting for the user, and not as working
+
+#### Scenario: Waiting for a background task
+- **WHEN** the turn of an agent is over and a command that it started in the background goes on
+- **THEN** its row says "Waiting" and counts the time of the wait, and stays among the sessions that work
 
 #### Scenario: Time of the work
 - **WHEN** the agent of a session works

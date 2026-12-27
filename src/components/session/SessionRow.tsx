@@ -17,10 +17,10 @@ import { api, errMsg } from '@/lib/api';
 import { formatElapsed, useElapsed } from '@/lib/elapsed';
 import { withoutImageMarks } from '@/lib/imageMarks';
 import { sessionTime, sessionTitle, useWaitingSideChats } from '@/lib/sessions';
-import type { Session, SessionStatus } from '@/lib/types';
+import type { Session } from '@/lib/types';
 import { cn, timeAgo, timeShort } from '@/lib/utils';
 import { chatProvider, useProviderStore } from '@/stores/useProviderStore';
-import { NEW_SESSION, robotState, useUiStore } from '@/stores/useUiStore';
+import { isWaiting, NEW_SESSION, robotState, useUiStore } from '@/stores/useUiStore';
 import { placeIcon, usePlace } from './PlacePicker';
 import { SessionMenu } from './SessionMenu';
 
@@ -48,8 +48,8 @@ function useShownState(id: string, state: RobotState) {
 }
 
 /** On its own, so that only this text renders each second. */
-function WorkingTime({ since, className }: { since: number; className: string }) {
-  return <span className={cn(className, 'appear')}><span className="sr-only">Working for </span>{formatElapsed(useElapsed(since))}</span>;
+function WorkingTime({ since, waiting, className }: { since: number; waiting: boolean; className: string }) {
+  return <span className={cn(className, 'appear')}><span className="sr-only">{waiting ? 'Waiting' : 'Working'} for </span>{formatElapsed(useElapsed(since))}</span>;
 }
 
 export function SessionRow({ session, place, pull, onView, workers }: {
@@ -69,10 +69,12 @@ export function SessionRow({ session, place, pull, onView, workers }: {
   const title = sessionTitle(session);
   const time = sessionTime(session);
   const asksAside = useWaitingSideChats(session.id).length > 0;
-  const workerStates = useUiStore(useShallow((s) => workers.map((worker) => s.statuses[worker.id]?.state ?? worker.status)));
+  const workerStates = useUiStore(useShallow((s) => workers.map((worker) =>
+    isWaiting(worker, s.statuses[worker.id]) ? 'waiting' : s.statuses[worker.id]?.state ?? worker.status)));
   const workerWaits = workerStates.includes('blocked');
   const state = asksAside || workerWaits ? 'blocked' : robotState(session, live, viewed);
   const shownState = useShownState(session.id, state);
+  const waiting = isWaiting(session, live);
   const workingSince = (live?.state ?? session.status) === 'working' ? session.working_since : null;
   const timeClass = cn(TIME, !closing && 'group-hover/row:opacity-0 group-has-[[data-close-session]:focus-visible]/row:opacity-0');
   const PlaceIcon = session.worktree ? GitBranch : Folder;
@@ -93,7 +95,7 @@ export function SessionRow({ session, place, pull, onView, workers }: {
           </button>
           <span className="grid shrink-0 items-center justify-items-end *:col-start-1 *:row-start-1">
             {/* A transparent element still lies over the button, so the time must let the clicks through. */}
-            {workingSince ? <WorkingTime since={workingSince} className={timeClass} /> : (
+            {workingSince ? <WorkingTime key={String(waiting)} since={workingSince} waiting={waiting} className={timeClass} /> : (
               <time dateTime={new Date(time).toISOString()} className={timeClass}>
                 <span aria-hidden="true">{timeShort(time)}</span>
                 <span className="sr-only">{timeAgo(time)}</span>
@@ -108,6 +110,7 @@ export function SessionRow({ session, place, pull, onView, workers }: {
         <div className={SECOND_LINE}>
           <PlaceIcon aria-hidden="true" className="size-3 shrink-0" />
           <TruncatedText className="min-w-0 flex-1 truncate">{place}</TruncatedText>
+          {waiting && <span aria-hidden="true" className="shrink-0 appear">Waiting</span>}
           {pull && pullState && (
             <button type="button" aria-label={`Open pull request #${pull.number} on GitHub · ${pullState.label}`}
               title={`${pullState.label} pull request #${pull.number}`}
@@ -125,18 +128,20 @@ export function SessionRow({ session, place, pull, onView, workers }: {
 }
 
 /** The workers that work or wait: their robots lie over each other, one that waits on top, and spread on hover. */
-function WorkersLine({ workers, states }: { workers: Session[]; states: SessionStatus[] }) {
-  const active = workers.flatMap((worker, index) => states[index] === 'working' || states[index] === 'blocked' ? [{ worker, state: states[index] }] : [])
+function WorkersLine({ workers, states }: { workers: Session[]; states: RobotState[] }) {
+  const active = workers.flatMap((worker, index) => ['working', 'waiting', 'blocked'].includes(states[index]) ? [{ worker, state: states[index] }] : [])
     .sort((a, b) => Number(a.state === 'blocked') - Number(b.state === 'blocked'));
   if (!active.length) return null;
   const waiting = active.filter(({ state }) => state === 'blocked').length;
   const count = `${active.length} worker${active.length === 1 ? '' : 's'}`;
   const verb = waiting === 1 ? 'waits' : 'wait';
   return (
-    <div className={cn(SECOND_LINE, 'group/workers appear')} title={active.map(({ worker, state }) => `${sessionTitle(worker)}: ${state === 'blocked' ? 'waits for you' : 'working'}`).join('\n')}>
+    <div className={cn(SECOND_LINE, 'group/workers appear')} title={active.map(({ worker, state }) => `${sessionTitle(worker)}: ${state === 'blocked' ? 'waits for you' : state === 'waiting' ? 'waits for a background task' : 'working'}`).join('\n')}>
       <span aria-hidden="true" className="flex shrink-0">
         {active.map(({ worker, state }) => <StatusDot key={worker.id} status={state} label=""
-          className="size-4! transition-[margin] not-first:-ml-2 group-hover/workers:not-first:ml-0.5 motion-reduce:transition-none" />)}
+          className={cn('size-4! transition-[margin] motion-reduce:transition-none',
+            // Many of them lie closer, so that the text next to them keeps its room.
+            active.length > 4 ? 'not-first:-ml-3 group-hover/workers:not-first:-ml-1' : 'not-first:-ml-2 group-hover/workers:not-first:ml-0.5')} />)}
       </span>
       <span className="min-w-0 truncate">
         {waiting === active.length ? <span className="font-semibold text-foreground">{count} {verb}</span>

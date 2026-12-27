@@ -23,7 +23,7 @@ import { useProvider } from '@/stores/useProviderStore';
 import { COLUMN } from './MessageList';
 import { OpenWorkerItems, useOpenWorker, workerStatusLabel } from './WorkerActivity';
 
-const WORKER_LIMIT = 2; // Same limit as `reserve` in orchestration.rs.
+const WORKER_LIMIT = 10; // Same limit as `reserve` in orchestration.rs.
 
 const dot: Partial<Record<OrchestrationWorker['state'], SessionStatus>> = {
   blocked: 'blocked', disconnected: 'error', awaiting_report: 'idle',
@@ -48,7 +48,7 @@ export function WorkerStrip({ sessionId, workers }: { sessionId: string; workers
           <span className="font-display text-[15px] font-extrabold">Workers</span>
           <span className="text-xs text-muted-foreground">{active.length} / {WORKER_LIMIT} active</span>
         </div>
-        <div className="border-t border-border"><ActiveWorkers sessionId={sessionId} workers={active} /></div>
+        <div className="max-h-56 overflow-y-auto border-t border-border"><ActiveWorkers sessionId={sessionId} workers={active} /></div>
       </div>
     </section>
   );

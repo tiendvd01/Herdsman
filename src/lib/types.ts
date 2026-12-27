@@ -172,6 +172,8 @@ export interface Session {
   completed_at: number | null;
   /** Start of the turn while the agent works, moved on by the time it waited for the user. */
   working_since?: number | null;
+  /** The status is `working`, but the turn is over and only background commands go on. */
+  waiting?: boolean;
   created_at: number;
   updated_at: number;
   ended_at: number | null;
@@ -447,7 +449,7 @@ export type AgentEvent = Base &
     | { type: 'model_fallback'; unavailable_model: string; message: string }
     | { type: 'model_changed'; model: string; previous: string | null }
     | ({ type: 'prompt_queue' } & PromptQueue)
-    | { type: 'status'; state: SessionStatus; kind: string | null }
+    | { type: 'status'; state: SessionStatus; kind: string | null; waiting?: boolean }
     | { type: 'usage_snapshot'; provider?: 'claude' | 'codex'; context_pct?: number | null; context_tokens?: ContextTokens | null; limits: UsageLimits | null }
     | { type: 'turn_usage'; output_tokens: number }
     | { type: 'turn_end'; interrupted: boolean; is_error?: boolean; usage?: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number } | null; cost_usd?: number | null; duration_ms?: number | null; completed_at?: number; cost_scope?: 'session'; model?: string }
