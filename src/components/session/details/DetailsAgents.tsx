@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useShallow } from 'zustand/react/shallow';
 import { TaskGroupList, useSessionTasks } from '@/components/conversation/SessionTasks';
@@ -11,7 +12,9 @@ import { useSessionStore } from '@/stores/useSessionStore';
 import { robotState, useUiStore } from '@/stores/useUiStore';
 import { DetailsBlock, DetailsRow, leaveDetails } from './DetailsBlock';
 
-/** The workers, the subagents, the background tasks and the side chats of the session. */
+const KIND = 'px-2 pt-2 pb-1 text-xs font-medium text-muted-foreground';
+
+/** The workers, the subagents, the background tasks and the side chats of the session, each kind under its name. */
 export function DetailsAgents({ session }: { session: Session }) {
   const { data: workers = [] } = useQuery(workersQuery(session.id));
   const items = useSessionStore((s) => {
@@ -30,13 +33,20 @@ export function DetailsAgents({ session }: { session: Session }) {
 
   return (
     <DetailsBlock title="Agents" aside={active > 0 && `${active} active`}>
+      {workers.length > 0 && <h3 className={KIND}>Workers</h3>}
       {activeWorkers.length > 0 && <ActiveWorkers sessionId={session.id} workers={activeWorkers} />}
       {endedWorkers.length > 0 && (
         <ul aria-label="Ended workers">
           {endedWorkers.map((worker) => <WorkerRosterRow key={worker.id} sessionId={session.id} worker={worker} />)}
         </ul>
       )}
-      <TaskGroupList sessionId={session.id} groups={groups} />
+      {groups.map((group) => group.entries.length > 0 && (
+        <Fragment key={group.label}>
+          <h3 className={KIND}>{group.label}</h3>
+          <TaskGroupList sessionId={session.id} groups={[group]} />
+        </Fragment>
+      ))}
+      {chats.length > 0 && <h3 className={KIND}>Side chats</h3>}
       {chats.length > 0 && (
         <ul aria-label="Side chats">
           {chats.map(({ id, title }, index) => {
@@ -50,9 +60,7 @@ export function DetailsAgents({ session }: { session: Session }) {
                 }}>
                   <StatusDot status={robots[index]} label={waits ? '' : undefined} className="size-5!" />
                   <span className="min-w-0 flex-1 truncate text-left" title={name}>{name}</span>
-                  {' '}
-                  {waits ? <span className="shrink-0 text-xs font-semibold">Waits for you</span>
-                    : <span className="shrink-0 text-xs text-muted-foreground">Side chat</span>}
+                  {waits && <>{' '}<span className="shrink-0 text-xs font-semibold">Waits for you</span></>}
                 </DetailsRow>
               </li>
             );
