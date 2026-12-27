@@ -23,6 +23,25 @@ export function BranchLabel({ label }: { label: string }) {
   );
 }
 
+/** What is checked out in a folder. An agent or a terminal can change it, so it is read again while `watch` is on. */
+export function useCheckout(folder: Folder, watch: boolean) {
+  const { data, refetch } = useQuery({
+    queryKey: qk.projectCheckout(folder.path),
+    queryFn: () => api.projectCheckout(folder),
+    enabled: watch,
+    refetchInterval: 5000,
+  });
+  useEffect(() => {
+    if (!watch) return;
+    const refresh = () => { void refetch(); };
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, [watch, refetch]);
+  const current = data?.kind === 'branch' ? data.name : undefined;
+  return { current, label: current ?? (data ? 'Detached HEAD' : null) };
+}
+
 /** Switches the branch that is checked out in the project folder. */
 export function BranchPicker({ folder, label, current }: { folder: Folder; label: string; current?: string }) {
   const [open, setOpen] = useState(false);
