@@ -97,6 +97,21 @@ it('lists an active worker with its controls, and one that has ended', async () 
   expect(useUiStore.getState().sessionByProject.p1).not.toBe('worker-b');
 });
 
+it('puts each kind under its name, and names only the kinds that are there', async () => {
+  workers = [worker, ended];
+  setItems([subagent('one', 'Review'), { kind: 'activity_status', key: 'dev', activityId: 'claude-task:dev:1', label: 'pnpm dev', status: 'running', background: true, ts: 0 }]);
+  sideChats = [testSession({ id: 'side-1', side_of: 's1' })];
+  const { unmount } = render(view());
+  const kinds = async () => (await card()).getAllByRole('heading', { level: 3 }).map(({ textContent }) => textContent);
+  await waitFor(async () => expect(await kinds()).toEqual(['Workers', 'Subagents', 'Background tasks', 'Side chats']));
+  unmount();
+  workers = [];
+  sideChats = [];
+  client.clear();
+  render(view());
+  expect(await kinds()).toEqual(['Subagents', 'Background tasks']);
+});
+
 it('says that a subagent waits when one of its calls needs an approval', async () => {
   setItems([subagent('one', 'Review')]);
   render(view());
@@ -129,7 +144,7 @@ it('says which side chat waits for the user, and opens it in the side panel', as
   ];
   render(view());
   const agents = await card();
-  expect(agents.getAllByRole('button').map((button) => button.textContent)).toEqual(['Why a loop? Waits for you', 'New side chat Side chat']);
+  expect(agents.getAllByRole('button').map((button) => button.textContent)).toEqual(['Why a loop? Waits for you', 'New side chat']);
   expect(agents.getByText('1 active')).toBeTruthy();
   fireEvent.click(agents.getByRole('button', { name: /Why a loop/ }));
   expect(usePanelStore.getState().panels.s1).toMatchObject({ active: 'side-1', tabs: [{ kind: 'side', id: 'side-1' }] });

@@ -192,7 +192,7 @@ The card SHALL show the steps of the list that the agent wrote last, how many ar
 - **THEN** the card has no plan
 
 ### Requirement: The details list the agents of the session
-The card SHALL list the active workers with all that the session shows of them and the ways to message, open and stop them. It SHALL also list the workers that have ended, the subagents and background tasks that run or are of the last turn, and the side chats, each with its state. What waits for the user SHALL say so, in text as well as in color.
+The card SHALL list the active workers with all that the session shows of them and the ways to message, open and stop them. It SHALL also list the workers that have ended, the subagents and background tasks that run or are of the last turn, and the side chats, each with its state. Workers, subagents, background tasks and side chats SHALL each stand under the name of their kind, and a kind without entries SHALL NOT be named. What waits for the user SHALL say so, in text as well as in color.
 
 #### Scenario: Active worker
 - **WHEN** a worker runs
