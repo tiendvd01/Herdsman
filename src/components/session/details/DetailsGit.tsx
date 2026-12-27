@@ -12,6 +12,7 @@ import type { Folder } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { usePanelStore, viewOf } from '@/stores/usePanelStore';
 import { useUiStore } from '@/stores/useUiStore';
+import { BranchPicker } from './BranchPicker';
 import { DetailsBlock, DetailsRow, detailsLine, leaveDetails } from './DetailsBlock';
 
 const PASSED = { label: 'Passed', icon: Check, color: 'text-diff-add-fg' };
@@ -24,6 +25,7 @@ export function DetailsGit({ folder }: { folder: Folder }) {
   const { data: status } = useGitRemoteStatus(folder);
   const uncommitted = useUncommitted(folder);
   if (!status) return null;
+  const branch = status.branch ?? (status.head ? 'Detached HEAD' : 'No commits');
 
   function showChanges() {
     const view = viewOf(folder);
@@ -34,11 +36,12 @@ export function DetailsGit({ folder }: { folder: Folder }) {
 
   return (
     <DetailsBlock title="Git">
-      <div className={detailsLine}>
-        <GitBranch aria-hidden="true" />
-        <TruncatedText className="min-w-0 flex-1 truncate font-mono text-xs">{status.branch ?? (status.head ? 'Detached HEAD' : 'No commits')}</TruncatedText>
-        {!status.writable && <span className="shrink-0 text-xs text-muted-foreground">Project folder</span>}
-      </div>
+      {status.writable ? (
+        <div className={detailsLine}>
+          <GitBranch aria-hidden="true" />
+          <TruncatedText className="min-w-0 flex-1 truncate font-mono text-xs">{branch}</TruncatedText>
+        </div>
+      ) : <BranchPicker folder={folder} label={branch} current={status.branch ?? undefined} />}
       {status.branch && <PullLine projectId={folder.projectId} branch={status.branch} />}
       {uncommitted && (uncommitted.files > 0 ? (
         <DetailsRow title="Show the uncommitted changes" onClick={showChanges}>

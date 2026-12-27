@@ -2,11 +2,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { motion } from 'motion/react';
-import { RotateCcw } from 'lucide-react';
+import { Folder as FolderIcon, GitBranch, RotateCcw } from 'lucide-react';
 import { askAside, listSession, noteDown, openTerminal } from '@/lib/actions';
 import { api, errMsg } from '@/lib/api';
 import { interfaceTransition, useReduceInterfaceMotion } from '@/lib/interfaceMotion';
-import { changedAgent, hasSideChats, sessionFolder, sessionPlace, useLiveStatus } from '@/lib/sessions';
+import { changedAgent, hasSideChats, sessionPlace, useLiveStatus } from '@/lib/sessions';
 import type { Folder, OrchestrationWorker, Session, UserQuestion } from '@/lib/types';
 import { useDetailsBeside } from '@/lib/useLayoutWidths';
 import { cn } from '@/lib/utils';
@@ -19,6 +19,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader } from '@/components/ui/dialog';
 import { StatusDot } from '@/components/ui/status-dot';
 import { toast } from '@/components/ui/toast';
+import { PlaceLabel } from '@/components/session/PlacePicker';
 import { engineStart, STARTING, WakeSteps } from '@/components/session/StartSteps';
 import { COLUMN, MessageList, type CiteMessage } from './MessageList';
 import { CitationCard } from './CitationCard';
@@ -30,7 +31,6 @@ import { SessionTasks } from './SessionTasks';
 import { SetupStrip } from './SetupStrip';
 import { WaitingSideChats } from './WaitingSideChats';
 import { WorkerStrip } from './WorkerStrip';
-import { BranchPicker, BranchLabel, useCheckout } from '@/components/composer/BranchPicker';
 import { addComposerCitation, Composer } from '@/components/composer/Composer';
 import { isForMessageBox, useOpenQuestions } from '@/components/permission/openQuestion';
 import { QuestionCard } from '@/components/permission/QuestionCard';
@@ -103,14 +103,11 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
 
   const { data: workers } = useQuery({ ...workersQuery(session.id), enabled: visible });
 
-  // A side chat shows neither the branch nor the setup of the folder, which its session shows.
+  // A side chat shows neither the place nor the setup of the folder, which its session shows.
   const { side_of: sideOf } = session;
   const panelView = beside ?? sideOf ?? session.id;
   // Then these are in the details. A side chat keeps its own, because the details are those of its session.
   const inDetails = useDetailsBeside() && !sideOf && !beside;
-  const watchCheckout = visible && !sideOf && !session.worktree && !folderGone;
-  const checkout = useCheckout(sessionFolder(session), watchCheckout);
-  const branch = sideOf ? null : session.worktree ? sessionPlace(session, worktrees) : checkout.label;
 
   useEffect(() => {
     let active = true;
@@ -408,9 +405,7 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
         sendNow={doesFirst === 'send' && canCompose}
         askedBeside={askedBeside}
         agentName={agentName}
-        branch={branch && !folderGone && (session.worktree
-          ? <BranchLabel label={branch} />
-          : <BranchPicker folder={sessionFolder(session)} label={branch} current={checkout.current} />)}
+        place={!sideOf && !folderGone && <PlaceLabel icon={session.worktree ? GitBranch : FolderIcon} label={sessionPlace(session, worktrees)} />}
       />
     </motion.div>
   );

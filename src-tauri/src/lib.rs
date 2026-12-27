@@ -677,7 +677,6 @@ pub fn run() {
             orchestration::orchestration_coordinator,
             commands::projects::open_in_zed,
             commands::projects::git_branches,
-            commands::projects::project_checkout,
             commands::projects::project_switch_branch,
             commands::sessions::session_list,
             commands::sessions::session_rename,

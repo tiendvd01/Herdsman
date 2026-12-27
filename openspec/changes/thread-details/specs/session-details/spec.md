@@ -131,7 +131,7 @@ The card SHALL offer to open the folder on view in Zed, with the shortcut for it
 - **THEN** Zed opens the folder of that worktree
 
 ### Requirement: The details show the Git state of the folder
-For a folder in a Git repository the card SHALL show the branch, its pull request with its state and the result of its checks, how many files and lines are not committed, and how many commits its remote does not have. It SHALL show a change of files within 10 seconds. Choosing the changes SHALL show them in the Diff tab, and choosing the pull request SHALL show it as a link to it in the conversation does.
+For a folder in a Git repository the card SHALL show the branch, its pull request with its state and the result of its checks, how many files and lines are not committed, and how many commits its remote does not have. It SHALL show a change of files within 10 seconds. Choosing the changes SHALL show them in the Diff tab, and choosing the pull request SHALL show it as a link to it in the conversation does. For the project folder the card SHALL let the user switch the branch.
 
 #### Scenario: Agent changes files
 - **WHEN** an agent changes two files of the folder
@@ -148,6 +148,14 @@ For a folder in a Git repository the card SHALL show the branch, its pull reques
 #### Scenario: Several pull requests
 - **WHEN** the branch has a merged and an open pull request
 - **THEN** the card shows the open one
+
+#### Scenario: Another branch in the project folder
+- **WHEN** a session of the project folder is on view and the user picks another branch in the card
+- **THEN** the project folder has that branch, and the card shows it
+
+#### Scenario: Branch of a worktree
+- **WHEN** a session of a worktree is on view
+- **THEN** the card shows its branch without offering another one
 
 #### Scenario: No branch
 - **WHEN** the folder is at a commit without a branch

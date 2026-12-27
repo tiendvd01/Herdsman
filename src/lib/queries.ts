@@ -31,7 +31,6 @@ export const qk = {
   orchestrationCoordinator: (sessionId: string) => ['orchestration', 'coordinator', sessionId] as const,
   agentTree: (sessionId: string) => ['agentTree', sessionId] as const,
   // `folder` is the path: sessions in one folder share its files, Git state and terminals.
-  projectCheckout: (folder: string) => ['project-checkout', folder] as const,
   gitHistory: (folder: string) => ['git-history', folder] as const,
   /** The changes that the Diff tab shows. */
   gitDiff: (folder: string) => ['git-diff', folder] as const,

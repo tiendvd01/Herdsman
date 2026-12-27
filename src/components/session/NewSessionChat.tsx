@@ -1,8 +1,8 @@
 // The chat of a session that does not exist yet: its first message starts it.
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Folder, GitBranch } from 'lucide-react';
 import { Composer, useDrafts } from '@/components/composer/Composer';
-import { BranchLabel, BranchPicker, useCheckout } from '@/components/composer/BranchPicker';
 import { ModelPicker, useModelCatalog } from '@/components/composer/ModelPicker';
 import { ModePicker, modesFor } from '@/components/composer/ModeSwitcher';
 import { COLUMN, MessageList } from '@/components/conversation/MessageList';
@@ -19,7 +19,7 @@ import { chatProvider, ENGINE_LABEL, isOn, TURN_ON, useProviderStore } from '@/s
 import { NEW_SESSION, useUiStore, type NewSession } from '@/stores/useUiStore';
 import { HerdDrawing } from './HerdDrawing';
 import { STARTING } from './StartSteps';
-import { BasePicker, PlacePicker, usePlace } from './PlacePicker';
+import { BasePicker, PlaceLabel, PlacePicker, usePlace } from './PlacePicker';
 
 /** What the user last chose in a session of this provider. */
 const useSaved = ({ id, engine }: Provider, choice: 'permission_mode' | 'reasoning_effort') => useQuery({
@@ -68,9 +68,6 @@ function Chat({ chat, project, visible = true }: { chat: string; project: Projec
   const { place } = where;
   const worktree = place?.kind === 'worktree' ? place.path : undefined;
   const inProject = where.choice.kind === 'project';
-  const folder = { projectId: project.id, path: project.path };
-  const checkout = useCheckout(folder, visible && inProject && !project.missing);
-  const branch = chosen.steps.worktree?.detail || (inProject ? checkout.label : where.label);
   const cancellable = !!chosen.steps.worktree && !chosen.steps.agent;
   const [cancelling, setCancelling] = useState(false);
   const besideDetails = useDetailsBeside();
@@ -109,19 +106,15 @@ function Chat({ chat, project, visible = true }: { chat: string; project: Projec
           )}
       </div>
       <Composer visible={visible} disabled={starting} agentName={ENGINE_LABEL[engine] ?? 'Agent'}
-        // Another place has its branch in the picker of the place, until the start takes that picker away.
-        branch={branch && (starting
-          ? <span className={cn('flex min-w-0 items-center', inProject && 'h-6')}><BranchLabel label={branch} /></span>
-          : place?.kind === 'project' && !project.missing && <BranchPicker folder={folder} label={branch} current={checkout.current} />)} launch={{
+        place={starting ? <PlaceLabel icon={inProject ? Folder : GitBranch} label={chosen.steps.worktree?.detail || where.label} /> : <>
+          <PlacePicker where={where} disabled={project.missing} open={picking} onOpenChange={setPicking} onChange={(place) => choose({ place })} />
+          <BasePicker where={where} disabled={project.missing} open={pickingBase} onOpenChange={setPickingBase} onChange={(place) => choose({ place })} />
+        </>} launch={{
         onCancel: starting && cancellable && !cancelling ? () => void cancel() : undefined,
         draftKey: chat, engine, catalog,
-        folder: { ...folder, path: worktree ?? project.path, worktree },
+        folder: { projectId: project.id, path: worktree ?? project.path, worktree },
         onSend: place && usable && !project.missing ? (prompt) => void startSession(qc, project.id, chat, place, prompt) : undefined,
-        controls: <>
-          {!starting && <PlacePicker where={where} disabled={project.missing} open={picking} onOpenChange={setPicking}
-            onChange={(place) => choose({ place })} />}
-          {!starting && <BasePicker where={where} disabled={project.missing} open={pickingBase} onOpenChange={setPickingBase}
-            onChange={(place) => choose({ place })} />}
+        controls: (
           <ModelPicker provider={provider} locked={cannotStart} list={catalog} disabled={starting}
             onProvider={(id) => choose({ provider: id, model: '', effort: '', fast: false, mode: '' })}
             model={model || defaultModel || null}
@@ -137,7 +130,7 @@ function Chat({ chat, project, visible = true }: { chat: string; project: Projec
                 modes={Object.keys(modesFor(engine)).filter((m) => m !== 'bypass' || defaultMode === 'bypass')}
                 onMode={(m) => choose({ mode: m === 'bypass' ? '' : m })} />
             )} />
-        </>,
+        ),
       }} />
     </div>
   );

@@ -211,21 +211,6 @@ pub async fn current_branch(dir: &Path) -> Option<String> {
     reference.trim_end().strip_prefix("refs/heads/").map(str::to_owned)
 }
 
-#[derive(Debug, PartialEq, serde::Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum Checkout {
-    Branch { name: String },
-    Detached,
-}
-
-pub async fn checkout(dir: &Path) -> Option<Checkout> {
-    if let Some(name) = current_branch(dir).await {
-        return Some(Checkout::Branch { name });
-    }
-    git(dir, &["rev-parse", "--verify", "HEAD"]).await.ok()?;
-    Some(Checkout::Detached)
-}
-
 pub async fn switch_branch(dir: &Path, branch: &str) -> AppResult<()> {
     if branch.starts_with('-') || !branches(dir).await?.iter().any(|name| name == branch) {
         return Err(AppError::new("branch_unavailable", format!("Branch '{branch}' is no longer available")));
@@ -627,22 +612,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn checkout_tracks_branch_switches_and_detached_head() {
+    async fn current_branch_tracks_branch_switches_and_detached_head() {
         let repo = init_repo().await;
         let dir = repo.path();
-        assert_eq!(
-            checkout(dir).await,
-            Some(Checkout::Branch { name: "main".into() })
-        );
+        assert_eq!(current_branch(dir).await.as_deref(), Some("main"));
         git(dir, &["switch", "-c", "feature/login"]).await.unwrap();
-        assert_eq!(
-            checkout(dir).await,
-            Some(Checkout::Branch { name: "feature/login".into() })
-        );
+        assert_eq!(current_branch(dir).await.as_deref(), Some("feature/login"));
         git(dir, &["switch", "--detach"]).await.unwrap();
-        assert_eq!(checkout(dir).await, Some(Checkout::Detached));
+        assert_eq!(current_branch(dir).await, None);
         let outside = tempfile::tempdir().unwrap();
-        assert_eq!(checkout(outside.path()).await, None);
+        assert_eq!(current_branch(outside.path()).await, None);
     }
 
     #[tokio::test]

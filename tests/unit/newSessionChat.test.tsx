@@ -20,10 +20,6 @@ vi.mock('@/lib/api', () => ({
   api: {
     gitBranches: vi.fn(),
     gitRemoteBranches: vi.fn(),
-    projectCheckout: vi.fn(),
-    projectSwitchBranch: vi.fn(),
-    sessionCheckoutPeers: vi.fn(),
-    sideChatList: vi.fn(),
     worktreeList: vi.fn(),
     modelCatalog: vi.fn(),
     settingsGet: vi.fn(),
@@ -157,9 +153,6 @@ beforeEach(() => {
   useProviderStore.setState(useProviderStore.getInitialState(), true);
   vi.mocked(api.gitBranches).mockResolvedValue(branchInfo);
   vi.mocked(api.gitRemoteBranches).mockResolvedValue(['origin/main', 'origin/release']);
-  vi.mocked(api.projectCheckout).mockResolvedValue({ kind: 'branch', name: 'develop' });
-  vi.mocked(api.sessionCheckoutPeers).mockResolvedValue([]);
-  vi.mocked(api.sideChatList).mockResolvedValue([]);
   vi.mocked(api.worktreeList).mockResolvedValue(worktrees);
   vi.mocked(api.projectSettingsGet).mockResolvedValue({ new_worktree: false, branch_instructions: null, default_branch_instructions: 'Short names.', delete_on_close: false, delete_merged: false, delete_after_days: null });
   vi.mocked(api.modelCatalog).mockResolvedValue({
@@ -377,23 +370,15 @@ describe('where to run', () => {
     await waitFor(() => expect(place()).toEqual({ kind: 'project' }));
   });
 
-  it('switches the branch of the project folder, and offers that only for this folder', async () => {
-    vi.mocked(api.projectSwitchBranch).mockImplementation(async (_, name) => {
-      vi.mocked(api.projectCheckout).mockResolvedValue({ kind: 'branch', name });
-    });
+  it('has the choice below the message box, where the start then says it', async () => {
+    vi.mocked(api.sessionCreate).mockReturnValue(new Promise(() => {}));
     openChat();
     writeMessage();
-    const trigger = await screen.findByRole('button', { name: 'Switch branch (develop)' });
-    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
-    // A branch of a worktree cannot be checked out here too.
-    expect((await screen.findByRole('menuitemradio', { name: /feature\/login/ })).getAttribute('aria-disabled')).toBe('true');
-    fireEvent.click(screen.getByRole('menuitemradio', { name: 'main' }));
-    expect(await screen.findByRole('button', { name: 'Switch branch (main)' })).toBeTruthy();
-    expect(api.projectSwitchBranch).toHaveBeenCalledExactlyOnceWith({ projectId: 'p1', path: '/repo' }, 'main');
-    expect(message().value).toBe('Continue login\nAdd a regression test');
-    await openPlaces();
-    fireEvent.click(screen.getByRole('option', { name: /New worktree/ }));
-    await waitFor(() => expect(screen.queryByRole('button', { name: /^Switch branch/ })).toBeNull());
+    const below = () => message().closest('form')?.nextElementSibling;
+    expect(below()?.contains(placeButton())).toBe(true);
+    expect(within(message().closest('form')!).queryByRole('button', { name: /^Where to run/ })).toBeNull();
+    await send();
+    await waitFor(() => expect(below()?.textContent).toBe('Project folder'));
   });
 
   it('says that a worktree is gone', async () => {

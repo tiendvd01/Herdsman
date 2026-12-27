@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { act, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { BranchPicker } from '@/components/composer/BranchPicker';
+import { BranchPicker } from '@/components/session/details/BranchPicker';
 import { Toaster } from '@/components/ui/toast';
 import { FileTree } from '@/components/files/FileTree';
 import { RightPanel } from '@/components/panels/RightPanel';
@@ -31,7 +31,7 @@ vi.mock('@/lib/api', () => ({
     gitRemoteStatus: vi.fn(async () => null),
     projectFiles: vi.fn(async () => []), projectFilesChanged: vi.fn(async () => []),
     removedProjects: vi.fn(async () => []),
-    commitChanges: vi.fn(), commitFileDiff: vi.fn(), branchChanges: vi.fn(), branchFileDiff: vi.fn(), projectCheckout: vi.fn(),
+    commitChanges: vi.fn(), commitFileDiff: vi.fn(), branchChanges: vi.fn(), branchFileDiff: vi.fn(),
     gitBranches: vi.fn(), gitRemoteBranches: vi.fn(async () => []), projectSwitchBranch: vi.fn(),
     sessionOpen: vi.fn(async () => {}), sessionCloseView: vi.fn(async () => {}),
     sessionListModels: vi.fn(async () => ({ models: [] })),
@@ -76,65 +76,19 @@ function hasChanges(byArea: Partial<Record<GitIndexArea, GitChange[]>>) {
   vi.mocked(api.gitIndexStatus).mockResolvedValue({ conflicts: [], staged: [], unstaged: [], ...byArea });
 }
 
-it('shows and refreshes the checkout below the chat composer', async () => {
+it('says below the message box where the agent works', () => {
   const client = newClient();
-  const fetchCheckout = vi.mocked(api.projectCheckout);
-  fetchCheckout.mockResolvedValue({ kind: 'branch', name: 'main' });
-
   const view = (session: Session) => (
     <QueryClientProvider client={client}>
       <TooltipProvider><SessionView session={session} /></TooltipProvider>
     </QueryClientProvider>
   );
+  const below = () => screen.getByRole('textbox').closest('form')?.nextElementSibling;
   const { rerender } = render(view(s1));
-
-  const branch = await screen.findByText('main');
-  const form = screen.getByRole('textbox').closest('form');
-  expect(form?.nextElementSibling?.contains(branch)).toBe(true);
-  expect(fetchCheckout).toHaveBeenCalledWith({ projectId: 'p1', sessionId: 's1', path: '/project' });
-
-  fetchCheckout.mockResolvedValue({ kind: 'detached' });
-  fireEvent.focus(window);
-  expect(await screen.findByText('Detached HEAD')).toBeTruthy();
-  expect(screen.queryByText('main')).toBeNull();
-
-  fetchCheckout.mockClear();
+  expect(below()?.textContent).toBe('Project folder');
   rerender(view(s2));
-  expect(screen.getByRole('textbox').closest('form')?.nextElementSibling?.contains(screen.getByText('feature/login'))).toBe(true);
-  expect(fetchCheckout).not.toHaveBeenCalled();
-});
-
-it('switches the shared project checkout for all project-folder sessions', async () => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const checkout = vi.mocked(api.projectCheckout);
-  checkout.mockResolvedValue({ kind: 'branch', name: 'main' });
-  vi.mocked(api.gitBranches).mockResolvedValue({
-    is_repo: true, branches: ['main', 'develop', 'occupied'], checked_out: ['main', 'occupied'],
-    current: 'main', default_branch: 'main', default_base: 'main',
-  });
-  vi.mocked(api.projectSwitchBranch).mockImplementation(async () => {
-    checkout.mockResolvedValue({ kind: 'branch', name: 'develop' });
-  });
-
-  render(
-    <QueryClientProvider client={client}>
-      <TooltipProvider>
-        <SessionView session={s1} />
-        <SessionView session={testSession({ id: 's3' })} visible={false} />
-        <SessionView session={{ ...s2, branch: 'occupied' }} />
-      </TooltipProvider>
-    </QueryClientProvider>,
-  );
-
-  const [trigger] = await screen.findAllByRole('button', { name: 'Switch branch (main)' });
-  fireEvent.keyDown(trigger, { key: 'Enter' });
-  const occupied = await screen.findByRole('menuitemradio', { name: /occupied/ });
-  expect(occupied.getAttribute('aria-disabled')).toBe('true');
-  fireEvent.click(await screen.findByRole('menuitemradio', { name: 'develop' }));
-
-  expect(await screen.findAllByRole('button', { name: 'Switch branch (develop)' })).toHaveLength(2);
-  expect(api.projectSwitchBranch).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ projectId: 'p1', sessionId: 's1' }), 'develop');
-  expect(screen.getByText('occupied')).toBeTruthy();
+  expect(below()?.textContent).toBe('feature/login');
+  expect(screen.queryByRole('button', { name: /^Switch branch/ })).toBeNull();
 });
 
 describe('BranchPicker', () => {
@@ -168,9 +122,8 @@ describe('BranchPicker', () => {
         </TooltipProvider>
       </QueryClientProvider>,
     );
-    const trigger = screen.getByRole('button', { name: 'Switch branch (main)' });
+    const trigger = screen.getByRole('button', { name: 'Switch branch of the project folder (main)' });
     return {
-      client,
       trigger,
       pickDevelop: async () => {
         fireEvent.keyDown(trigger, { key: 'Enter' });
@@ -181,7 +134,7 @@ describe('BranchPicker', () => {
 
   it('waits for confirmation while an agent works in the checkout by live status', async () => {
     useUiStore.setState({ statuses: { peer: { state: 'working' } } });
-    const { client, pickDevelop } = renderPicker();
+    const { pickDevelop } = renderPicker();
     await pickDevelop();
 
     const dialog = await screen.findByRole('alertdialog', { name: 'Switch to “develop”?' });
@@ -189,8 +142,7 @@ describe('BranchPicker', () => {
     expect(api.sessionCheckoutPeers).toHaveBeenCalledExactlyOnceWith(folder);
     expect(api.projectSwitchBranch).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Switch branch' }));
-    await waitFor(() => expect(client.getQueryData(qk.projectCheckout('/shared'))).toEqual({ kind: 'branch', name: 'develop' }));
-    expect(api.projectSwitchBranch).toHaveBeenCalledExactlyOnceWith(folder, 'develop');
+    await waitFor(() => expect(api.projectSwitchBranch).toHaveBeenCalledExactlyOnceWith(folder, 'develop'));
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 

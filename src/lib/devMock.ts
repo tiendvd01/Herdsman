@@ -899,8 +899,6 @@ export function installDevMock() {
           const current = sessionOf(a.sessionId)?.branch ?? projectBranches.get(a.projectId) ?? 'main';
           return { is_repo: true, branches: ['main', 'develop'], checked_out: [current], default_branch: 'main', default_base: 'origin/main', current };
         }
-        case 'project_checkout':
-          return { kind: 'branch', name: sessionOf(a.sessionId)?.branch ?? projectBranches.get(a.projectId) ?? 'main' };
         case 'project_switch_branch':
           if (!['main', 'develop'].includes(a.branch)) throw new Error('Branch is no longer available');
           projectBranches.set(a.projectId, a.branch);
