@@ -202,7 +202,7 @@ it('lets another project close while the queries still reload after a close', as
   await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Close project Local' }).disabled).toBe(false));
 });
 
-it('closes a project at once, offers Undo, and reopens it from Closed projects', async () => {
+it('asks before it stops the agents of a project, offers Undo, and reopens it from Closed projects', async () => {
   vi.mocked(api.projectDelete).mockImplementation(async () => {
     vi.mocked(api.projectList).mockResolvedValue([local]);
     vi.mocked(api.removedProjects).mockResolvedValue([remote]);
@@ -212,9 +212,11 @@ it('closes a project at once, offers Undo, and reopens it from Closed projects',
     vi.mocked(api.removedProjects).mockResolvedValue([]);
     return remote;
   });
-  // One agent waits by its stored status, one works by a live status, one works in another project.
+  // One agent waits by its stored status, one works by a live status, one is idle, one has ended, one works in another project.
   vi.mocked(api.sessionList).mockResolvedValue([
     testSession({ id: 'stored', project_id: 'p2', status: 'blocked' }),
+    testSession({ id: 'idle', project_id: 'p2', status: 'idle' }),
+    testSession({ id: 'ended', project_id: 'p2', status: 'done' }),
     testSession({ id: 'elsewhere', status: 'working' }),
   ]);
   vi.mocked(api.sideChatList).mockResolvedValue([testSession({ id: 'live', project_id: 'p2', side_of: 'stored' })]);
@@ -229,15 +231,27 @@ it('closes a project at once, offers Undo, and reopens it from Closed projects',
   expect(menu.getByRole('menuitem', { name: 'Rename' })).toBeTruthy();
   expect(menu.queryByRole('menuitem', { name: /CodeGraph|Postscript/ })).toBeNull();
   fireEvent.click(menu.getByRole('menuitem', { name: 'Close project' }));
+  let question = await screen.findByRole('alertdialog', { name: 'Close project “Remote”?' });
+  expect(question.textContent).toContain('3 agents still run and will be stopped.');
+  fireEvent.click(within(question).getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  expect(api.projectDelete).not.toHaveBeenCalled();
+
+  const close = screen.getByRole('button', { name: 'Close project Remote' });
+  close.focus();
+  fireEvent.click(close);
+  question = await screen.findByRole('alertdialog', { name: 'Close project “Remote”?' });
+  fireEvent.click(within(question).getByRole('button', { name: 'Stop and close' }));
   await waitFor(() => expect(screen.queryByRole('tab', { name: /Remote/ })).toBeNull());
-  expect(api.projectDelete).toHaveBeenCalledWith('p2', false);
+  expect(api.projectDelete).toHaveBeenCalledExactlyOnceWith('p2', false);
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('tab', { name: /^Local/ })));
   expect(screen.queryByRole('alertdialog')).toBeNull();
 
-  let notice = (await screen.findByText('Closed “Remote”. 2 agents keep running.')).closest<HTMLElement>('[role="status"]')!;
+  let notice = (await screen.findByText('Closed “Remote”.')).closest<HTMLElement>('[role="status"]')!;
   fireEvent.click(within(notice).getByRole('button', { name: 'Undo' }));
   expect(await tab('Remote')).toBeTruthy();
   expect(api.projectRestore).toHaveBeenCalledWith('p2');
-  await waitFor(() => expect(screen.queryByText('Closed “Remote”. 2 agents keep running.')).toBeNull());
+  await waitFor(() => expect(screen.queryByText('Closed “Remote”.')).toBeNull());
 
   vi.mocked(api.projectRestore).mockClear();
   vi.mocked(api.sessionList).mockResolvedValue([]);
@@ -245,6 +259,7 @@ it('closes a project at once, offers Undo, and reopens it from Closed projects',
   act(() => useUiStore.setState({ statuses: {} }));
   await closeWithMenu('Remote');
   await waitFor(() => expect(screen.queryByRole('tab', { name: /Remote/ })).toBeNull());
+  expect(screen.queryByRole('alertdialog')).toBeNull();
   notice = (await screen.findByText(/^Closed “Remote”\./)).closest<HTMLElement>('[role="status"]')!;
   fireEvent.click(within(notice).getByRole('button', { name: 'Dismiss' }));
 

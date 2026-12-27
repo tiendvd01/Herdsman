@@ -416,14 +416,16 @@ export function activeSessions(sessions: Session[]) {
   return sessions.filter(({ id, status }) => ['working', 'blocked'].includes(statuses[id]?.state ?? status));
 }
 
+/** The agents that run in a project, also those that wait for the next message. Closing the project stops them. */
 export async function projectAgentCount(qc: QueryClient, projectId: string) {
   const sessions = (await Promise.all([qc.fetchQuery(sessionListQuery), qc.fetchQuery(sideChatsQuery)])).flat();
-  return activeSessions(sessions.filter(({ project_id }) => project_id === projectId)).length;
+  const { statuses } = useUiStore.getState();
+  return sessions.filter(({ id, project_id, status }) => project_id === projectId && !['done', 'error'].includes(statuses[id]?.state ?? status)).length;
 }
 
-export function agentsKeepRunning(count: number) {
+export function agentsWillStop(count: number) {
   if (!count) return '';
-  return count === 1 ? ' 1 agent keeps running.' : ` ${count} agents keep running.`;
+  return count === 1 ? ' 1 agent still runs and will be stopped.' : ` ${count} agents still run and will be stopped.`;
 }
 
 export async function openClaudeConversation(qc: QueryClient, hit: ClaudeHit) {
