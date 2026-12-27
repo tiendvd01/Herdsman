@@ -17,7 +17,7 @@ const native = vi.hoisted(() => ({
 
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => true, invoke: native.invoke }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: native.listen }));
-vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ onCloseRequested: native.onCloseRequested }) }));
+vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ onCloseRequested: native.onCloseRequested, setBadgeCount: async () => {} }) }));
 vi.mock('@tauri-apps/plugin-updater', () => ({ check: native.check }));
 vi.mock('@/lib/platform', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/platform')>(),
@@ -59,6 +59,7 @@ function edit(sessionId: string, path = 'note.txt') {
 function renderShell() {
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
   client.setQueryData(qk.sessionList, []);
+  client.setQueryData(qk.sideChats, []);
   render(<QueryClientProvider client={client}><AppShell /></QueryClientProvider>);
 }
 

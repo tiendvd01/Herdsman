@@ -75,6 +75,8 @@ function readCache(): Partial<Record<'light' | 'dark', ResolvedTheme>> {
 function writeCache(t: ResolvedTheme) {
   try {
     localStorage.setItem(CACHE_KEY, JSON.stringify({ ...readCache(), [t.appearance]: t }));
+    // For the start screen in index.html, which shows before any module is there.
+    localStorage.setItem('herdsman-ground', t.colors.ground);
   } catch {
     /* storage unavailable: the built-in theme paints first instead */
   }

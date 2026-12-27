@@ -7,11 +7,11 @@ import { startOfDay } from './noteSchedule';
 import { qk, sessionListQuery, sideChatsQuery, workersQuery } from './queries';
 import { isLastInWorktree, sessionShelves } from './sessions';
 import { focusMessageBox, toggleSidebar } from './sidebarShortcuts';
-import type { BranchInfo, ClaudeHit, Folder, FolderRef, Place, Project, Session, SessionStatus } from './types';
+import type { BranchInfo, ClaudeHit, Folder, FolderRef, Place, Project, Session } from './types';
 import { nextOf } from './utils';
 import { isUnsaved, tabOnView, usePanelStore, viewOf } from '@/stores/usePanelStore';
 import { useSessionStore } from '@/stores/useSessionStore';
-import { NEW_SESSION, newSessionChats, newSessionKey, panelShows, shownStatus, useUiStore, type NewSession, type Theme } from '@/stores/useUiStore';
+import { NEW_SESSION, newSessionChats, newSessionKey, panelShows, useUiStore, waitingSessions, type NewSession, type Theme } from '@/stores/useUiStore';
 import { addComposerCitation, clearComposerDraft, giveComposerDraft, moveComposerDraft, useDrafts, type Draft } from '@/components/composer/Composer';
 import { toast } from '@/components/ui/toast';
 
@@ -253,9 +253,7 @@ export function showNextSession(qc: QueryClient, onView: Session | null | undefi
 /** Shows the next session or side chat of any project that waits for the user, and after those the ones with a result that they have not seen. */
 export async function showWaitingSession(qc: QueryClient, onView: Session | null | undefined) {
   const ui = useUiStore.getState();
-  const inState = (key: readonly unknown[], ...states: SessionStatus[]) => (qc.getQueryData<Session[]>(key) ?? [])
-    .filter((session) => !ui.closing[session.id] && states.includes(shownStatus(session, ui.statuses[session.id], ui.viewedCompletions[session.id])));
-  const waiting = [...inState(qk.sessionList, 'blocked'), ...inState(qk.sideChats, 'blocked'), ...inState(qk.sessionList, 'error', 'done')];
+  const waiting = waitingSessions(qc.getQueryData<Session[]>(qk.sessionList), qc.getQueryData<Session[]>(qk.sideChats), ui);
   const aside = onView && panelShows(ui) ? tabOnView(usePanelStore.getState().panels[onView.id]) : undefined;
   const isOnView = ({ id }: Session) => ui.screen === 'projects' && !!onView && (id === onView.id || id === aside);
   // From the last one on view, so that each press goes on, and round the end.
