@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines how a session switches the branch of a project folder without surprising an agent that is working in the same Git checkout.
+Defines how a session or a new session chat switches the branch of a project folder without surprising an agent that is working in the same Git checkout.
 
 ## Requirements
 

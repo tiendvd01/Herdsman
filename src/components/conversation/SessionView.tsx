@@ -30,7 +30,7 @@ import { SessionTasks } from './SessionTasks';
 import { SetupStrip } from './SetupStrip';
 import { WaitingSideChats } from './WaitingSideChats';
 import { WorkerStrip } from './WorkerStrip';
-import { BranchPicker, BranchLabel } from '@/components/composer/BranchPicker';
+import { BranchPicker, BranchLabel, useCheckout } from '@/components/composer/BranchPicker';
 import { addComposerCitation, Composer } from '@/components/composer/Composer';
 import { isForMessageBox, useOpenQuestions } from '@/components/permission/openQuestion';
 import { QuestionCard } from '@/components/permission/QuestionCard';
@@ -109,22 +109,8 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
   // Then these are in the details. A side chat keeps its own, because the details are those of its session.
   const inDetails = useDetailsBeside() && !sideOf && !beside;
   const watchCheckout = visible && !sideOf && !session.worktree && !folderGone;
-  const { data: checkout, refetch: refetchCheckout } = useQuery({
-    queryKey: qk.projectCheckout(session.work_dir),
-    queryFn: () => api.projectCheckout(sessionFolder(session)),
-    enabled: watchCheckout,
-    refetchInterval: 5000,
-  });
-  useEffect(() => {
-    if (!watchCheckout) return;
-    const refresh = () => { void refetchCheckout(); };
-    refresh();
-    window.addEventListener('focus', refresh);
-    return () => window.removeEventListener('focus', refresh);
-  }, [watchCheckout, refetchCheckout]);
-
-  const branch = sideOf ? null : session.worktree ? sessionPlace(session, worktrees)
-    : checkout?.kind === 'branch' ? checkout.name : checkout ? 'Detached HEAD' : null;
+  const checkout = useCheckout(sessionFolder(session), watchCheckout);
+  const branch = sideOf ? null : session.worktree ? sessionPlace(session, worktrees) : checkout.label;
 
   useEffect(() => {
     let active = true;
@@ -424,7 +410,7 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
         agentName={agentName}
         branch={branch && !folderGone && (session.worktree
           ? <BranchLabel label={branch} />
-          : <BranchPicker folder={sessionFolder(session)} label={branch} current={checkout?.kind === 'branch' ? checkout.name : undefined} />)}
+          : <BranchPicker folder={sessionFolder(session)} label={branch} current={checkout.current} />)}
       />
     </motion.div>
   );

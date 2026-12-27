@@ -91,7 +91,7 @@ The app SHALL keep a new session chat that has a message as a draft, with its at
 - **THEN** the chat is empty
 
 ### Requirement: The user chooses where the agent runs
-The new session chat SHALL let the user run the agent in the project folder, in a new worktree whose branch the app names, in a new worktree for a new or an existing branch that the user names, or in a worktree that already exists. The default SHALL be the project folder unless the settings of the project say otherwise. A branch that is checked out in a worktree SHALL lead to that worktree.
+The new session chat SHALL let the user run the agent in the project folder, in a new worktree whose branch the app names, in a new worktree for a new or an existing branch that the user names, or in a worktree that already exists. The default SHALL be the project folder unless the settings of the project say otherwise. A branch that is checked out in a worktree SHALL lead to that worktree. For the project folder the chat SHALL show the branch that is checked out there and let the user switch it, as in a session.
 
 #### Scenario: No choice made
 - **WHEN** the user sends the first message without choosing a place, in a project with the default settings
@@ -112,6 +112,10 @@ The new session chat SHALL let the user run the agent in the project folder, in 
 #### Scenario: Branch of the project folder
 - **WHEN** the user picks the branch that is checked out in the project folder
 - **THEN** the chat says so, and the user can choose the project folder instead
+
+#### Scenario: Another branch in the project folder
+- **WHEN** the agent will run in the project folder and the user picks another branch below the message box
+- **THEN** the project folder has that branch, and the message and the choices stay
 
 #### Scenario: Not a Git repository
 - **WHEN** the project is not a Git repository

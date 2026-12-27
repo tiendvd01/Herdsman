@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Composer, useDrafts } from '@/components/composer/Composer';
-import { BranchLabel } from '@/components/composer/BranchPicker';
+import { BranchLabel, BranchPicker, useCheckout } from '@/components/composer/BranchPicker';
 import { ModelPicker, useModelCatalog } from '@/components/composer/ModelPicker';
 import { ModePicker, modesFor } from '@/components/composer/ModeSwitcher';
 import { COLUMN, MessageList } from '@/components/conversation/MessageList';
@@ -67,8 +67,10 @@ function Chat({ chat, project, visible = true }: { chat: string; project: Projec
     || findModel(model || defaultModel, models)?.reasoning_efforts || [];
   const { place } = where;
   const worktree = place?.kind === 'worktree' ? place.path : undefined;
-  const branch = chosen.steps.worktree?.detail
-    || (where.choice.kind === 'project' ? where.info?.current : where.label);
+  const inProject = where.choice.kind === 'project';
+  const folder = { projectId: project.id, path: project.path };
+  const checkout = useCheckout(folder, visible && inProject && !project.missing);
+  const branch = chosen.steps.worktree?.detail || (inProject ? checkout.label : where.label);
   const cancellable = !!chosen.steps.worktree && !chosen.steps.agent;
   const [cancelling, setCancelling] = useState(false);
   const besideDetails = useDetailsBeside();
@@ -102,15 +104,18 @@ function Chat({ chat, project, visible = true }: { chat: string; project: Projec
           </div>
         )}
         {project.missing ? <p role="status" className="text-destructive">The project folder no longer exists.</p>
-          : where.choice.kind !== 'project' && !picking && !pickingBase && !starting && (
+          : !inProject && !picking && !pickingBase && !starting && (
             <p role="status" className={cn('break-words', where.problem ? 'text-destructive' : 'text-muted-foreground')}>{where.hint}</p>
           )}
       </div>
       <Composer visible={visible} disabled={starting} agentName={ENGINE_LABEL[engine] ?? 'Agent'}
-        branch={starting && branch && <span className={cn('flex min-w-0 items-center', where.choice.kind === 'project' && 'h-6')}><BranchLabel label={branch} /></span>} launch={{
+        // Another place has its branch in the picker of the place, until the start takes that picker away.
+        branch={branch && (starting
+          ? <span className={cn('flex min-w-0 items-center', inProject && 'h-6')}><BranchLabel label={branch} /></span>
+          : place?.kind === 'project' && !project.missing && <BranchPicker folder={folder} label={branch} current={checkout.current} />)} launch={{
         onCancel: starting && cancellable && !cancelling ? () => void cancel() : undefined,
         draftKey: chat, engine, catalog,
-        folder: { projectId: project.id, path: worktree ?? project.path, worktree },
+        folder: { ...folder, path: worktree ?? project.path, worktree },
         onSend: place && usable && !project.missing ? (prompt) => void startSession(qc, project.id, chat, place, prompt) : undefined,
         controls: <>
           {!starting && <PlacePicker where={where} disabled={project.missing} open={picking} onOpenChange={setPicking}
