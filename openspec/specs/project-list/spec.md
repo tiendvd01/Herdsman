@@ -44,13 +44,33 @@ The list SHALL show the favicon or logo in the folder of a project: a file with 
 - **WHEN** the folder of a project has no favicon or logo
 - **THEN** the list shows the first letter of its name in the color of the project
 
-### Requirement: Closing a project from the title bar can be undone
-Closing a project from the title bar SHALL take effect at once and SHALL then show a message that names the project, says how many of its agents keep running when any do, and offers to undo the close. The message SHALL stay for 10 seconds, and SHALL NOT close while the pointer is over it or focus is in it.
+### Requirement: Closing a project stops its agents
+Closing a project SHALL stop every agent that runs in it, also of its side chats and workers and also one that waits for the next message. Its sessions SHALL stay in the list, and its terminals SHALL keep running. When any agent runs, the app SHALL ask first and say how many there are, and when the user cancels, nothing SHALL change. No agent SHALL start in a closed project because one of its workers was stopped.
 
 #### Scenario: Agents running
-- **WHEN** the user closes the tab of a project while two agents are working in that project
+- **WHEN** the user closes the tab of a project in which one agent works and another one is idle
+- **THEN** the app says that two agents still run and will be stopped, and asks whether to close the project
+- **AND** both agents end and the project leaves the title bar when the user confirms
+
+#### Scenario: Cancelled
+- **WHEN** the user cancels that question
+- **THEN** the agents keep running and the project stays in the title bar
+
+#### Scenario: No agent runs
+- **WHEN** the user closes the tab of a project in which every agent sleeps or has ended
+- **THEN** the project closes without a question
+
+#### Scenario: Sleeping coordinator
+- **WHEN** the user closes a project in which a worker runs and its coordinator sleeps
+- **THEN** the worker ends and the coordinator does not wake
+
+### Requirement: Closing a project from the title bar can be undone
+After a project is closed from the title bar, the app SHALL show a message that names the project and offers to undo the close. Undo SHALL NOT start the agents that were stopped. The message SHALL stay for 10 seconds, and SHALL NOT close while the pointer is over it or focus is in it.
+
+#### Scenario: Project closed
+- **WHEN** the user closes the tab of a project
 - **THEN** the project leaves the title bar and is listed under Closed projects
-- **AND** a message says that two agents keep running and offers Undo
+- **AND** a message says that it is closed and offers Undo
 
 #### Scenario: Selected project closed
 - **WHEN** the user closes the project that is selected and other projects are open
@@ -65,11 +85,11 @@ Closing a project from the title bar SHALL take effect at once and SHALL then sh
 - **THEN** it stays until they leave it, and then for another 10 seconds
 
 ### Requirement: Closing a project from Settings says what happens to its agents
-The confirmation shown before closing a project from Settings SHALL say that the project can be reopened from Closed projects and, when agents are working or waiting in it, how many there are and that they keep running.
+The confirmation shown before closing a project from Settings SHALL say that the project can be reopened from Closed projects and, when agents run in it, how many there are and that they will be stopped.
 
 #### Scenario: Agents running
 - **WHEN** the user closes a project from Settings while one agent waits for approval in it
-- **THEN** the confirmation says that one agent keeps running
+- **THEN** the confirmation says that one agent will be stopped
 
 ### Requirement: A failed close is reported
 The system SHALL show the reason when a project cannot be closed.

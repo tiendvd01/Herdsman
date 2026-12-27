@@ -133,7 +133,7 @@ describe('SettingsDialog', () => {
     expect(await within(dialog).findByText('No closed projects.')).toBeTruthy();
   });
 
-  it('says that a waiting agent keeps running when closing a project', async () => {
+  it('says that a waiting agent will be stopped when closing a project', async () => {
     vi.mocked(api.sessionList).mockResolvedValueOnce([
       testSession({ project_id: 'alpha', status: 'blocked' }), testSession({ id: 's2', project_id: 'beta', status: 'working' }),
     ]);
@@ -144,7 +144,8 @@ describe('SettingsDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close project' }));
 
     const dialog = await screen.findByRole('alertdialog', { name: 'Close project “Alpha”?' });
-    expect(within(dialog).getByText('The project will stay in Herdsman. You can reopen it from Closed projects. 1 agent keeps running.')).toBeTruthy();
+    expect(within(dialog).getByText('The project will stay in Herdsman. You can reopen it from Closed projects. 1 agent still runs and will be stopped.')).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Stop and close' })).toBeTruthy();
   });
 
   it('says when it could not check for running agents before closing a project', async () => {
@@ -155,7 +156,7 @@ describe('SettingsDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close project' }));
 
     const dialog = await screen.findByRole('alertdialog', { name: 'Close project “Alpha”?' });
-    expect(within(dialog).getByText('The project will stay in Herdsman. You can reopen it from Closed projects. Could not check for running agents.')).toBeTruthy();
+    expect(within(dialog).getByText('The project will stay in Herdsman. You can reopen it from Closed projects. Could not check for running agents. Any that run will be stopped.')).toBeTruthy();
   });
 
   it('gives a project a picture, a color, or again what its folder has', async () => {

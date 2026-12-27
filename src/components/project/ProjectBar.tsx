@@ -9,6 +9,7 @@ import { AddProjectDialog } from '@/components/project/AddProjectDialog';
 import { ProjectIcon } from '@/components/project/ProjectsView';
 import { RenameDialog } from '@/components/project/RenameDialog';
 import { SessionDetails } from '@/components/session/SessionDetails';
+import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Count } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
@@ -19,7 +20,7 @@ import { StatusDot } from '@/components/ui/status-dot';
 import { toast } from '@/components/ui/toast';
 import { ShortcutHint, Tooltip } from '@/components/ui/tooltip';
 import { TruncatedText } from '@/components/ui/truncated-text';
-import { agentsKeepRunning, projectAgentCount, reopenSavedProject } from '@/lib/actions';
+import { agentsWillStop, projectAgentCount, reopenSavedProject } from '@/lib/actions';
 import { api, errMsg } from '@/lib/api';
 import { usePathLabel } from '@/lib/homePath';
 import { effectiveShortcut, shortcutLabel, useShortcutBindings } from '@/lib/keyboardShortcuts';
@@ -67,13 +68,13 @@ export function ProjectBar() {
     }
   });
 
+  const [asking, setAsking] = useState<{ project: Project; agents: number }>();
+  const invoker = useRef<Element | null>(null);
+  const focusTabs = () => (bar.current?.querySelector<HTMLElement>('[aria-selected="true"]') ?? bar.current?.querySelector('button'))?.focus();
+
   const close = useMutation({
-    mutationFn: async ({ id }: Project) => {
-      const agents = await projectAgentCount(qc, id);
-      await api.projectDelete(id, false);
-      return agents;
-    },
-    onSuccess: async (agents, { id, name }) => {
+    mutationFn: ({ id }: Project) => api.projectDelete(id, false),
+    onSuccess: async (_, { id, name }) => {
       await qc.cancelQueries({ queryKey: qk.projects, exact: true });
       const order = readProjectOrder((qc.getQueryData<Project[]>(qk.projects) ?? []).map((project) => project.id));
       const index = order.indexOf(id);
@@ -84,15 +85,25 @@ export function ProjectBar() {
       qc.setQueryData<Project[]>(qk.projects, (current) => current?.filter((project) => project.id !== id));
       if (focused) {
         // The query cache removes the tab in a timer of its own, which was set before this one.
-        setTimeout(() => (bar.current?.querySelector<HTMLElement>('[aria-selected="true"]')
-          ?? bar.current?.querySelector('button'))?.focus());
+        setTimeout(focusTabs);
       }
-      toast(`Closed “${name}”.${agentsKeepRunning(agents)}`, 'info', {
+      setAsking(undefined);
+      toast(`Closed “${name}”.`, 'info', {
         label: 'Undo',
         run: () => void reopenSavedProject(qc, id).catch((error) => toast(errMsg(error), 'error')),
       });
       // Not awaited: every close button stays disabled until this mutation settles.
       void qc.invalidateQueries();
+    },
+    onError: (error) => toast(errMsg(error), 'error'),
+  });
+  // Closing stops the agents of the project, so it asks first when any run.
+  const requestClose = useMutation({
+    mutationFn: ({ id }: Project) => projectAgentCount(qc, id),
+    onSuccess: (agents, project) => {
+      if (!agents) return close.mutate(project);
+      invoker.current = document.activeElement;
+      setAsking({ project, agents });
     },
     onError: (error) => toast(errMsg(error), 'error'),
   });
@@ -124,7 +135,7 @@ export function ProjectBar() {
               {reorder.order.map((id) => (
                 <ProjectTab key={id} project={projectsById.get(id)!} selected={id === projectId && !listShown} tabStop={id === projectId} reorder={reorder}
                   sessions={[...sessions, ...waitingAside].filter((session) => session.project_id === id && !closing[session.id])}
-                  closing={close.isPending} onClose={close.mutate} />
+                  closing={requestClose.isPending || close.isPending} onClose={requestClose.mutate} />
               ))}
             </div>
           </div>
@@ -137,6 +148,19 @@ export function ProjectBar() {
       {hasDetails && <DetailsToggle />}
       {hasPanel && <RightPanelToggle />}
       <AddProjectDialog open={addOpen} onOpenChange={useUiStore.getState().setAddProjectOpen} onAdded={selectProject} />
+      {asking && (
+        <ConfirmDialog open onOpenChange={() => { if (!close.isPending) setAsking(undefined); }} busy={close.isPending}
+          title={`Close project “${asking.project.name}”?`}
+          description={`The project will stay in Herdsman. You can reopen it from Closed projects.${agentsWillStop(asking.agents)}`}
+          confirmLabel="Stop and close"
+          onConfirm={() => close.mutate(asking.project)}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            if (invoker.current instanceof HTMLElement) invoker.current.focus();
+            // The tab that had the focus is gone.
+            if (document.activeElement === document.body) focusTabs();
+          }} />
+      )}
     </header>
   );
 }

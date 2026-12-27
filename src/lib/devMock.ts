@@ -428,6 +428,7 @@ export function installDevMock() {
           else {
             const project = projects.find((project) => project.id === a.id);
             if (project) project.removed = true;
+            for (const session of SESSIONS) if (session.project_id === a.id) session.status = 'done';
           }
           return null;
         }

@@ -1,8 +1,8 @@
-use super::St;
+use super::{stop_runtime, St};
 use crate::error::{AppError, AppResult};
-use crate::git;
 use crate::state::AppState;
 use crate::store::{self, Project};
+use crate::{agent, git};
 use serde::Serialize;
 use serde_json::json;
 use std::path::Path;
@@ -51,8 +51,23 @@ pub async fn project_delete(st: St<'_>, id: String, confirm: bool, permanent: Op
         kill_live_terminals(&st, &id).await?;
         store::project_purge(&mut st.db.lock(), &id)
     } else {
-        store::project_delete(&st.db.lock(), &id)
+        close_project(&st, &id).await
     }
+}
+
+/// Ends the agents of a project and takes it out of the open ones. Its sessions and its terminals stay.
+async fn close_project(st: &AppState, id: &str) -> AppResult<()> {
+    if let Some(hc) = &st.hc {
+        let labels = [("herdsman.app", "1"), ("herdsman.kind", "session"), ("herdsman.project", id)];
+        for terminal in hc.list(&labels, false).await? {
+            let session = terminal.label("herdsman.session").map(|id| store::session_get(&st.db.lock(), id));
+            // An agent without a session is a leftover, which the Resources screen lists.
+            let Some(Ok(session)) = session else { continue };
+            let _session_lock = agent::lock_session_lifecycle(st, &session)?;
+            stop_runtime(st, &session, None, true).await?;
+        }
+    }
+    store::project_delete(&st.db.lock(), id)
 }
 
 async fn kill_live_terminals(st: &AppState, project_id: &str) -> AppResult<()> {
@@ -159,4 +174,40 @@ async fn branches_in(dir: &Path) -> AppResult<BranchInfo> {
     let default_branch = git::default_branch(dir, &branches).await;
     let default_base = git::default_base(dir).await?.map(|base| base.label().to_owned());
     Ok(BranchInfo { is_repo: true, branches, checked_out, default_branch, default_base, current: git::current_branch(dir).await })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::{create_session, Place};
+    use std::sync::Arc;
+
+    #[tokio::test]
+    async fn closing_a_project_ends_its_agents_and_no_others() {
+        let tmp = tempfile::Builder::new().prefix("hsp-").tempdir_in("/tmp").unwrap();
+        let (Some(core), Some(node)) = (crate::hc::TestCore::new(tmp.path()), crate::hc::which_in_login_shell("node")) else {
+            eprintln!("skipped: hc or node unavailable");
+            return;
+        };
+        let sidecar = Path::new(env!("CARGO_MANIFEST_DIR")).join("../sidecar/src/index.mjs").canonicalize().unwrap();
+        let st = Arc::new(AppState::new(
+            Box::new(|_, _| {}), store::open_memory().unwrap(), tmp.path().join("data"), Some(core.0.clone()), Some(node), sidecar,
+        ));
+        let mut sessions = Vec::new();
+        for name in ["closed", "open"] {
+            let folder = tmp.path().join(name);
+            std::fs::create_dir(&folder).unwrap();
+            let project = store::project_add(&st.db.lock(), name, folder.to_str().unwrap()).unwrap();
+            sessions.push(create_session(&st, &project.id, Place::Project, "echo", Some("ask"), Some(name), None).await.unwrap());
+        }
+
+        close_project(&st, &sessions[0].project_id).await.unwrap();
+
+        let live = core.0.list(&[("herdsman.kind", "session")], false).await.unwrap();
+        assert_eq!(live.iter().map(|terminal| terminal.label("herdsman.session")).collect::<Vec<_>>(), [Some(sessions[1].id.as_str())]);
+        let ended = store::session_get(&st.db.lock(), &sessions[0].id).unwrap();
+        assert_eq!((ended.status.as_str(), ended.listed), ("done", true), "the session stays in the list");
+        let open = store::project_list_by_status(&st.db.lock(), Some(false)).unwrap();
+        assert_eq!(open.iter().map(|project| project.name.as_str()).collect::<Vec<_>>(), ["open"]);
+    }
 }

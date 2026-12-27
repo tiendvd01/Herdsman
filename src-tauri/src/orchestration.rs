@@ -377,6 +377,8 @@ async fn next_wake(
                 coordinator.status = 'done' AND coordinator.listed
          FROM worker_dispatches dispatch
          JOIN sessions coordinator ON coordinator.id = dispatch.coordinator_session_id
+         -- Closing a project ends its workers, and that must not start an agent in it.
+         JOIN projects project ON project.id = coordinator.project_id AND project.removed_at IS NULL
          WHERE dispatch.state IN ('succeeded', 'failed') AND dispatch.wake IS NULL
            AND coordinator.hc_terminal IS NOT NULL
          ORDER BY dispatch.finished_at, dispatch.id",
@@ -1596,6 +1598,9 @@ mod tests {
         // In the app the hc watcher keeps this map; here the live list stands in for it.
         let live = st.hc().unwrap().list(&[], false).await.unwrap();
         *st.terminals.lock() = live.into_iter().map(|terminal| (terminal.address.clone(), terminal)).collect();
+        store::project_delete(&st.db.lock(), &project.id).unwrap();
+        assert!(next_wake(&st, &[]).await.unwrap().is_none(), "nothing wakes in a closed project");
+        store::project_restore(&st.db.lock(), &project.id).unwrap();
         wake_coordinators(&st).await.unwrap();
         wake_coordinators(&st).await.unwrap();
         let wakes = |session: &Session| {
