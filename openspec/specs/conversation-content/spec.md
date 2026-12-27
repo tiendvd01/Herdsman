@@ -33,15 +33,19 @@ A subagent and the call that started it SHALL show as one row in the conversatio
 - **THEN** the first one is folded with the work of the turn, and the second one stays in view, also once it ends
 
 ### Requirement: A command has one row
-A command that the agent runs SHALL show as one row in the conversation, also while it runs in the background and once it ends there. The closed row SHALL show what the agent says about the command, or else the command without the folder and the variables that it starts with. The open row SHALL show the whole command and its output. A command in the background whose call is not in the conversation SHALL have a row of its own, of two lines at most.
+A command that the agent runs SHALL show as one row in the conversation, also while it runs in the background and once it ends there. The closed row SHALL show what the agent says about the command, if anything, and the command without the folder and the variables that it starts with. The two SHALL be on one line where the row is wide, and on two lines where it is narrow. Each SHALL be cut at the end of its line. The open row SHALL show the whole command and its output. A command in the background whose call is not in the conversation SHALL have a row of its own, of two lines at most.
 
 #### Scenario: Long command in the background
 - **WHEN** a command of many lines moves to the background
-- **THEN** its row stays one line and says that it runs in the background, and no second row shows
+- **THEN** the command stays on one line of its row, the row says that it runs in the background, and no second row shows
 
 #### Scenario: Turn ends first
 - **WHEN** the turn ends while a command still runs in the background
 - **THEN** its row goes on to say so, until the command has ended
+
+#### Scenario: With a description
+- **WHEN** the agent runs `cd /work/app; pnpm test` and says "Run the tests" about it
+- **THEN** the closed row shows "Run the tests" and `pnpm test`
 
 #### Scenario: No description
 - **WHEN** the agent runs `cd /work/app; S=/tmp/x; git status` and says nothing about it
