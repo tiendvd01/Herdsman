@@ -185,7 +185,7 @@ fn read_title(path: &Path, use_first_prompt: bool) -> (Option<String>, bool) {
             if let Ok(entry) = serde_json::from_str::<Value>(&line) {
                 title.record(&entry);
                 if use_first_prompt && first_prompt.is_none() && entry["type"] == "user" {
-                    first_prompt = message_text(&entry).map(|text| prompt_title(&text));
+                    first_prompt = message_text(&entry).map(|text| prompt_title(&text)).filter(|title| !title.is_empty());
                 }
             }
         }
@@ -194,10 +194,23 @@ fn read_title(path: &Path, use_first_prompt: bool) -> (Option<String>, bool) {
     (title.preferred().or(first_prompt), failed)
 }
 
+/// Leaves out `[Image #1]`, which has the place of an image in the text.
+fn without_image_marks(text: &str) -> String {
+    let mut parts = text.split("[Image #");
+    let mut kept = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        match part.split_once(']') {
+            Some((number, rest)) if !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()) => kept.push_str(rest),
+            _ => { kept.push_str("[Image #"); kept.push_str(part); }
+        }
+    }
+    kept
+}
+
 pub fn prompt_title(text: &str) -> String {
     // The passages that a message cites come after its text.
     let text = text.split("<citations>\n").next().unwrap_or_default();
-    text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect()
+    without_image_marks(text).split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect()
 }
 
 fn scan_file(path: &Path, terms: &[Vec<char>], mtime: i64) -> Option<ClaudeHit> {
@@ -238,7 +251,7 @@ fn read_transcript(path: &Path, terms: &[Vec<char>], mtime: i64) -> std::io::Res
         let Some(text) = message_text(&v) else { continue };
         has_message = true;
         if first_prompt.is_none() && v["type"] == "user" {
-            first_prompt = Some(prompt_title(&text));
+            first_prompt = Some(prompt_title(&text)).filter(|title| !title.is_empty());
         }
         if !terms.is_empty() && snip.is_none() {
             let folded = fold(&text);
@@ -498,6 +511,7 @@ mod tests {
             assert_eq!(text(json!(only)), None);
         }
         assert_eq!(prompt_title("Which config\n is it?\n\n<citations>\nThe user cited these passages.\n[]\n</citations>"), "Which config is it?");
+        assert_eq!(prompt_title("[Image #1] Fix this [Image #12]\nnot [Image #x] or [Image #"), "Fix this not [Image #x] or [Image #");
     }
 
     #[test]

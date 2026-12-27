@@ -32,6 +32,7 @@ vi.mock('@/components/composer/ModelSwitcher', () => ({ ModelSwitcher: () => nul
 import { api } from '@/lib/api';
 import { Composer } from '@/components/composer/Composer';
 import { useUiStore } from '@/stores/useUiStore';
+import './messageBox';
 import { testSession } from './testSession';
 
 beforeAll(() => {

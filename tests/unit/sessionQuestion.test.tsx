@@ -7,6 +7,7 @@ import { SessionView } from '@/components/conversation/SessionView';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import type { AgentEvent, UserQuestion } from '@/lib/types';
 import { useSessionStore } from '@/stores/useSessionStore';
+import './messageBox';
 import { testSession } from './testSession';
 
 const session = testSession({ id: 'asks', status: 'blocked' });

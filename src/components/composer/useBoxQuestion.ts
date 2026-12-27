@@ -8,7 +8,7 @@ import { useUiStore } from '@/stores/useUiStore';
 
 const PAUSE_MS = 1500;
 
-export function useBoxQuestion(sessionId: string, box: RefObject<HTMLTextAreaElement>, { canSend, askedBeside, typedAt, endedAt, sendMessage, keepText }: {
+export function useBoxQuestion(sessionId: string, box: RefObject<HTMLElement>, { canSend, askedBeside, typedAt, endedAt, sendMessage, keepText }: {
   /** Whether the session takes messages. A question that the agent waits for can be answered without that. */
   canSend: boolean;
   /** Leaves the questions that the agent waits for to the session beside this one. */

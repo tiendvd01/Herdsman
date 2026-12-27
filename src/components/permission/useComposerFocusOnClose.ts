@@ -9,8 +9,8 @@ export function useComposerFocusOnClose<T extends HTMLElement>(sessionId: string
     return () => {
       const active = document.activeElement;
       if (active && active !== document.body && !card?.contains(active)) return;
-      const composer = document.getElementById(`composer-${sessionId}`) as HTMLTextAreaElement | null;
-      if (composer && !composer.disabled && !composer.closest('[inert]')) composer.focus();
+      const composer = document.getElementById(`composer-${sessionId}`);
+      if (composer && !composer.ariaDisabled && !composer.closest('[inert]')) composer.focus();
     };
   }, [sessionId]);
   return ref;

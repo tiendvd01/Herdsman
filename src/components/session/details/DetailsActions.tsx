@@ -24,7 +24,7 @@ export function DetailsActions({ projectId, folder }: { projectId: string; folde
     <DetailsBlock title="Actions" aside={
       <Button variant="muted" size="icon-sm" className="-mr-1" aria-label="Add action" title="Add action" onClick={() => setEditing('new')}><Plus aria-hidden="true" /></Button>
     }>
-      {actions.length ? (
+      {actions.length > 0 && (
         <ul>
           {actions.map((action) => {
             const Icon = actionIcon(action);
@@ -52,7 +52,7 @@ export function DetailsActions({ projectId, folder }: { projectId: string; folde
             );
           })}
         </ul>
-      ) : <DetailsRow onClick={() => setEditing('new')}><Plus aria-hidden="true" /> Add action</DetailsRow>}
+      )}
       <DetailsRow disabled={!folder} aria-keyshortcuts={shortcutLabel(zedKey, true)} onClick={() => { if (folder) openInZed(folder); leaveDetails(); }}>
         <SquareArrowOutUpRight aria-hidden="true" />
         Open in Zed

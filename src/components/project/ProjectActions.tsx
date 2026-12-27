@@ -37,54 +37,49 @@ export function ProjectActions({ projectId, folder }: { projectId: string; folde
   const [editing, setEditing] = useState<ProjectAction | 'new'>();
   const { run, pending } = useRunAction(projectId, folder);
 
-  if (!actions) return null;
+  // The thread details offer to add the first one.
+  if (!actions?.length) return null;
   const main = actions.find(({ id }) => id === last) ?? actions.find((action) => !action.on_worktree_create) ?? actions[0];
-  const MainIcon = main && actionIcon(main);
+  const MainIcon = actionIcon(main);
   return (
     <>
-      {main ? (
-        <div role="group" aria-label="Actions" className="flex shrink-0">
-          <Button variant="outline" size="xs" className="max-w-40 rounded-r-none focus-visible:z-10 @max-md/title:w-7 @max-md/title:px-0"
-            aria-label={`Run ${main.name}`} title={`Run ${main.name}`} disabled={!folder || pending} onClick={() => run(main)}>
-            <MainIcon aria-hidden="true" className="size-3.5!" />
-            <span className="truncate @max-md/title:hidden">{main.name}</span>
-          </Button>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="xs" className="rounded-l-none border-l-0 px-1 focus-visible:z-10" aria-label="All actions" title="All actions">
-                <ChevronDown aria-hidden="true" className="size-3.5!" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="max-w-72">
-              <DropdownMenuGroup>
-                {actions.map((action) => {
-                  const Icon = actionIcon(action);
-                  return (
-                    <div key={action.id} role="none" className="flex items-center gap-0.5">
-                      <DropdownMenuItem className="min-w-0 flex-1" title={action.command} disabled={!folder || pending} onSelect={() => run(action)}>
-                        <Icon aria-hidden="true" className="shrink-0" />
-                        <span className="truncate">{action.name}</span>
-                      </DropdownMenuItem>
-                      <DropdownMenuItem className="w-8 shrink-0 justify-center px-0 text-muted-foreground" aria-label={`Edit ${action.name}`} title={`Edit ${action.name}`}
-                        onSelect={() => setEditing(action)}>
-                        <Pencil aria-hidden="true" className="size-3.5!" />
-                      </DropdownMenuItem>
-                    </div>
-                  );
-                })}
-              </DropdownMenuGroup>
-              <DropdownMenuSeparator />
-              <DropdownMenuGroup>
-                <DropdownMenuItem onSelect={() => setEditing('new')}><Plus aria-hidden="true" /> Add action</DropdownMenuItem>
-              </DropdownMenuGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      ) : (
-        <Button variant="muted" size="xs" className="shrink-0" aria-label="Add action" title="Add action" onClick={() => setEditing('new')}>
-          <Plus aria-hidden="true" className="size-3.5!" /> <span className="@max-md/title:hidden">Add action</span>
+      <div role="group" aria-label="Actions" className="flex shrink-0">
+        <Button variant="outline" size="xs" className="max-w-40 rounded-r-none focus-visible:z-10 @max-md/title:w-7 @max-md/title:px-0"
+          aria-label={`Run ${main.name}`} title={`Run ${main.name}`} disabled={!folder || pending} onClick={() => run(main)}>
+          <MainIcon aria-hidden="true" className="size-3.5!" />
+          <span className="truncate @max-md/title:hidden">{main.name}</span>
         </Button>
-      )}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" size="xs" className="rounded-l-none border-l-0 px-1 focus-visible:z-10" aria-label="All actions" title="All actions">
+              <ChevronDown aria-hidden="true" className="size-3.5!" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="max-w-72">
+            <DropdownMenuGroup>
+              {actions.map((action) => {
+                const Icon = actionIcon(action);
+                return (
+                  <div key={action.id} role="none" className="flex items-center gap-0.5">
+                    <DropdownMenuItem className="min-w-0 flex-1" title={action.command} disabled={!folder || pending} onSelect={() => run(action)}>
+                      <Icon aria-hidden="true" className="shrink-0" />
+                      <span className="truncate">{action.name}</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem className="w-8 shrink-0 justify-center px-0 text-muted-foreground" aria-label={`Edit ${action.name}`} title={`Edit ${action.name}`}
+                      onSelect={() => setEditing(action)}>
+                      <Pencil aria-hidden="true" className="size-3.5!" />
+                    </DropdownMenuItem>
+                  </div>
+                );
+              })}
+            </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuGroup>
+              <DropdownMenuItem onSelect={() => setEditing('new')}><Plus aria-hidden="true" /> Add action</DropdownMenuItem>
+            </DropdownMenuGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
       {editing && <ActionDialog projectId={projectId} action={editing === 'new' ? undefined : editing} onClose={() => setEditing(undefined)} />}
     </>
   );

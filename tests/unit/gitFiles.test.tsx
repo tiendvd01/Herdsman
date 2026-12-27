@@ -18,6 +18,7 @@ import { usePanelStore } from '@/stores/usePanelStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { Composer, setComposerDraft } from '@/components/composer/Composer';
 import { resetPanels } from './testPanel';
+import './messageBox';
 import { testSession } from './testSession';
 
 vi.mock('@/lib/api', () => ({

@@ -13,6 +13,7 @@ import { saveSessionScroll, sessionScroll } from '@/lib/sessionScroll';
 import type { AgentEvent } from '@/lib/types';
 import { useSessionStore } from '@/stores/useSessionStore';
 import { useUiStore } from '@/stores/useUiStore';
+import './messageBox';
 import { testSession } from './testSession';
 
 function userMessage(seq: number, text: string, images?: Extract<AgentEvent, { type: 'user_message' }>['images']): AgentEvent {

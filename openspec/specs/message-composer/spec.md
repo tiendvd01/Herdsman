@@ -110,3 +110,22 @@ After a turn, the empty message box SHALL show in place of its hint what Claude 
 #### Scenario: Agent without suggestions
 - **WHEN** a turn of Codex ends, or suggestions are turned off in the settings of Claude Code
 - **THEN** the box shows its usual hint
+
+### Requirement: The box shows the format of Markdown
+The message box SHALL hold Markdown and show its format while the user types: headings, bold, italic, struck out text, code, links, quotes, and code blocks with the colours of their language. The signs of a format SHALL show only while the caret is at it. The agent SHALL get the text as it was typed. Shift+Enter in a list SHALL start its next item, and in an empty item SHALL end the list.
+
+#### Scenario: Bold text
+- **WHEN** the user types "keep **this** part"
+- **THEN** the box shows "keep this part" with "this" in bold, and the agent gets "keep **this** part"
+
+### Requirement: The text has the place of an image
+An image that is pasted, dropped or picked SHALL be among the attachments above the text, and its name SHALL stand in the text at the caret, or where it was dropped. The agent SHALL get `[Image #1]`, `[Image #2]` and so on at these places, and the images in the order of the text. Images of one message SHALL have different names. An image whose name the user deletes from the text SHALL stay attached, and removing an attachment SHALL take its name out of the text. A sent message SHALL show its images above it and their names at their places in the text.
+
+#### Scenario: Two pictures from the clipboard
+- **WHEN** the user types "Move", pastes a picture, types "below" and pastes another one
+- **THEN** the box shows "Move image.png below image-2.png" with both pictures above it
+- **AND** the agent gets "Move [Image #1] below [Image #2]" and the two pictures in this order
+
+#### Scenario: Image added before another one
+- **WHEN** the user puts the caret before the name of an image and pastes another one
+- **THEN** the agent gets the later one as `[Image #1]`

@@ -3,6 +3,7 @@ import { isTauri } from '@tauri-apps/api/core';
 import type { QueryClient } from '@tanstack/react-query';
 import { api, errCode, errMsg, type PromptQueueAction, type TerminalRef, type TerminalSplit } from './api';
 import type { Citation } from './citations';
+import { withoutImageMarks } from './imageMarks';
 import { startOfDay } from './noteSchedule';
 import { qk, sessionListQuery, sideChatsQuery, workersQuery } from './queries';
 import { isLastInWorktree, sessionShelves } from './sessions';
@@ -159,7 +160,7 @@ export async function startSession(qc: QueryClient, projectId: string, chat: str
   const { provider, model, effort, fast, mode, startedAt } = ui.newSessions[chat] ?? NEW_SESSION;
   if (startedAt) return;
   ui.setNewSession(chat, { startedAt: Date.now(), steps: plannedSteps(place, qc.getQueryData(qk.branches(projectId))), error: '' });
-  if (place.kind === 'named_branch') place = { ...place, message: prompt.text, words: words(prompt.text) };
+  if (place.kind === 'named_branch') place = { ...place, message: prompt.text, words: words(withoutImageMarks(prompt.text)) };
   const { sendingPrompts, startSendingPrompt, finishSendingPrompt } = useSessionStore.getState();
   const sending = sendingPrompts[chat];
   let session: Session;

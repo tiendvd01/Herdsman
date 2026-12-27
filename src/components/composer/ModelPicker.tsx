@@ -123,7 +123,7 @@ export function ModelPicker({
           // Back to the control that had the focus. After the command palette or a click that is none, and the user goes on writing.
           const { current } = focused;
           const target = current instanceof HTMLElement && current.isConnected && current.tabIndex >= 0 ? current
-            : trigger.current?.form?.querySelector<HTMLElement>('textarea[id^="composer-"]');
+            : trigger.current?.form?.querySelector<HTMLElement>('[id^="composer-"]');
           if (!target) return;
           event.preventDefault();
           target.focus();

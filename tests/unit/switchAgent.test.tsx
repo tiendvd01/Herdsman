@@ -11,6 +11,7 @@ import { useProviderStore } from '@/stores/useProviderStore';
 import { useSessionStore } from '@/stores/useSessionStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { testProvider, testProviders, testSession } from './testSession';
+import './messageBox';
 
 afterEach(() => {
   clearMocks();

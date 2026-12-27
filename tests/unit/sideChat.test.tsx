@@ -16,6 +16,7 @@ import { usePanelStore } from '@/stores/usePanelStore';
 import { useSessionStore } from '@/stores/useSessionStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { fileOnView, resetPanels } from './testPanel';
+import './messageBox';
 import { testSession } from './testSession';
 
 vi.mock('@/components/terminal/TerminalView', () => ({ default: () => null }));

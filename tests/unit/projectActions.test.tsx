@@ -117,7 +117,7 @@ it('brings a deleted action back with Undo', async () => {
   renderWithQuery(<ProjectActions projectId="p1" folder={FOLDER} />);
   fireEvent.click((await openMenu()).getByRole('menuitem', { name: 'Edit Worktree setup' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
-  expect(await screen.findByRole('button', { name: 'Add action' })).toBeTruthy();
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'All actions' })).toBeNull());
   expect(actions).toEqual([]);
   fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
   expect(await screen.findByRole('button', { name: 'Run Worktree setup' })).toBeTruthy();
@@ -129,14 +129,10 @@ async function openMenu() {
   return within(await screen.findByRole('menu'));
 }
 
-it('offers only "Add action" while the project has none', async () => {
-  renderWithQuery(<ProjectActions projectId="p1" folder={FOLDER} />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Add action' }));
-  expect(screen.queryByRole('button', { name: 'All actions' })).toBeNull();
-  fireEvent.change(nameField(), { target: { value: 'Tests' } });
-  write('pnpm test');
-  fireEvent.click(button('Save'));
-  expect(await screen.findByRole('button', { name: 'Run Tests' })).toBeTruthy();
+it('shows nothing while the project has none', async () => {
+  const { container } = renderWithQuery(<ProjectActions projectId="p1" folder={FOLDER} />);
+  await waitFor(() => expect(api.projectActionList).toHaveBeenCalled());
+  expect(container.querySelector('button')).toBeNull();
 });
 
 it('runs an action in the folder on view, shows its terminal, and offers it first from then on', async () => {

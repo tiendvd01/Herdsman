@@ -34,6 +34,7 @@ vi.mock('@/components/composer/ModelSwitcher', () => ({ ModelSwitcher: () => nul
 
 import { api } from '@/lib/api';
 import { Composer } from '@/components/composer/Composer';
+import './messageBox';
 import { testSession } from './testSession';
 
 beforeAll(() => {
@@ -82,18 +83,19 @@ describe('@ file mentions', () => {
     renderComposer();
     const box = screen.getByRole('textbox') as HTMLTextAreaElement;
     act(() => box.focus());
-    Object.defineProperty(box, 'scrollHeight', { configurable: true, value: 500 });
+    const scroller = box.closest('.cm-scroller')!;
+    Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 500 });
     const lines = 'line\n'.repeat(12);
     fireEvent.change(box, { target: { value: `${lines}see @ma`, selectionStart: lines.length + 7 } });
     await screen.findByRole('listbox', { name: 'File mentions' });
-    expect(box.scrollTop).toBe(500);
+    expect(scroller.scrollTop).toBe(500);
 
     fireEvent.keyDown(box, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('listbox', { name: 'File mentions' })).toBeNull());
-    box.scrollTop = 0;
+    scroller.scrollTop = 0;
     fireEvent.change(box, { target: { value: `see @ma\n${lines}`, selectionStart: 7, selectionEnd: 7 } });
     await screen.findByRole('listbox', { name: 'File mentions' });
-    expect(box.scrollTop).toBe(0);
+    expect(scroller.scrollTop).toBe(0);
   });
 
   it('ignores @ inside a word and closes on Escape', async () => {

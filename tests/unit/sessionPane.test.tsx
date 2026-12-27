@@ -9,6 +9,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import type { Project, Session } from '@/lib/types';
 import { useSessionStore } from '@/stores/useSessionStore';
 import { useUiStore } from '@/stores/useUiStore';
+import './messageBox';
 import { testSession } from './testSession';
 
 vi.mock('@/components/session/NewSessionChat', () => ({ NewSessionChat: () => <div>New session chat</div> }));

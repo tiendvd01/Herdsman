@@ -19,6 +19,7 @@ vi.mock('@/components/composer/ModelSwitcher', () => ({ ModelSwitcher: () => nul
 
 import { Composer } from '@/components/composer/Composer';
 import { useUiStore } from '@/stores/useUiStore';
+import './messageBox';
 import { testSession } from './testSession';
 
 beforeAll(() => {
@@ -43,6 +44,7 @@ function renderComposer(status: SessionStatus = 'idle', disabled = false) {
 }
 
 const box = () => screen.getByLabelText('Message the agent') as HTMLTextAreaElement;
+const field = () => box().closest<HTMLElement>('[data-slot="input-group-control"]')!;
 const expandBtn = () => screen.getByRole('button', { name: 'Expand editor' });
 const collapseBtn = () => screen.getByRole('button', { name: 'Collapse editor' });
 
@@ -66,7 +68,7 @@ describe('Composer resize', () => {
     renderComposer();
     expect(screen.queryByRole('separator', { name: 'Resize editor' })).toBeNull();
     fireEvent.click(expandBtn());
-    expect(box().style.height).toBe('300px');
+    expect(field().style.height).toBe('300px');
     expect(handle().getAttribute('aria-orientation')).toBe('horizontal');
     fireEvent.click(collapseBtn());
     expect(screen.queryByRole('separator', { name: 'Resize editor' })).toBeNull();
@@ -78,9 +80,9 @@ describe('Composer resize', () => {
     fireEvent.click(expandBtn());
     fireEvent.pointerDown(handle(), { button: 0, clientY: 500, pointerId: 1 });
     fireEvent.pointerMove(handle(), { clientY: 400, pointerId: 1 });
-    expect(box().style.height).toBe('400px');
+    expect(field().style.height).toBe('400px');
     fireEvent.pointerMove(handle(), { clientY: 5000, pointerId: 1 });
-    expect(box().style.height).toBe('120px');
+    expect(field().style.height).toBe('120px');
     fireEvent.pointerUp(handle(), { pointerId: 1 });
     expect(box().value).toBe('keep me');
   });
@@ -89,19 +91,19 @@ describe('Composer resize', () => {
     renderComposer();
     fireEvent.click(expandBtn());
     fireEvent.keyDown(handle(), { key: 'ArrowUp' });
-    expect(box().style.height).toBe('316px');
+    expect(field().style.height).toBe('316px');
     fireEvent.doubleClick(handle());
-    expect(box().style.height).toBe('300px');
+    expect(field().style.height).toBe('300px');
   });
 
   it('remembers the chosen height after collapsing and expanding again', () => {
     renderComposer();
     fireEvent.click(expandBtn());
     fireEvent.keyDown(handle(), { key: 'End' });
-    expect(box().style.height).toBe('800px');
+    expect(field().style.height).toBe('800px');
     fireEvent.click(collapseBtn());
     fireEvent.click(expandBtn());
-    expect(box().style.height).toBe('800px');
+    expect(field().style.height).toBe('800px');
     expect(useUiStore.getState().composerHeight).toBe(800);
   });
 
@@ -109,18 +111,18 @@ describe('Composer resize', () => {
     useUiStore.setState({ composerHeight: 700 });
     renderComposer();
     fireEvent.click(expandBtn());
-    expect(box().style.height).toBe('700px');
+    expect(field().style.height).toBe('700px');
     act(() => {
       window.innerHeight = 500;
       window.dispatchEvent(new Event('resize'));
     });
-    expect(box().style.height).toBe('400px');
+    expect(field().style.height).toBe('400px');
     expect(useUiStore.getState().composerHeight).toBe(700);
     act(() => {
       window.innerHeight = 1000;
       window.dispatchEvent(new Event('resize'));
     });
-    expect(box().style.height).toBe('700px');
+    expect(field().style.height).toBe('700px');
   });
 
   it('clamps corrupt saved values from storage', () => {

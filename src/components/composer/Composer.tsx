@@ -25,6 +25,7 @@ import { ImagePreview, type ImageSelection } from '@/components/conversation/Ima
 import { CitationChip } from './CitationChip';
 import { COLUMN } from '@/components/conversation/MessageList';
 import { sameCitation, withCitations, type Citation } from '@/lib/citations';
+import { imageMark, numberImages } from '@/lib/imageMarks';
 import { ResizeHandle } from '@/components/layout/ResizeHandle';
 import { QuestionPanel } from '@/components/permission/QuestionPanel';
 import {
@@ -36,7 +37,8 @@ import { useModelCatalog } from './ModelPicker';
 import { ModelSwitcher, useModelList } from './ModelSwitcher';
 import { findModel } from '@/lib/model';
 import { PromptQueue } from './PromptQueue';
-import { PromptInput, PromptInputTextarea, PromptInputFooter } from './PromptInput';
+import { PromptInput, PromptInputFooter } from './PromptInput';
+import { insertAtCaret, MarkdownInput, setCaret as moveCaret, setCaretAt, showEnd } from './MarkdownInput';
 import { tokenFormat, UsageIndicators } from './UsageIndicators';
 import { useBoxQuestion } from './useBoxQuestion';
 
@@ -93,7 +95,20 @@ interface DraftAttachment {
   size: number;
   media_type: string;
   data_b64: string;
+  /** Only an image has these two: where it can be seen, and what stands for it in the text. */
   url?: string;
+  mark?: string;
+}
+
+// Counts on through all drafts, so that two of them can be put together.
+let imageCount = 0;
+
+/** Every picture from the clipboard is an `image.png`, and the text tells them apart by their names. */
+function freeName(name: string, images: readonly DraftAttachment[]) {
+  const [, stem, extension] = /^(.+?)(\.[^.]*)?$/s.exec(name)!;
+  let free = name;
+  for (let n = 2; images.some((image) => image.name === free); n++) free = `${stem}-${n}${extension ?? ''}`;
+  return free;
 }
 
 async function readAttachment(f: File): Promise<DraftAttachment> {
@@ -107,7 +122,7 @@ async function readAttachment(f: File): Promise<DraftAttachment> {
     size: f.size,
     media_type: f.type,
     data_b64: btoa(bin),
-    url: isImage ? URL.createObjectURL(f) : undefined,
+    ...(isImage && { url: URL.createObjectURL(f), mark: imageMark(++imageCount) }),
   };
 }
 
@@ -165,6 +180,15 @@ function updateDraft(sessionId: string, update: (draft: Draft) => Draft) {
     return next;
   }, true);
 }
+
+/** A draft as the agent gets it, with the images counted in the order of the text. */
+function outgoing({ text, images, citations }: Draft) {
+  const numbered = numberImages(text.trim(), images);
+  const apart = images.filter((image) => !numbered.images.includes(image));
+  // The number of an image is its place among the images, so those that the text names come first.
+  return { text: withCitations(numbered.text, citations), attachments: [...numbered.images, ...apart] };
+}
+
 export function setComposerDraft(sessionId: string, text: string) {
   updateDraft(sessionId, (current) => ({ ...current, text }));
 }
@@ -200,7 +224,7 @@ export function moveComposerDraft(from: string, sessionId: string, messageId: st
   if (!draft) return;
   clearComposerDraft(from);
   updateDraft(sessionId, () => draft);
-  queuedDrafts.set(sessionId, { ...draft, text: withCitations(draft.text.trim(), draft.citations), id: messageId });
+  queuedDrafts.set(sessionId, { ...draft, text: outgoing(draft).text, id: messageId });
 }
 
 // In a short window an open menu gives its room to the box first, down to its header (1.675rem), p-1 and two h-8 rows.
@@ -353,7 +377,7 @@ export function Composer({
   const starting = !!launch && !!disabled;
   // A sent message shows in the conversation. Its draft stays until the session has it, and comes back when the start fails.
   const draft = useDrafts((drafts) => (!starting && drafts.get(sessionId)) || emptyDraft);
-  const ta = useRef<HTMLTextAreaElement>(null);
+  const ta = useRef<HTMLElement>(null);
   const typedAt = useRef(0);
   const questionEndedAt = useRef(0);
   const sideAnswer = useRef<{ text: string; id: string }>();
@@ -364,6 +388,8 @@ export function Composer({
   const justAnswered = () => Date.now() - questionEndedAt.current < 1000;
   // The box holds either the message or an answer. The message waits unchanged while the user answers.
   const { text, images, citations } = asking ? { ...emptyDraft, text: asking.text } : draft;
+  const answering = useRef(false);
+  answering.current = !!asking;
   const hasMessage = !!text.trim() || citations.length > 0;
   const setText = (text: string) => {
     typedAt.current = Date.now();
@@ -443,11 +469,11 @@ export function Composer({
     if (sending || asking || !submitted) return;
     if (!queue?.entries.some(({ id }) => id === submitted.id) && outcomes?.[submitted.id]?.status !== 'accepted') return;
     queuedDrafts.delete(sessionId);
-    if (withCitations(text.trim(), citations) === submitted.text && images === submitted.images) {
+    if (outgoing(draft).text === submitted.text && images === submitted.images) {
       updateDraft(sessionId, (current) => current === draft ? emptyDraft : current);
       setExpanded(false);
     }
-  }, [asking, citations, draft, images, outcomes, queue, sending, sessionId, text]);
+  }, [asking, draft, images, outcomes, queue, sending, sessionId]);
   // Engine-reported commands: built-ins plus the project's/user's skills and custom commands.
   const agentCommands = useQuery({
     queryKey: qk.sessionCommands(sessionId),
@@ -556,7 +582,7 @@ export function Composer({
   useLayoutEffect(() => {
     const box = ta.current;
     const open = slash.length > 0 || mentions.length > 0;
-    if (open && box && document.activeElement === box && box.selectionEnd === box.value.length) box.scrollTop = box.scrollHeight;
+    if (open && box && document.activeElement === box) showEnd(box);
   }, [slash.length, mentions.length]);
 
   function pickMention(path: string, directory: boolean) {
@@ -570,7 +596,7 @@ export function Composer({
     setMentionIdx(0);
     requestAnimationFrame(() => {
       ta.current?.focus();
-      ta.current?.setSelectionRange(pos, pos);
+      if (ta.current) moveCaret(ta.current, pos);
     });
   }
 
@@ -649,11 +675,11 @@ export function Composer({
       toast('A message supports up to 100 attachments and 20 MiB in total.', 'error');
       return;
     }
+    const message = outgoing(draft);
     if (launch) {
       const id = crypto.randomUUID();
-      const outgoingText = withCitations(body, citations);
-      useSessionStore.getState().startSendingPrompt(sessionId, { id, text: outgoingText, attachments: sendingAttachments(images) });
-      launch.onSend?.({ kind: 'enqueue', message_id: id, text: outgoingText, ...promptAttachments(images) });
+      useSessionStore.getState().startSendingPrompt(sessionId, { id, text: message.text, attachments: sendingAttachments(message.attachments) });
+      launch.onSend?.({ kind: 'enqueue', message_id: id, text: message.text, ...promptAttachments(message.attachments) });
       return;
     }
     // /clear closes this session, and its tabs with it.
@@ -665,13 +691,13 @@ export function Composer({
     setSending(true);
     const directCompact = body === '/compact' && (compact || images.length === 0);
     const queued = !forking && !(clearCommand && !compact) && !directCompact;
-    const outgoingText = queued ? withCitations(body, citations) : body;
+    const outgoingText = queued ? message.text : body;
     const previous = queuedDrafts.get(sessionId);
     const id = queued
       ? previous?.text === outgoingText && previous.images === images ? previous.id : crypto.randomUUID()
       : undefined;
     const { startSendingPrompt, finishSendingPrompt } = useSessionStore.getState();
-    const prompt = { text: outgoingText, attachments: sendingAttachments(images) };
+    const prompt = { text: outgoingText, attachments: sendingAttachments(message.attachments) };
     if (id && !queueOnSend && !compactsFirst && !useSessionStore.getState().sendingPrompts[sessionId]) startSendingPrompt(sessionId, { id, ...prompt });
     // While a sleeping agent starts, the next message can be written.
     const sentAhead = asleep && !!onNeedResume && !!id && !compactsFirst;
@@ -696,7 +722,7 @@ export function Composer({
         if (current.listed) await closeSession(qc, current, { keep_children: true });
       } else {
         if (onNeedResume) await onNeedResume();
-        const attachments = promptAttachments(compact ? [] : images);
+        const attachments = promptAttachments(compact ? [] : message.attachments);
         if (directCompact) {
           await api.sessionPrompt(sessionId, body, attachments.images);
         } else if (id) {
@@ -770,16 +796,16 @@ export function Composer({
       toast('Check the conversation for the steered message before editing and sending this draft again.', 'error');
       return;
     }
-    const outgoing = withCitations(text.trim(), citations);
+    const { text: outgoingText, attachments } = outgoing(draft);
     const queued = queuedDrafts.get(sessionId);
     // The queue may have it from an earlier try, and knows it by its ID.
-    if (queued?.text === outgoing && queued.images === images) return send();
+    if (queued?.text === outgoingText && queued.images === images) return send();
     const id = crypto.randomUUID();
-    const message = { message_id: id, text: outgoing, ...promptAttachments(images) };
+    const message = { message_id: id, text: outgoingText, ...promptAttachments(attachments) };
     const { startSendingPrompt, finishSendingPrompt } = useSessionStore.getState();
     sendInFlight.current = true;
     setSending(true);
-    startSendingPrompt(sessionId, { id, text: outgoing, attachments: sendingAttachments(images), source: 'steer' });
+    startSendingPrompt(sessionId, { id, text: outgoingText, attachments: sendingAttachments(attachments), source: 'steer' });
     // The agent can take seconds to confirm it, and the user can write the next message meanwhile.
     updateDraft(sessionId, () => emptyDraft);
     setExpanded(false);
@@ -808,7 +834,7 @@ export function Composer({
       }
       // The turn has ended or cannot take a message now, so it waits like any other.
       try {
-        queuedDrafts.set(sessionId, { ...draft, text: outgoing, id });
+        queuedDrafts.set(sessionId, { ...draft, text: outgoingText, id });
         await api.sessionPromptQueue(sessionId, { kind: 'enqueue', ...message });
         queuedDrafts.delete(sessionId);
       } catch (queueError) {
@@ -867,7 +893,12 @@ export function Composer({
         }
         try {
           const attachment = await readAttachment(file);
-          setImages((current) => [...current, attachment]);
+          const { mark } = attachment;
+          const box = ta.current?.id === `composer-${sessionId}` && !answering.current ? ta.current : null;
+          setImages((current) => [...current, mark ? { ...attachment, name: freeName(attachment.name, current) } : attachment]);
+          if (mark && box) insertAtCaret(box, mark);
+          // The box shows something else by now.
+          else if (mark) updateDraft(sessionId, (current) => ({ ...current, text: [current.text, mark].filter(Boolean).join(' ') }));
         } catch {
           toast(`Could not read ${file.name || 'the attachment'}.`, 'error');
         }
@@ -875,6 +906,14 @@ export function Composer({
     } finally {
       setReadingAttachments((count) => count - 1);
     }
+  }
+
+  /** Its name goes out of the text with it, and one of the two spaces around that. */
+  function removeAttachment(file: DraftAttachment) {
+    updateDraft(sessionId, (current) => ({
+      ...current, images: current.images.filter((item) => item !== file),
+      text: file.mark ? current.text.replaceAll(`${file.mark} `, '').replaceAll(file.mark, '') : current.text,
+    }));
   }
 
   function pickSlash(cmd: string) {
@@ -886,7 +925,7 @@ export function Composer({
     ta.current?.focus();
     if (!keepDraft) return;
     setCaret(insert.length);
-    requestAnimationFrame(() => ta.current?.setSelectionRange(insert.length, insert.length));
+    requestAnimationFrame(() => { if (ta.current) moveCaret(ta.current, insert.length); });
   }
 
   function takeSuggestion() {
@@ -977,11 +1016,13 @@ export function Composer({
           event.preventDefault();
           event.dataTransfer.dropEffect = disabled ? 'none' : 'copy';
         }}
-        onDrop={(event) => {
+        // Before the text field, which would put the contents of a file into the text.
+        onDropCapture={(event) => {
           const transfer = event.dataTransfer;
           if (!transfer.files.length && !transfer.types.includes('Files')) return;
           event.preventDefault();
           if (disabled) return;
+          if (ta.current?.contains(event.target as Node)) setCaretAt(ta.current, event);
           if (transfer.items?.length) {
             const files: File[] = [];
             for (const item of Array.from(transfer.items)) {
@@ -1043,33 +1084,31 @@ export function Composer({
                 key={img.id}
                 image={img}
                 onSelect={setPreview}
-                onRemove={() => setImages((current) => current.filter((item) => item !== img))}
+                onRemove={() => removeAttachment(img)}
               />
             ))}
           </AttachmentGroup>
         ) : null}
         <ImagePreview image={preview} onClose={() => setPreview(null)} />
-        <label htmlFor={`composer-${sessionId}`} className="sr-only">
-          {asking ? 'Your answer' : launch ? 'First message' : 'Message the agent'}
-        </label>
         {!launch && <p id={`question-${sessionId}`} role="status" className="sr-only">{asking && `${agentName} asks: ${asking.question.question}`}</p>}
         <div className="relative flex min-h-[40px] flex-col">
-          <PromptInputTextarea
+          <MarkdownInput
             id={`composer-${sessionId}`}
             ref={ta}
-            rows={2}
+            label={asking ? 'Your answer' : launch ? 'First message' : 'Message the agent'}
             value={text}
+            images={images}
             disabled={asking || starting ? false : disabled}
             readOnly={asking?.sending || starting || waits}
-            aria-describedby={asking && `question-${sessionId}`}
-            onChange={(e) => {
-              setText(e.target.value);
+            describedBy={asking ? `question-${sessionId}` : undefined}
+            onChange={(text, caret) => {
+              setText(text);
               setSlashIdx(0);
-              setCaret(e.target.selectionStart);
+              setCaret(caret);
               setMentionIdx(0);
               setMentionDismissed(null);
             }}
-            onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+            onCaret={setCaret}
             onPaste={(e) => {
               if (starting || waits) return;
               const files = [...e.clipboardData.files];
@@ -1134,10 +1173,10 @@ export function Composer({
             }}
             placeholder={placeholder}
             className={cn(
-              'block min-h-[40px] w-full resize-none overflow-x-hidden overflow-y-auto bg-transparent px-1 text-content placeholder:text-muted-foreground focus:outline-none',
-              suggestion && 'placeholder:text-transparent',
+              'min-h-[40px] w-full text-content',
+              suggestion && '[&_.cm-placeholder]:text-transparent!',
               // Expanded: saved height, but shrink when the pane is short so the toolbar stays on screen.
-              expanded ? 'shrink' : 'max-h-60 field-sizing-content',
+              expanded ? 'shrink' : 'max-h-60',
             )}
             style={expanded ? { height: editorHeight } : undefined}
           />

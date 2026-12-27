@@ -14,6 +14,7 @@ import type { Session } from '@/lib/types';
 import { useProviderStore } from '@/stores/useProviderStore';
 import { newSessionChats, useUiStore } from '@/stores/useUiStore';
 import { testProvider, testProviders, testSession } from './testSession';
+import './messageBox';
 
 vi.mock('@/lib/api', () => ({
   api: {

@@ -30,6 +30,7 @@ import { qk } from '@/lib/queries';
 import { useUiStore } from '@/stores/useUiStore';
 import { Composer } from '@/components/composer/Composer';
 import { useModelList } from '@/components/composer/ModelSwitcher';
+import './messageBox';
 import { testSession } from './testSession';
 
 beforeAll(() => {
@@ -56,6 +57,7 @@ function renderComposer(status: SessionStatus = 'idle', disabled = false, engine
 }
 
 const box = () => screen.getByLabelText('Message the agent') as HTMLTextAreaElement;
+const field = () => box().closest<HTMLElement>('[data-slot="input-group-control"]')!;
 const expandBtn = () => screen.getByRole('button', { name: 'Expand editor' });
 const collapseBtn = () => screen.getByRole('button', { name: 'Collapse editor' });
 
@@ -408,16 +410,16 @@ describe('Composer expand', () => {
     renderComposer();
     fireEvent.change(box(), { target: { value: 'line 1\nline 2' } });
     expect(expandBtn().getAttribute('aria-pressed')).toBe('false');
-    expect(box().className).toContain('max-h-60');
+    expect(field().className).toContain('max-h-60');
 
     fireEvent.click(expandBtn());
     expect(collapseBtn().getAttribute('aria-pressed')).toBe('true');
-    expect(box().style.height).toBe('300px');
+    expect(field().style.height).toBe('300px');
     expect(box().value).toBe('line 1\nline 2');
     expect(document.activeElement).toBe(box());
 
     fireEvent.click(collapseBtn());
-    expect(box().className).toContain('max-h-60');
+    expect(field().className).toContain('max-h-60');
     expect(box().value).toBe('line 1\nline 2');
   });
 
@@ -654,9 +656,10 @@ it('opens a draft image and closes it without changing the draft', async () => {
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(preview));
-    expect(box().value).toBe('Look at this');
+    expect(box().textContent).toBe('Look at this example.png ');
     fireEvent.click(screen.getByRole('button', { name: 'Remove example.png' }));
     expect(screen.queryByRole('group', { name: 'Attachments' })).toBeNull();
+    expect(box().value).toBe('Look at this ');
   } finally {
     if (original) Object.defineProperty(URL, 'createObjectURL', original);
     else Reflect.deleteProperty(URL, 'createObjectURL');
@@ -674,13 +677,46 @@ it('submits a prompt with its dropped image exactly once', async () => {
     expect(fireEvent.dragOver(box(), { dataTransfer })).toBe(false);
     expect(dataTransfer.dropEffect).toBe('copy');
     expect(fireEvent.drop(box(), { dataTransfer })).toBe(false);
-    await screen.findByText('example.png');
+    await screen.findByRole('button', { name: 'Remove example.png' });
     expect(api.sessionPromptQueue).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(api.sessionPromptQueue).toHaveBeenCalledTimes(1));
     expect(api.sessionPromptQueue).toHaveBeenCalledWith('s1', {
-      kind: 'enqueue', message_id: expect.any(String), text: 'Look at this',
+      kind: 'enqueue', message_id: expect.any(String), text: 'Look at this [Image #1]',
       images: [{ name: 'example.png', media_type: 'image/png', data_b64: 'aW1hZ2U=' }],
+    });
+  } finally {
+    if (original) Object.defineProperty(URL, 'createObjectURL', original);
+    else Reflect.deleteProperty(URL, 'createObjectURL');
+  }
+});
+
+it('tells the agent where in the text each image is, also when they were added in another order', async () => {
+  renderComposer();
+  const original = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
+  Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: () => 'blob:image' });
+  const paste = async (content: string, name: string) => {
+    // Every picture from the clipboard has this name.
+    fireEvent.paste(box(), { clipboardData: { files: [new File([content], 'image.png', { type: 'image/png' })] } });
+    await screen.findByRole('button', { name: `Remove ${name}` });
+  };
+  try {
+    fireEvent.change(box(), { target: { value: 'Drop , keep ' } });
+    await paste('second', 'image.png');
+    box().selectionStart = 'Drop '.length;
+    await paste('first', 'image-2.png');
+    box().selectionStart = box().value.length;
+    await paste('apart', 'image-3.png');
+    expect(box().textContent).toBe('Drop image-2.png , keep image.png image-3.png ');
+    // Without its name in the text, an image is still attached.
+    fireEvent.change(box(), { target: { value: box().value.replace(/ \[Image #\d+\] $/, '') } });
+    expect(screen.getByRole('button', { name: 'Remove image-3.png' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(api.sessionPromptQueue).toHaveBeenCalledTimes(1));
+    expect(api.sessionPromptQueue).toHaveBeenCalledWith('s1', {
+      kind: 'enqueue', message_id: expect.any(String), text: 'Drop [Image #1] , keep [Image #2]',
+      images: [['image-2.png', 'first'], ['image.png', 'second'], ['image-3.png', 'apart']]
+        .map(([name, content]) => ({ name, media_type: 'image/png', data_b64: btoa(content) })),
     });
   } finally {
     if (original) Object.defineProperty(URL, 'createObjectURL', original);

@@ -28,6 +28,7 @@ import { QuestionCard } from '@/components/permission/QuestionCard';
 import { toast } from '@/components/ui/toast';
 import { useSessionStore } from '@/stores/useSessionStore';
 import { useUiStore } from '@/stores/useUiStore';
+import './messageBox';
 import { testSession } from './testSession';
 
 const answer = vi.mocked(api.sessionPermission);
