@@ -61,7 +61,7 @@ it('shows the output of a command once and without its color codes', () => {
 
 it('shows the complete Bash command as plain text in expanded details', () => {
   const command = '  cd "/a long path"\nprintf "%s" \'<tag>\'  ';
-  const { container } = render(<ToolCard item={{
+  render(<ToolCard item={{
     kind: 'tool', key: '1', tool_use_id: 'one', tool: 'Bash',
     input: { command, description: 'Check frontend', timeout: 300000 }, steps: 0, ts: 1,
     result: { content: '(Bash completed with no output)', is_error: false },
@@ -70,8 +70,18 @@ it('shows the complete Bash command as plain text in expanded details', () => {
   expect(screen.queryByLabelText('Shell command')).toBeNull();
   fireEvent.click(screen.getByRole('button'));
   expect(screen.getByLabelText('Shell command').textContent).toBe(command);
-  expect(container.textContent).not.toContain('Check frontend');
   expect(screen.getByText('(Bash completed with no output)')).toBeTruthy();
+});
+
+it.each([
+  [{ command: 'cd /work/app; pnpm test', description: 'Run the tests' }, 'Run the tests'],
+  [{ command: 'cd /work/app; S=/tmp/x\n\nA=1 && git status; cd $S' }, 'git status; cd $S'],
+  [{ command: 'A=1 node a.js' }, 'A=1 node a.js'],
+  [{ command: 'D=$(mktemp -d); ls $D' }, 'D=$(mktemp -d); ls $D'],
+  [{ command: 'cd /work/app;' }, 'cd /work/app;'],
+])('names a command by what the agent says about it, or by what it does: %o', (input, title) => {
+  expect(openTool('Bash', input)).toBe(`Bash${title}Succeeded`);
+  expect(screen.getByLabelText('Shell command').textContent).toBe(input.command);
 });
 
 it('shows what goes into a tool and what comes out in the code size of the settings', () => {

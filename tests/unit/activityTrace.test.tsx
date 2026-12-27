@@ -261,6 +261,33 @@ it('shows a subagent and the call that started it as one row, with its own state
   expect(screen.queryByRole('button', { name: /^Activity ·/ })).toBeNull();
 });
 
+it('shows a command in the background as one row, until it has ended', () => {
+  const task = (seq: number, status: 'running' | 'completed', call = 'bash'): AgentEvent => ({ type: 'activity_status', seq, ts: seq,
+    activity_id: `claude-task:${call}`, task_tool_use_id: call, label: `cd /work; sleep 9 # ${call}`, status, background: true });
+  store.applyEvents(sessionId, [
+    { type: 'tool_use', seq: 1, ts: 1, tool_use_id: 'bash', tool: 'Bash', input: { command: 'sleep 9 # bash' }, live_shell: true },
+    { type: 'shell_update', seq: 2, ts: 2, tool_use_id: 'bash', status: 'running', background: true },
+    task(3, 'running'),
+    { type: 'tool_result', seq: 4, ts: 4, tool_use_id: 'bash', content: 'Command running in background', is_error: false },
+  ]);
+  const conversation = (working: boolean) => <MessageList sessionId={sessionId} working={working} agentName="Claude" />;
+  const { rerender } = render(conversation(true), { wrapper: TooltipProvider });
+  expect(screen.getByRole('button', { name: /Activity · 1 step.*In progress/ })).toBeTruthy();
+  const row = () => within(screen.getByRole('list', { name: 'Activity steps' })).getByRole('button').textContent;
+  expect(row()).toBe('Bashsleep 9 # bashIn background');
+
+  act(() => store.applyEvents(sessionId, [{ type: 'turn_end', seq: 5, ts: 5, interrupted: false, duration_ms: 8000 }]));
+  rerender(conversation(false));
+  fireEvent.click(screen.getByRole('button', { name: 'Worked for 8s' }));
+  expect(row()).toBe('Bashsleep 9 # bashIn background');
+  act(() => store.applyEvents(sessionId, [task(6, 'completed'), { type: 'shell_update', seq: 7, ts: 7, tool_use_id: 'bash', status: 'success' }]));
+  expect(row()).toBe('Bashsleep 9 # bashSucceeded');
+
+  // The call of this one is in the conversation of a subagent.
+  act(() => store.applyEvents(sessionId, [task(8, 'running', 'other')]));
+  expect(screen.getByText('sleep 9 # other')).toBeTruthy();
+});
+
 it('folds the subagents that ended in their turn, and keeps the others in view', () => {
   store.applyEvents(sessionId, [
     { type: 'user_message', seq: 1, ts: 1, text: 'Go', source: 'app' },

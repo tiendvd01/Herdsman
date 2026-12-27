@@ -59,6 +59,9 @@ export function conversationRows(items: readonly Item[] = [], workers?: readonly
   // The row of a subagent stands for the call that started it.
   const subagentCalls = new Set(items.flatMap((item) => item.kind === 'activity_status' && item.agentToolUseId ? [item.agentToolUseId] : []));
 
+  // The card of a command says how it goes in the background too.
+  const commands = new Set(items.flatMap((item) => item.kind === 'tool' && item.shell ? [item.tool_use_id] : []));
+
   function step(key: string, position: ItemPosition) {
     if (!group) {
       group = { kind: 'activity', key, steps: [], closed: false };
@@ -134,7 +137,7 @@ export function conversationRows(items: readonly Item[] = [], workers?: readonly
         break;
       case 'activity_status':
         if (item.subagent || item.agentId || compactionStatus(item)) message(key, { index });
-        else step(key, { index });
+        else if (!item.taskToolUseId || !commands.has(item.taskToolUseId)) step(key, { index });
         break;
       case 'tool':
         if (subagentCalls.has(item.tool_use_id)) break;
