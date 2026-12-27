@@ -43,6 +43,8 @@ export function stepStatus(item: Item, active: boolean, ended: boolean, waiting?
         case 'declined':
         case 'interrupted': return 'stopped';
       }
+      // The call of a command in the background has a result while the command still runs.
+      if (active && !ended && item.shell?.background && item.shell.status === 'running') return 'running';
       if (item.result) {
         const { status, is_error } = item.result;
         if (status === 'Denied' || status === 'Interrupted') return 'stopped';

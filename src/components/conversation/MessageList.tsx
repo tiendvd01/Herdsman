@@ -45,7 +45,7 @@ import { ConversationLink } from './ConversationLink';
 import { shownMessage, shownPage } from './shownByAgent';
 import { splitWebLinks } from './WebLink';
 import { FileLink, fileParts, fileReference, type OpenFile } from './fileLinks';
-import { ToolCard } from './ToolCard';
+import { commandTitle, ToolCard } from './ToolCard';
 import { WorkerActivity } from './WorkerActivity';
 import { StartSteps, type Starting } from '@/components/session/StartSteps';
 import { Kept } from '@/components/ui/kept';
@@ -1064,7 +1064,7 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
       const heading = (
         <>
           <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-          <span className="min-w-0 flex-1 break-words font-semibold">{item.label}</span>{' '}
+          <span className={cn('min-w-0 flex-1 break-words font-semibold', item.background && 'line-clamp-2')}>{item.background ? commandTitle(item.label) : item.label}</span>{' '}
           <AgentStatus status={status ?? item.status}>
             {item.background && 'Background · '}{activityStatusLabel[status ?? item.status]}
           </AgentStatus>

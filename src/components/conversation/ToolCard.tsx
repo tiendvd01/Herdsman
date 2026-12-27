@@ -72,6 +72,10 @@ export function toolSummary(tool: string, input: Record<string, unknown>, pathLa
   }
 }
 
+/** Many commands start by going to a folder and setting variables, which says nothing about them. */
+const PREPARATION = /^(?:\s*(?:cd\s+[^\s;&]+|\w+=[^\s;&]*)\s*(?:;|&&|\n)\s*)+/;
+export const commandTitle = (command: string) => command.replace(PREPARATION, '') || command;
+
 const SHELL_LABELS = {
   running: 'Running',
   success: 'Succeeded',
@@ -154,6 +158,7 @@ export function ToolCard({ item, disconnected = false, openFile, sessionId, ownO
     : shellStatus === 'unknown' ? 'No output recorded.' : 'Waiting for output…';
   const summary = toolSummary(item.tool, call.input, pathLabel);
   const command = item.tool === 'Bash' ? summary : '';
+  const description = command && typeof item.input.description === 'string' ? item.input.description.trim() : '';
   const log = useRef<HTMLPreElement>(null);
   const follow = useRef(true);
   useLayoutEffect(() => {
@@ -179,10 +184,11 @@ export function ToolCard({ item, disconnected = false, openFile, sessionId, ownO
   const renderText = item.tool === 'Grep' || item.tool === 'Glob' || (item.tool === 'Bash' && error)
     ? linkedOutput
     : (text: string) => text;
-  const shown = status ?? label;
+  const inBackground = shell?.background && shellStatus === 'running' && !permission;
+  const shown = inBackground ? 'In background' : status ?? label;
   const waits = shown === 'Waiting for input' || shown === 'Awaiting approval';
   const bad = !waits && (error || shown === 'Denied');
-  const runs = shown === 'Running' || shown === 'In progress';
+  const runs = inBackground || shown === 'Running' || shown === 'In progress';
   const toolLabel = (
     <>
       <TraceIcon><Icon /></TraceIcon>
@@ -216,7 +222,9 @@ export function ToolCard({ item, disconnected = false, openFile, sessionId, ownO
               <>
                 {toolLabel}
                 {item.tool === 'Bash' ? (
-                  <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">{summary}</span>
+                  <span className={cn('min-w-0 flex-1 truncate text-xs text-muted-foreground', !description && 'font-mono')}>
+                    {description || commandTitle(command)}
+                  </span>
                 ) : (
                   <TruncatedText className={cn('min-w-0 flex-1 truncate text-xs text-muted-foreground', MONO.has(item.tool) && 'font-mono')}>{summary}</TruncatedText>
                 )}
