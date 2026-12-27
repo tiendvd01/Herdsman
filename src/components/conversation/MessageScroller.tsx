@@ -2,6 +2,7 @@
 import { forwardRef, useCallback, useRef, useState, type ComponentPropsWithoutRef } from 'react';
 import { ArrowDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 
 export function useMessageScroller() {
   const stick = useRef(true);
@@ -35,8 +36,8 @@ export const MessageScroller = forwardRef<HTMLDivElement, ComponentPropsWithoutR
   },
 );
 
-export const MessageScrollerViewport = forwardRef<HTMLDivElement, ComponentPropsWithoutRef<'div'>>(
-  function MessageScrollerViewport(props, ref) {
+export const MessageScrollerViewport = forwardRef<HTMLDivElement, ComponentPropsWithoutRef<'div'> & { besideDetails?: boolean }>(
+  function MessageScrollerViewport({ besideDetails, ...props }, ref) {
     // Always with a scroll bar: without one WebKit reserves gutters of another width, so messages that fit would lie off the column.
     return (
       <div
@@ -46,7 +47,8 @@ export const MessageScrollerViewport = forwardRef<HTMLDivElement, ComponentProps
         role="region"
         aria-label="Conversation"
         tabIndex={-1}
-        className="min-h-0 flex-1 overflow-y-scroll [overflow-anchor:none] [scrollbar-gutter:stable_both-edges]"
+        // Reaches under the column of the details (w-81 in SessionPane), so that its scroll bar lies at the edge of the centre.
+        className={cn('min-h-0 flex-1 overflow-y-scroll [overflow-anchor:none] [scrollbar-gutter:stable_both-edges]', besideDetails && '-mr-81 pr-81')}
         {...props}
       />
     );

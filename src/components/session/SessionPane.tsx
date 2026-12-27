@@ -60,7 +60,8 @@ export function SessionPane({ visible = true }: { visible?: boolean }) {
           )}
         </div>
         {/* The column keeps its width while another screen shows, or the hidden conversations would move. */}
-        {project && beside && <div className="flex w-81 shrink-0 flex-col py-3 pr-3">{visible && <SessionDetails />}</div>}
+        {/* It lies over the right part of the conversation, which scrolls and has its scroll bar in the free room around the card. */}
+        {project && beside && <div className="pointer-events-none relative flex w-81 shrink-0 flex-col py-3 pr-3">{visible && <SessionDetails className="pointer-events-auto" />}</div>}
       </div>
     </>
   );

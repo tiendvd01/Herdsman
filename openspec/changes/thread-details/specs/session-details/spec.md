@@ -53,7 +53,7 @@ Whether the card shows beside the session SHALL be one choice for all sessions a
 - **THEN** the card is still hidden in both projects
 
 ### Requirement: With enough room the details lie beside the conversation
-While the conversation has a width of at least 640 px left beside it, the card SHALL lie beside the conversation. The conversation and the message box SHALL get narrower, and the card SHALL NOT cover them. What the user reads SHALL stay on view when the card appears or goes.
+While the conversation has a width of at least 640 px left beside it, the card SHALL lie beside the conversation. The conversation and the message box SHALL get narrower, and the card SHALL NOT cover them. The scroll bar of the conversation SHALL lie at the right edge of the centre, beyond the card, and the free room around the card SHALL scroll the conversation. What the user reads SHALL stay on view when the card appears or goes.
 
 #### Scenario: Own message
 - **WHEN** the card lies beside a conversation whose last message is from the user
