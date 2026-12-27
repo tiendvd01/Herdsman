@@ -15,6 +15,7 @@ import { useDrafts } from '@/components/composer/Composer';
 import { discardDraft, listSession, openSession, requestClose, showNewSession } from '@/lib/actions';
 import { api, errMsg } from '@/lib/api';
 import { formatElapsed, useElapsed } from '@/lib/elapsed';
+import { withoutImageMarks } from '@/lib/imageMarks';
 import { sessionTime, sessionTitle, useWaitingSideChats } from '@/lib/sessions';
 import type { Session, SessionStatus } from '@/lib/types';
 import { cn, timeAgo, timeShort } from '@/lib/utils';
@@ -207,7 +208,7 @@ export function SettledRow({ session, place, onView }: { session: Session; place
 
 /** Names a draft after the first line of its message, or after what it attaches. */
 function draftTitle(draft?: { text: string; images: unknown[] }) {
-  const line = draft?.text.trim().split('\n', 1)[0].trim();
+  const line = withoutImageMarks(draft?.text ?? '').trim().split('\n', 1)[0].trim();
   const count = draft?.images.length ?? 0;
   return line ? line.slice(0, 80) : count ? `${count} attachment${count === 1 ? '' : 's'}` : 'New thread';
 }

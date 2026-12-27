@@ -1,6 +1,6 @@
 import { findText, renderedMatches, reveal } from '@/lib/renderedFind';
 // Long conversations use a virtual list; each row subscribes on its own so deltas only re-render the live part.
-import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
+import { Fragment, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { motion } from 'motion/react';
 import { useShallow } from 'zustand/react/shallow';
 import { ActivityTrace, activityStatusLabel, stepStatus, waitingCalls, type Disclosure } from './ActivityTrace';
@@ -22,6 +22,7 @@ import { CitationCard } from './CitationCard';
 import { CopyButton } from './CopyButton';
 import { Fold } from './Fold';
 import { HcOutput } from './HcOutput';
+import { IMAGE_NAME, imageMark, splitImageMarks, withoutImageMarks } from '@/lib/imageMarks';
 import { CITATION_CONTEXT, CITATION_TEXT_MAX, citationsPlainText, readCitations, type Citation } from '@/lib/citations';
 import { MessageScroller, MessageScrollerButton, MessageScrollerViewport, useMessageScroller } from './MessageScroller';
 import { Reasoning } from './Reasoning';
@@ -71,10 +72,15 @@ function quoteExcerpt(text: string) {
   return excerpt.slice(0, 420).trimEnd().replace(/[\uD800-\uDBFF]$/, '') + '…';
 }
 
+type UserItem = Extract<Item, { kind: 'user' }>;
+
+/** The images that a message can have in its text. They come before its files. */
+const messageImages = ({ images }: UserItem) => images.filter(({ kind }) => kind !== 'file');
+
 /** A user's message as Find reads it: the comments of its citations, then its text, in the order they show. */
-function findableText(message: string) {
-  const { text, citations } = readCitations(message);
-  return [...citations.flatMap(({ comment }) => comment ? [comment] : []), text].join('\n');
+function findableText(item: UserItem) {
+  const { text, citations } = readCitations(item.text);
+  return [...citations.flatMap(({ comment }) => comment ? [comment] : []), withoutImageMarks(text, messageImages(item).length)].join('\n');
 }
 
 const planText = ({ sections }: Extract<Item, { kind: 'activity' }>) => sections.filter(Boolean).join('\n\n');
@@ -405,7 +411,7 @@ export function MessageList({ sessionId, panelView = sessionId, visible = true, 
       const text = item?.kind === 'assistant'
         ? item.blocks.slice(row.blockStart, row.blockEnd).map((block) => block.text).join('')
         : item?.kind === 'question' ? item.questions.flatMap(({ question, answers = [] }) => [question, ...answers]).join('\n')
-        : item?.kind === 'user' ? findableText(item.text)
+        : item?.kind === 'user' ? findableText(item)
         : item?.kind === 'activity' ? planText(item)
         : item?.kind === 'tool' ? shownMessage(item) ?? shownPage(item)?.title ?? ''
         : item?.kind === 'notice' ? item.text : item?.kind === 'switch' ? switchLine(item, providers) : '';
@@ -701,7 +707,7 @@ const Row = memo(function Row({ transcript, sessionId, index, blockStart, blockE
     : shown ?? '';
   const author = item.kind !== 'user' ? (item.kind === 'assistant' && item.engine ? ENGINE_LABEL[item.engine] : agentName) : item.source === 'worker' ? 'Herdsman' : 'You';
   const message = item.kind === 'user' ? readCitations(text) : undefined;
-  const excerpt = !citable ? '' : quoteExcerpt(message?.text ?? text) || (item.kind === 'user' && item.images.length
+  const excerpt = !citable ? '' : quoteExcerpt(message && item.kind === 'user' ? withoutImageMarks(message.text, messageImages(item).length) : text) || (item.kind === 'user' && item.images.length
     ? attachmentCountLabel(item.images) : '');
   return (
     <>
@@ -935,6 +941,12 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
         : fileParts(part).map(({ text, path }, i) => path
           ? <FileLink sessionId={sessionId} key={`${index}-${i}`} {...fileReference(path)} open={openFile}>{text}</FileLink>
           : text));
+      const images = messageImages(item);
+      const body = splitImageMarks(text).map((part, index) => {
+        if (index % 2 === 0) return <Fragment key={index}>{renderText(part)}</Fragment>;
+        const image = images[Number(part) - 1];
+        return image ? <span key={index} data-find-ignore className={IMAGE_NAME}>{image.name ?? `Image ${part}`}</span> : imageMark(Number(part));
+      });
       return (
         <Bubble align="end" className="items-end gap-2 pt-4">
           {item.images.length > 0 && (
@@ -981,7 +993,7 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
                 ))}
               </ul>
             )}
-            <Fold text={text} what="message" disclosure={disclosure}>{renderText(text)}</Fold>
+            <Fold text={text} what="message" disclosure={disclosure}>{body}</Fold>
           </BubbleContent>
           {sending && (
             // As high as the buttons that follow, so that nothing moves once the message has arrived.

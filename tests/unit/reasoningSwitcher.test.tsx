@@ -20,6 +20,7 @@ vi.mock('@/components/composer/UsageIndicators', () => ({ UsageIndicators: () =>
 import { api } from '@/lib/api';
 import { Composer } from '@/components/composer/Composer';
 import { useSessionStore } from '@/stores/useSessionStore';
+import './messageBox';
 import { testSession } from './testSession';
 
 const session = testSession({ id: 'reasoning-session', engine: 'codex', model: 'test-model' });
@@ -123,7 +124,7 @@ it('clears the draft after durable enqueue and shows a later reasoning rejection
     fireEvent.click(send);
     await waitFor(() => expect(editor.value).toBe(''));
     const [id, action] = vi.mocked(api.sessionPromptQueue).mock.calls[0];
-    expect(action).toMatchObject({ kind: 'enqueue', text: 'Please review this', images: [{ media_type: 'image/png', data_b64: 'AQI=' }] });
+    expect(action).toMatchObject({ kind: 'enqueue', text: 'Please review this [Image #1]', images: [{ media_type: 'image/png', data_b64: 'AQI=' }] });
     if (action.kind !== 'enqueue') throw new Error('Expected enqueue');
     act(() => useSessionStore.getState().applyEvents(id, [{
       type: 'prompt_queue', seq: 1, ts: 1, reason: 'Codex rejected the turn.',
@@ -131,7 +132,7 @@ it('clears the draft after durable enqueue and shows a later reasoning rejection
     }]));
     fireEvent.click(screen.getByText('1 queued · Paused').closest('summary')!);
     expect(screen.getByText('Codex rejected the turn.')).toBeTruthy();
-    expect(screen.getByText('Please review this')).toBeTruthy();
+    expect(screen.getByText('Please review this [Image #1]')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Remove draft.png' })).toBeNull();
   } finally {
     URL.createObjectURL = createUrl;

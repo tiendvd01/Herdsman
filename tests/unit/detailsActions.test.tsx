@@ -115,7 +115,7 @@ it('opens the folder in Zed, and names the shortcut', async () => {
 it('offers to add an action while the project has none', async () => {
   vi.mocked(api.projectActionList).mockResolvedValue([]);
   show();
-  fireEvent.click(await screen.findByText('Add action'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Add action' }));
   expect(screen.getByRole('dialog', { name: 'Add action' })).toBeTruthy();
 });
 

@@ -6,6 +6,7 @@ import { Composer, useDrafts } from '@/components/composer/Composer';
 import { IssuesView, useIssueMentions } from '@/components/layout/Issues';
 import type { IssueMention } from '@/lib/api';
 import { useUiStore } from '@/stores/useUiStore';
+import './messageBox';
 import { testSession } from './testSession';
 
 const invoke = vi.hoisted(() => vi.fn());

@@ -102,7 +102,7 @@ describe('sidebar bindings', () => {
   });
 
   it('moves focus to the composer when the focused column is hidden', () => {
-    document.body.insertAdjacentHTML('beforeend', '<aside aria-label="Sidebar"><input id="search" /></aside><main tabindex="-1"><textarea id="composer-s1"></textarea></main>');
+    document.body.insertAdjacentHTML('beforeend', '<aside aria-label="Sidebar"><input id="search" /></aside><main tabindex="-1"><div class="cm-scroller"><div id="composer-s1" contenteditable="true" tabindex="0"></div></div></main>');
     (document.getElementById('search') as HTMLInputElement).focus();
     press(document.activeElement!, 'b');
     expect(document.activeElement?.id).toBe('composer-s1');
@@ -121,8 +121,8 @@ describe('sidebar bindings', () => {
       document.body.insertAdjacentHTML('beforeend', `
         <aside aria-label="Sidebar"><button data-new-session id="new"></button><button aria-current="page" id="row"></button></aside>
         <main tabindex="-1">
-          <div inert><div data-slot="chat"><div data-page-keys></div><textarea id="composer-hidden"></textarea></div></div>
-          <div data-slot="chat"><div data-page-keys id="conversation"></div><textarea id="composer-s1"></textarea></div>
+          <div inert><div data-slot="chat"><div data-page-keys></div><div class="cm-scroller"><div id="composer-hidden" contenteditable="true" tabindex="0"></div></div></div></div>
+          <div data-slot="chat"><div data-page-keys id="conversation"></div><div class="cm-scroller"><div id="composer-s1" contenteditable="true" tabindex="0"></div></div></div>
         </main>
         <section data-panel-tabs id="panel" tabindex="-1">
           <button role="tab" id="tab"></button><input id="search" />
@@ -185,7 +185,7 @@ describe('sidebar bindings', () => {
       expect(page('PageDown').defaultPrevented).toBe(true);
       expect(conversation.scrollTop).toBe(1000);
       expect(focused()).toBe('composer-s1');
-      Object.defineProperty(box, 'scrollHeight', { value: 300 });
+      Object.defineProperty(box.parentElement, 'scrollHeight', { value: 300 });
       expect(page('PageUp').defaultPrevented).toBe(false);
       expect(conversation.scrollTop).toBe(1000);
     });

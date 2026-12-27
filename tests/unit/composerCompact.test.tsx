@@ -30,6 +30,7 @@ import { clearComposerDraft, Composer } from '@/components/composer/Composer';
 import { useProviderStore } from '@/stores/useProviderStore';
 import { selectSendingPrompt, useSessionStore } from '@/stores/useSessionStore';
 import { testProvider, testProviders, testSession } from './testSession';
+import './messageBox';
 
 const MINUTE = 60_000;
 const NIGHT = 10 * 60 * MINUTE;

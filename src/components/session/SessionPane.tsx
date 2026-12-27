@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { EarTag } from '@/components/ui/ear-tag';
 import { ShortcutHint, Tooltip } from '@/components/ui/tooltip';
 import { TruncatedText } from '@/components/ui/truncated-text';
+import { withoutImageMarks } from '@/lib/imageMarks';
 import { effectiveShortcut, shortcutLabel, useShortcutBindings } from '@/lib/keyboardShortcuts';
 import { useSessionList, useWorktrees } from '@/lib/queries';
 import { sessionPlace, sessionTitle, useNewSessionChats, useSeen, useView } from '@/lib/sessions';
@@ -36,7 +37,7 @@ export function SessionPane({ visible = true }: { visible?: boolean }) {
         {session?.coordinator_id && <CoordinatorCrumb key={session.id} sessionId={session.id} />}
         {session !== undefined && (
           <h1 className="min-w-0 font-display text-[17px] font-extrabold">
-            <TruncatedText className="block truncate">{session ? sessionTitle(session) : first?.trim().slice(0, 80) || 'New thread'}</TruncatedText>
+            <TruncatedText className="block truncate">{session ? sessionTitle(session) : withoutImageMarks(first ?? '').trim().slice(0, 80) || 'New thread'}</TruncatedText>
           </h1>
         )}
         {session && <>

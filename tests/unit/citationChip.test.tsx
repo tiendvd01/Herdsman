@@ -23,6 +23,7 @@ import { api } from '@/lib/api';
 import { addComposerCitation, clearComposerDraft, Composer, useDrafts } from '@/components/composer/Composer';
 import { readCitations, type Citation } from '@/lib/citations';
 import { useSessionStore } from '@/stores/useSessionStore';
+import './messageBox';
 import { testSession } from './testSession';
 
 const queue = vi.mocked(api.sessionPromptQueue);

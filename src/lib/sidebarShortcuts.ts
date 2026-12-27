@@ -48,7 +48,7 @@ export function toggleDetails() {
 
 export function focusMessageBox() {
   // The sessions that are not on view have a message box too, and so has a side chat.
-  const box = shown(document, 'textarea[id^="composer-"]:not(:disabled)').find((box) => !box.closest('[data-panel-tabs]'));
+  const box = shown(document, '[id^="composer-"]:not([aria-disabled])').find((box) => !box.closest('[data-panel-tabs]'));
   (box ?? document.querySelector<HTMLElement>('main'))?.focus();
 }
 
@@ -81,7 +81,8 @@ export function scrollPage({ key, target }: KeyboardEvent) {
   if ((!panel && from !== document.body && !from.closest('main')) || from.closest('[data-page-keys], [role="tree"]')) return false;
   const field = from.closest('input, textarea, select, [contenteditable="true"]');
   // A long message scrolls in its box.
-  if (field && !(field.id.startsWith('composer-') && field.scrollHeight - field.clientHeight < 2)) return false;
+  const box = field?.id.startsWith('composer-') && field.closest('.cm-scroller');
+  if (field && !(box && box.scrollHeight - box.clientHeight < 2)) return false;
   const [scroller] = shown(panel ?? document, panel ? '[data-page-keys]' : `${CHAT} [data-page-keys]`);
   if (!scroller) return false;
   // A conversation holds the place of the reader until the wheel turns.
