@@ -43,6 +43,7 @@ const activities = ['Any activity', 'Review requested', 'Reviewed', 'Commented']
 export type WorktreePull = {
   number: number;
   headRefName: string;
+  headRefOid?: string;
   state: 'OPEN' | 'MERGED' | 'CLOSED';
   isDraft: boolean;
 };

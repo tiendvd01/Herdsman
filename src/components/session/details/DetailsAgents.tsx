@@ -2,7 +2,7 @@ import { Fragment } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useShallow } from 'zustand/react/shallow';
 import { TaskGroupList, useSessionTasks } from '@/components/conversation/SessionTasks';
-import { WorkerRosterRow } from '@/components/conversation/WorkerActivity';
+import { isEndedWorker, WorkerRosterRow } from '@/components/conversation/WorkerActivity';
 import { ActiveWorkers } from '@/components/conversation/WorkerStrip';
 import { StatusDot } from '@/components/ui/status-dot';
 import { useSideChats, workersQuery } from '@/lib/queries';
@@ -27,13 +27,14 @@ export function DetailsAgents({ session }: { session: Session }) {
   const robots = useUiStore(useShallow((s) => chats.map((chat) => robotState(chat, s.statuses[chat.id], s.viewedCompletions[chat.id]))));
 
   const activeWorkers = workers.filter(({ finished_at }) => finished_at === null);
-  const endedWorkers = workers.filter(({ finished_at }) => finished_at !== null);
-  if (!workers.length && !chats.length && !groups.some(({ entries }) => entries.length)) return null;
+  const endedWorkers = workers.filter(isEndedWorker);
+  const hasWorkers = activeWorkers.length + endedWorkers.length > 0;
+  if (!hasWorkers && !chats.length && !groups.some(({ entries }) => entries.length)) return null;
   const active = activeWorkers.length + activeTasks.length + robots.filter((robot) => robot === 'working' || robot === 'blocked').length;
 
   return (
     <DetailsBlock title="Agents" aside={active > 0 && `${active} active`}>
-      {workers.length > 0 && <h3 className={KIND}>Workers</h3>}
+      {hasWorkers && <h3 className={KIND}>Workers</h3>}
       {activeWorkers.length > 0 && <ActiveWorkers sessionId={session.id} workers={activeWorkers} />}
       {endedWorkers.length > 0 && (
         <ul aria-label="Ended workers">

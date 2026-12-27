@@ -192,7 +192,7 @@ The card SHALL show the steps of the list that the agent wrote last, how many ar
 - **THEN** the card has no plan
 
 ### Requirement: The details list the agents of the session
-The card SHALL list the active workers with all that the session shows of them and the ways to message, open and stop them. It SHALL also list the workers that have ended, the subagents and background tasks that run or are of the last turn, and the side chats, each with its state. Workers, subagents, background tasks and side chats SHALL each stand under the name of their kind, and a kind without entries SHALL NOT be named. What waits for the user SHALL say so, in text as well as in color.
+The card SHALL list the active workers with all that the session shows of them and the ways to message, open and stop them. It SHALL also list the workers that have ended and still have their thread, the subagents and background tasks that run or are of the last turn, and the side chats, each with its state. Workers, subagents, background tasks and side chats SHALL each stand under the name of their kind, and a kind without entries SHALL NOT be named. What waits for the user SHALL say so, in text as well as in color.
 
 #### Scenario: Active worker
 - **WHEN** a worker runs
@@ -217,6 +217,33 @@ Choosing a worker or a side chat in the card SHALL show it in the side panel, a 
 #### Scenario: Close the sheet
 - **WHEN** the user opened the sheet from the card and closes it with Esc
 - **THEN** the entry in the card has the focus
+
+### Requirement: The context menu of a worker holds what the user can do with it
+The entry of a worker in the card SHALL have a context menu, also from the keyboard. It SHALL offer to show the worker beside the session, as a thread and with its changes. For an active worker it SHALL also offer to send a follow-up and to stop it, and for one that has ended to delete it.
+
+#### Scenario: Send a follow-up
+- **WHEN** the user chooses to send a follow-up in the menu of an active worker
+- **THEN** the field for it opens in the entry and has the focus
+
+### Requirement: The user can delete a worker that has ended
+Deleting a worker SHALL delete its thread, its worktree and the branch that was made for it, and SHALL take it out of the card. The app SHALL ask first. The question SHALL name the files with uncommitted changes, and the commits of the branch that are on no other branch, remote branch or tag, in no merged pull request, and not picked into the branch of the coordinator. It SHALL say so when nothing is lost. The app MUST NOT delete a branch that has changed since the question, or a remote branch. The conversation of the coordinator SHALL still tell the result of the worker.
+
+#### Scenario: Work that is nowhere else
+- **WHEN** the user deletes a worker with two changed files and three commits that were not merged
+- **THEN** the question names the two files and the three commits
+- **AND** nothing is deleted when the user cancels
+
+#### Scenario: Squash merge
+- **WHEN** the pull request of the branch was merged with a squash and the user deletes the worker
+- **THEN** the question says that nothing is lost and names the pull request
+
+#### Scenario: Another thread works in the worktree
+- **WHEN** another listed thread works in the worktree of the worker
+- **THEN** nothing is deleted, and the app says why
+
+#### Scenario: Only the thread
+- **WHEN** the user opens the worker as a thread and deletes the thread
+- **THEN** its branch stays
 
 ### Requirement: The details list the other terminals of the folder
 The card SHALL list the terminals of the folder that belong to none of the listed actions, by their names. Choosing one SHALL show it in the side panel.

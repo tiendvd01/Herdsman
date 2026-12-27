@@ -712,6 +712,7 @@ pub fn run() {
             commands::sessions::session_kill,
             commands::sessions::session_close,
             commands::sessions::worktree_dirty_files,
+            commands::sessions::worker_branch_end,
             commands::sessions::session_get,
             diagnostics::session_export_diagnostics,
             commands::history::search,

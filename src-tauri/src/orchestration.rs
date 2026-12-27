@@ -182,7 +182,7 @@ pub(crate) fn orchestration_coordinator(
     coordinator(&st.db.lock(), &session_id)
 }
 
-fn coordinator(db: &Connection, worker_session: &str) -> AppResult<Option<Session>> {
+pub(crate) fn coordinator(db: &Connection, worker_session: &str) -> AppResult<Option<Session>> {
     let id: Option<String> = db
         .query_row(
             "SELECT coordinator_session_id FROM worker_dispatches WHERE worker_session_id = ?1",
@@ -191,6 +191,15 @@ fn coordinator(db: &Connection, worker_session: &str) -> AppResult<Option<Sessio
         )
         .optional()?;
     id.map(|id| store::session_get(db, &id)).transpose()
+}
+
+/// The branch that was made for the worker with this session.
+pub(crate) fn worker_branch(db: &Connection, session_id: &str) -> AppResult<String> {
+    Ok(db.query_row(
+        "SELECT branch FROM worker_dispatches WHERE worker_session_id = ?1",
+        [session_id],
+        |row| row.get(0),
+    )?)
 }
 
 /// Whether this session is the agent of a worker. On its first start only the branch says so:

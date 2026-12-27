@@ -1,13 +1,15 @@
 import type { ComponentProps } from 'react';
 import { ChevronRight, FileDiff, PanelRight } from 'lucide-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { SidebarContextMenu } from '@/components/layout/SidebarContextMenu';
+import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 import { EngineIcon } from '@/components/ui/engine-icon';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Message, MessageContent } from '@/components/ui/message';
 import { toast } from '@/components/ui/toast';
 import { leaveDetails } from '@/components/session/details/DetailsBlock';
-import { openSession, openWorkerThread } from '@/lib/actions';
+import { openSession, openWorkerThread, requestDelete } from '@/lib/actions';
 import { api, errMsg } from '@/lib/api';
 import { qk } from '@/lib/queries';
 import type { OrchestrationWorker } from '@/lib/types';
@@ -33,8 +35,9 @@ const BADGE: Partial<Record<OrchestrationWorker['state'], ComponentProps<typeof 
 export function useOpenWorker(sessionId: string, dispatchId: string) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (how: 'beside' | 'thread' | 'changes') => {
+    mutationFn: async (how: 'beside' | 'thread' | 'changes' | 'delete') => {
       const session = await api.orchestrationOpenWorker(sessionId, dispatchId);
+      if (how === 'delete') return requestDelete(session, true);
       if (how === 'beside') {
         client.setQueryData(qk.session(session.id), session);
         usePanelStore.getState().openWorker(sessionId, session.id);
@@ -47,29 +50,43 @@ export function useOpenWorker(sessionId: string, dispatchId: string) {
   });
 }
 
-export function WorkerRosterRow({ sessionId, worker }: { sessionId: string; worker: OrchestrationWorker }) {
-  const open = useOpenWorker(sessionId, worker.id);
-  const content = (
+/** The ways to look at a worker, in the context menu of its row. */
+export function OpenWorkerItems({ open }: { open: ReturnType<typeof useOpenWorker> }) {
+  return (
     <>
-      <EngineIcon engine={worker.engine} provider={worker.provider_id} />
-      <span className="min-w-0 flex-1 truncate text-left" title={worker.title}>{worker.title}</span>
-      <Badge variant={BADGE[worker.state]}>
-        {workerStatusLabel[worker.state]}
-      </Badge>
+      <DropdownMenuItem onSelect={() => open.mutate('beside')}>Open beside</DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => open.mutate('thread')}>Open as thread</DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => open.mutate('changes')}>View changes</DropdownMenuItem>
     </>
   );
+}
+
+/** Whether a worker has ended and still has its thread. Of a deleted one, only the conversation tells. */
+export const isEndedWorker = ({ finished_at, worker_session_id }: OrchestrationWorker) => finished_at !== null && !!worker_session_id;
+
+/** `worker`: one that has ended. */
+export function WorkerRosterRow({ sessionId, worker }: { sessionId: string; worker: OrchestrationWorker }) {
+  const open = useOpenWorker(sessionId, worker.id);
   return (
-    <li className="py-0.5">
-      {worker.worker_session_id ? (
+    <SidebarContextMenu label={`Options for worker ${worker.title}`} row={
+      <li className="rounded-md py-0.5 data-menu-open:bg-accent">
         <Button type="button" variant="ghost" size="sm" className="w-full justify-start gap-2 px-2"
           title="Open beside" disabled={open.isPending} onClick={() => open.mutate('beside')}>
-          {content}
+          <EngineIcon engine={worker.engine} provider={worker.provider_id} />
+          <span className="min-w-0 flex-1 truncate text-left" title={worker.title}>{worker.title}</span>
+          <Badge variant={BADGE[worker.state]}>
+            {workerStatusLabel[worker.state]}
+          </Badge>
         </Button>
-      ) : <div className="flex min-h-8 items-center gap-2 px-2 text-sm">{content}</div>}
-      <p className="break-words px-2 pb-1 pl-8 text-xs text-muted-foreground">
-        {worker.branch}{worker.note && <> · {worker.note}</>}
-      </p>
-    </li>
+        <p className="break-words px-2 pb-1 pl-8 text-xs text-muted-foreground">
+          {worker.branch}{worker.note && <> · {worker.note}</>}
+        </p>
+      </li>
+    }>
+      <DropdownMenuGroup><OpenWorkerItems open={open} /></DropdownMenuGroup>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem destructive onSelect={() => open.mutate('delete')}>Delete worker</DropdownMenuItem>
+    </SidebarContextMenu>
   );
 }
 

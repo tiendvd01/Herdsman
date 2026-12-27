@@ -21,7 +21,7 @@ import { useSessionStore, type Item } from '@/stores/useSessionStore';
 import { activityRobot, activityStatusLabel, stepStatus, waitingCalls } from './ActivityTrace';
 import { COLUMN } from './MessageList';
 import { ToolCard } from './ToolCard';
-import { WorkerRosterRow } from './WorkerActivity';
+import { isEndedWorker, WorkerRosterRow } from './WorkerActivity';
 
 type Task = {
   key: string;
@@ -195,7 +195,7 @@ export function SessionTasks({ session, items, workers = [], pill = true }: {
   const task = selected && (tasks.find(({ key }) => key === selected.key)
     ?? { ...selected, status: 'unknown' as const });
   // WorkerStrip shows the active ones.
-  const finishedWorkers = workers.filter(({ finished_at }) => finished_at !== null);
+  const finishedWorkers = workers.filter(isEndedWorker);
   counts.unshift(...([['succeeded', 'completed'], ['failed', 'failed'], ['stopped', 'stopped']] as const).flatMap(([outcome, label]) => {
     const count = finishedWorkers.filter(({ state }) => state === outcome).length;
     return count ? [`${countLabel(count, 'worker')} ${label}`] : [];

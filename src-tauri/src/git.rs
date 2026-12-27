@@ -364,6 +364,52 @@ pub async fn dirty_files(dir: &Path) -> AppResult<Vec<String>> {
     Ok(out.lines().map(|l| l.get(3..).unwrap_or(l).to_string()).filter(|l| !l.is_empty()).collect())
 }
 
+/// What goes away with a branch.
+#[derive(Debug, PartialEq, serde::Serialize)]
+pub struct BranchEnd {
+    /// The last commit of the branch.
+    pub head: String,
+    /// The subjects of the commits that nothing else has, the newest first.
+    pub commits: Vec<String>,
+}
+
+/// None without such a branch. A commit is not lost when another branch, a remote branch or a tag has it, or when `dir`
+/// has the same change, as after a cherry-pick. `merged` is the last commit of a merged pull request.
+pub async fn branch_end(dir: &Path, branch: &str, merged: Option<&str>) -> AppResult<Option<BranchEnd>> {
+    if !branches(dir).await?.iter().any(|name| name == branch) {
+        return Ok(None);
+    }
+    let head = branch_head(dir, branch).await?;
+    let this = format!("--exclude={branch}");
+    let mut args = vec!["log", "--format=%H %s", "--ignore-missing", &head, "--not", &this, "--branches", "--remotes", "--tags"];
+    args.extend(merged);
+    args.push("--");
+    let own = git(dir, &args).await?;
+    let picked = if own.is_empty() { String::new() } else { git(dir, &["cherry", "HEAD", &head]).await? };
+    let picked: Vec<_> = picked.lines().filter_map(|line| line.strip_prefix("- ")).collect();
+    let commits = own.lines().filter_map(|line| line.split_once(' '))
+        .filter(|(id, _)| !picked.contains(id)).map(|(_, subject)| subject.to_owned()).collect();
+    Ok(Some(BranchEnd { head, commits }))
+}
+
+async fn branch_head(dir: &Path, branch: &str) -> AppResult<String> {
+    Ok(git(dir, &["rev-parse", "--verify", &format!("refs/heads/{branch}")]).await?.trim().to_owned())
+}
+
+/// Fails when the branch does not end with this commit any more.
+pub async fn require_branch_head(dir: &Path, branch: &str, head: &str) -> AppResult<()> {
+    if branch_head(dir, branch).await? == head {
+        return Ok(());
+    }
+    Err(AppError::new("branch_changed", format!("Branch '{branch}' has changed in the meantime.")))
+}
+
+/// Deletes a branch with all its commits up to `head`, merged or not.
+pub async fn branch_delete(dir: &Path, branch: &str, head: &str) -> AppResult<()> {
+    require_branch_head(dir, branch, head).await?;
+    git(dir, &["branch", "-D", "--", branch]).await.map(|_| ())
+}
+
 pub async fn worktree_remove(project: &Path, path: &Path, force: bool) -> AppResult<()> {
     let p = path.to_string_lossy().to_string();
     if !path.exists() {
@@ -854,6 +900,39 @@ mod tests {
         worktree_remove(repo.path(), &a, true).await.unwrap();
         assert!(!a.exists());
         assert_eq!(current_branch(&b).await.as_deref(), Some("feat-b"));
+    }
+
+    #[tokio::test]
+    async fn the_end_of_a_branch_names_only_the_commits_that_nothing_else_has() {
+        let repo = init_repo().await;
+        let dir = repo.path();
+        let run = |args: &[&str]| std::process::Command::new("git").args(args).current_dir(dir).status().map(|status| assert!(status.success())).unwrap();
+        let commit = |file: &str| {
+            std::fs::write(dir.join(file), file).unwrap();
+            run(&["add", "."]);
+            run(&["commit", "-qm", &format!("Add {file}")]);
+        };
+        let lost = |merged: Option<String>| async move { branch_end(dir, "work", merged.as_deref()).await.unwrap().unwrap().commits };
+        assert_eq!(branch_end(dir, "work", None).await.unwrap(), None);
+        run(&["switch", "-qc", "work"]);
+        commit("one");
+        let one = branch_head(dir, "work").await.unwrap();
+        commit("two");
+        let two = branch_head(dir, "work").await.unwrap();
+        run(&["switch", "-q", "main"]);
+        assert_eq!(lost(None).await, ["Add two", "Add one"]);
+        // A squash merge leaves only the pull request to tell. Commits after it are still lost, and an unknown one says nothing.
+        assert_eq!(lost(Some(one.clone())).await, ["Add two"]);
+        assert_eq!(lost(Some("0123456789".repeat(4))).await, ["Add two", "Add one"]);
+        run(&["commit", "-q", "--allow-empty", "-m", "Another"]);
+        run(&["cherry-pick", &one]);
+        assert_eq!(lost(None).await, ["Add two"]);
+        run(&["update-ref", "refs/remotes/origin/work", &two]);
+        assert!(lost(None).await.is_empty());
+
+        assert_eq!(branch_delete(dir, "work", &one).await.unwrap_err().code, "branch_changed");
+        branch_delete(dir, "work", &two).await.unwrap();
+        assert_eq!(branches(dir).await.unwrap(), ["main"]);
     }
 
     #[cfg(unix)]

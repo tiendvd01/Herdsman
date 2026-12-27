@@ -109,6 +109,14 @@ const WORKERS: OrchestrationWorker[] = [
     pending: blocked ? [{ id: 'perm_9', tool: 'Bash', input: { command: 'pnpm exec vitest run tests/unit/import.test.ts', description: 'Run the new tests' }, cwd: work_dir, ts: now - 1e4 }] : [],
   };
 });
+// The one that ended before them.
+const ENDED = worktree('store-slices');
+WORKTREES.p1.push(ENDED);
+SESSIONS.push(S('wk0', P, 'Split the store slices', 'idle', { model: 'claude-haiku-5-5', coordinator_id: 's3', completed_at: now - 2e5 }, ENDED));
+WORKERS.push({
+  id: 'dispatch-wk0', worker_session_id: 'wk0', title: 'Split the store slices', spec: 'Split the store into one file per slice.', engine: 'claude', provider_id: 'claude',
+  model: 'claude-haiku-5-5', branch: ENDED.branch!, state: 'succeeded', note: 'Store tests pass', result: 'The store has one file per slice.', created_at: now - 268e3, started_at: now - 266e3, finished_at: now - 2e5, pending: [],
+});
 const updateWorker = (id: string, change: Partial<OrchestrationWorker>) => {
   const index = WORKERS.findIndex((worker) => worker.id === id || worker.worker_session_id === id);
   if (index < 0) return;
@@ -613,11 +621,14 @@ export function installDevMock() {
             WORKTREES[session.project_id] = WORKTREES[session.project_id].filter(({ path }) => path !== session.work_dir);
             session.folder_missing = true;
           }
+          if (options?.delete_session) updateWorker(a.id, { worker_session_id: null });
           sessionsChanged(session.project_id);
           return null;
         }
         case 'worktree_dirty_files':
           return ['README.md'];
+        case 'worker_branch_end':
+          return { head: '4f1c2ab', commits: ['Move the panels to a slice', 'Move the sessions to a slice'] };
         case 'session_checkout_peers': {
           // The mock has no Git, so only sessions in the same folder share its checkout.
           return SESSIONS.filter((session) => session.listed && session.work_dir === folderOf(a)).map(({ id }) => id);
