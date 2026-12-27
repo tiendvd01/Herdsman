@@ -486,6 +486,12 @@ export const api = {
     invoke<ProjectSkillCatalog>('project_skill_catalog', { projectId }),
   projectSkillChange: (projectId: string, change: ProjectSkillChange) =>
     invoke<void>('project_skill_change', { projectId, change }),
+  /** The files in the folder of a skill, at most 100, by their paths in it. */
+  skillFiles: (projectId: string, path: string) => invoke<ProjectFileEntry[]>('skill_files', { projectId, path }),
+  skillFileRead: (projectId: string, path: string) =>
+    invoke<ProjectFileDocument>('skill_file_read', { projectId, path }),
+  skillFileSave: (projectId: string, path: string, baseline: string, text: string) =>
+    invoke<void>('skill_file_save', { projectId, path, baseline, text }),
   mcpCatalog: (projectId: string) => invoke<McpCatalog>('mcp_catalog', { projectId }),
   mcpServerSave: (server: McpServerInput) => invoke<string>('mcp_server_save', { server }),
   mcpServerRemove: (id: string, dryRun: boolean) =>

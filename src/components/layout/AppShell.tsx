@@ -32,6 +32,7 @@ import { CloseSessionDialog } from '@/components/session/CloseSessionDialog';
 import { SessionPane } from '@/components/session/SessionPane';
 import { ProjectMcpSection } from '@/components/settings/ProjectMcpSection';
 import { ProjectSkillsSection } from '@/components/settings/ProjectSkillsSection';
+import { SkillEditor } from '@/components/settings/SkillEditor';
 import { useUiStore } from '@/stores/useUiStore';
 import { useDueNotes } from '@/components/notes/NoteCard';
 import { NotesView } from '@/components/notes/NotesView';
@@ -131,12 +132,15 @@ export function AppShell() {
               {skillsVisible && (
                 <section aria-labelledby="skills-title" className="flex min-h-0 flex-1 flex-col">
                   <ModuleHeader id="skills-title" title="Skills" />
-                  <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
-                    {skillsProjectId ? (
-                      <ProjectSkillsSection key={skillsProjectId} projectId={skillsProjectId} />
-                    ) : !projectQuery.isPending && !projectQuery.isError && (
-                      <p className="text-sm text-muted-foreground">Add a project in Projects to manage its skills.</p>
-                    )}
+                  <div className="relative flex min-h-0 flex-1 flex-col">
+                    <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+                      {skillsProjectId ? (
+                        <ProjectSkillsSection key={skillsProjectId} projectId={skillsProjectId} />
+                      ) : !projectQuery.isPending && !projectQuery.isError && (
+                        <p className="text-sm text-muted-foreground">Add a project in Projects to manage its skills.</p>
+                      )}
+                    </div>
+                    {skillsProjectId && <SkillEditor key={skillsProjectId} projectId={skillsProjectId} />}
                   </div>
                 </section>
               )}

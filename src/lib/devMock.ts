@@ -43,6 +43,14 @@ const mockMcpDisabled = new Set(['docs-index']);
 const P = { id: 'p1', name: 'herdsman', path: '/Users/dev/herdsman', sort: 1, created_at: now, missing: false };
 const P2 = { id: 'p2', name: 'api-server', path: '/Users/dev/api-server', sort: 2, created_at: now, missing: false };
 const EXTERNAL_DRAFT = '/Users/dev/Documents/Obsidian Vault/issue 292/solution-v4-draft.md';
+const MOCK_SKILLS = [
+  { source_id: 'shared', directory: 'release-notes', path: '/Users/dev/Library/herdsman/skills/release-notes', native: false, global: false,
+    files: { description: 'Writes the notes of a release from its pull requests.', others: [] } },
+  { source_id: 'native:/Users/dev/herdsman/.claude/skills', directory: 'review', path: '/Users/dev/herdsman/.claude/skills/review', native: true, global: false,
+    files: { description: 'Reviews a change for bugs, security and tests. Use it before a pull request opens, or when the user asks for a second look at a branch.', others: ['references/checklist.md'] } },
+  { source_id: 'native:user', directory: 'commit', path: '/Users/dev/.claude/skills/commit', native: true, global: true,
+    files: { description: 'Writes a commit message in the style of the repository.', others: [] } },
+];
 const SAMPLE_FILES = [
   { name: 'src', path: 'src', directory: true },
   { name: 'README.md', path: 'README.md', directory: false },
@@ -284,7 +292,10 @@ let mockNotes = [
 
 export function installDevMock() {
   let projects: (Project & { removed?: boolean })[] = [{ ...P }, { ...P2 }, { ...P, id: 'p3', name: 'docs-site', path: '/Users/dev/docs-site', sort: 3, removed: true }];
-  const fileContents = new Map<string, string>();
+  const fileContents = new Map(MOCK_SKILLS.flatMap(({ path, directory, files }) => [
+    [`${path}/SKILL.md`, `---\nname: ${directory}\ndescription: ${files.description}\n---\n\n# ${directory}\n\nRead the changed files first.\n`],
+    ...files.others.map((name) => [`${path}/${name}`, `# ${name}\n`]),
+  ] as [string, string][]));
   const actions: Record<string, ProjectAction[]> = { p1: [
     { id: 'setup', name: 'Worktree setup', command: 'cp "$HERDSMAN_PROJECT_ROOT/.env" .env\npnpm install', on_worktree_create: true },
     { id: 'dev', name: 'Dev server', command: 'pnpm dev', on_worktree_create: false },
@@ -438,7 +449,18 @@ export function installDevMock() {
         case 'github_accounts':
           return [{ login: 'personal-account', repositories: ['dev/herdsman'] }, { login: 'work-account', repositories: ['acme/api-server'] }];
         case 'project_skill_catalog':
-          return { sources: [{ id: 'shared', path: '~/herdsman/skills', available: true }], skills: [], enabled: [] };
+          return { sources: [{ id: 'shared', path: '/Users/dev/Library/herdsman/skills', available: true }], enabled: [], skills: MOCK_SKILLS.map((skill) => ({
+            ...skill, enabled: false, reason: null, name: skill.directory,
+            description: /^description: (.*)$/m.exec(fileContents.get(`${skill.path}/SKILL.md`)!)?.[1] ?? '',
+          })) };
+        case 'skill_files':
+          return [...fileContents.keys()].filter((path) => path.startsWith(`${a.path}/`))
+            .map((path) => ({ name: path.slice(path.lastIndexOf('/') + 1), path: path.slice(a.path.length + 1), directory: false }));
+        case 'skill_file_read':
+          return { text: fileContents.get(a.path), writable: true };
+        case 'skill_file_save':
+          fileContents.set(a.path, a.text);
+          return null;
         case 'project_skill_change':
           throw new Error('Managing skill sources requires the desktop app.');
         case 'mcp_catalog':

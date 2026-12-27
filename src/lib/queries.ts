@@ -1,4 +1,4 @@
-import { queryOptions, useQuery } from '@tanstack/react-query';
+import { queryOptions, useQuery, type QueryClient } from '@tanstack/react-query';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import type { PullRequestSnapshot } from '@/components/layout/PullRequests';
 import { api, errCode, errMsg } from './api';
@@ -101,3 +101,12 @@ export const useProjectSettings = (projectId: string) =>
   useQuery({ queryKey: qk.projectSettings(projectId), queryFn: () => api.projectSettingsGet(projectId), networkMode: 'always' });
 export const useProjectActions = (projectId: string) =>
   useQuery({ queryKey: qk.projectActions(projectId), queryFn: () => api.projectActionList(projectId) });
+
+/** After the user saved a file of the project, or one of a skill. */
+export function refreshSaved(qc: QueryClient, { skill }: { skill?: string }) {
+  void qc.invalidateQueries({ queryKey: ['files'] });
+  if (!skill) return;
+  void qc.invalidateQueries({ queryKey: ['project-skills'] });
+  // The skill can be one of all projects. Their chats ask for the commands when they open, or their menu.
+  void qc.invalidateQueries({ queryKey: ['model-catalog'], refetchType: 'none' });
+}

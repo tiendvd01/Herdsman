@@ -2,7 +2,7 @@ import { usePathLabel } from '@/lib/homePath';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { open } from '@tauri-apps/plugin-dialog';
-import { RefreshCw } from 'lucide-react';
+import { Pencil, RefreshCw } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
@@ -10,6 +10,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { api, errMsg, type ProjectSkillChange } from '@/lib/api';
+import { cn } from '@/lib/utils';
+import { skillsView, usePanelStore } from '@/stores/usePanelStore';
 
 export function ProjectSkillsSection({ projectId }: { projectId: string }) {
   const pathLabel = usePathLabel();
@@ -19,6 +21,10 @@ export function ProjectSkillsSection({ projectId }: { projectId: string }) {
   const [search, setSearch] = useState('');
   const [path, setPath] = useState('');
   const [pickerError, setPickerError] = useState('');
+  const edited = usePanelStore((s) => {
+    const file = s.panels[skillsView(projectId)]?.tabs[0];
+    return file?.kind === 'file' ? file.skill : undefined;
+  });
   const [remove, setRemove] = useState<{ sourceId: string; path: string; confirmed: string[]; names: string[] }>();
   const change = useMutation({
     mutationFn: (value: ProjectSkillChange) => api.projectSkillChange(projectId, value),
@@ -63,15 +69,25 @@ export function ProjectSkillsSection({ projectId }: { projectId: string }) {
           {rows?.length === 0 && <p className="text-sm text-muted-foreground">{term ? 'No matching skills.' : 'No skills found. Add a folder containing skill directories.'}</p>}
           <ul className="divide-y divide-border">
             {rows?.map((skill) => (
-              <li key={JSON.stringify([skill.source_id, skill.directory])} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-3">
+              <li key={JSON.stringify([skill.source_id, skill.directory])}
+                className={cn('group relative -mx-3 flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-3 py-3 hover:bg-accent', skill.path === edited && 'bg-selected hover:bg-selected')}>
                 <div className="flex min-w-40 flex-1 flex-col gap-0.5">
-                  <span className="break-words text-sm font-semibold">{skill.name}</span>
+                  <span className="flex items-center gap-1.5 text-sm font-semibold">
+                    {/* Its button takes the presses of the whole row. */}
+                    <button type="button" data-skill={skill.path} aria-label={`Edit ${skill.name}`} aria-current={skill.path === edited || undefined}
+                      className="min-w-0 break-words text-left outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring"
+                      onClick={() => usePanelStore.getState().openSkillFile(projectId, skill.path)}>
+                      {skill.name}
+                    </button>
+                    <Pencil aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground opacity-0 group-focus-within:opacity-100 group-hover:opacity-100" />
+                  </span>
                   {skill.description && <span className="text-xs text-muted-foreground">{skill.description}</span>}
                   <span className="font-mono text-xs break-all text-muted-foreground">{pathLabel(skill.path)}</span>
                   {skill.reason && <span className="text-xs text-muted-foreground">{skill.reason}</span>}
                 </div>
-                {skill.native ? <Badge variant="outline">{skill.global ? 'Claude global' : 'Claude project'} · Read only</Badge> : (
+                {skill.native ? <Badge variant="outline">{skill.global ? 'Claude global' : 'Claude project'}</Badge> : (
                   <Switch
+                    className="relative"
                     aria-label={`Enable ${skill.name}`}
                     checked={skill.enabled}
                     disabled={change.isPending || (!!skill.reason && !skill.enabled)}

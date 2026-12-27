@@ -5,6 +5,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader } from '@/components/ui/dialog';
 import { errMsg } from '@/lib/api';
+import { refreshSaved } from '@/lib/queries';
 import { isDirty, usePanelStore, type FileTab } from '@/stores/usePanelStore';
 
 export function UnsavedEditsDialog() {
@@ -30,7 +31,7 @@ function Question({ file, view, then }: { file: FileTab; view: string; then: () 
     setError('');
     try {
       await usePanelStore.getState().save(view, file.id);
-      void qc.invalidateQueries({ queryKey: ['files'] });
+      refreshSaved(qc, file);
       if (isDirty(usePanelStore.getState().panels[view]?.tabs.find(({ id }) => id === file.id))) throw new Error(`Save the latest edits to ${file.name} before closing.`);
       goOn();
     } catch (failure) {
