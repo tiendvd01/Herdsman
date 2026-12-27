@@ -322,7 +322,7 @@ export function Composer({
   onNeedResume,
   onSend,
   agentName = 'Agent',
-  branch,
+  place,
   forkRef,
   onJumpToCitation,
   launch,
@@ -347,7 +347,8 @@ export function Composer({
   onNeedResume?: () => Promise<void>;
   onSend?: () => void;
   agentName?: string;
-  branch?: ReactNode;
+  /** Where the agent works. */
+  place?: ReactNode;
   forkRef?: Ref<(throughSeq: number) => Promise<void>>;
   onJumpToCitation?: (citation: Citation) => void;
   /** Why nothing can be sent. The box shows it in place of its hint. */
@@ -950,7 +951,7 @@ export function Composer({
   return (
     // Collapsed, it shrinks after the requests and the task roster above, so a short window still shows the toolbar.
     // With a question it shares the room with them, because the question can scroll as well.
-    <div className={cn('flex min-h-0 flex-col gap-1.5', COLUMN, branch ? 'pb-2' : 'pb-6', expanded || asking ? 'shrink' : 'shrink-[0.0001]')}>
+    <div className={cn('flex min-h-0 flex-col gap-1.5', COLUMN, place ? 'pb-2' : 'pb-6', expanded || asking ? 'shrink' : 'shrink-[0.0001]')}>
       {!!queue?.entries.length && (
         <PromptQueue key={sessionId} queue={queue} shown={waitingId} sessionId={sessionId}
           blocked={working || stopping || queueUpdating || !!unavailable} updating={queueUpdating || !!unavailable} ended={!!onNeedResume}
@@ -1195,9 +1196,8 @@ export function Composer({
             </div>
           )}
         </div>
-        <PromptInputFooter className={launch && !starting ? 'items-end' : undefined}>
-          <div className={cn('-my-1 -ml-1 flex min-w-0 flex-1 items-center gap-0.5 px-1 py-1',
-            launch && !starting ? 'flex-wrap' : 'overflow-x-auto [scrollbar-width:none]')}>
+        <PromptInputFooter>
+          <div className="-my-1 -ml-1 flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto px-1 py-1 [scrollbar-width:none]">
             <input
               ref={fileRef}
               type="file"
@@ -1297,9 +1297,9 @@ export function Composer({
           )}
         </PromptInputFooter>
       </PromptInput>
-      {branch && (
-        <div className="flex min-w-0 shrink-0 items-center px-1 text-xs text-muted-foreground">
-          {branch}
+      {place && (
+        <div className="flex h-6 min-w-0 shrink-0 items-center gap-2 px-1 text-xs text-muted-foreground">
+          {place}
         </div>
       )}
     </div>

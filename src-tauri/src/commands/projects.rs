@@ -145,12 +145,6 @@ pub struct BranchInfo {
 }
 
 #[tauri::command]
-pub async fn project_checkout(st: St<'_>, project_id: String, session_id: Option<String>) -> AppResult<Option<git::Checkout>> {
-    let folder = super::files::file_root(&st.db.lock(), &project_id, session_id.as_deref())?;
-    Ok(git::checkout(Path::new(&folder.work_dir)).await)
-}
-
-#[tauri::command]
 pub async fn project_switch_branch(st: St<'_>, project_id: String, branch: String, session_id: Option<String>) -> AppResult<()> {
     let folder = super::files::file_root(&st.db.lock(), &project_id, session_id.as_deref())?;
     git::switch_branch(Path::new(&folder.work_dir), &branch).await

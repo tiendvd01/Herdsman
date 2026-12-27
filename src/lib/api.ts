@@ -554,8 +554,6 @@ export const api = {
     invoke<void>('git_push_branch', { projectId, sessionId, expectedBranch, expectedHead }),
   projectSwitchBranch: ({ projectId, sessionId }: FolderRef, branch: string) =>
     invoke<void>('project_switch_branch', { projectId, sessionId, branch }),
-  projectCheckout: ({ projectId, sessionId }: FolderRef) =>
-    invoke<{ kind: 'branch'; name: string } | { kind: 'detached' } | null>('project_checkout', { projectId, sessionId }),
 
   orchestrationWorkers: (sessionId: string) =>
     invoke<OrchestrationWorker[]>('orchestration_workers', { sessionId }),

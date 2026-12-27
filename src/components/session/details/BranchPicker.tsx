@@ -6,41 +6,13 @@ import { api, errMsg } from '@/lib/api';
 import { qk, sessionListQuery, sideChatsQuery } from '@/lib/queries';
 import type { Folder } from '@/lib/types';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
-import { Button } from '@/components/ui/button';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup,
   DropdownMenuRadioItem, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { toast } from '@/components/ui/toast';
 import { TruncatedText } from '@/components/ui/truncated-text';
-
-export function BranchLabel({ label }: { label: string }) {
-  return (
-    <span className="inline-flex min-w-0 items-center gap-1.5">
-      <GitBranch aria-hidden="true" className="size-3 shrink-0" />
-      <TruncatedText className="min-w-0 truncate">{label}</TruncatedText>
-    </span>
-  );
-}
-
-/** What is checked out in a folder. An agent or a terminal can change it, so it is read again while `watch` is on. */
-export function useCheckout(folder: Folder, watch: boolean) {
-  const { data, refetch } = useQuery({
-    queryKey: qk.projectCheckout(folder.path),
-    queryFn: () => api.projectCheckout(folder),
-    enabled: watch,
-    refetchInterval: 5000,
-  });
-  useEffect(() => {
-    if (!watch) return;
-    const refresh = () => { void refetch(); };
-    refresh();
-    window.addEventListener('focus', refresh);
-    return () => window.removeEventListener('focus', refresh);
-  }, [watch, refetch]);
-  const current = data?.kind === 'branch' ? data.name : undefined;
-  return { current, label: current ?? (data ? 'Detached HEAD' : null) };
-}
+import { DetailsRow } from './DetailsBlock';
 
 /** Switches the branch that is checked out in the project folder. */
 export function BranchPicker({ folder, label, current }: { folder: Folder; label: string; current?: string }) {
@@ -68,12 +40,10 @@ export function BranchPicker({ folder, label, current }: { folder: Folder; label
   const switchBranch = useMutation({
     mutationKey,
     mutationFn: (branch: string) => api.projectSwitchBranch(folder, branch),
-    onSuccess: async (_, name) => {
-      const queryKey = qk.projectCheckout(folder.path);
-      await qc.cancelQueries({ queryKey });
-      qc.setQueryData(queryKey, { kind: 'branch', name });
+    onSuccess: async () => {
       await Promise.all([
         qc.invalidateQueries({ queryKey: branchKey }),
+        qc.invalidateQueries({ queryKey: ['git-remote-status', folder.path] }),
         qc.invalidateQueries({ queryKey: ['files'] }),
         qc.invalidateQueries({ queryKey: ['git-history'] }),
         qc.invalidateQueries({ queryKey: ['projectFiles', folder.path] }),
@@ -107,13 +77,14 @@ export function BranchPicker({ folder, label, current }: { folder: Folder; label
     <>
       <DropdownMenu open={open} onOpenChange={setOpen}>
         <DropdownMenuTrigger asChild>
-          <Button ref={trigger} variant="muted" size="xs" className="-ml-1 h-6 max-w-full px-1"
-            aria-label={switching ? 'Switching branch' : `Switch branch (${label})`} disabled={switching}>
-            <BranchLabel label={label} />
-            <ChevronDown aria-hidden="true" className="size-3.5!" />
-          </Button>
+          <DetailsRow ref={trigger} aria-label={switching ? 'Switching branch' : `Switch branch of the project folder (${label})`} disabled={switching}>
+            <GitBranch aria-hidden="true" />
+            <TruncatedText className="min-w-0 flex-1 truncate text-left font-mono text-xs">{label}</TruncatedText>
+            <span className="shrink-0 text-xs text-muted-foreground">Project folder</span>
+            <ChevronDown aria-hidden="true" className="size-3.5! text-muted-foreground" />
+          </DetailsRow>
         </DropdownMenuTrigger>
-        <DropdownMenuContent side="top" aria-label="Local branches">
+        <DropdownMenuContent aria-label="Local branches">
           {branches.isPending && <DropdownMenuItem disabled>Loading branches…</DropdownMenuItem>}
           {branches.isError && (
             <DropdownMenuItem onSelect={(event) => {

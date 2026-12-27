@@ -1,10 +1,11 @@
 // Where a new session runs: the project folder, a worktree, or a new worktree for a new or an existing branch.
-import { useEffect, useId, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useState, type KeyboardEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, Folder, FolderGit2, GitBranch, GitCommitHorizontal, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input, Label } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { TruncatedText } from '@/components/ui/truncated-text';
 import { api } from '@/lib/api';
 import { qk, useProjectSettings, useWorktrees } from '@/lib/queries';
 import { folderName } from '@/lib/sessions';
@@ -22,6 +23,17 @@ const ICONS: Record<Choice['kind'], LucideIcon> = {
   project: Folder, new: FolderGit2, branch: GitBranch, worktree: GitBranch,
 };
 export const placeIcon = ({ kind }: Choice) => ICONS[kind];
+
+/** Where the agent works, as the line below the message box says it. */
+export function PlaceLabel({ icon: Icon, label }: { icon?: LucideIcon; label: string }) {
+  return (
+    <span className="inline-flex min-w-0 items-center gap-1.5">
+      {/* The same size in a button, so that nothing moves when the start takes the button away. */}
+      {Icon && <Icon aria-hidden="true" className="size-3! shrink-0" />}
+      <TruncatedText className="min-w-0 truncate">{label}</TruncatedText>
+    </span>
+  );
+}
 
 /**
  * What a choice means now: Git can have changed since the user made it. Without a choice the settings of the project count.
@@ -109,10 +121,9 @@ interface PickerProps {
 }
 
 export function PlacePicker({ where, disabled, open, onOpenChange, onChange }: PickerProps) {
-  const Icon = placeIcon(where.choice);
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
-      <Trigger label="Where to run:" text={where.label} disabled={disabled}><Icon aria-hidden="true" /></Trigger>
+      <Trigger label="Where to run:" text={where.label} icon={placeIcon(where.choice)} disabled={disabled} />
       <PopoverContent side="top" align="start" aria-label="Where to run" className="flex w-80 flex-col gap-2 p-3">
         {where.info && !where.info.is_repo
           ? <p className="text-sm">This project is not a Git repository. The agent works in the project folder.</p>
@@ -145,14 +156,13 @@ export function BasePicker({ where, disabled, open, onOpenChange, onChange }: Pi
   );
 }
 
-function Trigger({ label, text, disabled, children }: { label: string; text: string; disabled: boolean; children?: ReactNode }) {
+function Trigger({ label, text, icon, disabled }: { label: string; text: string; icon?: LucideIcon; disabled: boolean }) {
   return (
     <PopoverTrigger asChild>
-      <Button variant="ghost" size="xs" className="min-w-0 max-w-56 px-1.5" disabled={disabled}>
-        {children}
+      <Button variant="muted" size="xs" className="-ml-1 h-6 min-w-0 px-1" disabled={disabled}>
         <span className="sr-only">{label} </span>
-        <span className="truncate">{text}</span>
-        <ChevronDown aria-hidden="true" className="size-3.5! text-muted-foreground" />
+        <PlaceLabel icon={icon} label={text} />
+        <ChevronDown aria-hidden="true" className="size-3.5!" />
       </Button>
     </PopoverTrigger>
   );

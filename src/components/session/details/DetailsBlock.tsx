@@ -1,5 +1,5 @@
 // What the parts of the card "Thread details" are made of.
-import type { ReactNode } from 'react';
+import { forwardRef, type ReactNode } from 'react';
 import { Button, type ButtonProps } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useUiStore } from '@/stores/useUiStore';
@@ -21,9 +21,10 @@ export function DetailsBlock({ title, aside, children }: { title: string; aside?
 export const detailsLine = 'flex min-h-8 min-w-0 items-center gap-2 px-2 text-sm [&>svg]:size-4 [&>svg]:shrink-0';
 
 /** A line that shows something else when it is pressed. */
-export function DetailsRow({ className, ...props }: ButtonProps) {
-  return <Button variant="ghost" size="sm" className={cn('w-full min-w-0 justify-start gap-2 px-2 text-sm font-normal', className)} {...props} />;
-}
+export const DetailsRow = forwardRef<HTMLButtonElement, ButtonProps>(({ className, ...props }, ref) => (
+  <Button ref={ref} variant="ghost" size="sm" className={cn('w-full min-w-0 justify-start gap-2 px-2 text-sm font-normal', className)} {...props} />
+));
+DetailsRow.displayName = 'DetailsRow';
 
 /** Something else comes on view: details that lie over the conversation go, and those beside it stay. */
 export const leaveDetails = () => useUiStore.getState().setDetailsOver(false);

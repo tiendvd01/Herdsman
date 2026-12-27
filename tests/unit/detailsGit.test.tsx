@@ -81,6 +81,24 @@ it('shows no pull request that the account can no longer read', async () => {
   expect(screen.queryByRole('button', { name: /pull request/ })).toBeNull();
 });
 
+it('switches the branch of the project folder, and shows the new one', async () => {
+  const inProject = { ...published, branch: 'main', writable: false };
+  vi.spyOn(api, 'gitBranches').mockResolvedValue({ is_repo: true, branches: ['main', 'develop', 'login'], checked_out: ['main', 'login'], current: 'main', default_branch: 'main', default_base: 'main' });
+  vi.spyOn(api, 'sessionCheckoutPeers').mockResolvedValue([]);
+  client.setQueryDefaults(qk.allSessions, { staleTime: Infinity });
+  for (const queryKey of [qk.sessionList, qk.sideChats]) client.setQueryData(queryKey, []);
+  vi.spyOn(api, 'projectSwitchBranch').mockImplementation(async (_, branch) => {
+    vi.mocked(api.gitRemoteStatus).mockResolvedValue({ ...inProject, branch });
+  });
+  mount(inProject);
+  fireEvent.keyDown(await screen.findByRole('button', { name: 'Switch branch of the project folder (main)' }), { key: 'Enter' });
+  // A branch of a worktree cannot be checked out here too.
+  expect((await screen.findByRole('menuitemradio', { name: /login/ })).getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(screen.getByRole('menuitemradio', { name: 'develop' }));
+  expect(await screen.findByRole('button', { name: 'Switch branch of the project folder (develop)' })).toBeTruthy();
+  expect(api.projectSwitchBranch).toHaveBeenCalledExactlyOnceWith(folder, 'develop');
+});
+
 it('shows a commit without a branch', async () => {
   mount({ ...published, branch: null, upstream: null, ahead: null, behind: null }, [pull(12, 'OPEN')]);
   expect(await screen.findByText('Detached HEAD')).toBeTruthy();
@@ -112,8 +130,8 @@ it.each([
 ])('says "%s" without offering a push', async (text, status) => {
   mount({ ...published, ...status });
   expect(await screen.findByText(text)).toBeTruthy();
-  expect(!!screen.queryByText('Project folder')).toBe('writable' in status);
-  expect(screen.queryByRole('button')).toBeNull();
+  // Only the project folder can switch its branch.
+  expect(screen.queryAllByRole('button').map((button) => button.textContent)).toEqual('writable' in status ? ['featureProject folder'] : []);
 });
 
 it('shows why the remote refused a push and keeps the commits', async () => {
