@@ -1,6 +1,7 @@
 use crate::{
     agent_runtime::Runtime,
     error::{AppError, AppResult},
+    project_files,
     state::AppState,
     store,
 };
@@ -10,7 +11,7 @@ use std::{
     collections::HashSet,
     fs,
     io::Read,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     process::Command,
     sync::Arc,
 };
@@ -230,10 +231,13 @@ fn scan(source: &Source, native: bool) -> (bool, Vec<Skill>) {
                 {
                     skill.description = description.trim().to_owned();
                 }
-                if !valid_name(&skill.name) || !valid_name(&directory) {
-                    skill.reason = Some("Invalid skill name".into());
-                } else if skill.description.is_empty() && !native {
-                    skill.reason = Some("Missing skill description".into());
+                // Claude loads its own skills by their folders, whatever they are called.
+                if !native {
+                    if !valid_name(&skill.name) || !valid_name(&directory) {
+                        skill.reason = Some("Invalid skill name".into());
+                    } else if skill.description.is_empty() {
+                        skill.reason = Some("Missing skill description".into());
+                    }
                 }
             }
             Err(error) if !native || !skill.path.join("SKILL.md").is_file() => {
@@ -363,6 +367,64 @@ pub async fn project_skill_change(
         blocking(move || apply_change(config, change, &data, Path::new(&project.path))).await?;
     let next = serde_json::to_string(&updated)?;
     save_config(&st.db.lock(), &project_id, raw.as_deref(), &next)
+}
+
+/// The folder of the skill that has this path, and the rest of the path. The frontend gets no other files here.
+fn skill_file(data: &Path, cwd: &Path, home: Option<&Path>, config: &Config, path: &Path) -> AppResult<(PathBuf, String)> {
+    native_sources(cwd, home)
+        .into_iter()
+        .map(|source| source.path)
+        .chain(std::iter::once(data.join("skills")))
+        .chain(config.sources.iter().map(|source| source.path.clone()))
+        .find_map(|source| {
+            let mut rest = path.strip_prefix(&source).ok()?.components();
+            let Component::Normal(directory) = rest.next()? else {
+                return None;
+            };
+            let root = source.join(directory);
+            let relative = rest.as_path().to_str()?.to_owned();
+            root.join("SKILL.md").is_file().then_some((root, relative))
+        })
+        .ok_or_else(|| AppError::new("skill_unavailable", "This file is not in a skill of this project."))
+}
+
+async fn in_skill<T: Send + 'static>(
+    st: &AppState,
+    project_id: &str,
+    path: String,
+    run: impl FnOnce(&Path, &str) -> AppResult<T> + Send + 'static,
+) -> AppResult<T> {
+    let (project, raw) = read_config(st, project_id)?;
+    let data = st.data_dir.clone();
+    blocking(move || {
+        // The page shows the skills of the default folder.
+        let home = Runtime::Claude.default_home();
+        let config = decode(raw.as_deref())?;
+        let (root, relative) = skill_file(&data, Path::new(&project.path), home.as_deref(), &config, Path::new(&path))?;
+        run(&root, &relative)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn skill_files(st: tauri::State<'_, Arc<AppState>>, project_id: String, path: String) -> AppResult<Vec<project_files::Entry>> {
+    in_skill(&st, &project_id, path, |root, _| project_files::quick_search(root, "")).await
+}
+
+#[tauri::command]
+pub async fn skill_file_read(st: tauri::State<'_, Arc<AppState>>, project_id: String, path: String) -> AppResult<project_files::Document> {
+    in_skill(&st, &project_id, path, project_files::read).await
+}
+
+#[tauri::command]
+pub async fn skill_file_save(
+    st: tauri::State<'_, Arc<AppState>>,
+    project_id: String,
+    path: String,
+    baseline: String,
+    text: String,
+) -> AppResult<()> {
+    in_skill(&st, &project_id, path, move |root, relative| project_files::save(root, relative, &baseline, &text)).await
 }
 
 fn save_config(
@@ -786,6 +848,50 @@ mod tests {
         crate::session_metadata::write(&st.session_dir(&restored.id), &meta).unwrap();
         assert_eq!(crate::agent::spawn_sidecar(&st, &restored).await.unwrap_err().code, "hc_missing");
         assert!(!plugin.exists(), "the skills of the account that failed do not stay");
+    }
+
+    #[test]
+    fn only_files_of_listed_skills_can_be_changed() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let (data, cwd, home) = (root.join("data"), root.join("project"), root.join("home"));
+        fs::create_dir_all(&cwd).unwrap();
+        fs::create_dir_all(home.join("skills/no-skill")).unwrap();
+        fs::write(home.join("skills/no-skill/notes.md"), "NOTES").unwrap();
+        fs::write(home.join("settings.json"), "{}").unwrap();
+        let original = write_skill(&root.join("elsewhere"), "linked", "BODY");
+        fs::create_dir(original.join("assets")).unwrap();
+        fs::write(original.join("assets/epic.md"), "EPIC").unwrap();
+        std::os::unix::fs::symlink(&original, home.join("skills/linked")).unwrap();
+        write_skill(&root.join("added"), "own", "BODY");
+        let config = Config { sources: vec![Source { id: "a-source".into(), path: root.join("added") }], enabled: vec![] };
+        let find = |path: PathBuf| skill_file(&data, &cwd, Some(&home), &config, &path);
+
+        let (folder, file) = find(home.join("skills/linked/assets/epic.md")).unwrap();
+        assert_eq!(file, "assets/epic.md");
+        project_files::save(&folder, &file, "EPIC", "CHANGED").unwrap();
+        assert_eq!(fs::read_to_string(original.join("assets/epic.md")).unwrap(), "CHANGED");
+        assert!(home.join("skills/linked").symlink_metadata().unwrap().is_symlink(), "the link stays");
+        assert_eq!(project_files::quick_search(&folder, "").unwrap().len(), 2);
+        assert!(find(root.join("added/own/SKILL.md")).is_ok());
+
+        for outside in ["home/settings.json", "home/skills/no-skill/notes.md", "home/skills/../settings.json", "elsewhere/linked/SKILL.md"] {
+            assert!(find(root.join(outside)).is_err(), "{outside}");
+        }
+        let (folder, file) = find(home.join("skills/linked/../../settings.json")).unwrap();
+        assert!(project_files::read(&folder, &file).is_err());
+        assert!(project_files::save(&folder, &file, "{}", "CHANGED").is_err());
+    }
+
+    #[test]
+    fn a_skill_of_claude_stays_in_the_list_with_a_name_it_cannot_have_here() {
+        let temp = tempfile::tempdir().unwrap();
+        let folder = write_skill(&temp.path().join("skills"), "loop", "BODY");
+        fs::write(folder.join("SKILL.md"), "---\nname: stitch::loop\ndescription: Fixture\n---\n").unwrap();
+        let source = Source { id: "native:user".into(), path: temp.path().join("skills") };
+        let listed = scan(&source, true).1;
+        assert_eq!((listed[0].name.as_str(), &listed[0].reason), ("stitch::loop", &None));
+        assert!(scan(&source, false).1[0].reason.is_some());
     }
 
     #[test]

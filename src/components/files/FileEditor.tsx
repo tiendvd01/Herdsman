@@ -19,6 +19,7 @@ import { Markdown } from '@/components/conversation/Markdown';
 import { toast } from '@/components/ui/toast';
 import { api, errMsg } from '@/lib/api';
 import type { FolderRef } from '@/lib/types';
+import { refreshSaved } from '@/lib/queries';
 import { cn } from '@/lib/utils';
 import { isDirty, usePanelStore, type FileTab } from '@/stores/usePanelStore';
 import { useUiStore } from '@/stores/useUiStore';
@@ -70,7 +71,7 @@ export function FileEditor({ view, file, folder, controls }: { view: string; fil
     save: async () => {
       try {
         await usePanelStore.getState().save(view, file.id);
-        void qc.invalidateQueries({ queryKey: ['files'] });
+        refreshSaved(qc, file);
         return true;
       } catch (error) {
         toast(errMsg(error), 'error');
@@ -179,6 +180,8 @@ export function FileEditor({ view, file, folder, controls }: { view: string; fil
         // Vim moves in a file that cannot be changed, for which it needs the focus.
         EditorView.editable.of(writable || vim),
         EditorView.contentAttributes.of({ 'aria-label': 'File contents', spellcheck: 'false' }),
+        // The description of a skill is one long line.
+        file.skill ? EditorView.lineWrapping : [],
         lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(),
         search({ top: true }), history(), language.of([]), syntaxHighlighting(codeHighlightStyle), hover?.extensions ?? [],
         keymap.of([{ key: 'Mod-s', run: () => { if (writable) void commands.current.save(); return true; } }, ...searchKeymap.filter(({ key }) => !key?.includes('Mod-g')), ...defaultKeymap, ...historyKeymap]),

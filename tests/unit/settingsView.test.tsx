@@ -92,7 +92,7 @@ describe('SettingsDialog', () => {
     expect(within(list).getByText('Disconnected')).toBeTruthy();
   });
 
-  it('manages skills for the selected project and shows native skills as read only', async () => {
+  it('manages skills for the selected project and offers no switch for the skills of Claude', async () => {
     const managed = { source_id: 'shared', directory: 'review', name: 'Review', path: '/shared/review', description: 'Review changes', enabled: false, native: false, global: false, reason: null };
     vi.mocked(api.projectSkillCatalog).mockResolvedValue({
       sources: [{ id: 'shared', path: '/shared', available: true }],
@@ -106,7 +106,7 @@ describe('SettingsDialog', () => {
     client.setQueryData(['model-catalog', 'beta', 'claude'], { models: [], commands: [] });
     render(<ProjectSkillsSection projectId="beta" />, client);
     await waitFor(() => expect(api.projectSkillCatalog).toHaveBeenCalledWith('beta'));
-    expect(await screen.findByText('Claude project · Read only')).toBeTruthy();
+    expect(await screen.findByText('Claude project')).toBeTruthy();
     expect(screen.queryByRole('switch', { name: 'Enable Build' })).toBeNull();
     fireEvent.click(screen.getByRole('switch', { name: 'Enable Review' }));
     await waitFor(() => expect(api.projectSkillChange).toHaveBeenCalledWith('beta', {

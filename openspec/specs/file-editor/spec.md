@@ -2,9 +2,28 @@
 
 ## Purpose
 
-Defines how the user edits the text of a file in the side panel: the keys of Vim that they can turn on, how these save and close a file, and which part of the typing reaches the text.
+Defines how the user edits the text of a file in the side panel and of a skill: the keys of Vim that they can turn on, how these save and close a file, and which part of the typing reaches the text.
 
 ## Requirements
+
+### Requirement: Skills are edited where they are listed
+The Skills screen SHALL open the text of a skill for editing when the user presses its row, also of a skill of Claude and of a global one, which all projects share. The editor SHALL be the one of files, with the focus in the text, and SHALL wrap long lines. When the skill has other files, the editor SHALL list them. It SHALL hold one file at a time, and SHALL ask about unsaved edits before another one takes its place. After a save the list SHALL show the name and the description that the file has now. The app SHALL NOT change files outside of the skills in the list.
+
+#### Scenario: Edit a global skill
+- **WHEN** the user presses a global skill, changes its description and saves
+- **THEN** the file in the config folder of Claude has the change, and the list shows the new description
+
+#### Scenario: Go to another skill with unsaved edits
+- **WHEN** a skill has unsaved edits and the user presses another one
+- **THEN** the app asks whether to save or discard them, and after "Cancel" the first skill stays open with its edits
+
+#### Scenario: Skill that is a link
+- **WHEN** the folder of a skill is a link to a folder elsewhere and the user saves the skill
+- **THEN** the file in that folder has the change, and the link stays
+
+#### Scenario: Name that Herdsman would not accept
+- **WHEN** the user gives a skill of Claude a name with a colon and saves
+- **THEN** the skill stays in the list
 
 ### Requirement: Vim keys are a choice of the user
 Settings SHALL offer Vim keys for the editor of files, off until the user turns them on. The choice SHALL apply at once, also to a file that is open, and SHALL last after a restart. Unsaved edits SHALL stay.
