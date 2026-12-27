@@ -30,7 +30,7 @@ export function DetailsAgents({ session }: { session: Session }) {
   const endedWorkers = workers.filter(isEndedWorker);
   const hasWorkers = activeWorkers.length + endedWorkers.length > 0;
   if (!hasWorkers && !chats.length && !groups.some(({ entries }) => entries.length)) return null;
-  const active = activeWorkers.length + activeTasks.length + robots.filter((robot) => robot === 'working' || robot === 'blocked').length;
+  const active = activeWorkers.length + activeTasks.length + robots.filter((robot) => ['working', 'waiting', 'blocked'].includes(robot)).length;
 
   return (
     <DetailsBlock title="Agents" aside={active > 0 && `${active} active`}>

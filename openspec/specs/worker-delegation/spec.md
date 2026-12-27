@@ -42,6 +42,13 @@ The system MUST NOT give a worker's agent the instructions on conducting workers
 - **WHEN** the user resumes the session of a worker
 - **THEN** its agent does not get the instructions either
 
+### Requirement: A session has at most ten active workers
+A session SHALL have at most ten workers that have not ended. The system SHALL refuse a further one until one of them ends, and the instructions of the agent SHALL name this limit.
+
+#### Scenario: Eleventh worker
+- **WHEN** ten workers of a session are active and its agent starts another one
+- **THEN** the start is refused with the reason, and it works once one of the ten has ended
+
 ### Requirement: The agent decides when to start workers
 The instructions SHALL tell the agent to do small and sequential work itself, and to start workers without being asked when a task has independent parts that each need real work, needs a fresh view, or can run beside the conversation. A request of the user to use a worker, or not to use one, SHALL take precedence.
 

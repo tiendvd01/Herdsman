@@ -296,6 +296,8 @@ pub struct Session {
     pub completed_at: Option<i64>,
     /// While its agent works: the start of the turn, without the waits for the user. From the log of the session.
     pub working_since: Option<i64>,
+    /// Its status is `working`, but only for its background commands: the turn is over. From the log of the session.
+    pub waiting: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub completion_seq: Option<u64>,
     /// Herdsman ended its idle agent, and a message starts it again. From the log of the session.
@@ -336,6 +338,7 @@ fn s_row(r: &Row) -> rusqlite::Result<Session> {
         side_of: r.get(24)?,
         completed_at: None,
         working_since: None,
+        waiting: false,
         completion_seq: None,
         asleep: false,
     })

@@ -16,7 +16,7 @@ import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator } from '@/co
 import { Input } from '@/components/ui/input';
 import { OverlayScrollbarX } from '@/components/ui/overlay-scrollbar';
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { StatusDot } from '@/components/ui/status-dot';
+import { StatusDot, type RobotState } from '@/components/ui/status-dot';
 import { toast } from '@/components/ui/toast';
 import { ShortcutHint, Tooltip } from '@/components/ui/tooltip';
 import { TruncatedText } from '@/components/ui/truncated-text';
@@ -28,11 +28,11 @@ import { IS_MAC, TRAFFIC_LIGHTS_PAD } from '@/lib/platform';
 import { qk, useProjects, useSessionList, useSideChats } from '@/lib/queries';
 import { useSessionOnView, useView } from '@/lib/sessions';
 import { focusMessageBox, toggleDetails, toggleSidebar } from '@/lib/sidebarShortcuts';
-import type { Project, Session, SessionStatus } from '@/lib/types';
+import type { Project, Session } from '@/lib/types';
 import { useDetailsBeside, useDetailsFit, useLayoutWidths, usePanelShows } from '@/lib/useLayoutWidths';
 import { readProjectOrder, useNavigationOrder } from '@/lib/useNavigationOrder';
 import { cn } from '@/lib/utils';
-import { shownStatus, useUiStore } from '@/stores/useUiStore';
+import { robotState, useUiStore } from '@/stores/useUiStore';
 
 const selectProject = (id: string) => useUiStore.getState().selectProject(id);
 
@@ -200,7 +200,7 @@ function ProjectTab({ project, selected, tabStop, reorder, sessions, closing, on
             )}
             <TruncatedText className="min-w-0 truncate">{project.name}</TruncatedText>
             {' '}
-            <Attention states={sessions.map((session) => shownStatus(session, statuses[session.id], viewed[session.id]))} />
+            <Attention states={sessions.map((session) => robotState(session, statuses[session.id], viewed[session.id]))} />
           </button>
           <Button variant="ghost" size="icon-sm" className="size-6 shrink-0 focus-visible:ring-inset focus-visible:ring-offset-0 [&_svg]:size-3"
             aria-label={`Close project ${project.name}`} tabIndex={tabStop ? 0 : -1} disabled={closing} onClick={() => onClose(project)}>
@@ -229,12 +229,12 @@ function ProjectTab({ project, selected, tabStop, reorder, sessions, closing, on
   );
 }
 
-const ATTENTION = { working: 'A thread is working', error: 'A thread has failed', done: 'A thread has finished' };
+const ATTENTION = { working: 'A thread is working', waiting: 'A thread waits for a background task', error: 'A thread has failed', done: 'A thread has finished' };
 
 /** The most urgent state of the sessions of a project. */
-function Attention({ states }: { states: SessionStatus[] }) {
+function Attention({ states }: { states: RobotState[] }) {
   const waiting = states.filter((state) => state === 'blocked').length;
-  const status = (['working', 'error', 'done'] as const).find((state) => states.includes(state));
+  const status = (['working', 'waiting', 'error', 'done'] as const).find((state) => states.includes(state));
   return (
     // Its place opens and closes, so that the tabs after it do not jump.
     <span className={cn('flex shrink-0 justify-center transition-[width,margin] motion-reduce:transition-none', waiting || status ? 'w-5' : '-ml-1.5 w-0')}>

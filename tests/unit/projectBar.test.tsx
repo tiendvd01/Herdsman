@@ -339,6 +339,7 @@ it.each<[string, Partial<Session>[], string | RegExp | null]>([
   ['how many wait, before one that works', [{ status: 'blocked' }, { status: 'working' }, { status: 'blocked' }, { status: 'error' }], '2 threads wait for an answer'],
   ['that one waits', [{ status: 'blocked' }], '1 thread waits for an answer'],
   ['that one works, before a result', [{ status: 'working' }, { completion_seq: 3 }], 'A thread is working'],
+  ['that one waits for a background task, before a result', [{ status: 'working', waiting: true }, { completion_seq: 3 }], 'A thread waits for a background task'],
   ['that one has failed', [{ status: 'error' }, { completion_seq: 3 }], 'A thread has failed'],
   ['that one has finished', [{ completion_seq: 3 }, {}], 'A thread has finished'],
   ['that a side chat waits', [{}, { side_of: 's0', status: 'blocked' }], '1 thread waits for an answer'],

@@ -261,6 +261,15 @@ it.each([
   expect(screen.queryByRole('button', { name: /^(Send|Queue message)$/ })).toBeNull();
 });
 
+it('sends a message right away while the agent only waits for a background task', () => {
+  useSessionStore.getState().applyEvents('s1', [{ type: 'status', state: 'working', kind: 'turn_complete', waiting: true, seq: 1, ts: 1 }]);
+  renderComposer('working');
+  expect(box().placeholder).toBe('Agent is waiting for a background task — your message will be sent right away…');
+  fireEvent.change(box(), { target: { value: 'Next' } });
+  expect(screen.getByRole('button', { name: 'Send' })).toBeTruthy();
+  fireEvent.change(box(), { target: { value: '' } });
+});
+
 it('stops from the separate Stop button, keeps the draft and returns focus to the message box', async () => {
   const view = renderComposer('working');
   fireEvent.change(box(), { target: { value: 'Keep this' } });

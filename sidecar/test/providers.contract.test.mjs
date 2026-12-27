@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -157,4 +158,34 @@ test('a Codex that cannot start says why, and one without an account says where 
 
   fs.writeFileSync(path.join(home, 'account.json'), JSON.stringify({ account: null, requiresOpenaiAuth: true }));
   assert.deepEqual(await start('signed-out', binary), ['Codex is not signed in. Sign in under Settings → Providers.']);
+});
+
+test('an agent waits while only a background command runs, and works in the turn after it', { timeout: 30_000 }, async (t) => {
+  const dataDir = directory(t);
+  const sidecar = await startSidecar({
+    dataDir, cwd: dataDir, engine: 'claude', binary: fakeCli(dataDir, 'claude'), env: { ...process.env, CLAUDE_CONFIG_DIR: dataDir },
+  });
+  const client = await Client.connect(sidecar.sock);
+  const status = (after, state, waiting) => client.waitFor((event) => event.type === 'status' && event.seq > after
+    && event.state === state && event.waiting === waiting, 10_000);
+  try {
+    await client.hello();
+    await client.subscribe();
+    client.send({ cmd: 'queue_prompt', id: randomUUID(), text: 'serve' });
+    const waits = await status(0, 'working', true);
+    assert.equal(waits.kind, 'turn_complete');
+
+    // A message does not wait for the command.
+    client.send({ cmd: 'queue_prompt', id: randomUUID(), text: 'hello' });
+    const works = await status(waits.seq, 'working', undefined);
+    const again = await status(works.seq, 'working', true);
+
+    fs.writeFileSync(path.join(dataDir, 'release'), '');
+    const own = await status(again.seq, 'working', undefined);
+    assert.ok(client.events.some(({ type, text, seq }) => type === 'user_message' && text === 'hello' && seq < again.seq));
+    assert.ok(!client.events.some(({ type, seq }) => type === 'user_message' && seq > again.seq && seq < own.seq));
+  } finally {
+    client.close();
+    await sidecar.stop();
+  }
 });

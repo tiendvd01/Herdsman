@@ -173,10 +173,12 @@ function emit(type, fields = {}, { live = false } = {}) {
 
 function publishStatus(kind) {
   // Shells keep the session visibly active while the prompt queue follows the agent turn.
-  const state = status === 'idle' && shellRunning ? 'working' : status;
-  if (publishedStatus === state && !kind) return;
-  emit('status', { state, kind: kind ?? null });
-  publishedStatus = state;
+  const waiting = status === 'idle' && shellRunning;
+  const published = waiting ? 'waiting' : status;
+  if (publishedStatus === published && !kind) return;
+  const state = waiting ? 'working' : status;
+  emit('status', { state, kind: kind ?? null, ...(waiting && { waiting }) });
+  publishedStatus = published;
   reportStatus(state, { kind });
 }
 

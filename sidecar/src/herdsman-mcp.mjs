@@ -41,7 +41,7 @@ const tools = [
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
   tool('worker_start',
-    'Start one supervised agent (a worker) in a new worktree from the committed tip of the current branch. Up to two can be active. Provide a self-contained task and a stable request ID. Reuse the same request ID if a response is lost. Returns the dispatch immediately. Herdsman wakes this thread when the worker finishes, so end the turn instead of waiting.',
+    'Start one supervised agent (a worker) in a new worktree from the committed tip of the current branch. Up to ten can be active. Provide a self-contained task and a stable request ID. Reuse the same request ID if a response is lost. Returns the dispatch immediately. Herdsman wakes this thread when the worker finishes, so end the turn instead of waiting.',
     {
       request_id: { type: 'string', maxLength: 100 },
       title: { type: 'string', maxLength: 100 },

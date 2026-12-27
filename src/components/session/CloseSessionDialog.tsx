@@ -85,7 +85,7 @@ function Question({ session, deleting, worker }: { session: Session; deleting: b
       busy={close.isPending || (deleteWorktree && dirty.isFetching) || branch.isFetching}
       title={`${deleting ? 'Delete' : 'Settle'} “${sessionTitle(session)}”?`}
       description={[
-        active && `The agent ${state === 'working' ? 'is working' : 'waits for your answer'} and will be stopped.`,
+        active && `The agent ${state === 'blocked' ? 'waits for your answer' : session.waiting ? 'waits for a background task' : 'is working'} and will be stopped.`,
         activeAside > 0 && (activeAside === 1 ? 'A side chat is still going on and ends too.' : `${activeAside} side chats are still going on and end too.`),
         last && !worker && 'No other thread works in this worktree.',
         worker ? 'Its thread, worktree and branch are deleted, and you cannot undo it.' : deleting ? 'The thread and its side chats are deleted from Herdsman, and you cannot undo it. The agent keeps its own transcript.'

@@ -62,6 +62,8 @@ export interface SessionView extends Partial<Agent> {
   asked?: { id: string; seq: number; questions: UserQuestion[] }[];
   mode: PermissionMode | null;
   status: SessionStatus | null;
+  /** The turn is over and only its background commands go on, with the status `working`. */
+  waiting?: boolean;
   turnStartedAt: number | null;
   /** The end of the last turn, also of one that was stopped or failed. */
   turnEndedAt?: number;
@@ -444,6 +446,9 @@ export function applyEvent(v: SessionView, ev: AgentEvent) {
       break;
     case 'status':
       v.status = ev.state;
+      // The next turn starts here, not with the wait before it.
+      if (v.waiting && !ev.waiting) v.turnStartedAt = null;
+      v.waiting = ev.waiting;
       v.asleep = ev.state === 'done' && ev.kind === 'asleep';
       if (ev.state === 'working') {
         delete v.suggestion;

@@ -73,6 +73,24 @@ it.each(['Claude', 'Codex'])('shows and restores live elapsed time for %s', (age
   expect(screen.getByText('Working (0s)')).toBeTruthy();
 });
 
+it('says that it waits while only a background command runs, and counts the next turn on its own', () => {
+  vi.useFakeTimers();
+  const ts = Date.now();
+  const store = useSessionStore.getState();
+  const start = { type: 'status', state: 'working', kind: null } as const;
+  store.applyEvents('session', [
+    { ...start, seq: 1, ts },
+    { type: 'turn_end', seq: 2, ts, interrupted: false, duration_ms: 10 },
+    { ...start, kind: 'turn_complete', waiting: true, seq: 3, ts },
+  ]);
+  render(<MessageList sessionId="session" working agentName="Claude" />);
+  expect(screen.getByText('Waiting (0s)')).toBeTruthy();
+  act(() => vi.advanceTimersByTime(5000));
+  expect(screen.getByText('Waiting (5s)')).toBeTruthy();
+  act(() => store.applyEvents('session', [{ ...start, seq: 4, ts: Date.now() }]));
+  expect(screen.getByText('Working (0s)')).toBeTruthy();
+});
+
 it('shows each message time and omits the standalone completion line', () => {
   const promptTime = new Date(2026, 10, 29, 13, 22);
   const replyTime = new Date(2026, 10, 29, 13, 23);

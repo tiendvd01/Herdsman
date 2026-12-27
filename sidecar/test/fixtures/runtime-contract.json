@@ -59,6 +59,7 @@
     { "value": { "type": "future_activity", "seq": 3, "ts": 30, "required": true }, "disposition": "unsupported" },
     { "value": { "type": "future_activity", "ts": 30 }, "disposition": "invalid" },
     { "value": { "type": "status", "seq": 4, "ts": 40, "state": "done" }, "disposition": "known" },
+    { "value": { "type": "status", "seq": 4, "ts": 40, "state": "working", "kind": "turn_complete", "waiting": true }, "disposition": "known" },
     { "value": { "type": "status", "seq": 4, "ts": 40, "state": "ready" }, "disposition": "invalid" }
   ]
 }

@@ -253,6 +253,24 @@ describe('rows', () => {
     expect((await row('First')).getByText('5m')).toBeTruthy();
   });
 
+  it('tells an agent that waits for a background task from one that works', async () => {
+    list({ title: 'First', status: 'working', waiting: true });
+    sessions[0].working_since = Date.now() - 125_000;
+    renderSidebar();
+    const marked = async (name: string) => !!(await row('First')).queryByRole('img', { name });
+    await title('First');
+    expect(await marked('Waiting for a background task')).toBe(true);
+    expect((await row('First')).getByText('Waiting')).toBeTruthy();
+    expect((await row('First')).getByText(/^2m \ds$/)).toBeTruthy();
+    // It goes on in the background, so it stays in the Working shelf.
+    expect(screen.getByRole('button', { name: 'Working 1' })).toBeTruthy();
+
+    sessions[0] = { ...sessions[0], waiting: false };
+    void refresh();
+    await waitFor(async () => expect(await marked('Working')).toBe(true));
+    expect((await row('First')).queryByText('Waiting')).toBeNull();
+  });
+
   it('keeps the mark of a turn that the user has not seen when the session sleeps', async () => {
     list({ title: 'First' });
     renderSidebar();

@@ -1221,6 +1221,7 @@ function StreamRow({ transcript, sessionId, visible, show, working, starting, af
   const startedAt = useSessionStore((s) => transcript ? undefined : s.sessions[sessionId]?.turnStartedAt);
   const workedMs = useSessionStore((s) => transcript ? undefined : s.sessions[sessionId]?.turnWorkedMs);
   const blocked = useSessionStore((s) => !transcript && s.sessions[sessionId]?.status === 'blocked');
+  const waiting = useSessionStore((s) => !transcript && !!s.sessions[sessionId]?.waiting);
   const outputTokens = useSessionStore((s) => transcript ? undefined : s.sessions[sessionId]?.turnOutputTokens);
   // The list folds away once the agent works, with its last step done.
   const steps = useRef(starting?.steps);
@@ -1242,9 +1243,9 @@ function StreamRow({ transcript, sessionId, visible, show, working, starting, af
         )}
         {(working || starting) && (
           <StatusLine starting={!!starting}>
-            <StatusDot status={blocked ? 'blocked' : 'working'} label="" className="size-5" />
-            <span key={String(blocked)} className={blocked ? 'appear' : undefined}>
-              {blocked ? 'Waiting for input' : working ? 'Working' : starting?.label}
+            <StatusDot status={blocked ? 'blocked' : waiting ? 'waiting' : 'working'} label="" className="size-5" />
+            <span key={`${blocked} ${waiting}`} className={blocked || waiting ? 'appear' : undefined}>
+              {blocked ? 'Waiting for input' : waiting ? 'Waiting' : working ? 'Working' : starting?.label}
               {working && (startedAt != null || workedMs != null) && (
                 <WorkingDetails key={`${sessionId}:${startedAt}`} startedAt={startedAt ?? null} workedMs={workedMs ?? 0} outputTokens={outputTokens} />
               )}

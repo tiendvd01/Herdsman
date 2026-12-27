@@ -494,8 +494,12 @@ function completionKey(session: Session, live?: LiveStatus): string | undefined 
   if (seq !== undefined) return `turn:${seq}`;
 }
 
-/** The robot of a session: like the state that its row shows, with an idle agent that sleeps. */
+/** A session whose turn is over while its background commands go on. */
+export const isWaiting = (session: Session, live?: LiveStatus) => !!session.waiting && (live?.state ?? session.status) === 'working';
+
+/** The robot of a session: like the state that its row shows, with an idle agent that sleeps and a working one that only waits. */
 export function robotState(session: Session, live?: LiveStatus, viewed?: string): RobotState {
+  if (isWaiting(session, live)) return 'waiting';
   const shown = shownStatus(session, live, viewed);
   return shown === 'idle' && isAsleep(session, live) ? 'asleep' : shown;
 }

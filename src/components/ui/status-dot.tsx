@@ -3,13 +3,14 @@ import { useState } from 'react';
 import { cn } from '@/lib/utils';
 import type { SessionStatus } from '@/lib/types';
 
-/** A sleeping agent is an idle one whose process ended. */
-export type RobotState = SessionStatus | 'asleep';
+/** A sleeping agent is an idle one whose process ended. A waiting one has ended its turn while its background commands go on. */
+export type RobotState = SessionStatus | 'asleep' | 'waiting';
 
 export const HEAD: Record<RobotState, string> = {
   idle: 'fill-background',
   asleep: 'fill-background',
   working: 'fill-info',
+  waiting: 'fill-info',
   blocked: 'fill-attention',
   done: 'fill-success',
   error: 'fill-failed',
@@ -19,6 +20,7 @@ export const EYES: Record<RobotState, { d: string; width: number }> = {
   idle: { d: 'M7.6 14h3M13.4 14h3', width: 1.6 },
   asleep: { d: 'M7.5 12.9q1.6 2.6 3.2 0M13.3 12.9q1.6 2.6 3.2 0', width: 1.6 },
   working: { d: 'M9.2 12.6v2.2M14.8 12.6v2.2', width: 2.4 },
+  waiting: { d: 'M8.4 13.7h.01M12 13.7h.01M15.6 13.7h.01', width: 2.2 },
   blocked: { d: 'M9.2 13.7h.01M14.8 13.7h.01', width: 4.2 },
   done: { d: 'M7.5 14.8q1.6-2.8 3.2 0M13.3 14.8q1.6-2.8 3.2 0', width: 1.6 },
   error: { d: 'M7.9 12.4l2.6 2.6m0-2.6l-2.6 2.6M13.5 12.4l2.6 2.6m0-2.6l-2.6 2.6', width: 1.6 },
@@ -28,6 +30,7 @@ export const STATUS_LABEL: Record<RobotState, string> = {
   idle: 'Idle',
   asleep: 'Asleep',
   working: 'Working',
+  waiting: 'Waiting for a background task',
   blocked: 'Waiting for you',
   done: 'Done',
   error: 'Error · can resume',
