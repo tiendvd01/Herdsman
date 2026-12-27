@@ -5,10 +5,12 @@ import { Toaster } from '@/components/ui/toast';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { useBackendEvents } from '@/lib/events';
 import { useAppearanceEffect } from '@/lib/theme';
+import { useStartScreen } from '@/lib/useStartScreen';
 
 export default function App() {
   useAppearanceEffect();
   useBackendEvents();
+  useStartScreen();
   return (
     <TooltipProvider delayDuration={300}>
       <AppShell />

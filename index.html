@@ -7,6 +7,16 @@
     <title>Herdsman</title>
   </head>
   <body>
+    <!-- Lies over the app until useStartScreen takes it away. No <style> in this file: Tauri would then block the styles that the app adds later.
+         The size is a part of the window, because the zoom of the app is set while this shows. -->
+    <div id="start-screen" data-tauri-drag-region style="position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: var(--ground)">
+      <img src="/src-tauri/icons/icon.png" alt="Herdsman is starting" draggable="false" style="width: 20vmin; pointer-events: none" />
+    </div>
+    <script>
+      // Before the first paint: a terminal window has no start screen, and the ground is the one of the last run.
+      if (window.__HERDSMAN_TERMINAL__) document.getElementById('start-screen').remove();
+      else document.documentElement.style.setProperty('--ground', localStorage.getItem('herdsman-ground'));
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

@@ -504,3 +504,10 @@ export function shownStatus(session: Session, live?: LiveStatus, viewed?: string
   if (key !== undefined) return key === viewed ? 'idle' : status === 'error' ? 'error' : 'done';
   return status === 'idle' && live?.kind === 'turn_complete' ? 'done' : status;
 }
+
+/** The sessions and side chats of any project that wait for the user, and after those the sessions with a result that they have not seen. */
+export function waitingSessions(sessions: Session[] = [], sideChats: Session[] = [], { closing, statuses, viewedCompletions }: Pick<UiState, 'closing' | 'statuses' | 'viewedCompletions'>) {
+  const inState = (list: Session[], ...states: SessionStatus[]) => list
+    .filter((session) => !closing[session.id] && states.includes(shownStatus(session, statuses[session.id], viewedCompletions[session.id])));
+  return [...inState(sessions, 'blocked'), ...inState(sideChats, 'blocked'), ...inState(sessions, 'error', 'done')];
+}

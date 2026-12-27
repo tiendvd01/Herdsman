@@ -219,6 +219,7 @@ consistent 1.45 to 1.5, and titles that wrap in dialogs sit at 1.25.
 - Stop grows out of the resting Send button, and moves aside when a message brings Send back. A project tab opens and closes the place of its robot.
 - What opens under a line, such as the details of a tool call or the thinking, grows to its height and shuts again (200ms), and what is below it moves along. Only the files of the Diff tab open at once.
 - A message in the corner makes room for itself, and the others close up when it goes.
+- While the app starts, its icon stands alone in the middle of the Ground, a fifth of the window high. It fades out (200ms) when the projects and their threads are there.
 - With reduced motion all of it changes at once.
 
 ### Conversation

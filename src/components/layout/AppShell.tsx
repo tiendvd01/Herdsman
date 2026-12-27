@@ -15,6 +15,7 @@ import { Sidebar } from './Sidebar';
 import { useEffect, useState } from 'react';
 import { RightPanel } from '@/components/panels/RightPanel';
 import { IS_MAC } from '@/lib/platform';
+import { useAppBadge } from '@/lib/useAppBadge';
 import { cn } from '@/lib/utils';
 import { useZoomEffect } from '@/lib/zoomShortcuts';
 import { ZoomIndicator } from './ZoomIndicator';
@@ -41,6 +42,7 @@ export function AppShell() {
   const pullRequests = usePullRequests();
   const mentionsUnread = useIssueMentions(true).data?.filter(({ unread }) => unread).length ?? 0;
   const notesDue = useDueNotes();
+  useAppBadge(pullRequests.unread + mentionsUnread);
   const screen = useUiStore((s) => s.screen);
   const projectsVisible = screen === 'projects';
   const panelMaximized = useUiStore((s) => s.panelMaximized);

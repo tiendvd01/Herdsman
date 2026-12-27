@@ -62,3 +62,14 @@ When the agent of a session that is not on view asks the user something, a notif
 #### Scenario: Session list
 - **WHEN** a screen reader reads the row of a session whose agent asks a question
 - **THEN** it says that the session waits for the user, and does not speak of an approval
+
+### Requirement: The app icon counts what waits for the user
+The icon of the app in the Dock SHALL show how many sessions and side chats of all projects wait for the user, how many sessions have finished or failed since the user last viewed them, and how many pull requests and issues are unread, as one number. It SHALL show no number when there is none of these.
+
+#### Scenario: Agents need the user
+- **WHEN** one session waits for approval, another one has a result that the user has not seen, and one pull request is unread
+- **THEN** the icon shows the number 3
+
+#### Scenario: Everything seen
+- **WHEN** the user has answered the request, viewed the result and read the pull request
+- **THEN** the icon shows no number
