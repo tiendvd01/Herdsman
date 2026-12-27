@@ -573,6 +573,8 @@ export const api = {
   sessionRename: (id: string, title: string) => invoke<void>('session_rename', { id, title }),
   /** Files with uncommitted changes that are lost when the worktree of this session is deleted. */
   worktreeDirtyFiles: (id: string) => invoke<string[]>('worktree_dirty_files', { id }),
+  /** The last commit of the branch of a worker, and the subjects of its commits that nothing else has. `merged`: the last commit of its merged pull request. */
+  workerBranchEnd: (id: string, merged?: string) => invoke<{ head: string; commits: string[] } | null>('worker_branch_end', { id, merged }),
   /** IDs of the sessions in the same Git checkout, whose files a branch switch there changes. */
   sessionCheckoutPeers: ({ projectId, sessionId }: FolderRef) =>
     invoke<string[]>('session_checkout_peers', { projectId, sessionId }),
@@ -617,8 +619,8 @@ export const api = {
   sessionSetReasoningEffort: (id: string, effort: string | null, model: string | null, previous: string | null, automatic?: boolean) =>
     invoke<void>('session_set_reasoning_effort', { id, effort, model, previous, automatic }),
   sessionResume: (id: string) => invoke<Session>('session_resume', { id }),
-  /** Returns the reason when the worktree was to be deleted and stays. */
-  sessionClose: async (id: string, options: { keep_children?: boolean; delete_worktree?: boolean; confirm_dirty?: boolean; delete_session?: boolean } = {}) => {
+  /** Returns the reason when the worktree or the branch was to be deleted and stays. */
+  sessionClose: async (id: string, options: { keep_children?: boolean; delete_worktree?: boolean; confirm_dirty?: boolean; delete_session?: boolean; delete_branch?: string } = {}) => {
     const kept = await invoke<string | null>('session_close', { id, options });
     sessionScroll.delete(id);
     return kept;

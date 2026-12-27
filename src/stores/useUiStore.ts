@@ -97,6 +97,8 @@ interface UiState {
   closeRequest: Session | null;
   /** The session that the same dialog asks about before it is deleted. */
   deleteRequest: Session | null;
+  /** Whether that session is deleted as a worker: with its worktree and its branch. */
+  deletesWorker: boolean;
   /** Sessions whose agent is being ended. */
   closing: Record<string, boolean>;
   /** The steps of the last start of the agent of each session. */
@@ -238,6 +240,7 @@ export const useUiStore = create<UiState>()(
       },
       closeRequest: null,
       deleteRequest: null,
+      deletesWorker: false,
       closing: {},
       waking: {},
       setWakeStep: (sessionId, step, state) => set((s) => ({

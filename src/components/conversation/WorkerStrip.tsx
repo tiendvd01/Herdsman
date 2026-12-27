@@ -3,8 +3,10 @@ import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowUpRight, ChevronRight, MessageSquare, Square } from 'lucide-react';
 import { create } from 'zustand';
+import { SidebarContextMenu } from '@/components/layout/SidebarContextMenu';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { StatusDot } from '@/components/ui/status-dot';
 import { toast } from '@/components/ui/toast';
@@ -19,7 +21,7 @@ import type { OrchestrationWorker, SessionStatus } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { useProvider } from '@/stores/useProviderStore';
 import { COLUMN } from './MessageList';
-import { useOpenWorker, workerStatusLabel } from './WorkerActivity';
+import { OpenWorkerItems, useOpenWorker, workerStatusLabel } from './WorkerActivity';
 
 const WORKER_LIMIT = 2; // Same limit as `reserve` in orchestration.rs.
 
@@ -73,10 +75,23 @@ function ActiveWorker({ sessionId, worker }: { sessionId: string; worker: Orches
   const writing = !!draft;
   // The details over the conversation show the same worker again: only the list with the pressed button takes the focus.
   const pressed = useRef(false);
+  const followUpChosen = useRef(false);
   useEffect(() => {
     if (writing && pressed.current) input.current?.focus();
     pressed.current = false;
   }, [writing]);
+
+  function writeDraft() {
+    if (draft) return input.current?.focus();
+    pressed.current = true;
+    setDraft({ id: crypto.randomUUID(), text: '' });
+  }
+
+  /** The field takes the focus, so it opens after the menu has given the focus back. */
+  function onMenuClosed() {
+    if (followUpChosen.current) writeDraft();
+    followUpChosen.current = false;
+  }
 
   function closeDraft() {
     // Leave the focus alone when the user already moved on while the message was being sent.
@@ -102,9 +117,9 @@ function ActiveWorker({ sessionId, worker }: { sessionId: string; worker: Orches
   const needsUser = state === 'blocked' || state === 'disconnected';
   const started = state !== 'starting';
 
-  return (
+  const row = (
     // Too narrow for the buttons beside the text, they share the line of the title and the rest goes below it.
-    <li className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2 py-1.5 @[20rem]:pl-3 appear">
+    <li className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md px-2 py-1.5 data-menu-open:bg-accent @[20rem]:pl-3 appear">
       <StatusDot status={dot[state] ?? 'working'} label="" className="size-6" />
       <div className="contents min-w-40 flex-1 @[20rem]:block">
         <div className="contents flex-wrap items-baseline gap-x-2 text-sm @[20rem]:flex">
@@ -126,11 +141,7 @@ function ActiveWorker({ sessionId, worker }: { sessionId: string; worker: Orches
         {started && workerSession && (
           <Tooltip content="Send a follow-up">
             <Button ref={messageButton} size="xs" variant="ghost" aria-expanded={writing} aria-label={`Message ${title}`}
-              onClick={() => {
-                if (draft) return closeDraft();
-                pressed.current = true;
-                setDraft({ id: crypto.randomUUID(), text: '' });
-              }}>
+              onClick={draft ? closeDraft : writeDraft}>
               <MessageSquare aria-hidden="true" /> <span className={actionLabel}>Message</span>
             </Button>
           </Tooltip>
@@ -174,6 +185,17 @@ function ActiveWorker({ sessionId, worker }: { sessionId: string; worker: Orches
         description="This ends the worker and the background tasks it started. Its worktree, branch and files are kept."
         destructive confirmLabel="Stop worker" busy={stop.isPending} onConfirm={() => stop.mutate()} />
     </li>
+  );
+  if (!workerSession || !started) return row;
+  return (
+    <SidebarContextMenu label={`Options for worker ${title}`} row={row} onClosed={onMenuClosed}>
+      <DropdownMenuGroup>
+        <DropdownMenuItem onSelect={() => { followUpChosen.current = true; }}>Send a follow-up</DropdownMenuItem>
+        <OpenWorkerItems open={open} />
+      </DropdownMenuGroup>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem destructive disabled={stop.isPending} onSelect={() => setConfirming(true)}>Stop worker</DropdownMenuItem>
+    </SidebarContextMenu>
   );
 }
 

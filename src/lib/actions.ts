@@ -290,10 +290,10 @@ export function requestClose(qc: QueryClient, session: Session) {
   });
 }
 
-/** Asks before it deletes a session, listed or settled, because nothing brings it back. */
-export function requestDelete(session: Session) {
+/** Asks before it deletes a session, listed or settled, because nothing brings it back. As a worker, it goes with its worktree and its branch. */
+export function requestDelete(session: Session, deletesWorker = false) {
   if (useUiStore.getState().closing[session.id]) return;
-  usePanelStore.getState().leave(session.id, () => useUiStore.setState({ deleteRequest: session }));
+  usePanelStore.getState().leave(session.id, () => useUiStore.setState({ deleteRequest: session, deletesWorker }));
 }
 
 function leaveSession(session: Session) {
@@ -318,12 +318,15 @@ export async function closeSession(qc: QueryClient, session: Session, options?: 
   setClosing(true);
   try {
     const workers = await endedWorkers(qc, session);
-    const worktreeKept = await api.sessionClose(id, options);
+    const kept = await api.sessionClose(id, options);
     await qc.cancelQueries({ queryKey: qk.sessionList, exact: true });
     leaveSession(session);
-    if (options?.delete_session) clearComposerDraft(id);
+    if (options?.delete_session) {
+      clearComposerDraft(id);
+      if (session.coordinator_id) usePanelStore.getState().close(session.coordinator_id, id);
+    }
     qc.setQueryData<Session[]>(qk.sessionList, (sessions) => sessions?.filter((other) => other.id !== id));
-    if (worktreeKept) toast(`The thread is ${options?.delete_session ? 'deleted' : 'settled'}, but its worktree could not be deleted. ${worktreeKept}`, 'error');
+    if (kept) toast(`The thread is ${options?.delete_session ? 'deleted' : 'settled'}, but its ${options?.delete_branch ? 'worktree or branch' : 'worktree'} could not be deleted. ${kept}`, 'error');
     // Without the session above them, they would show up in the list as threads of their own.
     for (const worker of workers) void closeSession(qc, worker).catch(showError);
     // The query cache removes the row in a timer of its own, which was set before this one.
@@ -332,6 +335,7 @@ export async function closeSession(qc: QueryClient, session: Session, options?: 
     setClosing(false);
     void qc.invalidateQueries({ queryKey: qk.allSessions });
     void qc.invalidateQueries({ queryKey: qk.allWorktrees });
+    if (session.coordinator_id) void qc.invalidateQueries({ queryKey: qk.orchestration });
   }
 }
 

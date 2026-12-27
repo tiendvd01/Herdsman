@@ -4,10 +4,11 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { SessionTasks } from '@/components/conversation/SessionTasks';
 import { WorkerStrip } from '@/components/conversation/WorkerStrip';
+import { CloseSessionDialog } from '@/components/session/CloseSessionDialog';
 import { DetailsAgents } from '@/components/session/details/DetailsAgents';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { api } from '@/lib/api';
-import { qk } from '@/lib/queries';
+import { pullRequestsQuery, qk } from '@/lib/queries';
 import type { OrchestrationWorker, Session } from '@/lib/types';
 import { usePanelStore } from '@/stores/usePanelStore';
 import { useSessionStore, type Item } from '@/stores/useSessionStore';
@@ -22,6 +23,8 @@ vi.mock('@/lib/api', () => ({
   api: {
     orchestrationWorkers: vi.fn(async () => workers), sideChatList: vi.fn(async () => sideChats), agentTree: vi.fn(async () => ({ children: [] })),
     orchestrationOpenWorker: vi.fn(), orchestrationStopWorker: vi.fn(), sessionPromptQueue: vi.fn(), sessionStopTask: vi.fn(),
+    sessionList: async () => [], sessionClose: vi.fn(async () => null), worktreeList: async () => [], projectSettingsGet: async () => ({}), folderTerminalList: async () => [],
+    worktreeDirtyFiles: vi.fn(), workerBranchEnd: vi.fn(),
   },
   errMsg: (error: Error) => error.message,
 }));
@@ -68,7 +71,7 @@ beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(qk.projects, [{ id: 'p1' }]);
   resetPanels();
-  useUiStore.setState({ statuses: {}, viewedCompletions: {}, detailsOver: true });
+  useUiStore.setState({ statuses: {}, viewedCompletions: {}, detailsOver: true, deleteRequest: null, closing: {} });
 });
 afterEach(() => {
   cleanup();
@@ -110,6 +113,60 @@ it('puts each kind under its name, and names only the kinds that are there', asy
   client.clear();
   render(view());
   expect(await kinds()).toEqual(['Subagents', 'Background tasks']);
+});
+
+async function choose(name: string, item: string) {
+  fireEvent.contextMenu((await card()).getByText(name));
+  fireEvent.click(await screen.findByRole('menuitem', { name: item }));
+}
+
+it('opens the field for a follow-up from the menu of an active worker, with the focus', async () => {
+  workers = [worker];
+  render(view());
+  await choose('Fix validation', 'Send a follow-up');
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Message to Fix validation' })));
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  await choose('Fix validation', 'Stop worker');
+  fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Stop worker' }));
+  await waitFor(() => expect(api.orchestrationStopWorker).toHaveBeenCalledExactlyOnceWith('s1', 'dispatch-a'));
+});
+
+it('deletes a worker that has ended with its worktree and branch, after naming what is lost', async () => {
+  workers = [ended];
+  const thread = testSession({ id: 'worker-b', title: 'Add checks', worktree: true, work_dir: '/trees/checks', branch: 'worker/checks', coordinator_id: 's1' });
+  vi.mocked(api.orchestrationOpenWorker).mockResolvedValue(thread);
+  vi.mocked(api.worktreeDirtyFiles).mockResolvedValue(['new.ts']);
+  vi.mocked(api.workerBranchEnd).mockResolvedValue({ head: 'abc', commits: ['Add one', 'Add two'] });
+  usePanelStore.getState().openWorker('s1', 'worker-b');
+  const all = <QueryClientProvider client={client}><CloseSessionDialog /></QueryClientProvider>;
+  render(<>{view()}{all}</>);
+  await choose('Add checks', 'Delete worker');
+  const dialog = within(await screen.findByRole('alertdialog', { name: 'Delete “Add checks”?' }));
+  expect(await dialog.findByText('new.ts')).toBeTruthy();
+  expect(dialog.getByText('These 2 commits are only on its branch and will be lost:')).toBeTruthy();
+  expect(dialog.queryByRole('checkbox')).toBeNull();
+  expect(api.sessionClose).not.toHaveBeenCalled();
+
+  workers = [{ ...ended, worker_session_id: null }];
+  fireEvent.click(dialog.getByRole('button', { name: 'Delete worker' }));
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Agents' })).toBeNull());
+  expect(api.sessionClose).toHaveBeenCalledExactlyOnceWith('worker-b', { delete_session: true, delete_worktree: true, confirm_dirty: true, delete_branch: 'abc' });
+  expect(usePanelStore.getState().panels.s1?.tabs).toEqual([]);
+});
+
+it('says that nothing is lost with a worker whose pull request was merged', async () => {
+  workers = [ended];
+  const thread = testSession({ id: 'worker-b', title: 'Add checks', worktree: true, work_dir: '/trees/checks', branch: 'worker/checks', coordinator_id: 's1' });
+  vi.mocked(api.orchestrationOpenWorker).mockResolvedValue(thread);
+  vi.mocked(api.worktreeDirtyFiles).mockResolvedValue([]);
+  vi.mocked(api.workerBranchEnd).mockResolvedValue({ head: 'abc', commits: [] });
+  client.setQueryData(pullRequestsQuery(useUiStore.getState().githubAccount).queryKey, { projects: { [thread.project_id]: {
+    repository: 'me/app', pulls: [], worktreePulls: [{ number: 7, headRefName: 'worker/checks', headRefOid: 'abc', state: 'MERGED', isDraft: false }],
+  } } });
+  render(<>{view()}<QueryClientProvider client={client}><CloseSessionDialog /></QueryClientProvider></>);
+  await choose('Add checks', 'Delete worker');
+  await waitFor(() => expect(screen.getByRole('alertdialog').textContent).toContain('Nothing is lost: worker/checks was merged in #7.'));
+  expect(api.workerBranchEnd).toHaveBeenCalledWith('worker-b', 'abc');
 });
 
 it('says that a subagent waits when one of its calls needs an approval', async () => {

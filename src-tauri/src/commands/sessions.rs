@@ -1243,6 +1243,8 @@ pub struct CloseOptions {
     pub confirm_dirty: bool,
     /// Deletes the session with its side chats instead of keeping them.
     pub delete_session: bool,
+    /// Deletes the branch of a worker too, after its worktree, while this is still its last commit.
+    pub delete_branch: Option<String>,
 }
 
 #[tauri::command]
@@ -1251,7 +1253,7 @@ pub async fn session_close(st: St<'_>, id: String, options: CloseOptions) -> App
 }
 
 /// Ends the agent of a session and takes the session out of the list.
-/// Returns the reason when the worktree was to be deleted and Git could not do it.
+/// Returns the reason when the worktree or the branch was to be deleted and Git could not do it.
 pub async fn close_session(st: &Arc<AppState>, id: &str, options: CloseOptions) -> AppResult<Option<String>> {
     let _lifecycle = crate::folder_terminal::LIFECYCLE.lock().await;
     let session = store::session_get(&st.db.lock(), id)?;
@@ -1267,6 +1269,15 @@ pub async fn close_session(st: &Arc<AppState>, id: &str, options: CloseOptions) 
             require_clean(&session).await?;
         }
     }
+    let branch = match &options.delete_branch {
+        Some(head) => {
+            let project = store::project_get(&st.db.lock(), &session.project_id)?;
+            let name = crate::orchestration::worker_branch(&st.db.lock(), id)?;
+            git::require_branch_head(Path::new(&project.path), &name, head).await?;
+            Some((project.path, name, head))
+        }
+        None => None,
+    };
     // They are about this conversation, so they end with it.
     let side_chats = {
         let db = st.db.lock();
@@ -1284,11 +1295,14 @@ pub async fn close_session(st: &Arc<AppState>, id: &str, options: CloseOptions) 
     if last_in_worktree {
         crate::folder_terminal::stop_all(st, &session.work_dir).await?;
     }
-    let kept = if options.delete_worktree {
+    let mut kept = if options.delete_worktree {
         delete_worktree(st, &session, options.confirm_dirty).await.err().map(|error| error.message)
     } else {
         None
     };
+    if let (None, Some((repo, name, head))) = (&kept, branch) {
+        kept = git::branch_delete(Path::new(&repo), &name, head).await.err().map(|error| error.message);
+    }
     unlist(st, &session, options.delete_session).await?;
     st.emit("sessions:changed", json!({"project_id": session.project_id}));
     if session.title.is_some() && !options.delete_session {
@@ -1297,6 +1311,17 @@ pub async fn close_session(st: &Arc<AppState>, id: &str, options: CloseOptions) 
         tauri::async_runtime::spawn_blocking(move || agent::backfill_session_index(&st, &session));
     }
     Ok(kept)
+}
+
+/// A process that another test starts at the same time can keep the lock of an earlier close for a moment.
+#[cfg(test)]
+async fn close_when_free(st: &Arc<AppState>, id: &str, options: impl Fn() -> CloseOptions) -> AppResult<Option<String>> {
+    loop {
+        match close_session(st, id, options()).await {
+            Err(error) if error.code == "session_busy" => tokio::time::sleep(std::time::Duration::from_millis(20)).await,
+            result => return result,
+        }
+    }
 }
 
 /// Takes a session out of the list, or deletes it. One without a message has nothing to come back to.
@@ -1341,6 +1366,19 @@ async fn delete_worktree(st: &AppState, session: &Session, confirm_dirty: bool) 
 pub async fn worktree_dirty_files(st: St<'_>, id: String) -> AppResult<Vec<String>> {
     let session = store::session_get(&st.db.lock(), &id)?;
     git::dirty_files(Path::new(&session.work_dir)).await
+}
+
+/// What is lost with the branch of the worker that has this session. None when the branch is gone.
+/// `merged` is the last commit of the merged pull request of the branch.
+#[tauri::command]
+pub async fn worker_branch_end(st: St<'_>, id: String, merged: Option<String>) -> AppResult<Option<git::BranchEnd>> {
+    let session = store::session_get(&st.db.lock(), &id)?;
+    let project = store::project_get(&st.db.lock(), &session.project_id)?;
+    let branch = crate::orchestration::worker_branch(&st.db.lock(), &id)?;
+    // The agent that started the worker takes its commits into the branch of its own folder.
+    let dir = crate::orchestration::coordinator(&st.db.lock(), &id)?.filter(|session| !session.folder_missing)
+        .map_or(project.path, |session| session.work_dir);
+    git::branch_end(Path::new(&dir), &branch, merged.as_deref().filter(|id| crate::worktree_cleanup::is_commit(id))).await
 }
 
 #[tauri::command]
@@ -1781,6 +1819,48 @@ mod start_tests {
     }
 
     #[tokio::test]
+    async fn a_worker_is_deleted_with_its_worktree_and_branch_but_its_result_stays() {
+        let repo = Repo::new().await;
+        let st = &repo.st;
+        let path = Path::new(&repo.project.path).with_file_name("worker");
+        git::worktree_add(Path::new(&repo.project.path), &path, "worker/one", "main").await.unwrap();
+        std::fs::write(path.join("new.txt"), "new").unwrap();
+        let folder = Folder { project_id: repo.project.id.clone(), work_dir: path.to_str().unwrap().into(), worktree: true, branch: Some("worker/one".into()) };
+        let (lead, worker) = {
+            let db = st.db.lock();
+            let lead = store::session_insert(&db, &Folder::project(&repo.project), "echo", "ask", Some("Lead")).unwrap();
+            let worker = store::session_insert(&db, &folder, "echo", "ask", Some("Work")).unwrap();
+            db.execute(
+                "INSERT INTO worker_dispatches (id, coordinator_session_id, request_id, worker_session_id, title, spec, engine, branch, state, result, created_at, finished_at)
+                 VALUES ('d1', ?1, 'r1', ?2, 'Work', 'Do it.', 'claude', 'worker/one', 'succeeded', 'Done.', 1, 2)",
+                [&lead.id, &worker.id],
+            ).unwrap();
+            (lead, worker)
+        };
+        let head = repo.git(&["rev-parse", "worker/one"]).await.trim().to_owned();
+        let close = |id: String, delete: bool, confirm_dirty: bool, head: String| async move {
+            close_when_free(st, &id, || CloseOptions {
+                delete_session: delete, delete_worktree: delete, confirm_dirty, delete_branch: Some(head.clone()), ..Default::default()
+            }).await
+        };
+        // Nothing is touched when there is more to lose than the user was told.
+        assert_eq!(close(worker.id.clone(), true, false, head.clone()).await.unwrap_err().code, "dirty_confirm_required");
+        assert_eq!(close(worker.id.clone(), true, true, "older".into()).await.unwrap_err().code, "branch_changed");
+        // Only the branch of a worker can go this way.
+        assert_eq!(close(lead.id.clone(), false, false, head.clone()).await.unwrap_err().code, "not_found");
+        assert!(path.join("new.txt").exists());
+
+        assert_eq!(close(worker.id.clone(), true, true, head).await.unwrap(), None);
+        assert!(!path.exists());
+        assert_eq!(repo.git(&["branch", "--format=%(refname:short)"]).await, "main\n");
+        assert_eq!(store::session_get(&st.db.lock(), &worker.id).unwrap_err().code, "not_found");
+        // The conversation of the thread that started it still tells the result.
+        let left: (Option<String>, String) = st.db.lock()
+            .query_row("SELECT worker_session_id, result FROM worker_dispatches", [], |row| Ok((row.get(0)?, row.get(1)?))).unwrap();
+        assert_eq!(left, (None, "Done.".into()));
+    }
+
+    #[tokio::test]
     async fn a_start_tells_its_steps_and_leaves_nothing_behind_when_it_fails() {
         let repo = Repo::new().await;
         repo.git(&["remote", "add", "origin", "/missing"]).await;
@@ -2102,7 +2182,7 @@ mod side_chat_tests {
         beside.ask(&closed, "Which config?");
         beside.close(&closed).await;
 
-        close_session(st, &beside.session.id, CloseOptions { delete_session: true, ..Default::default() }).await.unwrap();
+        close_when_free(st, &beside.session.id, || CloseOptions { delete_session: true, ..Default::default() }).await.unwrap();
         for session in [&beside.session, &open, &closed] {
             assert_eq!(beside.find(session).unwrap_err().code, "not_found");
             assert!(!st.session_dir(&session.id).exists());

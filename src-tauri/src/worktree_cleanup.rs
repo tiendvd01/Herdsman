@@ -135,7 +135,7 @@ async fn reason(st: &AppState, settings: &ProjectSettings, merged: &[Merged], pa
     Ok(settings.delete_after_days.filter(|days| idle >= i64::from(*days) * 24 * HOUR).map(|_| Reason::Unused))
 }
 
-fn is_commit(id: &str) -> bool {
+pub(crate) fn is_commit(id: &str) -> bool {
     matches!(id.len(), 40 | 64) && id.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
