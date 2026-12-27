@@ -200,7 +200,7 @@ export function ToolCard({ item, disconnected = false, openFile, sessionId, ownO
   );
   return (
     <Trace className="gap-0">
-      <div className={cn('flex items-center transition-colors motion-reduce:transition-none', hasDetails && 'hover:bg-accent/50')}>
+      <div className={cn('@container/row flex items-center transition-colors motion-reduce:transition-none', hasDetails && 'hover:bg-accent/50')}>
         {linkPath && openFile ? (
           <div className="flex min-w-0 flex-1 items-center gap-2 pl-3 text-muted-foreground">
             {toolLabel}
@@ -212,7 +212,7 @@ export function ToolCard({ item, disconnected = false, openFile, sessionId, ownO
         ) : null}
         <Trigger
           type={hasDetails ? 'button' : undefined}
-          className={cn('flex h-9.5 min-w-0 items-center gap-2 px-3 text-left', linkPath ? 'shrink-0' : 'flex-1')}
+          className={cn('flex min-h-9.5 min-w-0 items-center gap-2 px-3 py-1.5 text-left', linkPath ? 'shrink-0' : 'flex-1')}
           onClick={hasDetails ? () => (disclosure?.onOpenChange ?? setExpanded)(!open) : undefined}
           aria-expanded={hasDetails ? open : undefined}
           aria-label={linkPath ? `${open ? 'Collapse' : 'Expand'} ${item.tool} details` : undefined}
@@ -222,8 +222,9 @@ export function ToolCard({ item, disconnected = false, openFile, sessionId, ownO
               <>
                 {toolLabel}
                 {item.tool === 'Bash' ? (
-                  <span className={cn('min-w-0 flex-1 truncate text-xs text-muted-foreground', !description && 'font-mono')}>
-                    {description || commandTitle(command)}
+                  <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-xs @2xl/row:flex-row @2xl/row:items-baseline @2xl/row:gap-3">
+                    {description && <span className="truncate text-foreground @2xl/row:max-w-2/3 @2xl/row:shrink-0">{description}</span>}
+                    <span className="truncate font-mono text-muted-foreground">{commandTitle(command)}</span>
                   </span>
                 ) : (
                   <TruncatedText className={cn('min-w-0 flex-1 truncate text-xs text-muted-foreground', MONO.has(item.tool) && 'font-mono')}>{summary}</TruncatedText>

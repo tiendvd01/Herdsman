@@ -74,12 +74,12 @@ it('shows the complete Bash command as plain text in expanded details', () => {
 });
 
 it.each([
-  [{ command: 'cd /work/app; pnpm test', description: 'Run the tests' }, 'Run the tests'],
+  [{ command: 'cd /work/app; pnpm test', description: 'Run the tests' }, 'Run the testspnpm test'],
   [{ command: 'cd /work/app; S=/tmp/x\n\nA=1 && git status; cd $S' }, 'git status; cd $S'],
   [{ command: 'A=1 node a.js' }, 'A=1 node a.js'],
   [{ command: 'D=$(mktemp -d); ls $D' }, 'D=$(mktemp -d); ls $D'],
   [{ command: 'cd /work/app;' }, 'cd /work/app;'],
-])('names a command by what the agent says about it, or by what it does: %o', (input, title) => {
+])('shows what the agent says about a command, and what it does: %o', (input, title) => {
   expect(openTool('Bash', input)).toBe(`Bash${title}Succeeded`);
   expect(screen.getByLabelText('Shell command').textContent).toBe(input.command);
 });
