@@ -314,7 +314,7 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
       ) : (
         <SessionFolder.Provider value={folderGone ? null : folder}>
           <RunCommand.Provider value={folderGone || beside ? null : runCommand}>
-            <MessageList key={session.id} sessionId={session.id} panelView={panelView} visible={visible} projectId={session.project_id} provider={session.provider_id} workDir={session.work_dir} working={working} agentName={agentName}
+            <MessageList key={session.id} sessionId={session.id} panelView={panelView} visible={visible} besideDetails={inDetails} projectId={session.project_id} provider={session.provider_id} workDir={session.work_dir} working={working} agentName={agentName}
               starting={startLine} onCancelSending={takesBack ? cancelSending : undefined}
               sendCount={sendCount} workers={workers} onCite={canCompose && !answering ? cite : undefined} jumpToCitationRef={jumpToCitationRef}
               onAsk={hasSideChats(session) && !beside ? askBeside : undefined} onAddToChat={sideOf ? addToChat : undefined} onNote={note}

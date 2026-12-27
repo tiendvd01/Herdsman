@@ -13,6 +13,7 @@ import { api, errMsg } from '@/lib/api';
 import { findModel } from '@/lib/model';
 import { useNewSessionChats } from '@/lib/sessions';
 import type { PermissionMode, Project, Provider } from '@/lib/types';
+import { useDetailsBeside } from '@/lib/useLayoutWidths';
 import { cn } from '@/lib/utils';
 import { chatProvider, ENGINE_LABEL, isOn, TURN_ON, useProviderStore } from '@/stores/useProviderStore';
 import { NEW_SESSION, useUiStore, type NewSession } from '@/stores/useUiStore';
@@ -70,6 +71,7 @@ function Chat({ chat, project, visible = true }: { chat: string; project: Projec
     || (where.choice.kind === 'project' ? where.info?.current : where.label);
   const cancellable = !!chosen.steps.worktree && !chosen.steps.agent;
   const [cancelling, setCancelling] = useState(false);
+  const besideDetails = useDetailsBeside();
   async function cancel() {
     setCancelling(true);
     try {
@@ -84,7 +86,7 @@ function Chat({ chat, project, visible = true }: { chat: string; project: Projec
   return (
     <div data-slot="chat" className="flex min-h-0 flex-1 flex-col">
       {/* In a low window the drawing shrinks, and then it goes, so that the text and the message box keep their place. */}
-      {starting ? <MessageList sessionId={chat} visible={visible} working={false} starting={{ label: STARTING, steps: chosen.steps }} agentName={ENGINE_LABEL[engine] ?? 'Agent'} />
+      {starting ? <MessageList sessionId={chat} visible={visible} besideDetails={besideDetails} working={false} starting={{ label: STARTING, steps: chosen.steps }} agentName={ENGINE_LABEL[engine] ?? 'Agent'} />
       : <div className="@container-[size] flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-6 py-4 text-center">
         <HerdDrawing className="mb-4 hidden min-h-0 w-130 max-w-full [@container(min-height:13rem)]:block" />
         <h2 className="font-display text-xl leading-tight font-extrabold text-balance [@container(min-height:13rem)]:text-[29px]">What do you want to work on?</h2>

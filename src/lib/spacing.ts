@@ -25,6 +25,8 @@ export const SPACING_STEPS = [
 export const SPACING_EXCEPTIONS: readonly { file: string; token: string; reason: string }[] = [
   { file: 'src/lib/platform.ts', token: 'pl-[94px]', reason: 'room for the macOS traffic lights; size set by the OS' },
   { file: 'src/components/terminal/TerminalPanel.tsx', token: 'gap-px', reason: 'the hairline between terminals that share a tab' },
+  { file: 'src/components/conversation/MessageScroller.tsx', token: '-mr-81', reason: 'the width of the column of the thread details, under which the conversation reaches' },
+  { file: 'src/components/conversation/MessageScroller.tsx', token: 'pr-81', reason: 'the same width, which keeps the messages beside the details' },
 ];
 
 const ALLOWED = new Set<string>(['0', ...SPACING_STEPS.map((s) => s.step)]);

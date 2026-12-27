@@ -94,11 +94,13 @@ function switchLine({ from, to }: Extract<Item, { kind: 'switch' }>, providers: 
 
 const estimatedRowHeight = 120;
 
-export function MessageList({ sessionId, panelView = sessionId, visible = true, projectId, provider, workDir, working, agentName, transcript, workers, starting, sendCount, onCancelSending, onEditMessage, onFork, onCite, onAsk, onAddToChat, onNote, jumpToCitationRef }: {
+export function MessageList({ sessionId, panelView = sessionId, visible = true, besideDetails, projectId, provider, workDir, working, agentName, transcript, workers, starting, sendCount, onCancelSending, onEditMessage, onFork, onCite, onAsk, onAddToChat, onNote, jumpToCitationRef }: {
   sessionId: string;
   /** Whose side panel shows the files that the conversation names. */
   panelView?: string;
   visible?: boolean;
+  /** The details lie to the right of it, and its scroll bar beyond them. */
+  besideDetails?: boolean;
   /** Set for the conversation of a session, whose reading position is kept. */
   projectId?: string;
   /** The ID of the provider that the session has. */
@@ -544,6 +546,7 @@ export function MessageList({ sessionId, panelView = sessionId, visible = true, 
       )}
       <MessageScrollerViewport
         ref={parentRef}
+        besideDetails={besideDetails}
         aria-label={transcript ? 'Subagent conversation' : 'Conversation'}
         onWheel={releaseReadingAnchor}
         onPointerDown={releaseReadingAnchor}

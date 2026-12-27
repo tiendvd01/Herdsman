@@ -33,7 +33,7 @@ const titleClass = (onView: boolean) => cn('flex h-full min-w-0 flex-1 items-cen
 const ROBOT = 'absolute top-1/2 left-2 size-(--robot) -translate-y-1/2';
 const BUSY = cn(ROBOT, 'p-1.5 text-muted-foreground');
 const CLOSE = 'size-5 opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 focus-visible:ring-inset focus-visible:ring-offset-0 disabled:opacity-0 [&_svg]:size-3';
-const TIME = 'pointer-events-none text-xs text-muted-foreground tabular-nums transition-opacity motion-reduce:transition-none';
+const TIME = 'pointer-events-none whitespace-nowrap text-xs text-muted-foreground tabular-nums transition-opacity motion-reduce:transition-none';
 const SECOND_LINE = 'flex h-4 items-center gap-1.5 text-xs text-muted-foreground';
 
 const lastStates = new Map<string, RobotState>();
