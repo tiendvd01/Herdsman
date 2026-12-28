@@ -40,7 +40,7 @@ vi.mock('@/components/session/NewSessionChat', () => ({ NewSessionChat: () => <d
 vi.mock('@/components/conversation/SessionLog', () => ({ SessionLog: () => <div>The log</div> }));
 vi.mock('@/components/terminal/TerminalView', () => ({
   default: ({ address, focused }: { address: string; focused: boolean }) => (
-    <div>Connected to {address}<textarea aria-label={`Input of ${address}`} data-focused={focused} /></div>
+    <div>Connected to {address}<textarea className="terminal-viewport" aria-label={`Input of ${address}`} data-focused={focused} /></div>
   ),
 }));
 

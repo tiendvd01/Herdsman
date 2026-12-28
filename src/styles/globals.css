@@ -12,16 +12,6 @@
   --code-content-size: var(--code-font-size, calc(var(--text-xs) + var(--content-step)));
 }
 
-.terminal-viewport .xterm .xterm-viewport {
-  /* xterm 6 leaves a black legacy viewport behind the themed scrollable element. */
-  background-color: transparent;
-}
-
-.terminal-viewport .xterm .xterm-scrollable-element {
-  /* Let the parent paint the backdrop while xterm keeps the theme color for contrast. */
-  background-color: transparent !important;
-}
-
 @layer base {
   /* The controls that the system draws. */
   :root {

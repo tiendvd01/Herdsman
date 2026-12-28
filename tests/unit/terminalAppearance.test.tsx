@@ -14,6 +14,7 @@ const checks = vi.hoisted(() => ({
   input: vi.fn(async (_id: string, _data: Uint8Array) => {}),
   detach: vi.fn(async () => {}),
   fit: vi.fn(),
+  open: vi.fn<(parent: HTMLElement) => void>(),
   focus: vi.fn(),
   fontData: vi.fn(async () => new ArrayBuffer(4)),
   fontAvailable: vi.fn(() => true),
@@ -47,9 +48,10 @@ vi.mock('@xterm/xterm', () => ({
       checks.instances.push(options);
     }
     loadAddon() {}
-    open() {}
+    open(parent: HTMLElement) { checks.open(parent); }
     focus = checks.focus;
     attachCustomKeyEventHandler = checks.keyHandler;
+    write() {}
     private dataListener?: (data: string) => void;
     input(data: string) { this.dataListener?.(data); }
     onData(listener: (data: string) => void) {
@@ -166,7 +168,17 @@ it('registers a local font hidden by WebKit and applies it to the rendered termi
     await waitFor(() => expect(fonts.add).toHaveBeenCalledTimes(1));
     expect(checks.fontData).toHaveBeenCalledWith('0xProto Nerd Font Mono');
     expect(checks.instances[checks.instances.length - 1]?.fontFamily).toMatch(/^'Herdsman Terminal Font/);
+
+    // The next terminal has the font from its first frame, and nothing is loaded again.
+    checks.fontAvailable.mockReturnValueOnce(false);
+    const loads = checks.fontData.mock.calls.length;
+    const next = render(<TerminalView folder={folder} address="t2b" live />);
+    expect(screen.getAllByLabelText('Terminal')[1].style.fontFamily).toMatch(/Herdsman Terminal Font/);
+    next.unmount();
+    expect(checks.fontData).toHaveBeenCalledTimes(loads);
+    expect(fonts.delete).not.toHaveBeenCalled();
   } finally {
+    checks.fontAvailable.mockReset().mockReturnValue(true);
     view.unmount();
     Reflect.deleteProperty(document, 'fonts');
     vi.unstubAllGlobals();
@@ -243,6 +255,40 @@ it('forwards Ctrl+C to the shell and closes the standalone window when the sessi
     });
     expect(checks.closeWindow).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button', { name: 'Reconnect' })).toBeNull();
+  } finally {
+    view.unmount();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('opens apart from the styles of the page, with its font and its colors from the start', () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  useUiStore.setState({ codeFont: 'menlo', codeFontSize: 13 });
+  const view = render(<TerminalView folder={folder} address="t7" live />);
+  try {
+    const root = screen.getByLabelText('Terminal').shadowRoot!;
+    expect(root.querySelector('style')?.textContent).toContain('.xterm-viewport');
+    // The size of the terminal comes from its parent.
+    expect(checks.open.mock.lastCall?.[0].parentNode).toBe(root);
+    const options = checks.instances[checks.instances.length - 1];
+    expect(options).toMatchObject({ fontFamily: "'Menlo', 'Geist Mono', ui-monospace, monospace", fontSize: 13 });
+    expect(options.theme?.background).toBeTruthy();
+  } finally {
+    view.unmount();
+    useUiStore.setState({ codeFontSize: null });
+    vi.unstubAllGlobals();
+  }
+});
+
+it('answers hc when its first output arrives before the reply to the attach', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  checks.attach.mockReturnValueOnce(new Promise(() => {}));
+  const view = render(<TerminalWindow address="standalone" />);
+  try {
+    checks.input.mockClear();
+    checks.attach.mock.lastCall?.[4](new TextEncoder().encode('\x1b[c').buffer as ArrayBuffer);
+    await act(async () => { checks.onData.mock.lastCall?.[0]('\x1b[?1;2c'); });
+    expect(new TextDecoder().decode(checks.input.mock.lastCall?.[1])).toBe('\x1b[?1;2c');
   } finally {
     view.unmount();
     vi.unstubAllGlobals();

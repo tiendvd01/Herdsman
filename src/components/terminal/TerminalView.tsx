@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Terminal, type ITheme } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
@@ -6,7 +6,7 @@ import { WebLinksAddon } from '@xterm/addon-web-links';
 import { openWeb } from '@/components/conversation/WebLink';
 import { FindBar } from '@/components/ui/find-bar';
 import { useFindInView } from '@/lib/findInView';
-import '@xterm/xterm/css/xterm.css';
+import xtermCss from '@xterm/xterm/css/xterm.css?inline';
 import { api, errMsg } from '@/lib/api';
 import type { Folder } from '@/lib/types';
 import { fontOption, fontStack, isFontAvailable } from '@/lib/fonts';
@@ -18,7 +18,28 @@ import { withAlpha } from '@/theme/color';
 import { useUiStore } from '@/stores/useUiStore';
 import { Button } from '@/components/ui/button';
 
+// The parent paints the ground, and xterm draws a scroll bar of its own.
+const CSS = `${xtermCss}
+* { box-sizing: border-box; }
+.xterm .xterm-viewport { background-color: transparent; scrollbar-width: none; }
+.xterm .xterm-scrollable-element { background-color: transparent !important; }`;
+
+/** The names of the fonts that WebKit hides from the page. They stay loaded, because terminals come on view often and each font has some MB. */
+const localFonts = new Map<string, string>();
+const loadingFonts = new Map<string, Promise<void>>();
 let nextFontAlias = 0;
+
+function loadLocalFont(family: string) {
+  const loading = loadingFonts.get(family) ?? api.terminalFontData(family)
+    .then((bytes) => new FontFace(`Herdsman Terminal Font ${++nextFontAlias}`, bytes).load())
+    .then((face) => {
+      document.fonts.add(face);
+      localFonts.set(family, face.family);
+    })
+    .finally(() => loadingFonts.delete(family));
+  loadingFonts.set(family, loading);
+  return loading;
+}
 
 export default function TerminalView({ folder, address, live, focused = true, onCloseWindow }: {
   /** undefined for a floating terminal, which belongs to no folder. */
@@ -39,11 +60,40 @@ export default function TerminalView({ folder, address, live, focused = true, on
   const fontSize = codeFontSize ?? CODE_FONT_SIZE.base + contentStep;
   const selected = fontOption('code', codeFont);
   const localFamily = selected.bundled ? null : selected.family;
-  const [loadedFont, setLoadedFont] = useState<{ family: string; alias: string }>();
+  const [, setFontsLoaded] = useState(0);
   const fallback = fontStack('code', codeFont);
-  const fontFamily = loadedFont && loadedFont.family === localFamily
-    ? `'${loadedFont.alias}', ${fallback}`
-    : fallback;
+  const alias = localFamily && localFonts.get(localFamily);
+  const fontFamily = alias ? `'${alias}', ${fallback}` : fallback;
+  const terminalTheme = useMemo((): ITheme => {
+    const { colors, ansi } = theme;
+    const [
+      black, red, green, yellow, blue, magenta, cyan, white,
+      brightBlack, brightRed, brightGreen, brightYellow, brightBlue, brightMagenta, brightCyan, brightWhite,
+    ] = ansi ?? [];
+    return {
+      background: colors.background,
+      foreground: colors.foreground,
+      cursor: colors.foreground,
+      cursorAccent: colors.background,
+      selectionBackground: withAlpha(colors.foreground, 0.15),
+      black: black ?? colors.background,
+      red: red ?? colors.error,
+      green: green ?? colors.done,
+      yellow: yellow ?? colors.blocked,
+      blue: blue ?? colors.working,
+      magenta: magenta ?? colors.git_graph_purple,
+      cyan: cyan ?? colors.git_graph_blue,
+      white: white ?? colors.foreground,
+      brightBlack: brightBlack ?? colors.muted_foreground,
+      brightRed: brightRed ?? colors.git_graph_red,
+      brightGreen: brightGreen ?? colors.git_graph_green,
+      brightYellow: brightYellow ?? colors.git_graph_orange,
+      brightBlue: brightBlue ?? colors.git_graph_blue,
+      brightMagenta: brightMagenta ?? colors.git_graph_purple,
+      brightCyan: brightCyan ?? colors.working,
+      brightWhite: brightWhite ?? colors.foreground,
+    };
+  }, [theme]);
   const [attempt, retry] = useState(0);
   const [error, setError] = useState('');
 
@@ -74,7 +124,6 @@ export default function TerminalView({ folder, address, live, focused = true, on
     let disposed = false;
     const id = crypto.randomUUID();
     const encoder = new TextEncoder();
-    const style = getComputedStyle(element);
     // A plain click stays with the selection and with the program in the terminal.
     const links = {
       activate: (event: MouseEvent, url: string) => { if (IS_MAC ? event.metaKey : event.ctrlKey) openWeb(url); },
@@ -82,8 +131,9 @@ export default function TerminalView({ folder, address, live, focused = true, on
       leave: () => { element.title = ''; },
     };
     const terminal = new Terminal({
-      fontFamily: style.fontFamily,
-      fontSize: Number.parseFloat(style.fontSize),
+      theme: terminalTheme,
+      fontFamily,
+      fontSize,
       scrollback: 1000,
       cursorBlink: !reducedMotion,
       macOptionClickForcesSelection: true,
@@ -96,7 +146,15 @@ export default function TerminalView({ folder, address, live, focused = true, on
       terminal.loadAddon(search);
       // shortcut: hc replays a wrapped line as separate ones, so after a reattach a long address ends with its row; join full rows if that gets in the way
       terminal.loadAddon(new WebLinksAddon(links.activate, links));
-      terminal.open(element);
+      // xterm changes its styles and then measures, several times while it opens. Outside of a shadow root each time
+      // costs the styles of the whole page, half a second in all beside a long conversation.
+      const root = element.shadowRoot ?? element.attachShadow({ mode: 'open', delegatesFocus: true });
+      const style = document.createElement('style');
+      style.textContent = CSS;
+      const screen = document.createElement('div');
+      screen.style.height = '100%';
+      root.replaceChildren(style, screen);
+      terminal.open(screen);
       terminal.textarea?.setAttribute('spellcheck', 'false');
     } catch (error) {
       terminal.dispose();
@@ -126,8 +184,11 @@ export default function TerminalView({ folder, address, live, focused = true, on
 
     const onOutput = (buffer: ArrayBuffer) => {
       if (disposed) return;
-      if (buffer.byteLength) terminal.write(new Uint8Array(buffer));
-      else {
+      if (buffer.byteLength) {
+        // hc first asks for the colors and waits half a second for the answer. That can be here before the reply to the attach.
+        connected = true;
+        terminal.write(new Uint8Array(buffer));
+      } else {
         connected = false;
         terminal.options.disableStdin = true;
         if (onCloseWindow) void onCloseWindow().catch(report);
@@ -174,58 +235,14 @@ export default function TerminalView({ folder, address, live, focused = true, on
   }, [focused, folder?.path, address, attempt]);
 
   useEffect(() => {
-    const view = renderer.current;
-    if (!view) return;
-    const { colors, ansi } = theme;
-    const [
-      black, red, green, yellow, blue, magenta, cyan, white,
-      brightBlack, brightRed, brightGreen, brightYellow, brightBlue, brightMagenta, brightCyan, brightWhite,
-    ] = ansi ?? [];
-    const terminalTheme: ITheme = {
-      background: colors.background,
-      foreground: colors.foreground,
-      cursor: colors.foreground,
-      cursorAccent: colors.background,
-      selectionBackground: withAlpha(colors.foreground, 0.15),
-      black: black ?? colors.background,
-      red: red ?? colors.error,
-      green: green ?? colors.done,
-      yellow: yellow ?? colors.blocked,
-      blue: blue ?? colors.working,
-      magenta: magenta ?? colors.git_graph_purple,
-      cyan: cyan ?? colors.git_graph_blue,
-      white: white ?? colors.foreground,
-      brightBlack: brightBlack ?? colors.muted_foreground,
-      brightRed: brightRed ?? colors.git_graph_red,
-      brightGreen: brightGreen ?? colors.git_graph_green,
-      brightYellow: brightYellow ?? colors.git_graph_orange,
-      brightBlue: brightBlue ?? colors.git_graph_blue,
-      brightMagenta: brightMagenta ?? colors.git_graph_purple,
-      brightCyan: brightCyan ?? colors.working,
-      brightWhite: brightWhite ?? colors.foreground,
-    };
-    view.terminal.options.theme = terminalTheme;
-  }, [theme, folder?.path, address, attempt]);
+    if (renderer.current) renderer.current.terminal.options.theme = terminalTheme;
+  }, [terminalTheme]);
 
   useEffect(() => {
-    if (!localFamily || typeof FontFace === 'undefined' || isFontAvailable(localFamily)) return;
+    if (!localFamily || localFonts.has(localFamily) || typeof FontFace === 'undefined' || isFontAvailable(localFamily)) return;
     let disposed = false;
-    let loaded: FontFace | undefined;
-    const alias = `Herdsman Terminal Font ${++nextFontAlias}`;
-    void api.terminalFontData(localFamily)
-      .then((bytes) => new FontFace(alias, bytes).load())
-      .then((face) => {
-        if (disposed) return;
-        loaded = face;
-        document.fonts.add(face);
-        setLoadedFont({ family: localFamily, alias });
-      })
-      .catch(() => {});
-    return () => {
-      disposed = true;
-      if (loaded) document.fonts.delete(loaded);
-      setLoadedFont(undefined);
-    };
+    void loadLocalFont(localFamily).then(() => { if (!disposed) setFontsLoaded((count) => count + 1); }).catch(() => {});
+    return () => { disposed = true; };
   }, [localFamily]);
 
   useEffect(() => {
@@ -255,7 +272,7 @@ export default function TerminalView({ folder, address, live, focused = true, on
       )}
       <div className="flex min-h-0 flex-1 flex-col p-2">
         <div ref={container} aria-label="Terminal" style={{ fontFamily, fontSize }}
-          className="terminal-viewport min-h-0 flex-1 overflow-hidden font-mono" />
+          className="terminal-viewport min-h-0 flex-1 overflow-hidden font-mono outline-none" />
       </div>
       {!live || error ? (
         <div role="status" className="flex shrink-0 items-center gap-2 px-3 py-2 text-sm">
