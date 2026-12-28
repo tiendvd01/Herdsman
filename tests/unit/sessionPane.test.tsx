@@ -145,6 +145,39 @@ it('keeps the sessions that were on view mounted, but out of reach', async () =>
   expect(sent('session_open')).toHaveLength(2);
 });
 
+it('loads the session that the user returns to in each open project before the first visit, out of reach', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    projects.push({ id: 'p3', name: 'Third', path: '/third' } as Project);
+    sessions.push(
+      testSession({ id: 'o1', project_id: 'p2', title: 'Not on view', completed_at: 5, completion_seq: 5 }),
+      testSession({ id: 'o2', project_id: 'p2', title: 'Of p2', completed_at: 5, completion_seq: 5 }),
+      testSession({ id: 'o3', project_id: 'p3', title: 'Of p3' }),
+      testSession({ id: 'o4', project_id: 'closed', title: 'Of a closed project' }),
+    );
+    useUiStore.setState({ sessionByProject: { p1: 's1', p2: 'o2', p3: 'o3', closed: 'o4' } });
+    renderPane();
+    await screen.findByText('Answer in s1');
+    const opened = () => sent('session_open').map(({ args }) => args.id);
+    expect(opened()).toEqual(['s1']);
+    await act(() => vi.advanceTimersByTimeAsync(1500));
+    expect(opened()).toEqual(['s1', 'o2']);
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(opened()).toEqual(['s1', 'o2', 'o3']);
+
+    const other = chat('Answer in o2');
+    expect(other.closest('[inert]')).toBeTruthy();
+    expect(title().textContent).toBe('First');
+    expect(Object.keys(useUiStore.getState().viewedCompletions)).toEqual([]);
+    act(() => useUiStore.getState().selectProject('p2'));
+    expect(chat('Answer in o2')).toBe(other);
+    expect(other.closest('[inert]')).toBeNull();
+    expect(opened()).toHaveLength(3);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('has seen a result once its session is on view in a window with the focus', async () => {
   const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
   sessions = [testSession({ id: 's1', title: 'First', completed_at: 5, completion_seq: 5 }), testSession({ id: 's2', title: 'Second', completed_at: 4, completion_seq: 4 })];

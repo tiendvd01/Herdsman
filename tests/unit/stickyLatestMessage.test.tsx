@@ -50,7 +50,8 @@ beforeEach(() => {
   Object.defineProperty(HTMLDivElement.prototype, 'scrollTo', {
     configurable: true,
     value(this: HTMLDivElement, { top }: ScrollToOptions) {
-      this.scrollTop = top ?? 0;
+      // A browser stops at the end.
+      this.scrollTop = Math.min(top ?? 0, this.scrollHeight - this.clientHeight);
     },
   });
 });
@@ -568,6 +569,20 @@ it('cites a delivered message and selected passages in the current draft and jum
   expect(viewport.contains(lists[0])).toBe(true);
   expect(within(lists[0]).getAllByRole('listitem').map((card) => card.textContent)).toEqual(['ClaudeReply 13…Too short', 'Claude…Reply 14']);
   expect(composer.value).toBe('');
+});
+
+it('renders the end of a long conversation without its first messages', () => {
+  useSessionStore.getState().applyEvents('claude', replies(1, 60));
+  const added: string[] = [];
+  // The rows mount with the list, or are added to it later.
+  const append = vi.spyOn(Node.prototype, 'appendChild').mockImplementation(function (this: Node, node) {
+    if (node instanceof HTMLElement && node.dataset.index) added.push(node.dataset.index);
+    return Node.prototype.insertBefore.call(this, node, null) as typeof node;
+  });
+  render(<MessageList sessionId="claude" projectId="project-a" working={false} agentName="Claude" />);
+  append.mockRestore();
+  expect(added).toContain('60');
+  expect(added).not.toContain('0');
 });
 
 it('restores the reading position and the latest message across repeated switches of the session', () => {
