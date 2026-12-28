@@ -1019,7 +1019,9 @@ export function Composer({
         account={session && session.provider_id !== session.engine ? session.provider_id : undefined} />}
       <PromptInput
         onSubmit={(event) => { event.preventDefault(); submit(); }}
-        top={asking && <QuestionPanel answers={asking} agentName={agentName} keys={visible} className="mx-6 shrink-[100] rounded-t-2xl" />}
+        // The system rounds all corners of its glass, also where `overflow` cuts it. So the glass goes on below the panel, and a clip path cuts it.
+        top={asking && <QuestionPanel answers={asking} agentName={agentName} keys={visible}
+          className="mx-6 shrink-[100] overflow-visible rounded-t-2xl [clip-path:inset(-4rem_-4rem_0)] before:-bottom-6 after:-bottom-6" />}
         onDragOver={(event) => {
           if (!event.dataTransfer.types.includes('Files')) return;
           event.preventDefault();

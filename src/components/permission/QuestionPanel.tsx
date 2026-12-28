@@ -10,10 +10,9 @@ import { isDialogOpen } from '@/lib/sidebarShortcuts';
 import { cn } from '@/lib/utils';
 import type { AnswersInProgress } from './useAnswers';
 
-/** The glass of a card that waits for the user, with a rim and a faint light in the colour for that. It needs a radius.
+/** The glass of a card that waits for the user, with a faint light in the colour for that. It needs a radius.
  * In a thread that is not on view the system would still draw the glass, so it goes there. */
-export const waitingGlass = 'glass before:bg-radial-[420px_130px_at_2rem_1.5rem] before:from-attention/15 before:to-transparent after:inset-ring after:inset-ring-attention/45';
-
+export const waitingGlass = 'glass before:bg-radial-[420px_130px_at_2rem_1.5rem] before:from-attention/15 before:to-transparent';
 
 /** The number that a key press picks for this panel. */
 function pickedNumber(event: KeyboardEvent, panel: Element) {
