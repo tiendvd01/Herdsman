@@ -11,6 +11,9 @@ import { newSessionChats, useUiStore } from '@/stores/useUiStore';
 import { testSession } from './testSession';
 
 const native = vi.hoisted(() => ({ invoke: vi.fn(), mac: false }));
+const saved = vi.hoisted(() => ({ projects: [
+  { id: 'a', name: 'Project A', path: '/a' }, { id: 'b', name: 'Project B', path: '/b', closed: true }, { id: 'c', name: 'Local Folder', path: '/c' },
+] }));
 vi.mock('@/lib/platform', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/platform')>(),
   get IS_MAC() { return native.mac; },
@@ -33,9 +36,7 @@ vi.mock('@/lib/zoomShortcuts', () => ({ useZoomEffect: () => {} }));
 vi.mock('@/lib/queries', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/queries')>(),
   useAppInfo: () => ({ data: { hc_connected: true, node_path: '/bin/node' } }),
-  useSavedProjects: () => ({ data: [
-    { id: 'a', name: 'Project A', path: '/a' }, { id: 'b', name: 'Project B', path: '/b', closed: true }, { id: 'c', name: 'Local Folder', path: '/c' },
-  ], isSuccess: true }),
+  useSavedProjects: () => ({ data: saved.projects, isSuccess: true }),
   useGitHubProjects: () => ({ data: [
     { id: 'a', name: 'Project A', repository: 'me/a' }, { id: 'b', name: 'Project B', repository: 'me/b', closed: true },
   ], isSuccess: true, refetch: async () => {} }),
@@ -819,10 +820,12 @@ it('shows open HC terminals apart from Resources, which lists the share of each 
 });
 
 it('adds only the link of a pull request to a session or a new session that the user picks', async () => {
-  let projects: unknown[] = [];
+  const all = saved.projects;
+  let open = [{ id: 'c', name: 'Local Folder', path: '/c' }, { id: 'a', name: 'Project A', path: '/a' }];
   native.invoke.mockImplementation(async (command) => {
     if (command === 'pull_requests_refresh') return detailFixture();
-    if (command === 'project_list') return projects;
+    if (command === 'project_list') return open;
+    if (command === 'project_restore') open = [...open, { id: 'b', name: 'Project B', path: '/b' }];
     if (command === 'session_list') return [
       testSession({ id: 'session-c', project_id: 'c', title: 'Tidy the docs' }),
       testSession({ id: 'session-a', project_id: 'a', title: 'Fix the save', worktree: true, branch: 'fix-save', work_dir: '/a/fix-save' }),
@@ -830,52 +833,66 @@ it('adds only the link of a pull request to a session or a new session that the 
   });
   const client = new QueryClient();
   render(<QueryClientProvider client={client}><TooltipProvider><AppShell /><Toaster /></TooltipProvider></QueryClientProvider>);
-  fireEvent.click(screen.getByRole('button', { name: 'Pull Requests' }));
-  async function openPicker() {
-    if (!screen.queryByRole('button', { name: 'Add to chat' })) fireEvent.click(await screen.findByRole('button', { name: /^Change in A/ }));
+  async function openPicker(title: RegExp) {
+    fireEvent.click(screen.getByRole('button', { name: 'Pull Requests' }));
+    if (!screen.queryByRole('button', { name: 'Add to chat' })) fireEvent.click(await screen.findByRole('button', { name: title }));
     fireEvent.click(screen.getByRole('button', { name: 'Add to chat' }));
     return screen.findByRole('dialog', { name: 'Add to chat' });
   }
-  /** Opens the select of the chat, whose list sits outside the dialog. */
-  function openChats(picker: HTMLElement) {
-    fireEvent.click(within(picker).getByRole('button', { name: /^Chat/ }));
-    return screen.getByRole('listbox', { name: 'Chats' });
+  /** Opens a select, whose list sits outside the dialog. */
+  function openSelect(picker: HTMLElement, label: 'Project' | 'Chat') {
+    fireEvent.click(select(picker, label));
+    return screen.getByRole('listbox', { name: `${label}s` });
   }
+  const select = (picker: HTMLElement, label: 'Project' | 'Chat') => within(picker).getByRole('button', { name: new RegExp(`^${label}`) });
+  const options = (list: HTMLElement) => within(list).getAllByRole('option').map(({ textContent }) => textContent);
+  await waitFor(() => expect(client.getQueryData(qk.projects)).toHaveLength(2));
 
-  // Without an open project there is no chat.
-  await waitFor(() => expect(client.getQueryData(qk.projects)).toEqual([]));
-  let picker = await openPicker();
-  expect(within(picker).getByText('Open a project to add this to its chat.')).toBeTruthy();
+  // Without a project there is no chat.
+  saved.projects = [];
+  let picker = await openPicker(/^Change in A/);
+  expect(within(picker).getByText('Add a project to add this to its chat.')).toBeTruthy();
   fireEvent.keyDown(picker, { key: 'Escape' });
+  saved.projects = [all[1], all[2], all[0]];
 
-  projects = [{ id: 'c', name: 'Local Folder', path: '/c' }, { id: 'a', name: 'Project A', path: '/a' }];
-  await act(() => client.invalidateQueries({ queryKey: qk.projects }));
-  picker = await openPicker();
-  // The projects of the repository come first, and until the user picks, the chat is a new session of the first one.
-  const project = within(picker).getByRole<HTMLSelectElement>('combobox', { name: 'Project' });
-  expect([...project.options].map(({ text }) => text)).toEqual(['Project A', 'Local Folder']);
-  expect(project.value).toBe('a');
-  expect(within(picker).getByRole('button', { name: /^Chat/ }).textContent).toBe('New thread');
+  picker = await openPicker(/^Change in A/);
+  // The project of the repository is chosen and comes first, then the open ones. Until the user picks, the chat is a new session.
+  expect(select(picker, 'Project').textContent).toBe('Project A');
+  expect(options(openSelect(picker, 'Project'))).toEqual(['Project A', 'Local Folder', 'Project BClosed']);
+  fireEvent.keyDown(screen.getByRole('combobox', { name: 'Search projects' }), { key: 'Enter' });
+  expect(select(picker, 'Chat').textContent).toBe('New thread');
   // Only the sessions of the chosen project. The search narrows them, and Enter picks the first match.
-  expect(within(openChats(picker)).getAllByRole('option').map(({ textContent }) => textContent)).toEqual(['New thread', 'Fix the savefix-save']);
+  expect(options(openSelect(picker, 'Chat'))).toEqual(['New thread', 'Fix the savefix-save']);
   const search = screen.getByRole('combobox', { name: 'Search threads' });
   fireEvent.change(search, { target: { value: 'SAVE' } });
   expect(within(screen.getByRole('listbox', { name: 'Chats' })).getAllByRole('option').map((option) => option.getAttribute('aria-selected'))).toEqual(['true']);
   expect(screen.getByRole('option', { name: /^Fix the save/ })).toBeTruthy();
   fireEvent.keyDown(search, { key: 'Enter' });
   expect(screen.queryByRole('listbox', { name: 'Chats' })).toBeNull();
-  expect(within(picker).getByRole('button', { name: /^Chat/ }).textContent).toBe('Fix the savefix-save');
+  expect(select(picker, 'Chat').textContent).toBe('Fix the savefix-save');
   fireEvent.click(within(picker).getByRole('button', { name: 'Add to chat' }));
   await waitFor(() => expect(useUiStore.getState()).toMatchObject({ screen: 'projects', projectId: 'a', sessionByProject: { a: 'session-a' } }));
   expect(composer.useDrafts.getState().get('session-a')?.text).toBe('https://github.com/me/a/pull/4');
 
-  fireEvent.click(screen.getByRole('button', { name: 'Pull Requests' }));
-  picker = await openPicker();
-  fireEvent.change(within(picker).getByRole('combobox', { name: 'Project' }), { target: { value: 'c' } });
-  expect(within(picker).getByRole('button', { name: /^Chat/ }).textContent).toBe('New thread');
+  // The search finds a project by its path too.
+  picker = await openPicker(/^Change in A/);
+  openSelect(picker, 'Project');
+  fireEvent.change(screen.getByRole('combobox', { name: 'Search projects' }), { target: { value: '/C' } });
+  fireEvent.click(screen.getByRole('option', { name: 'Local Folder' }));
+  expect(select(picker, 'Chat').textContent).toBe('New thread');
   fireEvent.click(within(picker).getByRole('button', { name: 'Add to chat' }));
   await waitFor(() => expect(useUiStore.getState()).toMatchObject({ screen: 'projects', projectId: 'c', sessionByProject: { c: null } }));
   expect(composer.useDrafts.getState().get(newSessionChats(useUiStore.getState(), 'c').current)?.text).toBe('https://github.com/me/a/pull/4');
   expect(composer.useDrafts.getState().get('session-c')).toBeUndefined();
+  expect(native.invoke).not.toHaveBeenCalledWith('project_restore', expect.anything());
+
+  // A closed project of the repository is chosen too, and opens again.
+  picker = await openPicker(/^Change in B/);
+  expect(select(picker, 'Project').textContent).toBe('Project BClosed');
+  fireEvent.click(within(picker).getByRole('button', { name: 'Add to chat' }));
+  await waitFor(() => expect(useUiStore.getState()).toMatchObject({ screen: 'projects', projectId: 'b', sessionByProject: { b: null } }));
+  expect(native.invoke).toHaveBeenCalledWith('project_restore', { id: 'b' });
+  expect(composer.useDrafts.getState().get(newSessionChats(useUiStore.getState(), 'b').current)?.text).toBe('https://github.com/me/b/pull/4');
   expect(native.invoke.mock.calls.some(([command]) => command === 'session_create')).toBe(false);
+  saved.projects = all;
 });
