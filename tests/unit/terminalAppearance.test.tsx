@@ -193,7 +193,7 @@ it('updates the open terminal when the active theme changes without reconnecting
 
     act(() => useUiStore.getState().setTheme('dark'));
     expect(options?.theme).toMatchObject({
-      background: '#1c1c1e', foreground: '#eeeeef', cursor: '#eeeeef', selectionBackground: '#eeeeef26', red: '#ff8587', brightBlue: '#3ba7ff',
+      background: '#1c1c1e', foreground: '#eeeeef', cursor: '#eeeeef', selectionBackground: '#eeeeef26', red: '#ffa0a2', brightBlue: '#3ba7ff',
     });
     expect(checks.instances).toHaveLength(instanceIndex + 1);
     expect(checks.attach).toHaveBeenCalledTimes(attachCount);
