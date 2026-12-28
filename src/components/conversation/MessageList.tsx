@@ -252,7 +252,9 @@ export function MessageList({ sessionId, panelView = sessionId, visible = true, 
     getItemKey,
     getScrollElement: () => parentRef.current,
     estimateSize: () => estimatedRowHeight,
-    initialOffset: initialOffset ?? 0,
+    // A long conversation starts past its end, or it renders its first rows before the last ones. A short one renders nearly all of its rows anyway,
+    // and when it has nothing to scroll no event would correct the offset.
+    initialOffset: initialOffset ?? (projectId && total > 20 ? total * estimatedRowHeight : 0),
     initialMeasurementsCache: initialOffset === undefined ? undefined : savedScroll?.measurements,
     // It counts with what the user sees, so that a row in the middle is not below the message box. The rows there and below the title are overscan.
     observeElementRect: (instance, onChange) => observeElementRect(instance, ({ width, height }) => {

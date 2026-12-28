@@ -1,5 +1,5 @@
 // The centre of the screen of a project: the session on view with its title line.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { PanelLeft } from 'lucide-react';
 import { SessionView } from '@/components/conversation/SessionView';
 import { CoordinatorCrumb } from '@/components/conversation/ActiveWorkers';
@@ -80,6 +80,7 @@ export function SessionPane({ visible = true }: { visible?: boolean }) {
 /**
  * Sessions that were on view stay mounted while their project is selected, so that they keep their place in the conversation.
  * Of another open project only the one that the user returns to stays, and the others free their memory.
+ * That one is mounted before its first visit too, because a long conversation takes a moment to load.
  */
 function Sessions({ projectId, onView, visible }: { projectId: string; onView?: Session; visible: boolean }) {
   const { data: listed = [] } = useSessionList();
@@ -92,6 +93,13 @@ function Sessions({ projectId, onView, visible }: { projectId: string; onView?: 
   const mounted = visited.flatMap((id) => id === onView?.id ? onView : listed.filter((session) => session.id === id && stays(session)));
   if (onView && !visited.includes(onView.id)) setVisited([...visited, onView.id]);
   else if (mounted.length < visited.length) setVisited(mounted.map(({ id }) => id));
+  const next = projects.map(({ id }) => lastOnView[id]).find((id) => id && !visited.includes(id) && listed.some((session) => session.id === id && stays(session)));
+  useEffect(() => {
+    if (!next) return;
+    // One at a time, with a pause for the thread on view and for what the user does.
+    const timer = setTimeout(() => setVisited((visited) => visited.includes(next) ? visited : [...visited, next]), 1500);
+    return () => clearTimeout(timer);
+  }, [next]);
   return mounted.map((session) => <SessionPanel key={session.id} session={session} onView={visible && session === onView} />);
 }
 
