@@ -1,4 +1,4 @@
-// The card "Thread details": what belongs to the session on view, or to the project folder while a new session chat is.
+// The "Thread details": what belongs to the session on view, or to the project folder while a new session chat is.
 import { useNewSessionChats, useView } from '@/lib/sessions';
 import { cn } from '@/lib/utils';
 import { chatProvider, findProvider, useProviderStore } from '@/stores/useProviderStore';
@@ -10,6 +10,7 @@ import { DetailsPlan } from './details/DetailsPlan';
 import { DetailsTerminals } from './details/DetailsTerminals';
 import { DetailsUsage } from './details/DetailsUsage';
 
+/** Its frame is the glass and the scroll box: the column of the pane, or the popover. */
 export function SessionDetails({ className }: { className?: string }) {
   const { project, session, folder } = useView();
   const { current } = useNewSessionChats(project?.id ?? '');
@@ -20,7 +21,7 @@ export function SessionDetails({ className }: { className?: string }) {
   const place = (session ? session.folder_missing : project.missing) ? null : folder;
   return (
     <aside data-slot="session-details" aria-label="Thread details"
-      className={cn('w-78 divide-y divide-border overflow-y-auto overscroll-contain rounded-lg bg-sidebar', className)}>
+      className={cn('w-78 px-1 pt-1 pb-2', className)}>
       {/* The first two hardly change their height, so what the user presses there stays in its place. */}
       <DetailsActions key={`actions:${project.id}`} projectId={project.id} folder={place} />
       {place && <DetailsGit key={`git:${place.path}`} folder={place} />}

@@ -6,7 +6,9 @@ import { Composer, useDrafts } from '@/components/composer/Composer';
 import { ModelPicker, useModelCatalog } from '@/components/composer/ModelPicker';
 import { ModePicker, modesFor } from '@/components/composer/ModeSwitcher';
 import { COLUMN, MessageList } from '@/components/conversation/MessageList';
+import { OverMessages } from '@/components/conversation/MessageScroller';
 import { Button } from '@/components/ui/button';
+import { StatusDot } from '@/components/ui/status-dot';
 import { toast } from '@/components/ui/toast';
 import { startSession } from '@/lib/actions';
 import { api, errMsg } from '@/lib/api';
@@ -17,7 +19,6 @@ import { useDetailsBeside } from '@/lib/useLayoutWidths';
 import { cn } from '@/lib/utils';
 import { chatProvider, ENGINE_LABEL, isOn, TURN_ON, useProviderStore } from '@/stores/useProviderStore';
 import { NEW_SESSION, useUiStore, type NewSession } from '@/stores/useUiStore';
-import { HerdDrawing } from './HerdDrawing';
 import { STARTING } from './StartSteps';
 import { BasePicker, PlaceLabel, PlacePicker, usePlace } from './PlacePicker';
 
@@ -84,54 +85,60 @@ function Chat({ chat, project, visible = true }: { chat: string; project: Projec
 
   return (
     <div data-slot="chat" className="flex min-h-0 flex-1 flex-col">
-      {/* In a low window the drawing shrinks, and then it goes, so that the text and the message box keep their place. */}
+      {/* In a low window the herd goes, so that the text and the message box keep their place. */}
       {starting ? <MessageList sessionId={chat} visible={visible} besideDetails={besideDetails} working={false} starting={{ label: STARTING, steps: chosen.steps }} agentName={ENGINE_LABEL[engine] ?? 'Agent'} />
       : <div className="@container-[size] flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-6 py-4 text-center">
-        <HerdDrawing className="mb-4 hidden min-h-0 w-130 max-w-full [@container(min-height:13rem)]:block" />
+        <div className="mb-3 hidden items-end [@container(min-height:13rem)]:flex">
+          <StatusDot status="idle" label="" className="-mr-2 size-12" />
+          <StatusDot status="idle" label="" className="z-10 size-18" />
+          <StatusDot status="idle" label="" className="-ml-2 size-12" />
+        </div>
         <h2 className="text-xl leading-tight font-bold text-balance [@container(min-height:13rem)]:text-[29px]">What do you want to work on?</h2>
         <p className="mt-1 max-w-full truncate text-sm text-muted-foreground">{project.name}</p>
       </div>}
-      <div className={cn(COLUMN, 'flex shrink-0 flex-col gap-1 pb-2 text-xs empty:hidden')}>
-        {error && usable && <p role="alert" className="text-sm break-words text-destructive">{error}</p>}
-        {cannotStart && !project.missing && <p role="status" className="text-destructive">{cannotStart}</p>}
-        {catalog.isError && usable && !project.missing && (
-          <div className="flex items-center gap-2 text-muted-foreground">
-            <span role="status">Could not load models. You can use the agent default.</span>
-            <Button variant="ghost" size="xs" disabled={starting} onClick={() => void catalog.refetch()}>Retry</Button>
-          </div>
-        )}
-        {project.missing ? <p role="status" className="text-destructive">The project folder no longer exists.</p>
-          : !inProject && !picking && !pickingBase && !starting && (
-            <p role="status" className={cn('break-words', where.problem ? 'text-destructive' : 'text-muted-foreground')}>{where.hint}</p>
+      <OverMessages>
+        <div className={cn(COLUMN, 'flex shrink-0 flex-col gap-1 pb-2 text-xs empty:hidden')}>
+          {error && usable && <p role="alert" className="text-sm break-words text-destructive">{error}</p>}
+          {cannotStart && !project.missing && <p role="status" className="text-destructive">{cannotStart}</p>}
+          {catalog.isError && usable && !project.missing && (
+            <div className="flex items-center gap-2 text-muted-foreground">
+              <span role="status">Could not load models. You can use the agent default.</span>
+              <Button variant="ghost" size="xs" disabled={starting} onClick={() => void catalog.refetch()}>Retry</Button>
+            </div>
           )}
-      </div>
-      <Composer visible={visible} disabled={starting} agentName={ENGINE_LABEL[engine] ?? 'Agent'}
-        place={starting ? <PlaceLabel icon={inProject ? Folder : GitBranch} label={chosen.steps.worktree?.detail || where.label} /> : <>
-          <PlacePicker where={where} disabled={project.missing} open={picking} onOpenChange={setPicking} onChange={(place) => choose({ place })} />
-          <BasePicker where={where} disabled={project.missing} open={pickingBase} onOpenChange={setPickingBase} onChange={(place) => choose({ place })} />
-        </>} launch={{
-        onCancel: starting && cancellable && !cancelling ? () => void cancel() : undefined,
-        draftKey: chat, engine, catalog,
-        folder: { projectId: project.id, path: worktree ?? project.path, worktree },
-        onSend: place && usable && !project.missing ? (prompt) => void startSession(qc, project.id, chat, place, prompt) : undefined,
-        controls: (
-          <ModelPicker provider={provider} locked={cannotStart} list={catalog} disabled={starting}
-            onProvider={(id) => choose({ provider: id, model: '', effort: '', fast: false, mode: '' })}
-            model={model || defaultModel || null}
-            // The default stays unset, so that it can still change before the session starts.
-            onModel={(value) => choose({ model: value === (findModel(defaultModel, models)?.value ?? defaultModel) ? '' : value, effort: '' })}
-            efforts={efforts} effort={effort || null} onEffort={(value) => choose({ effort: value ?? '' })}
-            // The session starts with the default model, and takes the saved level when that model has it.
-            defaultEffort={!model && efforts.some(({ value }) => value === savedEffort) ? savedEffort : null}
-            fast={chosen.fast} onFast={(fast) => choose({ fast })}
-            mode={inUse} permissions={engine !== 'echo' && (
-              // Bypass is only turned on from a session, behind its confirmation. Here it can only stay the default.
-              <ModePicker engine={engine} mode={inUse} defaultMode={defaultMode}
-                modes={Object.keys(modesFor(engine)).filter((m) => m !== 'bypass' || defaultMode === 'bypass')}
-                onMode={(m) => choose({ mode: m === 'bypass' ? '' : m })} />
-            )} />
-        ),
-      }} />
+          {project.missing ? <p role="status" className="text-destructive">The project folder no longer exists.</p>
+            : !inProject && !picking && !pickingBase && !starting && (
+              <p role="status" className={cn('break-words', where.problem ? 'text-destructive' : 'text-muted-foreground')}>{where.hint}</p>
+            )}
+        </div>
+        <Composer visible={visible} disabled={starting} agentName={ENGINE_LABEL[engine] ?? 'Agent'}
+          place={starting ? <PlaceLabel icon={inProject ? Folder : GitBranch} label={chosen.steps.worktree?.detail || where.label} /> : <>
+            <PlacePicker where={where} disabled={project.missing} open={picking} onOpenChange={setPicking} onChange={(place) => choose({ place })} />
+            <BasePicker where={where} disabled={project.missing} open={pickingBase} onOpenChange={setPickingBase} onChange={(place) => choose({ place })} />
+          </>} launch={{
+          onCancel: starting && cancellable && !cancelling ? () => void cancel() : undefined,
+          draftKey: chat, engine, catalog,
+          folder: { projectId: project.id, path: worktree ?? project.path, worktree },
+          onSend: place && usable && !project.missing ? (prompt) => void startSession(qc, project.id, chat, place, prompt) : undefined,
+          controls: (
+            <ModelPicker provider={provider} locked={cannotStart} list={catalog} disabled={starting}
+              onProvider={(id) => choose({ provider: id, model: '', effort: '', fast: false, mode: '' })}
+              model={model || defaultModel || null}
+              // The default stays unset, so that it can still change before the session starts.
+              onModel={(value) => choose({ model: value === (findModel(defaultModel, models)?.value ?? defaultModel) ? '' : value, effort: '' })}
+              efforts={efforts} effort={effort || null} onEffort={(value) => choose({ effort: value ?? '' })}
+              // The session starts with the default model, and takes the saved level when that model has it.
+              defaultEffort={!model && efforts.some(({ value }) => value === savedEffort) ? savedEffort : null}
+              fast={chosen.fast} onFast={(fast) => choose({ fast })}
+              mode={inUse} permissions={engine !== 'echo' && (
+                // Bypass is only turned on from a session, behind its confirmation. Here it can only stay the default.
+                <ModePicker engine={engine} mode={inUse} defaultMode={defaultMode}
+                  modes={Object.keys(modesFor(engine)).filter((m) => m !== 'bypass' || defaultMode === 'bypass')}
+                  onMode={(m) => choose({ mode: m === 'bypass' ? '' : m })} />
+              )} />
+          ),
+        }} />
+      </OverMessages>
     </div>
   );
 }

@@ -31,7 +31,7 @@ export function PromptQueue({ queue, shown, sessionId, blocked, updating, ended,
   const unconfirmed = head?.state === 'uncertain';
 
   return (
-    <Trace role="region" aria-label="Message queue" className="rounded-lg border border-border bg-surface px-3 py-2">
+    <Trace role="region" aria-label="Message queue" className="glass rounded-3xl px-4 py-2">
       <details className="group/queue hs-opens" data-slot="trace-collapsible">
         <summary className="w-fit cursor-pointer list-none rounded-md focus-visible:ring-2 focus-visible:ring-ring">
           <TraceLine>
@@ -61,7 +61,7 @@ export function PromptQueue({ queue, shown, sessionId, blocked, updating, ended,
               const cited = message.citations.length;
               const edited = editing && withCitations(editing.text.trim(), editing.citations);
               return (
-                <li key={entry.id} className="rounded-md border border-border px-2 py-1">
+                <li key={entry.id} className="rounded-lg bg-muted px-2 py-1">
                   <div className="flex items-center gap-2">
                     <span className="min-w-0 flex-1 truncate text-sm text-content" title={message.text}>
                       {message.text}
@@ -114,7 +114,7 @@ export function PromptQueue({ queue, shown, sessionId, blocked, updating, ended,
                         </div>
                       ))}
                       <textarea aria-label="Queued message text" autoFocus rows={3} value={editing.text}
-                        className="w-full rounded-md bg-code px-2 py-1 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
+                        className="w-full rounded-lg bg-code px-2 py-1 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
                         onChange={(event) => setEdit({ ...editing, text: event.target.value })}
                         onKeyDown={(event) => {
                           if (event.key === 'Escape') {

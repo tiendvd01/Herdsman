@@ -22,6 +22,9 @@ import { NewSessionChat } from './NewSessionChat';
 import { SessionDetails } from './SessionDetails';
 import { SessionMenu } from './SessionMenu';
 
+/** The system goes on drawing its glass where the page is only invisible. */
+const NO_GLASS = '[&_.glass]:before:hidden';
+
 export function SessionPane({ visible = true }: { visible?: boolean }) {
   const { project, session, folder, view } = useView();
   const { data: worktrees } = useWorktrees(session?.worktree ? session.project_id : null);
@@ -32,7 +35,8 @@ export function SessionPane({ visible = true }: { visible?: boolean }) {
 
   return (
     <>
-      <header className="@container/title flex h-panel-bar shrink-0 items-center gap-2 px-3">
+      {/* The messages scroll below it, and the details reach over its end. */}
+      <header className={cn('@container/title z-10 flex h-panel-bar shrink-0 items-center gap-2 px-3', !visible && NO_GLASS)}>
         <SidebarToggle />
         {session?.coordinator_id && <CoordinatorCrumb key={session.id} sessionId={session.id} />}
         {session !== undefined && (
@@ -42,13 +46,13 @@ export function SessionPane({ visible = true }: { visible?: boolean }) {
         )}
         {session && <>
           {/* A worker has its branch below the message box too, and its title needs the room more. */}
-          <EarTag className={cn('max-w-[40%] shrink-0 appear', session.coordinator_id && '@max-[40rem]/title:hidden')}>{sessionPlace(session, worktrees)}</EarTag>
+          <EarTag className={cn('max-w-[40%] shrink-0 bg-card appear', session.coordinator_id && '@max-[40rem]/title:hidden')}>{sessionPlace(session, worktrees)}</EarTag>
           <SessionMenu key={session.id} session={session} onView />
         </>}
-        <span className="flex-1" />
+        <span className={cn('flex-1', project && beside && 'min-w-81')} />
         {project && !beside && <ProjectActions key={project.id} projectId={project.id} folder={(session ? session.folder_missing : project.missing) ? null : folder} />}
       </header>
-      <div className="flex min-h-0 flex-1">
+      <div className={cn('flex min-h-0 flex-1 [--above:var(--spacing-panel-bar)]', !visible && NO_GLASS)}>
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           {project && <Sessions key={project.id} onView={session ?? undefined} visible={visible} />}
           {project && session === null && <NewSessionChat project={project} visible={visible} />}
@@ -60,8 +64,17 @@ export function SessionPane({ visible = true }: { visible?: boolean }) {
           )}
         </div>
         {/* The column keeps its width while another screen shows, or the hidden conversations would move. */}
-        {/* It lies over the right part of the conversation, which scrolls and has its scroll bar in the free room around the card. */}
-        {project && beside && <div className="pointer-events-none relative flex w-81 shrink-0 flex-col py-3 pr-3">{visible && <SessionDetails className="pointer-events-auto" />}</div>}
+        {/* It lies over the right part of the conversation, which scrolls and has its scroll bar in the free room beside the card. */}
+        {project && beside && (
+          <div className="pointer-events-none z-20 -mt-(--above) flex w-81 shrink-0 flex-col items-start">
+            {visible && (
+              <div className="glass pointer-events-auto flex min-h-0 flex-col rounded-2xl">
+                {/* The glass must not scroll itself. */}
+                <div className="min-h-0 overflow-y-auto overscroll-contain rounded-[inherit]"><SessionDetails /></div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </>
   );
@@ -84,7 +97,7 @@ function SessionPanel({ session, onView }: { session: Session; onView: boolean }
   return (
     // Hidden sessions stay laid out, because display:none would lose the scroll position of the virtualized conversation.
     <div aria-hidden={!onView || undefined} {...(!onView && { inert: '' })}
-      className={cn('absolute inset-0 flex min-h-0 min-w-0 flex-col', !onView && 'invisible')}>
+      className={cn('absolute inset-0 flex min-h-0 min-w-0 flex-col', !onView && `invisible ${NO_GLASS}`)}>
       <SessionView session={session} visible={onView} />
     </div>
   );
@@ -96,8 +109,8 @@ function SidebarToggle() {
   return (
     <Tooltip content={<ShortcutHint label={open ? 'Collapse sidebar' : 'Expand sidebar'} kbd={shortcutLabel(binding)} />}>
       <Button
-        variant="muted"
-        size="icon-sm"
+        variant="glass"
+        size="icon"
         aria-label={open ? 'Collapse sidebar' : 'Expand sidebar'}
         aria-keyshortcuts={shortcutLabel(binding, true)}
         aria-expanded={open}

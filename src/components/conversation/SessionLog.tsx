@@ -54,7 +54,7 @@ function TerminalView({ terminal }: { terminal: string }) {
     <pre
       ref={ref}
       data-page-keys=""
-      className="m-0 min-h-0 flex-1 overflow-auto rounded-lg border border-border bg-term-bg px-3 py-3 font-mono text-content-code leading-[1.8] whitespace-pre-wrap [overflow-wrap:anywhere] text-term-fg"
+      className="m-0 min-h-0 flex-1 overflow-auto rounded-xl bg-term-bg px-4 py-3 font-mono text-content-code leading-[1.8] whitespace-pre-wrap [overflow-wrap:anywhere] text-term-fg"
       data-testid="terminal-view"
     >
       {plainText(data)}

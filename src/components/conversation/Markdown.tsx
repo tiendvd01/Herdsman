@@ -51,7 +51,7 @@ function Table({ start, end, children }: { start?: number; end?: number; childre
       <div className="hs-table">
         <table ref={table}>{children}</table>
       </div>
-      <div data-find-ignore="" className="absolute right-1 top-1 rounded-md bg-secondary opacity-0 transition-opacity motion-reduce:transition-none focus-within:opacity-100 group-hover/table:opacity-100">
+      <div data-find-ignore="" className="absolute right-1 top-1 rounded-full bg-secondary opacity-0 backdrop-blur-xl transition-opacity motion-reduce:transition-none focus-within:opacity-100 group-hover/table:opacity-100">
         <CopyButton what="table" text="Copy table" copy={copy} />
       </div>
     </div>
@@ -89,14 +89,14 @@ function makeComponents(streaming: boolean, sessionId?: string, openFile?: OpenF
     details: ({ open, children }) => {
       const [summary, ...content] = Children.toArray(children);
       return (
-        <details open={open} className="hs-opens rounded-lg border border-border">
+        <details open={open} className="hs-opens rounded-xl bg-card">
           {summary}
           <div className="prose-hs px-3 pb-3">{content}</div>
         </details>
       );
     },
     summary: ({ children }) => (
-      <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 font-medium hover:bg-accent/50">
+      <summary className="flex cursor-pointer list-none items-center gap-2 rounded-xl px-3 py-2 font-medium hover:bg-accent/50">
         <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground [details[open]>summary>&]:rotate-90" />
         <span className="min-w-0">{children}</span>
       </summary>

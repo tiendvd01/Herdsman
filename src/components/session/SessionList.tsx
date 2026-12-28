@@ -28,7 +28,6 @@ function useGlide() {
   const mounted = useRef(false);
   useEffect(() => { mounted.current = true; }, []);
   return (id: string) => ({
-    // In the colour of the sidebar, so that the text of a row does not mix with what it passes.
     layout: 'position', layoutId: id, initial: mounted.current && { opacity: 0 }, animate: { opacity: 1 },
     // Slower than a panel and soft at both ends, as the way to another shelf can be long.
     transition: { duration: reduced ? 0 : 0.3, ease: [0.4, 0, 0.2, 1] },

@@ -252,15 +252,15 @@ function UsageLimitBanner({ text, blocked, resetsAt, account }: { text: string; 
 
   if (hidden || dismissed || (resetsAt != null && resetsAt <= Date.now())) return null;
   return (
-    <div className={cn('flex shrink-0 items-center gap-2 rounded-lg px-3 py-1.5 text-xs',
-      blocked ? 'bg-failed text-failed-foreground' : 'border border-border bg-surface')}>
-      <Gauge aria-hidden="true" className="size-4 shrink-0" />
-      <span role={blocked ? 'alert' : 'status'} className="min-w-0 flex-1 break-words">{text}</span>
-      <Button size="icon-sm" variant="ghost" className="text-current hover:bg-current/10 hover:text-current active:bg-current/20 focus-visible:ring-current focus-visible:ring-offset-0"
-        aria-label="Dismiss usage limit warning"
-        onClick={() => resetsAt == null ? setHidden(true) : useUiStore.getState().dismissLimit(limit, resetsAt)}>
-        <X />
-      </Button>
+    <div className="glass shrink-0 rounded-3xl text-xs">
+      <div className={cn('flex items-center gap-2 rounded-[inherit] py-1.5 pr-2 pl-4', blocked && 'bg-failed/15')}>
+        <Gauge aria-hidden="true" className={cn('size-4 shrink-0', blocked ? 'text-st-error' : 'text-muted-foreground')} />
+        <span role={blocked ? 'alert' : 'status'} className="min-w-0 flex-1 break-words">{text}</span>
+        <Button size="icon-sm" variant="muted" aria-label="Dismiss usage limit warning"
+          onClick={() => resetsAt == null ? setHidden(true) : useUiStore.getState().dismissLimit(limit, resetsAt)}>
+          <X />
+        </Button>
+      </div>
     </div>
   );
 }
@@ -968,7 +968,7 @@ export function Composer({
                 aria-selected={i === slashIdx}
                 key={s.cmd}
                 title={s.label ? `${s.cmd}\n${s.desc}` : s.desc}
-                className={cn('flex h-8 shrink-0 items-center gap-3 rounded-sm px-2 text-left hover:bg-accent', i === slashIdx && 'bg-selected hover:bg-selected')}
+                className={cn('flex h-8 shrink-0 items-center gap-3 rounded-lg px-2 text-left hover:bg-accent', i === slashIdx && 'bg-selected hover:bg-selected')}
                 onMouseMove={() => setSlashIdx(i)}
                 onClick={() => pickSlash(s.cmd)}
               >
@@ -984,7 +984,7 @@ export function Composer({
         </div>
       ) : null}
       {(launch || asleep) && menuShown && commands.isLoading && (
-        <p role="status" className="glass shrink-0 rounded-2xl px-3.5 py-2 text-xs text-muted-foreground">Loading commands…</p>
+        <p role="status" className="glass shrink-0 rounded-2xl px-4 py-2 text-xs text-muted-foreground">Loading commands…</p>
       )}
       {mentions.length ? (
         <div className="glass flex max-h-72 shrink-[100] flex-col rounded-2xl p-1.5" style={menuFloor(mentions.length)}>
@@ -997,7 +997,7 @@ export function Composer({
                 aria-selected={i === mentionIdx}
                 key={f.path}
                 title={f.path}
-                className={cn('flex h-8 shrink-0 items-center gap-2 rounded-sm px-2 text-left hover:bg-accent', i === mentionIdx && 'bg-selected hover:bg-selected')}
+                className={cn('flex h-8 shrink-0 items-center gap-2 rounded-lg px-2 text-left hover:bg-accent', i === mentionIdx && 'bg-selected hover:bg-selected')}
                 onMouseMove={() => setMentionIdx(i)}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => pickMention(f.path, f.directory)}
@@ -1014,7 +1014,7 @@ export function Composer({
         account={session && session.provider_id !== session.engine ? session.provider_id : undefined} />}
       <PromptInput
         onSubmit={(event) => { event.preventDefault(); submit(); }}
-        top={asking && <QuestionPanel answers={asking} agentName={agentName} keys={visible} className="mx-3 shrink-[100] rounded-t-lg border-b-0" />}
+        top={asking && <QuestionPanel answers={asking} agentName={agentName} keys={visible} className="mx-6 shrink-[100] rounded-t-2xl" />}
         onDragOver={(event) => {
           if (!event.dataTransfer.types.includes('Files')) return;
           event.preventDefault();

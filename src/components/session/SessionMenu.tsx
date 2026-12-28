@@ -45,7 +45,7 @@ export function SessionMenu({ session, onView, row }: { session: Session; onView
       {row ? <SidebarContextMenu row={row} label={label} onClosed={onClosed}>{items}</SidebarContextMenu> : (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button ref={trigger} variant="muted" size="icon-sm" className="shrink-0" aria-label={label} title="Thread menu"><MoreHorizontal /></Button>
+            <Button ref={trigger} variant="glass" size="icon" className="shrink-0" aria-label={label} title="Thread menu"><MoreHorizontal /></Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" onCloseAutoFocus={(event) => {
             event.preventDefault();

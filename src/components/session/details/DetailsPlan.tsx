@@ -20,7 +20,7 @@ export function DetailsPlan({ sessionId }: { sessionId: string }) {
   if (!steps) return null;
   return (
     <DetailsBlock title="Plan" aside={`${steps.filter(({ status }) => status === 'completed').length} / ${steps.length}`}>
-      <ol ref={list} tabIndex={0} aria-label="Steps" className="relative max-h-42 overflow-y-auto rounded-md px-2 text-xs">
+      <ol ref={list} tabIndex={0} aria-label="Steps" className="relative max-h-42 overflow-y-auto rounded-lg px-2 text-xs">
         {steps.map(({ step, status }, index) => (
           <li key={index} className={cn('flex items-start gap-2 py-1', status === 'completed' && 'text-muted-foreground', status === 'inProgress' && 'font-semibold')}>
             <span className="flex h-4 w-4 shrink-0 items-center justify-center">
