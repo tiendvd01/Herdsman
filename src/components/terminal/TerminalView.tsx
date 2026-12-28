@@ -246,7 +246,7 @@ export default function TerminalView({ folder, address, live, focused = true, on
           className="terminal-viewport min-h-0 flex-1 overflow-hidden font-mono" />
       </div>
       {!live || error ? (
-        <div role="status" className="flex shrink-0 items-center gap-2 border-t border-border px-3 py-2 text-sm">
+        <div role="status" className="flex shrink-0 items-center gap-2 px-3 py-2 text-sm">
           {live ? error : 'Terminal ended.'}
           {live ? <Button size="xs" variant="outline" onClick={() => retry((value) => value + 1)}>Reconnect</Button> : null}
         </div>

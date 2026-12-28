@@ -190,25 +190,33 @@ export function FileEditor({ view, file, folder, controls }: { view: string; fil
             usePanelStore.getState().edit(view, file.id, update.state.sliceDoc());
           }
         }),
+        // The panel shows through the gutters, so the code has to end at them instead of scrolling below them.
+        EditorView.domEventObservers({
+          scroll: (_, { scrollDOM }) => scrollDOM.style.setProperty('--under-gutters', `${scrollDOM.scrollLeft}px`),
+        }),
         EditorView.theme({
-          '&': { height: '100%', color: 'var(--foreground)', background: 'var(--background)' },
+          '&': { height: '100%', color: 'var(--foreground)' },
           '.cm-scroller': { fontFamily: 'var(--font-mono)', fontSize: 'var(--code-content-size)', overflow: 'auto' },
-          '.cm-gutters': { color: 'var(--muted-foreground)', background: 'var(--background)', borderColor: 'var(--border)' },
+          '.cm-gutters': { color: 'var(--muted-foreground)', background: 'none', border: '0' },
           '.cm-activeLine, .cm-activeLineGutter': { background: 'var(--muted)' },
-          '.cm-content': { padding: '8px 0', caretColor: 'var(--foreground)' },
-          '.cm-line': { padding: '0 12px' },
-          '.cm-panels': { background: 'var(--background)', color: 'var(--foreground)' },
+          '.cm-content': { padding: '8px 0', caretColor: 'var(--foreground)', clipPath: 'inset(0 0 0 var(--under-gutters, 0px))' },
+          '.cm-lineNumbers .cm-gutterElement': { padding: '0 8px' },
+          '.cm-line': { padding: '0 12px 0 6px' },
+          '.cm-panels': { background: 'none', color: 'var(--foreground)' },
           '.cm-panels-top': { borderBottomColor: 'var(--border)' },
+          '.cm-panel.cm-search': { padding: '4px 8px 8px' },
+          '.cm-panel.cm-search label': { fontSize: 'var(--text-xs)' },
+          '.cm-panel.cm-search [name=close]': { top: '6px', right: '12px', fontSize: 'var(--text-lg)' },
           '.cm-panel.cm-search .cm-button, .cm-panel.cm-search .cm-textfield': {
-            color: 'var(--foreground)', background: 'var(--surface)', border: '1.5px solid var(--edge)', borderRadius: 'calc(var(--radius) * 0.6)',
+            padding: '4px 10px', fontSize: 'var(--text-xs)', color: 'var(--foreground)', background: 'var(--surface)', border: '0', borderRadius: 'var(--radius)',
           },
-          '.cm-panel.cm-search .cm-textfield': { background: 'var(--code)' },
+          '.cm-panel.cm-search .cm-button': { borderRadius: '9999px' },
           '.cm-panel.cm-search .cm-textfield::placeholder': { color: 'var(--muted-foreground)' },
-          '.cm-panel.cm-search .cm-button:hover': { background: 'var(--accent)' },
+          '.cm-panel.cm-search .cm-button:hover': { background: 'var(--secondary)' },
           '.cm-panel.cm-search input[type=checkbox]': { accentColor: 'var(--primary)', verticalAlign: 'middle' },
-          '.cm-searchMatch, .cm-searchMatch *': { background: 'var(--secondary)', color: 'var(--secondary-foreground)' },
-          '.cm-searchMatch': { outline: '1px solid var(--edge)' },
-          '.cm-searchMatch-selected, .cm-searchMatch-selected *': { background: 'var(--primary)', color: 'var(--primary-foreground)' },
+          '.cm-searchMatch': { background: 'var(--selected)', borderRadius: '3px' },
+          '.cm-searchMatch-selected': { background: 'var(--primary)' },
+          '.cm-searchMatch-selected, .cm-searchMatch-selected *': { color: 'var(--primary-foreground)' },
           '.cm-tooltip': { border: '0', background: 'none' },
           // CodeMirror limits the height of this box, and the card in it follows.
           '.cm-tooltip-hover': { display: 'flex', flexDirection: 'column' },
@@ -251,7 +259,7 @@ export function FileEditor({ view, file, folder, controls }: { view: string; fil
 
   return (
     <section ref={findScope} data-find-in-view={ready ? '' : undefined} className="col-span-2 row-span-2 grid min-h-0 min-w-0 grid-cols-subgrid grid-rows-subgrid">
-      <header className={cn(filePanelHeader, 'col-span-2 pl-3')}>
+      <header className={cn(filePanelHeader, 'col-span-2 pl-4')}>
         <FilePath path={pathLabel(file.path)} className="flex-1" />
         {hoverStatus && <Badge variant="outline" role="status" title={hoverStatus}>
           {hoverStatus === 'Starting type hover…' ? hoverStatus : 'Type hover unavailable'}

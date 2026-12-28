@@ -105,7 +105,7 @@ export function TerminalPanel({ folder, terminals, tab, focused, className }: {
 }) {
   return (
     <TabsContent forceMount value={tab?.id ?? ''} hidden={!tab}
-      className={cn(className, 'min-h-0 min-w-0 gap-px bg-border', tab && 'grid', tab?.stacked ? 'auto-rows-[minmax(0,1fr)]' : 'auto-cols-[minmax(0,1fr)] grid-flow-col')}>
+      className={cn(className, 'min-h-0 min-w-0 gap-2 px-2 pb-2', tab && 'grid', tab?.stacked ? 'auto-rows-[minmax(0,1fr)]' : 'auto-cols-[minmax(0,1fr)] grid-flow-col')}>
       {terminals.map((terminal) => (
         <TerminalPane key={terminal.address} folder={folder} terminal={terminal} focused={!!tab && terminal === focused}
           visible={!!tab?.terminals.includes(terminal)} split={!!tab && tab.terminals.length > 1} />
@@ -131,11 +131,11 @@ function TerminalPane({ folder, terminal, visible, focused, split }: {
   return (
     <div ref={pane} role="group" aria-label={name} data-terminal-pane="" hidden={!visible}
       onFocus={() => useUiStore.getState().selectTerminal(folder.path, address)}
-      className={cn('min-h-0 min-w-0 flex-col overflow-hidden bg-background', visible && 'flex')}>
+      className={cn('min-h-0 min-w-0 flex-col overflow-hidden rounded-lg bg-term-bg', visible && 'flex')}>
       {split && (
-        <div className="flex h-7 shrink-0 items-center border-b border-border pr-1">
+        <div className="flex h-7 shrink-0 items-center pr-1">
           <button type="button" title={`${name} · ${address}`} onClick={() => pane.current!.querySelector('textarea')?.focus()}
-            className={cn('flex h-full min-w-0 flex-1 items-center gap-1.5 pl-3 text-xs font-medium [&>svg]:size-4', !focused && 'text-muted-foreground')}>
+            className={cn('flex h-full min-w-0 flex-1 items-center gap-1.5 pl-3 text-xs font-medium [&>svg]:size-4', focused ? '[&>.lucide]:text-tint' : 'text-muted-foreground')}>
             <ActionState terminals={[terminal]} />
             <span className="truncate">{name}</span>
           </button>

@@ -19,6 +19,6 @@ describe('code colours follow the app theme', () => {
     const { colors } = resolveTheme(parsed.theme);
     expect(colors.syntax_keyword).toBe('#123456');
     expect(colors.syntax_operator).toBe('#123456');
-    expect(colors.syntax_string).toBe(colors.done);
+    expect(colors.syntax_regexp).toBe(colors.syntax_string);
   });
 });

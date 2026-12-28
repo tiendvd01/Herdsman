@@ -189,7 +189,7 @@ export function FileTree({ folder, view }: { folder: Folder; view: string }) {
   const root = queries[0];
   return (
     <>
-      <div className="mb-2 flex shrink-0 items-center gap-1 px-2">
+      <div className="mb-2 flex shrink-0 items-center gap-1">
         <Input ref={searchInput} className="min-w-0" aria-label="Search files" placeholder="Search files…" value={searchText}
           onChange={(event) => {
             setSearchText(event.target.value);
@@ -239,7 +239,7 @@ export function FileTree({ folder, view }: { folder: Folder; view: string }) {
       )}
       {rows.length > 0 ? (
         <div ref={host} role="tree" aria-label={searching ? 'File search results' : 'Project files'} aria-activedescendant={`file-tree-${focusIndex}`}
-          tabIndex={0} onKeyDown={onKeyDown} className="group/tree min-h-0 flex-1 overflow-auto rounded-md outline-none">
+          tabIndex={0} onKeyDown={onKeyDown} className="group/tree min-h-0 flex-1 overflow-auto rounded-lg outline-none">
           <div style={{ height: list.getTotalSize() }} className="relative">
             {list.getVirtualItems().map(({ index, start, size }) => {
               const row = rows[index];
