@@ -256,7 +256,7 @@ export function applyEvent(v: SessionView, ev: AgentEvent) {
       break;
     case 'model_changed':
       v.model = ev.model;
-      if (v.contextTokens) v.contextTokens = { ...v.contextTokens, max: null };
+      if (v.contextTokens) v.contextTokens = { used: v.contextTokens.used, max: null };
       v.ctxPct = null;
       v.items.push({ kind: 'notice', key, tone: 'info', text: `Switched model to ${modelLabel(ev.model)}`, ts: ev.ts });
       break;
@@ -468,14 +468,20 @@ export function applyEvent(v: SessionView, ev: AgentEvent) {
     case 'turn_usage':
       if (v.turnStartedAt != null) v.turnOutputTokens = ev.output_tokens;
       break;
-    case 'usage_snapshot':
-      if (ev.context_tokens?.max && ev.context_tokens.max > 0) {
-        v.ctxPct = ev.context_tokens.used / ev.context_tokens.max * 100;
+    case 'usage_snapshot': {
+      let tokens = ev.context_tokens;
+      // An agent that has just started does not know the sizes yet. One of an older version took the chosen size for what the model holds.
+      if (tokens && v.contextTokens?.compacts_at !== undefined) {
+        tokens = { ...v.contextTokens, ...tokens, max: tokens.max ?? v.contextTokens.max };
+      }
+      if (tokens?.max && tokens.max > 0) {
+        v.ctxPct = tokens.used / tokens.max * 100;
       } else if (ev.context_pct !== undefined) {
         v.ctxPct = ev.context_pct;
       }
-      if (ev.context_tokens !== undefined) v.contextTokens = ev.context_tokens;
+      if (tokens !== undefined) v.contextTokens = tokens;
       break;
+    }
     case 'turn_end': {
       delete v.activeTurnId;
       // Stop ends these questions too, like the ones that the agent waits for.

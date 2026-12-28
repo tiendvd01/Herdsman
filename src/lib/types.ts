@@ -25,6 +25,8 @@ export interface Provider {
   models: ModelPreferences;
   /** Whether the first message after a long break compacts a large conversation of Claude. */
   compact_idle: boolean;
+  /** Whether Claude writes the summary of a compaction ahead while it works. */
+  compact_ahead: boolean;
   /** The size in tokens near which Claude compacts by itself. Null leaves it to Claude. */
   compact_at: number | null;
 }
@@ -390,7 +392,8 @@ export interface PromptQueue {
   }[];
 }
 
-export type ContextTokens = { used: number; max: number | null };
+/** `max` is what the model holds. `compacts_at` is where Claude compacts by itself: null when it does not, and left out while the agent does not know it. */
+export type ContextTokens = { used: number; max: number | null; compacts_at?: number | null };
 
 export type ToolResultPart =
   | { kind: 'text'; text: string }

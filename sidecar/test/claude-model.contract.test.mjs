@@ -364,7 +364,7 @@ test('Claude reports context tokens against the window used for its percentage',
   await usage;
   await Promise.resolve();
   assert.deepEqual(s.events.find((event) => event.type === 'usage_snapshot'), {
-    type: 'usage_snapshot', context_pct: 80, context_tokens: { used: 800, max: 1000 }, limits: null,
+    type: 'usage_snapshot', context_pct: 80, context_tokens: { used: 800, max: 1000, compacts_at: null }, limits: null,
   });
 });
 
@@ -382,7 +382,7 @@ test('Claude keeps the size of the conversation after a compaction that was stop
   await s.waitForTurns(1);
   await new Promise(setImmediate);
   const sizes = s.events.filter((event) => event.type === 'usage_snapshot').map((event) => event.context_tokens);
-  assert.deepEqual(sizes, [{ used: 287_000, max: 1_000_000 }]);
+  assert.deepEqual(sizes, [{ used: 287_000, max: 1_000_000, compacts_at: null }]);
 });
 
 test('Claude passes the cumulative usage of each model on with the turn end, and leaves it out when there is none', async (t) => {
@@ -438,9 +438,9 @@ test('Claude publishes fresh usage for each main-loop request before turn end', 
   await Promise.resolve();
   const turnEnd = s.events.findIndex((event) => event.type === 'turn_end');
   assert.deepEqual(s.events.slice(0, turnEnd).filter((event) => event.type === 'usage_snapshot')
-    .map((event) => event.context_tokens), [120, 230, 235].map((used) => ({ used, max: 1000 })));
+    .map((event) => event.context_tokens), [120, 230, 235].map((used) => ({ used, max: 1000, compacts_at: null })));
   assert.deepEqual(s.events.filter((event) => event.type === 'usage_snapshot').at(-1)?.context_tokens,
-    { used: 235, max: 1000 });
+    { used: 235, max: 1000, compacts_at: null });
 });
 
 test('Claude reads the context window after applying the selected model and effort', { timeout: 3000 }, async (t) => {
@@ -463,9 +463,57 @@ test('Claude reads the context window after applying the selected model and effo
   await Promise.resolve();
   assert.equal(await s.engine.getContextWindow(null), 1_000_000);
   assert.deepEqual(s.events.filter((event) => event.type === 'usage_snapshot').at(-1)?.context_tokens,
-    { used: 100_000, max: 1_000_000 });
+    { used: 100_000, max: 1_000_000, compacts_at: null });
   await s.engine.setModel('sonnet');
   assert.equal(await s.engine.getContextWindow(null), 200_000);
+});
+
+test('Claude tells what the model holds and where it compacts, also when a size to compact at is chosen', { timeout: 3000 }, async (t) => {
+  const reply = (id, input_tokens) => ({ type: 'assistant', message: { id, model: 'claude-default', content: [], usage: { input_tokens } } });
+  const chosen = { totalTokens: 10, rawMaxTokens: 400_000, autocompactSource: 'env', isAutoCompactEnabled: true, autoCompactThreshold: 367_000 };
+  let context = chosen;
+  const s = fixture(t, undefined, async function* (_model, turn) {
+    if (turn === 1) {
+      yield reply('a', 100);
+      await new Promise(setImmediate);
+      yield reply('b', 200);
+      const [{ hooks: [hook] }] = s.settings.hooks.PreToolUse;
+      const uses = (size, agent_id) => hook({ agent_id, context_window: { context_window_size: size } });
+      assert.deepEqual(await uses(200_000, 'subagent'), {});
+      assert.deepEqual(await uses(1_000_000), {});
+      yield reply('c', 300);
+      yield result();
+    } else {
+      yield reply(`turn-${turn}`, 400 + turn);
+      yield { ...result(), modelUsage: { 'claude-default': { contextWindow: 200_000 } } };
+    }
+  }, { async getContextUsage() { return context; } });
+  const sizes = () => s.events.filter((event) => event.type === 'usage_snapshot').map((event) => event.context_tokens);
+  const compacts_at = 367_000;
+  s.engine.prompt('first');
+  await s.waitForTurns(1);
+  await new Promise(setImmediate);
+  assert.deepEqual(sizes(), [
+    { used: 100, max: null },
+    { used: 200, max: null, compacts_at },
+    { used: 200, max: 1_000_000, compacts_at },
+    { used: 300, max: 1_000_000, compacts_at },
+    { used: 300, max: 1_000_000, compacts_at },
+  ]);
+  assert.equal(await s.engine.getContextWindow(), 1_000_000);
+
+  // The model says at the end of a turn what it holds, and a chosen size never stands in for it.
+  await s.engine.setModel('small');
+  assert.equal(await s.engine.getContextWindow(), undefined);
+  s.engine.prompt('second');
+  await s.waitForTurns(2);
+  await new Promise(setImmediate);
+  assert.deepEqual(sizes().slice(5), [{ used: 402, max: null, compacts_at }, { used: 402, max: 200_000, compacts_at }]);
+
+  context = { ...chosen, rawMaxTokens: 1_000_000, autocompactSource: 'auto', isAutoCompactEnabled: false, autoCompactThreshold: undefined };
+  await s.engine.setModel('big');
+  assert.equal(await s.engine.getContextWindow(), 1_000_000);
+  assert.equal(s.settings.hooks.PreCompact, undefined, 'nothing is prepared unless the session asks for it');
 });
 
 test('Claude starts with the fast mode of the session and switches it while it runs', async (t) => {
@@ -922,10 +970,12 @@ test('Claude resends with the previous transcript entry as the resume anchor', a
 
   let options;
   const events = [];
+  const summaries = [];
   const engine = createClaudeEngine({
     cwd: root,
     mode: 'ask',
     resumeId: sessionId,
+    compactAhead: { saved: { session: sessionId, step: 'the step Read a.txt', text: 'With what is taken back.' }, save: (summary) => summaries.push(summary) },
     onEngineSession: (id) => events.push(id),
     onTurnState: () => {},
     emit: () => {},
@@ -991,6 +1041,7 @@ test('Claude resends with the previous transcript entry as the resume anchor', a
   assert.equal(options.resume, sessionId);
   assert.equal(options.resumeSessionAt, answer);
   assert.equal(options.effort, 'high');
+  assert.deepEqual(summaries, [undefined], 'the summary of the longer conversation is gone');
 
   await engine.rewindBefore({ submission_id: first, text: 'Keep this' });
   await new Promise((accept) => engine.prompt('Edited', [], { id: edits, accept }));

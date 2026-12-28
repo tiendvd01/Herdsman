@@ -28,6 +28,9 @@
     { "value": { "type": "live" }, "valid": false }
   ],
   "events": [
+    { "value": { "type": "usage_snapshot", "context_tokens": { "used": 356000, "max": 1000000, "compacts_at": 367000 }, "limits": null, "seq": 7, "ts": 1 }, "disposition": "known" },
+    { "value": { "type": "usage_snapshot", "context_tokens": { "used": 356000, "max": null, "compacts_at": null }, "limits": null, "seq": 7, "ts": 1 }, "disposition": "known" },
+    { "value": { "type": "usage_snapshot", "context_tokens": { "used": 356000, "max": 1000000, "compacts_at": "367K" }, "limits": null, "seq": 7, "ts": 1 }, "disposition": "invalid" },
     { "value": { "type": "agent_switched", "from": "claude", "to": "codex", "model": null, "seen_seq": 0, "seq": 7, "ts": 1 }, "disposition": "known" },
     { "value": { "type": "agent_switched", "from": "claude", "to": "claude", "from_provider_id": "claude", "to_provider_id": "01PERSONAL", "seen_seq": 4, "seq": 7, "ts": 1 }, "disposition": "known" },
     { "value": { "type": "agent_switched", "from": "claude", "to": "claude", "to_provider_id": 1, "seen_seq": 4, "seq": 7, "ts": 1 }, "disposition": "invalid" },

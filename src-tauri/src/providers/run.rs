@@ -31,6 +31,9 @@ pub struct Launch {
     pub env: BTreeMap<String, String>,
     /// Names that must not be inherited, or prefixes that end in `*`. They go before `env` applies.
     pub unset: Vec<&'static str>,
+    /// Whether the sidecar has Claude prepare its compactions.
+    #[serde(skip)]
+    pub compact_ahead: bool,
 }
 
 impl Launch {
@@ -189,7 +192,8 @@ async fn launch_with(st: &AppState, provider: &Provider, binary: Option<PathBuf>
         // It wins over the settings files of Claude, but not over a variable that the user set here.
         env.entry("CLAUDE_CODE_AUTO_COMPACT_WINDOW".to_owned()).or_insert_with(|| size.to_string());
     }
-    Ok(Launch { binary, args: provider.settings.args.clone(), env, unset })
+    let compact_ahead = provider.runtime == Runtime::Claude && provider.settings.compact_ahead;
+    Ok(Launch { binary, args: provider.settings.args.clone(), env, unset, compact_ahead })
 }
 
 /// Everything that a start needs. It can take a download or wait for the user, so call it before a lock that others need.
@@ -545,15 +549,17 @@ mod tests {
             assert_eq!((after(&argv, "--engine"), after(&argv, "--provider-id"), after(&argv, "--provider-file")), (Some(engine), Some(engine), None));
             assert!(engine == "claude" && !cfg!(target_os = "macos") || after(&argv, "--binary").is_some_and(|path| path.ends_with(engine)));
             assert!(!file.exists());
+            assert_eq!(argv.iter().any(|arg| arg == "--compact-ahead"), engine == "claude");
 
             let provider = app.account(engine).await;
+            app.set(&provider.id, json!({"compact_ahead": false})).await;
             let own = session(&provider.id);
             let file = launch_path(&st.session_dir(&own.id));
             agent::spawn_new_sidecar(st, &own).await.unwrap();
             let argv = app.argv().unwrap();
             assert_eq!((after(&argv, "--engine"), after(&argv, "--provider-id")), (Some(engine), Some(provider.id.as_str())));
             assert_eq!((after(&argv, "--binary"), after(&argv, "--provider-file")), (app.root.join("cli").to_str(), file.to_str()));
-            assert!(!argv.iter().any(|arg| arg.contains("s3cr3t") || arg.contains("--extra")), "{argv:?}");
+            assert!(!argv.iter().any(|arg| arg.contains("s3cr3t") || arg.contains("--extra") || arg == "--compact-ahead"), "{argv:?}");
             assert_eq!(file.metadata().unwrap().permissions().mode() & 0o777, 0o600);
             let expected = json!(launch(st, &provider.id).await.ok().unwrap());
             assert_eq!((&expected["env"]["KEY"], &expected["args"]), (&json!("s3cr3t"), &json!(["--extra"])));

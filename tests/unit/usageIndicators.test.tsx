@@ -83,6 +83,38 @@ describe('UsageIndicators', () => {
     expect(screen.getByRole('status', { name: /^Context used 20%/ })).toBeTruthy();
   });
 
+  it('measures against the model, and marks and warns where Claude compacts by itself', async () => {
+    const onCompact = vi.fn();
+    show({ onCompact });
+    const indicator = screen.getByRole('status');
+    const context = (seq: number, context_tokens: object) => act(() => useSessionStore.getState().applyEvents('s1', [
+      { ...snap(seq, null, null), context_tokens } as AgentEvent,
+    ]));
+    for (const [seq, used, text, level] of [[1, 120_000, '120K / 1M12%', 'normal'], [2, 310_000, '310K / 1M31%', 'warn'], [3, 356_000, '356K / 1M36%', 'danger']] as const) {
+      context(seq, { used, max: 1_000_000, compacts_at: 367_000 });
+      expect(indicator.textContent).toBe(text);
+      expect(indicator.getAttribute('data-level')).toBe(level);
+      expect(indicator.querySelector<HTMLElement>('[data-mark]')?.style.left).toBe('36.7%');
+      expect(!!screen.queryByRole('button', { name: 'Compact' })).toBe(level !== 'normal');
+    }
+    expect(indicator.getAttribute('aria-label')).toBe('Context used 36%, 356K of 1M tokens, compacts by itself at about 367K');
+    fireEvent.pointerMove(indicator, { pointerType: 'mouse' });
+    expect((await screen.findByRole('tooltip')).textContent).toBe('356K of 1M tokens used.Claude compacts by itself at about 367K tokens.');
+
+    // Claude does not compact by itself.
+    context(4, { used: 356_000, max: 1_000_000, compacts_at: null });
+    expect(indicator.getAttribute('data-level')).toBe('normal');
+    expect(indicator.querySelector('[data-mark]')).toBeNull();
+    expect(screen.getByRole('tooltip').textContent).toBe('356K of 1M tokens used.');
+  });
+
+  it('shows no share while the agent does not know what the model holds', () => {
+    useSessionStore.getState().applyEvents('s1', [{ ...snap(1, null, null), context_tokens: { used: 356_000, max: null, compacts_at: 367_000 } }]);
+    show();
+    expect(screen.getByRole('status').textContent).toBe('356K / ——');
+    expect(screen.getByRole('status').getAttribute('data-level')).toBe('danger');
+  });
+
   it('keeps only context in chat, and lists the limits of every account under Usage in the status bar', async () => {
     useSessionStore.getState().applyEvents('s1', [snap(Date.now(), 42.3, null)]);
     useSessionStore.getState().applyLimits('claude', { ts: Date.now(), limits: {

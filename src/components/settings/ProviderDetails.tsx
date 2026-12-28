@@ -168,10 +168,11 @@ function NameForm({ provider: { id, engine, name, color } }: { provider: Provide
 /** Sizes in tokens near which Claude can compact by itself. */
 const SIZES = [200_000, 300_000, 400_000, 500_000, 700_000, 1_000_000];
 
-function Compaction({ provider: { id, compact_idle, compact_at } }: { provider: Provider }) {
+function Compaction({ provider: { id, compact_idle, compact_ahead, compact_at } }: { provider: Provider }) {
   const titleId = useId();
   const change = useProviderChange(id);
   const idleLabel = 'Compact first after a long break';
+  const aheadLabel = 'Prepare in the background';
   const sizeLabel = 'Compact automatically';
   return (
     <section aria-labelledby={titleId} className={SECTION}>
@@ -179,6 +180,9 @@ function Compaction({ provider: { id, compact_idle, compact_at } }: { provider: 
       <div className={GROUP}>
         <Row label={idleLabel} hint="After an hour without a turn, Claude has to read a conversation again as a whole. If it holds 200,000 tokens or more, your next message compacts it first. The message box says so before you send, and lets you keep the full history.">
           <Switch aria-label={idleLabel} checked={compact_idle} onCheckedChange={(compact_idle) => change.mutate(() => ({ compact_idle }))} />
+        </Row>
+        <Row label={aheadLabel} hint="While the agent works, Claude writes most of the summary ahead, so that it stops for a shorter time when it compacts. This uses some of your limits. Applies when an agent starts.">
+          <Switch aria-label={aheadLabel} checked={compact_ahead} onCheckedChange={(compact_ahead) => change.mutate(() => ({ compact_ahead }))} />
         </Row>
         <Row label={sizeLabel} hint="Claude compacts by itself shortly before a conversation reaches this size. A smaller size uses less of your limits. Applies when an agent starts.">
           <Select value={String(compact_at)} onValueChange={(size) => change.mutate(() => ({ compact_at: Number(size) || null }))}>

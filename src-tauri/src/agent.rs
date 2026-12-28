@@ -128,6 +128,9 @@ async fn spawn_with_skills(
             argv.push("--inherited-model".into());
         }
     }
+    if launch.compact_ahead {
+        argv.push("--compact-ahead".into());
+    }
     if s.engine == "claude" {
         // A session that switched to Claude has no MCP servers chosen for it yet.
         let choose = fresh || changed || (!s.earlier_threads.is_empty() && s.engine_session_id.is_none());
