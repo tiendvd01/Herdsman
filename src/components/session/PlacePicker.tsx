@@ -11,6 +11,7 @@ import { qk, useProjectSettings, useWorktrees } from '@/lib/queries';
 import { folderName } from '@/lib/sessions';
 import type { BaseRef, Place } from '@/lib/types';
 import type { NewSession } from '@/stores/useUiStore';
+import { t } from '@/lib/i18n';
 
 type Choice = NonNullable<NewSession['place']>;
 type Result = { place?: Place; hint: string; problem?: boolean };
@@ -63,28 +64,28 @@ export function usePlace(projectId: string, chosen: Choice | undefined, pickingB
 
   /** The start of a new branch: `name` for the user, and `ref` when it is not the default. */
   function start(): { name: string; ref?: BaseRef } | Result {
-    if (!info) return branches.isError ? problem('Could not load branches.') : { hint: 'Loading branches…' };
-    if (!base) return info.default_base ? { name: info.default_base } : problem('No default branch is available.');
+    if (!info) return branches.isError ? problem(t('Could not load branches.')) : { hint: t('Loading branches…') };
+    if (!base) return info.default_base ? { name: info.default_base } : problem(t('No default branch is available.'));
     if (COMMIT.test(base)) return { name: base, ref: { kind: 'commit', sha: base } };
     if (info.branches.includes(base)) return { name: base, ref: { kind: 'local', name: base } };
-    if (remotes.isLoading) return { hint: 'Loading remote branches…' };
+    if (remotes.isLoading) return { hint: t('Loading remote branches…') };
     return remotes.data?.includes(base) ? { name: base, ref: { kind: 'remote', name: base } }
-      : problem('Choose a branch or enter the full commit SHA.');
+      : problem(t('Choose a branch or enter the full commit SHA.'));
   }
 
   function resolve(): Result {
-    if (!chosen && settings.isPending) return { hint: 'Loading the settings of the project…' };
-    if (choice.kind === 'project') return { place: choice, hint: 'The agent works in the project folder.' };
+    if (!chosen && settings.isPending) return { hint: t('Loading the settings of the project…') };
+    if (choice.kind === 'project') return { place: choice, hint: t('The agent works in the project folder.') };
     if (choice.kind === 'worktree') {
-      return worktrees && !tree ? problem('This worktree no longer exists.') : { place: choice, hint: 'The agent works in this worktree.' };
+      return worktrees && !tree ? problem(t('This worktree no longer exists.')) : { place: choice, hint: t('The agent works in this worktree.') };
     }
     if (choice.kind === 'branch') {
-      if (!info || !worktrees) return branches.isError || trees.isError ? problem('Could not load branches.') : { hint: 'Loading branches…' };
-      if (tree) return { place: { kind: 'worktree', path: tree.path }, hint: 'The agent works in the worktree of this branch.' };
-      if (info.current === branch) return problem('This branch is checked out in the project folder.');
-      if (info.checked_out.includes(branch)) return problem('This branch is already checked out.');
-      if (info.branches.includes(branch)) return { place: { kind: 'branch', branch }, hint: 'The agent works in a new worktree of this branch.' };
-      if (choice.existing) return problem('This branch is no longer available.');
+      if (!info || !worktrees) return branches.isError || trees.isError ? problem(t('Could not load branches.')) : { hint: t('Loading branches…') };
+      if (tree) return { place: { kind: 'worktree', path: tree.path }, hint: t('The agent works in the worktree of this branch.') };
+      if (info.current === branch) return problem(t('This branch is checked out in the project folder.'));
+      if (info.checked_out.includes(branch)) return problem(t('This branch is already checked out.'));
+      if (info.branches.includes(branch)) return { place: { kind: 'branch', branch }, hint: t('The agent works in a new worktree of this branch.') };
+      if (choice.existing) return problem(t('This branch is no longer available.'));
     }
     const from = start();
     if ('hint' in from) return from;
@@ -92,16 +93,16 @@ export function usePlace(projectId: string, chosen: Choice | undefined, pickingB
       return {
         // The first message is added when it is sent.
         place: { kind: 'named_branch', message: '', words: '', base_ref: from.ref },
-        hint: `The agent works in a new worktree. Its branch is named after your message and starts from ${from.name}.`,
+        hint: t('The agent works in a new worktree. Its branch is named after your message and starts from {name}.', { name: from.name }),
       };
     }
     return {
       place: from.ref ? { kind: 'new_branch_from_ref', branch, base_ref: from.ref } : { kind: 'new_branch', branch },
-      hint: `The agent works in a new worktree. Its branch starts from ${from.name}.`,
+      hint: t('The agent works in a new worktree. Its branch starts from {name}.', { name: from.name }),
     };
   }
 
-  const label = choice.kind === 'project' ? 'Project folder' : choice.kind === 'new' ? 'New worktree'
+  const label = choice.kind === 'project' ? t('Project folder') : choice.kind === 'new' ? t('New worktree')
     : choice.kind === 'branch' ? branch : tree?.branch ?? folderName(choice.path);
   const retry = () => { void branches.refetch(); void trees.refetch(); };
   return {
@@ -123,10 +124,10 @@ interface PickerProps {
 export function PlacePicker({ where, disabled, open, onOpenChange, onChange }: PickerProps) {
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
-      <Trigger label="Where to run:" text={where.label} icon={placeIcon(where.choice)} disabled={disabled} />
-      <PopoverContent side="top" align="start" aria-label="Where to run" className="flex w-80 flex-col gap-2 p-3">
+      <Trigger label={t('Where to run:')} text={where.label} icon={placeIcon(where.choice)} disabled={disabled} />
+      <PopoverContent side="top" align="start" aria-label={t('Where to run')} className="flex w-80 flex-col gap-2 p-3">
         {where.info && !where.info.is_repo
-          ? <p className="text-sm">This project is not a Git repository. The agent works in the project folder.</p>
+          ? <p className="text-sm">{t('This project is not a Git repository. The agent works in the project folder.')}</p>
           : <Places where={where} onChange={onChange} onDone={() => onOpenChange(false)} />}
       </PopoverContent>
     </Popover>
@@ -142,13 +143,13 @@ export function BasePicker({ where, disabled, open, onOpenChange, onChange }: Pi
   const local = new Set(info?.branches);
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
-      <Trigger label="Branch starts" text={`From ${COMMIT.test(base) ? base.slice(0, 7) : base || info?.default_base || '…'}`} disabled={disabled} />
-      <PopoverContent side="top" align="start" aria-label="Start of the branch" className="flex w-80 flex-col gap-2 p-3">
-        <SearchList label="Branch from" listLabel="Branches" placeholder={info?.default_base || 'Branch or full commit SHA'} value={base} invalid={problem}
-          hint={remotes.isError ? 'Could not load remote branches.' : problem ? hint : 'A remote branch is fetched first. You can also enter a full commit SHA.'}
+      <Trigger label={t('Branch starts')} text={t('From {base}', { base: COMMIT.test(base) ? base.slice(0, 7) : base || info?.default_base || '…' })} disabled={disabled} />
+      <PopoverContent side="top" align="start" aria-label={t('Start of the branch')} className="flex w-80 flex-col gap-2 p-3">
+        <SearchList label={t('Branch from')} listLabel={t('Branches')} placeholder={info?.default_base || t('Branch or full commit SHA')} value={base} invalid={problem}
+          hint={remotes.isError ? t('Could not load remote branches.') : problem ? hint : t('A remote branch is fetched first. You can also enter a full commit SHA.')}
           options={names.map((name) => ({
             key: name, label: name, icon: GitCommitHorizontal, value: name === info?.default_base ? '' : name,
-            note: name === info?.default_base ? 'Default' : local.has(name) ? 'Local' : 'Remote',
+            note: name === info?.default_base ? t('Default') : local.has(name) ? t('Local') : t('Remote'),
           }))}
           onType={pick} onPick={(name) => { pick(name); onOpenChange(false); }} onEnter={() => { if (!problem) onOpenChange(false); }} />
       </PopoverContent>
@@ -172,9 +173,9 @@ function Places({ where, onChange, onDone }: { where: Where; onChange: PickerPro
   const { choice, info, worktrees = [] } = where;
   const base = 'base' in choice ? choice.base : '';
   const options: Option<Choice>[] = [
-    { key: 'Project folder', label: 'Project folder', note: info?.current, also: info?.current, icon: Folder, value: PROJECT_FOLDER },
-    { key: 'New worktree', label: 'New worktree', note: 'New branch', icon: FolderGit2, value: { kind: 'new', base } },
-    ...worktrees.map(({ path, branch }) => ({ key: path, label: branch ?? folderName(path), note: 'Worktree', icon: GitBranch, value: { kind: 'worktree' as const, path } })),
+    { key: 'Project folder', label: t('Project folder'), note: info?.current, also: info?.current, icon: Folder, value: PROJECT_FOLDER },
+    { key: 'New worktree', label: t('New worktree'), note: t('New branch'), icon: FolderGit2, value: { kind: 'new', base } },
+    ...worktrees.map(({ path, branch }) => ({ key: path, label: branch ?? folderName(path), note: t('Worktree'), icon: GitBranch, value: { kind: 'worktree' as const, path } })),
     ...(info?.branches ?? []).filter((branch) => !info?.checked_out.includes(branch))
       .map((branch) => ({ key: branch, label: branch, icon: GitBranch, value: { kind: 'branch' as const, branch, base: '', existing: true } })),
   ];
@@ -189,14 +190,14 @@ function Places({ where, onChange, onDone }: { where: Where; onChange: PickerPro
     <>
       {where.failed && (
         <div className="flex items-center justify-between gap-2 text-xs">
-          <span role="alert">Could not load branches.</span>
-          <Button variant="ghost" size="xs" onClick={where.retry}>Retry</Button>
+          <span role="alert">{t('Could not load branches.')}</span>
+          <Button variant="ghost" size="xs" onClick={where.retry}>{t('Retry')}</Button>
         </div>
       )}
-      <SearchList label="Folder or branch" listLabel="Folders and branches" placeholder="Select or enter a branch"
+      <SearchList label={t('Folder or branch')} listLabel={t('Folders and branches')} placeholder={t('Select or enter a branch')}
         value={choice.kind === 'branch' || choice.kind === 'worktree' ? where.label : ''} invalid={where.problem && !where.startsNew} hint={where.hint}
         options={options} onType={type} onPick={(choice) => { onChange(choice); onDone(); }} onEnter={() => { if (where.place) onDone(); }} />
-      {choice.kind === 'branch' && <Button size="xs" className="self-end" disabled={!where.place} onClick={onDone}>Use branch</Button>}
+      {choice.kind === 'branch' && <Button size="xs" className="self-end" disabled={!where.place} onClick={onDone}>{t('Use branch')}</Button>}
     </>
   );
 }

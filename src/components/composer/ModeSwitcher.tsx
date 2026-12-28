@@ -12,8 +12,9 @@ import { useQueryClient } from '@tanstack/react-query';
 import { qk } from '@/lib/queries';
 import { cn } from '@/lib/utils';
 import { useProvider } from '@/stores/useProviderStore';
+import { t, type Text } from '@/lib/i18n';
 
-type ModeInfo = { label: string; desc: string; Icon: LucideIcon };
+type ModeInfo = { label: Text; desc: Text; Icon: LucideIcon };
 
 export const MODES: Record<Exclude<PermissionMode, 'custom'>, ModeInfo> = {
   ask: { label: 'Ask', desc: 'Wait for approval before each action', Icon: Lock },
@@ -34,7 +35,14 @@ const CODEX_MODES: Partial<Record<PermissionMode, ModeInfo>> = {
 export const modesFor = (engine: Engine): Partial<Record<string, ModeInfo>> => engine === 'codex' ? CODEX_MODES : MODES;
 
 /** The name a permission mode has for this engine; a mode this app does not know shows as stored. */
-export const modeLabel = (engine: Engine, mode: string) => modesFor(engine)[mode]?.label ?? mode;
+export const modeLabel = (engine: Engine, mode: string) => {
+  const label = modesFor(engine)[mode]?.label;
+  return label ? t(label) : mode;
+};
+const modeText = (engine: Engine, mode: string) => {
+  const desc = modesFor(engine)[mode]?.desc;
+  return desc && t(desc);
+};
 
 export function ModeIcon({ engine, mode, className }: { engine: Engine; mode: string; className?: string }) {
   const Icon = modesFor(engine)[mode]?.Icon ?? Shield;
@@ -56,22 +64,22 @@ interface ModePickerProps {
 export function ModePicker({ engine, mode, modes, defaultMode, onMode, children }: ModePickerProps) {
   const [pointed, setPointed] = useState<string | null>(null);
   const shown = pointed ?? mode;
-  const label = mode ? modeLabel(engine, mode) : 'Default permissions';
+  const label = mode ? modeLabel(engine, mode) : t('Default permissions');
   return (
     <Popover onOpenChange={() => setPointed(null)}>
       <PopoverTrigger asChild>
-        <Button variant={mode === 'bypass' ? 'warn' : 'ghost'} size="xs" className="ml-auto shrink-0" aria-label={`Permission mode: ${label}`}>
+        <Button variant={mode === 'bypass' ? 'warn' : 'ghost'} size="xs" className="ml-auto shrink-0" aria-label={t('Permission mode: {label}', { label })}>
           {mode && <ModeIcon engine={engine} mode={mode} className="size-3.5!" />}
           {label}
           <ChevronDown aria-hidden="true" className="size-3.5!" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent side="top" aria-label="Permission mode" className="flex w-72 flex-col gap-2 p-3">
-        <h3 className="text-xs font-medium text-muted-foreground">Permissions</h3>
-        <div role="group" aria-label="Permission mode" className="flex gap-0.5 rounded-full bg-surface p-0.5">
+      <PopoverContent side="top" aria-label={t('Permission mode')} className="flex w-72 flex-col gap-2 p-3">
+        <h3 className="text-xs font-medium text-muted-foreground">{t('Permissions')}</h3>
+        <div role="group" aria-label={t('Permission mode')} className="flex gap-0.5 rounded-full bg-surface p-0.5">
           {modes.map((value) => (
             <Button key={value} variant={value === mode ? 'secondary' : 'ghost'} size="xs" className="flex-1" autoFocus={value === mode}
-              aria-label={modeLabel(engine, value)} aria-description={modesFor(engine)[value]?.desc} aria-pressed={value === mode}
+              aria-label={modeLabel(engine, value)} aria-description={modeText(engine, value)} aria-pressed={value === mode}
               onPointerEnter={() => setPointed(value)} onPointerLeave={() => setPointed(null)}
               onFocus={() => setPointed(value)} onBlur={() => setPointed(null)}
               onClick={() => { if (value !== mode) onMode(value as PermissionMode); }}>
@@ -82,9 +90,9 @@ export function ModePicker({ engine, mode, modes, defaultMode, onMode, children 
         <div aria-hidden="true" className="flex min-h-16 flex-col gap-0.5">
           <span className="flex items-baseline justify-between gap-2">
             <span className={cn('text-sm font-medium', shown !== mode && 'text-muted-foreground')}>{shown ? modeLabel(engine, shown) : label}</span>
-            {shown && shown === defaultMode && <span className="text-xs text-muted-foreground">Default</span>}
+            {shown && shown === defaultMode && <span className="text-xs text-muted-foreground">{t('Default')}</span>}
           </span>
-          <span className="text-xs text-muted-foreground">{shown ? modesFor(engine)[shown]?.desc : 'The mode that you last chose'}</span>
+          <span className="text-xs text-muted-foreground">{shown ? modeText(engine, shown) : t('The mode that you last chose')}</span>
         </div>
         {children}
       </PopoverContent>
@@ -120,9 +128,9 @@ export function ModeSwitcher({ session, mode, onWake }: { session: Session; mode
         open={confirm}
         onOpenChange={setConfirm}
         destructive
-        title="Turn on “Bypass”?"
-        description={`The agent can edit files and run shell commands without asking. This becomes the default for new ${name} threads until you change modes.`}
-        confirmLabel="Turn on"
+        title={t('Turn on “Bypass”?')}
+        description={t('The agent can edit files and run shell commands without asking. This becomes the default for new {name} threads until you change modes.', { name })}
+        confirmLabel={t('Turn on')}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           focused.current?.focus();

@@ -33,7 +33,7 @@ A subagent and the call that started it SHALL show as one row in the conversatio
 - **THEN** the first one is folded with the work of the turn, and the second one stays in view, also once it ends
 
 ### Requirement: A command has one row
-A command that the agent runs SHALL show as one row in the conversation, also while it runs in the background and once it ends there. The closed row SHALL show what the agent says about the command, if anything, and the command without the folder and the variables that it starts with. The two SHALL be on one line where the row is wide, and on two lines where it is narrow. Each SHALL be cut at the end of its line. The open row SHALL show the whole command and its output. A command in the background whose call is not in the conversation SHALL have a row of its own, of two lines at most.
+A command that the agent runs SHALL show as one row in the conversation, also while it runs in the background and once it ends there. The closed row SHALL show what the agent says about the command, if anything, and the command without the folder and the variables that it starts with. The two SHALL be on one line where the row is wide, and on two lines where it is narrow. Each SHALL be cut at the end of its line. The open row SHALL show the whole command and its output. Both SHALL show the command in the colors of its syntax, as SHALL the card that asks to run it. A command in the background whose call is not in the conversation SHALL have a row of its own, of two lines at most.
 
 #### Scenario: Long command in the background
 - **WHEN** a command of many lines moves to the background

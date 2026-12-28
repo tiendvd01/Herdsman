@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { Maximize2, Minimize2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ResizeHandle } from './ResizeHandle';
+import { t } from '@/lib/i18n';
 
 /** Width of a drawer at the right side of `area`. The user can drag it, or expand it over the whole area. */
 export function useDrawerWidth(label: string, visible: boolean) {
@@ -32,12 +33,12 @@ export function useDrawerWidth(label: string, visible: boolean) {
     expanded,
     setExpanded,
     resizeHandle: !expanded && min < areaWidth && (
-      <ResizeHandle side="right" label={`Resize ${label}`} value={width} min={min} max={areaWidth}
+      <ResizeHandle side="right" label={t('Resize {label}', { label })} value={width} min={min} max={areaWidth}
         className="inset-y-4 left-0 justify-start [&>span]:w-1" onChange={setChosen} onReset={() => setChosen(undefined)} />
     ),
     expandButton: (expanded || width < areaWidth) && (
-      <Button variant="ghost" size="icon-sm" className="-mr-1" aria-label={`${expanded ? 'Restore' : 'Expand'} ${label}`}
-        title={expanded ? 'Restore panel size' : 'Expand panel'} onClick={() => setExpanded(!expanded)}>
+      <Button variant="ghost" size="icon-sm" className="-mr-1" aria-label={`${expanded ? t('Restore') : t('Expand')} ${label}`}
+        title={expanded ? t('Restore panel size') : t('Expand panel')} onClick={() => setExpanded(!expanded)}>
         {expanded ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
       </Button>
     ),

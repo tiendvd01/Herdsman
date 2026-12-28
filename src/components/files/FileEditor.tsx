@@ -28,6 +28,7 @@ import { editorHover } from './editorHover';
 import { FilePath } from './FilePath';
 import { filePanelHeader } from './fileRows';
 import { vimMode, type FileCommands } from './vimMode';
+import { t } from '@/lib/i18n';
 
 function focusFileSearch(view: EditorView) {
   openSearchPanel(view);
@@ -179,7 +180,7 @@ export function FileEditor({ view, file, folder, controls }: { view: string; fil
         EditorState.readOnly.of(!writable),
         // Vim moves in a file that cannot be changed, for which it needs the focus.
         EditorView.editable.of(writable || vim),
-        EditorView.contentAttributes.of({ 'aria-label': 'File contents', spellcheck: 'false' }),
+        EditorView.contentAttributes.of({ 'aria-label': t('File contents'), spellcheck: 'false' }),
         // The description of a skill is one long line, and so is each paragraph of a memory.
         file.skill || file.memory ? EditorView.lineWrapping : [],
         lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(),
@@ -262,39 +263,39 @@ export function FileEditor({ view, file, folder, controls }: { view: string; fil
       <header className={cn(filePanelHeader, 'col-span-2 pl-4')}>
         <FilePath path={pathLabel(file.path)} className="flex-1" />
         {hoverStatus && <Badge variant="outline" role="status" title={hoverStatus}>
-          {hoverStatus === 'Starting type hover…' ? hoverStatus : 'Type hover unavailable'}
+          {hoverStatus === t('Starting type hover…') ? hoverStatus : t('Type hover unavailable')}
         </Badge>}
-        {ready && !writable ? <Badge variant="outline">Read-only</Badge> : null}
+        {ready && !writable ? <Badge variant="outline">{t('Read-only')}</Badge> : null}
         {canPreview ? (
           <Button size="xs" variant="outline" onClick={() => {
             setQuery(null);
             usePanelStore.getState().setPreview(view, file.id, !file.preview);
           }}>
-            {showingPreview ? 'Source' : 'Preview'}
+            {showingPreview ? t('Source') : t('Preview')}
           </Button>
         ) : null}
         {showingPreview ? (
           <Button size="xs" variant="outline" disabled={downloading} onClick={() => void download()}>
-            {downloading ? <Spinner label="Downloading" /> : <Download data-icon="inline-start" />}
-            Download
+            {downloading ? <Spinner label={t('Downloading')} /> : <Download data-icon="inline-start" />}
+            {t('Download')}
           </Button>
         ) : null}
         {writable ? (
           <Button size="xs" variant="outline" disabled={!isDirty(file) || file.saving} onClick={() => void commands.current.save()}>
-            {file.saving ? <Spinner label="Saving" /> : <Save data-icon="inline-start" />}
-            {file.saving ? 'Saving…' : 'Save'}
+            {file.saving ? <Spinner label={t('Saving')} /> : <Save data-icon="inline-start" />}
+            {file.saving ? t('Saving…') : t('Save')}
           </Button>
         ) : null}
         {controls}
       </header>
       <div className="flex min-h-0 min-w-0 flex-col">
       {file.loadError ? <div className="p-3"><Alert variant="destructive"><AlertCircle /><AlertDescription>{file.loadError}</AlertDescription></Alert></div> : null}
-      {!ready && !file.loadError ? <p role="status" className="flex items-center gap-2 p-4 text-sm text-muted-foreground"><Spinner label="Loading" className="text-muted-foreground" />Loading file…</p> : null}
+      {!ready && !file.loadError ? <p role="status" className="flex items-center gap-2 p-4 text-sm text-muted-foreground"><Spinner label={t('Loading')} className="text-muted-foreground" />{t('Loading file…')}</p> : null}
       {/* The panels of CodeMirror would otherwise lie over a dialog. */}
       <div ref={host} data-vim={vim ? '' : undefined} hidden={showingPreview} className="isolate min-h-0 flex-1" />
       {showingPreview && query !== null ? (
-        <FindBar input={findInput} label="Find in preview" query={query}
-          status={matches.length ? `${matchIndex + 1} of ${matches.length}` : needle ? 'No matches' : ''}
+        <FindBar input={findInput} label={t('Find in preview')} query={query}
+          status={matches.length ? t('{index} of {count}', { index: matchIndex + 1, count: matches.length }) : needle ? t('No matches') : ''}
           canNavigate={matches.length > 0} onChange={setQuery}
           onMove={(direction) => setMatchIndex((index) => (index + direction + matches.length) % matches.length)}
           onClose={() => {
@@ -303,8 +304,8 @@ export function FileEditor({ view, file, folder, controls }: { view: string; fil
           }} />
       ) : null}
       {showingPreview ? (
-        <div ref={previewContent} className="min-h-0 flex-1 overflow-auto p-4" role="region" aria-label="Markdown preview" tabIndex={0}>
-          {text ? <Markdown text={text} /> : <Empty><EmptyDescription>This file is empty.</EmptyDescription></Empty>}
+        <div ref={previewContent} className="min-h-0 flex-1 overflow-auto p-4" role="region" aria-label={t('Markdown preview')} tabIndex={0}>
+          {text ? <Markdown text={text} /> : <Empty><EmptyDescription>{t('This file is empty.')}</EmptyDescription></Empty>}
         </div>
       ) : null}
       </div>

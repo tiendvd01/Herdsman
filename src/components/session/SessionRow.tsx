@@ -23,6 +23,7 @@ import { chatProvider, useProviderStore } from '@/stores/useProviderStore';
 import { isWaiting, NEW_SESSION, robotState, useUiStore } from '@/stores/useUiStore';
 import { placeIcon, usePlace } from './PlacePicker';
 import { SessionMenu } from './SessionMenu';
+import { t } from '@/lib/i18n';
 
 // The first column is the place of the robot. The list sets its width.
 const rowClass = (onView: boolean) => cn('group/row relative grid cursor-pointer select-none grid-cols-[var(--robot)_minmax(0,1fr)] gap-x-2 gap-y-0.5 rounded-lg px-2 py-1.5 transition *:col-start-2 motion-reduce:transition-none hover:bg-muted data-menu-open:bg-accent',
@@ -49,7 +50,7 @@ function useShownState(id: string, state: RobotState) {
 
 /** On its own, so that only this text renders each second. */
 function WorkingTime({ since, waiting, className }: { since: number; waiting: boolean; className: string }) {
-  return <span className={cn(className, 'appear')}><span className="sr-only">{waiting ? 'Waiting' : 'Working'} for </span>{formatElapsed(useElapsed(since))}</span>;
+  return <span className={cn(className, 'appear')}><span className="sr-only">{waiting ? t('Waiting for') : t('Working for')} </span>{formatElapsed(useElapsed(since))}</span>;
 }
 
 export function SessionRow({ session, place, pull, onView, workers }: {
@@ -90,8 +91,8 @@ export function SessionRow({ session, place, pull, onView, workers }: {
           <button type="button" data-row="" aria-current={onView ? 'page' : undefined} onClick={select} className={titleClass(onView)}>
             <TruncatedText className="min-w-0 flex-1 truncate">{title}</TruncatedText>
             {' '}
-            {closing ? <Spinner label="Settling thread" className={BUSY} />
-              : <StatusDot status={shownState} label={state === 'idle' ? '' : live?.state === 'blocked' ? undefined : asksAside ? 'A side chat waits for you' : workerWaits ? 'A worker waits for you' : undefined} className={ROBOT} />}
+            {closing ? <Spinner label={t('Settling thread')} className={BUSY} />
+              : <StatusDot status={shownState} label={state === 'idle' ? '' : live?.state === 'blocked' ? undefined : asksAside ? t('A side chat waits for you') : workerWaits ? t('A worker waits for you') : undefined} className={ROBOT} />}
           </button>
           <span className="grid shrink-0 items-center justify-items-end *:col-start-1 *:row-start-1">
             {/* A transparent element still lies over the button, so the time must let the clicks through. */}
@@ -101,7 +102,7 @@ export function SessionRow({ session, place, pull, onView, workers }: {
                 <span className="sr-only">{timeAgo(time)}</span>
               </time>
             )}
-            <Button data-close-session variant="muted" size="icon-sm" disabled={closing} aria-label={`Settle thread ${title}`} title="Settle thread"
+            <Button data-close-session variant="muted" size="icon-sm" disabled={closing} aria-label={t('Settle thread {title}', { title })} title={t('Settle thread')}
               className={CLOSE} onClick={() => requestClose(qc, session)}>
               <Archive />
             </Button>
@@ -110,10 +111,10 @@ export function SessionRow({ session, place, pull, onView, workers }: {
         <div className={SECOND_LINE}>
           <PlaceIcon aria-hidden="true" className="size-3 shrink-0" />
           <TruncatedText className="min-w-0 flex-1 truncate">{place}</TruncatedText>
-          {waiting && <span aria-hidden="true" className="shrink-0 appear">Waiting</span>}
+          {waiting && <span aria-hidden="true" className="shrink-0 appear">{t('Waiting')}</span>}
           {pull && pullState && (
-            <button type="button" aria-label={`Open pull request #${pull.number} on GitHub · ${pullState.label}`}
-              title={`${pullState.label} pull request #${pull.number}`}
+            <button type="button" aria-label={t('Open pull request #{number} on GitHub · {label}', { number: pull.number, label: t(pullState.label) })}
+              title={t('{label} pull request #{number}', { label: t(pullState.label), number: pull.number })}
               className={cn('flex shrink-0 cursor-pointer items-center gap-0.5 rounded-sm tabular-nums hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring', PULL_COLOR[pullState.label])}
               onClick={() => void openOriginal(pull.repository, pull.number)}>
               <pullState.icon aria-hidden="true" className="size-3" />{pull.number}
@@ -133,10 +134,10 @@ function WorkersLine({ workers, states }: { workers: Session[]; states: RobotSta
     .sort((a, b) => Number(a.state === 'blocked') - Number(b.state === 'blocked'));
   if (!active.length) return null;
   const waiting = active.filter(({ state }) => state === 'blocked').length;
-  const count = `${active.length} worker${active.length === 1 ? '' : 's'}`;
-  const verb = waiting === 1 ? 'waits' : 'wait';
+  const count = active.length === 1 ? t('1 worker') : t('{count} workers', { count: active.length });
+  const verb = waiting === 1 ? t('waits') : t('wait');
   return (
-    <div className={cn(SECOND_LINE, 'group/workers appear')} title={active.map(({ worker, state }) => `${sessionTitle(worker)}: ${state === 'blocked' ? 'waits for you' : state === 'waiting' ? 'waits for a background task' : 'working'}`).join('\n')}>
+    <div className={cn(SECOND_LINE, 'group/workers appear')} title={active.map(({ worker, state }) => `${sessionTitle(worker)}: ${state === 'blocked' ? t('waits for you') : state === 'waiting' ? t('waits for a background task') : t('working')}`).join('\n')}>
       <span aria-hidden="true" className="flex shrink-0">
         {active.map(({ worker, state }) => <StatusDot key={worker.id} status={state} label=""
           className={cn('size-4! transition-[margin] motion-reduce:transition-none',
@@ -201,9 +202,9 @@ export function SettledRow({ session, place, onView }: { session: Session; place
             <span aria-hidden="true">{timeShort(time)}</span>
             <span className="sr-only">{timeAgo(time)}</span>
           </time>
-          <Button data-unsettle-session variant="muted" size="icon-sm" disabled={unsettle.isPending} aria-label={`Unsettle thread ${title}`} title="Unsettle thread"
+          <Button data-unsettle-session variant="muted" size="icon-sm" disabled={unsettle.isPending} aria-label={t('Unsettle thread {title}', { title })} title={t('Unsettle thread')}
             className={cn(CLOSE, unsettle.isPending && 'opacity-100 disabled:opacity-100')} onClick={() => unsettle.mutate()}>
-            {unsettle.isPending ? <Spinner label="Unsettling thread" /> : <ArchiveRestore />}
+            {unsettle.isPending ? <Spinner label={t('Unsettling thread')} /> : <ArchiveRestore />}
           </Button>
         </span>
       </div>
@@ -215,7 +216,7 @@ export function SettledRow({ session, place, onView }: { session: Session; place
 function draftTitle(draft?: { text: string; images: unknown[] }) {
   const line = withoutImageMarks(draft?.text ?? '').trim().split('\n', 1)[0].trim();
   const count = draft?.images.length ?? 0;
-  return line ? line.slice(0, 80) : count ? `${count} attachment${count === 1 ? '' : 's'}` : 'New thread';
+  return line ? line.slice(0, 80) : count ? count === 1 ? t('1 attachment') : t('{count} attachments', { count }) : t('New thread');
 }
 
 /** The row of a draft: a new session chat with a message that was not sent. Where it runs is above its message. */
@@ -236,7 +237,7 @@ export function NewSessionRow({ projectId, chat, onView }: { projectId: string; 
         <PlaceIcon aria-hidden="true" className="size-3 shrink-0" />
         <TruncatedText className="min-w-0 flex-1 truncate">{label}</TruncatedText>
         <EngineIcon engine={provider.engine} provider={provider.id} className="size-3" />
-        <Button variant="muted" size="icon-sm" disabled={starting} aria-label={`Discard draft ${title}`} title="Discard draft"
+        <Button variant="muted" size="icon-sm" disabled={starting} aria-label={t('Discard draft {title}', { title })} title={t('Discard draft')}
           className={cn(CLOSE, '-my-0.5')} onClick={() => discardDraft(projectId, chat)}>
           <X />
         </Button>
@@ -244,8 +245,8 @@ export function NewSessionRow({ projectId, chat, onView }: { projectId: string; 
       <div className="flex h-5 items-center">
         <button type="button" data-row="" aria-current={onView ? 'page' : undefined} onClick={select} className={titleClass(onView)}>
           <TruncatedText className="min-w-0 flex-1 truncate">{title}</TruncatedText>
-          <span className="sr-only">, unsent draft</span>
-          {starting ? <Spinner label="Starting" /> : error && <StatusDot status="error" label="Could not start" />}
+          <span className="sr-only">{t(', unsent draft')}</span>
+          {starting ? <Spinner label={t('Starting')} /> : error && <StatusDot status="error" label={t('Could not start')} />}
         </button>
       </div>
     </div>

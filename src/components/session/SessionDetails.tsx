@@ -8,6 +8,7 @@ import { DetailsGit } from './details/DetailsGit';
 import { DetailsPlan } from './details/DetailsPlan';
 import { DetailsTerminals } from './details/DetailsTerminals';
 import { DetailsUsage } from './details/DetailsUsage';
+import { t } from '@/lib/i18n';
 
 /** Its frame is the glass and the scroll box: the column of the pane, or the popover. */
 export function SessionDetails() {
@@ -20,7 +21,7 @@ export function SessionDetails() {
   const provider = session ? findProvider(providers, session.provider_id, session.engine) : chatProvider(providers, chosen, last);
   const place = (session ? session.folder_missing : project.missing) ? null : folder;
   return (
-    <aside data-slot="session-details" aria-label="Thread details"
+    <aside data-slot="session-details" aria-label={t('Thread details')}
       className="w-78 px-1 pt-1 pb-2">
       {/* The first two hardly change their height, so what the user presses there stays in its place. */}
       <DetailsActions key={`actions:${project.id}`} projectId={project.id} folder={place} />

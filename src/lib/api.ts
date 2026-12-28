@@ -1,5 +1,6 @@
 // Wrapper có kiểu cho các Tauri command.
 import { Channel, invoke } from '@tauri-apps/api/core';
+import { translated } from './i18n';
 import { sessionScroll } from './sessionScroll';
 import type {
   AccountUsageSnapshot,
@@ -297,8 +298,7 @@ export interface ApiError {
 }
 
 export function errMsg(e: unknown): string {
-  if (e && typeof e === 'object' && 'message' in e) return String((e as ApiError).message);
-  return String(e);
+  return translated(e && typeof e === 'object' && 'message' in e ? String((e as ApiError).message) : String(e));
 }
 
 export function errCode(e: unknown): string | undefined {

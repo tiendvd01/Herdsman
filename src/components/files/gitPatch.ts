@@ -1,7 +1,8 @@
 import type { DiffLine } from '@/components/conversation/lineDiff';
 import type { GitIndexArea } from '@/lib/api';
+import type { Text } from '@/lib/i18n';
 
-export const gitIndexAreaLabel: Record<GitIndexArea, string> = {
+export const gitIndexAreaLabel: Record<GitIndexArea, Text> = {
   staged: 'Staged',
   unstaged: 'Unstaged',
   conflicts: 'Conflicts',

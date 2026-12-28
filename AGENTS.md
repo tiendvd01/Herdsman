@@ -21,6 +21,8 @@ Use two-space indentation in TypeScript and JavaScript and follow the surroundin
 
 In every text that the user or an agent reads, a conversation is a thread, and a session is a run of Claude or Codex, as in “Stop agent session?”. The code, the database, stored IDs and the specs call the conversation a session. Give a new text the word of the app and a new name in the code the word of the code. See the spec `vocabulary`.
 
+The app speaks English and Vietnamese. Write each text that the user reads in English as `t('The text with a {value}', { value })` from `@/lib/i18n`, and add its Vietnamese text to `src/lib/vi.ts`: a text without one is a type error. Call `t` while rendering, not in a constant of a module; give a table of texts the type `Text` and call `t` where they are shown. Use `rich` for values that are elements, and `translated` for a text that is only known at run time, such as a message of the backend: add its Vietnamese text too. Write whole sentences, not parts to put together. What an agent reads stays English.
+
 ## Testing
 
 Run `pnpm test` for Vitest and React Testing Library tests in `tests/unit/`. Use `*.test.ts` or `*.test.tsx` filenames. Run `pnpm --dir sidecar test` for Node.js tests in `sidecar/test/`, including `*.contract.test.mjs` files. Run `cargo test --manifest-path src-tauri/Cargo.toml` for Rust tests. Cover the behavior your change affects, including regressions at the frontend, backend, or sidecar boundary as applicable.

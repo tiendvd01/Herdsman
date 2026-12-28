@@ -11,6 +11,7 @@ import { writeNotes } from '@/lib/actions';
 import { errMsg } from '@/lib/api';
 import { useUiStore } from '@/stores/useUiStore';
 import { NoteCard, useNotes } from './NoteCard';
+import { t } from '@/lib/i18n';
 
 export const NOTE_MODELS = [
   { value: 'haiku', label: 'Haiku' },
@@ -55,13 +56,13 @@ function NewNotes({ text = '', written = [], onWritten }: { text?: string; writt
         event.preventDefault();
         if (opener.current instanceof HTMLElement) opener.current.focus({ preventScroll: true });
       }}>
-      <DialogHeader title="New note" description="Write a few words or paste a text. Claude turns it into questions with answers, which come back for review from tomorrow." />
+      <DialogHeader title={t('New note')} description={t('Write a few words or paste a text. Claude turns it into questions with answers, which come back for review from tomorrow.')} />
       {notes.length > 0 && (
-        <div role="group" aria-label="New notes" className="flex flex-col gap-3">{notes.map((note) => <NoteCard key={note.id} note={note} />)}</div>
+        <div role="group" aria-label={t('New notes')} className="flex flex-col gap-3">{notes.map((note) => <NoteCard key={note.id} note={note} />)}</div>
       )}
       {write.isError && <Alert variant="destructive"><AlertDescription>{errMsg(write.error)}</AlertDescription></Alert>}
       <PromptInput onSubmit={(event) => { event.preventDefault(); send(); }}>
-        <PromptInputTextarea aria-label="What to remember" rows={4} autoFocus value={material} readOnly={write.isPending} wrap="soft"
+        <PromptInputTextarea aria-label={t('What to remember')} rows={4} autoFocus value={material} readOnly={write.isPending} wrap="soft"
           onChange={(event) => { setMaterial(event.target.value); write.reset(); }}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -73,13 +74,13 @@ function NewNotes({ text = '', written = [], onWritten }: { text?: string; writt
           className="max-h-60 w-full resize-none overflow-x-hidden overflow-y-auto whitespace-pre-wrap break-words bg-transparent px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground read-only:opacity-60" />
         <PromptInputFooter className="justify-between pl-2">
           <span role="status" className="truncate text-xs text-muted-foreground">
-            {write.isPending ? 'Claude is writing…' : write.data?.length === 0 ? 'Claude found nothing to remember here.' : 'Enter to write · Shift+Enter for a new line'}
+            {write.isPending ? t('Claude is writing…') : write.data?.length === 0 ? t('Claude found nothing to remember here.') : t('Enter to write · Shift+Enter for a new line')}
           </span>
           <div className="flex shrink-0 items-center gap-2">
-            <NativeSelect aria-label="Model" value={model} onChange={(event) => setModel(event.target.value)} className="h-7 w-auto text-xs font-medium">
+            <NativeSelect aria-label={t('Model')} value={model} onChange={(event) => setModel(event.target.value)} className="h-7 w-auto text-xs font-medium">
               {NOTE_MODELS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
             </NativeSelect>
-            <Button type="submit" size="icon" aria-label="Write notes" disabled={!material.trim() || write.isPending}><ArrowUp aria-hidden="true" /></Button>
+            <Button type="submit" size="icon" aria-label={t('Write notes')} disabled={!material.trim() || write.isPending}><ArrowUp aria-hidden="true" /></Button>
           </div>
         </PromptInputFooter>
       </PromptInput>

@@ -13,6 +13,7 @@ import {
 import { toast } from '@/components/ui/toast';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { DetailsRow } from './DetailsBlock';
+import { t } from '@/lib/i18n';
 
 /** Switches the branch that is checked out in the project folder. */
 export function BranchPicker({ folder, label, current }: { folder: Folder; label: string; current?: string }) {
@@ -77,24 +78,24 @@ export function BranchPicker({ folder, label, current }: { folder: Folder; label
     <>
       <DropdownMenu open={open} onOpenChange={setOpen}>
         <DropdownMenuTrigger asChild>
-          <DetailsRow ref={trigger} aria-label={switching ? 'Switching branch' : `Switch branch of the project folder (${label})`} disabled={switching}>
+          <DetailsRow ref={trigger} aria-label={switching ? t('Switching branch') : t('Switch branch of the project folder ({label})', { label })} disabled={switching}>
             <GitBranch aria-hidden="true" />
             <TruncatedText className="min-w-0 flex-1 truncate text-left font-mono text-xs">{label}</TruncatedText>
-            <span className="shrink-0 text-xs text-muted-foreground">Project folder</span>
+            <span className="shrink-0 text-xs text-muted-foreground">{t('Project folder')}</span>
             <ChevronDown aria-hidden="true" className="size-3.5! text-muted-foreground" />
           </DetailsRow>
         </DropdownMenuTrigger>
-        <DropdownMenuContent aria-label="Local branches">
-          {branches.isPending && <DropdownMenuItem disabled>Loading branches…</DropdownMenuItem>}
+        <DropdownMenuContent aria-label={t('Local branches')}>
+          {branches.isPending && <DropdownMenuItem disabled>{t('Loading branches…')}</DropdownMenuItem>}
           {branches.isError && (
             <DropdownMenuItem onSelect={(event) => {
               event.preventDefault();
               void branches.refetch();
-            }}>Retry loading branches</DropdownMenuItem>
+            }}>{t('Retry loading branches')}</DropdownMenuItem>
           )}
           {branches.isSuccess && (
             <DropdownMenuRadioGroup value={current ?? ''}>
-              {branches.data.branches.length === 0 && <DropdownMenuItem disabled>No local branches</DropdownMenuItem>}
+              {branches.data.branches.length === 0 && <DropdownMenuItem disabled>{t('No local branches')}</DropdownMenuItem>}
               {branches.data.branches.map((name) => {
                 const occupied = name !== current && branches.data.checked_out.includes(name);
                 return (
@@ -102,7 +103,7 @@ export function BranchPicker({ folder, label, current }: { folder: Folder; label
                     onSelect={() => { if (name !== current) void pick(name); }}>
                     <TruncatedText className="min-w-0 flex-1 truncate">{name}</TruncatedText>
                     {name === current && <Check aria-hidden="true" />}
-                    {occupied && <span className="shrink-0 text-muted-foreground">In use</span>}
+                    {occupied && <span className="shrink-0 text-muted-foreground">{t('In use')}</span>}
                   </DropdownMenuRadioItem>
                 );
               })}
@@ -113,9 +114,10 @@ export function BranchPicker({ folder, label, current }: { folder: Folder; label
       <ConfirmDialog
         open={!!pending}
         onOpenChange={(next) => { if (!next) setPending(undefined); }}
-        title={`Switch to “${pending?.branch}”?`}
-        description={`${pending?.agents === 1 ? 'An agent is' : `${pending?.agents} agents are`} working in this Git checkout. Switching the branch changes its files.`}
-        confirmLabel="Switch branch"
+        title={t('Switch to “{branch}”?', { branch: pending?.branch ?? '' })}
+        description={pending?.agents === 1 ? t('An agent is working in this Git checkout. Switching the branch changes its files.')
+          : t('{agents} agents are working in this Git checkout. Switching the branch changes its files.', { agents: pending?.agents ?? 0 })}
+        confirmLabel={t('Switch branch')}
         onConfirm={() => {
           setPending(undefined);
           if (pending) switchTo(pending.branch);

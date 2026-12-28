@@ -5,6 +5,7 @@ import { agentsWillStop, projectAgentCount } from '@/lib/actions';
 import { api, errMsg } from '@/lib/api';
 import type { Project } from '@/lib/types';
 import { toast } from '@/components/ui/toast';
+import { t } from '@/lib/i18n';
 
 export function DeleteProjectDialog({ project, open, onOpenChange, permanent = false }: { project: Project; open: boolean; onOpenChange: (o: boolean) => void; permanent?: boolean }) {
   const qc = useQueryClient();
@@ -22,12 +23,12 @@ export function DeleteProjectDialog({ project, open, onOpenChange, permanent = f
       open={open && (permanent || !agents.isPending)}
       onOpenChange={(next) => { if (!busy) onOpenChange(next); }}
       busy={busy}
-      title={permanent ? `Permanently delete “${project.name}”?` : `Close project “${project.name}”?`}
+      title={permanent ? t('Permanently delete “{name}”?', { name: project.name }) : t('Close project “{name}”?', { name: project.name })}
       description={permanent
-        ? 'Running processes will be stopped. The project and its threads will be deleted from Herdsman. Project files and worktree folders stay on disk.'
-        : `The project will stay in Herdsman. You can reopen it from Closed projects.${agents.isError
-          ? ' Could not check for running agents. Any that run will be stopped.' : agentsWillStop(agents.data ?? 0)}`}
-      confirmLabel={permanent ? 'Delete permanently' : agents.data ? 'Stop and close' : 'Close project'}
+        ? t('Running processes will be stopped. The project and its threads will be deleted from Herdsman. Project files and worktree folders stay on disk.')
+        : `${t('The project will stay in Herdsman. You can reopen it from Closed projects.')}${agents.isError
+          ? t(' Could not check for running agents. Any that run will be stopped.') : agentsWillStop(agents.data ?? 0)}`}
+      confirmLabel={permanent ? t('Delete permanently') : agents.data ? t('Stop and close') : t('Close project')}
       destructive={permanent}
       onConfirm={async () => {
         setBusy(true);
@@ -35,7 +36,7 @@ export function DeleteProjectDialog({ project, open, onOpenChange, permanent = f
           await api.projectDelete(project.id, permanent);
           qc.invalidateQueries();
           onOpenChange(false);
-          toast(`${permanent ? 'Deleted' : 'Closed'} project ${project.name}`);
+          toast(permanent ? t('Deleted project {name}', { name: project.name }) : t('Closed project {name}', { name: project.name }));
         } catch (e) {
           toast(errMsg(e), 'error');
         } finally {

@@ -7,6 +7,7 @@ import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { skillsView, usePanelStore } from '@/stores/usePanelStore';
 import { FileDrawer } from './FileDrawer';
+import { t } from '@/lib/i18n';
 
 export function SkillEditor({ projectId }: { projectId: string }) {
   const view = skillsView(projectId);
@@ -17,9 +18,9 @@ export function SkillEditor({ projectId }: { projectId: string }) {
   const others = files.data?.map(({ path }) => path).filter((name) => name !== 'SKILL.md').sort() ?? [];
 
   return (
-    <FileDrawer view={view} name="Skill editor" row={skill && `[data-skill="${CSS.escape(skill)}"]`}>
+    <FileDrawer view={view} name={t('Skill editor')} row={skill && `[data-skill="${CSS.escape(skill)}"]`}>
       {skill && others.length > 0 && (
-        <nav aria-label="Files of the skill" className="col-start-2 row-start-2 flex w-48 min-w-0 flex-col gap-0.5 overflow-y-auto border-l border-border p-2">
+        <nav aria-label={t('Files of the skill')} className="col-start-2 row-start-2 flex w-48 min-w-0 flex-col gap-0.5 overflow-y-auto border-l border-border p-2">
           {['SKILL.md', ...others].map((name) => {
             const current = file.path === `${skill}/${name}`;
             return (

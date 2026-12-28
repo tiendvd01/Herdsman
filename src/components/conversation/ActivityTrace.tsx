@@ -6,10 +6,11 @@ import type { ActivityStatus, SessionStatus } from '@/lib/types';
 import type { Item, SessionView } from '@/stores/useSessionStore';
 import { cn } from '@/lib/utils';
 import type { ActivityRow } from './conversationRows';
+import { t, type Text } from '@/lib/i18n';
 
 export type Disclosure = { open?: boolean; onOpenChange: (open: boolean) => void };
 
-export const activityStatusLabel: Record<ActivityStatus, string> = {
+export const activityStatusLabel = {
   idle: 'Idle',
   pending: 'Pending',
   blocked: 'Waiting for input',
@@ -18,10 +19,12 @@ export const activityStatusLabel: Record<ActivityStatus, string> = {
   failed: 'Failed',
   stopped: 'Stopped',
   unknown: 'Status unknown',
-};
+} as const satisfies Record<ActivityStatus, Text>;
 
 /** The same for an agent, in the words that the workers and the side chats have too. */
-export const agentStatusLabel: Record<ActivityStatus, string> = { ...activityStatusLabel, running: 'Running', blocked: 'Waits for you' };
+export const agentStatusLabel: Record<ActivityStatus, Text> = { ...activityStatusLabel, running: 'Running', blocked: 'Waits for you' };
+
+export const stepCount = (steps: number) => steps === 1 ? t('1 step') : t('{steps} steps', { steps });
 
 /** The robot of an agent in each state; the idle one where there is none. */
 export const activityRobot: Partial<Record<ActivityStatus, SessionStatus>> = { running: 'working', blocked: 'blocked', completed: 'done', failed: 'error' };
@@ -82,21 +85,20 @@ export function ActivityTrace({ row, statuses, disclosure, children }: {
   const stopped = statuses.includes('stopped') || row.end?.interrupted;
   const open = disclosure.open ?? true;
   const Icon = failed ? CircleAlert : stopped ? CircleStop : Activity;
-  const count = row.steps.length;
-  const labels = [running && 'In progress', failed && 'Failed', stopped && 'Stopped'].filter(Boolean);
+  const labels = [running && t('In progress'), failed && t('Failed'), stopped && t('Stopped')].filter(Boolean);
   return (
     <Trace className="gap-0">
       <button type="button" className="cursor-pointer py-1.5" aria-expanded={open} aria-controls={id}
         onClick={() => disclosure.onOpenChange(!open)}>
         <TraceLine status={running ? 'running' : undefined}>
           <TraceIcon><Icon /></TraceIcon>
-          <TraceTitle>Activity · {count} {count === 1 ? 'step' : 'steps'}</TraceTitle>
+          <TraceTitle>{t('Activity ·')} {stepCount(row.steps.length)}</TraceTitle>
           {labels.length > 0 && <span className={cn('-ml-1', failed && 'text-destructive')}>· {labels.join(' · ')}</span>}
           <TraceIcon><ChevronDown className={cn(open && 'rotate-180')} /></TraceIcon>
         </TraceLine>
       </button>
       <div id={id} className="hs-opens" data-open={open || undefined}>
-        <Kept open={open}><ol aria-label="Activity steps" className="divide-y divide-border overflow-hidden rounded-2xl bg-card">{children}</ol></Kept>
+        <Kept open={open}><ol aria-label={t('Activity steps')} className="divide-y divide-border overflow-hidden rounded-2xl bg-card">{children}</ol></Kept>
       </div>
     </Trace>
   );

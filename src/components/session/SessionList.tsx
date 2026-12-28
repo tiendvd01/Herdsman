@@ -18,6 +18,7 @@ import type { Project, Session } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { useUiStore } from '@/stores/useUiStore';
 import { NewSessionRow, SessionRow, SettledRow } from './SessionRow';
+import { t } from '@/lib/i18n';
 
 export type ProjectPulls = { repository?: string; error?: string; stale?: boolean; worktreePulls?: WorktreePull[] };
 
@@ -82,16 +83,16 @@ export function SessionList({ project, pulls }: { project: Project; pulls?: Proj
     <LayoutGroup>
       <Button data-new-session data-row="" variant="raised" size="sm" className="h-8.5 shrink-0 justify-start px-2"
         aria-current={withoutRow ? 'page' : undefined} onClick={() => showNewSession(project.id)}>
-        <Plus aria-hidden="true" /> New thread
+        <Plus aria-hidden="true" /> {t('New thread')}
       </Button>
-      <motion.nav layoutScroll aria-label="Threads" className="-mx-2 flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-2 [--robot:--spacing(7)]">
-        {list.isPending ? <p role="status" className="p-2 text-xs text-muted-foreground">Loading threads…</p>
+      <motion.nav layoutScroll aria-label={t('Threads')} className="-mx-2 flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-2 [--robot:--spacing(7)]">
+        {list.isPending ? <p role="status" className="p-2 text-xs text-muted-foreground">{t('Loading threads…')}</p>
           : !list.data ? (
             <div role="alert" className="flex flex-col items-start gap-2 p-2 text-xs text-destructive">
               {errMsg(list.error)}
-              <Button variant="outline" size="xs" onClick={() => void list.refetch()}>Retry</Button>
+              <Button variant="outline" size="xs" onClick={() => void list.refetch()}>{t('Retry')}</Button>
             </div>
-          ) : listed.length + working.length + rows.length === 0 && <p className="px-2 py-6 text-center text-xs text-muted-foreground">No threads yet</p>}
+          ) : listed.length + working.length + rows.length === 0 && <p className="px-2 py-6 text-center text-xs text-muted-foreground">{t('No threads yet')}</p>}
         <ul className="flex flex-col gap-0.5">
           {rows.map((chat) => (
             <motion.li key={chat} {...glide(chat)}><NewSessionRow projectId={project.id} chat={chat} onView={chat === onViewChat} /></motion.li>
@@ -100,7 +101,7 @@ export function SessionList({ project, pulls }: { project: Project; pulls?: Proj
           {listed.map(groupItem)}
         </ul>
         {working.length > 0 && (
-          <Shelf label="Working" count={working.length} open={workingOpen} onToggle={() => setWorkingOpen(!workingOpen)}
+          <Shelf label={t('Working')} count={working.length} open={workingOpen} onToggle={() => setWorkingOpen(!workingOpen)}
             list={`working-${project.id}`} className="mt-auto" glide={glide}>
             {workingOpen && working.map(groupItem)}
           </Shelf>
@@ -134,7 +135,7 @@ function Shelf({ label, count, open, onToggle, list, className, glide, children,
         {label}{' '}
         <Count className="ml-auto">{count}</Count>
       </motion.button>
-      <ul id={list} hidden={!open} aria-label={`${label} threads`} className="flex flex-col gap-0.5">{children}</ul>
+      <ul id={list} hidden={!open} aria-label={t('{label} threads', { label })} className="flex flex-col gap-0.5">{children}</ul>
       {after}
     </div>
   );
@@ -155,9 +156,9 @@ function SettledGroup({ projectId, onView, place, className, glide }: { projectI
   if (!settled.length) return null;
   const more = Math.min(SETTLED_PAGE, settled.length - shown);
   return (
-    <Shelf label="Settled" count={settled.length} open={open} onToggle={() => setOpen(!open)} list={`settled-${projectId}`} className={className} glide={glide}
+    <Shelf label={t('Settled')} count={settled.length} open={open} onToggle={() => setOpen(!open)} list={`settled-${projectId}`} className={className} glide={glide}
       after={open && more > 0 && (
-        <Button variant="ghost" size="xs" className="self-start" onClick={() => setShown(shown + SETTLED_PAGE)}>Show {more} more</Button>
+        <Button variant="ghost" size="xs" className="self-start" onClick={() => setShown(shown + SETTLED_PAGE)}>{t('Show {more} more', { more })}</Button>
       )}>
       {open && settled.slice(0, shown).map((session) => (
         <motion.li key={session.id} {...glide(session.id)}><SettledRow session={session} place={place(session)} onView={session.id === onView} /></motion.li>

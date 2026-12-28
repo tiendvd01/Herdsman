@@ -6,6 +6,7 @@ import { ImagePreview, type ImageSelection } from '@/components/conversation/Ima
 import { WebLink } from '@/components/conversation/WebLink';
 import { TaskBox } from '@/components/ui/checkbox';
 import { api } from '@/lib/api';
+import { t } from '@/lib/i18n';
 
 function safeUrl(value?: string) {
   if (!value) return;
@@ -58,12 +59,12 @@ export function GitHubImage({ src, alt, width, height }: { src: string } & Pick<
   });
   const objectUrl = useObjectUrl(data);
   const shown = attachment ? objectUrl : src;
-  const label = alt?.trim() || 'Image';
+  const label = alt?.trim() || t('Image');
   if (isError || failed || !attachment && !publicImage.test(src)) {
     return linked ? <>{label}</> : <WebLink href={src}>{label}</WebLink>;
   }
   if (!shown) {
-    const loading = `Loading ${label}…`;
+    const loading = t('Loading {label}…', { label });
     // An SVG takes the same place as the image that follows, also in a cell of a table.
     return typeof width === 'number' && typeof height === 'number'
       ? <svg role="status" aria-label={loading} width={width} height={height} viewBox={`0 0 ${width} ${height}`} className="inline-block h-auto max-w-full rounded-lg bg-muted align-middle" />
@@ -78,7 +79,7 @@ export function GitHubImage({ src, alt, width, height }: { src: string } & Pick<
   if (linked) return <span style={{ width: share }} className="inline-block max-w-full align-middle">{image}</span>;
   return (
     <>
-      <button type="button" aria-label={`View ${label}`} style={{ width: share }}
+      <button type="button" aria-label={t('View {label}', { label })} style={{ width: share }}
         className="inline-block max-w-full cursor-zoom-in rounded-lg align-middle focus-visible:outline-offset-1"
         onClick={(event) => setPreview({ src: shown, label, trigger: event.currentTarget })}>
         {image}

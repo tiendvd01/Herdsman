@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 import { ZoomViewer } from './ZoomViewer';
+import { t } from '@/lib/i18n';
 
 function svgSize(svg: SVGSVGElement): { w: number; h: number } {
   const vb = svg.viewBox?.baseVal;
@@ -24,5 +25,5 @@ function Diagram({ svg }: { svg: string }) {
 }
 
 export function MermaidViewer({ svg, open, onOpenChange }: { svg: string; open: boolean; onOpenChange: (o: boolean) => void }) {
-  return <ZoomViewer title="Mermaid diagram" open={open} onOpenChange={onOpenChange}><Diagram svg={svg} /></ZoomViewer>;
+  return <ZoomViewer title={t('Mermaid diagram')} open={open} onOpenChange={onOpenChange}><Diagram svg={svg} /></ZoomViewer>;
 }

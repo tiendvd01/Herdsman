@@ -17,6 +17,7 @@ import { CODE_FONT_SIZE } from '@/lib/uiZoom';
 import { withAlpha } from '@/theme/color';
 import { useUiStore } from '@/stores/useUiStore';
 import { Button } from '@/components/ui/button';
+import { t } from '@/lib/i18n';
 
 // The parent paints the ground, and xterm draws a scroll bar of its own.
 const CSS = `${xtermCss}
@@ -127,7 +128,7 @@ export default function TerminalView({ folder, address, live, focused = true, on
     // A plain click stays with the selection and with the program in the terminal.
     const links = {
       activate: (event: MouseEvent, url: string) => { if (IS_MAC ? event.metaKey : event.ctrlKey) openWeb(url); },
-      hover: () => { element.title = `${IS_MAC ? '⌘' : 'Ctrl'}-click to open the link`; },
+      hover: () => { element.title = t('{key}-click to open the link', { key: IS_MAC ? '⌘' : 'Ctrl' }); },
       leave: () => { element.title = ''; },
     };
     const terminal = new Terminal({
@@ -192,7 +193,7 @@ export default function TerminalView({ folder, address, live, focused = true, on
         connected = false;
         terminal.options.disableStdin = true;
         if (onCloseWindow) void onCloseWindow().catch(report);
-        else setError('Terminal disconnected.');
+        else setError(t('Terminal disconnected.'));
       }
     };
     const attachment = (folder
@@ -258,8 +259,8 @@ export default function TerminalView({ folder, address, live, focused = true, on
   return (
     <div ref={findScope} data-find-in-view="" className="relative flex min-h-0 flex-1 flex-col text-foreground">
       {finding && (
-        <FindBar input={findInput} label="Find in terminal" query={query}
-          status={query && !found ? 'No matches' : ''} canNavigate={!!query}
+        <FindBar input={findInput} label={t('Find in terminal')} query={query}
+          status={query && !found ? t('No matches') : ''} canNavigate={!!query}
           onChange={(value) => { setQuery(value); find(value, 1, true); }}
           onMove={(direction) => find(query, direction)}
           onClose={() => {
@@ -271,13 +272,13 @@ export default function TerminalView({ folder, address, live, focused = true, on
           }} />
       )}
       <div className="flex min-h-0 flex-1 flex-col p-2">
-        <div ref={container} aria-label="Terminal" style={{ fontFamily, fontSize }}
+        <div ref={container} aria-label={t('Terminal')} style={{ fontFamily, fontSize }}
           className="terminal-viewport min-h-0 flex-1 overflow-hidden font-mono outline-none" />
       </div>
       {!live || error ? (
         <div role="status" className="flex shrink-0 items-center gap-2 px-3 py-2 text-sm">
-          {live ? error : 'Terminal ended.'}
-          {live ? <Button size="xs" variant="outline" onClick={() => retry((value) => value + 1)}>Reconnect</Button> : null}
+          {live ? error : t('Terminal ended.')}
+          {live ? <Button size="xs" variant="outline" onClick={() => retry((value) => value + 1)}>{t('Reconnect')}</Button> : null}
         </div>
       ) : null}
     </div>

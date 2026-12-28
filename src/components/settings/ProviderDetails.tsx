@@ -21,6 +21,7 @@ import { ProviderModels } from './ProviderModels';
 import { ProviderSignIn } from './ProviderSignIn';
 import { ColorPicker, isOutdated, useProviderChange } from './providerSettings';
 import { GROUP, GROUP_TITLE, Row } from './Row';
+import { t } from '@/lib/i18n';
 
 type Status = UseQueryResult<ProviderStatus>;
 
@@ -41,8 +42,8 @@ export function ProviderDetails({ provider, status, onRemoved }: { provider: Pro
       <div className={GROUP}>
         <State provider={provider} status={status} />
         <NameForm provider={provider} />
-        <Row label="Show usage in the status bar" hint="When this is off, Herdsman does not ask the account how much of its limits it has used.">
-          <Switch aria-label="Show usage in the status bar" checked={usage} onCheckedChange={(usage) => change.mutate(() => ({ usage }))} />
+        <Row label={t('Show usage in the status bar')} hint={t('When this is off, Herdsman does not ask the account how much of its limits it has used.')}>
+          <Switch aria-label={t('Show usage in the status bar')} checked={usage} onCheckedChange={(usage) => change.mutate(() => ({ usage }))} />
         </Row>
       </div>
       {engine === 'claude' && <Compaction provider={provider} />}
@@ -55,10 +56,11 @@ export function ProviderDetails({ provider, status, onRemoved }: { provider: Pro
 
 /** Who is signed in, as far as the CLI tells. */
 function accountText({ binary, signed_in, account, plan, method }: ProviderStatus) {
-  if (signed_in === false) return 'Nobody is signed in.';
-  if (!signed_in) return binary ? 'Could not find out who is signed in.' : 'Not known before the CLI is installed.';
-  if (method === 'api_key') return 'Uses an API key.';
-  return `Signed in${account ? ` as ${account}` : ''}${plan ? ` with the ${plan} plan` : ''}.`;
+  if (signed_in === false) return t('Nobody is signed in.');
+  if (!signed_in) return binary ? t('Could not find out who is signed in.') : t('Not known before the CLI is installed.');
+  if (method === 'api_key') return t('Uses an API key.');
+  if (!account) return plan ? t('Signed in with the {plan} plan.', { plan }) : t('Signed in.');
+  return plan ? t('Signed in as {account} with the {plan} plan.', { account, plan }) : t('Signed in as {account}.', { account });
 }
 
 /** Names of variables that choose an account, by agent, as the backend counts them. */
@@ -90,7 +92,7 @@ function State({ provider, status: { data, isPending, error } }: { provider: Pro
   const outdated = isOutdated(data);
   const said = last?.error ? errMsg(last.error) : !updating && outdated && String(last?.data ?? '');
   const problem = error ? errMsg(error) : data?.problem;
-  const unknown = isPending ? 'Checking…' : undefined;
+  const unknown = isPending ? t('Checking…') : undefined;
   const version = useRef<HTMLSpanElement>(null);
   const wasOutdated = useRef(outdated);
   useEffect(() => {
@@ -100,21 +102,21 @@ function State({ provider, status: { data, isPending, error } }: { provider: Pro
   }, [outdated]);
   return (
     <>
-      <Row label="Account" hint={<>
-        {data ? accountText(data) : unknown ?? 'Could not find out who is signed in.'}
-        {id !== engine && !home && !env.some(({ name }) => ACCOUNT[engine]?.test(name) && !NOT_ACCOUNT.test(name)) && ` It uses the sign-in of ${main.name}.`}
+      <Row label={t('Account')} hint={<>
+        {data ? accountText(data) : unknown ?? t('Could not find out who is signed in.')}
+        {id !== engine && !home && !env.some(({ name }) => ACCOUNT[engine]?.test(name) && !NOT_ACCOUNT.test(name)) && t(' It uses the sign-in of {name}.', { name: main.name })}
       </>}>
         {(id === engine || home) && <ProviderSignIn provider={provider} />}
       </Row>
-      <Row label="Version" hint={<span ref={version} tabIndex={-1} className="outline-none">{!data ? unknown ?? 'Could not find out the version.'
-        : !data.binary ? 'Not installed. Herdsman downloads it when it is first needed.' : <>
-          {data.version ?? 'Unknown'}
-          {outdated && `. Version ${data.newest} is available. Agents that run keep theirs.`}
-          {data.managed && '. Downloaded by Herdsman. An installation of your own takes its place.'}
+      <Row label={t('Version')} hint={<span ref={version} tabIndex={-1} className="outline-none">{!data ? unknown ?? t('Could not find out the version.')
+        : !data.binary ? t('Not installed. Herdsman downloads it when it is first needed.') : <>
+          {data.version ?? t('Unknown')}
+          {outdated && t('. Version {newest} is available. Agents that run keep theirs.', { newest: data.newest ?? '' })}
+          {data.managed && t('. Downloaded by Herdsman. An installation of your own takes its place.')}
         </>}</span>}>
         {outdated && (
           <Button size="sm" variant="outline" disabled={updating} onClick={() => update()}>
-            {updating && <Spinner data-icon="inline-start" />}{updating ? 'Updating…' : 'Update'}
+            {updating && <Spinner data-icon="inline-start" />}{updating ? t('Updating…') : t('Update')}
           </Button>
         )}
       </Row>
@@ -151,14 +153,14 @@ function NameForm({ provider: { id, engine, name, color } }: { provider: Provide
     }}>
       <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
         <div className="flex min-w-44 max-w-sm flex-1 flex-col gap-2">
-          <Label htmlFor={inputId}>Name</Label>
+          <Label htmlFor={inputId}>{t('Name')}</Label>
           <Input id={inputId} maxLength={40} placeholder={ENGINE_LABEL[engine]} value={next.name} onChange={(event) => edit({ name: event.target.value })} />
         </div>
         <div className="flex flex-col gap-2">
-          <span aria-hidden="true" className="text-sm font-medium">Color</span>
+          <span aria-hidden="true" className="text-sm font-medium">{t('Color')}</span>
           <ColorPicker value={next.color} onChange={(color) => edit({ color })} />
         </div>
-        <Button type="submit" variant="outline" disabled={!canSave}>Save</Button>
+        <Button type="submit" variant="outline" disabled={!canSave}>{t('Save')}</Button>
       </div>
       {save.isError && <Alert variant="destructive"><AlertDescription>{errMsg(save.error)}</AlertDescription></Alert>}
     </form>
@@ -171,25 +173,25 @@ const SIZES = [200_000, 300_000, 400_000, 500_000, 700_000, 1_000_000];
 function Compaction({ provider: { id, compact_idle, compact_ahead, compact_at } }: { provider: Provider }) {
   const titleId = useId();
   const change = useProviderChange(id);
-  const idleLabel = 'Compact first after a long break';
-  const aheadLabel = 'Prepare in the background';
-  const sizeLabel = 'Compact automatically';
+  const idleLabel = t('Compact first after a long break');
+  const aheadLabel = t('Prepare in the background');
+  const sizeLabel = t('Compact automatically');
   return (
     <section aria-labelledby={titleId} className={SECTION}>
-      <h4 id={titleId} className={GROUP_TITLE}>Compaction</h4>
+      <h4 id={titleId} className={GROUP_TITLE}>{t('Compaction')}</h4>
       <div className={GROUP}>
-        <Row label={idleLabel} hint="After an hour without a turn, Claude has to read a conversation again as a whole. If it holds 200,000 tokens or more, your next message compacts it first. The message box says so before you send, and lets you keep the full history.">
+        <Row label={idleLabel} hint={t('After an hour without a turn, Claude has to read a conversation again as a whole. If it holds 200,000 tokens or more, your next message compacts it first. The message box says so before you send, and lets you keep the full history.')}>
           <Switch aria-label={idleLabel} checked={compact_idle} onCheckedChange={(compact_idle) => change.mutate(() => ({ compact_idle }))} />
         </Row>
-        <Row label={aheadLabel} hint="While the agent works, Claude writes most of the summary ahead, so that it stops for a shorter time when it compacts. This uses some of your limits. Applies when an agent starts.">
+        <Row label={aheadLabel} hint={t('While the agent works, Claude writes most of the summary ahead, so that it stops for a shorter time when it compacts. This uses some of your limits. Applies when an agent starts.')}>
           <Switch aria-label={aheadLabel} checked={compact_ahead} onCheckedChange={(compact_ahead) => change.mutate(() => ({ compact_ahead }))} />
         </Row>
-        <Row label={sizeLabel} hint="Claude compacts by itself shortly before a conversation reaches this size. A smaller size uses less of your limits. Applies when an agent starts.">
+        <Row label={sizeLabel} hint={t('Claude compacts by itself shortly before a conversation reaches this size. A smaller size uses less of your limits. Applies when an agent starts.')}>
           <Select value={String(compact_at)} onValueChange={(size) => change.mutate(() => ({ compact_at: Number(size) || null }))}>
             <SelectTrigger aria-label={sizeLabel} className="w-44"><SelectValue /></SelectTrigger>
             <SelectContent>
-              <SelectItem value="null">Claude decides</SelectItem>
-              {SIZES.map((size) => <SelectItem key={size} value={String(size)}>{size.toLocaleString('en')} tokens</SelectItem>)}
+              <SelectItem value="null">{t('Claude decides')}</SelectItem>
+              {SIZES.map((size) => <SelectItem key={size} value={String(size)}>{t('{size} tokens', { size: size.toLocaleString('en') })}</SelectItem>)}
             </SelectContent>
           </Select>
         </Row>
@@ -227,14 +229,14 @@ function AgentForm({ provider: { id, engine, home, binary, args, env }, status: 
   const folder = home ?? data?.home;
   return (
     <section aria-labelledby={`${inputId}-title`} className={SECTION}>
-      <h4 id={`${inputId}-title`} className={GROUP_TITLE}>Agent</h4>
+      <h4 id={`${inputId}-title`} className={GROUP_TITLE}>{t('Agent')}</h4>
       <div className={GROUP}>
         <div className="flex flex-col gap-1 px-4 py-3">
-          <span className="text-sm font-medium">Config folder</span>
-          <code className="font-mono text-sm wrap-anywhere">{folder ? pathLabel(folder) : `The default folder of ${ENGINE_LABEL[engine]}`}</code>
+          <span className="text-sm font-medium">{t('Config folder')}</span>
+          <code className="font-mono text-sm wrap-anywhere">{folder ? pathLabel(folder) : t('The default folder of {engine}', { engine: ENGINE_LABEL[engine] })}</code>
           <p className={HINT}>
-            It stays, because the sign-in and the conversations are stored there.
-            {home && ' The global instructions, skills, MCP servers and permissions of the default folder do not apply in it.'}
+            {t('It stays, because the sign-in and the conversations are stored there.')}
+            {home && t(' The global instructions, skills, MCP servers and permissions of the default folder do not apply in it.')}
           </p>
         </div>
         <form onSubmit={(event) => {
@@ -243,29 +245,29 @@ function AgentForm({ provider: { id, engine, home, binary, args, env }, status: 
         }}>
           <fieldset disabled={save.isPending} className="flex flex-col gap-4 px-4 py-3">
             <div className="flex flex-col gap-2">
-              <Label htmlFor={`${inputId}-program`}>Program</Label>
+              <Label htmlFor={`${inputId}-program`}>{t('Program')}</Label>
               <div className="flex gap-2">
                 <Input id={`${inputId}-program`} aria-describedby={`${inputId}-program-hint`} className="min-w-0 flex-1 font-mono" spellCheck={false}
-                  placeholder={(!binary && data?.binary) || 'The installed one'} value={draft.binary ?? binary ?? ''} onChange={(event) => edit({ binary: event.target.value })} />
+                  placeholder={(!binary && data?.binary) || t('The installed one')} value={draft.binary ?? binary ?? ''} onChange={(event) => edit({ binary: event.target.value })} />
                 <Button variant="outline" onClick={() => void open({ multiple: false })
                   .then((path) => { if (path) edit({ binary: path }); })
-                  .catch((error) => toast(errMsg(error), 'error'))}>Choose…</Button>
+                  .catch((error) => toast(errMsg(error), 'error'))}>{t('Choose…')}</Button>
               </div>
-              <p id={`${inputId}-program-hint`} className={HINT}>The path of the {engine} command. Without one, Herdsman runs the one that is installed.</p>
+              <p id={`${inputId}-program-hint`} className={HINT}>{t('The path of the {engine} command. Without one, Herdsman runs the one that is installed.', { engine })}</p>
             </div>
             <div className="flex flex-col gap-2">
-              <Label htmlFor={`${inputId}-args`}>Arguments</Label>
+              <Label htmlFor={`${inputId}-args`}>{t('Arguments')}</Label>
               <textarea id={`${inputId}-args`} aria-describedby={`${inputId}-args-hint`} rows={3} spellCheck={false}
                 value={draft.args ?? args.join('\n')} onChange={(event) => edit({ args: event.target.value })}
                 className={cn(field, 'py-2 font-mono text-sm')} />
-              <p id={`${inputId}-args-hint`} className={HINT}>One argument in each line. What a thread sets itself, such as its mode, wins over them.</p>
+              <p id={`${inputId}-args-hint`} className={HINT}>{t('One argument in each line. What a thread sets itself, such as its mode, wins over them.')}</p>
             </div>
-            <KeyValueRows allowPlain label="Environment variables" keyLabel="Variable" onChange={(env) => edit({ env })}
+            <KeyValueRows allowPlain label={t('Environment variables')} keyLabel={t('Variable')} onChange={(env) => edit({ env })}
               rows={draft.env ?? env.map(({ name, value, secret }) => ({ key: name, value: value ?? '', plain: !secret, stored: secret ? name : undefined }))} />
             {save.isError && <Alert variant="destructive"><AlertDescription className="wrap-anywhere">{errMsg(save.error)}</AlertDescription></Alert>}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <Button type="submit" variant="outline" disabled={!Object.keys(draft).length}>{save.isPending ? 'Saving…' : 'Save agent settings'}</Button>
-              <p className={HINT}>Applies when an agent starts.</p>
+              <Button type="submit" variant="outline" disabled={!Object.keys(draft).length}>{save.isPending ? t('Saving…') : t('Save agent settings')}</Button>
+              <p className={HINT}>{t('Applies when an agent starts.')}</p>
             </div>
           </fieldset>
         </form>
@@ -290,16 +292,17 @@ function Remove({ provider: { id, name, home }, onRemoved }: { provider: Provide
   return (
     <section className={cn(GROUP, 'flex items-center justify-between gap-6 divide-y-0 px-4 py-3')}>
       <div className="flex flex-col gap-0.5">
-        <h4 className="text-sm font-medium">Remove provider</h4>
-        <p className={HINT}>Its config folder and its threads stay.</p>
+        <h4 className="text-sm font-medium">{t('Remove provider')}</h4>
+        <p className={HINT}>{t('Its config folder and its threads stay.')}</p>
       </div>
-      <Button ref={button} size="sm" variant="outline" disabled={remove.isPending} onClick={() => setConfirming(true)}>Remove {name}</Button>
-      <ConfirmDialog open={confirming} onOpenChange={setConfirming} destructive confirmLabel="Remove provider" title={`Remove ${name}?`}
+      <Button ref={button} size="sm" variant="outline" disabled={remove.isPending} onClick={() => setConfirming(true)}>{t('Remove {name}', { name })}</Button>
+      <ConfirmDialog open={confirming} onOpenChange={setConfirming} destructive confirmLabel={t('Remove provider')} title={t('Remove {name}?', { name })}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           button.current?.focus();
         }}
-        description={`Its settings and secret values are deleted. ${home ? `The folder ${pathLabel(home)}` : 'Its config folder'} stays, with the account signed in. Its threads can only go on with another provider. Agents that run with it go on until they end.`}
+        description={home ? t('Its settings and secret values are deleted. The folder {folder} stays, with the account signed in. Its threads can only go on with another provider. Agents that run with it go on until they end.', { folder: pathLabel(home) })
+          : t('Its settings and secret values are deleted. Its config folder stays, with the account signed in. Its threads can only go on with another provider. Agents that run with it go on until they end.')}
         onConfirm={() => {
           setConfirming(false);
           remove.mutate();

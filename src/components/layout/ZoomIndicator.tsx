@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { contentAtLimit, contentPx, formatZoom, zoomAtLimit } from '@/lib/uiZoom';
 import { useUiStore } from '@/stores/useUiStore';
+import { t, translated } from '@/lib/i18n';
 
 const SHOW_MS = 1500;
 
@@ -20,7 +21,7 @@ export function ZoomIndicator() {
 
   if (!flash) return null;
   const limit = flash.kind === 'zoom' ? zoomAtLimit(zoom) : contentAtLimit(step);
-  const text = flash.kind === 'zoom' ? `Zoom ${formatZoom(zoom)}` : `Text ${contentPx(step)}px`;
+  const text = flash.kind === 'zoom' ? t('Zoom {zoom}', { zoom: formatZoom(zoom) }) : t('Text {size}px', { size: contentPx(step) });
   return (
     <div
       role="status"
@@ -28,7 +29,7 @@ export function ZoomIndicator() {
       className={`glass pointer-events-none fixed inset-x-0 top-3 z-50 mx-auto w-fit rounded-full px-3 py-1 text-xs font-medium tabular-nums transition-opacity duration-200 motion-reduce:transition-none ${visible ? 'opacity-100' : 'opacity-0'}`}
     >
       {text}
-      {limit ? <span className="ml-1 text-muted-foreground">({limit})</span> : null}
+      {limit ? <span className="ml-1 text-muted-foreground">({translated(limit)})</span> : null}
     </div>
   );
 }

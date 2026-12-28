@@ -5,6 +5,7 @@ import { dropAnswers, respondTo, useAnswers } from '@/components/permission/useA
 import { toast } from '@/components/ui/toast';
 import type { UserQuestion } from '@/lib/types';
 import { useUiStore } from '@/stores/useUiStore';
+import { t } from '@/lib/i18n';
 
 const PAUSE_MS = 1500;
 
@@ -53,7 +54,7 @@ export function useBoxQuestion(sessionId: string, box: RefObject<HTMLElement>, {
     },
     onReplace(text) {
       keepText(text);
-      toast('Your text was set aside. It is in the message box again after the question.');
+      toast(t('Your text was set aside. It is in the message box again after the question.'));
     },
   });
 

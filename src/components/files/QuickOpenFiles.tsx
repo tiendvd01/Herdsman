@@ -12,6 +12,7 @@ import { usePanelStore } from '@/stores/usePanelStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { fileIcon } from './fileRows';
 import { materialFileIcon } from './materialFileIcons';
+import { t } from '@/lib/i18n';
 
 export function quickOpenNavigation(event: KeyboardEvent) {
   const binding = eventBinding(event);
@@ -74,12 +75,12 @@ export function QuickOpenFiles({ close }: { close: () => void }) {
         <input
           type="text"
           role="combobox"
-          aria-label="Quick Open File"
+          aria-label={t('Quick Open File')}
           aria-autocomplete="list"
           aria-expanded={results.length > 0}
           aria-controls={listId}
           aria-activedescendant={selected >= 0 ? listId + '-' + selected : undefined}
-          placeholder="Search by name or path"
+          placeholder={t('Search by name or path')}
           value={input}
           onChange={(event) => { setInput(event.target.value); setIndex(0); }}
           onKeyDown={(event) => {
@@ -98,7 +99,7 @@ export function QuickOpenFiles({ close }: { close: () => void }) {
           className="h-full min-w-0 flex-1 bg-transparent text-base text-foreground placeholder:text-muted-foreground focus:outline-none"
         />
       </div>
-      <div ref={list} id={listId} role="listbox" aria-label="Files" className="my-2 min-h-0 max-h-[420px] overflow-y-auto px-2">
+      <div ref={list} id={listId} role="listbox" aria-label={t('Files')} className="my-2 min-h-0 max-h-[420px] overflow-y-auto px-2">
         {results.map((file, i) => (
           <button key={file.path} id={listId + '-' + i} type="button" role="option" tabIndex={-1}
             aria-selected={i === selected} onMouseMove={() => setIndex(i)} onClick={() => pick(file)}
@@ -113,9 +114,9 @@ export function QuickOpenFiles({ close }: { close: () => void }) {
       </div>
       {!results.length && (
         <p role={enabled && search.isError ? 'alert' : 'status'} className="px-4 pb-4 text-xs text-muted-foreground">
-          {pending ? 'Searching files…' : enabled && search.isError ? errMsg(search.error)
-            : !folder || !query ? 'Use an absolute path or ~/ to find files outside the project.'
-            : 'No matching files.'}
+          {pending ? t('Searching files…') : enabled && search.isError ? errMsg(search.error)
+            : !folder || !query ? t('Use an absolute path or ~/ to find files outside the project.')
+            : t('No matching files.')}
         </p>
       )}
     </>

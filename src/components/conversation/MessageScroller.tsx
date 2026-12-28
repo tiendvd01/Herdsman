@@ -3,6 +3,7 @@ import { forwardRef, useCallback, useLayoutEffect, useRef, useState, type Compon
 import { ArrowDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { t } from '@/lib/i18n';
 
 export function useMessageScroller() {
   const stick = useRef(true);
@@ -65,7 +66,7 @@ export const MessageScrollerViewport = forwardRef<HTMLDivElement, ComponentProps
         data-slot="message-scroller-viewport"
         data-page-keys=""
         role="region"
-        aria-label="Conversation"
+        aria-label={t('Conversation')}
         tabIndex={-1}
         // Reaches under the column of the details (w-81 in SessionPane), so that its scroll bar lies at the edge of the centre.
         className={cn('min-h-0 flex-1 overflow-y-scroll [overflow-anchor:none] [scrollbar-gutter:stable_both-edges]',
@@ -88,7 +89,7 @@ export function MessageScrollerButton({ onClick }: { onClick: () => void }) {
       className="absolute bottom-3 left-1/2 -translate-x-1/2 [@container(max-height:5.5rem)]:hidden"
       variant="glass"
       size="icon"
-      aria-label="Jump to latest"
+      aria-label={t('Jump to latest')}
       onClick={onClick}
     >
       <ArrowDown aria-hidden="true" />

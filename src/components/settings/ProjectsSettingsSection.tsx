@@ -21,6 +21,7 @@ import { cn } from '@/lib/utils';
 import { useUiStore } from '@/stores/useUiStore';
 import { ColorPicker } from './providerSettings';
 import { GROUP, GROUP_TITLE, Row } from './Row';
+import { t } from '@/lib/i18n';
 
 const NOTICE = 'py-6 text-center text-sm text-muted-foreground';
 
@@ -33,11 +34,11 @@ export function ProjectsSettingsSection() {
   if (project) {
     return (
       <div className="flex min-w-0 flex-col gap-4">
-        <nav aria-label="Breadcrumb">
+        <nav aria-label={t('Breadcrumb')}>
           <ol className="flex min-w-0 items-center gap-2 px-4 text-sm">
             <li>
               <button type="button" className="rounded-sm text-muted-foreground hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring" onClick={() => setProjectId(null)}>
-                Projects
+                {t('Projects')}
               </button>
             </li>
             <li className="flex min-w-0 items-center gap-2">
@@ -54,26 +55,26 @@ export function ProjectsSettingsSection() {
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2 pl-4">
-        <p className="text-xs text-muted-foreground">Manage project folders and their settings.</p>
-        <Button size="sm" onClick={() => setAdding(true)}><Plus data-icon="inline-start" /> Add or reopen project</Button>
+        <p className="text-xs text-muted-foreground">{t('Manage project folders and their settings.')}</p>
+        <Button size="sm" onClick={() => setAdding(true)}><Plus data-icon="inline-start" /> {t('Add or reopen project')}</Button>
       </div>
-      {projects.isPending && <p role="status" className={NOTICE}>Loading projects…</p>}
+      {projects.isPending && <p role="status" className={NOTICE}>{t('Loading projects…')}</p>}
       {projects.isError && (
         <div className="flex items-center justify-center gap-2 py-6">
-          <p role="alert" className="text-sm">Could not load projects.</p>
-          <Button size="sm" variant="outline" onClick={() => projects.refetch()}>Retry</Button>
+          <p role="alert" className="text-sm">{t('Could not load projects.')}</p>
+          <Button size="sm" variant="outline" onClick={() => projects.refetch()}>{t('Retry')}</Button>
         </div>
       )}
-      {projects.isSuccess && projects.data.length === 0 && <p className={NOTICE}>No projects yet.</p>}
+      {projects.isSuccess && projects.data.length === 0 && <p className={NOTICE}>{t('No projects yet.')}</p>}
       {!!projects.data?.length && (
-        <ul aria-label="Registered projects" className={GROUP}>
+        <ul aria-label={t('Registered projects')} className={GROUP}>
           {projects.data.map((project) => (
             <li key={project.id}>
               <button type="button" className="flex w-full items-center gap-3 px-4 py-2 text-left hover:bg-accent" onClick={() => setProjectId(project.id)}>
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <TruncatedText className="truncate text-sm font-medium">{project.name}</TruncatedText>
                   <TruncatedText className="truncate font-mono text-xs text-muted-foreground">{project.path}</TruncatedText>
-                  {project.missing && <span className="text-xs text-muted-foreground">Folder missing</span>}
+                  {project.missing && <span className="text-xs text-muted-foreground">{t('Folder missing')}</span>}
                 </span>
                 <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
               </button>
@@ -122,7 +123,7 @@ function ProjectSettings({ project }: { project: Project }) {
       // The picture is read before the color goes, so that no other icon shows in between.
       const { data, error } = await icon.refetch();
       if (error) toast(errMsg(error), 'error');
-      else if (!file) toast(data ? 'The icon is the one in the project folder.' : 'The project folder has no favicon or logo.');
+      else if (!file) toast(data ? t('The icon is the one in the project folder.') : t('The project folder has no favicon or logo.'));
       return update(updated);
     },
     onError: (error) => toast(errMsg(error), 'error'),
@@ -130,7 +131,7 @@ function ProjectSettings({ project }: { project: Project }) {
   async function choosePicture() {
     // As in TYPES of project_icon.rs.
     const extensions = ['svg', 'png', 'ico', 'jpg', 'jpeg', 'webp', 'gif', 'avif'];
-    const file = await open({ title: 'Choose a picture', filters: [{ name: 'Pictures', extensions }] });
+    const file = await open({ title: t('Choose a picture'), filters: [{ name: t('Pictures'), extensions }] });
     if (file) setPicture.mutate(file);
   }
 
@@ -139,29 +140,29 @@ function ProjectSettings({ project }: { project: Project }) {
       <div className="flex min-w-0 flex-col gap-1 px-4">
         <h2 className="text-lg font-bold wrap-anywhere">{project.name}</h2>
         <p className="wrap-anywhere font-mono text-xs text-muted-foreground">{project.path}</p>
-        {project.missing && <p className="text-xs text-muted-foreground">Folder missing</p>}
-        {project.closed && <p className="text-xs text-muted-foreground">Closed</p>}
+        {project.missing && <p className="text-xs text-muted-foreground">{t('Folder missing')}</p>}
+        {project.closed && <p className="text-xs text-muted-foreground">{t('Closed')}</p>}
       </div>
       <div className={GROUP}>
         <form className="flex flex-col gap-2 px-4 py-3" onSubmit={(event) => {
           event.preventDefault();
           if (canSaveName) rename.mutate(name.trim());
         }}>
-          <Label htmlFor={nameId}>Project name</Label>
+          <Label htmlFor={nameId}>{t('Project name')}</Label>
           <div className="flex flex-wrap items-center gap-2">
             <Input id={nameId} className="w-full max-w-sm" value={name} disabled={rename.isPending}
               onChange={(event) => { setDraftName(event.target.value); rename.reset(); }} />
-            <Button type="submit" disabled={!canSaveName}>Save name</Button>
+            <Button type="submit" disabled={!canSaveName}>{t('Save name')}</Button>
           </div>
           {rename.isError && <Alert variant="destructive"><AlertDescription>{errMsg(rename.error)}</AlertDescription></Alert>}
         </form>
         <section className="flex flex-col items-start gap-2 px-4 py-3">
-          <h3 className="text-sm font-medium">Icon</h3>
-          <p className="text-xs text-muted-foreground">Choose a picture, or a color for the first letter of the name. Reset looks for a favicon or logo in the project folder again.</p>
+          <h3 className="text-sm font-medium">{t('Icon')}</h3>
+          <p className="text-xs text-muted-foreground">{t('Choose a picture, or a color for the first letter of the name. Reset looks for a favicon or logo in the project folder again.')}</p>
           <div className="flex flex-wrap items-center gap-3">
             <ProjectIcon project={project} className="size-9 rounded-md text-lg" />
-            <Button size="sm" variant="outline" onClick={() => void choosePicture()}>Choose picture…</Button>
-            <Button size="sm" variant="outline" onClick={() => setPicture.mutate(null)}>Reset icon</Button>
+            <Button size="sm" variant="outline" onClick={() => void choosePicture()}>{t('Choose picture…')}</Button>
+            <Button size="sm" variant="outline" onClick={() => setPicture.mutate(null)}>{t('Reset icon')}</Button>
             <ColorPicker value={project.color ?? null} onChange={(color) => setColor.mutate(color)} />
           </div>
         </section>
@@ -171,10 +172,10 @@ function ProjectSettings({ project }: { project: Project }) {
       {!project.closed && (
         <section className={cn(GROUP, 'flex items-center justify-between gap-6 divide-y-0 px-4 py-3')}>
           <div className="flex flex-col gap-0.5">
-            <h3 className="text-sm font-medium">Close project</h3>
-            <p className="text-xs text-muted-foreground">You can reopen it from Closed projects.</p>
+            <h3 className="text-sm font-medium">{t('Close project')}</h3>
+            <p className="text-xs text-muted-foreground">{t('You can reopen it from Closed projects.')}</p>
           </div>
-          <Button size="sm" variant="outline" onClick={() => setClosing(true)}>Close project</Button>
+          <Button size="sm" variant="outline" onClick={() => setClosing(true)}>{t('Close project')}</Button>
           {closing && <DeleteProjectDialog open project={project} onOpenChange={setClosing} />}
         </section>
       )}
@@ -201,7 +202,7 @@ function Worktrees({ projectId }: { projectId: string }) {
       qc.setQueryData(qk.projectSettings(projectId), saved);
       if ('branch_instructions' in change) {
         setDraft(undefined);
-        toast(saved.branch_instructions ? 'Saved the instructions for branch names.' : 'Branch names follow the default instructions.');
+        toast(saved.branch_instructions ? t('Saved the instructions for branch names.') : t('Branch names follow the default instructions.'));
       }
     },
     onError: (error) => {
@@ -216,64 +217,63 @@ function Worktrees({ projectId }: { projectId: string }) {
 
   return (
     <section className="flex flex-col gap-2">
-      <h3 className={GROUP_TITLE}>Worktrees</h3>
+      <h3 className={GROUP_TITLE}>{t('Worktrees')}</h3>
       {query.isError && (
         <div className="flex items-center gap-2 px-4">
-          <p role="alert" className="text-sm">Could not load the settings of this project.</p>
-          <Button size="sm" variant="outline" onClick={() => void query.refetch()}>Retry</Button>
+          <p role="alert" className="text-sm">{t('Could not load the settings of this project.')}</p>
+          <Button size="sm" variant="outline" onClick={() => void query.refetch()}>{t('Retry')}</Button>
         </div>
       )}
       <div className={GROUP}>
-        <Row label="New threads start in" htmlFor={`${id}-place`} hint="You can choose another place in each new thread.">
+        <Row label={t('New threads start in')} htmlFor={`${id}-place`} hint={t('You can choose another place in each new thread.')}>
           <NativeSelect id={`${id}-place`} aria-describedby={`${id}-place-hint`} className="h-8 w-48" disabled={!settings}
             value={settings?.new_worktree ? 'worktree' : 'project'} onChange={(event) => save.mutate({ new_worktree: event.target.value === 'worktree' })}>
-            <option value="project">Project folder</option>
-            <option value="worktree">New worktree</option>
+            <option value="project">{t('Project folder')}</option>
+            <option value="worktree">{t('New worktree')}</option>
           </NativeSelect>
         </Row>
         <fieldset aria-describedby={`${id}-delete-hint`} disabled={!settings} className="flex flex-col gap-2 px-4 pb-3 text-sm">
           {/* The browser sets it above the padding of the fieldset, so it has that of the top itself. */}
-          <legend className="pt-3 pb-1 font-medium">Delete worktrees that are no longer needed</legend>
+          <legend className="pt-3 pb-1 font-medium">{t('Delete worktrees that are no longer needed')}</legend>
           <label className="flex items-center gap-2">
             <Checkbox checked={!!settings?.delete_merged} onChange={(event) => save.mutate({ delete_merged: event.target.checked })} />
-            When the pull request of the branch is merged
+            {t('When the pull request of the branch is merged')}
           </label>
           <div className="flex flex-wrap items-center gap-2">
-            <label htmlFor={`${id}-days`}>When no thread used the worktree</label>
+            <label htmlFor={`${id}-days`}>{t('When no thread used the worktree')}</label>
             <NativeSelect id={`${id}-days`} className="h-8 w-36" value={days ?? ''}
               onChange={(event) => save.mutate({ delete_after_days: Number(event.target.value) || null })}>
-              <option value="">Never</option>
+              <option value="">{t('Never')}</option>
               {[...new Set([1, 3, 7, 14, 30, 90, ...days ? [days] : []])].sort((a, b) => a - b)
-                .map((days) => <option key={days} value={days}>{days === 1 ? 'for 1 day' : `for ${days} days`}</option>)}
+                .map((days) => <option key={days} value={days}>{days === 1 ? t('for 1 day') : t('for {days} days', { days })}</option>)}
             </NativeSelect>
           </div>
           <p id={`${id}-delete-hint`} className="text-xs text-muted-foreground">
-            Only worktrees that the app made, and none with changes that are not committed or with a running agent or terminal.
-            Ignored files such as .env are deleted too. The branch and the conversations stay, and a thread gets its worktree back when you continue it.
+            {t('Only worktrees that the app made, and none with changes that are not committed or with a running agent or terminal. Ignored files such as .env are deleted too. The branch and the conversations stay, and a thread gets its worktree back when you continue it.')}
           </p>
         </fieldset>
         <label className="flex items-center gap-2 px-4 py-3 text-sm">
           <Checkbox checked={!!settings?.delete_on_close} disabled={!settings} onChange={(event) => save.mutate({ delete_on_close: event.target.checked })} />
-          Preselect “Also delete the worktree” when I settle its last thread
+          {t('Preselect “Also delete the worktree” when I settle its last thread')}
         </label>
         <form className="flex flex-col gap-2 px-4 py-3" onSubmit={(event) => {
           event.preventDefault();
           if (draft !== undefined && !save.isPending) save.mutate({ branch_instructions: draft });
         }}>
-          <Label htmlFor={`${id}-names`}>Instructions for branch names</Label>
+          <Label htmlFor={`${id}-names`}>{t('Instructions for branch names')}</Label>
           <p id={`${id}-names-hint`} className="text-xs text-muted-foreground">
-            Haiku follows them when it names the branch of a new worktree after your first message. The app adds that it must answer with the name only.
+            {t('Haiku follows them when it names the branch of a new worktree after your first message. The app adds that it must answer with the name only.')}
           </p>
           <textarea id={`${id}-names`} aria-describedby={`${id}-names-hint`} rows={8} spellCheck={false} disabled={!settings} value={instructions}
             className={cn(field, 'resize-y py-2 font-mono text-xs')}
             onChange={(event) => setDraft(event.target.value)} />
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" size="sm" disabled={!settings || save.isPending || instructions === saved}>Save instructions</Button>
+            <Button type="submit" size="sm" disabled={!settings || save.isPending || instructions === saved}>{t('Save instructions')}</Button>
             <Button size="sm" variant="outline" disabled={!settings || save.isPending || instructions === settings.default_branch_instructions}
               onClick={() => {
                 if (settings?.branch_instructions) save.mutate({ branch_instructions: null });
                 else setDraft(undefined);
-              }}>Reset to default</Button>
+              }}>{t('Reset to default')}</Button>
           </div>
         </form>
       </div>
@@ -288,30 +288,30 @@ function Actions({ projectId }: { projectId: string }) {
     <section className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2 pl-4">
         <div className="flex min-w-40 flex-1 flex-col gap-0.5">
-          <h3 className="text-sm font-semibold">Actions</h3>
-          <p className="text-xs text-muted-foreground">Commands that you run from the title line of a thread, or that prepare each new worktree.</p>
+          <h3 className="text-sm font-semibold">{t('Actions')}</h3>
+          <p className="text-xs text-muted-foreground">{t('Commands that you run from the title line of a thread, or that prepare each new worktree.')}</p>
         </div>
-        <Button size="sm" variant="outline" onClick={() => setEditing('new')}><Plus data-icon="inline-start" /> Add action</Button>
+        <Button size="sm" variant="outline" onClick={() => setEditing('new')}><Plus data-icon="inline-start" /> {t('Add action')}</Button>
       </div>
       {actions.isError && (
         <div className="flex items-center gap-2 px-4">
-          <p role="alert" className="text-sm">Could not load actions.</p>
-          <Button size="sm" variant="outline" onClick={() => void actions.refetch()}>Retry</Button>
+          <p role="alert" className="text-sm">{t('Could not load actions.')}</p>
+          <Button size="sm" variant="outline" onClick={() => void actions.refetch()}>{t('Retry')}</Button>
         </div>
       )}
       {!!actions.data?.length && (
-        <ul aria-label="Actions" className={GROUP}>
+        <ul aria-label={t('Actions')} className={GROUP}>
           {actions.data.map((action) => {
             const Icon = actionIcon(action);
             return (
               <li key={action.id}>
-                <button type="button" aria-label={`Edit ${action.name}`} className="flex w-full items-center gap-3 px-4 py-2 text-left hover:bg-accent" onClick={() => setEditing(action)}>
+                <button type="button" aria-label={t('Edit {name}', { name: action.name })} className="flex w-full items-center gap-3 px-4 py-2 text-left hover:bg-accent" onClick={() => setEditing(action)}>
                   <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <TruncatedText className="truncate text-sm font-medium">{action.name}</TruncatedText>
                     <span className="truncate font-mono text-xs text-muted-foreground">{action.command}</span>
                   </span>
-                  {action.on_worktree_create && <Badge>New worktrees</Badge>}
+                  {action.on_worktree_create && <Badge>{t('New worktrees')}</Badge>}
                 </button>
               </li>
             );

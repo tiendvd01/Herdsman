@@ -12,6 +12,7 @@ import { api, errMsg, type Note } from '@/lib/api';
 import { dueLabel, GRADES, isDue, reviewed } from '@/lib/noteSchedule';
 import { qk } from '@/lib/queries';
 import { cn } from '@/lib/utils';
+import { t } from '@/lib/i18n';
 
 export const useNotes = () => useQuery({ queryKey: qk.notes, queryFn: api.notesList, networkMode: 'always' });
 
@@ -65,19 +66,19 @@ export function NoteCard({ note }: { note: Note }) {
       }}>
       <header className="flex items-center gap-2 pt-2 pr-2 pl-4 text-xs text-muted-foreground">
         {due && <StatusDot status="blocked" label="" className="size-5" />}
-        <span className={cn('min-w-0 flex-1', due && 'text-sm font-medium text-foreground')}>{due ? 'Do you still know this?' : `Next review ${dueLabel(note.dueAt)}`}</span>
-        <Button variant="muted" size="icon-sm" aria-label="Edit note" onClick={() => setEditing(true)}><Pencil aria-hidden="true" /></Button>
-        <Button ref={deleteButton} variant="muted" size="icon-sm" aria-label="Delete note" onClick={() => setConfirming(true)}><Trash2 aria-hidden="true" /></Button>
+        <span className={cn('min-w-0 flex-1', due && 'text-sm font-medium text-foreground')}>{due ? t('Do you still know this?') : t('Next review {dueAt}', { dueAt: dueLabel(note.dueAt) })}</span>
+        <Button variant="muted" size="icon-sm" aria-label={t('Edit note')} onClick={() => setEditing(true)}><Pencil aria-hidden="true" /></Button>
+        <Button ref={deleteButton} variant="muted" size="icon-sm" aria-label={t('Delete note')} onClick={() => setConfirming(true)}><Trash2 aria-hidden="true" /></Button>
       </header>
       {editing ? (
         <form className="flex flex-col gap-2 p-4" onSubmit={saveText}>
-          <Label htmlFor={`${note.id}-question`}>Question</Label>
+          <Label htmlFor={`${note.id}-question`}>{t('Question')}</Label>
           <textarea id={`${note.id}-question`} name="question" required autoFocus rows={2} defaultValue={note.question} className={cn(field, 'resize-y py-2 text-sm')} />
-          <Label htmlFor={`${note.id}-answer`}>Answer</Label>
+          <Label htmlFor={`${note.id}-answer`}>{t('Answer')}</Label>
           <textarea id={`${note.id}-answer`} name="answer" required rows={8} defaultValue={note.answer} className={cn(field, 'resize-y py-2 text-sm')} />
           <div className="flex justify-end gap-2 pt-1">
-            <Button variant="outline" onClick={() => setEditing(false)}>Cancel</Button>
-            <Button type="submit">Save</Button>
+            <Button variant="outline" onClick={() => setEditing(false)}>{t('Cancel')}</Button>
+            <Button type="submit">{t('Save')}</Button>
           </div>
         </form>
       ) : <>
@@ -86,20 +87,20 @@ export function NoteCard({ note }: { note: Note }) {
         {due && (
           <footer className="sticky -bottom-px flex flex-wrap items-center gap-2 border-t border-border px-4 py-3 backdrop-blur-xl">
             {asks ? <>
-              <Button autoFocus onClick={() => setAnswerShown(true)}>Show answer</Button>
-              <span className="text-xs text-muted-foreground">Answer in your head first.</span>
+              <Button autoFocus onClick={() => setAnswerShown(true)}>{t('Show answer')}</Button>
+              <span className="text-xs text-muted-foreground">{t('Answer in your head first.')}</span>
             </> : GRADES.map(({ grade, label }) => (
               <Button key={grade} variant={label === 'Good' ? 'default' : 'outline'} autoFocus={label === 'Good'} aria-keyshortcuts={String(grade)}
                 className="h-auto min-w-28 flex-1 flex-col gap-0 py-1.5" onClick={() => save(reviewed(note, grade))}>
-                <span className="flex items-center gap-1.5">{label}<Kbd aria-hidden="true" className="bg-current/15 text-current">{grade}</Kbd></span>
+                <span className="flex items-center gap-1.5">{t(label)}<Kbd aria-hidden="true" className="bg-current/15 text-current">{grade}</Kbd></span>
                 <span className="text-xs font-normal opacity-75">{dueLabel(reviewed(note, grade).dueAt)}</span>
               </Button>
             ))}
           </footer>
         )}
       </>}
-      <ConfirmDialog open={confirming} onOpenChange={setConfirming} title="Delete this note?" description="It does not come back for review, and deleting it cannot be undone."
-        confirmLabel="Delete note" destructive onConfirm={() => remove(note.id)}
+      <ConfirmDialog open={confirming} onOpenChange={setConfirming} title={t('Delete this note?')} description={t('It does not come back for review, and deleting it cannot be undone.')}
+        confirmLabel={t('Delete note')} destructive onConfirm={() => remove(note.id)}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           deleteButton.current?.focus();

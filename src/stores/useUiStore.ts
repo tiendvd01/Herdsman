@@ -9,6 +9,7 @@ import type { UsagePeriod } from '@/lib/usageSummary';
 import { clampContentStep, clampZoom, CONTENT_STEP, currentZoomFactor, nextZoom, normalizeCodeFontSize, ZOOM_DEFAULT } from '@/lib/uiZoom';
 
 export type Theme = 'system' | 'light' | 'dark';
+export type Language = 'en' | 'vi';
 /** theme ids picked for Light and for Dark (built-in `light`/`paper`/`dark` or a custom theme file name). */
 export const isThemeId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 64;
 /** `project-list` shows every saved project, `projects` the one whose tab is selected. */
@@ -127,6 +128,8 @@ interface UiState {
   /** Whether the navigation rail names its screens (not persisted). */
   railOpen: boolean;
   composerHeight: number; // saved height of the expanded composer editor (px)
+  language: Language;
+  setLanguage: (language: Language) => void;
   theme: Theme;
   lightTheme: string;
   darkTheme: string;
@@ -207,7 +210,7 @@ interface UiState {
   /** Settings are a dialog over the screen on view (not persisted). */
   settingsOpen: boolean;
   /** Where they open; undefined for the first section. */
-  settingsSection?: 'keyboard-shortcuts';
+  settingsSection?: 'appearance' | 'keyboard-shortcuts';
   setSettingsOpen: (open: boolean, section?: UiState['settingsSection']) => void;
   /** The issue that the Issues screen has to open, or the ID of its GitHub notification (not persisted). */
   issueToOpen: string | GitHubItemRef | null;
@@ -289,6 +292,8 @@ export const useUiStore = create<UiState>()(
       railWidth: RAIL.def,
       railOpen: true,
       composerHeight: COMPOSER.def,
+      language: 'en',
+      setLanguage: (language) => set({ language }),
       theme: 'system',
       lightTheme: 'light',
       darkTheme: 'dark',
@@ -398,7 +403,7 @@ export const useUiStore = create<UiState>()(
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<UiState>;
         return { ...current, ...p,
-          sidebarWidth: clampWidth(p.sidebarWidth, LEFT), railWidth: clampWidth(p.railWidth, RAIL), rightWidth: clampWidth(p.rightWidth, RIGHT), composerHeight: clampWidth(p.composerHeight, COMPOSER), zoom: clampZoom(p.zoom), contentStep: clampContentStep(p.contentStep), codeFontSize: normalizeCodeFontSize(p.codeFontSize), lightTheme: isThemeId(p.lightTheme) ? p.lightTheme : 'light', darkTheme: isThemeId(p.darkTheme) ? p.darkTheme : 'dark', completionNotifications: p.completionNotifications !== false, completionSound: p.completionSound !== false };
+          sidebarWidth: clampWidth(p.sidebarWidth, LEFT), railWidth: clampWidth(p.railWidth, RAIL), rightWidth: clampWidth(p.rightWidth, RIGHT), composerHeight: clampWidth(p.composerHeight, COMPOSER), zoom: clampZoom(p.zoom), contentStep: clampContentStep(p.contentStep), codeFontSize: normalizeCodeFontSize(p.codeFontSize), lightTheme: isThemeId(p.lightTheme) ? p.lightTheme : 'light', darkTheme: isThemeId(p.darkTheme) ? p.darkTheme : 'dark', completionNotifications: p.completionNotifications !== false, completionSound: p.completionSound !== false, language: p.language === 'vi' ? 'vi' : 'en' };
       },
       partialize: (s) => ({
         projectId: s.projectId,
@@ -415,6 +420,7 @@ export const useUiStore = create<UiState>()(
         sidebarWidth: s.sidebarWidth,
         railWidth: s.railWidth,
         composerHeight: s.composerHeight,
+        language: s.language,
         theme: s.theme,
         lightTheme: s.lightTheme,
         darkTheme: s.darkTheme,

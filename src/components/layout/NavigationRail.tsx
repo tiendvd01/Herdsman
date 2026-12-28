@@ -13,6 +13,7 @@ import { effectiveShortcut, shortcutLabel, useShortcutBindings } from '@/lib/key
 import { useThemeColors } from '@/lib/theme';
 import { useUiStore, type Screen } from '@/stores/useUiStore';
 import { ResizeHandle } from './ResizeHandle';
+import { t, type Text } from '@/lib/i18n';
 
 const RAIL_GROUPS = [
   { id: 'work', label: 'Work' },
@@ -33,7 +34,7 @@ export const RAIL_SCREENS = [
   { id: 'dashboard', name: 'Dashboard', Icon: LayoutDashboard, group: 'monitor' },
   { id: 'hc-terminals', name: 'HC Terminals', Icon: Terminal, group: 'monitor' },
   { id: 'processes', name: 'Resources', Icon: Activity, group: 'monitor' },
-] satisfies { id: Screen; name: string; Icon: typeof Folders; group: RailGroup }[];
+] satisfies { id: Screen; name: Text; Icon: typeof Folders; group: RailGroup }[];
 
 /** No screen but a dialog, so it sits apart at the bottom of the rail. */
 const SETTINGS = { id: 'settings', name: 'Settings', Icon: Settings } as const;
@@ -62,16 +63,17 @@ export function NavigationRail({ unread, mentionsUnread = 0, notesDue = 0 }: { u
   }, [screen]);
 
   const unreadCount: Partial<Record<Screen, number>> = { 'pull-requests': unread, 'issue-mentions': mentionsUnread, notes: notesDue };
-  const toggleLabel = expanded ? 'Collapse navigation' : 'Expand navigation';
+  const toggleLabel = expanded ? t('Collapse navigation') : t('Expand navigation');
   const ToggleIcon = expanded ? PanelLeftClose : PanelLeftOpen;
-  const screenButton = ({ id, name, Icon }: (typeof RAIL_SCREENS)[number] | typeof SETTINGS) => {
+  const screenButton = ({ id, name: label, Icon }: (typeof RAIL_SCREENS)[number] | typeof SETTINGS) => {
+    const name = t(label);
     const count = id === 'settings' ? 0 : unreadCount[id] ?? 0;
     const current = screen === id || (id === 'project-list' && screen === 'projects');
     return (
-      <Tooltip key={id} content={count > 0 ? `${name}, ${id === 'notes' ? 'to review' : 'unread notifications'}` : name} side="right">
+      <Tooltip key={id} content={count > 0 ? `${name}, ${id === 'notes' ? t('to review') : t('unread notifications')}` : name} side="right">
         <Button variant="ghost" size="sm" className={cn('h-9 min-w-0 shrink-0 justify-start gap-1 rounded-lg px-0',
             current && 'bg-selected font-semibold hover:bg-selected active:bg-selected [&_svg]:text-tint')}
-          aria-label={count > 0 ? `${name}, ${count} ${id === 'notes' ? 'to review' : 'unread'}` : name} aria-current={current ? 'page' : undefined}
+          aria-label={count > 0 ? `${name}, ${count} ${id === 'notes' ? t('to review') : t('unread')}` : name} aria-current={current ? 'page' : undefined}
           {...(id === 'settings' && { 'aria-haspopup': 'dialog', 'aria-keyshortcuts': shortcutLabel(settingsKey, true) })}
           onClick={() => id === 'settings' ? setSettingsOpen(true) : setScreen(id)}>
           {/* As wide as the folded button, so the icon stays in place while the rail opens and closes. */}
@@ -106,7 +108,7 @@ export function NavigationRail({ unread, mentionsUnread = 0, notesDue = 0 }: { u
       transition={interfaceTransition(reduced, !expanded)}
     >
       <div className="tile h-full">
-      <nav aria-label="Views" className="flex h-full flex-col overflow-y-auto p-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <nav aria-label={t('Views')} className="flex h-full flex-col overflow-y-auto p-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 <div className="-mx-2 -mt-2 mb-2 flex h-panel-bar shrink-0 items-center gap-1.5 px-2">
           <span className="flex w-9 shrink-0 justify-center">
             <span className="isolate size-8 overflow-hidden rounded-[9px] bg-background">
@@ -123,7 +125,7 @@ export function NavigationRail({ unread, mentionsUnread = 0, notesDue = 0 }: { u
           )}
         </div>
         {RAIL_GROUPS.map(({ id: group, label }, index) => (
-          <div key={group} role="group" aria-label={label} className="flex shrink-0 flex-col gap-0.5">
+          <div key={group} role="group" aria-label={t(label)} className="flex shrink-0 flex-col gap-0.5">
             {/* The first group gets its heading only in the open rail; the others keep their height, so the buttons stay in place. */}
             <motion.div aria-hidden="true" className="flex shrink-0 items-center overflow-hidden px-1.5"
               initial={false} animate={{ height: index > 0 ? 30 : expanded ? 22 : 0 }}
@@ -131,7 +133,7 @@ export function NavigationRail({ unread, mentionsUnread = 0, notesDue = 0 }: { u
               {expanded ? (
                 <motion.span className="mt-auto truncate pb-0.5 text-xs font-medium text-muted-foreground"
                   initial={{ opacity: reduced ? 1 : 0 }} animate={{ opacity: 1 }} transition={interfaceTransition(reduced)}>
-                  {label}
+                  {t(label)}
                 </motion.span>
               ) : index > 0 && <span data-slot="rail-divider" className="h-px flex-1 bg-border" />}
             </motion.div>
@@ -152,7 +154,7 @@ export function NavigationRail({ unread, mentionsUnread = 0, notesDue = 0 }: { u
       </nav>
       </div>
       {expanded && (
-        <ResizeHandle side="left" label="Resize navigation" className="right-0" value={railWidth} min={RAIL.min} max={RAIL.max}
+        <ResizeHandle side="left" label={t('Resize navigation')} className="right-0" value={railWidth} min={RAIL.min} max={RAIL.max}
           onChange={setRailWidth} onReset={() => setRailWidth(RAIL.def)} />
       )}
     </motion.div>

@@ -99,6 +99,10 @@
   :is(.invisible, #start-screen:not([data-leaves]) ~ #root) :is(.glass, .tile)::before {
     display: none;
   }
+  /* For a moment, while the theme goes from light to dark or back. See src/theme/apply.ts. */
+  [data-reglaze] :is(.glass, .tile)::before {
+    display: none;
+  }
   @media (prefers-reduced-transparency: reduce) {
     :is(.glass, .tile, .tile .glass)::before {
       background: var(--background);

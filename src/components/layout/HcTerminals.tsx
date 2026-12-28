@@ -8,8 +8,9 @@ import { Spinner } from '@/components/ui/spinner';
 import { api, errMsg, type OpenHcTerminal } from '@/lib/api';
 import { useUiStore } from '@/stores/useUiStore';
 import { ModuleHeader } from './ModuleHeader';
+import { t, type Text } from '@/lib/i18n';
 
-const kindLabels: Record<OpenHcTerminal['kind'], string> = {
+const kindLabels: Record<OpenHcTerminal['kind'], Text> = {
   session: 'Agent session',
   terminal: 'Terminal',
   'floating-terminal': 'Floating terminal',
@@ -28,31 +29,31 @@ export function HcTerminals() {
 
   return (
     <section aria-labelledby="hc-terminals-title" className="flex min-h-0 flex-1 flex-col">
-      <ModuleHeader id="hc-terminals-title" title="HC Terminals" />
+      <ModuleHeader id="hc-terminals-title" title={t('HC Terminals')} />
       <div className="flex shrink-0 items-center justify-between gap-2 px-4 pb-2">
         <span role="status" className="text-xs text-muted-foreground tabular-nums">
-          {terminals.isSuccess && `${rows.length} open HC ${rows.length === 1 ? 'terminal' : 'terminals'}`}
+          {terminals.isSuccess && (rows.length === 1 ? t('1 open HC terminal') : t('{count} open HC terminals', { count: rows.length }))}
         </span>
-        <Button variant="outline" size="icon-sm" aria-label="Refresh HC terminals" title="Refresh HC terminals"
+        <Button variant="outline" size="icon-sm" aria-label={t('Refresh HC terminals')} title={t('Refresh HC terminals')}
           disabled={terminals.isFetching} onClick={() => void terminals.refetch()}>
           <RefreshCw aria-hidden="true" />
         </Button>
       </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-1 pb-4">
-        {terminals.isPending && <Spinner label="Loading HC terminals" className="m-auto text-muted-foreground" />}
+        {terminals.isPending && <Spinner label={t('Loading HC terminals')} className="m-auto text-muted-foreground" />}
         {terminals.isError && <Alert variant="destructive"><AlertDescription>{errMsg(terminals.error)}</AlertDescription></Alert>}
         {terminals.isSuccess && rows.length === 0 && (
           <Empty className="m-auto">
             <EmptyHeader>
               <EmptyMedia><Terminal aria-hidden="true" /></EmptyMedia>
-              <EmptyDescription>No open HC terminals.</EmptyDescription>
+              <EmptyDescription>{t('No open HC terminals.')}</EmptyDescription>
             </EmptyHeader>
           </Empty>
         )}
         {rows.length > 0 && (
-          <ul aria-label="Open HC terminals" className="divide-y divide-border rounded-2xl bg-card">
+          <ul aria-label={t('Open HC terminals')} className="divide-y divide-border rounded-2xl bg-card">
             {rows.map((terminal) => {
-              const kind = kindLabels[terminal.kind];
+              const kind = t(kindLabels[terminal.kind]);
               const name = names[terminal.address] || terminal.name;
               return (
                 <li key={`${terminal.address}:${terminal.created_ms}`} className="flex flex-col gap-0.5 px-4 py-3">
@@ -61,7 +62,7 @@ export function HcTerminals() {
                     {name && <Badge variant="outline">{kind}</Badge>}
                   </div>
                   <p className="break-all font-mono text-xs text-muted-foreground">
-                    {terminal.address}{terminal.parent && ` · Parent ${terminal.parent}`}
+                    {terminal.address}{terminal.parent && t(' · Parent {parent}', { parent: terminal.parent })}
                   </p>
                   {terminal.cwd && <p className="font-mono text-xs break-all text-muted-foreground">{terminal.cwd}</p>}
                 </li>

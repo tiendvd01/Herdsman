@@ -1,4 +1,5 @@
 import type { ModelList, ModelOption, ModelPreferences } from './types';
+import { t } from '@/lib/i18n';
 
 /** claude-opus-5-5 → Opus 5.5; anything else is shown as is. */
 export function formatModel(m: string) {
@@ -17,7 +18,7 @@ export function findModel(model: string | null | undefined, models?: ModelOption
  *  A hidden model is left out, unless it is in use or a new session takes it. */
 export function pickerModels({ models, current, default_model }: ModelList, { hidden, favorites, order, custom }: ModelPreferences, inUse?: string | null) {
   const all = [...models, ...custom.filter((value) => !models.some((model) => model.value === value))
-    .map((value): ModelOption => ({ value, display_name: value, description: 'Added by you', reasoning_efforts: [] }))];
+    .map((value): ModelOption => ({ value, display_name: value, description: t('Added by you'), reasoning_efforts: [] }))];
   const kept = [inUse, current, default_model].map((model) => findModel(model, all));
   const place = ({ value }: ModelOption) => order.includes(value) ? order.indexOf(value) : order.length;
   const others = ({ value }: ModelOption) => Number(!favorites.includes(value));
@@ -35,6 +36,6 @@ export function placeModel(order: string[], listed: string[], value: string, nei
 
 /** Human label for a session's model; null means the engine default. */
 export function modelLabel(model: string | null | undefined, models?: ModelOption[]) {
-  if (!model) return 'Default';
+  if (!model) return t('Default');
   return findModel(model, models)?.display_name ?? formatModel(model);
 }

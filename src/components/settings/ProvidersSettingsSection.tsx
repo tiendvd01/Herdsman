@@ -14,6 +14,7 @@ import { useProviderStore } from '@/stores/useProviderStore';
 import { AddProviderDialog } from './AddProviderDialog';
 import { ProviderDetails } from './ProviderDetails';
 import { isOutdated, statusQuery, useProviderChange } from './providerSettings';
+import { t } from '@/lib/i18n';
 
 export function ProvidersSettingsSection() {
   const qc = useQueryClient();
@@ -37,26 +38,26 @@ export function ProvidersSettingsSection() {
     <div className="@container flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2 pl-4">
         <p className="text-xs text-muted-foreground">
-          The accounts that threads run with. <span role="status">{checkedAt ? `Checked at ${clockTime(checkedAt)}.` : 'Checking…'}</span>
+          {t('The accounts that threads run with.')} <span role="status">{checkedAt ? t('Checked at {checkedAt}.', { checkedAt: clockTime(checkedAt) }) : t('Checking…')}</span>
         </p>
         <div className="flex gap-2">
           <Button variant="outline" size="sm" disabled={checking} onClick={() => {
             for (const key of ['provider-status', 'model-catalog']) void qc.invalidateQueries({ queryKey: [key] });
           }}>
-            {checking ? <Spinner data-icon="inline-start" /> : <RefreshCw data-icon="inline-start" />} Refresh
+            {checking ? <Spinner data-icon="inline-start" /> : <RefreshCw data-icon="inline-start" />} {t('Refresh')}
           </Button>
-          <Button variant="outline" size="sm" onClick={add}><Plus data-icon="inline-start" /> Add provider</Button>
+          <Button variant="outline" size="sm" onClick={add}><Plus data-icon="inline-start" /> {t('Add provider')}</Button>
         </div>
       </div>
       <div className="flex flex-col gap-4 @min-[40rem]:flex-row">
         <div className="shrink-0 @min-[40rem]:w-[15rem]">
           {/* The details are long, so the list stays on view next to them. */}
-          <ul ref={list} aria-label="Providers" className="flex flex-col gap-0.5 @min-[40rem]:sticky @min-[40rem]:top-0">
+          <ul ref={list} aria-label={t('Providers')} className="flex flex-col gap-0.5 @min-[40rem]:sticky @min-[40rem]:top-0">
             {providers.map((provider, i) => (
               <ProviderRow key={provider.id} provider={provider} status={states[i]} selected={i === index} onSelect={() => setSelectedId(provider.id)} />
             ))}
             <li>
-              <Button variant="muted" className="w-full justify-start gap-2 rounded-lg px-2" onClick={add}><Plus aria-hidden="true" className="mx-0.5" />Add provider</Button>
+              <Button variant="muted" className="w-full justify-start gap-2 rounded-lg px-2" onClick={add}><Plus aria-hidden="true" className="mx-0.5" />{t('Add provider')}</Button>
             </li>
           </ul>
         </div>
@@ -100,7 +101,7 @@ function ProviderRow({ provider: { id, engine, name, enabled }, status, selected
   const outdated = isOutdated(status.data);
   return (
     <li className={cn('relative flex items-center gap-2 rounded-lg px-2 py-1.5 transition-colors motion-reduce:transition-none hover:bg-accent', selected && 'bg-selected hover:bg-selected')}>
-      <button type="button" aria-label={[name, state, outdated && 'Newer version available'].filter(Boolean).join(', ')} aria-current={selected ? 'true' : undefined}
+      <button type="button" aria-label={[name, t(state), outdated && t('Newer version available')].filter(Boolean).join(', ')} aria-current={selected ? 'true' : undefined}
         title={state === 'Could not check' ? status.error ? errMsg(status.error) : status.data?.problem ?? undefined : undefined} onClick={onSelect}
         className="absolute inset-0 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring" />
       <span aria-hidden="true" className={cn('pointer-events-none flex', !enabled && 'opacity-50')}><EngineIcon engine={engine} provider={id} tooltip={false} className="size-5" /></span>
@@ -111,10 +112,10 @@ function ProviderRow({ provider: { id, engine, name, enabled }, status, selected
           {outdated && <CircleArrowUp aria-hidden="true" className="size-3.5 shrink-0" />}
         </span>
         <span className="flex h-5 items-center text-xs text-muted-foreground">
-          {state === 'Signed in' ? <Badge variant="success">{state}</Badge> : state === 'Not signed in' ? <Badge variant="warn">{state}</Badge> : state === 'Could not check' ? <Badge variant="danger">{state}</Badge> : state}
+          {state === 'Signed in' ? <Badge variant="success">{t(state)}</Badge> : state === 'Not signed in' ? <Badge variant="warn">{t(state)}</Badge> : state === 'Could not check' ? <Badge variant="danger">{t(state)}</Badge> : t(state)}
         </span>
       </span>
-      <Switch className="relative" aria-label={`Enable ${name}`} checked={enabled} onCheckedChange={(enabled) => change.mutate(() => ({ enabled }))} />
+      <Switch className="relative" aria-label={t('Enable {name}', { name })} checked={enabled} onCheckedChange={(enabled) => change.mutate(() => ({ enabled }))} />
     </li>
   );
 }

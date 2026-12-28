@@ -11,6 +11,7 @@ import type { Session } from '@/lib/types';
 import { usePanelStore } from '@/stores/usePanelStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { COLUMN } from './MessageList';
+import { t } from '@/lib/i18n';
 
 export function SetupStrip({ session, visible }: { session: Session; visible: boolean }) {
   const folder = sessionFolder(session);
@@ -26,7 +27,7 @@ export function SetupStrip({ session, visible }: { session: Session; visible: bo
   const setups = terminals.filter(({ labels }) => labels?.['herdsman.setup'] && !['0', '130'].includes(labels['herdsman.exit'] ?? ''));
   if (!setups.length) return null;
   return (
-    <section aria-label="Worktree setup" className={`${COLUMN} pb-2 appear`}>
+    <section aria-label={t('Worktree setup')} className={`${COLUMN} pb-2 appear`}>
       {/* In a thread that is not on view the system would still draw the glass. */}
       <ul className="glass divide-y divide-border rounded-2xl">
         {setups.map((terminal) => {
@@ -36,10 +37,10 @@ export function SetupStrip({ session, visible }: { session: Session; visible: bo
               <StatusDot status={code ? 'error' : 'working'} label="" />
               <span className="min-w-0 flex-1 truncate text-xs">
                 <span className="font-semibold">{terminalName(terminal, names, 1)}</span>
-                {code ? ` failed with exit code ${code}` : ' prepares the worktree'}
+                {code ? t(' failed with exit code {code}', { code }) : t(' prepares the worktree')}
               </span>
               <Button size="xs" variant="ghost" onClick={() => usePanelStore.getState().showTerminal(folder, terminal.address)}>
-                <SquareTerminal aria-hidden="true" /> Show terminal
+                <SquareTerminal aria-hidden="true" /> {t('Show terminal')}
               </Button>
             </li>
           );

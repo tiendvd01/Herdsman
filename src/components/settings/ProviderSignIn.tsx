@@ -7,6 +7,7 @@ import { toast } from '@/components/ui/toast';
 import { api, errMsg } from '@/lib/api';
 import type { Provider, ProviderStatus } from '@/lib/types';
 import { statusQuery } from './providerSettings';
+import { t } from '@/lib/i18n';
 
 const TerminalView = lazy(() => import('@/components/terminal/TerminalView'));
 
@@ -74,7 +75,7 @@ export function ProviderSignIn({ provider: { id, engine, name } }: { provider: P
     // The CLI can still be storing the account when a check finds it, so it gets time to end by itself.
     const timer = setTimeout(() => {
       close();
-      toast(`Signed in to ${name}${status?.account ? ` as ${status.account}` : ''}.`);
+      toast(status?.account ? t('Signed in to {name} as {account}.', { name, account: status.account }) : t('Signed in to {name}.', { name }));
     }, ended ? 0 : 2000);
     return () => clearTimeout(timer);
   }, [done, ended]);
@@ -92,13 +93,14 @@ export function ProviderSignIn({ provider: { id, engine, name } }: { provider: P
       else void start();
     }}>
       <DialogTrigger asChild>
-        <Button size="sm" variant={status?.signed_in === false ? 'default' : 'outline'} disabled={isPending}>{status?.signed_in ? 'Change account' : 'Sign in'}</Button>
+        <Button size="sm" variant={status?.signed_in === false ? 'default' : 'outline'} disabled={isPending}>{status?.signed_in ? t('Change account') : t('Sign in')}</Button>
       </DialogTrigger>
       {/* The sign-in goes on in the browser, so a click beside the dialog must not end it. */}
       <DialogContent className={asking ? undefined : 'w-[min(720px,calc(100%-32px))]'} onInteractOutside={(event) => event.preventDefault()}>
-        <DialogHeader title={asking ? `Sign in to ${name} with another account?` : `Sign in to ${name}`} description={asking
-          ? `The threads of ${name}${id === engine ? ` and the ${engine} command in a terminal` : ''} go on with the new account. To keep both accounts, add a provider with a folder of its own.`
-          : 'Finish in the browser. It signs in the account that is open there.'} />
+        <DialogHeader title={asking ? t('Sign in to {name} with another account?', { name }) : t('Sign in to {name}', { name })} description={asking
+          ? id === engine ? t('The threads of {name} and the {engine} command in a terminal go on with the new account. To keep both accounts, add a provider with a folder of its own.', { name, engine })
+            : t('The threads of {name} go on with the new account. To keep both accounts, add a provider with a folder of its own.', { name })
+          : t('Finish in the browser. It signs in the account that is open there.')} />
         {failure && <Alert variant="destructive"><AlertDescription>{failure}</AlertDescription></Alert>}
         {terminal && (
           <div className="flex h-72 flex-col overflow-hidden rounded-xl bg-term-bg">
@@ -107,16 +109,16 @@ export function ProviderSignIn({ provider: { id, engine, name } }: { provider: P
         )}
         {!asking && !failure && (
           <p role="status" className="text-xs text-muted-foreground">
-            {done ? `Signed in${status?.account ? ` as ${status.account}` : ''}.`
-              : !terminal ? status?.binary ? 'Starting the sign-in…' : 'Downloading the CLI. The sign-in starts after that…'
-              : !ended ? 'Waiting for the account…'
-              : isFetching ? 'Checking the account…' : 'The sign-in ended without a new account.'}
+            {done ? status?.account ? t('Signed in as {account}.', { account: status.account }) : t('Signed in.')
+              : !terminal ? status?.binary ? t('Starting the sign-in…') : t('Downloading the CLI. The sign-in starts after that…')
+              : !ended ? t('Waiting for the account…')
+              : isFetching ? t('Checking the account…') : t('The sign-in ended without a new account.')}
           </p>
         )}
         <DialogFooter>
-          <DialogClose asChild><Button variant="outline">Cancel</Button></DialogClose>
-          {asking ? <Button onClick={() => void start()}>Continue</Button>
-            : (failure || (ended && !done)) && <Button onClick={() => void start()}>Try again</Button>}
+          <DialogClose asChild><Button variant="outline">{t('Cancel')}</Button></DialogClose>
+          {asking ? <Button onClick={() => void start()}>{t('Continue')}</Button>
+            : (failure || (ended && !done)) && <Button onClick={() => void start()}>{t('Try again')}</Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -4,9 +4,10 @@ import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { toast } from '@/components/ui/toast';
 import { cn } from '@/lib/utils';
+import { t } from '@/lib/i18n';
 
 /** `what` names the thing that `copy` puts on the clipboard. */
-export function CopyButton({ what, copy, text = 'Copy', className }: {
+export function CopyButton({ what, copy, text = t('Copy'), className }: {
   what: string;
   copy: () => Promise<void>;
   text?: string;
@@ -27,15 +28,15 @@ export function CopyButton({ what, copy, text = 'Copy', className }: {
       setState('copied');
     } catch {
       setState('idle');
-      toast(`Could not copy ${what}. Try again.`, 'error');
+      toast(t('Could not copy {what}. Try again.', { what }), 'error');
     }
   }
 
   return (
     <Button variant="muted" size="xs" className={cn('focus-visible:ring-inset focus-visible:ring-offset-0', className)}
-      onClick={() => void run()} aria-disabled={state === 'pending'} aria-label={`Copy ${what}`}>
-      {state === 'pending' ? <Spinner label="Copying" /> : state === 'copied' ? <Check data-icon="inline-start" /> : <Copy data-icon="inline-start" />}
-      <span aria-live="polite">{state === 'pending' ? 'Copying…' : state === 'copied' ? 'Copied' : text}</span>
+      onClick={() => void run()} aria-disabled={state === 'pending'} aria-label={t('Copy {what}', { what })}>
+      {state === 'pending' ? <Spinner label={t('Copying')} /> : state === 'copied' ? <Check data-icon="inline-start" /> : <Copy data-icon="inline-start" />}
+      <span aria-live="polite">{state === 'pending' ? t('Copying…') : state === 'copied' ? t('Copied') : text}</span>
     </Button>
   );
 }

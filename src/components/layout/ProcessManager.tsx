@@ -14,6 +14,7 @@ import { qk } from '@/lib/queries';
 import { sessionPlace } from '@/lib/sessions';
 import { ModuleHeader } from './ModuleHeader';
 import { formatBytes, ResourceMeters, useSystemUsage } from './ResourceUsage';
+import { t } from '@/lib/i18n';
 
 const processKey = ['managed-processes'] as const;
 const groups = [
@@ -70,20 +71,20 @@ export function ProcessManager() {
 
   return (
     <section aria-labelledby="resources-title" className="flex min-h-0 flex-1 flex-col">
-      <ModuleHeader id="resources-title" title="Resources" />
+      <ModuleHeader id="resources-title" title={t('Resources')} />
       <div ref={content} tabIndex={-1} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-1 pb-4 outline-none">
         {system.data && (
-          <section aria-label="System" className="rounded-2xl bg-card p-4">
+          <section aria-label={t('System')} className="rounded-2xl bg-card p-4">
             <ResourceMeters usage={system.data} className="grid gap-6 sm:grid-cols-3" />
           </section>
         )}
-        {processes.isPending && <Spinner label="Loading processes" className="m-auto text-muted-foreground" />}
+        {processes.isPending && <Spinner label={t('Loading processes')} className="m-auto text-muted-foreground" />}
         {processes.isError && <Alert variant="destructive"><AlertDescription>{errMsg(processes.error)}</AlertDescription></Alert>}
         {processes.isSuccess && rows.length === 0 && (
           <Empty className="m-auto">
             <EmptyHeader>
               <EmptyMedia><Activity aria-hidden="true" /></EmptyMedia>
-              <EmptyDescription>No agent sessions are running.</EmptyDescription>
+              <EmptyDescription>{t('No agent sessions are running.')}</EmptyDescription>
             </EmptyHeader>
           </Empty>
         )}
@@ -91,9 +92,9 @@ export function ProcessManager() {
           const entries = rows.filter(matches);
           if (!entries.length) return null;
           return (
-            <section key={title} aria-label={title} className="rounded-2xl bg-card">
+            <section key={title} aria-label={t(title)} className="rounded-2xl bg-card">
               <h2 className="flex items-center gap-2 px-4 pt-3 pb-1 text-sm font-semibold">
-                {title}
+                {t(title)}
                 <Badge><Icon aria-hidden="true" />{entries.length}</Badge>
               </h2>
               <ul className="divide-y divide-border">
@@ -107,21 +108,21 @@ export function ProcessManager() {
                           {[p.project, p.session && sessionPlace(p.session)].filter(Boolean).join(' · ') || p.cwd}
                         </span>
                       </div>
-                      <span className="w-24 font-mono text-xs tabular-nums">CPU {formatPercent(share.cpu)}</span>
+                      <span className="w-24 font-mono text-xs tabular-nums">{t('CPU {cpu}', { cpu: formatPercent(share.cpu) })}</span>
                       <span className="w-28 font-mono text-xs tabular-nums" title={share.memoryBytes == null ? undefined : formatBytes(share.memoryBytes)}>
-                        Memory {formatPercent(share.memory)}
+                        {t('Memory {memory}', { memory: formatPercent(share.memory) })}
                       </span>
                       {p.session && !p.leftover && (
                         <Button size="sm" variant="ghost" onClick={() => {
                           void openSession(client, p.session!).catch((error) => toast(errMsg(error), 'error'));
-                        }}>Open thread</Button>
+                        }}>{t('Open thread')}</Button>
                       )}
-                      <Button size="sm" variant="outline" aria-label={`Stop ${p.name}`}
+                      <Button size="sm" variant="outline" aria-label={t('Stop {name}', { name: p.name })}
                         disabled={stop.isPending || processes.isError}
                         onClick={(event) => {
                           stopButton.current = event.currentTarget;
                           setTarget(p);
-                        }}>Stop session</Button>
+                        }}>{t('Stop session')}</Button>
                     </li>
                   );
                 })}
@@ -131,8 +132,8 @@ export function ProcessManager() {
         })}
       </div>
       <ConfirmDialog open={!!target} onOpenChange={(open) => { if (!open && !stop.isPending) setTarget(undefined); }}
-        title="Stop agent session?" description={target && `Stop ${target.name} and any work running in this session?`}
-        destructive confirmLabel="Stop session" busy={stop.isPending}
+        title={t('Stop agent session?')} description={target && t('Stop {name} and any work running in this session?', { name: target.name })}
+        destructive confirmLabel={t('Stop session')} busy={stop.isPending}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           const button = stopButton.current;

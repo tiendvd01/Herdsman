@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { ImageIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { ZoomViewer } from './ZoomViewer';
+import { t } from '@/lib/i18n';
 
 export type ImageSelection = { src: string; label: string; trigger: HTMLButtonElement };
 
@@ -20,7 +21,7 @@ export function ImagePreview({ image, onClose }: { image: ImageSelection | null;
         image.trigger.focus({ preventScroll: true });
       }}
     >
-      {failedSrc === image.src ? <p role="status">Image unavailable</p> : (
+      {failedSrc === image.src ? <p role="status">{t('Image unavailable')}</p> : (
         <img
           src={image.src}
           alt={image.label}
@@ -48,7 +49,7 @@ export function ImageThumbnail({ src, label, caption, className, imageClassName,
   return (
     <button
       type="button"
-      aria-label={`View ${label}`}
+      aria-label={t('View {label}', { label })}
       className={cn('inline-flex shrink-0 cursor-pointer overflow-hidden rounded-lg focus-visible:outline-offset-1', className)}
       onClick={(event) => onSelect({ src, label, trigger: event.currentTarget })}
     >
@@ -61,7 +62,7 @@ export function ImageThumbnail({ src, label, caption, className, imageClassName,
 export function UnavailableImage({ label }: { label: string }) {
   return (
     <span className="inline-flex items-center gap-1 rounded-lg bg-surface px-2 py-1 text-xs text-muted-foreground">
-      <ImageIcon aria-hidden="true" className="size-4" /> {label}: Image unavailable
+      <ImageIcon aria-hidden="true" className="size-4" /> {t('{label}: Image unavailable', { label })}
     </span>
   );
 }

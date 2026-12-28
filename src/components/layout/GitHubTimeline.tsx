@@ -5,12 +5,17 @@ import { api, type GitHubActor, type GitHubEvent } from '@/lib/api';
 import { cn, timeAgo } from '@/lib/utils';
 import { GitHubAvatar } from './GitHubAvatar';
 import { GitHubDetailLink } from './GitHubDetailMarkdown';
+import { language, rich, t, type Text } from '@/lib/i18n';
 
-export const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+const dateFormats = {
+  en: new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }),
+  vi: new Intl.DateTimeFormat('vi', { dateStyle: 'medium', timeStyle: 'short' }),
+};
+export const dateFormat = () => dateFormats[language()];
 
 export function Ago({ at }: { at?: string | null }) {
   const date = new Date(at ?? NaN);
-  return Number.isFinite(date.getTime()) && <time dateTime={at!} title={dateFormat.format(date)}>{timeAgo(date.getTime())}</time>;
+  return Number.isFinite(date.getTime()) && <time dateTime={at!} title={dateFormat().format(date)}>{timeAgo(date.getTime())}</time>;
 }
 
 /** The key starts with that of the item, so an action on the item reads its events again. */
@@ -26,23 +31,29 @@ export function useGitHubEvents(account: string, repository: string, number: num
 /** Sorts comments and events, the oldest first. */
 export const byDate = (a: { createdAt?: string }, b: { createdAt?: string }) => (a.createdAt ?? '').localeCompare(b.createdAt ?? '');
 
+const closedAs: Record<string, Text> = {
+  COMPLETED: 'closed this as completed',
+  NOT_PLANNED: 'closed this as not planned',
+  DUPLICATE: 'closed this as duplicate',
+};
+
 function whatHappened(event: GitHubEvent): ReactNode {
-  const named = (name?: string | null) => <strong className="font-medium text-foreground">{name ?? 'someone'}</strong>;
+  const named = (name?: string | null) => <strong className="font-medium text-foreground">{name ?? t('someone')}</strong>;
   switch (event.__typename) {
-    case 'ClosedEvent': return `closed this${event.stateReason ? ` as ${event.stateReason.toLowerCase().replace('_', ' ')}` : ''}`;
-    case 'ReopenedEvent': return 'reopened this';
-    case 'MergedEvent': return 'merged this';
-    case 'ReadyForReviewEvent': return 'marked this as ready for review';
-    case 'ConvertToDraftEvent': return 'converted this to a draft';
-    case 'LabeledEvent': return <>added the {named(event.label.name)} label</>;
-    case 'UnlabeledEvent': return <>removed the {named(event.label.name)} label</>;
-    case 'AssignedEvent': return <>assigned {named(event.assignee?.login)}</>;
-    case 'UnassignedEvent': return <>unassigned {named(event.assignee?.login)}</>;
-    case 'ReviewRequestedEvent': return <>requested a review from {named(event.requestedReviewer?.login ?? event.requestedReviewer?.name)}</>;
-    case 'RenamedTitleEvent': return <>renamed this to {named(event.currentTitle)}</>;
+    case 'ClosedEvent': return t(closedAs[event.stateReason ?? ''] ?? 'closed this');
+    case 'ReopenedEvent': return t('reopened this');
+    case 'MergedEvent': return t('merged this');
+    case 'ReadyForReviewEvent': return t('marked this as ready for review');
+    case 'ConvertToDraftEvent': return t('converted this to a draft');
+    case 'LabeledEvent': return rich('added the {name} label', { name: named(event.label.name) });
+    case 'UnlabeledEvent': return rich('removed the {name} label', { name: named(event.label.name) });
+    case 'AssignedEvent': return rich('assigned {login}', { login: named(event.assignee?.login) });
+    case 'UnassignedEvent': return rich('unassigned {login}', { login: named(event.assignee?.login) });
+    case 'ReviewRequestedEvent': return <>{t('requested a review from')} {named(event.requestedReviewer?.login ?? event.requestedReviewer?.name)}</>;
+    case 'RenamedTitleEvent': return rich('renamed this to {currentTitle}', { currentTitle: named(event.currentTitle) });
     case 'CrossReferencedEvent': {
       const { url, number, repository } = event.source;
-      return <>referenced this from <GitHubDetailLink url={url}>{repository.nameWithOwner}#{number}</GitHubDetailLink></>;
+      return <>{t('referenced this from')} <GitHubDetailLink url={url}>{repository.nameWithOwner}#{number}</GitHubDetailLink></>;
     }
   }
 }
@@ -52,7 +63,7 @@ export function GitHubEventLine({ event }: { event: GitHubEvent }) {
     <div className="flex min-w-0 items-start gap-2 text-xs leading-5 text-muted-foreground">
       <GitHubAvatar avatarUrl={event.actor?.avatarUrl} className="size-5" />
       <p className="min-w-0 wrap-anywhere">
-        <span className="font-medium text-foreground">{event.actor?.login ?? 'Unknown author'}</span> · {whatHappened(event)} · <Ago at={event.createdAt} />
+        <span className="font-medium text-foreground">{event.actor?.login ?? t('Unknown author')}</span> · {whatHappened(event)} · <Ago at={event.createdAt} />
       </p>
     </div>
   );
@@ -91,11 +102,11 @@ export function TimelineAuthor({ author, at, note, mark, url }: { author?: GitHu
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs">
       <GitHubAvatar avatarUrl={author?.avatarUrl} className="size-5 text-muted-foreground" />
-      <span className="min-w-0 font-medium wrap-anywhere">{author?.login ?? 'Unknown author'}</span>
+      <span className="min-w-0 font-medium wrap-anywhere">{author?.login ?? t('Unknown author')}</span>
       {note}
       <span className="text-muted-foreground"><Ago at={at} /></span>
       {mark && <Badge variant="warn">{mark}</Badge>}
-      <GitHubDetailLink url={url}>View comment</GitHubDetailLink>
+      <GitHubDetailLink url={url}>{t('View comment')}</GitHubDetailLink>
     </div>
   );
 }

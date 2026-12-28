@@ -5,6 +5,7 @@ import { FileEditor } from '@/components/files/FileEditor';
 import { useDrawerWidth } from '@/components/layout/useDrawerWidth';
 import { Button } from '@/components/ui/button';
 import { usePanelStore } from '@/stores/usePanelStore';
+import { t } from '@/lib/i18n';
 
 /** `row` is the selector of the row that opened the file. The children stand at the right of the text. */
 export function FileDrawer({ view, name, row, children }: { view: string; name: string; row?: string; children?: ReactNode }) {
@@ -40,7 +41,7 @@ export function FileDrawer({ view, name, row, children }: { view: string; name: 
         <div className="col-[1/3] row-[1/3] grid min-h-0 min-w-0 grid-cols-subgrid grid-rows-subgrid">
           <FileEditor key={file.id} view={view} file={file} folder={null} controls={<>
             {expandButton}
-            <Button variant="muted" size="icon-sm" aria-label={`Close ${label}`} title="Close"
+            <Button variant="muted" size="icon-sm" aria-label={t('Close {label}', { label })} title={t('Close')}
               onClick={() => usePanelStore.getState().close(view, file.id)}>
               <X aria-hidden="true" />
             </Button>

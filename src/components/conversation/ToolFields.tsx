@@ -1,6 +1,7 @@
 import { Fragment, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { splitWebLinks, WebLink } from './WebLink';
+import { t } from '@/lib/i18n';
 
 type Values = Record<string, unknown>;
 
@@ -14,7 +15,7 @@ const words = (name: string) => name.replaceAll('_', ' ');
 export function readTool(tool: string, input: Values): { name: string; mcp?: boolean; input: Values } {
   if (tool === 'Skill' && typeof input.skill === 'string') {
     const { skill, ...rest } = input;
-    return { name: `Skill · ${skill}`, input: rest };
+    return { name: t('Skill · {skill}', { skill }), input: rest };
   }
   // Claude and Codex name the tools of an MCP server in their own way.
   const codex = tool === 'MCP' && typeof input.name === 'string';

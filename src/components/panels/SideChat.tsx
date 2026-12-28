@@ -6,6 +6,7 @@ import { api, errCode, errMsg } from '@/lib/api';
 import { qk } from '@/lib/queries';
 import { useSeen } from '@/lib/sessions';
 import { usePanelStore, type SideTab, type WorkerTab } from '@/stores/usePanelStore';
+import { t } from '@/lib/i18n';
 
 /** The session of a tab, also of one that was closed and brought back. */
 export const useSideChat = ({ id, starting }: Pick<SideTab, 'id' | 'starting'>) =>
@@ -17,7 +18,7 @@ export function SideChat({ view, tab, visible }: { view: string; tab: SideTab; v
   if (!chat) {
     return (
       <div role={error ? 'alert' : 'status'} className="flex flex-1 items-center justify-center gap-2 p-6 text-center text-sm text-muted-foreground">
-        {error ? (errCode(error) === 'not_found' ? 'This side chat no longer exists.' : errMsg(error)) : <><Spinner /> Reading the conversation so far…</>}
+        {error ? (errCode(error) === 'not_found' ? t('This side chat no longer exists.') : errMsg(error)) : <><Spinner /> {t('Reading the conversation so far…')}</>}
       </div>
     );
   }
@@ -32,7 +33,7 @@ export function WorkerBeside({ view, tab, visible }: { view: string; tab: Worker
   if (!worker) {
     return (
       <div role={error ? 'alert' : 'status'} className="flex flex-1 items-center justify-center gap-2 p-6 text-center text-sm text-muted-foreground">
-        {error ? (errCode(error) === 'not_found' ? 'This worker no longer exists.' : errMsg(error)) : <Spinner label="Opening the worker" />}
+        {error ? (errCode(error) === 'not_found' ? t('This worker no longer exists.') : errMsg(error)) : <Spinner label={t('Opening the worker')} />}
       </div>
     );
   }

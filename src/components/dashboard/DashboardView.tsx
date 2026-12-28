@@ -24,12 +24,11 @@ import { isOn, useProviderStore } from '@/stores/useProviderStore';
 import { useSessionStore } from '@/stores/useSessionStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { cn } from '@/lib/utils';
+import { language, t } from '@/lib/i18n';
 
 const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
 const exact = new Intl.NumberFormat('en');
 const percent = (share: number) => `${Math.round(share * 100)}%`;
-const HOUR_LABEL = new Intl.DateTimeFormat('en', { weekday: 'short', hour: 'numeric' });
-const DAY_LABEL = new Intl.DateTimeFormat('en', { weekday: 'short', month: 'short', day: 'numeric' });
 const SEGMENTED = 'inline-flex gap-0.5 rounded-full bg-surface p-0.5';
 const SEGMENT = 'flex h-7 items-center px-3 text-xs font-medium text-foreground hover:bg-accent aria-checked:font-semibold';
 const CARD = 'flex min-w-0 flex-col gap-3 rounded-2xl bg-card p-4';
@@ -71,28 +70,28 @@ export function DashboardView() {
 
   return (
     <section aria-labelledby="dashboard-title" className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <ModuleHeader id="dashboard-title" title="Dashboard" />
+      <ModuleHeader id="dashboard-title" title={t('Dashboard')} />
       <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 pb-2">
-        <RadioGroup orientation="horizontal" value={period} onValueChange={(value) => setDashboard({ period: value as UsagePeriod })} aria-label="Period" className={SEGMENTED}>
-          {USAGE_PERIODS.map(({ id, label }) => <RadioGroupItem key={id} value={id} className={SEGMENT}>{label}</RadioGroupItem>)}
+        <RadioGroup orientation="horizontal" value={period} onValueChange={(value) => setDashboard({ period: value as UsagePeriod })} aria-label={t('Period')} className={SEGMENTED}>
+          {USAGE_PERIODS.map(({ id, label }) => <RadioGroupItem key={id} value={id} className={SEGMENT}>{t(label)}</RadioGroupItem>)}
         </RadioGroup>
-        <NativeSelect aria-label="Provider" className="h-8 w-auto max-w-full text-xs font-medium [&>select]:rounded-full" value={provider ?? ''}
+        <NativeSelect aria-label={t('Provider')} className="h-8 w-auto max-w-full text-xs font-medium [&>select]:rounded-full" value={provider ?? ''}
           onChange={(event) => setDashboard({ provider: event.target.value || null })}>
-          <option value="">All providers</option>
+          <option value="">{t('All providers')}</option>
           {choices.map((id) => <option key={id} value={id}>{nameOf(id)}</option>)}
         </NativeSelect>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-2 pb-4">
         <div className="@container mx-auto flex max-w-[1320px] flex-col gap-3">
-          {report.isError && <p role="alert" className="text-sm text-st-error">Could not read the usage: {String((report.error as { message?: string })?.message ?? report.error)}</p>}
+          {report.isError && <p role="alert" className="text-sm text-st-error">{t('Could not read the usage:')} {String((report.error as { message?: string })?.message ?? report.error)}</p>}
           <div className="flex flex-col gap-3 @3xl:flex-row">
             {summary && (used
               ? <Tokens summary={summary} period={period} nameOf={nameOf} colors={colors} />
               : (
                 <Empty className="flex-1 justify-center py-8">
                   <EmptyHeader>
-                    <p className="text-sm font-semibold">No turn ended in this period.</p>
-                    <EmptyDescription>Tokens count from the turns that end after this update of Herdsman.</EmptyDescription>
+                    <p className="text-sm font-semibold">{t('No turn ended in this period.')}</p>
+                    <EmptyDescription>{t('Tokens count from the turns that end after this update of Herdsman.')}</EmptyDescription>
                   </EmptyHeader>
                 </Empty>
               ))}
@@ -101,14 +100,14 @@ export function DashboardView() {
           {used && <Types totals={summary.totals} />}
           {used && (
             <div className="grid gap-3 @5xl:grid-cols-2">
-              <Breakdown title="Models" items={summary.byModel.map((item) => ({
+              <Breakdown title={t('Models')} items={summary.byModel.map((item) => ({
                 ...item, key: `${item.providerId}\0${item.model}`, name: item.model, note: nameOf(item.providerId), color: colors.get(item.providerId),
                 icon: <EngineIcon engine={item.engine as Engine} provider={item.providerId} />,
               }))} />
-              <Breakdown title="Projects" items={summary.byProject.map((item) => {
+              <Breakdown title={t('Projects')} items={summary.byProject.map((item) => {
                 const project = projects?.find(({ id }) => id === item.projectId);
                 return {
-                  ...item, key: item.projectId, note: item.removed && '(removed)', color: project?.color ? SERIES[project.color - 1] : undefined,
+                  ...item, key: item.projectId, note: item.removed && t('(removed)'), color: project?.color ? SERIES[project.color - 1] : undefined,
                   icon: project ? <ProjectIcon project={project} className="size-4" /> : <FolderX aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />,
                 };
               })} />
@@ -128,24 +127,24 @@ function Limits({ providers }: { providers: Provider[] }) {
   const now = Date.now();
   return (
     <section aria-labelledby="dashboard-limits" className={cn(CARD, '@3xl:ml-auto @3xl:w-80 @3xl:shrink-0')}>
-      <h2 id="dashboard-limits" className={CARD_TITLE}>Limits</h2>
+      <h2 id="dashboard-limits" className={CARD_TITLE}>{t('Limits')}</h2>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(12rem,1fr))] items-start gap-x-6 gap-y-4 text-sm">
         {providers.map(({ id, engine, name }, index) => {
           const unavailable = desktop && (usage[index].isError || usage[index].data === null);
           const snapshot = unavailable ? undefined : limits[id];
           const windows = [
-            { label: 'Session (5h)', view: limitView(snapshot?.five_hour, snapshot?.five_hour?.ts ?? now, now) },
-            { label: 'Week', view: limitView(snapshot?.seven_day, snapshot?.seven_day?.ts ?? now, now) },
+            { label: t('Session (5h)'), view: limitView(snapshot?.five_hour, snapshot?.five_hour?.ts ?? now, now) },
+            { label: t('Week'), view: limitView(snapshot?.seven_day, snapshot?.seven_day?.ts ?? now, now) },
           ];
           return (
-            <div key={id} role="group" aria-label={`${name} limits`} className="flex flex-col gap-2">
+            <div key={id} role="group" aria-label={t('{name} limits', { name })} className="flex flex-col gap-2">
               <div className="flex items-center gap-2 font-medium"><EngineIcon engine={engine} provider={id} tooltip={false} />{name}</div>
-              {windows.every(({ view }) => !view) && <span className="text-xs text-muted-foreground">Usage data of {name} unavailable.</span>}
+              {windows.every(({ view }) => !view) && <span className="text-xs text-muted-foreground">{t('Usage data of {name} unavailable.', { name })}</span>}
               {windows.map(({ label, view }) => view && (
                 <div key={label} className="flex flex-col gap-1">
                   <div className="flex items-baseline gap-2">
                     <span>{label}</span>
-                    {view.resetText && <span className="text-xs text-muted-foreground">Resets in {view.resetText}</span>}
+                    {view.resetText && <span className="text-xs text-muted-foreground">{t('Resets in {resetText}', { resetText: view.resetText })}</span>}
                     <span className="ml-auto font-medium tabular-nums">{view.text}</span>
                   </div>
                   <Meter pct={view.pct ?? 0} />
@@ -162,18 +161,18 @@ function Limits({ providers }: { providers: Provider[] }) {
 /** The total of the period and its chart. */
 function Tokens({ summary, period, nameOf, colors }: { summary: UsageSummary; period: UsagePeriod; nameOf: (id: string) => string; colors: Map<string, string> }) {
   const { totals, providers } = summary;
-  const label = USAGE_PERIODS.find(({ id }) => id === period)!.label.toLowerCase();
+  const label = t(USAGE_PERIODS.find(({ id }) => id === period)!.label).toLowerCase();
   // The legend and the stacks go by the provider list, so a provider keeps its place in each period.
   const order = [...colors.keys()].filter((id) => providers.includes(id));
   return (
-    <section aria-label="Tokens" className={cn(CARD, 'flex-1')}>
+    <section aria-label={t('Tokens')} className={cn(CARD, 'flex-1')}>
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
         {/* A grid, so that numbers of two sizes stand on one baseline. */}
         <dl className="grid grid-flow-col grid-rows-[auto_auto] items-baseline gap-x-6">
           {[
-            { label: 'Tokens processed', value: <Count value={totals.processed} />, size: 'text-3xl' },
-            { label: 'Threads', value: exact.format(totals.sessions), size: 'text-xl' },
-            { label: 'Cache hit rate', value: totals.cacheHitRate == null ? '—' : percent(totals.cacheHitRate), size: 'text-xl' },
+            { label: t('Tokens processed'), value: <Count value={totals.processed} />, size: 'text-3xl' },
+            { label: t('Threads'), value: exact.format(totals.sessions), size: 'text-xl' },
+            { label: t('Cache hit rate'), value: totals.cacheHitRate == null ? '—' : percent(totals.cacheHitRate), size: 'text-xl' },
           ].map(({ label, value, size }) => (
             <div key={label} className="contents">
               <dt className="text-xs text-muted-foreground">{label}</dt>
@@ -181,7 +180,7 @@ function Tokens({ summary, period, nameOf, colors }: { summary: UsageSummary; pe
             </div>
           ))}
         </dl>
-        <ul aria-label="Providers" className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+        <ul aria-label={t('Providers')} className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
           {order.map((id) => <li key={id} className="flex items-center gap-1.5"><Swatch color={colors.get(id)} />{nameOf(id)}</li>)}
         </ul>
       </div>
@@ -202,14 +201,14 @@ const TYPES = [
 function Types({ totals }: { totals: UsageSummary['totals'] }) {
   return (
     <section aria-labelledby="dashboard-types" className={CARD}>
-      <h2 id="dashboard-types" className={CARD_TITLE}>Tokens by type</h2>
+      <h2 id="dashboard-types" className={CARD_TITLE}>{t('Tokens by type')}</h2>
       <div aria-hidden="true" className="flex h-3 gap-0.5 overflow-hidden rounded-full">
         {TYPES.map(({ key, color }) => totals[key] > 0 && <span key={key} style={{ width: `${(totals[key] / totals.processed) * 100}%`, background: color }} />)}
       </div>
       <dl className="grid grid-cols-2 gap-3 @2xl:grid-cols-4">
         {TYPES.map(({ key, label, color }) => (
           <div key={key} className="flex flex-col gap-0.5">
-            <dt className="flex items-center gap-1.5 text-xs text-muted-foreground"><Swatch color={color} />{label}</dt>
+            <dt className="flex items-center gap-1.5 text-xs text-muted-foreground"><Swatch color={color} />{t(label)}</dt>
             <dd className="flex items-baseline gap-1.5 text-lg font-semibold">
               <Count value={totals[key]} />
               <span className="text-xs font-normal text-muted-foreground">{percent(totals[key] / totals.processed)}</span>
@@ -230,10 +229,10 @@ function Breakdown({ title, items }: { title: string; items: BreakdownItem[] }) 
       <table aria-label={title} className="w-full table-fixed text-sm">
         <thead className="text-xs text-muted-foreground">
           <tr className="border-b border-border">
-            <th scope="col" className="pb-2 text-left font-medium">Name</th>
-            <th scope="col" className="w-18 pb-2 text-right font-medium">Tokens</th>
-            <th scope="col" className="w-40 pb-2 text-right font-medium">Share</th>
-            <th scope="col" className="w-18 pb-2 text-right font-medium">Threads</th>
+            <th scope="col" className="pb-2 text-left font-medium">{t('Name')}</th>
+            <th scope="col" className="w-18 pb-2 text-right font-medium">{t('Tokens')}</th>
+            <th scope="col" className="w-40 pb-2 text-right font-medium">{t('Share')}</th>
+            <th scope="col" className="w-18 pb-2 text-right font-medium">{t('Threads')}</th>
           </tr>
         </thead>
         <tbody>
@@ -266,32 +265,33 @@ function Breakdown({ title, items }: { title: string; items: BreakdownItem[] }) 
 
 /** A Vega-Lite bar per hour or day, stacked by provider; the tooltip of a bar lists every provider in it. */
 export function chartSpec({ buckets, hourly, totals, busiest }: UsageSummary, label: string, nameOf: (id: string) => string, providers: string[], colors: Map<string, string>) {
-  const when = (start: number) => (hourly ? HOUR_LABEL : DAY_LABEL).format(start);
-  const unit = hourly ? 'hour' : 'day';
+  const date = new Intl.DateTimeFormat(language(), { weekday: 'short', ...(hourly ? { hour: 'numeric' } : { month: 'short', day: 'numeric' }) });
+  const when = (start: number) => date.format(start);
+  const unit = hourly ? t('hour') : t('day');
   const values = buckets.flatMap(({ start, total, byProvider }) => {
     const each = Object.fromEntries(providers.map((id, i) => [`p${i}`, byProvider[id] ?? 0]));
     return providers.flatMap((id, rank) => byProvider[id] ? [{ start, when: when(start), provider: id, rank, tokens: byProvider[id], total, ...each,
-      label: `${when(start)}, ${nameOf(id)}: ${exact.format(byProvider[id])} tokens` }] : []);
+      label: t('{start}, {id}: {byProvider} tokens', { start: when(start), id: nameOf(id), byProvider: exact.format(byProvider[id]) }) }] : []);
   });
   return {
-    description: `Tokens processed per ${unit} by provider, ${label}: ${exact.format(totals.processed)} in total`
-      + (busiest ? `; the busiest ${unit} was ${when(busiest.start)} with ${exact.format(busiest.total)}.` : '.'),
+    description: t('Tokens processed per {unit} by provider, {label}: {processed} in total', { unit, label, processed: exact.format(totals.processed) })
+      + (busiest ? t('; the busiest {unit} was {start} with {total}.', { unit, start: when(busiest.start), total: exact.format(busiest.total) }) : '.'),
     height: 200,
     data: { values },
     mark: { type: 'bar', cornerRadiusEnd: 4 },
     encoding: {
       x: {
         field: 'start', type: 'ordinal', title: null, scale: { domain: buckets.map(({ start }) => start), paddingInner: buckets.length > 7 ? 0.35 : 0.6 },
-        axis: { labelExpr: `timeFormat(datum.value, '${hourly ? '%H:%M' : '%b %-d'}')`, labelOverlap: 'parity', aria: false },
+        axis: { labelExpr: `timeFormat(datum.value, '${hourly ? '%H:%M' : language() === 'vi' ? '%-d/%-m' : '%b %-d'}')`, labelOverlap: 'parity', aria: false },
       },
       y: { field: 'tokens', type: 'quantitative', stack: 'zero', title: null, axis: { tickCount: 4, gridColor: 'var(--border)', labelExpr: "replace(replace(format(datum.value, '~s'), 'k', 'K'), 'G', 'B')" } },
       color: { field: 'provider', type: 'nominal', scale: { domain: providers, range: providers.map((id) => colors.get(id)) }, legend: null },
       order: { field: 'rank', type: 'quantitative' },
       description: { field: 'label' },
       tooltip: [
-        { field: 'when', title: hourly ? 'Hour' : 'Day' },
+        { field: 'when', title: hourly ? t('Hour') : t('Day') },
         ...providers.map((id, i) => ({ field: `p${i}`, title: nameOf(id), format: ',' })),
-        ...(providers.length > 1 ? [{ field: 'total', title: 'Total', format: ',' }] : []),
+        ...(providers.length > 1 ? [{ field: 'total', title: t('Total'), format: ',' }] : []),
       ],
     },
   };

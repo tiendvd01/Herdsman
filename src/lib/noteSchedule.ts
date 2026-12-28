@@ -1,6 +1,7 @@
 // When a note comes back for review: FSRS-6 with its default weights, which picks the day on which the user still
 // knows the answer with a chance of 90 %. https://github.com/open-spaced-repetition/awesome-fsrs/wiki/The-Algorithm
 import type { Note } from './api';
+import { language } from './i18n';
 
 const W = [0.212, 1.2931, 2.3065, 8.2956, 6.4133, 0.8334, 3.0194, 0.001, 1.8722, 0.1666, 0.796, 1.4835, 0.0614, 0.2629, 1.6483,
   0.6014, 1.8729, 0.5425, 0.0912, 0.0658, 0.1542];
@@ -51,10 +52,9 @@ export function reviewed(note: Note, grade: Grade, now = Date.now()): Note {
   return { ...note, ...memory, reviewedAt: now, dueAt: grade === 1 ? now : startOfDay(now, Math.max(1, Math.round(memory.stability))) };
 }
 
-const relative = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
-
 /** "today", "tomorrow", "in 6 days" or "in 3 months". */
 export function dueLabel(dueAt: number, now = Date.now()) {
+  const relative = new Intl.RelativeTimeFormat(language(), { numeric: 'auto' });
   const days = Math.max(0, daysBetween(now, dueAt));
   return days < 45 ? relative.format(days, 'day') : relative.format(Math.round(days / 30.4), 'month');
 }

@@ -41,6 +41,7 @@ import { PromptInput, PromptInputFooter } from './PromptInput';
 import { insertAtCaret, MarkdownInput, setCaret as moveCaret, setCaretAt, showEnd } from './MarkdownInput';
 import { tokenFormat, UsageIndicators } from './UsageIndicators';
 import { useBoxQuestion } from './useBoxQuestion';
+import { t, translated, type Text } from '@/lib/i18n';
 
 interface SlashItem {
   /** Full command inserted into the message, e.g. `/herdsman-project:delivery`. */
@@ -66,16 +67,19 @@ const shortName = (c: SlashCommandInfo) => {
   return ns ? c.name.slice(ns.length + 1) : c.name;
 };
 
-const SIDE_CHAT_COMMANDS: SlashItem[] = [
+/** A command of Herdsman itself. The texts of the others come from the agent. */
+interface OwnItem extends SlashItem { desc: Text }
+
+const SIDE_CHAT_COMMANDS: OwnItem[] = [
   { cmd: '/side', desc: 'Ask in a new side chat', hint: '<question>' },
   { cmd: '/btw', desc: 'Same as /side', hint: '<question>' },
 ];
-const FORK: SlashItem = { cmd: '/fork', desc: 'Open a new thread with this conversation’s history' };
+const FORK: OwnItem = { cmd: '/fork', desc: 'Open a new thread with this conversation’s history' };
 
-const CLEAR: SlashItem = { cmd: '/clear', desc: 'Start a new conversation', hint: '[name]' };
+const CLEAR: OwnItem = { cmd: '/clear', desc: 'Start a new conversation', hint: '[name]' };
 
 // Fallback when the engine can't report its commands (old agent, echo engine without support, error).
-const SLASH: SlashItem[] = [
+const SLASH: OwnItem[] = [
   { cmd: '/compact', desc: 'Compact context' },
   CLEAR,
   { cmd: '/review', desc: 'Review current changes' },
@@ -140,16 +144,16 @@ function DraftAttachmentItem({ image, onSelect, onRemove }: {
       </AttachmentMedia>
       <AttachmentContent>
         <AttachmentTitle>{name}</AttachmentTitle>
-        {failed && <AttachmentDescription>Image unavailable</AttachmentDescription>}
+        {failed && <AttachmentDescription>{t('Image unavailable')}</AttachmentDescription>}
       </AttachmentContent>
       <AttachmentActions>
-        <AttachmentAction aria-label={`Remove ${name}`} onClick={onRemove}>
+        <AttachmentAction aria-label={t('Remove {name}', { name })} onClick={onRemove}>
           <X />
         </AttachmentAction>
       </AttachmentActions>
       {url && !failed && (
         <AttachmentTrigger
-          aria-label={`View ${name}`}
+          aria-label={t('View {name}', { name })}
           onClick={(event) => onSelect({ src: url, label: name, trigger: event.currentTarget })}
         />
       )}
@@ -256,7 +260,7 @@ function UsageLimitBanner({ text, blocked, resetsAt, account }: { text: string; 
       <div className={cn('flex items-center gap-2 rounded-[inherit] py-1.5 pr-2 pl-4', blocked && 'bg-failed/15')}>
         <Gauge aria-hidden="true" className={cn('size-4 shrink-0', blocked ? 'text-st-error' : 'text-muted-foreground')} />
         <span role={blocked ? 'alert' : 'status'} className="min-w-0 flex-1 break-words">{text}</span>
-        <Button size="icon-sm" variant="muted" aria-label="Dismiss usage limit warning"
+        <Button size="icon-sm" variant="muted" aria-label={t('Dismiss usage limit warning')}
           onClick={() => resetsAt == null ? setHidden(true) : useUiStore.getState().dismissLimit(limit, resetsAt)}>
           <X />
         </Button>
@@ -321,7 +325,7 @@ export function Composer({
   disabled,
   onNeedResume,
   onSend,
-  agentName = 'Agent',
+  agentName = t('Agent'),
   place,
   forkRef,
   onJumpToCitation,
@@ -510,7 +514,7 @@ export function Composer({
     && !!turnEndedAt && Date.now() - turnEndedAt >= CACHE_MS;
   const compactsFirst = canCompactFirst && !keepHistory;
   const waitingId = useSessionStore((s) => s.sendingPrompts[sessionId]?.waits && s.sendingPrompts[sessionId]?.id);
-  const submitLabel = steersOnSubmit ? 'Steer' : queuesOnSubmit && (!waiting || queue?.entries.length) ? 'Queue message' : compactsFirst ? 'Compact and send' : 'Send';
+  const submitLabel = steersOnSubmit ? t('Steer') : queuesOnSubmit && (!waiting || queue?.entries.length) ? t('Queue message') : compactsFirst ? t('Compact and send') : t('Send');
   // The session that comes on view takes the focus in its message box.
   // The box is disabled while a new session opens, so retry once it becomes usable.
   useEffect(() => {
@@ -649,37 +653,37 @@ export function Composer({
     const command = forkFromMessage ? SESSION_COMMAND.exec(body) : sessionCommand;
     if ((!body && !citations.length) || disabled || (launch && !launch.onSend) || resending || sendInFlight.current || (!compact && (changingReasoning || readingAttachments))) return;
     if (!forkFromMessage && !compact && unconfirmedSteers.has(draft)) {
-      toast('Check the conversation for the steered message before editing and sending this draft again.', 'error');
+      toast(t('Check the conversation for the steered message before editing and sending this draft again.'), 'error');
       return;
     }
     if (launch && runsAtOnce) {
-      toast('This command needs a conversation. Send a message first.', 'error');
+      toast(t('This command needs a conversation. Send a message first.'), 'error');
       return;
     }
     if (!compact && command && engine !== 'claude') {
-      toast('This command is only available for Claude threads.', 'error');
+      toast(t('This command is only available for Claude threads.'), 'error');
       return;
     }
     if (!compact && command && command[1] !== 'fork') {
-      if (session?.side_of) toast('Open another side chat from the main chat, or with + above.', 'error');
+      if (session?.side_of) toast(t('Open another side chat from the main chat, or with + above.'), 'error');
       else if (await openAside(command[2]?.trim() ?? '', { images, citations })) updateDraft(sessionId, (current) => current === draft ? emptyDraft : current);
       return;
     }
     if (!compact && clearCommand && session?.side_of) {
-      toast('A side chat cannot be cleared. Open another one with + above.', 'error');
+      toast(t('A side chat cannot be cleared. Open another one with + above.'), 'error');
       return;
     }
     const forking = !compact && command?.[1] === 'fork';
     const invalidForkDraft = !forkFromMessage && (command?.[2] || images.length);
     if (forking && (invalidForkDraft || working || !!queue?.entries.length)) {
       toast(invalidForkDraft
-        ? 'Use /fork without a prompt or attachments.'
-        : 'Wait for Claude and its prompt queue to finish before forking.', 'error');
+        ? t('Use /fork without a prompt or attachments.')
+        : t('Wait for Claude and its prompt queue to finish before forking.'), 'error');
       return;
     }
     if (!forking && !compact && !clearCommand &&
         (images.length > 100 || images.reduce((total, file) => total + file.size, 0) > 20 * MIB)) {
-      toast('A message supports up to 100 attachments and 20 MiB in total.', 'error');
+      toast(t('A message supports up to 100 attachments and 20 MiB in total.'), 'error');
       return;
     }
     const message = outgoing(draft);
@@ -801,7 +805,7 @@ export function Composer({
   async function steer() {
     if (disabled || stopping || sendInFlight.current || changingReasoning || readingAttachments) return;
     if (unconfirmedSteers.has(draft)) {
-      toast('Check the conversation for the steered message before editing and sending this draft again.', 'error');
+      toast(t('Check the conversation for the steered message before editing and sending this draft again.'), 'error');
       return;
     }
     const { text: outgoingText, attachments } = outgoing(draft);
@@ -837,7 +841,7 @@ export function Composer({
       if (['steer_unconfirmed', 'timeout', 'sidecar_closed'].includes(errCode(error) ?? '')) {
         restore();
         unconfirmedSteers.add(useDrafts.getState().get(sessionId)!);
-        toast('Steer delivery is unconfirmed. Check the conversation before sending this draft again.', 'error');
+        toast(t('Steer delivery is unconfirmed. Check the conversation before sending this draft again.'), 'error');
         return;
       }
       // The turn has ended or cannot take a message now, so it waits like any other.
@@ -889,14 +893,14 @@ export function Composer({
   async function addFiles(files: File[]) {
     if (disabled) return;
     if (asking) {
-      toast('An answer cannot hold attachments.', 'error');
+      toast(t('An answer cannot hold attachments.'), 'error');
       return;
     }
     setReadingAttachments((count) => count + 1);
     try {
       for (const file of files) {
         if (file.size > 15 * MIB) {
-          toast(`${file.name} exceeds the 15 MiB attachment limit.`, 'error');
+          toast(t('{name} exceeds the 15 MiB attachment limit.', { name: file.name }), 'error');
           continue;
         }
         try {
@@ -908,7 +912,7 @@ export function Composer({
           // The box shows something else by now.
           else if (mark) updateDraft(sessionId, (current) => ({ ...current, text: [current.text, mark].filter(Boolean).join(' ') }));
         } catch {
-          toast(`Could not read ${file.name || 'the attachment'}.`, 'error');
+          toast(file.name ? t('Could not read {name}.', { name: file.name }) : t('Could not read the attachment.'), 'error');
         }
       }
     } finally {
@@ -942,13 +946,14 @@ export function Composer({
   }
 
   // Not seen while there is a suggestion: it keeps room for the text and its key over the box, and tells a screen reader of the key.
-  const placeholder = suggestion ? `${suggestion} (Tab to use)` : asking ? (asking.question.options.length ? 'Pick an option, or type your own answer…' : 'Type your answer…')
-    : unavailable ?? (starting ? `${agentName} is starting…` : launch ? 'Describe a task… type / for commands, @ for files' : status === 'blocked'
-    ? `${agentName} is waiting for your answer — your message will be queued…`
-    : waiting ? `${agentName} is waiting for a background task — your message will be ${queue?.entries.length ? 'queued' : 'sent right away'}…`
+  const placeholder = suggestion ? t('{suggestion} (Tab to use)', { suggestion }) : asking ? (asking.question.options.length ? t('Pick an option, or type your own answer…') : t('Type your answer…'))
+    : unavailable ?? (starting ? t('{agentName} is starting…', { agentName }) : launch ? t('Describe a task… type / for commands, @ for files') : status === 'blocked'
+    ? t('{agentName} is waiting for your answer — your message will be queued…', { agentName })
+    : waiting ? (queue?.entries.length ? t('{agentName} is waiting for a background task — your message will be queued…', { agentName })
+      : t('{agentName} is waiting for a background task — your message will be sent right away…', { agentName }))
     : working
-      ? `${agentName} is working — your message will ${steerable ? 'steer it' : 'be queued'}…`
-      : `Message ${agentName}… type / for commands, @ for files`);
+      ? (steerable ? t('{agentName} is working — your message will steer it…', { agentName }) : t('{agentName} is working — your message will be queued…', { agentName }))
+      : t('Message {agentName}… type / for commands, @ for files', { agentName }));
 
   const showStop = (working || starting) && !hasMessage;
   const reducedMotion = useReduceInterfaceMotion();
@@ -964,15 +969,15 @@ export function Composer({
       )}
       {slash.length ? (
         <div className="glass flex max-h-72 shrink-[100] flex-col rounded-2xl p-1.5" style={menuFloor(slash.length)}>
-          <span className="shrink-0 px-2 py-1.5 text-xs font-medium text-muted-foreground">Commands</span>
-          <div ref={slashListRef} role="listbox" aria-label="Slash commands" className="flex min-h-0 flex-col overflow-y-auto">
+          <span className="shrink-0 px-2 py-1.5 text-xs font-medium text-muted-foreground">{t('Commands')}</span>
+          <div ref={slashListRef} role="listbox" aria-label={t('Slash commands')} className="flex min-h-0 flex-col overflow-y-auto">
             {slash.map((s, i) => (
               <button
                 type="button"
                 role="option"
                 aria-selected={i === slashIdx}
                 key={s.cmd}
-                title={s.label ? `${s.cmd}\n${s.desc}` : s.desc}
+                title={s.label ? `${s.cmd}\n${translated(s.desc)}` : translated(s.desc)}
                 className={cn('flex h-8 shrink-0 items-center gap-3 rounded-lg px-2 text-left hover:bg-accent', i === slashIdx && 'bg-selected hover:bg-selected')}
                 onMouseMove={() => setSlashIdx(i)}
                 onClick={() => pickSlash(s.cmd)}
@@ -982,19 +987,19 @@ export function Composer({
                   {s.hint ? <span className="ml-1.5 text-muted-foreground">{s.hint}</span> : null}
                 </span>
                 {s.source ? <Badge className="px-1.5">{s.source}</Badge> : null}
-                <TruncatedText className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{s.desc}</TruncatedText>
+                <TruncatedText className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{translated(s.desc)}</TruncatedText>
               </button>
             ))}
           </div>
         </div>
       ) : null}
       {(launch || asleep) && menuShown && commands.isLoading && (
-        <p role="status" className="glass shrink-0 rounded-2xl px-4 py-2 text-xs text-muted-foreground">Loading commands…</p>
+        <p role="status" className="glass shrink-0 rounded-2xl px-4 py-2 text-xs text-muted-foreground">{t('Loading commands…')}</p>
       )}
       {mentions.length ? (
         <div className="glass flex max-h-72 shrink-[100] flex-col rounded-2xl p-1.5" style={menuFloor(mentions.length)}>
-          <span className="shrink-0 px-2 py-1.5 text-xs font-medium text-muted-foreground">Files</span>
-          <div ref={mentionListRef} role="listbox" aria-label="File mentions" className="flex min-h-0 flex-col overflow-y-auto">
+          <span className="shrink-0 px-2 py-1.5 text-xs font-medium text-muted-foreground">{t('Files')}</span>
+          <div ref={mentionListRef} role="listbox" aria-label={t('File mentions')} className="flex min-h-0 flex-col overflow-y-auto">
             {mentions.map((f, i) => (
               <button
                 type="button"
@@ -1040,7 +1045,7 @@ export function Composer({
               if (item.kind !== 'file') continue;
               const entry = item.webkitGetAsEntry?.();
               if (entry?.isDirectory) {
-                toast(`Could not attach ${entry.name}. Choose individual files.`, 'error');
+                toast(t('Could not attach {name}. Choose individual files.', { name: entry.name }), 'error');
                 continue;
               }
               const file = item.getAsFile();
@@ -1056,7 +1061,7 @@ export function Composer({
           <ResizeHandle
             orientation="horizontal"
             side="left"
-            label="Resize editor"
+            label={t('Resize editor')}
             value={editorHeight}
             min={COMPOSER.min}
             max={editorMax}
@@ -1069,7 +1074,7 @@ export function Composer({
           onCompact={engine === 'claude' || engine === 'codex' ? () => void send(true) : undefined}
           compactDisabled={disabled || working || sending} />}
         {citations.length > 0 && (
-          <ul aria-label="Citations" className="flex shrink-0 flex-wrap gap-1">
+          <ul aria-label={t('Citations')} className="flex shrink-0 flex-wrap gap-1">
             {citations.map((citation) => (
               <CitationChip key={citation.id} citation={citation}
                 open={visible && draft.editing === citation.id}
@@ -1082,14 +1087,14 @@ export function Composer({
                 }}
                 onJump={onJumpToCitation && citation.source ? () => onJumpToCitation(citation) : undefined}
                 onSend={() => setSendAfterComment((count) => count + 1)}
-                sendLabel={steersOnSubmit ? 'Steer' : queuesOnSubmit ? 'Queue' : 'Send'}
+                sendLabel={steersOnSubmit ? t('Steer') : queuesOnSubmit ? t('Queue') : t('Send')}
                 canSend={!disabled && !(launch && !launch.onSend) && !sending}
                 focusText={() => ta.current?.focus({ preventScroll: true })} />
             ))}
           </ul>
         )}
         {images.length ? (
-          <AttachmentGroup className="shrink-0" aria-label="Attachments" role="group">
+          <AttachmentGroup className="shrink-0" aria-label={t('Attachments')} role="group">
             {images.map((img) => (
               <DraftAttachmentItem
                 key={img.id}
@@ -1101,12 +1106,12 @@ export function Composer({
           </AttachmentGroup>
         ) : null}
         <ImagePreview image={preview} onClose={() => setPreview(null)} />
-        {!launch && <p id={`question-${sessionId}`} role="status" className="sr-only">{asking && `${agentName} asks: ${asking.question.question}`}</p>}
+        {!launch && <p id={`question-${sessionId}`} role="status" className="sr-only">{asking && t('{agentName} asks: {question}', { agentName, question: asking.question.question })}</p>}
         <div className="relative flex min-h-[40px] flex-col">
           <MarkdownInput
             id={`composer-${sessionId}`}
             ref={ta}
-            label={asking ? 'Your answer' : launch ? 'First message' : 'Message the agent'}
+            label={asking ? t('Your answer') : launch ? t('First message') : t('Message the agent')}
             value={text}
             images={images}
             disabled={asking || starting ? false : disabled}
@@ -1194,10 +1199,10 @@ export function Composer({
           {suggestion && (
             <div className="pointer-events-none absolute inset-x-0 top-0 whitespace-pre-wrap break-words px-1 text-content text-muted-foreground appear">
               <span aria-hidden="true" className="mr-2">{suggestion}</span>
-              <Tooltip content="Use the suggestion (Tab or →)">
-                <button type="button" aria-label="Use the suggestion (Tab)" className="pointer-events-auto rounded-sm align-middle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              <Tooltip content={t('Use the suggestion (Tab or →)')}>
+                <button type="button" aria-label={t('Use the suggestion (Tab)')} className="pointer-events-auto rounded-sm align-middle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   onMouseDown={(event) => event.preventDefault()} onClick={takeSuggestion}>
-                  <Kbd aria-hidden="true" className="gap-1 hover:bg-selected"><ArrowRightToLine className="size-3" />Tab</Kbd>
+                  <Kbd aria-hidden="true" className="gap-1 hover:bg-selected"><ArrowRightToLine className="size-3" />{t('Tab')}</Kbd>
                 </button>
               </Tooltip>
             </div>
@@ -1215,17 +1220,17 @@ export function Composer({
                 e.target.value = '';
               }}
             />
-            {!asking && <Tooltip content="Attach files, drop files, or paste an image">
-              <Button variant="muted" size="icon-sm" className="shrink-0" aria-label="Attach files" onClick={() => fileRef.current?.click()} disabled={disabled}>
+            {!asking && <Tooltip content={t('Attach files, drop files, or paste an image')}>
+              <Button variant="muted" size="icon-sm" className="shrink-0" aria-label={t('Attach files')} onClick={() => fileRef.current?.click()} disabled={disabled}>
                 <Paperclip />
               </Button>
             </Tooltip>}
-            {!asking && <><Tooltip content={expanded ? 'Collapse editor (Esc)' : 'Expand editor'}>
+            {!asking && <><Tooltip content={expanded ? t('Collapse editor (Esc)') : t('Expand editor')}>
               <Button
                 variant={expanded ? 'secondary' : 'muted'}
                 size="icon-sm"
                 className="shrink-0"
-                aria-label={expanded ? 'Collapse editor' : 'Expand editor'}
+                aria-label={expanded ? t('Collapse editor') : t('Expand editor')}
                 aria-pressed={expanded}
                 onClick={toggleExpanded}
                 disabled={disabled}
@@ -1236,7 +1241,7 @@ export function Composer({
             <Button
               variant={slashOpen ? 'secondary' : 'muted'}
               size="icon-sm"
-              aria-label="Slash commands"
+              aria-label={t('Slash commands')}
               aria-expanded={slash.length > 0}
               className="shrink-0"
               disabled={starting || (launch && !commands.isLoading && !all.length)}
@@ -1252,34 +1257,35 @@ export function Composer({
           {asking && asking.index > 0 && (
             <Button size="sm" variant="outline" className="shrink-0" disabled={asking.sending}
               onMouseDown={(event) => event.preventDefault()} onClick={asking.back}>
-              Back
+              {t('Back')}
             </Button>
           )}
           {!asking && steersOnSubmit && hasMessage && (
             <Button size="sm" type="button" variant="outline" className="shrink-0 appear"
               disabled={disabled || sending || changingReasoning || readingAttachments > 0} onClick={() => void send()}
-              title="Send after this turn (Cmd/Ctrl+Enter)">
-              Queue
+              title={t('Send after this turn (Cmd/Ctrl+Enter)')}>
+              {t('Queue')}
             </Button>
           )}
           {canCompactFirst && (
-            <Tooltip contentClassName="max-w-72" content={`This conversation holds ${tokenFormat.format(contextUsed)} tokens. After this long break, Claude would have to read all of them again${
-              keepHistory ? '. Click to compact them first.' : ', so it compacts them first. Click to keep the full history.'}`}>
+            <Tooltip contentClassName="max-w-72" content={keepHistory
+              ? t('This conversation holds {tokens} tokens. After this long break, Claude would have to read all of them again. Click to compact them first.', { tokens: tokenFormat.format(contextUsed) })
+              : t('This conversation holds {tokens} tokens. After this long break, Claude would have to read all of them again, so it compacts them first. Click to keep the full history.', { tokens: tokenFormat.format(contextUsed) })}>
               <Button size="sm" variant={keepHistory ? 'muted' : 'secondary'} className="shrink-0 appear" aria-pressed={!keepHistory} disabled={disabled || sending}
                 onMouseDown={(event) => event.preventDefault()} onClick={() => setKeepHistory(!keepHistory)}>
-                Compact first
+                {t('Compact first')}
               </Button>
             </Tooltip>
           )}
           {(working || starting) && (
             // It makes room for the button that sends as soon as there is a message.
             <motion.div layout="position" layoutDependency={showStop} transition={interfaceTransition(reducedMotion)} className="shrink-0">
-              <Tooltip content={asking || starting ? 'Stop' : 'Stop (Esc)'}>
+              <Tooltip content={asking || starting ? t('Stop') : t('Stop (Esc)')}>
                 {/* It takes the place of the button that sends, and starts with the look that one had. */}
                 <Button size="icon" className="starting:bg-surface starting:bg-none starting:text-muted-foreground starting:shadow-none" type="button"
                   onClick={() => { if (starting) return launch?.onCancel?.(); void interrupt(); ta.current?.focus(); }}
                   disabled={starting ? !launch?.onCancel : disabled || stopping}
-                  aria-label="Stop" aria-keyshortcuts={asking || starting ? undefined : 'Escape'}>
+                  aria-label={t('Stop')} aria-keyshortcuts={asking || starting ? undefined : 'Escape'}>
                   <Square aria-hidden="true" fill="currentColor" />
                 </Button>
               </Tooltip>
@@ -1288,7 +1294,7 @@ export function Composer({
           {asking ? (
             <Button size="sm" type="submit" className="shrink-0" disabled={!asking.ready || asking.sending}
               onMouseDown={(event) => event.preventDefault()}>
-              {asksAside ? 'Ask' : asking.action}
+              {asksAside ? t('Ask') : asking.action}
             </Button>
           ) : !showStop && (
             <Button

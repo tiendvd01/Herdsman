@@ -1,10 +1,11 @@
 // What the Dashboard shows of the hourly token rows of `usage_report`.
 import { SERIES } from '@/theme/roles';
 import type { Provider, UsageRow } from './types';
+import { t, type Text } from '@/lib/i18n';
 
 export type UsagePeriod = '24h' | '7d' | '30d' | '90d';
 
-export const USAGE_PERIODS: readonly { id: UsagePeriod; label: string; days: number }[] = [
+export const USAGE_PERIODS: readonly { id: UsagePeriod; label: Text; days: number }[] = [
   { id: '24h', label: 'Past 24 hours', days: 1 },
   { id: '7d', label: '7 days', days: 7 },
   { id: '30d', label: '30 days', days: 30 },
@@ -92,7 +93,7 @@ export function summarizeUsage(rows: readonly UsageRow[], { period, provider, no
     models.set(modelKey, model);
 
     const project = projects.get(row.project_id)
-      ?? { projectId: row.project_id, name: row.project_name ?? 'Deleted project', removed: row.project_removed, processed: 0, sessions: new Set() };
+      ?? { projectId: row.project_id, name: row.project_name ?? t('Deleted project'), removed: row.project_removed, processed: 0, sessions: new Set() };
     project.processed += processed;
     project.sessions.add(row.session_id);
     projects.set(row.project_id, project);

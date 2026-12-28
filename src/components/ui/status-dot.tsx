@@ -1,5 +1,6 @@
 // The state of a session as a robot of the herd in the app's logo, a head of glass with a dark visor. Its eyes and its colour tell the state.
 import { useId, useState } from 'react';
+import { t, type Text } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import type { SessionStatus } from '@/lib/types';
 
@@ -26,7 +27,7 @@ export const EYES: Record<RobotState, { d: string; width: number }> = {
   error: { d: 'M7.9 12.4l2.6 2.6m0-2.6l-2.6 2.6M13.5 12.4l2.6 2.6m0-2.6l-2.6 2.6', width: 1.6 },
 };
 
-export const STATUS_LABEL: Record<RobotState, string> = {
+export const STATUS_LABEL: Record<RobotState, Text> = {
   idle: 'Idle',
   asleep: 'Asleep',
   working: 'Working',
@@ -37,7 +38,7 @@ export const STATUS_LABEL: Record<RobotState, string> = {
 };
 
 /** It blinks into its next state. An empty `label` hides it from screen readers, for where the text next to it says the same. */
-export function StatusDot({ status, className, label = STATUS_LABEL[status] }: { status: RobotState; className?: string; label?: string }) {
+export function StatusDot({ status, className, label = t(STATUS_LABEL[status]) }: { status: RobotState; className?: string; label?: string }) {
   const working = status === 'working';
   // Its last pulse goes on to the end, where the light is full. The blink lasts as long, so that it does not stop halfway while the eyes shut.
   const [pulses, setPulses] = useState(working);

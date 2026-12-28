@@ -6,6 +6,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { interfaceTransition, useReduceInterfaceMotion } from '@/lib/interfaceMotion';
 import { Button } from './button';
 import { StatusDot } from './status-dot';
+import { t } from '@/lib/i18n';
 
 interface Toast {
   id: number;
@@ -13,9 +14,9 @@ interface Toast {
   tone: 'info' | 'error';
   action?: { label: string; run: () => void };
 }
-const useToasts = create<{ items: Toast[]; push: (t: Omit<Toast, 'id'>) => void; drop: (id: number) => void }>((set) => ({
+const useToasts = create<{ items: Toast[]; push: (item: Omit<Toast, 'id'>) => void; drop: (id: number) => void }>((set) => ({
   items: [],
-  push: (t) => set((s) => ({ items: [...s.items.slice(-3), { ...t, id: Date.now() + Math.random() }] })),
+  push: (item) => set((s) => ({ items: [...s.items.slice(-3), { ...item, id: Date.now() + Math.random() }] })),
   drop: (id) => set((s) => ({ items: s.items.filter((x) => x.id !== id) })),
 }));
 
@@ -23,7 +24,7 @@ export function toast(text: string, tone: 'info' | 'error' = 'info', action?: To
   useToasts.getState().push({ text, tone, action });
 }
 
-function ToastItem({ t }: { t: Toast }) {
+function ToastItem({ item }: { item: Toast }) {
   const drop = useToasts((s) => s.drop);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -31,25 +32,25 @@ function ToastItem({ t }: { t: Toast }) {
   useEffect(() => {
     if (paused) return;
     // Action toasts stay longer so there is time to read them and reach the button.
-    const h = setTimeout(() => drop(t.id), t.action ? 10_000 : t.tone === 'error' ? 7000 : 3500);
+    const h = setTimeout(() => drop(item.id), item.action ? 10_000 : item.tone === 'error' ? 7000 : 3500);
     return () => clearTimeout(h);
-  }, [t, drop, paused]);
+  }, [item, drop, paused]);
   return (
     <div
-      role={t.tone === 'error' ? 'alert' : 'status'}
+      role={item.tone === 'error' ? 'alert' : 'status'}
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => setHovered(false)}
       onFocus={() => setFocused(true)}
       onBlur={(e) => setFocused(e.currentTarget.contains(e.relatedTarget))}
       className="glass flex max-w-[380px] items-center gap-3 rounded-2xl py-2 pr-2 pl-4 text-xs"
     >
-      {t.tone === 'error' && <StatusDot status="error" label="" className="size-6 self-start" />}
-      <span className="min-w-0 flex-1 wrap-anywhere">{t.text}</span>
-      {t.action && <Button variant="outline" size="xs" onClick={() => {
-        t.action?.run();
-        drop(t.id);
-      }}>{t.action.label}</Button>}
-      <Button variant="muted" size="icon-sm" onClick={() => drop(t.id)} aria-label="Dismiss">
+      {item.tone === 'error' && <StatusDot status="error" label="" className="size-6 self-start" />}
+      <span className="min-w-0 flex-1 wrap-anywhere">{item.text}</span>
+      {item.action && <Button variant="outline" size="xs" onClick={() => {
+        item.action?.run();
+        drop(item.id);
+      }}>{item.action.label}</Button>}
+      <Button variant="muted" size="icon-sm" onClick={() => drop(item.id)} aria-label={t('Dismiss')}>
         <X />
       </Button>
     </div>
@@ -62,11 +63,11 @@ export function Toaster() {
   return (
     <div className="pointer-events-none fixed bottom-4 right-4 z-[60] flex flex-col [&>*]:pointer-events-auto">
       <AnimatePresence>
-        {items.map((t) => (
+        {items.map((item) => (
           // The others make room for it, and close up again. One that leaves takes no more clicks.
-          <motion.div key={t.id} initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }}
+          <motion.div key={item.id} initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }}
             exit={{ opacity: 0, height: 0, pointerEvents: 'none' }} transition={interfaceTransition(reduced)}>
-            <div className="pt-2"><ToastItem t={t} /></div>
+            <div className="pt-2"><ToastItem item={item} /></div>
           </motion.div>
         ))}
       </AnimatePresence>

@@ -5,6 +5,7 @@ import { useInView } from './useInView';
 import { currentFontSans, useThemeColors } from '@/lib/theme';
 import { solidColors } from '@/theme/resolve';
 import { cn } from '@/lib/utils';
+import { t } from '@/lib/i18n';
 
 export function Chart({ code, className }: { code: string; className?: string }) {
   const [wrapRef, seen] = useInView<HTMLDivElement>();
@@ -50,7 +51,7 @@ export function Chart({ code, className }: { code: string; className?: string })
   if (failed) {
     return (
       <div>
-        <p className="mb-1 text-xs text-st-error">Chart error ({failed.slice(0, 80)}) — showing source</p>
+        <p className="mb-1 text-xs text-st-error">{t('Chart error ({failed}) — showing source', { failed: failed.slice(0, 80) })}</p>
         <CodeBlock code={code} lang="json" />
       </div>
     );

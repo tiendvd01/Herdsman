@@ -1,13 +1,14 @@
 import * as React from 'react';
 import * as A from '@radix-ui/react-alert-dialog';
 import { Button } from './button';
+import { t } from '@/lib/i18n';
 
 export function ConfirmDialog({
   open,
   onOpenChange,
   title,
   description,
-  confirmLabel = 'Confirm',
+  confirmLabel = t('Confirm'),
   destructive,
   busy,
   onConfirm,
@@ -38,7 +39,7 @@ export function ConfirmDialog({
           {children}
           <div className="flex justify-end gap-2 pt-1">
             <A.Cancel asChild>
-              <Button variant="outline">Cancel</Button>
+              <Button variant="outline">{t('Cancel')}</Button>
             </A.Cancel>
             <Button
               variant={destructive ? 'destructive' : 'default'}
@@ -48,7 +49,7 @@ export function ConfirmDialog({
                 onConfirm();
               }}
             >
-              {busy ? 'Working…' : confirmLabel}
+              {busy ? t('Working…') : confirmLabel}
             </Button>
           </div>
           </div>

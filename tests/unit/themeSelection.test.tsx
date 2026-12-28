@@ -106,6 +106,22 @@ describe('theme on <html>', () => {
     expect(result.current.colors.background).toBe('#fbf7ef');
   });
 
+  it('drops the layers of the glass when it goes from light to dark or back', () => {
+    const dropped: boolean[] = [];
+    const layout = vi.spyOn(html(), 'offsetHeight', 'get').mockImplementation(() => {
+      dropped.push('reglaze' in html().dataset);
+      return 0;
+    });
+    renderHook(() => useThemeEffect(), { wrapper });
+    act(() => useUiStore.getState().setLightTheme('sand'));
+    expect(dropped).toEqual([]);
+    act(() => useUiStore.getState().setTheme('dark'));
+    act(() => useUiStore.getState().setTheme('light'));
+    expect(dropped).toEqual([true, true]);
+    expect('reglaze' in html().dataset).toBe(false);
+    layout.mockRestore();
+  });
+
   it('a missing or wrong-brightness theme falls back to the default', () => {
     useUiStore.setState({ lightTheme: 'gone', darkTheme: 'sand', theme: 'system' });
     const { result } = renderHook(() => useThemeColors(), { wrapper });

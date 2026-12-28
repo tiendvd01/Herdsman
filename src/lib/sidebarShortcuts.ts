@@ -1,3 +1,4 @@
+import { t } from '@/lib/i18n';
 import { detailsFit } from '@/lib/layout';
 import { panelShows, useUiStore, widthsNow } from '@/stores/useUiStore';
 
@@ -11,7 +12,7 @@ export function isDialogOpen(): boolean {
 }
 
 const columnOf = (side: SidebarSide) => document.querySelector<HTMLElement>(`[data-panel-column="${side}"]:not([inert])`)
-  ?? document.querySelector<HTMLElement>(side === 'left' ? 'aside[aria-label="Sidebar"]' : 'aside[aria-label="Side panel"]');
+  ?? document.querySelector<HTMLElement>(`aside[aria-label="${side === 'left' ? t('Sidebar') : t('Side panel')}"]`);
 
 /** Same result as the header buttons; if focus was inside the column being hidden, move it to the composer (or main). */
 export function toggleSidebar(side: SidebarSide) {
@@ -64,7 +65,7 @@ const CHAT = 'main [data-slot="chat"]';
 
 /** Moves the focus to the area beside the one that has it: the threads, the conversation, the side panel, or a further terminal in its tab. */
 export function focusArea(step: 1 | -1) {
-  const areas = ['aside[aria-label="Sidebar"]', CHAT, '[data-panel-tabs]'].flatMap((selector) => shown(document, selector))
+  const areas = [`aside[aria-label="${t('Sidebar')}"]`, CHAT, '[data-panel-tabs]'].flatMap((selector) => shown(document, selector))
     .concat(shown(document, '[data-terminal-pane]').slice(1));
   // The further terminals are inside of the panel, so the last area with the focus is the one.
   const at = areas.reduce((last, area, index) => area.contains(document.activeElement) ? index : last, -1);

@@ -3,6 +3,7 @@ import { ExternalLink } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { GitHubAccountName } from './GitHubAvatar';
 import { GitHubAccountContext } from './GitHubDetailMarkdown';
+import { t } from '@/lib/i18n';
 
 interface GitHubDetailProps {
   /** The account that the actions use. */
@@ -32,14 +33,14 @@ export function GitHubDetail({ account, repository, number, title, headingRef, o
         <div className="mx-auto flex w-full max-w-[1320px] min-w-0 flex-col gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <span className="min-w-0 font-mono text-xs wrap-anywhere text-muted-foreground">{repository}{' '}
-              <button type="button" aria-label={`Open #${number} on GitHub`} title="Open on GitHub" onClick={onOpen}
+              <button type="button" aria-label={t('Open #{number} on GitHub', { number })} title={t('Open on GitHub')} onClick={onOpen}
                 className="inline-flex cursor-pointer items-center gap-1.5 hover:text-foreground focus-visible:outline-ring">
                 <span className="underline decoration-dotted underline-offset-4">#{number}</span>
                 <ExternalLink aria-hidden="true" className="size-3.5" />
               </button>
             </span>
             {status}
-            <span className="ml-auto flex min-w-0 items-center gap-1 text-xs whitespace-nowrap text-muted-foreground">Acting as <GitHubAccountName login={account} /></span>
+            <span className="ml-auto flex min-w-0 items-center gap-1 text-xs whitespace-nowrap text-muted-foreground">{t('Acting as')} <GitHubAccountName login={account} /></span>
           </div>
           <h2 id={titleId} ref={headingRef} tabIndex={-1} title={title}
             className="line-clamp-3 wrap-anywhere text-lg leading-snug font-bold outline-none">{title}</h2>
@@ -50,7 +51,7 @@ export function GitHubDetail({ account, repository, number, title, headingRef, o
       <Tabs defaultValue={defaultTab} className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="shrink-0 px-4 pt-2 sm:px-6">
           <div className="mx-auto flex w-full max-w-[1320px] min-w-0 flex-wrap items-center justify-between gap-x-3">
-            <TabsList aria-label="Detail sections" className="h-8">
+            <TabsList aria-label={t('Detail sections')} className="h-8">
               {tabs.map(({ id, label }) => <TabsTrigger key={id} value={id} className="h-7 px-3">{label}</TabsTrigger>)}
             </TabsList>
             {tabAccessory}

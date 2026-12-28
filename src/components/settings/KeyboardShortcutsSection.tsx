@@ -11,8 +11,7 @@ import {
 } from '@/lib/keyboardShortcuts';
 import { useUiStore } from '@/stores/useUiStore';
 import { GROUP, GROUP_TITLE, Row } from './Row';
-
-const VIM_KEYS = 'Vim keys in the file editor';
+import { t } from '@/lib/i18n';
 
 export function KeyboardShortcutsSection() {
   const bindings = useShortcutBindings();
@@ -58,36 +57,37 @@ export function KeyboardShortcutsSection() {
   const search = query.trim().toLowerCase();
   const matches = shortcuts.filter(({ id, label, defaultKey }) => {
     const binding = effectiveShortcut(id, bindings);
-    return [label, binding, shortcutLabel(binding), shortcutLabel(defaultKey)]
+    return [t(label), binding, shortcutLabel(binding), shortcutLabel(defaultKey)]
       .some((value) => value.toLowerCase().includes(search));
   });
   return (
     <div className="flex flex-col gap-4">
       <div className={GROUP}>
-        <Row label={VIM_KEYS} hint="A file opens in normal mode. “jk” leaves insert mode, “:w” saves and “:q” closes.">
-          <Switch aria-label={VIM_KEYS} checked={vimMode} onCheckedChange={setVimMode} />
+        <Row label={t('Vim keys in the file editor')} hint={t('A file opens in normal mode. “jk” leaves insert mode, “:w” saves and “:q” closes.')}>
+          <Switch aria-label={t('Vim keys in the file editor')} checked={vimMode} onCheckedChange={setVimMode} />
         </Row>
       </div>
       <div className="flex items-center gap-2">
-        <Input type="search" className="h-8 rounded-full px-4" aria-label="Search shortcuts" placeholder="Search shortcuts" value={query}
+        <Input type="search" className="h-8 rounded-full px-4" aria-label={t('Search shortcuts')} placeholder={t('Search shortcuts')} value={query}
           disabled={!!editing || pending} onChange={(event) => setQuery(event.target.value)} />
         <Button ref={resetAllButton} variant="outline" size="sm" disabled={!!editing || pending} onClick={() => setConfirmReset(true)}>
-          Reset all
+          {t('Reset all')}
         </Button>
       </div>
       {error && !error.id && <Alert variant="destructive"><AlertDescription>{error.message}</AlertDescription></Alert>}
       <ConfirmDialog open={confirmReset} onOpenChange={(open) => { if (!pending) setConfirmReset(open); }}
-        title="Reset all shortcuts?" description="Every shortcut goes back to its default." confirmLabel="Reset all"
+        title={t('Reset all shortcuts?')} description={t('Every shortcut goes back to its default.')} confirmLabel={t('Reset all')}
         busy={pending} onConfirm={() => void save().finally(() => setConfirmReset(false))}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           resetAllButton.current?.focus();
         }} />
       {[...new Set(matches.map(({ group }) => group))].map((group) => (
-        <section key={group} aria-label={group} className="flex flex-col gap-2">
-          <h3 className={GROUP_TITLE}>{group}</h3>
+        <section key={group} aria-label={t(group)} className="flex flex-col gap-2">
+          <h3 className={GROUP_TITLE}>{t(group)}</h3>
           <ul className={GROUP}>
-            {matches.filter((shortcut) => shortcut.group === group).map(({ id, label, defaultKey }) => {
+            {matches.filter((shortcut) => shortcut.group === group).map(({ id, label: name, defaultKey }) => {
+              const label = t(name);
               const binding = effectiveShortcut(id, bindings);
               const rowError = error?.id === id ? error.message : undefined;
               const errorId = `shortcut-error-${id}`;
@@ -95,11 +95,11 @@ export function KeyboardShortcutsSection() {
                 <li key={id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2">
                   <div>
                     <div className="text-sm font-medium">{label}</div>
-                    <div className="text-xs text-muted-foreground">Default {shortcutLabel(defaultKey)}</div>
+                    <div className="text-xs text-muted-foreground">{t('Default {defaultKey}', { defaultKey: shortcutLabel(defaultKey) })}</div>
                   </div>
                   {editing === id ? (
                     <div data-record-shortcut="" className="flex items-center gap-2">
-                      <Input ref={editor} className="h-8" aria-label={`Record shortcut for ${label}`} placeholder="Press shortcut"
+                      <Input ref={editor} className="h-8" aria-label={t('Record shortcut for {label}', { label })} placeholder={t('Press shortcut')}
                         aria-describedby={rowError ? errorId : undefined}
                         value={candidate ? shortcutLabel(candidate) : ''} readOnly
                         onKeyDown={(event) => {
@@ -115,23 +115,23 @@ export function KeyboardShortcutsSection() {
                           const recorded = eventBinding(event.nativeEvent);
                           if (['Alt', 'Control', 'Meta', 'Shift'].includes(event.key)) return;
                           setCandidate(recorded ?? '');
-                          setError(recorded ? undefined : { id, message: 'Press a supported key with Command, Ctrl, or Alt.' });
+                          setError(recorded ? undefined : { id, message: t('Press a supported key with Command, Ctrl, or Alt.') });
                         }} />
-                      <Button size="sm" disabled={!candidate || pending} onClick={() => void save(id, candidate)}>Save</Button>
-                      <Button variant="ghost" size="sm" disabled={pending} onClick={() => { setError(undefined); stopEditing(); }}>Cancel</Button>
+                      <Button size="sm" disabled={!candidate || pending} onClick={() => void save(id, candidate)}>{t('Save')}</Button>
+                      <Button variant="ghost" size="sm" disabled={pending} onClick={() => { setError(undefined); stopEditing(); }}>{t('Cancel')}</Button>
                     </div>
                   ) : (
                     <div className="flex items-center gap-2">
                       <Kbd className="text-foreground">{shortcutLabel(binding)}</Kbd>
-                      <Button variant="outline" size="sm" id={`edit-shortcut-${id}`} aria-label={`Change ${label} shortcut`}
+                      <Button variant="outline" size="sm" id={`edit-shortcut-${id}`} aria-label={t('Change {label} shortcut', { label })}
                         disabled={!!editing || pending} onClick={(event) => {
                           editButtonId.current = event.currentTarget.id;
                           setEditing(id);
                           setCandidate('');
                           setError(undefined);
-                        }}>Change</Button>
-                      <Button variant="ghost" size="sm" aria-label={`Reset ${label} shortcut`}
-                        disabled={binding === defaultKey || !!editing || pending} onClick={() => void save(id)}>Reset</Button>
+                        }}>{t('Change')}</Button>
+                      <Button variant="ghost" size="sm" aria-label={t('Reset {label} shortcut', { label })}
+                        disabled={binding === defaultKey || !!editing || pending} onClick={() => void save(id)}>{t('Reset')}</Button>
                     </div>
                   )}
                   {rowError && <Alert id={errorId} variant="destructive" className="basis-full"><AlertDescription>{rowError}</AlertDescription></Alert>}
@@ -141,7 +141,7 @@ export function KeyboardShortcutsSection() {
           </ul>
         </section>
       ))}
-      {!matches.length && <p className="py-6 text-center text-sm text-muted-foreground">No matching shortcuts.</p>}
+      {!matches.length && <p className="py-6 text-center text-sm text-muted-foreground">{t('No matching shortcuts.')}</p>}
     </div>
   );
 }

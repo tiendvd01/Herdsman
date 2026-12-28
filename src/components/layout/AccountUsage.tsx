@@ -11,6 +11,7 @@ import type { Provider } from '@/lib/types';
 import { isOn, useProviderStore } from '@/stores/useProviderStore';
 import { useSessionStore } from '@/stores/useSessionStore';
 import { api } from '@/lib/api';
+import { t } from '@/lib/i18n';
 
 export const usageQuery = (provider: string) => queryOptions({
   queryKey: ['account-usage', provider],
@@ -44,11 +45,11 @@ export function useAccountLimits(provider: string) {
 
 function AccountLimits({ provider: { id, engine, name } }: { provider: Provider }) {
   const { fiveHour, week } = useAccountLimits(id);
-  const windows = [{ label: 'Session (5h)', view: fiveHour }, { label: 'Week', view: week }];
+  const windows = [{ label: t('Session (5h)'), view: fiveHour }, { label: t('Week'), view: week }];
   return (
     <div className="flex flex-col shrink-0 gap-3 py-3 first:pt-0 last:pb-0">
       <div className="flex items-center gap-2 font-medium"><EngineIcon engine={engine} provider={id} tooltip={false} />{name}</div>
-      {windows.every(({ view }) => !view) && <span>Usage data unavailable.</span>}
+      {windows.every(({ view }) => !view) && <span>{t('Usage data unavailable.')}</span>}
       {windows.map(({ label, view }) => view && (
         <div key={label} className="flex flex-col gap-1">
           <div className="flex items-baseline justify-between gap-2">
@@ -56,7 +57,7 @@ function AccountLimits({ provider: { id, engine, name } }: { provider: Provider 
             <span className="tabular-nums text-muted-foreground">{view.text}</span>
           </div>
           <Meter pct={view.pct ?? 0} />
-          {view.resetText && <span className="text-xs text-muted-foreground">Resets in {view.resetText}</span>}
+          {view.resetText && <span className="text-xs text-muted-foreground">{t('Resets in {resetText}', { resetText: view.resetText })}</span>}
         </div>
       ))}
     </div>
@@ -89,7 +90,7 @@ export function AccountUsage() {
           {providers.map((provider) => <AccountLimits key={provider.id} provider={provider} />)}
         </div>
       }>
-      <Button variant="muted" size="icon-sm" className="shrink-0" aria-label="Usage"><Gauge aria-hidden="true" /></Button>
+      <Button variant="muted" size="icon-sm" className="shrink-0" aria-label={t('Usage')}><Gauge aria-hidden="true" /></Button>
     </Tooltip>
   );
 }

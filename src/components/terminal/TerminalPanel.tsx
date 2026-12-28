@@ -12,6 +12,7 @@ import { qk } from '@/lib/queries';
 import type { Folder } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { useUiStore } from '@/stores/useUiStore';
+import { t } from '@/lib/i18n';
 
 const TerminalView = lazy(() => import('./TerminalView'));
 
@@ -29,7 +30,7 @@ export interface TerminalTab {
 
 /** The name that the user gave a terminal, else that of its action, else its place among the terminals. */
 export const terminalName = ({ address, labels }: TerminalRef, names: Record<string, string>, place: number) =>
-  names[address] ?? labels?.['herdsman.action_name'] ?? `Terminal ${place}`;
+  names[address] ?? labels?.['herdsman.action_name'] ?? t('Terminal {place}', { place });
 
 function terminalTabs(terminals: NamedTerminal[]) {
   const tabs = new Map<string, TerminalTab>();
@@ -90,8 +91,8 @@ export function actionState({ labels }: TerminalRef): 'working' | 'error' | unde
 
 export function ActionState({ terminals }: { terminals: TerminalRef[] }) {
   const states = terminals.map(actionState);
-  if (states.includes('error')) return <><StatusDot status="error" label="Failed" className="appear" />{' '}</>;
-  if (states.includes('working')) return <><StatusDot status="working" label="Running" className="appear" />{' '}</>;
+  if (states.includes('error')) return <><StatusDot status="error" label={t('Failed')} className="appear" />{' '}</>;
+  if (states.includes('working')) return <><StatusDot status="working" label={t('Running')} className="appear" />{' '}</>;
   return <SquareTerminal className="shrink-0" aria-hidden="true" />;
 }
 
@@ -139,14 +140,14 @@ function TerminalPane({ folder, terminal, visible, focused, split }: {
             <ActionState terminals={[terminal]} />
             <span className="truncate">{name}</span>
           </button>
-          <Button variant="muted" size="icon-sm" data-close-tab="" aria-label={`Close ${name}`} title={`Close ${name}`} disabled={close.isPending}
+          <Button variant="muted" size="icon-sm" data-close-tab="" aria-label={t('Close {name}', { name })} title={t('Close {name}', { name })} disabled={close.isPending}
             className="size-6 shrink-0 focus-visible:ring-inset focus-visible:ring-offset-0" onClick={() => close.mutate(address)}>
             <X aria-hidden="true" />
           </Button>
         </div>
       )}
       {opened && (
-        <Suspense fallback={<Spinner label="Opening terminal" className="m-3 text-muted-foreground" />}>
+        <Suspense fallback={<Spinner label={t('Opening terminal')} className="m-3 text-muted-foreground" />}>
           <TerminalView folder={folder} address={address} live={terminal.state === 'live'} focused={focused} />
         </Suspense>
       )}

@@ -12,13 +12,14 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { navigateRows } from '@/lib/navigateRows';
 import { useGitHubProjects } from '@/lib/queries';
 import { cn } from '@/lib/utils';
+import { t, type Text } from '@/lib/i18n';
 
 interface GitHubListLayoutProps<View extends string> {
   kind: 'Pull request' | 'Issue';
   titleId: string;
   title: string;
   /** `attention` when the counted items need the user. */
-  views: { key: View; label: string; Icon: LucideIcon; count?: number; attention?: boolean }[];
+  views: { key: View; label: Text; Icon: LucideIcon; count?: number; attention?: boolean }[];
   view: View;
   onViewChange: (view: View) => void;
   toolbar: ReactNode;
@@ -48,11 +49,11 @@ export function GitHubListLayout<View extends string>({ kind, titleId, title, vi
           <div className="flex h-panel-bar min-w-0 items-center gap-3">
             <h1 id={titleId} className="shrink-0 text-lg font-bold">{title}</h1>
             <div className="glass shrink-0 rounded-full">
-              <TabsList aria-label={`${kind} views`} className="h-8 bg-transparent">
+              <TabsList aria-label={t('{kind} views', { kind })} className="h-8 bg-transparent">
                 {views.map(({ key, label, Icon, count, attention }) => (
-                  <TabsTrigger key={key} value={key} title={label} className="h-7 text-foreground hover:bg-accent aria-selected:hover:bg-selected">
+                  <TabsTrigger key={key} value={key} title={t(label)} className="h-7 text-foreground hover:bg-accent aria-selected:hover:bg-selected">
                     <Icon aria-hidden="true" className="shrink-0" />
-                    <span className="sr-only @5xl:not-sr-only">{label}</span>
+                    <span className="sr-only @5xl:not-sr-only">{t(label)}</span>
                     {count !== undefined && <Count attention={attention && count > 0}>{count}</Count>}
                   </TabsTrigger>
                 ))}
@@ -83,7 +84,7 @@ export const ListSearch = forwardRef<HTMLInputElement, ComponentProps<typeof Inp
 });
 
 export function RefreshButton({ busy, disabled, onClick }: { busy: boolean; disabled?: boolean; onClick: () => void }) {
-  const label = busy ? 'Refreshing…' : 'Refresh';
+  const label = busy ? t('Refreshing…') : t('Refresh');
   return (
     <Button variant="glass" size="icon" className="shrink-0" aria-label={label} title={label} disabled={busy || disabled} onClick={onClick}>
       <RefreshCw aria-hidden="true" className={busy ? 'motion-safe:animate-spin' : undefined} />
@@ -124,7 +125,7 @@ export function matchesReadFilter(filter: ReadFilter, read: boolean) {
   return filter === 'All' || read === (filter === 'Read');
 }
 
-interface FilterButtonsProps<Filter extends string> {
+interface FilterButtonsProps<Filter extends Text> {
   label: string;
   filters: readonly Filter[];
   value: Filter;
@@ -136,13 +137,13 @@ export function ReadFilterButtons(props: Omit<FilterButtonsProps<ReadFilter>, 'f
   return <FilterButtons filters={readFilters} {...props} />;
 }
 
-export function FilterButtons<Filter extends string>({ label, filters, value, disabled, onChange }: FilterButtonsProps<Filter>) {
+export function FilterButtons<Filter extends Text>({ label, filters, value, disabled, onChange }: FilterButtonsProps<Filter>) {
   return (
     <div role="group" aria-label={label} className="flex gap-0.5 rounded-full bg-surface p-0.5">
       {filters.map((filter) => (
         <Button key={filter} variant={value === filter ? 'secondary' : 'ghost'} size="xs" aria-pressed={value === filter}
           disabled={disabled} onClick={() => onChange(filter)}>
-          {filter}
+          {t(filter)}
         </Button>
       ))}
     </div>
@@ -226,7 +227,7 @@ export function RepositoryCard({ noun, repository, projectId, keys, selection, f
   return (
     <section aria-labelledby={titleId} className="flex flex-col gap-0.5 rounded-2xl bg-card p-1.5">
       <div className="group relative flex min-h-9 items-center gap-3 rounded-lg px-2 transition-colors motion-reduce:transition-none hover:bg-accent">
-        <SelectIcon icon={<RepositoryIcon repository={repository} projectId={projectId} />} label={`Select all ${noun.toLowerCase()} in ${repository}`} keys={keys} selection={selection} />
+        <SelectIcon icon={<RepositoryIcon repository={repository} projectId={projectId} />} label={t('Select all {noun} in {repository}', { noun: t(noun).toLowerCase(), repository })} keys={keys} selection={selection} />
         <h2 id={titleId} className="min-w-0 flex-1 text-sm font-semibold">
           <button type="button" data-row="" aria-expanded={expanded} onClick={() => folds.toggle(projectId ?? repository)}
             className="flex w-full min-w-0 cursor-pointer items-center gap-2 text-left after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring">
@@ -236,7 +237,7 @@ export function RepositoryCard({ noun, repository, projectId, keys, selection, f
           </button>
         </h2>
       </div>
-      {expanded && <ul aria-label={`${noun} in ${repository}`} className="flex flex-col gap-0.5">{children}</ul>}
+      {expanded && <ul aria-label={t('{noun} in {repository}', { noun: t(noun), repository })} className="flex flex-col gap-0.5">{children}</ul>}
     </section>
   );
 }
@@ -273,11 +274,11 @@ export function GitHubRow({ rowKey, name, label, icon, title, unread, open, sele
       <button type="button" aria-label={label} aria-haspopup="dialog" aria-expanded={open} data-github-detail-trigger data-row=""
         className="absolute inset-0 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         onClick={(event) => onOpen(event.currentTarget)} />
-      <SelectIcon icon={icon} label={`Select ${name}`} keys={[rowKey]} selection={selection} className="self-start" />
+      <SelectIcon icon={icon} label={t('Select {name}', { name })} keys={[rowKey]} selection={selection} className="self-start" />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div className="flex items-center gap-2">
           <h3 className={cn('wrap-anywhere text-sm', unread && 'font-bold')}>{title}</h3>
-          {unread && <span role="img" aria-label="Unread" className="size-2 shrink-0 rounded-full bg-attention" />}
+          {unread && <span role="img" aria-label={t('Unread')} className="size-2 shrink-0 rounded-full bg-attention" />}
           {titleNote}
         </div>
         <div className={cn('flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground', readableChips)}>{metadata}</div>
@@ -293,8 +294,8 @@ export function GitHubRow({ rowKey, name, label, icon, title, unread, open, sele
 export function ReadButton({ unread, name, disabled, onClick }: { unread: boolean; name: string; disabled?: boolean; onClick: () => void }) {
   const Icon = unread ? MailOpen : Mail;
   return (
-    <Tooltip content={unread ? 'Mark as read' : 'Mark as unread'}>
-      <Button variant="muted" size="icon-sm" disabled={disabled} aria-label={`Mark ${name} as ${unread ? 'read' : 'unread'}`} onClick={onClick}>
+    <Tooltip content={unread ? t('Mark as read') : t('Mark as unread')}>
+      <Button variant="muted" size="icon-sm" disabled={disabled} aria-label={unread ? t('Mark {name} as read', { name }) : t('Mark {name} as unread', { name })} onClick={onClick}>
         <Icon aria-hidden="true" />
       </Button>
     </Tooltip>

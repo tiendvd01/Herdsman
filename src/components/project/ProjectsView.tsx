@@ -18,6 +18,7 @@ import type { Project } from '@/lib/types';
 import { readProjectOrder } from '@/lib/useNavigationOrder';
 import { cn } from '@/lib/utils';
 import { useUiStore } from '@/stores/useUiStore';
+import { t } from '@/lib/i18n';
 
 export function ProjectsView() {
   const projects = useSavedProjects();
@@ -34,35 +35,35 @@ export function ProjectsView() {
 
   return (
     <section aria-labelledby="projects-title" className="flex min-h-0 flex-1 flex-col">
-      <ModuleHeader id="projects-title" title="Projects" />
+      <ModuleHeader id="projects-title" title={t('Projects')} />
       <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 pb-2">
-        <Input aria-label="Search projects" placeholder="Search projects…" className="max-w-xs rounded-full px-4" value={search} onChange={(event) => setSearch(event.target.value)} />
+        <Input aria-label={t('Search projects')} placeholder={t('Search projects…')} className="max-w-xs rounded-full px-4" value={search} onChange={(event) => setSearch(event.target.value)} />
         <Button onClick={() => useUiStore.getState().setAddProjectOpen(true)}>
-          <Plus aria-hidden="true" data-icon="inline-start" />Add project
+          <Plus aria-hidden="true" data-icon="inline-start" />{t('Add project')}
         </Button>
       </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-2 pb-4">
-        {projects.isPending && <p role="status" className="m-auto text-sm text-muted-foreground">Loading projects…</p>}
+        {projects.isPending && <p role="status" className="m-auto text-sm text-muted-foreground">{t('Loading projects…')}</p>}
         {projects.isError && (
           <div className="m-auto flex items-center gap-2">
-            <p role="alert" className="text-sm">Could not load projects.</p>
-            <Button size="sm" variant="outline" onClick={() => void projects.refetch()}>Retry</Button>
+            <p role="alert" className="text-sm">{t('Could not load projects.')}</p>
+            <Button size="sm" variant="outline" onClick={() => void projects.refetch()}>{t('Retry')}</Button>
           </div>
         )}
         {projects.isSuccess && shown.length === 0 && (
           <Empty className="m-auto">
             <EmptyMedia><Folders aria-hidden="true" /></EmptyMedia>
-            <EmptyDescription>{query ? 'No projects match your search.' : 'No projects yet. Add a folder from this machine.'}</EmptyDescription>
+            <EmptyDescription>{query ? t('No projects match your search.') : t('No projects yet. Add a folder from this machine.')}</EmptyDescription>
           </Empty>
         )}
         {open.length > 0 && (
-          <ul aria-label="Open projects" className={GRID}>
+          <ul aria-label={t('Open projects')} className={GRID}>
             {open.map((project) => <ProjectCard key={project.id} project={project} />)}
           </ul>
         )}
         {closed.length > 0 && (
           <section aria-labelledby="closed-projects-title" className={cn('flex flex-col gap-2', open.length > 0 && 'mt-6')}>
-            <h2 id="closed-projects-title" className="text-xs font-medium text-muted-foreground">Closed projects</h2>
+            <h2 id="closed-projects-title" className="text-xs font-medium text-muted-foreground">{t('Closed projects')}</h2>
             <ul aria-labelledby="closed-projects-title" className={GRID}>
               {closed.map((project) => <ProjectCard key={project.id} project={project} onDelete={() => setDeleting(project)} />)}
             </ul>
@@ -88,15 +89,15 @@ function ProjectCard({ project, onDelete }: { project: Project; onDelete?: () =>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <TruncatedText className="truncate text-sm font-semibold">{project.name}</TruncatedText>
           <TruncatedText className="truncate font-mono text-xs text-muted-foreground">{pathLabel(project.path)}</TruncatedText>
-          {project.missing && <span className="text-xs text-muted-foreground">Folder missing</span>}
+          {project.missing && <span className="text-xs text-muted-foreground">{t('Folder missing')}</span>}
         </span>
         {/* Room for the delete button, which cannot sit inside this button. */}
         {onDelete && <span aria-hidden="true" className="size-7 shrink-0" />}
       </button>
       {onDelete && (
-        <Tooltip content="Delete permanently">
+        <Tooltip content={t('Delete permanently')}>
           <Button variant="ghost" size="icon-sm" className="absolute top-1/2 right-3 -translate-y-1/2"
-            aria-label={`Delete ${project.name} permanently`} onClick={onDelete}>
+            aria-label={t('Delete {name} permanently', { name: project.name })} onClick={onDelete}>
             <Trash2 />
           </Button>
         </Tooltip>

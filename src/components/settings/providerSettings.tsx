@@ -7,6 +7,7 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { api, errMsg } from '@/lib/api';
 import type { Provider, ProviderStatus } from '@/lib/types';
 import { findProvider, loadProviders, putProvider, useProviderStore } from '@/stores/useProviderStore';
+import { t } from '@/lib/i18n';
 
 /** Each check starts the CLI, so only the page asks for one when it opens, and the user. */
 export const statusQuery = (id: string) => queryOptions({
@@ -41,14 +42,14 @@ export function useProviderChange(id: string) {
 }
 
 /** By their numbers. */
-const COLORS = ['None', 'Violet', 'Teal', 'Orange', 'Pink', 'Lime', 'Sky'];
+const COLORS = ['None', 'Violet', 'Teal', 'Orange', 'Pink', 'Lime', 'Sky'] as const;
 
 export function ColorPicker({ value, onChange }: { value: number | null; onChange: (color: number | null) => void }) {
   return (
-    <RadioGroup aria-label="Color" orientation="horizontal" value={String(value ?? 0)} onValueChange={(color) => onChange(Number(color) || null)} className="flex gap-0.5">
+    <RadioGroup aria-label={t('Color')} orientation="horizontal" value={String(value ?? 0)} onValueChange={(color) => onChange(Number(color) || null)} className="flex gap-0.5">
       {COLORS.map((name, color) => (
-        <Tooltip key={name} content={name}>
-          <RadioGroupItem value={String(color)} aria-label={name} className="grid size-9 cursor-pointer place-items-center hover:bg-accent">
+        <Tooltip key={name} content={t(name)}>
+          <RadioGroupItem value={String(color)} aria-label={t(name)} className="grid size-9 cursor-pointer place-items-center hover:bg-accent">
             {color ? <span style={{ background: `var(--project-${color})` }} className="size-4.5 rounded-full" /> : <Ban aria-hidden="true" className="size-4.5" />}
           </RadioGroupItem>
         </Tooltip>

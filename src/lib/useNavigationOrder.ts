@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import { toast } from '@/components/ui/toast';
+import { t } from '@/lib/i18n';
 
 type Placement = { id: string; side: 'before' | 'after' };
 type Drag = {
@@ -56,7 +57,7 @@ export function useNavigationOrder(scope: string, ids: string[], axis: 'horizont
       setSaved(next);
       return true;
     } catch {
-      toast('Could not save the new order. Try again.', 'error');
+      toast(t('Could not save the new order. Try again.'), 'error');
       return false;
     }
   }

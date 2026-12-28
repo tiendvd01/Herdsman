@@ -21,6 +21,7 @@ import { useUiStore } from '@/stores/useUiStore';
 import { NewSessionChat } from './NewSessionChat';
 import { SessionDetails } from './SessionDetails';
 import { SessionMenu } from './SessionMenu';
+import { t } from '@/lib/i18n';
 
 export function SessionPane({ visible = true }: { visible?: boolean }) {
   const { project, session, folder, view } = useView();
@@ -38,7 +39,7 @@ export function SessionPane({ visible = true }: { visible?: boolean }) {
         {session?.coordinator_id && <CoordinatorCrumb key={session.id} sessionId={session.id} />}
         {session !== undefined && (
           <h1 className="min-w-0 text-lg font-bold">
-            <TruncatedText className="block truncate">{session ? sessionTitle(session) : withoutImageMarks(first ?? '').trim().slice(0, 80) || 'New thread'}</TruncatedText>
+            <TruncatedText className="block truncate">{session ? sessionTitle(session) : withoutImageMarks(first ?? '').trim().slice(0, 80) || t('New thread')}</TruncatedText>
           </h1>
         )}
         {session && <>
@@ -55,8 +56,8 @@ export function SessionPane({ visible = true }: { visible?: boolean }) {
           {project && session === null && <NewSessionChat project={project} visible={visible} />}
           {view === '' && (
             <div className="flex flex-1 flex-col items-center justify-center gap-1 p-8 text-center">
-              <h2 className="text-2xl font-bold">Open a project</h2>
-              <p className="text-sm text-muted-foreground">Use + on the bar above. Agents work in the folder of a project.</p>
+              <h2 className="text-2xl font-bold">{t('Open a project')}</h2>
+              <p className="text-sm text-muted-foreground">{t('Use + on the bar above. Agents work in the folder of a project.')}</p>
             </div>
           )}
         </div>
@@ -118,11 +119,11 @@ function SidebarToggle() {
   const binding = effectiveShortcut('sidebar', useShortcutBindings());
   const open = useUiStore((s) => s.sidebarOpen);
   return (
-    <Tooltip content={<ShortcutHint label={open ? 'Collapse sidebar' : 'Expand sidebar'} kbd={shortcutLabel(binding)} />}>
+    <Tooltip content={<ShortcutHint label={open ? t('Collapse sidebar') : t('Expand sidebar')} kbd={shortcutLabel(binding)} />}>
       <Button
         variant="glass"
         size="icon"
-        aria-label={open ? 'Collapse sidebar' : 'Expand sidebar'}
+        aria-label={open ? t('Collapse sidebar') : t('Expand sidebar')}
         aria-keyshortcuts={shortcutLabel(binding, true)}
         aria-expanded={open}
         onClick={() => toggleSidebar('left')}>

@@ -4,6 +4,7 @@ import { create } from 'zustand';
 import { toast } from '@/components/ui/toast';
 import { api, errMsg } from '@/lib/api';
 import type { UserQuestion } from '@/lib/types';
+import { t } from '@/lib/i18n';
 
 interface QuestionRequest {
   id: string;
@@ -106,7 +107,7 @@ export function useAnswers(sessionId: string, request: QuestionRequest | undefin
   return {
     question, index, count, next,
     /** What the main button does. */
-    action: progress.sending ? 'Sending…' : !last ? 'Next' : count > 1 ? 'Send answers' : 'Send answer',
+    action: progress.sending ? t('Sending…') : !last ? t('Next') : count > 1 ? t('Send answers') : t('Send answer'),
     selected: draft.selected,
     text: draft.text,
     ready: answersOf([question], progress)[question.id].length > 0,

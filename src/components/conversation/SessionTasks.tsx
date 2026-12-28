@@ -13,8 +13,9 @@ import { qk } from '@/lib/queries';
 import type { ActivityStatus, AgentNode, Session } from '@/lib/types';
 import { usePanelStore } from '@/stores/usePanelStore';
 import { useSessionStore, type Item } from '@/stores/useSessionStore';
-import { activityRobot, agentStatusLabel, stepStatus, waitingCalls } from './ActivityTrace';
+import { activityRobot, agentStatusLabel, stepCount, stepStatus, waitingCalls } from './ActivityTrace';
 import { commandTitle, ToolCard } from './ToolCard';
+import { t } from '@/lib/i18n';
 
 type ActivityItem = Extract<Item, { kind: 'activity_status' }>;
 
@@ -46,7 +47,6 @@ function isSubagent(task: Task) {
 
 export const taskName = (task: Task) => isSubagent(task) ? task.label : commandTitle(task.label);
 
-const countLabel = (count: number, name: string) => `${count} ${name}${count === 1 ? '' : 's'}`;
 
 export const terminalTask = (address: string, label: string, status: ActivityStatus): Task =>
   ({ key: `terminal:${address}`, target: address, label, status, terminal: true });
@@ -134,7 +134,7 @@ export function BackgroundCommands({ session, view, idle }: { session: Session; 
   const chips = commands.map((task) => {
     const name = taskName(task);
     return (
-      <Button key={task.key} type="button" variant="secondary" size="xs" className="max-w-60 min-w-0 appear" aria-label={`Background command ${name}`} title={task.agent?.label ?? task.label}
+      <Button key={task.key} type="button" variant="secondary" size="xs" className="max-w-60 min-w-0 appear" aria-label={t('Background command {name}', { name })} title={task.agent?.label ?? task.label}
         onClick={() => usePanelStore.getState().openTask(view, session.id, task)}>
         <SquareTerminal aria-hidden="true" />
         <span className="truncate font-mono font-normal">{name}</span>
@@ -142,7 +142,7 @@ export function BackgroundCommands({ session, view, idle }: { session: Session; 
     );
   });
   return idle ? (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-4 text-sm text-muted-foreground">In background {chips}</div>
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-4 text-sm text-muted-foreground">{t('In background')} {chips}</div>
   ) : chips;
 }
 
@@ -164,7 +164,7 @@ export function TaskView({ session, task: opened }: { session: Session; task: Ta
   const waitingForTurn = agent?.codex && !opened.turnId;
   const model = agent?.model ?? call?.input.model;
   const facts = [
-    call?.input.subagent_type, typeof model === 'string' && modelLabel(model), !!call?.steps && countLabel(call.steps, 'step'),
+    call?.input.subagent_type, typeof model === 'string' && modelLabel(model), !!call?.steps && stepCount(call.steps),
   ].filter((fact) => typeof fact === 'string');
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2 px-3 pb-3">
@@ -176,7 +176,7 @@ export function TaskView({ session, task: opened }: { session: Session; task: Ta
           <Button type="button" variant="secondary" size="xs" className="shrink-0"
             disabled={stop.isPending || stop.isSuccess || turnChanged || waitingForTurn} onClick={() => stop.mutate()}>
             {stop.isPending ? <Spinner /> : <Square />}
-            {stop.isPending ? 'Stopping…' : turnChanged ? 'Reopen task to stop' : waitingForTurn ? 'Waiting for turn…' : stop.isSuccess ? 'Stop requested' : 'Stop'}
+            {stop.isPending ? t('Stopping…') : turnChanged ? t('Reopen task to stop') : waitingForTurn ? t('Waiting for turn…') : stop.isSuccess ? t('Stop requested') : t('Stop')}
           </Button>
         )}
       </div>
@@ -194,7 +194,7 @@ export function TaskView({ session, task: opened }: { session: Session; task: Ta
 /** The state of a task, on its tab. */
 export function TaskIcon({ session, task: opened }: { session: Session; task: Task }) {
   const { task } = useTask(session, opened);
-  return isSubagent(task) ? <StatusDot status={activityRobot[task.status] ?? 'idle'} label={agentStatusLabel[task.status]} />
+  return isSubagent(task) ? <StatusDot status={activityRobot[task.status] ?? 'idle'} label={t(agentStatusLabel[task.status])} />
     : <SquareTerminal aria-hidden="true" className="shrink-0" />;
 }
 

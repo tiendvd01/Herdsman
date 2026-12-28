@@ -33,6 +33,7 @@ import { useDetailsBeside, useDetailsFit, useLayoutWidths, usePanelShows } from 
 import { readProjectOrder, useNavigationOrder } from '@/lib/useNavigationOrder';
 import { cn } from '@/lib/utils';
 import { robotState, useUiStore } from '@/stores/useUiStore';
+import { t } from '@/lib/i18n';
 
 const selectProject = (id: string) => useUiStore.getState().selectProject(id);
 
@@ -88,8 +89,8 @@ export function ProjectBar() {
         setTimeout(focusTabs);
       }
       setAsking(undefined);
-      toast(`Closed “${name}”.`, 'info', {
-        label: 'Undo',
+      toast(t('Closed “{name}”.', { name }), 'info', {
+        label: t('Undo'),
         run: () => void reopenSavedProject(qc, id).catch((error) => toast(errMsg(error), 'error')),
       });
       // Not awaited: every close button stays disabled until this mutation settles.
@@ -126,7 +127,7 @@ export function ProjectBar() {
       {projects.length > 0 && (
         <div className="glass group/scroller min-w-0 rounded-full p-1">
           {/* The selected tab sticks to the edges, so the scroll padding keeps it off a tab that gets the focus. */}
-          <div ref={scroller} role="tablist" aria-label="Open projects" data-project-tabs data-reorder-scroll onKeyDown={moveFocus}
+          <div ref={scroller} role="tablist" aria-label={t('Open projects')} data-project-tabs data-reorder-scroll onKeyDown={moveFocus}
             className="overflow-x-auto rounded-full scroll-px-29 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {/* As wide as the tabs at their minimum width, so that a tab sticks along the whole way. */}
             <div ref={track} className="flex gap-0.5"
@@ -149,9 +150,9 @@ export function ProjectBar() {
       <AddProjectDialog open={addOpen} onOpenChange={useUiStore.getState().setAddProjectOpen} onAdded={selectProject} />
       {asking && (
         <ConfirmDialog open onOpenChange={() => { if (!close.isPending) setAsking(undefined); }} busy={close.isPending}
-          title={`Close project “${asking.project.name}”?`}
-          description={`The project will stay in Herdsman. You can reopen it from Closed projects.${agentsWillStop(asking.agents)}`}
-          confirmLabel="Stop and close"
+          title={t('Close project “{name}”?', { name: asking.project.name })}
+          description={t('The project will stay in Herdsman. You can reopen it from Closed projects.{agents}', { agents: agentsWillStop(asking.agents) })}
+          confirmLabel={t('Stop and close')}
           onConfirm={() => close.mutate(asking.project)}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
@@ -182,7 +183,7 @@ function ProjectTab({ project, selected, tabStop, reorder, sessions, closing, on
 
   return (
     <>
-      <SidebarContextMenu label={`Options for project ${project.name}`} row={
+      <SidebarContextMenu label={t('Options for project {name}', { name: project.name })} row={
         <div {...reorder.row(project.id)} className={cn(reorder.indicator,
           'flex h-7 min-w-28 max-w-60 shrink items-center rounded-full pr-0.5 transition-colors motion-reduce:transition-none hover:bg-accent data-menu-open:bg-accent',
           selected && 'sticky inset-x-0 z-10 bg-selected backdrop-blur-xl hover:bg-selected data-menu-open:bg-selected')}>
@@ -191,8 +192,8 @@ function ProjectTab({ project, selected, tabStop, reorder, sessions, closing, on
               selected ? 'font-semibold' : 'font-medium')}
             onClick={() => selectProject(project.id)}>
             {project.missing ? (
-              <Tooltip content="The project folder no longer exists">
-                <AlertTriangle role="img" aria-label="The project folder no longer exists" className="size-4 shrink-0 text-destructive" />
+              <Tooltip content={t('The project folder no longer exists')}>
+                <AlertTriangle role="img" aria-label={t('The project folder no longer exists')} className="size-4 shrink-0 text-destructive" />
               </Tooltip>
             ) : (
               <ProjectIcon project={project} />
@@ -202,7 +203,7 @@ function ProjectTab({ project, selected, tabStop, reorder, sessions, closing, on
             <Attention states={sessions.map((session) => robotState(session, statuses[session.id], viewed[session.id]))} />
           </button>
           <Button variant="ghost" size="icon-sm" className="size-6 shrink-0 focus-visible:ring-inset focus-visible:ring-offset-0 [&_svg]:size-3"
-            aria-label={`Close project ${project.name}`} tabIndex={tabStop ? 0 : -1} disabled={closing} onClick={() => onClose(project)}>
+            aria-label={t('Close project {name}', { name: project.name })} tabIndex={tabStop ? 0 : -1} disabled={closing} onClick={() => onClose(project)}>
             <X />
           </Button>
         </div>
@@ -212,14 +213,14 @@ function ProjectTab({ project, selected, tabStop, reorder, sessions, closing, on
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
-          <DropdownMenuItem onSelect={() => setRenaming(true)}>Rename</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => setRenaming(true)}>{t('Rename')}</DropdownMenuItem>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
-          <DropdownMenuItem disabled={closing} onSelect={() => onClose(project)}>Close project</DropdownMenuItem>
+          <DropdownMenuItem disabled={closing} onSelect={() => onClose(project)}>{t('Close project')}</DropdownMenuItem>
         </DropdownMenuGroup>
       </SidebarContextMenu>
-      <RenameDialog open={renaming} onOpenChange={setRenaming} title="Rename project" initial={project.name}
+      <RenameDialog open={renaming} onOpenChange={setRenaming} title={t('Rename project')} initial={project.name}
         onSave={async (name) => {
           await api.projectRename(project.id, name);
           void qc.invalidateQueries({ queryKey: qk.projects });
@@ -228,7 +229,7 @@ function ProjectTab({ project, selected, tabStop, reorder, sessions, closing, on
   );
 }
 
-const ATTENTION = { working: 'A thread is working', waiting: 'A thread waits for a background task', error: 'A thread has failed', done: 'A thread has finished' };
+const ATTENTION = { working: 'A thread is working', waiting: 'A thread waits for a background task', error: 'A thread has failed', done: 'A thread has finished' } as const;
 
 /** The most urgent state of the sessions of a project. */
 function Attention({ states }: { states: RobotState[] }) {
@@ -240,9 +241,9 @@ function Attention({ states }: { states: RobotState[] }) {
       {waiting ? (
         <Count attention className="appear">
           <span aria-hidden="true">{waiting}</span>
-          <span className="sr-only">{waiting === 1 ? '1 thread waits for an answer' : `${waiting} threads wait for an answer`}</span>
+          <span className="sr-only">{waiting === 1 ? t('1 thread waits for an answer') : t('{waiting} threads wait for an answer', { waiting })}</span>
         </Count>
-      ) : status && <StatusDot status={status} label={ATTENTION[status]} className="appear" />}
+      ) : status && <StatusDot status={status} label={t(ATTENTION[status])} className="appear" />}
     </span>
   );
 }
@@ -267,21 +268,21 @@ function ClosedProjects({ projects }: { projects: Project[] }) {
   return (
     <Popover open={open} onOpenChange={(next) => { setOpen(next); if (next) setSearch(''); }}>
       <PopoverTrigger asChild>
-        <Button variant="glass" size="icon" className="shrink-0" aria-label="Add or reopen a project" title="Add or reopen a project">
+        <Button variant="glass" size="icon" className="shrink-0" aria-label={t('Add or reopen a project')} title={t('Add or reopen a project')}>
           <Plus />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" aria-label="Closed projects" className="flex max-h-[min(26rem,var(--popup-height))] w-72 flex-col overflow-hidden p-0"
+      <PopoverContent align="start" aria-label={t('Closed projects')} className="flex max-h-[min(26rem,var(--popup-height))] w-72 flex-col overflow-hidden p-0"
         onCloseAutoFocus={(event) => { if (useUiStore.getState().addProjectOpen) event.preventDefault(); }}>
         <div className="shrink-0 border-b border-border p-2">
-          <Input aria-label="Search projects" placeholder="Search projects…" value={search} onChange={(event) => setSearch(event.target.value)} />
+          <Input aria-label={t('Search projects')} placeholder={t('Search projects…')} value={search} onChange={(event) => setSearch(event.target.value)} />
         </div>
         <div className="min-h-0 overflow-y-auto overscroll-contain p-1.5">
-          <h3 className="px-2 py-1 text-xs font-medium text-muted-foreground">Closed projects</h3>
-          {closed.isPending && <p role="status" className="px-2 py-2 text-xs text-muted-foreground">Loading projects…</p>}
-          {closed.isError && <p role="alert" className="px-2 py-2 text-xs text-destructive">Could not load closed projects.</p>}
+          <h3 className="px-2 py-1 text-xs font-medium text-muted-foreground">{t('Closed projects')}</h3>
+          {closed.isPending && <p role="status" className="px-2 py-2 text-xs text-muted-foreground">{t('Loading projects…')}</p>}
+          {closed.isError && <p role="alert" className="px-2 py-2 text-xs text-destructive">{t('Could not load closed projects.')}</p>}
           {reopen.isError && <p role="alert" className="px-2 py-2 text-xs text-destructive">{errMsg(reopen.error)}</p>}
-          {closed.isSuccess && matches.length === 0 && <p className="px-2 py-2 text-xs text-muted-foreground">{query ? 'No matching projects' : 'No closed projects'}</p>}
+          {closed.isSuccess && matches.length === 0 && <p className="px-2 py-2 text-xs text-muted-foreground">{query ? t('No matching projects') : t('No closed projects')}</p>}
           <ul>
             {matches.map((project) => (
               <li key={project.id}>
@@ -298,7 +299,7 @@ function ClosedProjects({ projects }: { projects: Project[] }) {
             setOpen(false);
             useUiStore.getState().setAddProjectOpen(true);
           }}>
-            <Plus data-icon="inline-start" /> Add project
+            <Plus data-icon="inline-start" /> {t('Add project')}
           </Button>
         </div>
       </PopoverContent>
@@ -317,7 +318,7 @@ function DetailsToggle() {
   const before = useRef<HTMLElement | null>(null);
   // They were opened for what was on view then, and beside it they need no opening.
   useEffect(() => useUiStore.getState().setDetailsOver(false), [view, fits]);
-  const label = shown ? 'Hide thread details' : 'Show thread details';
+  const label = shown ? t('Hide thread details') : t('Show thread details');
   return (
     <>
       <Popover open={over} onOpenChange={useUiStore.getState().setDetailsOver}>
@@ -330,7 +331,7 @@ function DetailsToggle() {
           </PopoverAnchor>
         </Tooltip>
         {/* The shortcuts go on working, as beside other details. */}
-        <PopoverContent aria-label="Thread details" data-beside="" sideOffset={10} className="p-0"
+        <PopoverContent aria-label={t('Thread details')} data-beside="" sideOffset={10} className="p-0"
           onOpenAutoFocus={() => { before.current = document.activeElement as HTMLElement | null; }}
           onInteractOutside={(event) => { if (event.target instanceof Element && event.target.closest('[data-details-toggle]')) event.preventDefault(); }}
           onCloseAutoFocus={(event) => {
@@ -354,12 +355,12 @@ function RightPanelToggle() {
   const rightOpen = usePanelShows();
   return (
     // The tooltip lies over the maximize button of the panel, so it must not stay when the mouse goes there.
-    <Tooltip disableHoverableContent content={<ShortcutHint label={rightOpen ? 'Hide side panel' : 'Show side panel'} kbd={shortcutLabel(binding)} />}>
+    <Tooltip disableHoverableContent content={<ShortcutHint label={rightOpen ? t('Hide side panel') : t('Show side panel')} kbd={shortcutLabel(binding)} />}>
       <Button
         variant="glass"
         size="icon"
         className={cn('shrink-0', rightOpen && 'text-tint')}
-        aria-label={rightOpen ? 'Hide side panel' : 'Show side panel'}
+        aria-label={rightOpen ? t('Hide side panel') : t('Show side panel')}
         aria-keyshortcuts={shortcutLabel(binding, true)}
         aria-expanded={rightOpen}
         onClick={() => toggleSidebar('right')}>

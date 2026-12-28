@@ -9,6 +9,7 @@ import { useState, type ComponentProps, type ReactNode } from 'react';
 import { GitHubAvatar } from './GitHubAvatar';
 import { GitHubDetailLink, GitHubDetailMarkdown } from './GitHubDetailMarkdown';
 import { byDate, GitHubEventLine, GitHubTimeline, TimelineAuthor, TimelineEntry, useGitHubEvents } from './GitHubTimeline';
+import { language, t, translated, type Text } from '@/lib/i18n';
 
 type CheckRun = { id: string; name?: string; context?: string; status?: string; state?: string; conclusion?: string | null; detailsUrl?: string; targetUrl?: string };
 type Step = { number: number; name: string; status: string; conclusion: string | null };
@@ -63,7 +64,7 @@ export function usePullRequestActivity(repository: string, number: number, accou
         });
         const fresh = await invoke<PullRequestActivity>('pull_request_detail', { repository, number, account, description });
         signal.throwIfAborted();
-        if (!fresh) throw { code: 'unavailable', message: 'Details are unavailable.' };
+        if (!fresh) throw { code: 'unavailable', message: t('Details are unavailable.') };
         const old = client.getQueryData<Part<PullRequestActivity>>(key)?.data;
         const previousCi = fresh.headSha === old?.headSha ? old : undefined;
         const workflows = keepWhileOffline(fresh.workflows, previousCi?.workflows);
@@ -103,13 +104,13 @@ export function PullRequestStatusChip({ value, variant, icon: Icon, avatar }: { 
     <Badge variant={variant} className="h-auto min-h-5 min-w-0 max-w-full shrink font-sans font-medium whitespace-normal">
       {avatar}
       <Icon aria-hidden="true" />
-      <span className="min-w-0 wrap-anywhere">{value}</span>
+      <span className="min-w-0 wrap-anywhere">{translated(value)}</span>
     </Badge>
   );
 }
 
 type Chip = ComponentProps<typeof PullRequestStatusChip>;
-const statuses: Record<string, Chip> = {
+const statuses: Record<string, Chip & { value: Text }> = {
   success: { value: 'Passed', variant: 'success', icon: Check },
   failure: { value: 'Failed', variant: 'danger', icon: X },
   in_progress: { value: 'Running', variant: 'info', icon: LoaderCircle },
@@ -149,14 +150,14 @@ export function Disclosure({ summary, startsOpen = false, onToggle, children }: 
 }
 
 function PartMessage({ error }: { error: ApiError }) {
-  const message = error.code === 'access' ? 'GitHub permissions do not allow access to this section.' : error.message;
+  const message = error.code === 'access' ? t('GitHub permissions do not allow access to this section.') : error.message;
   return <Alert variant={error.code === 'offline' ? 'default' : 'destructive'}><AlertDescription>{message}</AlertDescription></Alert>;
 }
 
 function SectionMessage({ query, loading = query.isPending, children }: { query: ActivityQuery; loading?: boolean; children: ReactNode }) {
   return (
     <>
-      {loading && <p role="status" className="text-sm text-muted-foreground">Loading details…</p>}
+      {loading && <p role="status" className="text-sm text-muted-foreground">{t('Loading details…')}</p>}
       {query.data?.error && <PartMessage error={query.data.error} />}
       {children}
     </>
@@ -166,7 +167,7 @@ function SectionMessage({ query, loading = query.isPending, children }: { query:
 export function PullRequestActivityFeedback({ query }: { query: ActivityQuery }) {
   return query.isError && (
     <Alert>
-      <AlertDescription>{query.data?.data ? 'Showing last known details. ' : ''}{errMsg(query.error)}</AlertDescription>
+      <AlertDescription>{query.data?.data ? t('Showing last known details. ') : ''}{errMsg(query.error)}</AlertDescription>
     </Alert>
   );
 }
@@ -186,7 +187,7 @@ function JobProgress({ job }: { job: Job }) {
         {current >= 0 && <span className="min-w-0 wrap-anywhere text-muted-foreground">{steps[current].name} ({current + 1}/{steps.length})</span>}
       </>
     }>
-      {steps.length === 0 && <p className="text-xs text-muted-foreground">Step details have not been reported.</p>}
+      {steps.length === 0 && <p className="text-xs text-muted-foreground">{t('Step details have not been reported.')}</p>}
       <ol className="flex flex-col divide-y divide-border">
         {steps.map((step) => (
           <li key={step.number} className="flex min-w-0 flex-wrap items-center gap-2 py-1.5 text-xs first:pt-0 last:pb-0" aria-current={step.status === 'in_progress' ? 'step' : undefined}>
@@ -205,38 +206,38 @@ export function PullRequestCi({ query, previousCommit }: { query: ActivityQuery;
   const workflows = activity?.workflows.data ?? [];
   return (
     <SectionMessage query={query}>
-      {previousCommit && <p className="text-sm">The CI details below are for a previous commit.</p>}
+      {previousCommit && <p className="text-sm">{t('The CI details below are for a previous commit.')}</p>}
       {activity?.checks.error && <PartMessage error={activity.checks.error} />}
       {activity?.workflows.error && <PartMessage error={activity.workflows.error} />}
       {(activity?.checks.error && checks.length > 0 || activity?.workflows.error && workflows.length > 0) && (
-        <p className="text-xs text-muted-foreground">Some CI details are from the last successful refresh.</p>
+        <p className="text-xs text-muted-foreground">{t('Some CI details are from the last successful refresh.')}</p>
       )}
       {activity && !activity.checks.error && !activity.workflows.error && checks.length === 0 && workflows.length === 0 && (
-        <p className="text-sm text-muted-foreground">No CI has been reported for this commit.</p>
+        <p className="text-sm text-muted-foreground">{t('No CI has been reported for this commit.')}</p>
       )}
-      {(checks.length > 0 || workflows.length > 0) && <p className="text-xs text-muted-foreground">Commit {activity?.headSha.slice(0, 7)}</p>}
+      {(checks.length > 0 || workflows.length > 0) && <p className="text-xs text-muted-foreground">{t('Commit {headSha}', { headSha: activity?.headSha.slice(0, 7) ?? '' })}</p>}
       {workflows.map((run) => (
         <Disclosure key={`${activity?.headSha}:${run.id}:${run.run_attempt}`} summary={
           <>
             <span className="min-w-0 wrap-anywhere font-medium">{run.name}</span>
-            <Badge>Attempt {run.run_attempt}</Badge>
+            <Badge>{t('Attempt {runattempt}', { runattempt: run.run_attempt })}</Badge>
             <PullRequestStatusChip {...chipFor(run.status, run.conclusion)} />
           </>
         }>
-          <GitHubDetailLink url={run.html_url}>Open workflow run</GitHubDetailLink>
+          <GitHubDetailLink url={run.html_url}>{t('Open workflow run')}</GitHubDetailLink>
           {run.jobs.error && <PartMessage error={run.jobs.error} />}
-          {run.jobs.error && run.jobs.data && <p className="text-xs text-muted-foreground">Showing last known jobs.</p>}
-          {!run.jobs.error && !run.jobs.data?.length && <p className="text-xs text-muted-foreground">Jobs have not been reported for this attempt.</p>}
+          {run.jobs.error && run.jobs.data && <p className="text-xs text-muted-foreground">{t('Showing last known jobs.')}</p>}
+          {!run.jobs.error && !run.jobs.data?.length && <p className="text-xs text-muted-foreground">{t('Jobs have not been reported for this attempt.')}</p>}
           {run.jobs.data?.map((job) => <JobProgress key={job.id} job={job} />)}
         </Disclosure>
       ))}
       {checks.length > 0 && (
-        <Disclosure summary={<span>Checks ({checks.length})</span>}>
+        <Disclosure summary={<span>{t('Checks ({count})', { count: checks.length })}</span>}>
           {checks.map((check) => (
             <div key={check.id} className="flex flex-wrap items-center gap-2 border-b border-border pb-2 text-xs last:border-b-0 last:pb-0">
-              <span className="min-w-0 flex-1 wrap-anywhere">{check.name || check.context || 'Unnamed check'}</span>
+              <span className="min-w-0 flex-1 wrap-anywhere">{check.name || check.context || t('Unnamed check')}</span>
               <PullRequestStatusChip {...chipFor(check.status || check.state, check.conclusion)} />
-              <GitHubDetailLink url={check.detailsUrl || check.targetUrl}>Open check</GitHubDetailLink>
+              <GitHubDetailLink url={check.detailsUrl || check.targetUrl}>{t('Open check')}</GitHubDetailLink>
             </div>
           ))}
         </Disclosure>
@@ -250,9 +251,9 @@ export function Metadata({ author, date }: { author?: GitHubActor | null; date?:
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
       <span className="flex min-w-0 items-center gap-1.5">
         <GitHubAvatar avatarUrl={author?.avatarUrl} className="size-5" />
-        <span className="min-w-0 wrap-anywhere">{author?.login || 'Unknown author'}</span>
+        <span className="min-w-0 wrap-anywhere">{author?.login || t('Unknown author')}</span>
       </span>
-      {date && <time dateTime={date}>{new Date(date).toLocaleString('en')}</time>}
+      {date && <time dateTime={date}>{new Date(date).toLocaleString(language())}</time>}
     </div>
   );
 }
@@ -289,11 +290,11 @@ export function PullRequestTimeline({ query, account, repository, number, commen
         key: thread.id, createdAt: at, news: isNews(at, last?.author?.login),
         show: (mark?: string) => <>
           <TimelineAuthor author={first?.author} at={first?.createdAt} mark={mark} note={<>
-            <span className={cn('min-w-0 wrap-anywhere', thread.path && 'font-mono')}>{thread.path || 'Review thread'}{line ? `:${line}` : ''}</span>
-            <Badge variant={thread.isResolved ? 'success' : 'warn'}>{thread.isResolved ? 'Resolved' : 'Unresolved'}</Badge>
-            {thread.isOutdated && <Badge>Outdated</Badge>}
+            <span className={cn('min-w-0 wrap-anywhere', thread.path && 'font-mono')}>{thread.path || t('Review thread')}{line ? `:${line}` : ''}</span>
+            <Badge variant={thread.isResolved ? 'success' : 'warn'}>{thread.isResolved ? t('Resolved') : t('Unresolved')}</Badge>
+            {thread.isOutdated && <Badge>{t('Outdated')}</Badge>}
           </>} />
-          {first ? <GitHubDetailMarkdown body={first.body} /> : <p className="text-xs text-muted-foreground">No comments are available for this thread.</p>}
+          {first ? <GitHubDetailMarkdown body={first.body} /> : <p className="text-xs text-muted-foreground">{t('No comments are available for this thread.')}</p>}
           {replies.map((comment) => (
             <article key={comment.id} className="flex min-w-0 flex-col gap-2 border-t border-border pt-3">
               <TimelineAuthor author={comment.author} at={comment.createdAt} />
@@ -319,21 +320,21 @@ export function PullRequestTimeline({ query, account, repository, number, commen
   ].sort(byDate);
   return (
     <section aria-labelledby="pr-timeline-title" className="flex min-w-0 flex-col gap-3">
-      <h3 id="pr-timeline-title" className="flex items-center gap-2 text-sm font-semibold"><MessageSquareText aria-hidden="true" className="size-4" />Activity</h3>
+      <h3 id="pr-timeline-title" className="flex items-center gap-2 text-sm font-semibold"><MessageSquareText aria-hidden="true" className="size-4" />{t('Activity')}</h3>
       <SectionMessage query={query}>
         {activity?.threads.error && <PartMessage error={activity.threads.error} />}
         {activity?.reviews.error && <PartMessage error={activity.reviews.error} />}
         {(activity?.threads.error && threads.length > 0 || activity?.reviews.error && reviews.length > 0) && (
-          <p className="text-xs text-muted-foreground">Some review comments are from the last successful refresh.</p>
+          <p className="text-xs text-muted-foreground">{t('Some review comments are from the last successful refresh.')}</p>
         )}
-        {events.isError && <p className="text-xs text-muted-foreground">Only reviews and comments are shown. {errMsg(events.error)}</p>}
+        {events.isError && <p className="text-xs text-muted-foreground">{t('Only reviews and comments are shown. {error}', { error: errMsg(events.error) })}</p>}
         {activity && !events.isPending && !activity.threads.error && !activity.reviews.error && timeline.length === 0 && (
-          <p className="text-sm text-muted-foreground">Nothing has happened yet.</p>
+          <p className="text-sm text-muted-foreground">{t('Nothing has happened yet.')}</p>
         )}
         {timeline.length > 0 && (
           <GitHubTimeline start={start && timeline.findIndex(({ news }) => news)}>
             {timeline.map(({ key, news, line, show }) => {
-              const mark = news && start?.unread ? 'New' : undefined;
+              const mark = news && start?.unread ? t('New') : undefined;
               return <TimelineEntry key={key} line={line} mark={mark}>{show(mark)}</TimelineEntry>;
             })}
           </GitHubTimeline>
@@ -346,11 +347,11 @@ export function PullRequestTimeline({ query, account, repository, number, commen
 export function PullRequestDescription({ query, body }: { query: ActivityQuery; body?: string }) {
   return (
     <section aria-labelledby="pr-description-title" className="flex min-w-0 flex-col gap-3">
-      <h3 id="pr-description-title" className="flex items-center gap-2 text-sm font-semibold"><FileText aria-hidden="true" className="size-4" />Description</h3>
+      <h3 id="pr-description-title" className="flex items-center gap-2 text-sm font-semibold"><FileText aria-hidden="true" className="size-4" />{t('Description')}</h3>
       <SectionMessage query={query} loading={query.isPending && body === undefined}>
         {body !== undefined && (body.trim()
           ? <GitHubDetailMarkdown body={body} />
-          : <p className="text-sm text-muted-foreground">This pull request has no description.</p>)}
+          : <p className="text-sm text-muted-foreground">{t('This pull request has no description.')}</p>)}
       </SectionMessage>
     </section>
   );

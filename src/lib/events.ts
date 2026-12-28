@@ -16,10 +16,11 @@ import { IS_MAC } from './platform';
 import { qk, sessionListQuery } from './queries';
 import { folderName, sessionFolder, sessionPlace } from './sessions';
 import type { AgentEvent, Session, SessionStatus } from './types';
+import { t, translated, type Text } from '@/lib/i18n';
 
 const { eventDisposition } = runtimeContract(contract);
 
-const NOTIFY: Partial<Record<SessionStatus, string>> = {
+const NOTIFY: Partial<Record<SessionStatus, Text>> = {
   blocked: 'Agent needs your input',
   error: 'Agent hit an error',
 };
@@ -40,7 +41,7 @@ async function completionTitle(sessionId: string, title?: string | null) {
     const session = await api.sessionGet(sessionId).catch(() => null);
     if (session?.title?.trim()) return session.title;
   }
-  return 'Thread';
+  return t('Thread');
 }
 
 /** Whether the user sees this session: in the centre, or as a side chat in the side panel. */
@@ -85,13 +86,13 @@ export function useBackendEvents() {
         if (typeof session_id !== 'string' || !session_id
             || (delivery_id !== undefined && (typeof delivery_id !== 'string' || !store.sessions[session_id]))) return;
         const verified: AgentEvent[] = [];
-        const invalidMessage = 'The agent sent an invalid message. Reconnect or restart the agent.';
+        const invalidMessage = t('The agent sent an invalid message. Reconnect or restart the agent.');
         let contractError = Array.isArray(events) ? undefined : invalidMessage;
         for (const event of Array.isArray(events) ? events : []) {
           const disposition = eventDisposition(event);
           if (disposition === 'invalid' || disposition === 'unsupported') {
             contractError = disposition === 'unsupported'
-              ? 'This thread contains an unsupported required update. Update Herdsman to continue.'
+              ? t('This thread contains an unsupported required update. Update Herdsman to continue.')
               : invalidMessage;
             break;
           }
@@ -123,7 +124,7 @@ export function useBackendEvents() {
           queryKey: ['session', session_id],
           queryFn: () => api.sessionGet(session_id),
           retry: false,
-        }).then((session) => session.title ?? 'Thread', () => 'Thread');
+        }).then((session) => session.title ?? t('Thread'), () => t('Thread'));
         if (
           (state === 'idle' || kind === 'turn_complete') && seq !== undefined && ts !== undefined && ts >= performance.timeOrigin
           && seq > (notifiedTurns.get(session_id) ?? 0)
@@ -132,11 +133,11 @@ export function useBackendEvents() {
           if (ui.completionNotifications) {
             const sound = ui.completionSound ? (IS_MAC ? 'Tink' : 'message-new-instant') : undefined;
             void completionTitle(session_id, completion?.title)
-              .then((title) => notify('Agent finished', title, sound, session_id)).catch(console.error);
+              .then((title) => notify(t('Agent finished'), title, sound, session_id)).catch(console.error);
           }
         }
-        const title = asks ? 'Agent has a question'
-          : state === 'error' && kind === 'stopped_by_restart' ? 'Agent stopped when hc restarted' : NOTIFY[state];
+        const title = asks ? t('Agent has a question')
+          : state === 'error' && kind === 'stopped_by_restart' ? t('Agent stopped when hc restarted') : NOTIFY[state] && t(NOTIFY[state]);
         if (title && (asks || prev !== state) && (!document.hasFocus() || !isOnView(session_id))) {
           void sessionTitle().then((body) => notify(title, body, undefined, session_id)).catch(console.error);
         }
@@ -157,10 +158,11 @@ export function useBackendEvents() {
       }),
       listen('sessions:changed', refreshSessions),
       listen<{ branch: string; reason: 'merged' | 'unused' }>('worktree:deleted', ({ payload: { branch, reason } }) => {
-        const text = `Deleted the worktree of ${branch}, because ${reason === 'merged' ? 'its pull request is merged' : 'no thread used it for a while'}. The branch stays.`;
+        const text = reason === 'merged' ? t('Deleted the worktree of {branch}, because its pull request is merged. The branch stays.', { branch })
+          : t('Deleted the worktree of {branch}, because no thread used it for a while. The branch stays.', { branch });
         toast(text);
         // It is mostly deleted while nobody looks, and the toast goes after some seconds.
-        if (!document.hasFocus()) void notify('Worktree deleted', text).catch(console.error);
+        if (!document.hasFocus()) void notify(t('Worktree deleted'), text).catch(console.error);
       }),
       listen<{ id: string | null; step: StartStep | WakeStep } & StepState>('session:starting', ({ payload: { id, step, state, detail } }) => {
         const ui = useUiStore.getState();
@@ -169,13 +171,13 @@ export function useBackendEvents() {
         // Otherwise the ID names a session whose agent starts again.
         else if (id && step !== 'name' && step !== 'fetch' && step !== 'worktree') ui.setWakeStep(id, step, { state, detail });
         // The chat gives way to the session soon after.
-        if (state === 'warning') toast(detail);
+        if (state === 'warning') toast(translated(detail));
       }),
       listen<{ folder: string; name: string; error: string; address?: string }>('setup:failed', ({ payload }) => {
         const { folder, name, error, address } = payload;
         const tell = (session?: Session) => toast(
-          `“${name}” failed in ${session ? sessionPlace(session) : folderName(folder)}. ${error}`, 'error',
-          session && address ? { label: 'Show terminal', run: () => {
+          t('“{name}” failed in {place}. {error}', { name, place: session ? sessionPlace(session) : folderName(folder), error: translated(error) }), 'error',
+          session && address ? { label: t('Show terminal'), run: () => {
             usePanelStore.getState().showTerminal(sessionFolder(session), address);
             void openSession(qc, session).catch(console.error);
           } } : undefined,

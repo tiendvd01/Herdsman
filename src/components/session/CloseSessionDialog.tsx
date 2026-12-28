@@ -13,6 +13,7 @@ import { isLastInWorktree, sessionFolder, sessionPlace, sessionTitle, useLiveSta
 import type { Session } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { useUiStore } from '@/stores/useUiStore';
+import { rich, t } from '@/lib/i18n';
 
 export function CloseSessionDialog() {
   const closing = useUiStore((s) => s.closeRequest);
@@ -83,15 +84,16 @@ function Question({ session, deleting, worker }: { session: Session; deleting: b
   return (
     <ConfirmDialog open onOpenChange={dismiss} destructive={deleting || deleteWorktree}
       busy={close.isPending || (deleteWorktree && dirty.isFetching) || branch.isFetching}
-      title={`${deleting ? 'Delete' : 'Settle'} “${sessionTitle(session)}”?`}
+      title={deleting ? t('Delete “{title}”?', { title: sessionTitle(session) }) : t('Settle “{title}”?', { title: sessionTitle(session) })}
       description={[
-        active && `The agent ${state === 'blocked' ? 'waits for your answer' : session.waiting ? 'waits for a background task' : 'is working'} and will be stopped.`,
-        activeAside > 0 && (activeAside === 1 ? 'A side chat is still going on and ends too.' : `${activeAside} side chats are still going on and end too.`),
-        last && !worker && 'No other thread works in this worktree.',
-        worker ? 'Its thread, worktree and branch are deleted, and you cannot undo it.' : deleting ? 'The thread and its side chats are deleted from Herdsman, and you cannot undo it. The agent keeps its own transcript.'
-          : session.title && 'The thread stays in Settled, where a message continues it.',
+        active && (state === 'blocked' ? t('The agent waits for your answer and will be stopped.')
+          : session.waiting ? t('The agent waits for a background task and will be stopped.') : t('The agent is working and will be stopped.')),
+        activeAside > 0 && (activeAside === 1 ? t('A side chat is still going on and ends too.') : t('{activeAside} side chats are still going on and end too.', { activeAside })),
+        last && !worker && t('No other thread works in this worktree.'),
+        worker ? t('Its thread, worktree and branch are deleted, and you cannot undo it.') : deleting ? t('The thread and its side chats are deleted from Herdsman, and you cannot undo it. The agent keeps its own transcript.')
+          : session.title && t('The thread stays in Settled, where a message continues it.'),
       ].filter(Boolean).join(' ')}
-      confirmLabel={worker ? 'Delete worker' : deleting ? deleteWorktree ? 'Delete thread and worktree' : 'Delete thread' : deleteWorktree ? 'Settle and delete worktree' : active || activeAside ? 'Stop and settle' : 'Settle thread'}
+      confirmLabel={worker ? t('Delete worker') : deleting ? deleteWorktree ? t('Delete thread and worktree') : t('Delete thread') : deleteWorktree ? t('Settle and delete worktree') : active || activeAside ? t('Stop and settle') : t('Settle thread')}
       onConfirm={() => close.mutate()}
       onCloseAutoFocus={(event) => {
         event.preventDefault();
@@ -100,32 +102,33 @@ function Question({ session, deleting, worker }: { session: Session; deleting: b
         if (target instanceof HTMLElement) target.focus();
         else focusNewSession();
       }}>
-      {ending.length > 0 && <p className="text-sm">These terminals end too: <span className="font-medium">{ending.join(', ')}</span></p>}
+      {ending.length > 0 && <p className="text-sm">{t('These terminals end too:')} <span className="font-medium">{ending.join(', ')}</span></p>}
       {(last || worker) && (
         <div className="flex flex-col gap-2 text-xs">
           {!worker && (
             <label className="flex items-center gap-2">
               <Checkbox checked={checked} disabled={close.isPending} onChange={(event) => setChosen(event.target.checked)} />
-              <span className="min-w-0 wrap-anywhere">Also delete the worktree of <span className="font-mono">{place}</span>. The branch stays.</span>
+              <span className="min-w-0 wrap-anywhere">{rich('Also delete the worktree of {branch}. The branch stays.', { branch: <span className="font-mono">{place}</span> })}</span>
             </label>
           )}
           {deleteWorktree && dirty.isError && <p role="alert" className="text-destructive">{errMsg(dirty.error)}</p>}
-          {branch.isError && <p role="alert" className="text-destructive">The branch stays. {errMsg(branch.error)}</p>}
+          {branch.isError && <p role="alert" className="text-destructive">{t('The branch stays. {error}', { error: errMsg(branch.error) })}</p>}
           {lostFiles.length + lostCommits.length > 0 && (
             <div role="alert" className="flex flex-col gap-3 rounded-xl bg-code p-3">
               {lostFiles.length > 0 && (
-                <Lost className="font-mono" title={lostFiles.length === 1 ? 'This file has uncommitted changes that will be lost:'
-                  : `These ${lostFiles.length} files have uncommitted changes that will be lost:`}>{lostFiles}</Lost>
+                <Lost className="font-mono" title={lostFiles.length === 1 ? t('This file has uncommitted changes that will be lost:')
+                  : t('These {count} files have uncommitted changes that will be lost:', { count: lostFiles.length })}>{lostFiles}</Lost>
               )}
               {lostCommits.length > 0 && (
-                <Lost title={lostCommits.length === 1 ? 'This commit is only on its branch and will be lost:'
-                  : `These ${lostCommits.length} commits are only on its branch and will be lost:`}>{lostCommits}</Lost>
+                <Lost title={lostCommits.length === 1 ? t('This commit is only on its branch and will be lost:')
+                  : t('These {count} commits are only on its branch and will be lost:', { count: lostCommits.length })}>{lostCommits}</Lost>
               )}
             </div>
           )}
           {branch.data && dirty.data && !lostFiles.length && !lostCommits.length && (
             <p className="text-muted-foreground">
-              Nothing is lost: {merged ? <><span className="font-mono text-foreground">{place}</span> was merged in #{pull?.number}.</> : 'its commits are on another branch too.'}
+              {merged ? rich('Nothing is lost: {branch} was merged in #{number}.', { branch: <span className="font-mono text-foreground">{place}</span>, number: pull?.number })
+                : t('Nothing is lost: its commits are on another branch too.')}
             </p>
           )}
         </div>

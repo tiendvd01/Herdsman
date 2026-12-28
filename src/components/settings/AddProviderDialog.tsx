@@ -9,6 +9,7 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { api, errMsg } from '@/lib/api';
 import { ENGINE_LABEL, loadProviders, useProviderStore } from '@/stores/useProviderStore';
 import { ColorPicker } from './providerSettings';
+import { t } from '@/lib/i18n';
 
 const ENGINES = ['claude', 'codex'] as const;
 
@@ -43,12 +44,12 @@ export function AddProviderDialog({ onClose, onCloseAutoFocus }: {
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
-        <DialogHeader title="Add provider" description="Another account of Claude or Codex, with settings of its own." />
+        <DialogHeader title={t('Add provider')} description={t('Another account of Claude or Codex, with settings of its own.')} />
         <form className="flex flex-col gap-4" onSubmit={(event) => {
           event.preventDefault();
           if (name.trim() && !add.isPending) add.mutate();
         }}>
-          <RadioGroup aria-label="Agent" orientation="horizontal" value={engine} onValueChange={(value) => setEngine(value as typeof engine)} className="flex gap-2">
+          <RadioGroup aria-label={t('Agent')} orientation="horizontal" value={engine} onValueChange={(value) => setEngine(value as typeof engine)} className="flex gap-2">
             {ENGINES.map((value) => (
               <RadioGroupItem key={value} value={value} aria-label={ENGINE_LABEL[value]}
                 className="flex flex-1 cursor-pointer items-center gap-2 rounded-xl bg-surface p-3 text-sm font-medium text-foreground hover:bg-accent aria-checked:font-semibold">
@@ -57,26 +58,26 @@ export function AddProviderDialog({ onClose, onCloseAutoFocus }: {
             ))}
           </RadioGroup>
           <div className="flex flex-col gap-2">
-            <Label htmlFor="provider-name">Name</Label>
-            <Input id="provider-name" autoFocus maxLength={40} placeholder="Personal" value={name} onChange={(event) => { setName(event.target.value); add.reset(); }} />
+            <Label htmlFor="provider-name">{t('Name')}</Label>
+            <Input id="provider-name" autoFocus maxLength={40} placeholder={t('Personal')} value={name} onChange={(event) => { setName(event.target.value); add.reset(); }} />
           </div>
           <div className="flex flex-col gap-2">
-            <span aria-hidden="true" className="text-sm font-medium">Color</span>
+            <span aria-hidden="true" className="text-sm font-medium">{t('Color')}</span>
             <ColorPicker value={color} onChange={setColor} />
           </div>
           <div className="flex flex-col gap-2">
-            <Label htmlFor="provider-folder">Config folder</Label>
+            <Label htmlFor="provider-folder">{t('Config folder')}</Label>
             <Input id="provider-folder" aria-describedby="provider-folder-hint" className="font-mono" spellCheck={false} placeholder={`~/.${engine}-personal`} value={home}
               onChange={(event) => { setFolder(event.target.value); add.reset(); }} />
             <p id="provider-folder-hint" className="text-xs text-muted-foreground">
-              {folder?.trim() === '' ? `Without a folder it shares the sign-in, the settings and the conversations of the default folder of ${ENGINE_LABEL[engine]}.`
-                : 'Herdsman creates the folder, and it cannot be changed later. The global instructions, skills, MCP servers and permissions of the default folder do not apply in it. Leave the field empty to share the default folder and its sign-in.'}
+              {folder?.trim() === '' ? t('Without a folder it shares the sign-in, the settings and the conversations of the default folder of {ENGINELABEL}.', { ENGINELABEL: ENGINE_LABEL[engine] })
+                : t('Herdsman creates the folder, and it cannot be changed later. The global instructions, skills, MCP servers and permissions of the default folder do not apply in it. Leave the field empty to share the default folder and its sign-in.')}
             </p>
           </div>
           {add.isError && <Alert variant="destructive"><AlertDescription className="wrap-anywhere">{errMsg(add.error)}</AlertDescription></Alert>}
           <DialogFooter>
-            <Button variant="outline" onClick={() => onClose()}>Cancel</Button>
-            <Button type="submit" disabled={!name.trim() || add.isPending}>{add.isPending ? 'Adding…' : 'Add provider'}</Button>
+            <Button variant="outline" onClick={() => onClose()}>{t('Cancel')}</Button>
+            <Button type="submit" disabled={!name.trim() || add.isPending}>{add.isPending ? t('Adding…') : t('Add provider')}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

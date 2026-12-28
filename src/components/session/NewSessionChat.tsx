@@ -21,6 +21,7 @@ import { chatProvider, ENGINE_LABEL, isOn, TURN_ON, useProviderStore } from '@/s
 import { NEW_SESSION, useUiStore, type NewSession } from '@/stores/useUiStore';
 import { STARTING } from './StartSteps';
 import { BasePicker, PlaceLabel, PlacePicker, usePlace } from './PlacePicker';
+import { t } from '@/lib/i18n';
 
 /** What the user last chose for this provider: in the project when it keeps something, as `preference` in src-tauri/src/store.rs. */
 const useSaved = ({ id, engine }: Provider, choice: 'model' | 'permission_mode' | 'reasoning_effort', projectId?: string) => {
@@ -47,8 +48,8 @@ function Chat({ chat, project, visible = true }: { chat: string; project: Projec
   const provider = chatProvider(providers, chosen.provider, useUiStore((s) => s.lastProviders[project.id]));
   const { engine } = provider;
   const usable = isOn(provider);
-  const cannotStart = usable ? undefined : !providers.some(isOn) ? TURN_ON
-    : `${provider.name} ${provider.removed ? 'was removed' : 'is turned off'}. Pick another provider.`;
+  const cannotStart = usable ? undefined : !providers.some(isOn) ? t(TURN_ON)
+    : provider.removed ? t('{name} was removed. Pick another provider.', { name: provider.name }) : t('{name} is turned off. Pick another provider.', { name: provider.name });
   const [picking, setPicking] = useState(false);
   const [pickingBase, setPickingBase] = useState(false);
   const where = usePlace(project.id, chosen.place, pickingBase);
@@ -91,14 +92,14 @@ function Chat({ chat, project, visible = true }: { chat: string; project: Projec
   return (
     <div data-slot="chat" className="flex min-h-0 flex-1 flex-col">
       {/* In a low window the herd goes, so that the text and the message box keep their place. */}
-      {starting ? <MessageList sessionId={chat} visible={visible} besideDetails={besideDetails} working={false} starting={{ label: STARTING, steps: chosen.steps }} agentName={ENGINE_LABEL[engine] ?? 'Agent'} />
+      {starting ? <MessageList sessionId={chat} visible={visible} besideDetails={besideDetails} working={false} starting={{ label: t(STARTING), steps: chosen.steps }} agentName={ENGINE_LABEL[engine] ?? t('Agent')} />
       : <div className="@container-[size] flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-6 py-4 text-center">
         <div className="mb-3 hidden items-end [@container(min-height:13rem)]:flex">
           <StatusDot status="idle" label="" className="-mr-2 size-12" />
           <StatusDot status="idle" label="" className="z-10 size-18" />
           <StatusDot status="idle" label="" className="-ml-2 size-12" />
         </div>
-        <h2 className="text-xl leading-tight font-bold text-balance [@container(min-height:13rem)]:text-[29px]">What do you want to work on?</h2>
+        <h2 className="text-xl leading-tight font-bold text-balance [@container(min-height:13rem)]:text-[29px]">{t('What do you want to work on?')}</h2>
         <p className="mt-1 max-w-full truncate text-sm text-muted-foreground">{project.name}</p>
       </div>}
       <OverMessages>
@@ -107,16 +108,16 @@ function Chat({ chat, project, visible = true }: { chat: string; project: Projec
           {cannotStart && !project.missing && <p role="status" className="text-destructive">{cannotStart}</p>}
           {catalog.isError && usable && !project.missing && (
             <div className="flex items-center gap-2 text-muted-foreground">
-              <span role="status">Could not load models. You can use the agent default.</span>
-              <Button variant="ghost" size="xs" disabled={starting} onClick={() => void catalog.refetch()}>Retry</Button>
+              <span role="status">{t('Could not load models. You can use the agent default.')}</span>
+              <Button variant="ghost" size="xs" disabled={starting} onClick={() => void catalog.refetch()}>{t('Retry')}</Button>
             </div>
           )}
-          {project.missing ? <p role="status" className="text-destructive">The project folder no longer exists.</p>
+          {project.missing ? <p role="status" className="text-destructive">{t('The project folder no longer exists.')}</p>
             : !inProject && !picking && !pickingBase && !starting && (
               <p role="status" className={cn('break-words', where.problem ? 'text-destructive' : 'text-muted-foreground')}>{where.hint}</p>
             )}
         </div>
-        <Composer visible={visible} disabled={starting} agentName={ENGINE_LABEL[engine] ?? 'Agent'}
+        <Composer visible={visible} disabled={starting} agentName={ENGINE_LABEL[engine] ?? t('Agent')}
           place={starting ? <PlaceLabel icon={inProject ? Folder : GitBranch} label={chosen.steps.worktree?.detail || where.label} /> : <>
             <PlacePicker where={where} disabled={project.missing} open={picking} onOpenChange={setPicking} onChange={(place) => choose({ place })} />
             <BasePicker where={where} disabled={project.missing} open={pickingBase} onOpenChange={setPickingBase} onChange={(place) => choose({ place })} />

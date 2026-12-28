@@ -11,13 +11,14 @@ import { accountAvatar, GitHubAvatar } from '@/components/layout/GitHubAvatar';
 import { api, errMsg, type GitHubAccount } from '@/lib/api';
 import { useUiStore } from '@/stores/useUiStore';
 import { GROUP, Row } from './Row';
+import { t } from '@/lib/i18n';
 
 const automatic = ':automatic';
 
 function usage({ login, repositories }: GitHubAccount, picked: string | null) {
-  if (picked) return login === picked ? 'Used for every repository' : 'Not used';
-  if (!repositories) return 'GitHub did not say which repositories it can open';
-  return repositories.length > 0 ? `Used for ${repositories.join(', ')}` : 'Not used for any project';
+  if (picked) return login === picked ? t('Used for every repository') : t('Not used');
+  if (!repositories) return t('GitHub did not say which repositories it can open');
+  return repositories.length > 0 ? t('Used for {repositories}', { repositories: repositories.join(', ') }) : t('Not used for any project');
 }
 
 function AccountItem({ login }: { login: string }) {
@@ -36,7 +37,7 @@ function AddAccountDialog({ onAdded }: { onAdded: () => void }) {
       const login = await api.githubSignIn(setCode);
       if (!login) return;
       setOpen(false);
-      toast(`Added @${login}.`);
+      toast(t('Added @{login}.', { login }));
     } catch (error) {
       setFailure(errMsg(error));
     }
@@ -55,20 +56,20 @@ function AddAccountDialog({ onAdded }: { onAdded: () => void }) {
       else void api.githubSignInCancel();
     }}>
       <DialogTrigger asChild>
-        <Button variant="outline" size="sm"><Plus aria-hidden="true" data-icon="inline-start" />Add account</Button>
+        <Button variant="outline" size="sm"><Plus aria-hidden="true" data-icon="inline-start" />{t('Add account')}</Button>
       </DialogTrigger>
       <DialogContent>
-        <DialogHeader title="Add a GitHub account"
-          description="Enter this code on GitHub, in a browser that is signed in to the account you want to add." />
+        <DialogHeader title={t('Add a GitHub account')}
+          description={t('Enter this code on GitHub, in a browser that is signed in to the account you want to add.')} />
         {failure ? <Alert variant="destructive"><AlertDescription>{failure}</AlertDescription></Alert> : <>
           {code && <code className="self-center rounded-xl bg-code px-4 py-2 font-mono text-lg select-all">{code}</code>}
-          <p role="status" className="text-xs text-muted-foreground">{code ? 'Waiting for you to enter the code…' : 'Asking GitHub for a code…'}</p>
+          <p role="status" className="text-xs text-muted-foreground">{code ? t('Waiting for you to enter the code…') : t('Asking GitHub for a code…')}</p>
         </>}
         <DialogFooter>
-          <DialogClose asChild><Button variant="outline">Cancel</Button></DialogClose>
-          {failure ? <Button onClick={() => void signIn()}>Try again</Button> : (
+          <DialogClose asChild><Button variant="outline">{t('Cancel')}</Button></DialogClose>
+          {failure ? <Button onClick={() => void signIn()}>{t('Try again')}</Button> : (
             <Button disabled={!code} onClick={() => code && openGitHub(code)}>
-              Copy code and open GitHub<ExternalLink aria-hidden="true" data-icon="inline-end" />
+              {t('Copy code and open GitHub')}<ExternalLink aria-hidden="true" data-icon="inline-end" />
             </Button>
           )}
         </DialogFooter>
@@ -107,14 +108,14 @@ export function GitHubSettingsSection() {
   return (
     <div className="flex flex-col gap-4">
       <div className={GROUP}>
-        <Row label="GitHub account" htmlFor="github-account" hint="Automatic uses the account with the most access to each repository. Pick an account to use it for all of them.">
+        <Row label={t('GitHub account')} htmlFor="github-account" hint={t('Automatic uses the account with the most access to each repository. Pick an account to use it for all of them.')}>
           <Select value={picked ?? automatic} onValueChange={(value) => pickAccount(value === automatic ? null : value)}>
             <SelectTrigger id="github-account" aria-describedby="github-account-hint" className="w-56">
               <span className="min-w-0 truncate"><SelectValue /></span>
             </SelectTrigger>
             <SelectContent>
               <SelectGroup>
-                <SelectItem value={automatic}>Automatic</SelectItem>
+                <SelectItem value={automatic}>{t('Automatic')}</SelectItem>
                 {picked && !logins.includes(picked) && <AccountItem login={picked} />}
                 {logins.map((login) => <AccountItem key={login} login={login} />)}
               </SelectGroup>
@@ -123,15 +124,15 @@ export function GitHubSettingsSection() {
         </Row>
       </div>
       {accounts.isError && <Alert variant="destructive"><AlertDescription>{errMsg(accounts.error)}</AlertDescription></Alert>}
-      {accounts.isPending && <p role="status" className="py-6 text-center text-xs text-muted-foreground">Loading GitHub accounts…</p>}
+      {accounts.isPending && <p role="status" className="py-6 text-center text-xs text-muted-foreground">{t('Loading GitHub accounts…')}</p>}
       {accounts.data && logins.length === 0 && (
-        <p className="py-6 text-center text-xs text-muted-foreground">No GitHub accounts are signed in.</p>
+        <p className="py-6 text-center text-xs text-muted-foreground">{t('No GitHub accounts are signed in.')}</p>
       )}
       {accounts.data && picked && !logins.includes(picked) && (
-        <p role="status" className="px-4 text-xs text-muted-foreground">The selected account is no longer signed in.</p>
+        <p role="status" className="px-4 text-xs text-muted-foreground">{t('The selected account is no longer signed in.')}</p>
       )}
       {logins.length > 0 && (
-        <ul aria-label="GitHub accounts" className={GROUP}>
+        <ul aria-label={t('GitHub accounts')} className={GROUP}>
           {accounts.data?.map((account) => (
             <li key={account.login} className="flex min-w-0 items-center gap-3 px-4 py-2">
               <GitHubAvatar avatarUrl={accountAvatar(account.login)} className="size-8" />
@@ -139,7 +140,7 @@ export function GitHubSettingsSection() {
                 <span className="truncate text-sm font-medium">@{account.login}</span>
                 <span className="text-xs wrap-anywhere text-muted-foreground">{usage(account, picked)}</span>
               </div>
-              <Button variant="outline" size="xs" className="shrink-0" aria-label={`Remove @${account.login}`} onClick={() => setRemoving(account.login)}>Remove</Button>
+              <Button variant="outline" size="xs" className="shrink-0" aria-label={t('Remove @{login}', { login: account.login })} onClick={() => setRemoving(account.login)}>{t('Remove')}</Button>
             </li>
           ))}
         </ul>
@@ -148,15 +149,15 @@ export function GitHubSettingsSection() {
         <AddAccountDialog onAdded={readAgain} />
         <Button variant="ghost" size="sm" disabled={accounts.isFetching} onClick={() => void accounts.refetch()}>
           <RefreshCw aria-hidden="true" data-icon="inline-start" className={accounts.isFetching ? 'motion-safe:animate-spin' : undefined} />
-          Refresh accounts
+          {t('Refresh accounts')}
         </Button>
       </div>
       <ConfirmDialog
         open={!!removing}
         onOpenChange={(open) => { if (!open) setRemoving(undefined); }}
-        title={`Remove @${removing}?`}
-        description="This signs the account out of GitHub CLI on this computer. The terminal, your agents and other apps that use gh lose it too."
-        confirmLabel="Remove"
+        title={t('Remove @{login}?', { login: removing ?? '' })}
+        description={t('This signs the account out of GitHub CLI on this computer. The terminal, your agents and other apps that use gh lose it too.')}
+        confirmLabel={t('Remove')}
         destructive
         busy={signingOut}
         onConfirm={() => removing && void remove(removing)}

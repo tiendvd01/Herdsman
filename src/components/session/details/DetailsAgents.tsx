@@ -18,6 +18,7 @@ import type { Session } from '@/lib/types';
 import { usePanelStore } from '@/stores/usePanelStore';
 import { robotState, useUiStore } from '@/stores/useUiStore';
 import { DetailsBlock, DetailsRow, leaveDetails } from './DetailsBlock';
+import { t } from '@/lib/i18n';
 
 const KIND = 'px-2 pt-2 pb-1 text-xs font-medium text-muted-foreground';
 
@@ -36,26 +37,26 @@ export function DetailsAgents({ session }: { session: Session }) {
   const active = activeWorkers.length + subagents.filter(isActive).length + robots.filter((robot) => ['working', 'waiting', 'blocked'].includes(robot)).length;
 
   return (
-    <DetailsBlock title="Agents" aside={active > 0 && `${active} active`}>
-      {hasWorkers && <h3 className={KIND}>Workers</h3>}
+    <DetailsBlock title={t('Agents')} aside={active > 0 && t('{active} active', { active })}>
+      {hasWorkers && <h3 className={KIND}>{t('Workers')}</h3>}
       {activeWorkers.length > 0 && <ActiveWorkers sessionId={session.id} workers={activeWorkers} />}
       {endedWorkers.length > 0 && (
-        <ul aria-label="Ended workers">
+        <ul aria-label={t('Ended workers')}>
           {endedWorkers.map((worker) => <WorkerRosterRow key={worker.id} sessionId={session.id} worker={worker} />)}
         </ul>
       )}
-      {subagents.length > 0 && <h3 className={KIND}>Subagents</h3>}
+      {subagents.length > 0 && <h3 className={KIND}>{t('Subagents')}</h3>}
       {subagents.length > 0 && (
-        <ul aria-label="Subagents">
+        <ul aria-label={t('Subagents')}>
           {subagents.map((task) => <SubagentRow key={task.key} session={session} task={task} />)}
         </ul>
       )}
-      {chats.length > 0 && <h3 className={KIND}>Side chats</h3>}
+      {chats.length > 0 && <h3 className={KIND}>{t('Side chats')}</h3>}
       {chats.length > 0 && (
-        <ul aria-label="Side chats">
+        <ul aria-label={t('Side chats')}>
           {chats.map(({ id, title }, index) => {
             const waits = robots[index] === 'blocked';
-            const name = title ?? 'New side chat';
+            const name = title ?? t('New side chat');
             return (
               <li key={id}>
                 <DetailsRow onClick={() => {
@@ -95,17 +96,17 @@ function SubagentRow({ session, task }: { session: Session; task: Task }) {
         {' '}<AgentStatus status={task.status} />
       </DetailsRow>
       {isActive(task) && (
-        <Tooltip content="Stop subagent">
+        <Tooltip content={t('Stop subagent')}>
           {/* A turn of Codex can only be stopped once it is known. */}
-          <Button size="xs" variant="ghost" className="mr-1 shrink-0 px-1" aria-label={`Stop ${task.label}`}
+          <Button size="xs" variant="ghost" className="mr-1 shrink-0 px-1" aria-label={t('Stop {label}', { label: task.label })}
             disabled={stop.isPending || stopped || (task.agent?.codex && !task.turnId)} onClick={() => setConfirming(task)}>
             <Square aria-hidden="true" />
           </Button>
         </Tooltip>
       )}
       <ConfirmDialog open={!!confirming} onOpenChange={() => { if (!stop.isPending) setConfirming(undefined); }}
-        title={`Stop “${task.label}”?`} description="This ends the subagent. What it has changed is kept."
-        destructive confirmLabel="Stop subagent" busy={stop.isPending} onConfirm={() => stop.mutate(confirming!)} />
+        title={t('Stop “{label}”?', { label: task.label })} description={t('This ends the subagent. What it has changed is kept.')}
+        destructive confirmLabel={t('Stop subagent')} busy={stop.isPending} onConfirm={() => stop.mutate(confirming!)} />
     </li>
   );
 }

@@ -42,7 +42,7 @@ export const useProvider = (id: string | null | undefined, engine: Engine) =>
 export const isOn = ({ enabled, removed }: Provider) => enabled && !removed;
 
 /** Where nothing can start, because no provider is on. */
-export const TURN_ON = 'Turn on a provider under Settings → Providers.';
+export const TURN_ON = 'Turn on a provider under Settings → Providers.' as const;
 
 /** The provider of a new session chat: the one that is stored in it, else the `last` one of its project, else the first one that is on. */
 export const chatProvider = (providers: Provider[], id: string, last?: string) =>

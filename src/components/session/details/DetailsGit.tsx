@@ -14,6 +14,7 @@ import { usePanelStore, viewOf } from '@/stores/usePanelStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { BranchPicker } from './BranchPicker';
 import { DetailsBlock, DetailsRow, detailsLine, leaveDetails } from './DetailsBlock';
+import { t, translated } from '@/lib/i18n';
 
 const PASSED = { label: 'Passed', icon: Check, color: 'text-diff-add-fg' };
 const FAILED = { label: 'Failed', icon: X, color: 'text-destructive' };
@@ -25,7 +26,7 @@ export function DetailsGit({ folder }: { folder: Folder }) {
   const { data: status } = useGitRemoteStatus(folder);
   const uncommitted = useUncommitted(folder);
   if (!status) return null;
-  const branch = status.branch ?? (status.head ? 'Detached HEAD' : 'No commits');
+  const branch = status.branch ?? (status.head ? t('Detached HEAD') : t('No commits'));
 
   function showChanges() {
     const view = viewOf(folder);
@@ -35,7 +36,7 @@ export function DetailsGit({ folder }: { folder: Folder }) {
   }
 
   return (
-    <DetailsBlock title="Git">
+    <DetailsBlock title={t('Git')}>
       {status.writable ? (
         <div className={detailsLine}>
           <GitBranch aria-hidden="true" />
@@ -44,12 +45,12 @@ export function DetailsGit({ folder }: { folder: Folder }) {
       ) : <BranchPicker folder={folder} label={branch} current={status.branch ?? undefined} />}
       {status.branch && <PullLine projectId={folder.projectId} branch={status.branch} />}
       {uncommitted && (uncommitted.files > 0 ? (
-        <DetailsRow title="Show the uncommitted changes" onClick={showChanges}>
+        <DetailsRow title={t('Show the uncommitted changes')} onClick={showChanges}>
           <FileDiff aria-hidden="true" />
-          <span className="min-w-0 flex-1 truncate text-left">{files(uncommitted.files)}{' '}<span className="sr-only">not committed</span></span>
+          <span className="min-w-0 flex-1 truncate text-left">{files(uncommitted.files)}{' '}<span className="sr-only">{t('not committed')}</span></span>
           <DiffStat add={uncommitted.added} del={uncommitted.deleted} />
         </DetailsRow>
-      ) : <div className={cn(detailsLine, 'text-muted-foreground')}><FileDiff aria-hidden="true" />Everything is committed</div>)}
+      ) : <div className={cn(detailsLine, 'text-muted-foreground')}><FileDiff aria-hidden="true" />{t('Everything is committed')}</div>)}
       <PushLine folder={folder} status={status} />
     </DetailsBlock>
   );
@@ -78,18 +79,18 @@ function PullLine({ projectId, branch }: { projectId: string; branch: string }) 
   return (
     <DetailsRow onClick={open}>
       <state.icon aria-hidden="true" className={PULL_COLOR[state.label]} />
-      <span className={cn('shrink-0 tabular-nums', PULL_COLOR[state.label])}><span className="sr-only">{state.label} pull request</span>{' '}#{number}</span>
+      <span className={cn('shrink-0 tabular-nums', PULL_COLOR[state.label])}><span className="sr-only">{t('{label} pull request', { label: t(state.label) })}</span>{' '}#{number}</span>
       <TruncatedText className="min-w-0 flex-1 truncate text-left">{known?.title}</TruncatedText>
       {checks && (
         <span className={cn('flex shrink-0 items-center gap-1 text-xs [&_svg]:size-3.5', checks.color)}>
-          <checks.icon aria-hidden="true" /><span className="sr-only">Checks:</span>{' '}{checks.label}
+          <checks.icon aria-hidden="true" /><span className="sr-only">{t('Checks:')}</span>{' '}{translated(checks.label)}
         </span>
       )}
     </DetailsRow>
   );
 }
 
-const commits = (count: number) => `${count} ${count === 1 ? 'commit' : 'commits'}`;
+const commits = (count: number) => count === 1 ? t('1 commit') : t('{count} commits', { count });
 
 function PushLine({ folder, status }: { folder: Folder; status: GitRemoteStatus }) {
   const { canPush, pushing, error, push } = usePushBranch(folder, status);
@@ -97,10 +98,10 @@ function PushLine({ folder, status }: { folder: Folder; status: GitRemoteStatus 
   const ahead = status.ahead ?? 0;
   const behind = status.behind ?? 0;
   const text = !remote ? undefined
-    : !upstream ? canPush && 'Not published'
-    : ahead && behind ? `${ahead} ahead · ${behind} behind`
-    : ahead ? `${commits(ahead)} to push`
-    : behind ? `${commits(behind)} behind` : undefined;
+    : !upstream ? canPush && t('Not published')
+    : ahead && behind ? t('{ahead} ahead · {behind} behind', { ahead, behind })
+    : ahead ? t('{ahead} to push', { ahead: commits(ahead) })
+    : behind ? t('{behind} behind', { behind: commits(behind) }) : undefined;
   return (
     <>
       {text && (
@@ -108,7 +109,7 @@ function PushLine({ folder, status }: { folder: Folder; status: GitRemoteStatus 
           <ArrowUpDown aria-hidden="true" />
           <span className="min-w-0 flex-1 truncate">{text}</span>
           {canPush && <Button size="xs" variant="outline" disabled={pushing} onClick={() => void push()}>
-            {pushing ? 'Pushing…' : upstream ? 'Push' : 'Publish'}
+            {pushing ? t('Pushing…') : upstream ? t('Push') : t('Publish')}
           </Button>}
         </div>
       )}
