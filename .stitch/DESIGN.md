@@ -200,7 +200,7 @@ From quiet to strong: `muted`, `accent` (a hovered row), `surface` (a control or
 
 ### Motion
 - No state jumps. Colors, dimming and arrows change in 150ms, and what a new state brings in fades in (`appear`, 200ms). Only the highlight that follows the arrow keys in a menu moves at once.
-- A robot blinks into its next state: the old eyes shut, its color changes, the new eyes open. While it works, its light pulses and it blinks slowly, once every five seconds.
+- A robot blinks into its next state: the old eyes shut, its color changes, the new eyes open. While it works, its light pulses and it blinks slowly, once every three seconds.
 - A thread glides to its new place in the sidebar (300ms), also from one group to another. A new one fades in, and one that is being settled is dimmed.
 - Stop grows out of the resting Send button, and moves aside when a message brings Send back. A project tab opens and closes the place of its robot.
 - What opens under a line, such as the details of a tool call or the thinking, grows to its height and shuts again (200ms), and what is below it moves along. Only the files of the Diff tab open at once.
