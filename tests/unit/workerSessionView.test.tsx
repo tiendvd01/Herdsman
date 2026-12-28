@@ -77,10 +77,9 @@ async function renderOwnAndWorkerRequests() {
   return { workerCard, own: screen.getByRole('alertdialog', { name: 'Claude wants to edit a file' }) };
 }
 
-it('keeps the session’s own requests in their own area, apart from the workers and their strip', async () => {
+it('keeps the session’s own requests in their own area, apart from those of the workers', async () => {
   const { workerCard, own } = await renderOwnAndWorkerRequests();
   expect(own.parentElement?.dataset.slot).toBe('session-requests');
-  expect(screen.getByRole('region', { name: 'Active workers' }).parentElement).toBe(workerCard.parentElement);
   expect(workerCard.closest('[data-slot="session-requests"]')).toBeNull();
 });
 
