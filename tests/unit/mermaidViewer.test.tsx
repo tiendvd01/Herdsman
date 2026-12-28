@@ -20,17 +20,17 @@ describe('MermaidViewer', () => {
     render(<Mermaid code={'graph TD; A-->B'} />);
     const open = await screen.findByLabelText('Zoom diagram');
     fireEvent.click(open);
-    expect(screen.getByTestId('mermaid-viewer')).toBeTruthy();
-    expect(screen.getByTestId('mermaid-zoom-level').textContent).toBe('100%');
-    fireEvent.keyDown(screen.getByTestId('mermaid-viewer'), { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByTestId('mermaid-viewer')).toBeNull());
+    expect(screen.getByTestId('zoom-viewer')).toBeTruthy();
+    expect(screen.getByTestId('zoom-level').textContent).toBe('100%');
+    fireEvent.keyDown(screen.getByTestId('zoom-viewer'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('zoom-viewer')).toBeNull());
   });
 
   it('bấm vào sơ đồ là mở, link trong sơ đồ không đưa app sang trang khác', async () => {
     render(<Mermaid code={'graph TD; A-->E'} />);
     await screen.findByLabelText('Zoom diagram');
     expect(fireEvent.click(screen.getByTestId('mermaid').querySelector('a rect')!)).toBe(false);
-    expect(fireEvent.click(screen.getByTestId('mermaid-viewer').querySelector('a rect')!)).toBe(false);
+    expect(fireEvent.click(screen.getByTestId('zoom-viewer').querySelector('a rect')!)).toBe(false);
   });
 
   it('kéo chọn chữ trong sơ đồ thì không mở, chọn chữ ở chỗ khác thì vẫn mở', async () => {
@@ -39,16 +39,16 @@ describe('MermaidViewer', () => {
     const shape = screen.getByTestId('mermaid').querySelector('rect')!;
     getSelection()!.selectAllChildren(shape.parentElement!);
     fireEvent.click(shape);
-    expect(screen.queryByTestId('mermaid-viewer')).toBeNull();
+    expect(screen.queryByTestId('zoom-viewer')).toBeNull();
     getSelection()!.selectAllChildren(screen.getByText('Other text'));
     fireEvent.click(shape);
-    expect(screen.getByTestId('mermaid-viewer')).toBeTruthy();
+    expect(screen.getByTestId('zoom-viewer')).toBeTruthy();
   });
 
   it('Zoom in / out / Reset và phím', async () => {
     render(<Mermaid code={'graph TD; A-->C'} />);
     fireEvent.click(await screen.findByLabelText('Zoom diagram'));
-    const level = () => screen.getByTestId('mermaid-zoom-level').textContent;
+    const level = () => screen.getByTestId('zoom-level').textContent;
     fireEvent.click(screen.getByLabelText('Zoom in'));
     expect(level()).toBe('125%');
     fireEvent.click(screen.getByLabelText('Zoom out'));
@@ -65,7 +65,7 @@ describe('MermaidViewer', () => {
     fireEvent.click(await screen.findByLabelText('Zoom diagram'));
     for (let i = 0; i < 12; i++) fireEvent.click(screen.getByLabelText('Zoom in'));
     expect((screen.getByLabelText('Zoom in') as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByTestId('mermaid-zoom-level').textContent).toBe('800%');
+    expect(screen.getByTestId('zoom-level').textContent).toBe('800%');
   });
 
   it('diagram lỗi không có nút phóng to', async () => {
@@ -85,7 +85,7 @@ describe('MermaidViewer', () => {
     );
     await waitFor(() => expect(screen.getAllByLabelText('Zoom diagram')).toHaveLength(2));
     fireEvent.click(screen.getAllByLabelText('Zoom diagram')[1]!);
-    expect(screen.getAllByTestId('mermaid-viewer')).toHaveLength(1);
-    expect(screen.getByTestId('mermaid-zoom-level').textContent).toBe('100%');
+    expect(screen.getAllByTestId('zoom-viewer')).toHaveLength(1);
+    expect(screen.getByTestId('zoom-level').textContent).toBe('100%');
   });
 });
