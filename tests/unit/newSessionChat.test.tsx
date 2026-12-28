@@ -149,7 +149,7 @@ beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(qk.sessionList, [other]);
   useDrafts.setState(new Map(), true);
-  useUiStore.setState({ projectId: null, sessionByProject: {}, newSessions: {}, newSessionChats: {} });
+  useUiStore.setState({ projectId: null, sessionByProject: {}, newSessions: {}, newSessionChats: {}, lastProviders: {} });
   useProviderStore.setState(useProviderStore.getInitialState(), true);
   vi.mocked(api.gitBranches).mockResolvedValue(branchInfo);
   vi.mocked(api.gitRemoteBranches).mockResolvedValue(['origin/main', 'origin/release']);
@@ -277,7 +277,6 @@ describe('an unsent session', () => {
     cleanup();
     openChat();
     expect(message().value).toBe('');
-    expect(agent()).toBe('Claude');
   });
 });
 
@@ -660,6 +659,23 @@ describe('the provider', () => {
     await waitFor(() => expect(sentTo()).toBe('personal'));
   });
 
+  it('is the one with which the user last started a session in the project, while that is on', async () => {
+    openChat();
+    await pick('Codex');
+    writeMessage();
+    await send();
+    await waitFor(() => expect(onView()).toBe('s1'));
+    expect(JSON.parse(localStorage.getItem('herdsman-ui')!).state.lastProviders).toEqual({ p1: 'codex' });
+    cleanup();
+    openChat('p2');
+    expect(agent()).toBe('Claude');
+    cleanup();
+    openChat();
+    expect(agent()).toBe('Codex');
+    setProviders([], {}, { enabled: false });
+    expect(agent()).toBe('Claude');
+  });
+
   it('stays the one that the user saw when it is turned off, and then nothing is sent until they pick another one', async () => {
     openChat();
     await pick('Advanced');
@@ -937,6 +953,39 @@ describe('the controls', () => {
     await send();
     await waitFor(() => expect(onView()).toBe('s1'));
     expect(api.sessionSetReasoningEffort).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['those of the project', { 'claude_model_preference:p1': 'advanced', 'claude_reasoning_effort_preference:p1': 'high' }, 'Advanced, High effort'],
+    ['the last ones of all where the project has none', {}, 'Basic, Low effort'],
+    ['the default of the agent when the project keeps that', { 'claude_model_preference:p1': '', 'claude_reasoning_effort_preference:p1': '' }, 'Baseline'],
+  ])('names the model and the effort that the session starts with: %s', async (_, kept, label) => {
+    const saved: Record<string, string> = { claude_model_preference: 'basic', claude_reasoning_effort_preference: 'low', ...kept };
+    vi.mocked(api.settingsGet).mockImplementation(async (key) => saved[key] ?? null);
+    vi.mocked(api.modelCatalog).mockResolvedValue({
+      // The list is from before the last choice.
+      current: 'older', default_model: 'baseline', models: ['baseline', 'basic', 'advanced', 'older'].map((value) => (
+        { value, display_name: value[0].toUpperCase() + value.slice(1), description: '', reasoning_efforts: [{ value: 'low' }, { value: 'high' }] })),
+    });
+    openChat();
+    await waitFor(() => expect(picker().getAttribute('aria-label')).toBe(`Model: ${label}, Permissions: Auto`));
+  });
+
+  it('names the choices of the last session from the first frame', async () => {
+    const saved: Record<string, string> = {};
+    vi.mocked(api.settingsGet).mockImplementation(async (key) => saved[key] ?? null);
+    vi.mocked(api.sessionSetModel).mockImplementation(async (_, model) => { saved['claude_model_preference:p1'] = model; });
+    vi.mocked(api.sessionSetReasoningEffort).mockImplementation(async (_, effort) => { saved['claude_reasoning_effort_preference:p1'] = effort!; });
+    openChat();
+    await pick('Advanced', 'High');
+    writeMessage();
+    await send();
+    // The session takes the place of the chat.
+    cleanup();
+    await waitFor(() => expect(onView()).toBe('s1'));
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    openChat();
+    expect(picker().getAttribute('aria-label')).toBe('Model: Advanced, High effort, Permissions: Auto');
   });
 
   it('can start with the default model when the models do not load', async () => {

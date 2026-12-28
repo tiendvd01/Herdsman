@@ -145,11 +145,23 @@ A new branch SHALL start from the remote branch of the project's default branch,
 - **THEN** the chat says so and the message cannot be sent
 
 ### Requirement: Saved choices apply to a new session
-Every new session SHALL take the model, the reasoning effort and the permission mode that the user last chose for its provider, unless the user chooses others before the first message.
+Every new session SHALL take the model and the reasoning effort that its project keeps for its provider, and the permission mode that the user last chose for the provider in any project, unless the user chooses others before the first message. A project SHALL keep the model and the effort with which the user last started a session of the provider there, or that they chose since in one of its sessions, also when that is the default of the agent. While a project keeps nothing for a provider, a new session SHALL take what the user last chose for the provider in any project. A session that an agent starts SHALL take the same and SHALL NOT change what the project keeps.
 
 #### Scenario: Saved reasoning effort
-- **WHEN** the user last chose high reasoning effort for Codex and starts a Codex session without changing it
+- **WHEN** the user last chose high reasoning effort for Codex in a project and starts a Codex session there without changing it
 - **THEN** the session runs with high reasoning effort
+
+#### Scenario: Another project
+- **WHEN** the user has started a session with Opus in one project, without choosing it there, and then chooses Haiku in another project
+- **THEN** the next session of the first project starts with Opus, and the next one of the other project with Haiku
+
+#### Scenario: Provider is new to the project
+- **WHEN** the user last chose Haiku for Claude, and opens the new session chat of a project where they have not used Claude yet
+- **THEN** the chat shows Haiku, and the session starts with it
+
+#### Scenario: Worker
+- **WHEN** a session starts a worker with Codex
+- **THEN** the worker runs with the model and the effort that the project keeps for Codex, and the next new session chat of the project is as it was before
 
 #### Scenario: Chosen for this session
 - **WHEN** the user picks another model in the new session chat and sends the message
@@ -201,10 +213,14 @@ The picker of the new session chat SHALL offer only the providers that are on in
 - **THEN** the old session stays on view with its agent running, and the app shows the reason
 
 ### Requirement: A new session starts with a provider that is on
-The new session chat SHALL start with Claude, or with the first provider that is on when Claude is off, the other Claude providers before Codex. Every other place that starts a session with an agent of the user's choice SHALL offer the same providers. When the provider of a draft is turned off or removed, the chat SHALL say so and SHALL NOT send the message to another one.
+The new session chat SHALL start with the provider with which the user last started a session in the project, or to which they moved one since. When there is none or it is not on, the chat SHALL start with Claude, or with the first provider that is on when Claude is off, the other Claude providers before Codex. Every other place that starts a session with an agent of the user's choice SHALL offer the same providers. When the provider of a draft is turned off or removed, the chat SHALL say so and SHALL NOT send the message to another one.
+
+#### Scenario: Provider of the last session
+- **WHEN** the user starts a session with Codex in a project and then chooses "New session" there
+- **THEN** the chat starts with Codex, and that of a project without a session starts with Claude
 
 #### Scenario: Claude is off
-- **WHEN** Claude is off, "Personal" and Codex are on, and the user chooses "New session"
+- **WHEN** Claude is off, "Personal" and Codex are on, and the user chooses "New session" in a project where they have started none
 - **THEN** the chat starts with "Personal"
 
 #### Scenario: Claude is turned off while a draft waits

@@ -14,9 +14,10 @@ export function SessionDetails() {
   const { project, session, folder } = useView();
   const { current } = useNewSessionChats(project?.id ?? '');
   const chosen = useUiStore((s) => s.newSessions[current]?.provider ?? '');
+  const last = useUiStore((s) => s.lastProviders[project?.id ?? '']);
   const providers = useProviderStore((s) => s.providers);
   if (!project || !folder) return null;
-  const provider = session ? findProvider(providers, session.provider_id, session.engine) : chatProvider(providers, chosen);
+  const provider = session ? findProvider(providers, session.provider_id, session.engine) : chatProvider(providers, chosen, last);
   const place = (session ? session.folder_missing : project.missing) ? null : folder;
   return (
     <aside data-slot="session-details" aria-label="Thread details"

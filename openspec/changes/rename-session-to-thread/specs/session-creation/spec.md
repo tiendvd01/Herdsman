@@ -68,10 +68,14 @@ The app SHALL keep a new session chat that has a message as a draft, with its at
 - **THEN** the chat is empty
 
 ### Requirement: A new session starts with a provider that is on
-The new session chat SHALL start with Claude, or with the first provider that is on when Claude is off, the other Claude providers before Codex. Every other place that starts a session with an agent of the user's choice SHALL offer the same providers. When the provider of a draft is turned off or removed, the chat SHALL say so and SHALL NOT send the message to another one.
+The new session chat SHALL start with the provider with which the user last started a session in the project, or to which they moved one since. When there is none or it is not on, the chat SHALL start with Claude, or with the first provider that is on when Claude is off, the other Claude providers before Codex. Every other place that starts a session with an agent of the user's choice SHALL offer the same providers. When the provider of a draft is turned off or removed, the chat SHALL say so and SHALL NOT send the message to another one.
+
+#### Scenario: Provider of the last session
+- **WHEN** the user starts a session with Codex in a project and then chooses "New thread" there
+- **THEN** the chat starts with Codex, and that of a project without a session starts with Claude
 
 #### Scenario: Claude is off
-- **WHEN** Claude is off, "Personal" and Codex are on, and the user chooses "New thread"
+- **WHEN** Claude is off, "Personal" and Codex are on, and the user chooses "New thread" in a project where they have started none
 - **THEN** the chat starts with "Personal"
 
 #### Scenario: Claude is turned off while a draft waits

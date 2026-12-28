@@ -178,6 +178,9 @@ interface UiState {
   selectTerminal: (folder: string, address: string) => void;
   /** The ID of the action that the user ran last in each project. */
   lastActions: Record<string, string>;
+  /** The ID of the provider that the user last used in each project. The backend keeps its model and its effort. */
+  lastProviders: Record<string, string>;
+  setLastProvider: (projectId: string, provider: string) => void;
   setRightOpen: (o: boolean) => void;
   setPanelMaximized: (maximized: boolean) => void;
   setDetailsOpen: (open: boolean) => void;
@@ -323,6 +326,8 @@ export const useUiStore = create<UiState>()(
       selectedTerminals: {},
       selectTerminal: (folder, address) => set((s) => ({ selectedTerminals: { ...s.selectedTerminals, [folder]: address } })),
       lastActions: {},
+      lastProviders: {},
+      setLastProvider: (projectId, provider) => set((s) => ({ lastProviders: { ...s.lastProviders, [projectId]: provider } })),
       // Without room beside the session, the panel lies over it.
       setRightOpen: (rightOpen) => set((s) => ({ rightOpen, panelMaximized: rightOpen && (s.panelMaximized || !panelShows({ ...s, rightOpen })) })),
       setPanelMaximized: (panelMaximized) => set({ panelMaximized }),
@@ -405,6 +410,7 @@ export const useUiStore = create<UiState>()(
         rightWidth: s.rightWidth,
         terminalNames: s.terminalNames,
         lastActions: s.lastActions,
+        lastProviders: s.lastProviders,
         sidebarOpen: s.sidebarOpen,
         sidebarWidth: s.sidebarWidth,
         railWidth: s.railWidth,

@@ -107,7 +107,7 @@ pub async fn model_catalog(st: St<'_>, project_id: Option<String>, provider: Str
     let mut question = vec!["models"];
     question.extend(plugin.as_deref().filter(|plugin| plugin.is_dir()).and_then(Path::to_str));
     let mut catalog = crate::providers::probe(&st, &provider, &dir, &question, None).await?;
-    let preferred = store::setting_get(&st.db.lock(), &format!("{provider}_model_preference"))?;
+    let preferred = store::preference(&st.db.lock(), project_id.as_deref().unwrap_or_default(), &provider, "model")?;
     catalog["current"] = json!(preferred);
     Ok(catalog)
 }
