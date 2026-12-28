@@ -61,10 +61,10 @@ async function backend(command: string, args: Args) {
 const panel = () => within(screen.getByRole('complementary', { name: 'Side panel' }));
 const main = () => within(screen.getByRole('main'));
 const onView = () => useUiStore.getState().sessionByProject.p1;
-const strip = async () => within(await main().findByRole('list', { name: 'Active workers' }));
+const activeWorkers = async () => within(await main().findByRole('list', { name: 'Active workers' }));
 
 async function openBeside(title = 'Fix the loop') {
-  fireEvent.click((await strip()).getByRole('button', { name: title }));
+  fireEvent.click((await activeWorkers()).getByRole('button', { name: title }));
   await screen.findByRole('complementary', { name: 'Side panel' });
   await panel().findByRole('tab', { name: new RegExp(title) });
 }
@@ -87,7 +87,7 @@ beforeEach(async () => {
   resetPanels();
   useUiStore.setState({
     projectId: 'p1', screen: 'projects', sessionByProject: { p1: 'lead' }, statuses: {}, viewedCompletions: {}, closing: {}, closeRequest: null,
-    rightOpen: false, panelMaximized: false, detailsOpen: false,
+    rightOpen: false, panelMaximized: false, detailsOpen: true,
   });
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(

@@ -194,21 +194,22 @@ it('takes the place of the strips and of the action button beside the session, b
   await screen.findByText('Agents of s1');
   const title = within((await screen.findByRole('heading', { level: 1 })).closest('header')!);
   const elsewhere = () => [
-    screen.queryByRole('region', { name: 'Active workers' }), screen.queryByRole('region', { name: 'Worktree setup' }),
+    screen.queryByRole('region', { name: 'Worktree setup' }),
     screen.queryByRole('button', { name: /A side chat waits for you/ }), title.queryByRole('button', { name: 'Run Dev server' }),
   ].map(Boolean);
   expect(await screen.findByRole('alertdialog', { name: /Fix the import/ })).toBeTruthy();
-  expect(elsewhere()).toEqual([false, false, false, false]);
+  expect(elsewhere()).toEqual([false, false, false]);
 
   press();
-  await waitFor(() => expect(elsewhere()).toEqual([true, true, true, true]));
+  await waitFor(() => expect(elsewhere()).toEqual([true, true, true]));
+  // The workers are in the details only, also while those are hidden.
+  expect(screen.queryByRole('list', { name: 'Active workers' })).toBeNull();
   expect(screen.getByRole('alertdialog', { name: /Fix the import/ })).toBeTruthy();
 
   // Over the session nothing moves.
   resize(1024);
   press();
   expect(popover()).toBeTruthy();
-  expect(document.querySelector('section[aria-label="Active workers"]')).toBeTruthy();
   expect(document.querySelector('section[aria-label="Worktree setup"]')).toBeTruthy();
 });
 

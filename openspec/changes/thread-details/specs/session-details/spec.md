@@ -79,20 +79,21 @@ Without this room the card SHALL be closed until the user opens it, and SHALL th
 - **THEN** the side panel shows the terminal, and the card is closed
 
 ### Requirement: Beside the session the details take the place of what they show
-While the card lies beside the session, the action button of the title line, and the worktree setup, the active workers, the summary of tasks and the waiting side chats above the message box SHALL be in the card only. In every other case they SHALL be in their own places. Requests that wait for an answer SHALL always stay above the message box.
+While the card lies beside the session, the action button of the title line, and the worktree setup and the waiting side chats above the message box SHALL be in the card only. In every other case they SHALL be in their own places. The active workers SHALL be listed in the card only, also while it is hidden, and never above the message box. Requests that wait for an answer SHALL always stay above the message box.
 
 #### Scenario: Workers and a request
 - **WHEN** the card lies beside a session with two active workers, one of which asks to run a command
-- **THEN** the card lists both workers, and the list above the message box is gone
+- **THEN** the card lists both workers, and no list of workers is above the message box
 - **AND** the request is above the message box, where the user can answer it
 
 #### Scenario: Details hidden
 - **WHEN** the user hides the card in that session
-- **THEN** the workers are above the message box again, and the title line has the action button
+- **THEN** no list of workers is above the message box, and the title line has the action button
+- **AND** the request of the worker is still above the message box
 
 #### Scenario: Details over the conversation
 - **WHEN** the card is open over the conversation of a session with an active worker
-- **THEN** the worker is in the card and still above the message box
+- **THEN** the worker is in the card and not above the message box
 
 ### Requirement: The details run the actions of the project
 The card SHALL list the actions of the project in a place that does not depend on what the agent does. Choosing one SHALL run it in the folder on view, or show its terminal while it runs there. An action that runs or has failed SHALL say so, and choosing this state SHALL show its terminal. The user SHALL be able to edit each action and to add one.

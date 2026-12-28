@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MessageList } from '@/components/conversation/MessageList';
 import { PromptQueue } from '@/components/composer/PromptQueue';
-import { WorkerStrip } from '@/components/conversation/WorkerStrip';
+import { ActiveWorkers } from '@/components/conversation/ActiveWorkers';
 import { Toaster } from '@/components/ui/toast';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { api } from '@/lib/api';
@@ -52,7 +52,7 @@ function renderWorkers(initial: OrchestrationWorker[], chat = false) {
     <QueryClientProvider client={client}><TooltipProvider>
       <div data-slot="chat">
         {chat && <MessageList sessionId={session.id} agentName="Claude" working={false} workers={workers} />}
-        <WorkerStrip sessionId={session.id} workers={workers} />
+        <ActiveWorkers sessionId={session.id} workers={workers.filter(({ finished_at }) => finished_at === null)} />
       </div>
       <Toaster />
     </TooltipProvider></QueryClientProvider>
@@ -62,7 +62,7 @@ function renderWorkers(initial: OrchestrationWorker[], chat = false) {
 }
 
 const row = (title: string) =>
-  within(within(screen.getByRole('region', { name: 'Active workers' })).getByText(title).closest('li')!);
+  within(within(screen.getByRole('list', { name: 'Active workers' })).getByText(title).closest('li')!);
 
 it('shows active workers without a click, and leaves a finished one to the chat', async () => {
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(120);
@@ -76,17 +76,17 @@ it('shows active workers without a click, and leaves a finished one to the chat'
 
   const completed = { ...first, state: 'succeeded' as const, finished_at: 40, result: 'Validation fixed. Three checks pass.' };
   update([completed, second]);
-  const strip = within(screen.getByRole('region', { name: 'Active workers' }));
-  expect(strip.queryByText('Fix validation')).toBeNull();
+  const active = within(screen.getByRole('list', { name: 'Active workers' }));
+  expect(active.queryByText('Fix validation')).toBeNull();
   expect(screen.getAllByText('Validation fixed. Three checks pass.')).toHaveLength(1);
 
   vi.mocked(api.orchestrationOpenWorker).mockResolvedValue({ id: 'worker-b', project_id: 'project-b' } as Session);
-  fireEvent.click(strip.getByRole('button', { name: 'Open Add regression checks' }));
+  fireEvent.click(active.getByRole('button', { name: 'Open Add regression checks' }));
   await waitFor(() => expect(useUiStore.getState().sessionByProject['project-b']).toBe('worker-b'));
   expect(api.orchestrationOpenWorker).toHaveBeenCalledWith('parent', 'dispatch-b');
 
   update([completed, { ...second, state: 'stopped', finished_at: 50, result: 'Stopped by the user.' }]);
-  expect(screen.queryByRole('region', { name: 'Active workers' })).toBeNull();
+  expect(within(screen.getByRole('list', { name: 'Active workers' })).queryByRole('listitem')).toBeNull();
   expect(screen.getByText('Worker stopped')).toBeTruthy();
 });
 

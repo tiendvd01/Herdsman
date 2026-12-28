@@ -31,7 +31,6 @@ import { EmptySession } from './EmptySession';
 import { BackgroundCommands } from './SessionTasks';
 import { SetupStrip } from './SetupStrip';
 import { WaitingSideChats } from './WaitingSideChats';
-import { WorkerStrip } from './WorkerStrip';
 import { addComposerCitation, Composer } from '@/components/composer/Composer';
 import { isForMessageBox, useOpenQuestions } from '@/components/permission/openQuestion';
 import { QuestionCard } from '@/components/permission/QuestionCard';
@@ -338,12 +337,10 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
           </div>
         )}
         {!!workers?.length && (
-          // One scroll area, so a low window can still reach both the requests and the controls.
           <div className="min-h-0 shrink overflow-y-auto">
             {workers.flatMap(({ title, worker_session_id: workerSession, pending }) => workerSession ? pending.map((p) =>
               <RequestCard key={`${workerSession}:${p.id}`} sessionId={workerSession} req={p} agentName={`Worker “${title}”`}
                 focusSessionId={session.id} keys={visible && p === topRequest} />) : [])}
-            {!inDetails && <WorkerStrip sessionId={session.id} workers={workers} />}
           </div>
         )}
         {visible && !sideOf && !beside && !inDetails && <WaitingSideChats sessionId={session.id} />}

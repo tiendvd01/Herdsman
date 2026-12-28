@@ -2,7 +2,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { WorkerStrip } from '@/components/conversation/WorkerStrip';
 import { CloseSessionDialog } from '@/components/session/CloseSessionDialog';
 import { DetailsAgents } from '@/components/session/details/DetailsAgents';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -49,9 +48,8 @@ function setItems(items: Item[]) {
 }
 
 let client: QueryClient;
-const view = ({ card = true, strip = false } = {}) => (
+const view = ({ card = true } = {}) => (
   <QueryClientProvider client={client}><TooltipProvider>
-    {strip && <WorkerStrip sessionId={session.id} workers={workers} />}
     {card && <aside data-slot="session-details"><DetailsAgents session={session} /></aside>}
   </TooltipProvider></QueryClientProvider>
 );
@@ -208,17 +206,21 @@ it('opens a subagent in the side panel', async () => {
   expect(useUiStore.getState().detailsOver).toBe(false);
 });
 
-it('keeps a follow-up when the list moves, until it is sent or cancelled', async () => {
+it('keeps a follow-up while the details are closed, until it is sent or cancelled', async () => {
   workers = [worker];
-  const { rerender } = render(view({ card: false, strip: true }));
+  const { rerender } = render(view());
+  await card();
   const field = () => screen.queryByRole<HTMLInputElement>('textbox', { name: 'Message to Fix validation' });
   fireEvent.click(screen.getByRole('button', { name: 'Message Fix validation' }));
   expect(document.activeElement).toBe(field());
   fireEvent.change(field()!, { target: { value: 'Check the header' } });
 
+  rerender(view({ card: false }));
+  expect(field()).toBeNull();
   rerender(view());
   await card();
   expect(field()!.value).toBe('Check the header');
+  expect(document.activeElement).not.toBe(field());
   vi.mocked(api.sessionPromptQueue).mockResolvedValue(undefined as never);
   fireEvent.click(screen.getByRole('button', { name: 'Send' }));
   await waitFor(() => expect(field()).toBeNull());
@@ -227,7 +229,9 @@ it('keeps a follow-up when the list moves, until it is sent or cancelled', async
   fireEvent.click(screen.getByRole('button', { name: 'Message Fix validation' }));
   fireEvent.change(field()!, { target: { value: 'Never mind' } });
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-  rerender(view({ card: false, strip: true }));
+  rerender(view({ card: false }));
+  rerender(view());
+  await card();
   expect(field()).toBeNull();
 });
 

@@ -6,11 +6,11 @@ Lets the user see and control the workers a session has delegated work to, witho
 
 ## ADDED Requirements
 
-### Requirement: Active workers are always visible in the coordinator session
-The system SHALL list every active worker in its coordinator session, next to the message box, without requiring the user to expand anything. Each entry SHALL show the worker's title, engine, state, elapsed time and latest progress note, and the model it runs on once the system knows it.
+### Requirement: The thread details list the active workers
+The system SHALL list every active worker in the thread details of its coordinator session, and MUST NOT list them above the message box, also while the details are hidden. Each entry SHALL show the worker's title, engine, state, elapsed time and latest progress note, and the model it runs on once the system knows it.
 
 #### Scenario: Two workers are running
-- **WHEN** the user views a coordinator session that has two running workers
+- **WHEN** the user views the thread details of a coordinator session that has two running workers
 - **THEN** both workers are listed with their title, engine, model, state and latest progress note
 - **AND** the elapsed time of each one keeps counting while the user watches
 
