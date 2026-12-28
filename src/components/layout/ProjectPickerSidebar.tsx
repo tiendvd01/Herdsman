@@ -1,3 +1,4 @@
+import { Globe } from 'lucide-react';
 import { SidebarLayout } from './SidebarLayout';
 import { ProjectIcon } from '@/components/project/ProjectsView';
 import { Button } from '@/components/ui/button';
@@ -7,7 +8,8 @@ import type { Project } from '@/lib/types';
 interface Props {
   projects: Project[];
   selectedId?: string;
-  allProjectsId?: string;
+  /** Offers what belongs to no project under this ID. */
+  globalId?: string;
   pending: boolean;
   onRetry?: () => void;
   onSelect: (id: string) => void;
@@ -15,7 +17,7 @@ interface Props {
 
 const row = 'h-auto min-h-9 shrink-0 justify-start gap-2 rounded-lg px-2 py-1 text-left aria-[current]:bg-selected aria-[current]:font-semibold';
 
-export function ProjectPickerSidebar({ projects, selectedId, allProjectsId, pending, onRetry, onSelect }: Props) {
+export function ProjectPickerSidebar({ projects, selectedId, globalId, pending, onRetry, onSelect }: Props) {
   const names = new Set<string>();
   const duplicates = new Set<string>();
   for (const { name } of projects) {
@@ -27,6 +29,14 @@ export function ProjectPickerSidebar({ projects, selectedId, allProjectsId, pend
     <SidebarLayout className="mr-2 w-57 px-0">
       <div className="flex h-panel-bar shrink-0 items-center px-4 text-sm font-semibold">Projects</div>
       <nav aria-label="Select project" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-2">
+        {globalId !== undefined && (
+          <Button size="sm" variant="ghost"
+            aria-current={selectedId === globalId ? 'true' : undefined}
+            className={row} onClick={() => onSelect(globalId)}>
+            <span className="grid size-5 shrink-0 place-items-center"><Globe aria-hidden="true" /></span>
+            Global
+          </Button>
+        )}
         {pending && <p role="status" className="px-2 py-6 text-center text-xs text-muted-foreground">Loading projects…</p>}
         {onRetry && (
           <div className="flex shrink-0 flex-col items-center gap-2 px-2 py-6">
@@ -36,13 +46,6 @@ export function ProjectPickerSidebar({ projects, selectedId, allProjectsId, pend
         )}
         {!pending && !onRetry && projects.length === 0 && (
           <Empty><EmptyDescription>No projects yet.</EmptyDescription></Empty>
-        )}
-        {allProjectsId !== undefined && projects.length > 0 && (
-          <Button size="sm" variant="ghost"
-            aria-current={selectedId === allProjectsId ? 'true' : undefined}
-            className={row} onClick={() => onSelect(allProjectsId)}>
-            All projects
-          </Button>
         )}
         {projects.map((project) => (
           <Button key={project.id} size="sm" variant="ghost"

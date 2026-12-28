@@ -51,6 +51,20 @@ const MOCK_SKILLS = [
   { source_id: 'native:user', directory: 'commit', path: '/Users/dev/.claude/skills/commit', native: true, global: true,
     files: { description: 'Writes a commit message in the style of the repository.', others: [] } },
 ];
+const MOCK_NOTES = '/Users/dev/.claude/projects/-Users-dev-herdsman/memory';
+const mockMemory = new Map([
+  ['/Users/dev/.claude/CLAUDE.md', '## Style\n\n- Write short answers.\n\n@memories/use-ripgrep.md\n'],
+  ['/Users/dev/.claude/memories/use-ripgrep.md', '## Search with ripgrep\n\nAlways use `rg` instead of `grep`.\n'],
+  ['/Users/dev/.codex/AGENTS.md', '# Rules for Codex\n\nAsk before a change of the database.\n'],
+  ['/Users/dev/herdsman/AGENTS.md', '# Repository Guidelines\n\nHerdsman is a Tauri desktop app.\n'],
+  [`${MOCK_NOTES}/MEMORY.md`, '- [Related tests only](related-tests-only.md) — never the full suite\n- [Squash merge](squash-merge.md) — merge as soon as the pull request is open\n'],
+  [`${MOCK_NOTES}/related-tests-only.md`, '---\nname: related-tests-only\ndescription: Run only the tests that belong to the change, never the full suite, because full runs are slow and take a lot of the machine\n---\n\nName the files or filter by test name.\n'],
+  [`${MOCK_NOTES}/squash-merge.md`, '---\nname: squash-merge\ndescription: Pull requests are squash-merged as soon as they are open\n---\n\nDo not wait for CI.\n'],
+]);
+/** The paths of the memory of a project, or of what all projects share. */
+const mockMemoryOf = (project?: string) => [...mockMemory.keys()].filter((path) => project
+  ? path.startsWith(`${project}/`) || path.startsWith(`/Users/dev/.claude/projects/${project.replaceAll('/', '-')}/`)
+  : /^\/Users\/dev\/\.(claude\/(?!projects)|codex)/.test(path));
 const SAMPLE_FILES = [
   { name: 'src', path: 'src', directory: true },
   { name: 'README.md', path: 'README.md', directory: false },
@@ -497,6 +511,28 @@ export function installDevMock() {
         case 'skill_file_save':
           fileContents.set(a.path, a.text);
           return null;
+        case 'memory_list':
+          return mockMemoryOf(projects.find(({ id }) => id === a.projectId)?.path).map((path) => {
+            const name = path.slice(path.lastIndexOf('/') + 1);
+            const text = mockMemory.get(path)!;
+            return { path, name, auto: path.includes('/projects/'), description: name === 'MEMORY.md' ? 'The list that Claude reads at the start of a thread.'
+              : /^description: (.*)$/m.exec(text)?.[1] ?? /[^#\s].*/.exec(text)?.[0] ?? '' };
+          });
+        case 'memory_read':
+          return { text: mockMemory.get(a.path), writable: true };
+        case 'memory_save':
+          mockMemory.set(a.path, a.text);
+          return null;
+        case 'memory_delete':
+          mockMemory.delete(a.path);
+          return null;
+        case 'memory_add': {
+          const project = projects.find(({ id }) => id === a.projectId)?.path;
+          const folder = project ? `/Users/dev/.claude/projects/${project.replaceAll('/', '-')}/memory` : '/Users/dev/.claude/memories';
+          const path = `${folder}/${a.title.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).join('-')}.md`;
+          mockMemory.set(path, `## ${a.title}\n\n${a.text}\n`);
+          return path;
+        }
         case 'project_skill_change':
           throw new Error('Managing skill sources requires the desktop app.');
         case 'mcp_catalog':

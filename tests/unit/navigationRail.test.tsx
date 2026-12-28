@@ -18,7 +18,7 @@ it('shows the screens in three named groups, with Settings apart at the bottom',
   expect(groups.map((group) => group.getAttribute('aria-label'))).toEqual(['Work', 'Agents', 'Monitor']);
   expect(groups.map(names)).toEqual([
     ['Projects', 'Pull Requests', 'Issues', 'Notes'],
-    ['Skills', 'MCP'],
+    ['Skills', 'MCP', 'Memory'],
     ['Dashboard', 'HC Terminals', 'Resources'],
   ]);
   const settings = screen.getByRole('button', { name: 'Settings' });

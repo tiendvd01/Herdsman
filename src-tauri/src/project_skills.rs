@@ -117,6 +117,13 @@ pub(crate) fn git_path(cwd: &Path, option: &str) -> Option<PathBuf> {
     ))
 }
 
+/// The main folder of the repository, also from one of its worktrees.
+pub(crate) fn main_checkout(cwd: &Path) -> Option<PathBuf> {
+    git_path(cwd, "--git-common-dir")
+        .filter(|path| path.file_name().is_some_and(|name| name == ".git"))
+        .and_then(|path| path.parent().map(Path::to_owned))
+}
+
 /// `home` is the config folder of the provider, whose skills Claude loads too.
 fn native_sources(cwd: &Path, home: Option<&Path>) -> Vec<Source> {
     let root = git_path(cwd, "--show-toplevel");
@@ -129,11 +136,7 @@ fn native_sources(cwd: &Path, home: Option<&Path>) -> Vec<Source> {
     }
     if let Some(root) = root {
         if !root.join(".claude/skills").is_dir() {
-            if let Some(main) = git_path(cwd, "--git-common-dir")
-                .filter(|path| path.file_name().is_some_and(|name| name == ".git"))
-                .and_then(|path| path.parent().map(Path::to_owned))
-                .filter(|path| *path != root)
-            {
+            if let Some(main) = main_checkout(cwd).filter(|path| *path != root) {
                 paths.push(main.join(".claude/skills"));
             }
         }
@@ -154,7 +157,7 @@ fn native_sources(cwd: &Path, home: Option<&Path>) -> Vec<Source> {
     sources
 }
 
-fn frontmatter(path: &Path) -> AppResult<(serde_yaml::Mapping, String)> {
+pub(crate) fn frontmatter(path: &Path) -> AppResult<(serde_yaml::Mapping, String)> {
     if !path.is_file() {
         return Err(AppError::new(
             "skill_definition",

@@ -44,6 +44,15 @@ export type GitIndexArea = 'staged' | 'unstaged' | 'conflicts';
 
 export type GitIndexStatus = Record<GitIndexArea, GitChange[]>;
 
+/** A file that the agents remember something with. */
+export interface Memory {
+  path: string;
+  name: string;
+  description: string;
+  /** From the notes that Claude keeps about a project, not from the instructions. */
+  auto: boolean;
+}
+
 export interface ProjectSkillId {
   source_id: string;
   directory: string;
@@ -492,6 +501,15 @@ export const api = {
     invoke<ProjectFileDocument>('skill_file_read', { projectId, path }),
   skillFileSave: (projectId: string, path: string, baseline: string, text: string) =>
     invoke<void>('skill_file_save', { projectId, path, baseline, text }),
+  /** Without a project it is the memory that all projects share. The same goes for the four below. */
+  memoryList: (projectId?: string) => invoke<Memory[]>('memory_list', { projectId }),
+  memoryRead: (projectId: string | undefined, path: string) => invoke<ProjectFileDocument>('memory_read', { projectId, path }),
+  memorySave: (projectId: string | undefined, path: string, baseline: string, text: string) =>
+    invoke<void>('memory_save', { projectId, path, baseline, text }),
+  /** Moves the file to the Trash, and takes away the lines that are there only for it. */
+  memoryDelete: (projectId: string | undefined, path: string) => invoke<void>('memory_delete', { projectId, path }),
+  /** Returns the path of the new file, which Claude reads from now on. */
+  memoryAdd: (projectId: string | undefined, title: string, text: string) => invoke<string>('memory_add', { projectId, title, text }),
   mcpCatalog: (projectId: string) => invoke<McpCatalog>('mcp_catalog', { projectId }),
   mcpServerSave: (server: McpServerInput) => invoke<string>('mcp_server_save', { server }),
   mcpServerRemove: (id: string, dryRun: boolean) =>

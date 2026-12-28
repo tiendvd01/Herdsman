@@ -1,7 +1,7 @@
 import { motion } from 'motion/react';
 import { interfaceTransition, useReduceInterfaceMotion } from '@/lib/interfaceMotion';
 import { useEffect, useRef } from 'react';
-import { Activity, CircleDot, Folders, GitPullRequest, Layers, LayoutDashboard, NotebookPen, PanelLeftClose, PanelLeftOpen, Plug, Settings, Terminal } from 'lucide-react';
+import { Activity, Brain, CircleDot, Folders, GitPullRequest, Layers, LayoutDashboard, NotebookPen, PanelLeftClose, PanelLeftOpen, Plug, Settings, Terminal } from 'lucide-react';
 import lightIconUrl from '@/assets/herdsman_lightmode.png';
 import darkIconUrl from '@/assets/herdsman_darkmode.png';
 import { Count } from '@/components/ui/badge';
@@ -29,6 +29,7 @@ export const RAIL_SCREENS = [
   { id: 'notes', name: 'Notes', Icon: NotebookPen, group: 'work' },
   { id: 'skills', name: 'Skills', Icon: Layers, group: 'agents' },
   { id: 'mcp', name: 'MCP', Icon: Plug, group: 'agents' },
+  { id: 'memory', name: 'Memory', Icon: Brain, group: 'agents' },
   { id: 'dashboard', name: 'Dashboard', Icon: LayoutDashboard, group: 'monitor' },
   { id: 'hc-terminals', name: 'HC Terminals', Icon: Terminal, group: 'monitor' },
   { id: 'processes', name: 'Resources', Icon: Activity, group: 'monitor' },

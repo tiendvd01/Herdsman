@@ -180,8 +180,8 @@ export function FileEditor({ view, file, folder, controls }: { view: string; fil
         // Vim moves in a file that cannot be changed, for which it needs the focus.
         EditorView.editable.of(writable || vim),
         EditorView.contentAttributes.of({ 'aria-label': 'File contents', spellcheck: 'false' }),
-        // The description of a skill is one long line.
-        file.skill ? EditorView.lineWrapping : [],
+        // The description of a skill is one long line, and so is each paragraph of a memory.
+        file.skill || file.memory ? EditorView.lineWrapping : [],
         lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(),
         search({ top: true }), history(), language.of([]), syntaxHighlighting(codeHighlightStyle), hover?.extensions ?? [],
         keymap.of([{ key: 'Mod-s', run: () => { if (writable) void commands.current.save(); return true; } }, ...searchKeymap.filter(({ key }) => !key?.includes('Mod-g')), ...defaultKeymap, ...historyKeymap]),
