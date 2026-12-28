@@ -123,6 +123,8 @@ type SendingPrompt = {
   steps?: NewSession['steps'];
   /** Claude compacts the conversation before it gets this one. `queued` once the agent holds it, `shown` once the compaction is in the conversation. */
   waits?: { queued?: boolean; shown?: boolean };
+  /** For an edited message: the `seq` of the one that it replaces, together with what follows that one. */
+  replaces?: number;
 };
 
 interface State {

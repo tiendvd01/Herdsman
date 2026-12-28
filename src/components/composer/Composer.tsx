@@ -330,6 +330,7 @@ export function Composer({
   ended,
   onSwitched,
   sendNow,
+  resending,
   askedBeside,
 }: ({
   session: Session;
@@ -359,6 +360,8 @@ export function Composer({
   onSwitched?: () => void;
   /** Sends the draft without the user, who has sent it elsewhere. */
   sendNow?: boolean;
+  /** Until the agent has an edited message, it takes no other. */
+  resending?: boolean;
   /** The session beside this one shows what the agent waits for. */
   askedBeside?: boolean;
 }) {
@@ -411,7 +414,8 @@ export function Composer({
   const setImages = (update: (images: DraftAttachment[]) => DraftAttachment[]) =>
     updateDraft(sessionId, (current) => ({ ...current, images: update(current.images) }));
   const [preview, setPreview] = useState<ImageSelection | null>(null);
-  const [sending, setSending] = useState(false);
+  const [sendingDraft, setSending] = useState(false);
+  const sending = sendingDraft || !!resending;
   const [waits, setWaits] = useState(false);
   const [readingAttachments, setReadingAttachments] = useState(0);
   const [stopping, setStopping] = useState(false);
@@ -643,7 +647,7 @@ export function Composer({
     const forkFromMessage = throughSeq !== undefined;
     const body = forkFromMessage ? '/fork' : compact ? '/compact' : text.trim();
     const command = forkFromMessage ? SESSION_COMMAND.exec(body) : sessionCommand;
-    if ((!body && !citations.length) || disabled || (launch && !launch.onSend) || sendInFlight.current || (!compact && (changingReasoning || readingAttachments))) return;
+    if ((!body && !citations.length) || disabled || (launch && !launch.onSend) || resending || sendInFlight.current || (!compact && (changingReasoning || readingAttachments))) return;
     if (!forkFromMessage && !compact && unconfirmedSteers.has(draft)) {
       toast('Check the conversation for the steered message before editing and sending this draft again.', 'error');
       return;
@@ -771,6 +775,7 @@ export function Composer({
   }, [sendNow]);
 
   function submit() {
+    if (resending) return;
     if (asksAside) {
       // Cleared at once: a pick or a skip would set the text of the answer field aside into the message.
       asking.type('');

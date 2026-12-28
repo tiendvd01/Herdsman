@@ -310,7 +310,14 @@ it('edits only the text of a message with citations and resends it with the same
     if (command === 'session_list_commands') return { commands: [] };
     if (command === 'side_chat_list') return [];
     if (command === 'session_list_models') return { models: [] };
-    if (command === 'session_edit_prompt') edit(args);
+    if (command === 'session_edit_prompt') {
+      const { beforeSeq, text, editId } = args as { beforeSeq: number; text: string; editId: string };
+      edit(args);
+      useSessionStore.getState().applyEvents(session.id, [
+        { seq: 3, ts: 3, type: 'history_rewind', before_seq: beforeSeq, edit_id: editId },
+        { type: 'user_message', seq: 4, ts: 4, text, source: 'app', submission_id: editId },
+      ]);
+    }
   });
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -331,6 +338,64 @@ it('edits only the text of a message with citations and resends it with the same
   fireEvent.change(field, { target: { value: 'Explain more' } });
   await act(async () => fireEvent.click(dialog.getByRole('button', { name: 'Resend' })));
   expect(edit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: session.id, beforeSeq: 2, text: withCitations('Explain more', citations) }));
+});
+
+it('closes the editor as soon as a message is resent, and opens it again with the text when that fails', async () => {
+  const session = testSession({ id: 'claude' });
+  const { applyEvents } = useSessionStore.getState();
+  let settle!: { resolve: (value: null) => void; reject: (error: unknown) => void };
+  const edit = vi.fn();
+  mockIPC((command, args) => {
+    if (command === 'session_open') applyEvents(session.id, [userMessage(1, 'First'), userMessage(2, 'Old question'), ...replies(3, 1)]);
+    if (command === 'session_list_commands') return { commands: [] };
+    if (command === 'side_chat_list') return [];
+    if (command === 'session_list_models') return { models: [] };
+    if (command === 'session_edit_prompt') {
+      edit(args);
+      return new Promise((resolve, reject) => { settle = { resolve, reject }; });
+    }
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <TooltipProvider>
+        <SessionView session={session} />
+        <Toaster />
+      </TooltipProvider>
+    </QueryClientProvider>,
+  );
+  const box = await screen.findByLabelText<HTMLTextAreaElement>('Message the agent');
+  await waitFor(() => expect(box.disabled).toBe(false));
+  const conversation = within(screen.getByLabelText('Conversation'));
+  fireEvent.click(conversation.getAllByRole('button', { name: 'Edit message' }).slice(-1)[0]);
+  fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'New question' } });
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Resend' })));
+
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(conversation.getByText('First')).toBeTruthy();
+  expect(conversation.getByText('New question')).toBeTruthy();
+  expect(conversation.queryByText('Old question')).toBeNull();
+  expect(conversation.queryByText('Reply 3')).toBeNull();
+  // The agent takes no other message until it has this one.
+  fireEvent.change(box, { target: { value: 'Next' } });
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled).toBe(true);
+
+  await act(async () => settle.reject({ code: 'agent_busy', message: 'The agent is busy.' }));
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' }).value).toBe('New question');
+  expect(screen.getByText('The agent is busy.')).toBeTruthy();
+  expect(conversation.getByText('Old question')).toBeTruthy();
+
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Resend' })));
+  const { editId } = edit.mock.lastCall![0];
+  // The reply of the command can come before the events.
+  await act(async () => settle.resolve(null));
+  expect(conversation.queryByText('Old question')).toBeNull();
+  act(() => applyEvents(session.id, [
+    { seq: 4, ts: 4, type: 'history_rewind', before_seq: 2, edit_id: editId },
+    { type: 'user_message', seq: 5, ts: 5, text: 'New question', source: 'app', submission_id: editId },
+  ]));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(conversation.getAllByText('New question')).toHaveLength(1);
+  expect(useSessionStore.getState().sendingPrompts[session.id]).toBeUndefined();
 });
 
 it('animates a newly appended message when following the conversation', () => {

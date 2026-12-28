@@ -144,14 +144,19 @@ export function MessageList({ sessionId, panelView = sessionId, visible = true, 
   /** Shows the passage of a citation; false when its message is gone. */
   jumpToCitationRef?: Ref<(source: string, text: string) => boolean>;
 }) {
-  const items = useSessionStore((s) => transcript ? transcript.items : s.sessions[sessionId]?.items);
+  const allItems = useSessionStore((s) => transcript ? transcript.items : s.sessions[sessionId]?.items);
+  const sending = useSessionStore((s) => transcript ? undefined : selectSendingPrompt(s, sessionId));
+  const replaces = sending && 'replaces' in sending ? sending.replaces : undefined;
+  const items = useMemo(() => {
+    const cut = replaces === undefined ? -1 : allItems?.findIndex((item) => item.kind === 'user' && item.seq === replaces) ?? -1;
+    return cut < 0 ? allItems : allItems?.slice(0, cut);
+  }, [allItems, replaces]);
   const { rows: history } = useMemo(() => conversationRows(items, workers, provider), [items, workers, provider]);
   const providers = useProviderStore((s) => s.providers);
   const [disclosures, setDisclosures] = useState<Map<string, boolean>>(() => new Map());
   useEffect(() => setDisclosures(new Map()), [sessionId]);
   const conversation = useMemo(
     () => history.filter((row) => !row.foldKey || disclosures.get(row.foldKey)), [disclosures, history]);
-  const sending = useSessionStore((s) => transcript ? undefined : selectSendingPrompt(s, sessionId));
   const count = conversation.length;
   const streamIndex = count + Number(!!sending);
   const lastRow = conversation[count - 1];

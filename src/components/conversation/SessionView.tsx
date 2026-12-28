@@ -250,8 +250,8 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
       starting.current = false;
     }
   }, [qc, folder]);
-  const canFork = canCompose && session.engine === 'claude' && !changedAgent(session) && !working && !view?.hasQueuedPrompts;
-  const canEdit = session.engine !== 'echo' && canCompose && (needsResume || (!view?.closed && status === 'idle')) && !view?.syncError && !view?.hasQueuedPrompts;
+  const canFork = canCompose && !resending && session.engine === 'claude' && !changedAgent(session) && !working && !view?.hasQueuedPrompts;
+  const canEdit = session.engine !== 'echo' && canCompose && !resending && (needsResume || (!view?.closed && status === 'idle')) && !view?.syncError && !view?.hasQueuedPrompts;
   const editMessage = useCallback((message: string, seq: number) => {
     const { text, citations } = readCitations(message);
     setEdited({ text, citations, seq, id: crypto.randomUUID() });
@@ -259,13 +259,25 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
   const editedMessage = edited && (!!edited.text.trim() || edited.citations.length > 0);
 
   async function resend() {
-    if (!edited || !editedMessage || resending || !canEdit) return;
+    if (!edited || !editedMessage || !canEdit) return;
+    const { id, seq } = edited;
+    const text = withCitations(edited.text.trim(), edited.citations);
+    const shown = () => useSessionStore.getState().sessions[session.id];
+    const { startSendingPrompt, finishSendingPrompt } = useSessionStore.getState();
+    const original = shown()?.items.find((item) => item.kind === 'user' && item.seq === seq);
+    startSendingPrompt(session.id, { id, text, attachments: original?.kind === 'user' ? original.images : [], replaces: seq });
+    setSendCount((count) => count + 1);
+    // This closes the dialog. It keeps the text, and opens again with it when the message could not be sent.
     setResending(true);
     try {
-      if (needsResume) await resumeAgent();
-      await api.sessionEditPrompt(session.id, edited.seq, withCitations(edited.text.trim(), edited.citations), edited.id);
+      if (needsResume) await resume();
+      await api.sessionEditPrompt(session.id, seq, text, id);
       setEdited(undefined);
+      // Otherwise the message itself ends it, so that the old conversation does not show again until then.
+      if (!shown() || shown()?.submissions[id]?.status === 'accepted') finishSendingPrompt(session.id, id);
     } catch (error) {
+      finishSendingPrompt(session.id, id);
+      if (shown()?.submissions[id]?.status === 'accepted') setEdited(undefined);
       toast(errMsg(error), 'error');
     } finally {
       setResending(false);
@@ -359,13 +371,14 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
           onSwitched={((stopped && !view?.error && !asleep) || leaves) && !cannotContinue && !switching && !resuming ? reopen : undefined}
           onSend={() => setSendCount((count) => count + 1)}
           sendNow={doesFirst === 'send' && canCompose}
+          resending={resending}
           askedBeside={askedBeside}
           agentName={agentName}
           place={!sideOf && !folderGone && <PlaceLabel icon={session.worktree ? GitBranch : FolderIcon} label={sessionPlace(session, worktrees)} />}
         />
       </OverMessages>
-      <Dialog open={!!edited} onOpenChange={(open) => { if (!open && !resending) setEdited(undefined); }}>
-        <DialogContent hideClose={resending}>
+      <Dialog open={visible && !!edited && !resending} onOpenChange={(open) => { if (!open) setEdited(undefined); }}>
+        <DialogContent>
           <DialogHeader title="Edit message" description="Sending again replaces this message and the conversation that follows it. File changes are kept." />
           <form className="flex flex-col gap-4" onSubmit={(event) => {
             event.preventDefault();
@@ -384,15 +397,12 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
             <textarea
               aria-label="Message"
               className="min-h-24 resize-y rounded-xl bg-code p-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              disabled={resending}
               value={edited?.text ?? ''}
               onChange={(event) => setEdited((current) => current && { ...current, text: event.target.value })}
             />
             <DialogFooter>
-              <Button type="button" variant="outline" disabled={resending} onClick={() => setEdited(undefined)}>Cancel</Button>
-              <Button type="submit" disabled={!canEdit || resending || !editedMessage}>
-                {resending ? 'Resending…' : 'Resend'}
-              </Button>
+              <Button type="button" variant="outline" onClick={() => setEdited(undefined)}>Cancel</Button>
+              <Button type="submit" disabled={!canEdit || !editedMessage}>Resend</Button>
             </DialogFooter>
           </form>
         </DialogContent>
