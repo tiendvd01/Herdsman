@@ -468,12 +468,13 @@ body.reordering-navigation * {
   to { opacity: 0; transform: translateY(24px); }
 }
 
+/* The drawer stands off the edge of the window, so it goes further than its own width, with its shadow. */
 @keyframes github-detail-enter {
-  from { transform: translateX(100%); }
+  from { transform: translateX(calc(100% + 40px)); }
   to { transform: translateX(0); }
 }
 
 @keyframes github-detail-exit {
   from { transform: translateX(0); }
-  to { transform: translateX(100%); }
+  to { transform: translateX(calc(100% + 40px)); }
 }

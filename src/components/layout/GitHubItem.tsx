@@ -58,7 +58,7 @@ export function useGitHubItem<Item extends IssueItem | PullItem>(account: string
 
 export type Control<Item extends IssueItem | PullItem> = ReturnType<typeof useGitHubItem<Item>>;
 
-export const textarea = 'w-full min-w-0 rounded-md bg-code px-3 py-1.5 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
+export const textarea = 'w-full min-w-0 rounded-lg bg-surface px-3 py-1.5 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
 
 const mergeMethods = [
   { method: 'SQUASH', label: 'Squash and merge', allowed: 'squashMergeAllowed' },
@@ -166,9 +166,9 @@ function ReviewButton({ control, title }: { control: Control<PullItem>; title: s
       </DialogTrigger>
       <DialogContent hideClose={busy}>
         <DialogHeader title="Review pull request" description={`#${number} ${title}`} />
-        <RadioGroup aria-label="Verdict" className="flex gap-1" value={verdict.value} disabled={busy}
+        <RadioGroup aria-label="Verdict" className="flex gap-0.5 self-start rounded-full bg-surface p-0.5" value={verdict.value} disabled={busy}
           onValueChange={(value) => setVerdict(verdicts.find((option) => option.value === value) ?? verdicts[0])}>
-          {verdicts.map(({ value, label }) => <RadioGroupItem key={value} value={value} className="h-8 px-3 text-xs font-medium">{label}</RadioGroupItem>)}
+          {verdicts.map(({ value, label }) => <RadioGroupItem key={value} value={value} className="h-7 px-3 text-xs font-medium">{label}</RadioGroupItem>)}
         </RadioGroup>
         <textarea aria-label="Review comment" rows={5} className={textarea} placeholder={verdict.placeholder} value={body} disabled={busy}
           onChange={(event) => setBody(event.target.value)} />
@@ -255,13 +255,13 @@ export function ItemFooter<Item extends IssueItem | PullItem>({ control, pull }:
   }
 
   return (
-    <form aria-label="Comment" className="shrink-0 border-t border-border px-4 py-2 sm:px-6" onSubmit={(event) => {
+    <form aria-label="Comment" className="shrink-0 px-4 pt-1 pb-3 sm:px-6" onSubmit={(event) => {
       event.preventDefault();
       void send();
     }}>
       <div className="mx-auto flex w-full max-w-[1320px] min-w-0 items-end gap-2">
         {error && !item ? <p className="min-w-0 flex-1 text-xs wrap-anywhere text-muted-foreground">Actions are unavailable. {errMsg(error)}</p> : <>
-          <textarea aria-label="Comment" rows={4} className={cn(textarea, 'flex-1 resize-none', !draft && 'h-8 py-1')} disabled={!item} {...field} />
+          <textarea aria-label="Comment" rows={4} className={cn(textarea, 'flex-1 resize-none rounded-2xl', !draft && 'h-8 py-1')} disabled={!item} {...field} />
           <Button type="submit" variant="outline" size="sm" disabled={!item || busy || !draft.trim()}>Comment</Button>
           {change && (
             <Button variant="outline" size="sm" disabled={busy} onClick={() => void setOpen(change)}>
@@ -341,7 +341,7 @@ function Picker<Item extends IssueItem | PullItem>({ control, kind, label, on, h
                 const checked = on.includes(option.name);
                 return (
                   <li key={option.id}>
-                    <label className="flex min-h-7 min-w-0 cursor-pointer items-center gap-2 rounded-sm px-1.5 text-xs hover:bg-accent">
+                    <label className="flex min-h-7 min-w-0 cursor-pointer items-center gap-2 rounded-lg px-1.5 text-xs hover:bg-accent">
                       <Checkbox checked={checked} disabled={fixed && checked} onChange={() => void onToggle(option, !checked).then((reason) => {
                         if (reason) toast(reason, 'error');
                       })} />
@@ -360,9 +360,9 @@ function Picker<Item extends IssueItem | PullItem>({ control, kind, label, on, h
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex min-h-7 min-w-0 items-baseline gap-2 text-xs">
-      <dt className="w-18 shrink-0 text-muted-foreground">{label}</dt>
-      <dd className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">{children}</dd>
+    <div className="flex min-w-0 gap-2 text-xs">
+      <dt className="flex h-7 w-18 shrink-0 items-center text-muted-foreground">{label}</dt>
+      <dd className="flex min-h-7 min-w-0 flex-1 flex-wrap items-center gap-1.5">{children}</dd>
     </div>
   );
 }

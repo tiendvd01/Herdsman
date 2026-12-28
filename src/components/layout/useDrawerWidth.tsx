@@ -33,10 +33,10 @@ export function useDrawerWidth(label: string, visible: boolean) {
     setExpanded,
     resizeHandle: !expanded && min < areaWidth && (
       <ResizeHandle side="right" label={`Resize ${label}`} value={width} min={min} max={areaWidth}
-        className="left-0 justify-start [&>span]:w-1" onChange={setChosen} onReset={() => setChosen(undefined)} />
+        className="inset-y-4 left-0 justify-start [&>span]:w-1" onChange={setChosen} onReset={() => setChosen(undefined)} />
     ),
     expandButton: (expanded || width < areaWidth) && (
-      <Button variant="ghost" size="icon-sm" aria-label={`${expanded ? 'Restore' : 'Expand'} ${label}`}
+      <Button variant="ghost" size="icon-sm" className="-mr-1" aria-label={`${expanded ? 'Restore' : 'Expand'} ${label}`}
         title={expanded ? 'Restore panel size' : 'Expand panel'} onClick={() => setExpanded(!expanded)}>
         {expanded ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
       </Button>

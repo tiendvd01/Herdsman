@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
-import { ChevronDown, FolderGit2, Mail, MailOpen, type LucideIcon } from 'lucide-react';
+import { forwardRef, useEffect, useRef, useState, type ComponentProps, type ReactNode, type Ref } from 'react';
+import { ChevronDown, FolderGit2, LoaderCircle, Mail, MailOpen, RefreshCw, Search, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { ProjectIcon } from '@/components/project/ProjectsView';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Count } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty';
+import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Tooltip } from '@/components/ui/tooltip';
 import { navigateRows } from '@/lib/navigateRows';
@@ -14,7 +17,6 @@ interface GitHubListLayoutProps<View extends string> {
   kind: 'Pull request' | 'Issue';
   titleId: string;
   title: string;
-  Icon: LucideIcon;
   /** `attention` when the counted items need the user. */
   views: { key: View; label: string; Icon: LucideIcon; count?: number; attention?: boolean }[];
   view: View;
@@ -26,9 +28,12 @@ interface GitHubListLayoutProps<View extends string> {
 }
 
 /** The place of the detail drawer: over the list, below the toolbar. */
-export const listDrawerClass = 'tile relative col-start-2 row-start-2 rounded-t-none border-t-0 bg-transparent';
+export const listDrawerClass = 'col-start-1 row-start-2';
 
-export function GitHubListLayout<View extends string>({ kind, titleId, title, Icon, views, view, onViewChange, toolbar, scrollRef, drawer, children }: GitHubListLayoutProps<View>) {
+/** As wide as the text of a conversation: COLUMN less its padding. */
+const column = 'grid grid-cols-[minmax(0,1320px)] justify-center pl-4';
+
+export function GitHubListLayout<View extends string>({ kind, titleId, title, views, view, onViewChange, toolbar, scrollRef, drawer, children }: GitHubListLayoutProps<View>) {
   const section = useRef<HTMLElement>(null);
   useEffect(() => {
     // On the page, because the command palette leaves the focus above the list.
@@ -38,37 +43,27 @@ export function GitHubListLayout<View extends string>({ kind, titleId, title, Ic
   }, []);
   return (
     <section ref={section} aria-labelledby={titleId} className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <Tabs value={view} orientation="vertical" onValueChange={(value) => onViewChange(value as View)}
-        className="grid min-h-0 min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] gap-x-2">
-        {/* Each tile has its upper part here and its lower part in the row below. */}
-        <header className="contents">
-          <div className="tile rounded-b-none border-b-0">
-            <h1 id={titleId} className="flex h-panel-bar items-center justify-center text-lg font-bold xl:justify-start xl:px-4">
-              <Icon aria-hidden="true" className="size-4.5 xl:hidden" />
-              <span className="sr-only xl:not-sr-only">{title}</span>
-            </h1>
-          </div>
-          <div className="tile flex min-w-0 items-center gap-2 rounded-b-none px-4">
-            <span aria-hidden="true" className="mr-auto shrink-0 text-lg font-bold">{views.find(({ key }) => key === view)?.label}</span>
-            {toolbar}
+      <Tabs value={view} onValueChange={(value) => onViewChange(value as View)} className="grid min-h-0 min-w-0 flex-1 grid-cols-1 grid-rows-[auto_minmax(0,1fr)]">
+        <header className={cn('@container pr-4', column)}>
+          <div className="flex h-panel-bar min-w-0 items-center gap-3">
+            <h1 id={titleId} className="shrink-0 text-lg font-bold">{title}</h1>
+            <div className="glass shrink-0 rounded-full">
+              <TabsList aria-label={`${kind} views`} className="h-8 bg-transparent">
+                {views.map(({ key, label, Icon, count, attention }) => (
+                  <TabsTrigger key={key} value={key} title={label} className="h-7 text-foreground hover:bg-accent aria-selected:hover:bg-selected">
+                    <Icon aria-hidden="true" className="shrink-0" />
+                    <span className="sr-only @5xl:not-sr-only">{label}</span>
+                    {count !== undefined && <Count attention={attention && count > 0}>{count}</Count>}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </div>
+            <div className="ml-auto flex min-w-0 items-center gap-2">{toolbar}</div>
           </div>
         </header>
 
-        <aside aria-label={`${kind} navigation`} className="tile col-start-1 row-start-2 min-h-0 w-14 overflow-y-auto rounded-t-none border-t-0 p-1 xl:w-57 xl:p-2">
-          <TabsList aria-label={`${kind} views`} className="flex h-auto w-full flex-col items-stretch gap-0.5 border-0 bg-transparent p-0">
-            {views.map(({ key, label, Icon, count, attention }) => (
-              <TabsTrigger key={key} value={key} title={label}
-                className="h-auto min-h-8.5 flex-col justify-center gap-0.5 rounded-md px-1 py-1.5 text-left text-foreground hover:bg-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background aria-selected:font-semibold xl:flex-row xl:justify-start xl:gap-2 xl:px-2 xl:py-0.5">
-                <Icon aria-hidden="true" className="shrink-0" />
-                <span className="sr-only xl:not-sr-only xl:flex-1">{label}</span>
-                {count !== undefined && <Count attention={attention && count > 0}>{count}</Count>}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </aside>
-
-        {/* As wide as the text of a conversation: COLUMN less its padding. */}
-        <TabsContent ref={scrollRef} value={view} className="tile col-start-2 row-start-2 grid min-h-0 min-w-0 grid-cols-[minmax(0,1320px)] content-start justify-center overflow-x-hidden overflow-y-auto rounded-t-none border-t-0 px-4 py-4 sm:px-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+        {/* What scrolls out fades, and all of it does under details that cover it. */}
+        <TabsContent ref={scrollRef} value={view} className={cn(column, 'col-start-1 row-start-2 min-h-0 min-w-0 content-start overflow-x-hidden overflow-y-scroll pt-3 pr-2 pb-4 mask-y-from-[calc(100%-12px)] transition-opacity motion-reduce:transition-none has-[~[data-covers]]:opacity-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring')}>
           {children}
         </TabsContent>
 
@@ -76,6 +71,50 @@ export function GitHubListLayout<View extends string>({ kind, titleId, title, Ic
       </Tabs>
     </section>
   );
+}
+
+export const ListSearch = forwardRef<HTMLInputElement, ComponentProps<typeof Input>>(function ListSearch(props, ref) {
+  return (
+    <div className="glass w-64 min-w-0 rounded-full">
+      <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+      <Input ref={ref} type="search" className="h-8 rounded-full bg-transparent pl-8" {...props} />
+    </div>
+  );
+});
+
+export function RefreshButton({ busy, disabled, onClick }: { busy: boolean; disabled?: boolean; onClick: () => void }) {
+  const label = busy ? 'Refreshing…' : 'Refresh';
+  return (
+    <Button variant="glass" size="icon" className="shrink-0" aria-label={label} title={label} disabled={busy || disabled} onClick={onClick}>
+      <RefreshCw aria-hidden="true" className={busy ? 'motion-safe:animate-spin' : undefined} />
+    </Button>
+  );
+}
+
+/** What stands in the place of the list. */
+export function ListMessage({ Icon, role, className, children }: { Icon: LucideIcon; role?: string; className?: string; children: ReactNode }) {
+  return (
+    <Empty role={role} className="min-h-[60vh] justify-center">
+      <EmptyMedia className={className}><Icon aria-hidden="true" /></EmptyMedia>
+      <EmptyDescription className="max-w-100 text-sm wrap-anywhere">{children}</EmptyDescription>
+    </Empty>
+  );
+}
+
+interface ListStateProps {
+  /** There is a list, so this is only a line above it. */
+  listed: boolean;
+  children: ReactNode;
+}
+
+export function ListLoading({ listed, children }: ListStateProps) {
+  return listed ? <p role="status" className="text-sm text-muted-foreground">{children}</p>
+    : <ListMessage role="status" Icon={LoaderCircle} className="motion-safe:animate-spin">{children}</ListMessage>;
+}
+
+export function ListError({ listed, children }: ListStateProps) {
+  return listed ? <Alert><AlertDescription>{children}</AlertDescription></Alert>
+    : <ListMessage role="alert" Icon={TriangleAlert} className="bg-failed/15 text-st-error">{children}</ListMessage>;
 }
 
 const readFilters = ['Unread', 'Read', 'All'] as const;
@@ -99,10 +138,10 @@ export function ReadFilterButtons(props: Omit<FilterButtonsProps<ReadFilter>, 'f
 
 export function FilterButtons<Filter extends string>({ label, filters, value, disabled, onChange }: FilterButtonsProps<Filter>) {
   return (
-    <div role="group" aria-label={label} className="flex gap-0.5 rounded-md bg-code p-0.5">
+    <div role="group" aria-label={label} className="flex gap-0.5 rounded-full bg-surface p-0.5">
       {filters.map((filter) => (
-        <Button key={filter} variant={value === filter ? 'secondary' : 'ghost'} size="xs" className="h-6.5 rounded-sm"
-          aria-pressed={value === filter} disabled={disabled} onClick={() => onChange(filter)}>
+        <Button key={filter} variant={value === filter ? 'secondary' : 'ghost'} size="xs" aria-pressed={value === filter}
+          disabled={disabled} onClick={() => onChange(filter)}>
           {filter}
         </Button>
       ))}
@@ -180,24 +219,24 @@ interface RepositoryCardProps {
   children: ReactNode;
 }
 
-/** The rows of a repository under a band that folds them. */
+/** The rows of a repository under a head that folds them. */
 export function RepositoryCard({ noun, repository, projectId, keys, selection, folds, children }: RepositoryCardProps) {
   const expanded = !folds.folded.has(projectId ?? repository);
   const titleId = `${noun}-${projectId ?? repository}`.replace(' ', '-').toLowerCase();
   return (
-    <section aria-labelledby={titleId} className="overflow-hidden rounded-lg bg-surface">
-      <div className="group relative flex min-h-9 items-center gap-3 bg-code px-3 transition-colors motion-reduce:transition-none hover:bg-accent">
+    <section aria-labelledby={titleId} className="flex flex-col gap-0.5 rounded-2xl bg-card p-1.5">
+      <div className="group relative flex min-h-9 items-center gap-3 rounded-lg px-2 transition-colors motion-reduce:transition-none hover:bg-accent">
         <SelectIcon icon={<RepositoryIcon repository={repository} projectId={projectId} />} label={`Select all ${noun.toLowerCase()} in ${repository}`} keys={keys} selection={selection} />
         <h2 id={titleId} className="min-w-0 flex-1 text-sm font-semibold">
           <button type="button" data-row="" aria-expanded={expanded} onClick={() => folds.toggle(projectId ?? repository)}
-            className="flex w-full min-w-0 cursor-pointer items-center gap-2 text-left after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring">
+            className="flex w-full min-w-0 cursor-pointer items-center gap-2 text-left after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring">
             <span className="wrap-anywhere">{repository}</span>
             <Count>{keys.length}</Count>
             <ChevronDown aria-hidden="true" className={`ml-auto size-4 shrink-0 text-muted-foreground transition-transform ${expanded ? '' : '-rotate-90'}`} />
           </button>
         </h2>
       </div>
-      {expanded && <ul aria-label={`${noun} in ${repository}`} className="flex flex-col divide-y divide-border border-t border-border">{children}</ul>}
+      {expanded && <ul aria-label={`${noun} in ${repository}`} className="flex flex-col gap-0.5">{children}</ul>}
     </section>
   );
 }
@@ -223,20 +262,25 @@ interface GitHubRowProps {
   onOpen: (trigger: HTMLButtonElement) => void;
 }
 
+/** Keeps the texts of a row at 4.5:1 over a bright desktop, which shows through the window, the card and the row: a row that stands out has them in the main colour. */
+const readable = 'hover:[&_.text-muted-foreground]:text-foreground has-checked:[&_:is(.text-muted-foreground,.rounded-full)]:text-foreground has-aria-expanded:[&_:is(.text-muted-foreground,.rounded-full)]:text-foreground';
+/** The same for a chip, by a layer between its tint and its text. */
+const readableChips = '[&_.rounded-full]:bg-[image:linear-gradient(var(--layer),var(--layer))] [--layer:color-mix(in_srgb,var(--card)_40%,transparent)] dark:[--layer:var(--code)]';
+
 export function GitHubRow({ rowKey, name, label, icon, title, unread, open, selection, titleNote, metadata, summary, actions, onOpen }: GitHubRowProps) {
   return (
-    <li className="group relative flex min-w-0 items-center gap-3 p-3 outline-edge transition-colors motion-reduce:transition-none hover:bg-muted has-checked:bg-selected has-aria-expanded:z-10 has-aria-expanded:bg-selected has-aria-expanded:outline-[1.5px]">
+    <li className={cn('group relative flex min-w-0 items-center gap-3 rounded-lg p-2 transition-colors motion-reduce:transition-none hover:bg-accent has-checked:bg-selected has-aria-expanded:bg-selected forced-colors:has-aria-expanded:outline-2', readable)}>
       <button type="button" aria-label={label} aria-haspopup="dialog" aria-expanded={open} data-github-detail-trigger data-row=""
-        className="absolute inset-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className="absolute inset-0 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         onClick={(event) => onOpen(event.currentTarget)} />
       <SelectIcon icon={icon} label={`Select ${name}`} keys={[rowKey]} selection={selection} className="self-start" />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <div className="flex items-center gap-2">
           <h3 className={cn('wrap-anywhere text-sm', unread && 'font-bold')}>{title}</h3>
-          {unread && <span role="img" aria-label="Unread" className="size-2.5 shrink-0 rounded-full bg-attention" />}
+          {unread && <span role="img" aria-label="Unread" className="size-2 shrink-0 rounded-full bg-attention" />}
           {titleNote}
         </div>
-        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">{metadata}</div>
+        <div className={cn('flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground', readableChips)}>{metadata}</div>
       </div>
       <div className="grid shrink-0 items-center justify-items-end">
         {summary && <div className="col-start-1 row-start-1 flex items-center gap-3 text-xs text-muted-foreground transition-[opacity,visibility] motion-reduce:transition-none group-hover:invisible group-hover:opacity-0 group-has-focus-visible:invisible group-has-focus-visible:opacity-0">{summary}</div>}

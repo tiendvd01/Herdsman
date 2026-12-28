@@ -32,57 +32,59 @@ export function GitHubDetailDrawer({ kind, itemKey, headingRef, triggerRef, fall
   if (!visible) return null;
 
   return (
-    <div ref={area} className={cn('pointer-events-none z-10 min-h-0 overflow-clip', className)}>
-      <Dialog modal={false} open={!!itemKey} onOpenChange={(open) => {
-        if (open || !itemKey) return;
-        setClosingContent(children);
-        onClose();
-      }}>
-        <DialogPanel
-          ref={(panel) => { if (panel) panel.inert = !itemKey; }}
-          data-beside=""
-          aria-describedby={undefined}
-          aria-hidden={!itemKey || undefined}
-          // The area clips the top and bottom lines, because the panel under the drawer has its own there.
-          className={cn('pointer-events-auto absolute -inset-y-[1.5px] right-0 flex w-full min-w-0 flex-col overflow-clip bg-background outline-none data-[state=closed]:pointer-events-none motion-safe:data-[state=open]:animate-[github-detail-enter_220ms_ease-out_both] motion-safe:data-[state=closed]:animate-[github-detail-exit_160ms_ease-in_both]',
-            !covers && 'rounded-l-xl')}
-          style={{ width }}
-          onFocusOutside={(event) => event.preventDefault()}
-          onPointerDownOutside={(event) => {
-            if (event.target instanceof Element && event.target.closest('[data-github-detail-trigger]')) event.preventDefault();
-          }}
-          onEscapeKeyDown={(event) => {
-            if (!expanded) return;
-            event.preventDefault();
-            setExpanded(false);
-          }}
-          onOpenAutoFocus={(event) => {
-            event.preventDefault();
-            headingRef.current?.focus({ preventScroll: true });
-          }}
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            if (headingRef.current?.isConnected) return;
-            setClosingContent(null);
-            setExpanded(false);
-            const trigger = triggerRef.current;
-            triggerRef.current = null;
-            if (document.activeElement !== document.body) return;
-            (trigger?.isConnected ? trigger : fallbackFocusRef.current)?.focus({ preventScroll: true });
-          }}>
-          {itemKey && resizeHandle}
-          <div className="flex h-panel-bar shrink-0 items-center justify-between gap-2 px-4">
-            <DialogTitle className="sr-only">{kind} details</DialogTitle>
-            <DialogClose asChild>
-              <Button variant="ghost" size="sm" className="-ml-2">
-                <ArrowLeft aria-hidden="true" data-icon="inline-start" />Back to list
-              </Button>
-            </DialogClose>
-            {expandButton}
-          </div>
-          {displayed}
-        </DialogPanel>
-      </Dialog>
+    // Clips the way in and out, but 8px beyond the list on both sides, so that the shadow stays whole.
+    <div data-covers={(itemKey && covers) || undefined} className={cn('pointer-events-none z-10 -mx-2 min-h-0 overflow-x-clip px-2', className)}>
+      <div ref={area} className="relative h-full">
+        <Dialog modal={false} open={!!itemKey} onOpenChange={(open) => {
+          if (open || !itemKey) return;
+          setClosingContent(children);
+          onClose();
+        }}>
+          <DialogPanel
+            ref={(panel) => { if (panel) panel.inert = !itemKey; }}
+            data-beside=""
+            aria-describedby={undefined}
+            aria-hidden={!itemKey || undefined}
+            // The ground under the glass keeps the texts of the list from showing through those of the details.
+            className="glass pointer-events-auto absolute inset-y-0 right-0 flex w-full min-w-0 flex-col overflow-clip rounded-2xl bg-background/40 outline-none data-[state=closed]:pointer-events-none motion-safe:data-[state=open]:animate-[github-detail-enter_220ms_ease-out_both] motion-safe:data-[state=closed]:animate-[github-detail-exit_160ms_ease-in_both]"
+            style={{ width }}
+            onFocusOutside={(event) => event.preventDefault()}
+            onPointerDownOutside={(event) => {
+              if (event.target instanceof Element && event.target.closest('[data-github-detail-trigger]')) event.preventDefault();
+            }}
+            onEscapeKeyDown={(event) => {
+              if (!expanded) return;
+              event.preventDefault();
+              setExpanded(false);
+            }}
+            onOpenAutoFocus={(event) => {
+              event.preventDefault();
+              headingRef.current?.focus({ preventScroll: true });
+            }}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              if (headingRef.current?.isConnected) return;
+              setClosingContent(null);
+              setExpanded(false);
+              const trigger = triggerRef.current;
+              triggerRef.current = null;
+              if (document.activeElement !== document.body) return;
+              (trigger?.isConnected ? trigger : fallbackFocusRef.current)?.focus({ preventScroll: true });
+            }}>
+            {itemKey && resizeHandle}
+            <div className="flex h-panel-bar shrink-0 items-center justify-between gap-2 px-4 sm:px-6">
+              <DialogTitle className="sr-only">{kind} details</DialogTitle>
+              <DialogClose asChild>
+                <Button variant="ghost" size="sm" className="-ml-3">
+                  <ArrowLeft aria-hidden="true" data-icon="inline-start" />Back to list
+                </Button>
+              </DialogClose>
+              {expandButton}
+            </div>
+            {displayed}
+          </DialogPanel>
+        </Dialog>
+      </div>
     </div>
   );
 }

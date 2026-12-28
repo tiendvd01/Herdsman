@@ -170,7 +170,7 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
         tabs={[
           { id: 'summary', label: 'Summary', content: <>
             {progress.length > 0 && (
-              <dl aria-label="Pull request progress" className="flex min-w-0 flex-wrap gap-x-4 gap-y-2 rounded-lg border border-border bg-surface px-3 py-2">
+              <dl aria-label="Pull request progress" className="flex min-w-0 flex-wrap gap-x-4 gap-y-2 rounded-xl bg-muted px-3 py-2">
                 {progress.map(({ label, ...status }) => (
                   <div key={label} className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
                     <dt className="text-muted-foreground">{label}</dt>
@@ -191,7 +191,7 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
           ) },
           { id: 'checks', label: 'Checks', content: (
             <section aria-labelledby="pr-checks-title" className="flex min-w-0 flex-col gap-3">
-              <h3 id="pr-checks-title" className="flex items-center gap-2 text-sm font-bold"><Activity aria-hidden="true" className="size-4" />CI checks</h3>
+              <h3 id="pr-checks-title" className="flex items-center gap-2 text-sm font-semibold"><Activity aria-hidden="true" className="size-4" />CI checks</h3>
               <PullRequestCi query={activity} previousCommit={previousCommit} />
             </section>
           ) },

@@ -1,12 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AtSign, CircleCheck, CircleDot, Copy, ExternalLink, Inbox, LayoutGrid, Mail, MailOpen, MessageSquare, PenLine, RefreshCw, UserRoundCheck } from 'lucide-react';
+import { AtSign, CircleCheck, CircleDot, Copy, ExternalLink, Inbox, LayoutGrid, Mail, MailOpen, MessageSquare, PenLine, UserRoundCheck } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty';
-import { Input } from '@/components/ui/input';
 import { toast } from '@/components/ui/toast';
 import { Tooltip, TooltipProvider } from '@/components/ui/tooltip';
 import { api, errMsg, type GitHubActor, type IssueMention, type RepositoryIssues } from '@/lib/api';
@@ -16,7 +14,7 @@ import { AddToChatDialog } from './AddToChatDialog';
 import { CopyGitHubLinkButton, copyLinks } from './CopyGitHubLinkButton';
 import { GitHubDetailDrawer } from './GitHubDetailDrawer';
 import { GitHubAvatar } from './GitHubAvatar';
-import { dot, FilterButtons, GitHubListLayout, GitHubRow, listDrawerClass, matchesReadFilter, ReadButton, ReadFilterButtons, RepositoryCard, SelectBox, useFolds, type ReadFilter } from './GitHubListLayout';
+import { dot, FilterButtons, GitHubListLayout, GitHubRow, listDrawerClass, ListError, ListLoading, ListMessage, ListSearch, matchesReadFilter, ReadButton, ReadFilterButtons, RefreshButton, RepositoryCard, SelectBox, useFolds, type ReadFilter } from './GitHubListLayout';
 import { Ago } from './GitHubTimeline';
 import { IssueDetails, type ListedIssue } from './IssueDetails';
 import { keepWhileOffline } from './PullRequestActivity';
@@ -194,7 +192,7 @@ export function IssuesView() {
 
   return (
     <TooltipProvider delayDuration={300}>
-    <GitHubListLayout kind="Issue" titleId="issues-title" title="Issues" Icon={CircleDot}
+    <GitHubListLayout kind="Issue" titleId="issues-title" title="Issues"
       views={views.map((item) => ({ ...item, count: countOf(item.key) }))}
       view={view} scrollRef={scroll}
       onViewChange={(next) => {
@@ -202,11 +200,8 @@ export function IssuesView() {
         setSelected(undefined);
       }}
       toolbar={desktop && <>
-        <Input ref={searchInput} aria-label="Search issues" type="search" placeholder="Search issues…" className="h-8 w-64 min-w-0" value={search} onChange={(event) => setSearch(event.target.value)} />
-        <Button className="shrink-0" variant="outline" size="sm" disabled={query.isFetching} onClick={() => void query.refetch()}>
-          <RefreshCw aria-hidden="true" data-icon="inline-start" className={query.isFetching ? 'motion-safe:animate-spin' : undefined} />
-          {query.isFetching ? 'Refreshing…' : 'Refresh'}
-        </Button>
+        <ListSearch ref={searchInput} aria-label="Search issues" placeholder="Search issues…" value={search} onChange={(event) => setSearch(event.target.value)} />
+        <RefreshButton busy={query.isFetching} onClick={() => void query.refetch()} />
       </>}
       drawer={
         <GitHubDetailDrawer key={githubAccount} kind="Issue" itemKey={activeKey} headingRef={detailTitle}
@@ -253,24 +248,19 @@ export function IssuesView() {
             )}
           </div>
         )}
-        {query.isError && (
-          <Alert variant={query.data ? 'default' : 'destructive'}><AlertDescription>{errMsg(query.error)}</AlertDescription></Alert>
-        )}
+        {query.isError && <ListError listed={!!query.data}>{errMsg(query.error)}</ListError>}
         {failures.map(({ repository, issues }) => (
           <Alert key={repository} variant={issues.data ? 'default' : 'destructive'}>
             <AlertDescription>{repository} · {issues.data && 'Showing last known data. '}{issues.error?.message}</AlertDescription>
           </Alert>
         ))}
-        {desktop && query.isPending && <p role="status" className="text-sm text-muted-foreground">Loading {noun}…</p>}
+        {desktop && query.isPending && <ListLoading listed={false}>Loading {noun}…</ListLoading>}
         {(!desktop || (query.data && issues.length === 0)) && (
-          <Empty>
-            <EmptyMedia><CircleDot aria-hidden="true" /></EmptyMedia>
-            <EmptyDescription>
-              {!desktop ? 'Issues are available in the desktop app.' :
-                term || (inbox && (readFilter !== 'All' || activity !== 'Any activity')) ? `No ${noun} match your filters.` :
-                  views.find(({ key }) => key === view)?.empty.replace('open', closed ? 'closed' : 'open')}
-            </EmptyDescription>
-          </Empty>
+          <ListMessage Icon={CircleDot}>
+            {!desktop ? 'Issues are available in the desktop app.' :
+              term || (inbox && (readFilter !== 'All' || activity !== 'Any activity')) ? `No ${noun} match your filters.` :
+                views.find(({ key }) => key === view)?.empty.replace('open', closed ? 'closed' : 'open')}
+          </ListMessage>
         )}
         {[...issues.reduce((groups, issue) => groups.set(issue.repository, [...(groups.get(issue.repository) ?? []), issue]), new Map<string, ListedIssue[]>())].map(([repository, items]) => (
           <RepositoryCard key={repository} noun="Issues" repository={repository} keys={items.map(itemKey)} selection={selecting} folds={folds}>

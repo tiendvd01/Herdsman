@@ -138,12 +138,12 @@ export function Disclosure({ summary, startsOpen = false, onToggle, children }: 
   // From then on only the user opens and closes it.
   const [open] = useState(startsOpen);
   return (
-    <details open={open} onToggle={onToggle} className="hs-opens overflow-hidden rounded-lg border border-border bg-surface">
-      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 px-3 py-2 text-xs hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+    <details open={open} onToggle={onToggle} className="hs-opens overflow-hidden rounded-xl bg-muted">
+      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 px-3 py-2 text-xs hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
         <ChevronRight aria-hidden="true" className="size-4 shrink-0 [[open]>summary>&]:rotate-90" />
         {summary}
       </summary>
-      <div className="flex min-w-0 flex-col gap-2 border-t border-border px-3 py-2">{children}</div>
+      <div className="flex min-w-0 flex-col gap-2 px-3 pt-1 pb-3">{children}</div>
     </details>
   );
 }
@@ -295,7 +295,7 @@ export function PullRequestTimeline({ query, account, repository, number, commen
           </>} />
           {first ? <GitHubDetailMarkdown body={first.body} /> : <p className="text-xs text-muted-foreground">No comments are available for this thread.</p>}
           {replies.map((comment) => (
-            <article key={comment.id} className="flex min-w-0 flex-col gap-1 border-l-2 border-border pl-3">
+            <article key={comment.id} className="flex min-w-0 flex-col gap-2 border-t border-border pt-3">
               <TimelineAuthor author={comment.author} at={comment.createdAt} />
               <GitHubDetailMarkdown body={comment.body} />
             </article>
@@ -319,7 +319,7 @@ export function PullRequestTimeline({ query, account, repository, number, commen
   ].sort(byDate);
   return (
     <section aria-labelledby="pr-timeline-title" className="flex min-w-0 flex-col gap-3">
-      <h3 id="pr-timeline-title" className="flex items-center gap-2 text-sm font-bold"><MessageSquareText aria-hidden="true" className="size-4" />Activity</h3>
+      <h3 id="pr-timeline-title" className="flex items-center gap-2 text-sm font-semibold"><MessageSquareText aria-hidden="true" className="size-4" />Activity</h3>
       <SectionMessage query={query}>
         {activity?.threads.error && <PartMessage error={activity.threads.error} />}
         {activity?.reviews.error && <PartMessage error={activity.reviews.error} />}
@@ -346,7 +346,7 @@ export function PullRequestTimeline({ query, account, repository, number, commen
 export function PullRequestDescription({ query, body }: { query: ActivityQuery; body?: string }) {
   return (
     <section aria-labelledby="pr-description-title" className="flex min-w-0 flex-col gap-3">
-      <h3 id="pr-description-title" className="flex items-center gap-2 text-sm font-bold"><FileText aria-hidden="true" className="size-4" />Description</h3>
+      <h3 id="pr-description-title" className="flex items-center gap-2 text-sm font-semibold"><FileText aria-hidden="true" className="size-4" />Description</h3>
       <SectionMessage query={query} loading={query.isPending && body === undefined}>
         {body !== undefined && (body.trim()
           ? <GitHubDetailMarkdown body={body} />
