@@ -12,7 +12,7 @@ export type Theme = 'system' | 'light' | 'dark';
 /** theme ids picked for Light and for Dark (built-in `light`/`paper`/`dark` or a custom theme file name). */
 export const isThemeId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 64;
 /** `project-list` shows every saved project, `projects` the one whose tab is selected. */
-export type Screen = 'project-list' | 'projects' | 'pull-requests' | 'issue-mentions' | 'notes' | 'skills' | 'mcp' | 'dashboard' | 'hc-terminals' | 'processes';
+export type Screen = 'project-list' | 'projects' | 'pull-requests' | 'issue-mentions' | 'notes' | 'skills' | 'mcp' | 'memory' | 'dashboard' | 'hc-terminals' | 'processes';
 
 interface LiveStatus {
   state: SessionStatus;

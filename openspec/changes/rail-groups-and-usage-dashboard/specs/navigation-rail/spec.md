@@ -7,11 +7,11 @@ Defines which screens the navigation rail offers, how it groups them and where S
 ## ADDED Requirements
 
 ### Requirement: The rail groups its screens
-The navigation rail SHALL show its screens in three groups, in this order: Work with Projects, Pull Requests, Issues and Notes; Agents with Skills and MCP; Monitor with Dashboard, HC Terminals and Resources. Settings SHALL sit apart from the groups at the bottom of the rail, above the control that opens and folds the rail.
+The navigation rail SHALL show its screens in three groups, in this order: Work with Projects, Pull Requests, Issues and Notes; Agents with Skills, MCP and Memory; Monitor with Dashboard, HC Terminals and Resources. Settings SHALL sit apart from the groups at the bottom of the rail, above the control that opens and folds the rail.
 
 #### Scenario: Order of the screens
 - **WHEN** the user looks at the rail
-- **THEN** it shows Projects, Pull Requests, Issues and Notes, then Skills and MCP, then Dashboard, HC Terminals and Resources, and Settings at the bottom
+- **THEN** it shows Projects, Pull Requests, Issues and Notes, then Skills, MCP and Memory, then Dashboard, HC Terminals and Resources, and Settings at the bottom
 
 #### Scenario: Short window
 - **WHEN** the window is too short for every button of the rail
@@ -22,7 +22,7 @@ While the rail is folded it SHALL show a line between two groups and between the
 
 #### Scenario: Folded
 - **WHEN** the rail is folded
-- **THEN** a line separates the MCP button from the Dashboard button, and no group name is shown
+- **THEN** a line separates the Memory button from the Dashboard button, and no group name is shown
 
 ### Requirement: The open rail names the groups
 While the rail is open it SHALL show the name of each group, Work, Agents and Monitor, as a small heading above its screens.

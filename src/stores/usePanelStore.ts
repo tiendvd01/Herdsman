@@ -27,6 +27,8 @@ export interface FileTab {
   worker?: string;
   /** The folder of the skill that this file belongs to. `path` is absolute then, and `folder` is the project whose skills are on view. */
   skill?: string;
+  /** A file of the Memory screen. `path` is absolute then, and `folder` is the project, or null for the memory of all projects. */
+  memory?: boolean;
   path: string;
   name: string;
   /** The next file takes the place of this one, until the user keeps it. */
@@ -105,6 +107,9 @@ export const viewOf = ({ projectId, sessionId }: FolderRef) => sessionId ?? newS
 /** The view of the Skills screen for this project. It holds one file at a time, because it has no tabs. */
 export const skillsView = (projectId: string) => `skills:${projectId}`;
 
+/** The view of the Memory screen for this project, or for the memory of all projects. It holds one file at a time too. */
+export const memoryView = (projectId?: string) => `memory:${projectId ?? ''}`;
+
 export const isDirty = (tab: PanelTab | undefined) =>
   tab?.kind === 'file' && tab.document !== undefined && tab.draft !== tab.document.text;
 
@@ -135,6 +140,8 @@ interface PanelState {
   openSessionFile: (sessionId: string, reference: string, isCurrent: () => boolean, position?: FilePosition, view?: string) => Promise<void>;
   /** Puts a file of a skill on view in the Skills screen, once the one before it has no unsaved edits. */
   openSkillFile: (projectId: string, skill: string, name?: string) => void;
+  /** Puts a file on view in the Memory screen, in the same way. */
+  openMemory: (projectId: string | undefined, path: string) => void;
   openFiles: (view: string) => void;
   /** Shows the changes that the tab showed last, or a file that is not committed yet. */
   openDiff: (view: string, target?: DiffTab['target']) => void;
@@ -192,6 +199,22 @@ export const usePanelStore = create<PanelState>()(persist((set, get) => {
     useUiStore.getState().setRightOpen(true);
   }
 
+  /** Puts a file on view in a screen that holds one at a time, once the one before it has no unsaved edits. */
+  function showAlone(view: string, values: Pick<FileTab, 'folder' | 'skill' | 'memory' | 'path'>) {
+    if (fileOf(view, (file) => file.path === values.path)) {
+      set({ opened: { view } });
+      return;
+    }
+    get().leave(view, () => {
+      const id = crypto.randomUUID();
+      set(({ panels }) => ({
+        panels: { ...panels, [view]: { tabs: [{ kind: 'file', id, name: folderName(values.path), ...values }], active: id } },
+        opened: { view },
+      }));
+      void get().refresh(view, id);
+    });
+  }
+
   return {
     panels: {},
     expanded: {},
@@ -232,22 +255,10 @@ export const usePanelStore = create<PanelState>()(persist((set, get) => {
         ...(position && { position, preview: false }),
       });
     },
-    openSkillFile: (projectId, skill, name = 'SKILL.md') => {
-      const view = skillsView(projectId);
-      const path = `${skill}/${name}`;
-      if (fileOf(view, (file) => file.path === path)) {
-        set({ opened: { view } });
-        return;
-      }
-      get().leave(view, () => {
-        const id = crypto.randomUUID();
-        set(({ panels }) => ({
-          panels: { ...panels, [view]: { tabs: [{ kind: 'file', id, folder: { projectId }, skill, path, name: folderName(path) }], active: id } },
-          opened: { view },
-        }));
-        void get().refresh(view, id);
-      });
-    },
+    openSkillFile: (projectId, skill, name = 'SKILL.md') =>
+      showAlone(skillsView(projectId), { folder: { projectId }, skill, path: `${skill}/${name}` }),
+    openMemory: (projectId, path) =>
+      showAlone(memoryView(projectId), { folder: projectId ? { projectId } : null, memory: true, path }),
     openFiles: (view) => show(view, { kind: 'files', id: 'files' }),
     openDiff: (view, target) => {
       const shown = get().panels[view]?.tabs.find((tab) => tab.kind === 'diff');
@@ -296,7 +307,8 @@ export const usePanelStore = create<PanelState>()(persist((set, get) => {
       const settle = (values: Partial<FileTab>) => { if (fileOf(view, (tab) => tab === file)) patch(view, id, values); };
       const read = (async () => {
         try {
-          const document = file.skill ? await api.skillFileRead(file.folder!.projectId, file.path) : !file.folder || file.path.startsWith('/')
+          const document = file.memory ? await api.memoryRead(file.folder?.projectId, file.path)
+            : file.skill ? await api.skillFileRead(file.folder!.projectId, file.path) : !file.folder || file.path.startsWith('/')
             ? await api.absoluteFileRead(file.path)
             : await api.projectFileRead(file.folder, file.path);
           if (document.text !== file.document?.text || document.writable !== file.document?.writable || file.loadError) {
@@ -314,12 +326,14 @@ export const usePanelStore = create<PanelState>()(persist((set, get) => {
     edit: (view, id, draft) => patch(view, id, { draft, temporary: false }),
     save: async (view, id) => {
       const file = fileOf(view, (tab) => tab.id === id);
-      if (!file?.folder || !file.document?.writable || !isDirty(file) || file.saving || file.draft === undefined) return;
+      if (!file?.document?.writable || !isDirty(file) || file.saving || file.draft === undefined) return;
       const { folder, path, draft, document } = file;
+      if (!folder && !file.memory) return;
       patch(view, id, { saving: true });
       try {
-        if (file.skill) await api.skillFileSave(folder.projectId, path, document.text, draft);
-        else await api.projectFileSave(folder, path, document.text, draft);
+        if (file.memory) await api.memorySave(folder?.projectId, path, document.text, draft);
+        else if (file.skill) await api.skillFileSave(folder!.projectId, path, document.text, draft);
+        else await api.projectFileSave(folder!, path, document.text, draft);
         patch(view, id, { document: { ...document, text: draft } });
       } finally {
         patch(view, id, { saving: false });
@@ -335,8 +349,8 @@ export const usePanelStore = create<PanelState>()(persist((set, get) => {
       if (tab.kind === 'diff') return { ...tab, target: undefined };
       if (tab.kind === 'side') return { kind: tab.kind, id: tab.id };
       if (tab.kind !== 'file') return tab;
-      const { kind, id, folder, worker, skill, path, name, temporary, preview } = tab;
-      return { kind, id, folder, worker, skill, path, name, temporary, preview };
+      const { kind, id, folder, worker, skill, memory, path, name, temporary, preview } = tab;
+      return { kind, id, folder, worker, skill, memory, path, name, temporary, preview };
     }),
   }])) }),
 }));

@@ -102,8 +102,9 @@ export const useProjectActions = (projectId: string) =>
   useQuery({ queryKey: qk.projectActions(projectId), queryFn: () => api.projectActionList(projectId) });
 
 /** After the user saved a file of the project, or one of a skill. */
-export function refreshSaved(qc: QueryClient, { skill }: { skill?: string }) {
+export function refreshSaved(qc: QueryClient, { skill, memory }: { skill?: string; memory?: boolean }) {
   void qc.invalidateQueries({ queryKey: ['files'] });
+  if (memory) void qc.invalidateQueries({ queryKey: ['memory'] });
   if (!skill) return;
   void qc.invalidateQueries({ queryKey: ['project-skills'] });
   // The skill can be one of all projects. Their chats ask for the commands when they open, or their menu.

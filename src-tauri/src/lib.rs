@@ -9,6 +9,7 @@ mod project_settings;
 pub mod providers;
 mod worktree_cleanup;
 mod project_skills;
+mod memory;
 mod mcp;
 mod notes;
 mod orchestration;
@@ -646,6 +647,11 @@ pub fn run() {
             project_skills::skill_files,
             project_skills::skill_file_read,
             project_skills::skill_file_save,
+            memory::memory_list,
+            memory::memory_read,
+            memory::memory_save,
+            memory::memory_delete,
+            memory::memory_add,
             mcp::mcp_catalog,
             notes::notes_list,
             notes::note_remove,

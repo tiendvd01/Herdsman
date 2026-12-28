@@ -90,6 +90,7 @@ When you start a thread, the React frontend sends a Tauri command to the Rust ba
 | **Pull Requests**, **Issues** | Read, comment on, and review what is on GitHub, merge a pull request, or add an item to a thread. They need the [GitHub CLI](#optional-tools). |
 | **Notes** | Questions and answers that Claude writes about a passage, an answer, or your own text. They come back for review when you are about to forget them. |
 | **Skills**, **MCP** | Choose the skills and the MCP servers for new Claude threads of a project, and edit the skills. |
+| **Memory** | Read, search, change, add, and delete what the agents remember: `CLAUDE.md`, `AGENTS.md`, rules, and the notes that Claude keeps, for one project or for all of them. |
 | **Dashboard** | The tokens that your threads used, by model and project, and the limits of your accounts. |
 | **HC Terminals**, **Resources** | The open terminals of `hc`, and the agent sessions with the processor time and the memory that they use, where you can stop them. |
 

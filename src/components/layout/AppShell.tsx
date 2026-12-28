@@ -30,6 +30,7 @@ import { ProjectBar } from '@/components/project/ProjectBar';
 import { ProjectsView } from '@/components/project/ProjectsView';
 import { CloseSessionDialog } from '@/components/session/CloseSessionDialog';
 import { SessionPane } from '@/components/session/SessionPane';
+import { MemorySection } from '@/components/settings/MemorySection';
 import { ProjectMcpSection } from '@/components/settings/ProjectMcpSection';
 import { ProjectSkillsSection } from '@/components/settings/ProjectSkillsSection';
 import { SkillEditor } from '@/components/settings/SkillEditor';
@@ -37,6 +38,9 @@ import { useUiStore } from '@/stores/useUiStore';
 import { useDueNotes } from '@/components/notes/NoteCard';
 import { NotesView } from '@/components/notes/NotesView';
 import { DashboardView } from '@/components/dashboard/DashboardView';
+
+/** The choice on the Memory screen that is no project. */
+const GLOBAL = 'global';
 
 export function AppShell() {
   useZoomEffect();
@@ -51,15 +55,18 @@ export function AppShell() {
   const pullRequestsVisible = screen === 'pull-requests';
   const skillsVisible = screen === 'skills';
   const mcpVisible = screen === 'mcp';
-  /** Skills and MCP share one project picker selection. */
-  const projectSettingsVisible = skillsVisible || mcpVisible;
+  const memoryVisible = screen === 'memory';
+  /** Skills, MCP and Memory share one project picker selection. */
+  const projectSettingsVisible = skillsVisible || mcpVisible || memoryVisible;
   const projectId = useUiStore((s) => s.projectId);
   const onView = useSessionOnView(projectId);
   const [skillsSelection, setSkillsSelection] = useState<string>();
+  const [globalMemory, setGlobalMemory] = useState(false);
   const projectQuery = useSavedProjects(projectSettingsVisible);
   const pickerProjects = new Map(projectQuery.data?.map((project) => [project.id, project]));
   const orderedPickerProjects = readProjectOrder([...pickerProjects.keys()]).map((id) => pickerProjects.get(id)!);
   const skillsProjectId = pickerProjects.get(skillsSelection ?? projectId ?? '')?.id ?? orderedPickerProjects[0]?.id;
+  const memoryProjectId = globalMemory ? undefined : skillsProjectId;
 
   const terminalProjectId = pullRequestsVisible ? (pullRequests.projectId === allProjects ? undefined : pullRequests.projectId)
     : projectSettingsVisible ? skillsProjectId
@@ -106,10 +113,14 @@ export function AppShell() {
         {projectSettingsVisible && (
           <ProjectPickerSidebar
             projects={orderedPickerProjects}
-            selectedId={skillsProjectId}
+            selectedId={memoryVisible ? memoryProjectId ?? GLOBAL : skillsProjectId}
+            globalId={memoryVisible ? GLOBAL : undefined}
             pending={projectQuery.isPending}
             onRetry={projectQuery.isError ? () => void projectQuery.refetch() : undefined}
-            onSelect={setSkillsSelection}
+            onSelect={(id) => {
+              if (memoryVisible) setGlobalMemory(id === GLOBAL);
+              if (id !== GLOBAL) setSkillsSelection(id);
+            }}
           />
         )}
         <div className="relative flex min-w-0 flex-1">
@@ -142,6 +153,12 @@ export function AppShell() {
                     </div>
                     {skillsProjectId && <SkillEditor key={skillsProjectId} projectId={skillsProjectId} />}
                   </div>
+                </section>
+              )}
+              {memoryVisible && (
+                <section aria-labelledby="memory-title" className="flex min-h-0 flex-1 flex-col">
+                  <ModuleHeader id="memory-title" title="Memory" />
+                  {!projectQuery.isPending && <MemorySection key={memoryProjectId ?? GLOBAL} projectId={memoryProjectId} />}
                 </section>
               )}
               {mcpVisible && (
