@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Terminal, type ITheme } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
+import { WebLinksAddon } from '@xterm/addon-web-links';
+import { openWeb } from '@/components/conversation/WebLink';
 import { FindBar } from '@/components/ui/find-bar';
 import { useFindInView } from '@/lib/findInView';
 import '@xterm/xterm/css/xterm.css';
@@ -9,6 +11,7 @@ import { api, errMsg } from '@/lib/api';
 import type { Folder } from '@/lib/types';
 import { fontOption, fontStack, isFontAvailable } from '@/lib/fonts';
 import { useReduceInterfaceMotion } from '@/lib/interfaceMotion';
+import { IS_MAC } from '@/lib/platform';
 import { useThemeColors } from '@/lib/theme';
 import { CODE_FONT_SIZE } from '@/lib/uiZoom';
 import { withAlpha } from '@/theme/color';
@@ -72,18 +75,27 @@ export default function TerminalView({ folder, address, live, focused = true, on
     const id = crypto.randomUUID();
     const encoder = new TextEncoder();
     const style = getComputedStyle(element);
+    // A plain click stays with the selection and with the program in the terminal.
+    const links = {
+      activate: (event: MouseEvent, url: string) => { if (IS_MAC ? event.metaKey : event.ctrlKey) openWeb(url); },
+      hover: () => { element.title = `${IS_MAC ? '⌘' : 'Ctrl'}-click to open the link`; },
+      leave: () => { element.title = ''; },
+    };
     const terminal = new Terminal({
       fontFamily: style.fontFamily,
       fontSize: Number.parseFloat(style.fontSize),
       scrollback: 1000,
       cursorBlink: !reducedMotion,
       macOptionClickForcesSelection: true,
+      linkHandler: links,
     });
     const fit = new FitAddon();
     const search = new SearchAddon();
     try {
       terminal.loadAddon(fit);
       terminal.loadAddon(search);
+      // shortcut: hc replays a wrapped line as separate ones, so after a reattach a long address ends with its row; join full rows if that gets in the way
+      terminal.loadAddon(new WebLinksAddon(links.activate, links));
       terminal.open(element);
       terminal.textarea?.setAttribute('spellcheck', 'false');
     } catch (error) {

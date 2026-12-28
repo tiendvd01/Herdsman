@@ -86,6 +86,17 @@ Choosing a subagent, or a command that runs in the background, SHALL show it in 
 - **WHEN** the user selects a session whose panel shows a terminal
 - **THEN** the terminal is on view, and the message box has the focus
 
+### Requirement: Links in terminals open in the browser
+A web address in the output of a terminal, and a link that a program writes there with a text of its own, SHALL be underlined while the mouse is over it, with a hint of how to open it. Cmd+click, or Ctrl+click outside macOS, SHALL open it in the browser. A click without this key SHALL open nothing. The same SHALL hold for floating terminals and terminal windows.
+
+#### Scenario: Dev server
+- **WHEN** a dev server prints http://localhost:3000/ and the user chooses it with Cmd+click
+- **THEN** the browser opens this address
+
+#### Scenario: Selecting an address
+- **WHEN** the user drags over an address to select it
+- **THEN** it is selected and the browser does not open
+
 ### Requirement: Tabs belong to their session
 Each session SHALL have its own tabs, and so SHALL the new session chats of a project together. Selecting another session or project SHALL keep them, with unsaved edits, until the user returns. Tabs SHALL come back after a restart of the app, and SHALL go when their session is closed.
 
