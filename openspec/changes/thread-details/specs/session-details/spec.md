@@ -79,7 +79,7 @@ Without this room the card SHALL be closed until the user opens it, and SHALL th
 - **THEN** the side panel shows the terminal, and the card is closed
 
 ### Requirement: Beside the session the details take the place of what they show
-While the card lies beside the session, the action button of the title line, and the worktree setup and the waiting side chats above the message box SHALL be in the card only. In every other case they SHALL be in their own places. The active workers SHALL be listed in the card only, also while it is hidden, and never above the message box. While the card does not lie beside the session, the app SHALL say above the message box that a worker is stuck, because it ended its turn without a report or lost its connection, unless that worker is on view in the side panel. Choosing this SHALL show the worker in the side panel. Requests that wait for an answer SHALL always stay above the message box.
+While the card lies beside the session, the action button of the title line, and the worktree setup above the message box SHALL be in the card only. In every other case they SHALL be in their own places. The active workers SHALL be listed in the card only, also while it is hidden, and never above the message box. The app SHALL say above the message box that a worker is stuck, also while the card lies beside the session, because it ended its turn without a report or lost its connection, unless that worker is on view in the side panel. Choosing this SHALL show the worker in the side panel. Requests that wait for an answer, and the button for a side chat that waits, SHALL always stay above the message box.
 
 #### Scenario: Workers and a request
 - **WHEN** the card lies beside a session with two active workers, one of which asks to run a command
@@ -95,8 +95,8 @@ While the card lies beside the session, the action button of the title line, and
 - **WHEN** the card is open over the conversation of a session with an active worker
 - **THEN** the worker is in the card and not above the message box
 
-#### Scenario: Stuck worker while the details are hidden
-- **WHEN** the card is hidden and a worker ends its turn without reporting an outcome
+#### Scenario: Stuck worker
+- **WHEN** a worker ends its turn without reporting an outcome
 - **THEN** a button above the message box says that a worker stopped without a report, and choosing it shows the worker in the side panel
 
 ### Requirement: The details run the actions of the project

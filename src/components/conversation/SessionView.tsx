@@ -101,7 +101,7 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
   // A side chat shows neither the place nor the setup of the folder, which its session shows.
   const { side_of: sideOf } = session;
   const panelView = beside ?? sideOf ?? session.id;
-  // Then these are in the details. A side chat keeps its own, because the details are those of its session.
+  // Then the setup is in the details. A side chat keeps its own, because the details are those of its session.
   const inDetails = useDetailsBeside() && !sideOf && !beside;
 
   useEffect(() => {
@@ -356,7 +356,7 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
                 focusSessionId={session.id} keys={visible && p === topRequest} />) : [])}
           </div>
         )}
-        {visible && !sideOf && !beside && !inDetails && <>
+        {visible && !sideOf && !beside && <>
           {workers && <StuckWorkers sessionId={session.id} workers={workers} />}
           <WaitingSideChats sessionId={session.id} />
         </>}

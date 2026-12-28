@@ -16,7 +16,7 @@ What the user wants to know about a session while its agent works is spread over
 - What has nothing to show is left out. The new session chat has the card too, for the project folder.
 - A button in the title bar, above the right end of the centre, and Cmd+Shift+I open and close it.
 - With enough room the card lies beside the conversation, which gets narrower. Without it, the card opens over the conversation until the user presses Esc or clicks elsewhere.
-- While the card lies beside the conversation, it takes the place of the action button in the title line and of what stands above the message box: the setup of the worktree, the active workers, the summary of tasks, and side chats that wait. Otherwise all of these are where they are today. Requests that wait for an answer always stay above the message box.
+- While the card lies beside the conversation, it takes the place of the action button in the title line and of what stands above the message box: the setup of the worktree and the summary of tasks. Otherwise these are where they are today. The active workers are in the card only. What needs the user always stays above the message box: requests that wait for an answer, a side chat that waits and a worker that is stuck.
 
 Not in this change, although T3 Code has it: choosing and ordering the blocks, closing the card for one session only, committing and opening pull requests from it, and context and machine load, which Herdsman shows at the message box and in the status bar. The branch below the message box, "Open in Zed" and the way back to a coordinator stay where they are.
 
@@ -29,7 +29,6 @@ Not in this change, although T3 Code has it: choosing and ordering the blocks, c
 ### Modified Capabilities
 
 - `project-actions`: the title line offers the actions only while the details do not lie beside the session.
-- `side-chats`: a side chat that waits shows in the details instead of above the message box while they lie beside the session.
 
 ## Impact
 
