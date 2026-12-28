@@ -516,7 +516,7 @@ fn confirm_session_preference(c: &Connection, id: &str, field: &str, value: &str
 }
 
 /// The mode of the other agent that does the same. The stored names differ: `auto` is "Auto" in Claude and "Ask" in Codex.
-fn mode_for_other_agent(mode: &str) -> &str {
+pub fn mode_for_other_agent(mode: &str) -> &str {
     match mode {
         "accept_edits" => "auto",
         "auto" => "accept_edits",

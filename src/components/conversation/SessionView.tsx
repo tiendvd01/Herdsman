@@ -7,7 +7,7 @@ import { askAside, listSession, noteDown, openTerminal } from '@/lib/actions';
 import { api, errMsg } from '@/lib/api';
 import { interfaceTransition, useReduceInterfaceMotion } from '@/lib/interfaceMotion';
 import { changedAgent, hasSideChats, sessionPlace, useLiveStatus } from '@/lib/sessions';
-import type { Folder, OrchestrationWorker, Session, UserQuestion } from '@/lib/types';
+import type { Folder, Session, UserQuestion } from '@/lib/types';
 import { useDetailsBeside } from '@/lib/useLayoutWidths';
 import { cn } from '@/lib/utils';
 import { ENGINE_LABEL, isOn, TURN_ON, useProvider, useProviderStore } from '@/stores/useProviderStore';
@@ -28,7 +28,7 @@ import { RunCommand } from './CodeBlock';
 import { SessionFolder } from './fileLinks';
 import { readCitations, SIDE_CHAT, withCitations, type Citation } from '@/lib/citations';
 import { EmptySession } from './EmptySession';
-import { SessionTasks } from './SessionTasks';
+import { BackgroundCommands } from './SessionTasks';
 import { SetupStrip } from './SetupStrip';
 import { WaitingSideChats } from './WaitingSideChats';
 import { WorkerStrip } from './WorkerStrip';
@@ -36,12 +36,6 @@ import { addComposerCitation, Composer } from '@/components/composer/Composer';
 import { isForMessageBox, useOpenQuestions } from '@/components/permission/openQuestion';
 import { QuestionCard } from '@/components/permission/QuestionCard';
 import { PermissionCard } from '@/components/permission/PermissionCard';
-
-/** Reads the transcript here, so SessionView does not render again for every agent event. */
-function LiveSessionTasks({ session, workers, live, pill }: { session: Session; workers?: OrchestrationWorker[]; live: boolean; pill: boolean }) {
-  const items = useSessionStore((s) => live ? s.sessions[session.id]?.items : undefined);
-  return <SessionTasks session={session} workers={workers} items={items} pill={pill} />;
-}
 
 function RequestCard({ req, keys, ...props }: { sessionId: string; req: PermissionReq; agentName: string; focusSessionId?: string; keys: boolean }) {
   return req.tool === 'UserQuestion'
@@ -299,7 +293,7 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
         <SessionFolder.Provider value={folderGone ? null : folder}>
           <RunCommand.Provider value={folderGone || beside ? null : runCommand}>
             <MessageList key={session.id} sessionId={session.id} panelView={panelView} visible={visible} besideDetails={inDetails} projectId={session.project_id} provider={session.provider_id} workDir={session.work_dir} working={working} agentName={agentName}
-              starting={startLine} onCancelSending={takesBack ? cancelSending : undefined}
+              background={visible ? (idle) => <BackgroundCommands session={session} view={panelView} idle={idle} /> : undefined} starting={startLine} onCancelSending={takesBack ? cancelSending : undefined}
               sendCount={sendCount} workers={workers} onCite={canCompose && !answering ? cite : undefined} jumpToCitationRef={jumpToCitationRef}
               onAsk={hasSideChats(session) && !beside ? askBeside : undefined} onAddToChat={sideOf ? addToChat : undefined} onNote={note}
               onEditMessage={canEdit ? editMessage : undefined} onFork={canFork ? forkConversation : undefined} />
@@ -351,10 +345,6 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
                 focusSessionId={session.id} keys={visible && p === topRequest} />) : [])}
             {!inDetails && <WorkerStrip sessionId={session.id} workers={workers} />}
           </div>
-        )}
-        {visible && (
-          <LiveSessionTasks key={`tasks:${session.id}`} session={session} workers={workers} pill={!inDetails}
-            live={!!view?.loaded && !view.closed && !view.error && !view.syncError} />
         )}
         {visible && !sideOf && !beside && !inDetails && <WaitingSideChats sessionId={session.id} />}
         <Composer

@@ -949,7 +949,7 @@ export function Composer({
   const reducedMotion = useReduceInterfaceMotion();
 
   return (
-    // Collapsed, it shrinks after the requests and the task roster above, so a short window still shows the toolbar.
+    // Collapsed, it shrinks after the requests above, so a short window still shows the toolbar.
     // With a question it shares the room with them, because the question can scroll as well.
     <div className={cn('flex min-h-0 flex-col gap-1.5', COLUMN, place ? 'pb-2' : 'pb-6', expanded || asking ? 'shrink' : 'shrink-[0.0001]')}>
       {!!queue?.entries.length && (
@@ -1055,7 +1055,7 @@ export function Composer({
             max={editorMax}
             onChange={setComposerHeight}
             onReset={() => setComposerHeight(COMPOSER.def)}
-            className="task-sheet-handle"
+            className="top-grip"
           />
         ) : null}
         {(!launch || starting) && <UsageIndicators sessionId={sessionId} contextWindow={contextWindow}

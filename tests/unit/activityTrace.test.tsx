@@ -7,6 +7,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { conversationRows } from '@/components/conversation/conversationRows';
 import { openFindInView } from '@/lib/findInView';
 import type { AgentEvent } from '@/lib/types';
+import { usePanelStore } from '@/stores/usePanelStore';
 import { useSessionStore } from '@/stores/useSessionStore';
 
 const sessionId = 'activity-trace';
@@ -317,12 +318,11 @@ it('replays a subagent once, independent of the parent turn, while a Bash sleep 
   const { rerender } = render(<SubagentConversation />);
   const running = screen.getByRole('button', { name: /Reviewer In progress/ });
   fireEvent.click(running);
-  expect(screen.getByText('Review the tests')).toBeTruthy();
+  expect(usePanelStore.getState().panels).toMatchObject({ [sessionId]: { active: 'claude-task:child', tabs: [{ kind: 'task', task: { agent: { prompt: 'Review the tests' } } }] } });
   const result: AgentEvent = { type: 'activity_status', seq: 4, ts: 3000, activity_id: 'claude-task:child',
     status: 'completed', detail: 'Review complete' };
   act(() => store.applyEvents(sessionId, [result]));
   expect(screen.getByRole('button', { name: /Reviewer Completed/ })).toBe(running);
-  expect(screen.getByText('Review complete')).toBeTruthy();
 
   act(() => {
     store.release(sessionId);

@@ -2,7 +2,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { SessionTasks } from '@/components/conversation/SessionTasks';
 import { WorkerStrip } from '@/components/conversation/WorkerStrip';
 import { CloseSessionDialog } from '@/components/session/CloseSessionDialog';
 import { DetailsAgents } from '@/components/session/details/DetailsAgents';
@@ -22,7 +21,7 @@ let sideChats: Session[];
 vi.mock('@/lib/api', () => ({
   api: {
     orchestrationWorkers: vi.fn(async () => workers), sideChatList: vi.fn(async () => sideChats), agentTree: vi.fn(async () => ({ children: [] })),
-    orchestrationOpenWorker: vi.fn(), orchestrationStopWorker: vi.fn(), sessionPromptQueue: vi.fn(), sessionStopTask: vi.fn(),
+    orchestrationOpenWorker: vi.fn(), orchestrationStopWorker: vi.fn(), sessionPromptQueue: vi.fn(),
     sessionList: async () => [], sessionClose: vi.fn(async () => null), worktreeList: async () => [], projectSettingsGet: async () => ({}), folderTerminalList: async () => [],
     worktreeDirtyFiles: vi.fn(), workerBranchEnd: vi.fn(),
   },
@@ -50,16 +49,9 @@ function setItems(items: Item[]) {
 }
 
 let client: QueryClient;
-const Tasks = ({ pill }: { pill: boolean }) => {
-  const items = useSessionStore((s) => s.sessions[session.id]?.items);
-  return <SessionTasks session={session} items={items} pill={pill} />;
-};
-const view = ({ card = true, strip = false, tasks = true, pill = false } = {}) => (
+const view = ({ card = true, strip = false } = {}) => (
   <QueryClientProvider client={client}><TooltipProvider>
-    <div data-slot="chat">
-      {tasks && <Tasks pill={pill} />}
-      {strip && <WorkerStrip sessionId={session.id} workers={workers} />}
-    </div>
+    {strip && <WorkerStrip sessionId={session.id} workers={workers} />}
     {card && <aside data-slot="session-details"><DetailsAgents session={session} /></aside>}
   </TooltipProvider></QueryClientProvider>
 );
@@ -106,13 +98,13 @@ it('puts each kind under its name, and names only the kinds that are there', asy
   sideChats = [testSession({ id: 'side-1', side_of: 's1' })];
   const { unmount } = render(view());
   const kinds = async () => (await card()).getAllByRole('heading', { level: 3 }).map(({ textContent }) => textContent);
-  await waitFor(async () => expect(await kinds()).toEqual(['Workers', 'Subagents', 'Background tasks', 'Side chats']));
+  await waitFor(async () => expect(await kinds()).toEqual(['Workers', 'Subagents', 'Side chats']));
   unmount();
   workers = [];
   sideChats = [];
   client.clear();
   render(view());
-  expect(await kinds()).toEqual(['Subagents', 'Background tasks']);
+  expect(await kinds()).toEqual(['Subagents']);
 });
 
 async function choose(name: string, item: string) {
@@ -208,42 +200,12 @@ it('says which side chat waits for the user, and opens it in the side panel', as
   expect(useUiStore.getState().detailsOver).toBe(false);
 });
 
-it('opens the sheet of a task over the conversation, and gives the focus back to the entry', async () => {
+it('opens a subagent in the side panel', async () => {
   setItems([subagent('one', 'Review'), subagent('two', 'Search')]);
-  const { rerender } = render(view());
-  const agents = await card();
-  expect(screen.queryByRole('button', { name: '2 subagents' })).toBeNull();
-  fireEvent.click(agents.getByRole('button', { name: /Review/ }));
-  expect(screen.getByRole('dialog', { name: 'Review' }).closest('[data-slot="chat"]')).toBeTruthy();
+  render(view());
+  fireEvent.click((await card()).getByRole('button', { name: /Search/ }));
+  expect(usePanelStore.getState().panels.s1).toMatchObject({ active: 'claude-task:two:1', tabs: [{ kind: 'task', sessionId: 's1' }] });
   expect(useUiStore.getState().detailsOver).toBe(false);
-  // The sheet listens for presses outside of it from the next task on.
-  await act(() => new Promise((resolve) => setTimeout(resolve)));
-
-  const search = agents.getByRole('button', { name: /Search/ });
-  fireEvent.pointerDown(search, { pointerType: 'mouse', button: 0 });
-  expect(screen.getByRole('dialog', { name: 'Review' })).toBeTruthy();
-  fireEvent.click(search);
-  await act(() => new Promise((resolve) => setTimeout(resolve)));
-  const sheet = screen.getByRole('dialog', { name: 'Search' });
-  expect(screen.getAllByRole('dialog')).toEqual([sheet]);
-  expect(sheet.contains(document.activeElement)).toBe(true);
-
-  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
-  await waitFor(() => expect(document.activeElement).toBe(search));
-  expect(screen.queryByRole('dialog')).toBeNull();
-
-  // The conversation goes away with an open sheet, and comes back without it.
-  fireEvent.click(search);
-  expect(screen.getByRole('dialog', { name: 'Search' })).toBeTruthy();
-  rerender(view({ tasks: false }));
-  rerender(view());
-  expect(screen.queryByRole('dialog')).toBeNull();
-
-  // Without the entry, the pill has the focus.
-  fireEvent.click(agents.getByRole('button', { name: /Search/ }));
-  rerender(view({ card: false, pill: true }));
-  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
-  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: '2 subagents' })));
 });
 
 it('keeps a follow-up when the list moves, until it is sent or cancelled', async () => {
@@ -270,7 +232,7 @@ it('keeps a follow-up when the list moves, until it is sent or cancelled', async
 });
 
 it('shows nothing without agents, and asks for no tasks before the transcript is there', async () => {
-  render(view({ tasks: false }));
+  render(view());
   await waitFor(() => expect(client.isFetching()).toBe(0));
   expect(screen.queryByRole('region', { name: 'Agents' })).toBeNull();
   expect(api.agentTree).not.toHaveBeenCalled();

@@ -1,18 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { api, errMsg } from '@/lib/api';
 import { MessageList, type ConversationTranscript } from '@/components/conversation/MessageList';
-import { cn } from '@/lib/utils';
 import { transcriptFromEvents, useSessionStore, type Item } from '@/stores/useSessionStore';
 
 function messageId({ key }: Item) {
   return key.slice(key.indexOf('#') + 1);
 }
 
-export function SubagentDetail({ sessionId, target, toolUseId, terminal, codex, running, prompt, model, detail, fill }: {
+export function SubagentDetail({ sessionId, target, toolUseId, terminal, codex, running, prompt, detail }: {
   sessionId: string;
   target?: string;
   toolUseId?: string;
@@ -20,9 +18,7 @@ export function SubagentDetail({ sessionId, target, toolUseId, terminal, codex, 
   codex?: boolean;
   running: boolean;
   prompt?: string;
-  model?: string;
   detail?: string;
-  fill?: boolean;
 }) {
   const [draft, setDraft] = useState('');
   const childKey = codex && target ? `codex:${target}` : toolUseId;
@@ -34,7 +30,6 @@ export function SubagentDetail({ sessionId, target, toolUseId, terminal, codex, 
     return item?.kind === 'tool' ? item.input : undefined;
   });
   const task = prompt ?? (typeof toolInput?.prompt === 'string' ? toolInput.prompt : undefined);
-  const modelName = model ?? (typeof toolInput?.model === 'string' ? toolInput.model : undefined);
   const disconnected = useSessionStore((s) => !!(s.sessions[sessionId]?.closed || s.sessions[sessionId]?.error));
   const remoteOutput = terminal || codex;
   const output = useQuery({
@@ -87,14 +82,13 @@ export function SubagentDetail({ sessionId, target, toolUseId, terminal, codex, 
     if (log.current && follow.current) log.current.scrollTop = log.current.scrollHeight;
   }, [text]);
   return (
-    <div className={cn("flex min-w-0 flex-col gap-2 rounded-2xl bg-card p-2", fill && "min-h-0 flex-1")}>
-      {modelName && <Badge className="self-start" variant="muted">{modelName}</Badge>}
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
       {terminal ? (
         <>
           {task && <p className="whitespace-pre-wrap break-words text-xs">{task}</p>}
           {detail && !text?.includes(detail) && <p className="whitespace-pre-wrap break-words text-xs">{detail}</p>}
           <div ref={log} tabIndex={0} aria-label="Subagent output"
-            className="max-h-72 overflow-auto rounded-lg bg-code p-2 whitespace-pre-wrap break-words font-mono text-xs"
+            className="min-h-0 flex-1 overflow-auto rounded-lg bg-code p-2 whitespace-pre-wrap break-words font-mono text-xs"
             onScroll={(event) => {
               const el = event.currentTarget;
               follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
@@ -103,7 +97,7 @@ export function SubagentDetail({ sessionId, target, toolUseId, terminal, codex, 
           </div>
         </>
       ) : (
-        <div className={cn('flex min-w-0 flex-col', fill ? 'min-h-32 flex-1' : 'h-64')}>
+        <div className="flex min-h-32 min-w-0 flex-1 flex-col">
           <MessageList sessionId={sessionId} agentName="Subagent" working={running} transcript={conversation} />
           {output.error && <p role="status" className="break-words text-xs text-muted-foreground">{errMsg(output.error)}</p>}
         </div>

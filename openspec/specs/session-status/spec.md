@@ -7,11 +7,19 @@ Defines how the app tells the user whether the agent of a session is working or 
 ## Requirements
 
 ### Requirement: Waiting for a background task is not working
-When the turn of an agent is over and only commands that it started in the background go on, the app SHALL say that the session waits, and not that it works: in the conversation, in the session list, in the message box, in the status bar and on the tab of the project. It SHALL count the time of the wait from the end of the turn, and the time of the next turn from the start of that turn. A command that runs within a turn is part of the work.
+When the turn of an agent is over and only commands that it started in the background go on, the app SHALL say that the session waits, and not that it works: in the conversation, in the session list, in the message box, in the status bar and on the tab of the project. It SHALL count the time of the wait from the end of the turn, and the time of the next turn from the start of that turn. A command that runs within a turn is part of the work. After these words the conversation SHALL name each command that runs in the background, and choosing one SHALL show it in the side panel. When the app does not say that the session waits, but such a command goes on, the conversation SHALL name it on a line of its own.
 
 #### Scenario: Build in the background
 - **WHEN** the agent starts a build in the background and ends its turn
 - **THEN** the conversation says "Waiting" with the time since the end of the turn, and does not say "Working"
+
+#### Scenario: Two commands
+- **WHEN** the agent has ended its turn while `pnpm dev` and `pnpm build` go on
+- **THEN** both names stand after "Waiting", and each goes when its command ends
+
+#### Scenario: Command that Codex leaves behind
+- **WHEN** Codex has ended its turn and a command that it started goes on
+- **THEN** the conversation says "In background" with the name of the command
 
 #### Scenario: Command ends
 - **WHEN** the command ends and the agent goes on by itself

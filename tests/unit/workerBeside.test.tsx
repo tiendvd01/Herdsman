@@ -187,3 +187,17 @@ it('settles the workers that have ended with their session, and keeps the others
   await waitFor(() => expect(useUiStore.getState().closing).toEqual({ lead: false, w1: false }));
   expect(closed).toEqual(['lead', 'w1']);
 });
+
+it('reads a subagent of a worker beside the session, which goes with the tab of the worker', async () => {
+  logs.w1 = [
+    { type: 'activity_status', ts: 1, activity_id: 'claude-task:sub:1', agent_id: 'sub', agent_tool_use_id: 'sub', label: 'Find the loop', status: 'running' },
+    { type: 'assistant_message', ts: 1, parent_tool_use_id: 'sub', message_id: 'found', blocks: [{ kind: 'text', text: 'It is in src/loop.ts' }] },
+  ] as unknown as typeof logs[string];
+  await openBeside();
+  fireEvent.click(await panel().findByRole('button', { name: 'Find the loop In progress' }));
+  const tab = await panel().findByRole('tab', { name: /Find the loop/, selected: true });
+  expect(tab.querySelector('[aria-label="In progress"]')).toBeTruthy();
+  expect(panel().getByText('It is in src/loop.ts')).toBeTruthy();
+  fireEvent.click(panel().getByRole('button', { name: /^Close Fix the loop/ }));
+  await waitFor(() => expect(usePanelStore.getState().panels.lead?.tabs).toEqual([]));
+});

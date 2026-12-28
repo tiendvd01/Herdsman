@@ -3,7 +3,6 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MessageList } from '@/components/conversation/MessageList';
 import { PromptQueue } from '@/components/composer/PromptQueue';
-import { SessionTasks } from '@/components/conversation/SessionTasks';
 import { WorkerStrip } from '@/components/conversation/WorkerStrip';
 import { Toaster } from '@/components/ui/toast';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -53,7 +52,6 @@ function renderWorkers(initial: OrchestrationWorker[], chat = false) {
     <QueryClientProvider client={client}><TooltipProvider>
       <div data-slot="chat">
         {chat && <MessageList sessionId={session.id} agentName="Claude" working={false} workers={workers} />}
-        <SessionTasks session={session} workers={workers} />
         <WorkerStrip sessionId={session.id} workers={workers} />
       </div>
       <Toaster />
@@ -66,7 +64,7 @@ function renderWorkers(initial: OrchestrationWorker[], chat = false) {
 const row = (title: string) =>
   within(within(screen.getByRole('region', { name: 'Active workers' })).getByText(title).closest('li')!);
 
-it('shows active workers without a click, and moves a finished one to the task summary and the chat', async () => {
+it('shows active workers without a click, and leaves a finished one to the chat', async () => {
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(120);
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800);
   const update = renderWorkers([first, second], true);
@@ -81,10 +79,6 @@ it('shows active workers without a click, and moves a finished one to the task s
   const strip = within(screen.getByRole('region', { name: 'Active workers' }));
   expect(strip.queryByText('Fix validation')).toBeNull();
   expect(screen.getAllByText('Validation fixed. Three checks pass.')).toHaveLength(1);
-  fireEvent.click(screen.getByRole('button', { name: '1 worker completed' }));
-  const roster = within(screen.getByRole('list', { name: 'Workers' }));
-  expect(roster.getByText('Completed')).toBeTruthy();
-  expect(roster.queryByText('Add regression checks')).toBeNull();
 
   vi.mocked(api.orchestrationOpenWorker).mockResolvedValue({ id: 'worker-b', project_id: 'project-b' } as Session);
   fireEvent.click(strip.getByRole('button', { name: 'Open Add regression checks' }));
@@ -94,7 +88,6 @@ it('shows active workers without a click, and moves a finished one to the task s
   update([completed, { ...second, state: 'stopped', finished_at: 50, result: 'Stopped by the user.' }]);
   expect(screen.queryByRole('region', { name: 'Active workers' })).toBeNull();
   expect(screen.getByText('Worker stopped')).toBeTruthy();
-  expect(screen.getByRole('button', { name: '1 worker completed · 1 worker stopped' })).toBeTruthy();
 });
 
 it('says with which account a worker runs, once it has a session', () => {

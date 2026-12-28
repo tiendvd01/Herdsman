@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { MessageList } from '@/components/conversation/MessageList';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { api } from '@/lib/api';
+import { usePanelStore } from '@/stores/usePanelStore';
 import { useSessionStore } from '@/stores/useSessionStore';
 
 vi.mock('@tanstack/react-virtual', () => ({
@@ -71,7 +72,6 @@ it('shows a subagent that an hc command started below that command', async () =>
   const launch = vi.spyOn(api, 'hcSubagentLaunch').mockResolvedValue({
     address: 't2', name: 'Terminal reviewer', state: 'finished', exit_code: 0,
   });
-  vi.spyOn(api, 'terminalRead').mockResolvedValue('Terminal review complete');
   useSessionStore.getState().applyEvents('session', [
     { type: 'activity_status', seq: 1, ts: 1, activity_id: 'claude-task:child', agent_id: 'child',
       label: 'Native reviewer', status: 'running' },
@@ -80,6 +80,6 @@ it('shows a subagent that an hc command started below that command', async () =>
   renderMessages(true);
   expect(screen.getByRole('button', { name: /Native reviewer In progress/ })).toBeTruthy();
   fireEvent.click(await screen.findByRole('button', { name: 'Terminal reviewer Completed' }));
-  expect(await screen.findByText('Terminal review complete')).toBeTruthy();
+  expect(usePanelStore.getState().panels).toMatchObject({ session: { active: 'terminal:t2', tabs: [{ kind: 'task', task: { target: 't2', terminal: true, status: 'completed' } }] } });
   expect(launch).toHaveBeenCalledWith('session', 'launch');
 });

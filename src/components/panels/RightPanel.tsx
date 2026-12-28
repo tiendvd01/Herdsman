@@ -5,6 +5,7 @@ import { ArrowUpRight, FileDiff, FileText, FolderTree, Maximize2, MessagesSquare
 import { SessionLog } from '@/components/conversation/SessionLog';
 import { FileEditor } from '@/components/files/FileEditor';
 import { FileTree } from '@/components/files/FileTree';
+import { TaskIcon, taskName, TaskView } from '@/components/conversation/SessionTasks';
 import { fileIcon } from '@/components/files/fileRows';
 import { materialFileIcon } from '@/components/files/materialFileIcons';
 import { PanelReveal } from '@/components/layout/PanelReveal';
@@ -28,7 +29,7 @@ import { focusSidePanel } from '@/lib/sidebarShortcuts';
 import type { Folder, Session } from '@/lib/types';
 import { useLayoutWidths, usePanelShows } from '@/lib/useLayoutWidths';
 import { cn } from '@/lib/utils';
-import { isUnsaved, usePanelStore, type DiffTab, type Panel, type PanelTab, type SideTab, type WorkerTab } from '@/stores/usePanelStore';
+import { isUnsaved, usePanelStore, type DiffTab, type Panel, type PanelTab, type SideTab, type TaskTab, type WorkerTab } from '@/stores/usePanelStore';
 import { robotState, useUiStore } from '@/stores/useUiStore';
 import { DiffPanel } from './DiffPanel';
 import type { WorktreePullsByProject } from './GitRemoteControls';
@@ -107,6 +108,9 @@ function PanelTabs({ view, session, folder, maximized, visible, pullRequestsByPr
   const tabs: Tab[] = [...own, ...terminals.tabs];
   const active = (terminal && terminals.tab) || own.find(({ id }) => id === activeId);
   const diff = own.find((tab): tab is DiffTab => tab.kind === 'diff');
+  // Its conversation stays while one of its tasks is on view, because that is read with it.
+  const beside = own.find((tab): tab is SideTab | WorkerTab => (tab.kind === 'side' || tab.kind === 'worker')
+    && tab.id === (active?.kind === 'task' ? active.sessionId : active?.id));
   const start = useMutation({ mutationFn: (split?: TerminalSplit) => newTerminal(qc, folder!, split) });
   const bindings = useShortcutBindings();
   const withKey = (name: string, id: ShortcutId) => {
@@ -259,14 +263,16 @@ function PanelTabs({ view, session, folder, maximized, visible, pullRequestsByPr
             <TerminalPanel key={`${folder.path}:terminals`} className="col-[1/3] row-[1/3]" folder={folder} terminals={terminals.terminals}
               tab={active.kind === 'terminal' ? active : undefined} focused={terminals.terminal} />
           )}
-          {active.kind === 'side' && (
-            <TabsContent key={active.id} value={active.id} className="col-[1/3] row-[1/3] flex min-h-0 min-w-0 flex-col">
-              <SideChat view={view} tab={active} visible={shows} />
+          {beside && (
+            <TabsContent key={beside.id} forceMount value={beside.id} hidden={active !== beside}
+              className={cn('col-[1/3] row-[1/3] min-h-0 min-w-0 flex-col', active === beside && 'flex')}>
+              {beside.kind === 'side' ? <SideChat view={view} tab={beside} visible={shows && active === beside} />
+                : <WorkerBeside view={view} tab={beside} visible={shows && active === beside} />}
             </TabsContent>
           )}
-          {active.kind === 'worker' && (
+          {active.kind === 'task' && (
             <TabsContent key={active.id} value={active.id} className="col-[1/3] row-[1/3] flex min-h-0 min-w-0 flex-col">
-              <WorkerBeside view={view} tab={active} visible={shows} />
+              <TaskBeside tab={active} />
             </TabsContent>
           )}
           {active.kind === 'log' && session && (
@@ -355,6 +361,7 @@ function TabStrip({ view, session, folder, tabs, active }: { view: string; sessi
           <div ref={track}>
             {tabs.map((tab) => tab.kind === 'side' ? <SideChip key={tab.id} view={view} session={session} tab={tab} />
               : tab.kind === 'worker' ? <WorkerChip key={tab.id} view={view} tab={tab} />
+              : tab.kind === 'task' ? <TaskChip key={tab.id} view={view} tab={tab} />
               : tab.kind === 'terminal' ? <TerminalChip key={tab.id} folder={folder!} tab={tab} />
               : <TabChip key={tab.id} view={view} tab={tab} selected={tab === active} />)}
           </div>
@@ -413,6 +420,29 @@ function WorkerChip({ view, tab }: { view: string; tab: WorkerTab }) {
   );
 }
 
+function TaskBeside({ tab }: { tab: TaskTab }) {
+  const { data: session } = useSideChat({ id: tab.sessionId });
+  return session ? <TaskView key={tab.task.turnId} session={session} task={tab.task} /> : null;
+}
+
+/** Closing it leaves the task as it is. */
+function TaskChip({ view, tab }: { view: string; tab: TaskTab }) {
+  const { data: session } = useSideChat({ id: tab.sessionId });
+  const name = taskName(tab.task);
+  return (
+    <div className={CHIP}>
+      <TabsTrigger value={tab.id} className={CHIP_NAME} title={tab.task.agent?.label ?? name}>
+        {session && <TaskIcon session={session} task={tab.task} />}
+        <span className="truncate">{name}</span>
+      </TabsTrigger>
+      <Button variant="muted" size="icon-sm" data-close-tab="" aria-label={`Close ${name}`} title={`Close ${name}`} className={CHIP_CLOSE}
+        onClick={() => usePanelStore.getState().close(view, tab.id)}>
+        <X aria-hidden="true" />
+      </Button>
+    </div>
+  );
+}
+
 /** Closing it ends all its terminals. */
 function TerminalChip({ folder, tab: { id, terminals } }: { folder: Folder; tab: TerminalTab }) {
   const close = useCloseTerminal(folder);
@@ -453,7 +483,7 @@ function TerminalChip({ folder, tab: { id, terminals } }: { folder: Folder; tab:
 const TAB_ICON = { files: FolderTree, diff: FileDiff, log: FileText };
 const TAB_NAME = { files: 'Files', diff: 'Diff', log: 'Log' };
 
-function TabChip({ view, tab, selected }: { view: string; tab: Exclude<PanelTab, SideTab | WorkerTab>; selected: boolean }) {
+function TabChip({ view, tab, selected }: { view: string; tab: Exclude<PanelTab, SideTab | WorkerTab | TaskTab>; selected: boolean }) {
   const file = tab.kind === 'file' ? tab : undefined;
   const Icon = tab.kind === 'file' ? undefined : TAB_ICON[tab.kind];
   const name = tab.kind === 'file' ? tab.name : TAB_NAME[tab.kind];

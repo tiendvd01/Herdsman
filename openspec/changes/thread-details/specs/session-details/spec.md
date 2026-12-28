@@ -200,7 +200,7 @@ The card SHALL show the steps of the list that the agent wrote last, how many ar
 - **THEN** the card has no plan
 
 ### Requirement: The details list the agents of the session
-The card SHALL list the active workers with all that the session shows of them and the ways to message, open and stop them. It SHALL also list the workers that have ended and still have their thread, the subagents and background tasks that run or are of the last turn, and the side chats, each with its state. Workers, subagents, background tasks and side chats SHALL each stand under the name of their kind, and a kind without entries SHALL NOT be named. What waits for the user SHALL say so, in text as well as in color.
+The card SHALL list the active workers with all that the session shows of them and the ways to message, open and stop them. It SHALL also list the workers that have ended and still have their thread, the subagents that run or are of the last turn, and the side chats, each with its state. Workers, subagents and side chats SHALL each stand under the name of their kind, and a kind without entries SHALL NOT be named. What waits for the user SHALL say so, in text as well as in color.
 
 #### Scenario: Active worker
 - **WHEN** a worker runs
@@ -215,16 +215,11 @@ The card SHALL list the active workers with all that the session shows of them a
 - **THEN** its entry in the card says that it waits for the user
 
 ### Requirement: Choosing an agent in the details shows it
-Choosing a worker or a side chat in the card SHALL show it in the side panel, a worker SHALL also offer to show it in place of the session, and choosing a subagent or a background task SHALL open its sheet over the conversation, where the user can stop it. The card SHALL stay where it is beside the conversation.
+Choosing a worker, a subagent or a side chat in the card SHALL show it in the side panel, and a worker SHALL also offer to show it in place of the session. The card SHALL stay where it is beside the conversation.
 
 #### Scenario: Subagent
 - **WHEN** the card lies beside the session and the user chooses a subagent in it
-- **THEN** the sheet with its work lies over the lower part of the conversation and does not cover the card
-- **AND** choosing another subagent in the card shows that one in the sheet
-
-#### Scenario: Close the sheet
-- **WHEN** the user opened the sheet from the card and closes it with Esc
-- **THEN** the entry in the card has the focus
+- **THEN** the side panel shows its work in a tab, where the user can stop it
 
 ### Requirement: The context menu of a worker holds what the user can do with it
 The entry of a worker in the card SHALL have a context menu, also from the keyboard. It SHALL offer to show the worker beside the session, as a thread and with its changes. For an active worker it SHALL also offer to send a follow-up and to stop it, and for one that has ended to delete it.
