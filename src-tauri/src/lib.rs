@@ -18,6 +18,8 @@ pub mod secrets;
 mod secure_input;
 mod editor_lsp;
 mod folder_terminal;
+#[cfg(target_os = "macos")]
+mod glass;
 mod process_manager;
 mod retired;
 mod hc_output;
@@ -501,6 +503,7 @@ pub fn run() {
             set_dock_icon();
             #[cfg(target_os = "macos")]
             if let Some(window) = app.get_webview_window("main") {
+                glass::install(&window)?;
                 pages::turn_off_webrtc(&window)?;
             }
             let handle = app.handle().clone();

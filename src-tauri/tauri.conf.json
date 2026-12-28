@@ -11,6 +11,7 @@
     "frontendDist": "../dist"
   },
   "app": {
+    "macOSPrivateApi": true,
     "windows": [
       {
         "title": "Herdsman",
@@ -21,10 +22,10 @@
         "minHeight": 600,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
-        "transparent": false,
+        "transparent": true,
         "trafficLightPosition": {
-          "x": 18,
-          "y": 22
+          "x": 19,
+          "y": 27
         }
       }
     ],

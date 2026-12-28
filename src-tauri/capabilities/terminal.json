@@ -3,5 +3,5 @@
   "identifier": "terminal",
   "description": "Permissions for standalone terminal windows",
   "windows": ["terminal-*"],
-  "permissions": ["core:webview:allow-set-webview-zoom", "core:window:allow-close"]
+  "permissions": ["core:webview:allow-set-webview-zoom", "core:window:allow-close", "core:window:allow-set-theme"]
 }
