@@ -84,7 +84,7 @@ A plan that an agent proposes SHALL show as it reads, with a button to copy it. 
 - **THEN** the plan is still on view between the message of the user and the answer
 
 ### Requirement: Pictures show in the conversation
-A picture that a reply names by the path of a file SHALL show in the reply, also when the file is outside the folder of the session. What an agent looked at SHALL show as thumbnails below its steps, without opening a step. Choosing a picture SHALL show it in full. When a file is gone, its place SHALL say so.
+A picture that a reply names by the path of a file SHALL show in the reply, also when the file is outside the folder of the session. What an agent looked at SHALL show as thumbnails below its steps, without opening a step. Choosing a picture SHALL show it in full, no larger than its real size, and there the user SHALL be able to zoom and move it with the mouse, the trackpad and the keyboard, as in a diagram. When a file is gone, its place SHALL say so.
 
 #### Scenario: Before and after
 - **WHEN** a reply has a table with a picture in each cell
@@ -93,6 +93,10 @@ A picture that a reply names by the path of a file SHALL show in the reply, also
 #### Scenario: Screenshots that the agent checked
 - **WHEN** an agent has read three screenshots
 - **THEN** three thumbnails show below its steps, until the work of the turn is folded
+
+#### Scenario: Small text in a screenshot
+- **WHEN** the user opens a screenshot and pinches over a part of it
+- **THEN** that part grows under the pointer, and a drag moves the picture
 
 ### Requirement: Nothing loads from the web by itself
 What an agent writes SHALL NOT make the app request something from the web without the user, because the address can carry what the agent has read. A picture of another host than GitHub SHALL show as a link with its name. A chart or a diagram SHALL NOT load data or pictures. The same SHALL hold for plans, questions, side chats, notes and the preview of Markdown files, and in development too.

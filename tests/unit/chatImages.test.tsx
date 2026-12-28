@@ -2,7 +2,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { useState } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { api } from '@/lib/api';
 import { HistoryAttachment } from '@/components/conversation/MessageList';
 import { ImagePreview, type ImageSelection } from '@/components/conversation/ImagePreview';
@@ -16,6 +16,30 @@ vi.mock('@/lib/api', () => ({
     }),
   },
 }));
+
+afterEach(() => vi.restoreAllMocks());
+
+it.each([
+  { width: 4000, height: 1000, opened: '25%', zoomed: '31%' },
+  { width: 40, height: 20, opened: '100%', zoomed: '125%' },
+])('fits a picture of $width pixels, never enlarged, and zooms up to 800% of its real size', ({ width, height, opened, zoomed }) => {
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1048);
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(548);
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(width);
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(height);
+  const image = { src: 'data:image/png;base64,AQID', label: 'Screenshot', trigger: document.createElement('button') };
+  render(<TooltipProvider><ImagePreview image={image} onClose={() => {}} /></TooltipProvider>);
+  const level = () => screen.getByTestId('zoom-level').textContent;
+  const zoomIn = screen.getByRole<HTMLButtonElement>('button', { name: 'Zoom in' });
+  expect(level()).toBe(opened);
+  fireEvent.click(zoomIn);
+  expect(level()).toBe(zoomed);
+  for (let i = 0; i < 20; i++) fireEvent.click(zoomIn);
+  expect(level()).toBe('800%');
+  expect(zoomIn.disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Reset zoom' }));
+  expect(level()).toBe(opened);
+});
 
 it('opens the selected history image and handles old, missing and corrupt attachments', async () => {
   const client = new QueryClient();

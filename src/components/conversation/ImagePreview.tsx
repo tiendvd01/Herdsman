@@ -1,36 +1,37 @@
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { useState } from 'react';
 import { ImageIcon } from 'lucide-react';
-import { Dialog, DialogContent, DialogHeader } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
+import { ZoomViewer } from './ZoomViewer';
 
 export type ImageSelection = { src: string; label: string; trigger: HTMLButtonElement };
 
 export function ImagePreview({ image, onClose }: { image: ImageSelection | null; onClose: () => void }) {
   const [failedSrc, setFailedSrc] = useState<string>();
+  if (!image) return null;
   return (
-    <Dialog open={image !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
-      {image && (
-        <DialogContent
-          className="w-[min(960px,calc(100%-32px))]"
-          bodyClassName="p-4"
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            image.trigger.focus({ preventScroll: true });
-          }}
-        >
-          <DialogHeader title={<TruncatedText className="block truncate">{image.label}</TruncatedText>} />
-          {failedSrc === image.src ? <p role="status">Image unavailable</p> : (
-            <img
-              src={image.src}
-              alt={image.label}
-              className="mx-auto min-h-0 max-w-full shrink rounded-xl object-contain"
-              onError={() => setFailedSrc(image.src)}
-            />
-          )}
-        </DialogContent>
+    <ZoomViewer
+      open
+      realSize
+      title={<TruncatedText className="block truncate">{image.label}</TruncatedText>}
+      onOpenChange={(open) => { if (!open) onClose(); }}
+      onCloseAutoFocus={(event) => {
+        event.preventDefault();
+        image.trigger.focus({ preventScroll: true });
+      }}
+    >
+      {failedSrc === image.src ? <p role="status">Image unavailable</p> : (
+        <img
+          src={image.src}
+          alt={image.label}
+          draggable={false}
+          className="max-w-none"
+          // An SVG that names no size takes none here.
+          onLoad={({ currentTarget: img }) => { if (!img.offsetWidth) img.width = img.naturalWidth; }}
+          onError={() => setFailedSrc(image.src)}
+        />
       )}
-    </Dialog>
+    </ZoomViewer>
   );
 }
 
