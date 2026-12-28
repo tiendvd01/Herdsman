@@ -87,6 +87,9 @@ export function scrollPage({ key, target }: KeyboardEvent) {
   if (!scroller) return false;
   // A conversation holds the place of the reader until the wheel turns.
   scroller.dispatchEvent(new WheelEvent('wheel', { bubbles: true }));
-  scroller.scrollTop += (key === 'PageDown' ? 0.9 : -0.9) * scroller.clientHeight;
+  // What lies over it does not count.
+  const { scrollPaddingTop, scrollPaddingBottom } = getComputedStyle(scroller);
+  const page = scroller.clientHeight - (parseFloat(scrollPaddingTop) || 0) - (parseFloat(scrollPaddingBottom) || 0);
+  scroller.scrollTop += (key === 'PageDown' ? 0.9 : -0.9) * page;
   return true;
 }

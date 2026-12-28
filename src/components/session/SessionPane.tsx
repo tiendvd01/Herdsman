@@ -22,9 +22,6 @@ import { NewSessionChat } from './NewSessionChat';
 import { SessionDetails } from './SessionDetails';
 import { SessionMenu } from './SessionMenu';
 
-/** The system goes on drawing its glass where the page is only invisible. */
-const NO_GLASS = '[&_.glass]:before:hidden';
-
 export function SessionPane({ visible = true }: { visible?: boolean }) {
   const { project, session, folder, view } = useView();
   const { data: worktrees } = useWorktrees(session?.worktree ? session.project_id : null);
@@ -36,7 +33,7 @@ export function SessionPane({ visible = true }: { visible?: boolean }) {
   return (
     <>
       {/* The messages scroll below it, and the details reach over its end. */}
-      <header className={cn('@container/title z-10 flex h-panel-bar shrink-0 items-center gap-2 px-3', !visible && NO_GLASS)}>
+      <header className="@container/title z-10 flex h-panel-bar shrink-0 items-center gap-2 px-3">
         <SidebarToggle />
         {session?.coordinator_id && <CoordinatorCrumb key={session.id} sessionId={session.id} />}
         {session !== undefined && (
@@ -52,7 +49,7 @@ export function SessionPane({ visible = true }: { visible?: boolean }) {
         <span className={cn('flex-1', project && beside && 'min-w-81')} />
         {project && !beside && <ProjectActions key={project.id} projectId={project.id} folder={(session ? session.folder_missing : project.missing) ? null : folder} />}
       </header>
-      <div className={cn('flex min-h-0 flex-1 [--above:var(--spacing-panel-bar)]', !visible && NO_GLASS)}>
+      <div className="flex min-h-0 flex-1 [--above:var(--spacing-panel-bar)]">
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           {project && <Sessions key={project.id} onView={session ?? undefined} visible={visible} />}
           {project && session === null && <NewSessionChat project={project} visible={visible} />}
@@ -97,7 +94,7 @@ function SessionPanel({ session, onView }: { session: Session; onView: boolean }
   return (
     // Hidden sessions stay laid out, because display:none would lose the scroll position of the virtualized conversation.
     <div aria-hidden={!onView || undefined} {...(!onView && { inert: '' })}
-      className={cn('absolute inset-0 flex min-h-0 min-w-0 flex-col', !onView && `invisible ${NO_GLASS}`)}>
+      className={cn('absolute inset-0 flex min-h-0 min-w-0 flex-col', !onView && 'invisible')}>
       <SessionView session={session} visible={onView} />
     </div>
   );

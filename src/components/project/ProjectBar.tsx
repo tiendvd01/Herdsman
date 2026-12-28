@@ -329,8 +329,8 @@ function DetailsToggle() {
             </Button>
           </PopoverAnchor>
         </Tooltip>
-        {/* The offset leads past the title line. The shortcuts go on working, as beside other details. */}
-        <PopoverContent aria-label="Thread details" data-beside="" sideOffset={63} className="p-0"
+        {/* The shortcuts go on working, as beside other details. */}
+        <PopoverContent aria-label="Thread details" data-beside="" sideOffset={10} className="p-0"
           onOpenAutoFocus={() => { before.current = document.activeElement as HTMLElement | null; }}
           onInteractOutside={(event) => { if (event.target instanceof Element && event.target.closest('[data-details-toggle]')) event.preventDefault(); }}
           onCloseAutoFocus={(event) => {
@@ -341,7 +341,7 @@ function DetailsToggle() {
             if (before.current?.isConnected && before.current !== document.body) before.current.focus();
             else focusMessageBox();
           }}>
-          <SessionDetails className="overflow-visible rounded-none border-0 bg-transparent" />
+          <SessionDetails />
         </PopoverContent>
       </Popover>
       <PanelSpace width={right} />
