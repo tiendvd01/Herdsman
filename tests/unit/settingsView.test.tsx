@@ -362,11 +362,10 @@ describe('SettingsDialog', () => {
         await useUiStore.persist.rehydrate();
       });
       expect(useUiStore.getState().theme).toBe('system');
-      expect(useUiStore.getState()).not.toHaveProperty('windowTransparency');
+      expect(useUiStore.getState().windowTransparency).toBeNull();
       expect(useUiStore.getState()).not.toHaveProperty('backgroundBlur');
 
       render(<SettingsDialog />);
-      expect(screen.queryByRole('slider', { name: 'Window transparency' })).toBeNull();
       expect(screen.queryByRole('slider', { name: 'Background blur' })).toBeNull();
     } finally {
       await act(async () => {
@@ -568,6 +567,29 @@ describe('SettingsDialog', () => {
       root.className = previousClass;
       if (previousCache === null) localStorage.removeItem(cacheKey);
       else localStorage.setItem(cacheKey, previousCache);
+    }
+  });
+
+  it('starts at the window transparency of the theme, sets one for all themes and resets it', () => {
+    const previous = useUiStore.getState();
+    try {
+      act(() => useUiStore.setState({ theme: 'dark', darkTheme: 'graphite', windowTransparency: null }));
+      render(<SettingsDialog />);
+      const slider = screen.getByRole('slider', { name: 'Window transparency' });
+      expect(slider.getAttribute('aria-valuetext')).toBe('26%');
+      expect(screen.queryByRole('button', { name: 'Reset window transparency' })).toBeNull();
+
+      fireEvent.change(slider, { target: { value: '40' } });
+      expect(slider.getAttribute('aria-valuetext')).toBe('40%');
+      expect(JSON.parse(localStorage.getItem('herdsman-ui')!).state.windowTransparency).toBe(40);
+      act(() => useUiStore.setState({ darkTheme: 'midnight' }));
+      expect(slider.getAttribute('aria-valuetext')).toBe('40%');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Reset window transparency' }));
+      expect(useUiStore.getState().windowTransparency).toBeNull();
+      expect(slider.getAttribute('aria-valuetext')).toBe('34%');
+    } finally {
+      act(() => useUiStore.setState(previous));
     }
   });
 

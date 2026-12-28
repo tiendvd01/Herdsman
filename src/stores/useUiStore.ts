@@ -137,6 +137,8 @@ interface UiState {
   uiFont: string; // Settings → Appearance
   codeFont: string;
   codeFontSize: number | null;
+  /** How far the desktop shows through the window, in percent; null for what the theme says. */
+  windowTransparency: number | null;
   /** The editor of a file has the keys of Vim. */
   vimMode: boolean;
   setVimMode: (vimMode: boolean) => void;
@@ -191,6 +193,7 @@ interface UiState {
   setUiFont: (id: string) => void;
   setCodeFont: (id: string) => void;
   setCodeFontSize: (size: number | null) => void;
+  setWindowTransparency: (percent: number | null) => void;
   setCompletionNotifications: (enabled: boolean) => void;
   setCompletionSound: (enabled: boolean) => void;
   setGitHubAccount: (account: string | null) => void;
@@ -289,6 +292,7 @@ export const useUiStore = create<UiState>()(
       uiFont: DEFAULT_FONT.ui,
       codeFont: DEFAULT_FONT.code,
       codeFontSize: null,
+      windowTransparency: null,
       vimMode: false,
       completionNotifications: true,
       completionSound: true,
@@ -333,6 +337,7 @@ export const useUiStore = create<UiState>()(
       setUiFont: (uiFont) => set({ uiFont }),
       setCodeFont: (codeFont) => set({ codeFont }),
       setCodeFontSize: (size) => set({ codeFontSize: normalizeCodeFontSize(size) }),
+      setWindowTransparency: (windowTransparency) => set({ windowTransparency }),
       setVimMode: (vimMode) => set({ vimMode }),
       setCompletionNotifications: (completionNotifications) => set({ completionNotifications }),
       setCompletionSound: (completionSound) => set({ completionSound }),
@@ -407,6 +412,7 @@ export const useUiStore = create<UiState>()(
         uiFont: s.uiFont,
         codeFont: s.codeFont,
         codeFontSize: s.codeFontSize,
+        windowTransparency: s.windowTransparency,
         vimMode: s.vimMode,
         completionNotifications: s.completionNotifications,
         completionSound: s.completionSound,
