@@ -24,7 +24,6 @@ export const SPACING_STEPS = [
 /** Values outside the scale that are allowed on purpose. Each must still be used in its file. */
 export const SPACING_EXCEPTIONS: readonly { file: string; token: string; reason: string }[] = [
   { file: 'src/lib/platform.ts', token: 'pl-[92px]', reason: 'room for the macOS traffic lights; size set by the OS' },
-  { file: 'src/components/terminal/TerminalPanel.tsx', token: 'gap-px', reason: 'the hairline between terminals that share a tab' },
   { file: 'src/components/conversation/MessageScroller.tsx', token: '-mr-81', reason: 'the width of the column of the thread details, under which the conversation reaches' },
   { file: 'src/components/conversation/MessageScroller.tsx', token: 'pr-81', reason: 'the same width, which keeps the messages beside the details' },
 ];

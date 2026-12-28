@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { builtinThemes } from '@/theme/catalog';
-import { contrast } from '@/theme/color';
+import { contrast, over } from '@/theme/color';
 import { contrastReport, solidColors } from '@/theme/resolve';
 
 const byId = (id: string) => builtinThemes().find((t) => t.id === id)!;
@@ -25,6 +25,17 @@ describe('built-in themes', () => {
     for (const color of palette) {
       expect(contrast(color, colors.background)).toBeGreaterThanOrEqual(3);
       expect(contrast(color, colors.surface)).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it.each(builtinThemes().map((theme) => theme.id))('%s keeps code readable in a recess and on the lines of a diff', (id) => {
+    const theme = byId(id);
+    const colors = solidColors(theme);
+    for (const line of ['code', 'diff_add', 'diff_del', 'diff_mod']) {
+      const ground = over(theme.colors[line], line === 'code' ? colors.background : colors.code);
+      for (const role of Object.keys(colors).filter((key) => key.startsWith('syntax_') || key === 'muted_foreground')) {
+        expect(contrast(colors[role], ground), `${role} on ${line}`).toBeGreaterThanOrEqual(4.5);
+      }
     }
   });
 

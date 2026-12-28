@@ -82,8 +82,21 @@
       -apple-visual-effect: -apple-system-glass-material;
     }
   }
+  /* Glass never lies on glass: on a panel it is a fill, dense enough for what scrolls below it. */
+  .tile .glass {
+    box-shadow: none;
+  }
+  .tile .glass::before {
+    background: linear-gradient(var(--surface) 0 0), var(--pane-dense);
+    -webkit-backdrop-filter: blur(28px) saturate(1.5);
+    backdrop-filter: blur(28px) saturate(1.5);
+    -apple-visual-effect: none;
+  }
+  .tile .glass::after {
+    box-shadow: none;
+  }
   @media (prefers-reduced-transparency: reduce) {
-    :is(.glass, .tile)::before {
+    :is(.glass, .tile, .tile .glass)::before {
       background: var(--background);
     }
   }
