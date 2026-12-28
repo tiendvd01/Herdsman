@@ -69,7 +69,7 @@ export function QuickOpenFiles({ close }: { close: () => void }) {
 
   return (
     <>
-      <div className="flex h-13 shrink-0 items-center gap-2 pr-3 pl-4">
+      <div className="flex h-15 shrink-0 items-center gap-2 pr-3 pl-4">
         <Search aria-hidden="true" className="size-4.5 shrink-0" />
         <input
           type="text"

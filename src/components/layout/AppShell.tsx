@@ -133,7 +133,7 @@ export function AppShell() {
                 <section aria-labelledby="skills-title" className="flex min-h-0 flex-1 flex-col">
                   <ModuleHeader id="skills-title" title="Skills" />
                   <div className="relative flex min-h-0 flex-1 flex-col">
-                    <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+                    <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-2 pb-4">
                       {skillsProjectId ? (
                         <ProjectSkillsSection key={skillsProjectId} projectId={skillsProjectId} />
                       ) : !projectQuery.isPending && !projectQuery.isError && (
@@ -147,7 +147,7 @@ export function AppShell() {
               {mcpVisible && (
                 <section aria-labelledby="mcp-title" className="flex min-h-0 flex-1 flex-col">
                   <ModuleHeader id="mcp-title" title="MCP" />
-                  <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+                  <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-2 pb-4">
                     {skillsProjectId ? (
                       <ProjectMcpSection key={skillsProjectId} projectId={skillsProjectId} />
                     ) : !projectQuery.isPending && !projectQuery.isError && (

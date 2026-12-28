@@ -85,8 +85,8 @@ export function NotesView() {
               </section>
             ))}
           </nav>
-          <div className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 pt-1 pb-4">
-            <div className="max-w-3xl">
+          <div className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 pt-1">
+            <div className="max-w-3xl pb-4">
               {selected ? <NoteCard key={keyOf(selected)} note={selected} /> : (
                 <Empty>
                   <EmptyMedia><CircleCheck aria-hidden="true" /></EmptyMedia>
