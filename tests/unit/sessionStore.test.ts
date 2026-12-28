@@ -362,6 +362,24 @@ it('knows when the last turn ended, however it ended', () => {
   expect(v.turnEndedAt).toBe(300);
 });
 
+it('keeps what the model holds until the agent that starts again knows it', () => {
+  const v = view();
+  let seq = 0;
+  const context = (context_tokens: object) => applyEvent(v, ev({ seq: ++seq, ts: seq, type: 'usage_snapshot', context_pct: null, context_tokens, limits: null }));
+  context({ used: 300, max: 1000, compacts_at: 400 });
+  context({ used: 310, max: null });
+  expect(v).toMatchObject({ ctxPct: 31, contextTokens: { used: 310, max: 1000, compacts_at: 400 } });
+  context({ used: 320, max: null, compacts_at: null });
+  expect(v.contextTokens).toEqual({ used: 320, max: 1000, compacts_at: null });
+  applyEvent(v, ev({ seq: ++seq, ts: seq, type: 'model_changed', model: 'small', previous: null }));
+  context({ used: 330, max: null });
+  expect(v).toMatchObject({ ctxPct: null, contextTokens: { used: 330, max: null } });
+  // An older version of the agent took the size that was chosen for what the model holds.
+  context({ used: 340, max: 500 });
+  context({ used: 350, max: null });
+  expect(v.contextTokens).toEqual({ used: 350, max: null });
+});
+
 it('restores Claude activity after reopening and applies later progress without appending duplicates', () => {
   const recorded = [
     { seq: 1, type: 'activity_text', activity: 'thinking', activity_id: 'think', delta: 'Partial', section: 0 },

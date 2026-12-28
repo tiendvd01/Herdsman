@@ -21,7 +21,7 @@
     "$id": { "id": "string" },
     "$state": ["idle", "working", "blocked", "done", "error"],
     "$mode": ["ask", "accept_edits", "auto", "bypass", "custom"],
-    "$context": { "used": "integer", "max": "integer|null" },
+    "$context": { "used": "integer", "max": "integer|null", "compacts_at?": "integer|null" },
     "$window": { "pct": "number|null", "resets_at": "string|null" },
     "$limits": { "five_hour?": "$window|null", "seven_day?": "$window|null" },
     "$usage": { "input_tokens": "integer", "output_tokens": "integer", "cache_read_input_tokens?": "integer", "cache_creation_input_tokens?": "integer" }

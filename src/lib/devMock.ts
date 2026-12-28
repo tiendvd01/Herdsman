@@ -127,7 +127,7 @@ const sessionOf = (id?: string | null) => SESSIONS.find((session) => session.id 
 
 const newProvider = (id: string, engine: Provider['engine'], name: string, values: Partial<Provider> = {}): Provider => ({
   id, engine, name, color: null, enabled: true, removed: false, binary: null, home: null, args: [], env: [], usage: true,
-  models: { hidden: [], favorites: [], order: [], custom: [] }, compact_idle: true, compact_at: null, ...values,
+  models: { hidden: [], favorites: [], order: [], custom: [] }, compact_idle: true, compact_ahead: true, compact_at: null, ...values,
 });
 let providers = [
   newProvider('claude', 'claude', 'Claude'),
@@ -182,7 +182,7 @@ const EVENTS = [
   t(6, { type: 'tool_use', tool_use_id: 'u2', tool: 'Edit', input: { file_path: 'README.md', old_string: '## Sign-in\nTokens are stored in localStorage.', new_string: '## Sign-in\nTokens are stored in an httpOnly cookie.\nAutomatic refresh and PKCE.' } }),
   t(7, { type: 'permission_request', id: 'perm_7', tool_use_id: 'u2', tool: 'Edit', input: { file_path: 'README.md', old_string: '## Sign-in\nTokens are stored in localStorage.', new_string: '## Sign-in\nTokens are stored in an httpOnly cookie.\nAutomatic refresh and PKCE.' }, cwd: FIX_LOGIN.path }),
   t(8, { type: 'status', state: 'blocked', kind: 'permission' }),
-  t(9, { type: 'usage_snapshot', context_pct: 42.3, limits: null }),
+  t(9, { type: 'usage_snapshot', context_tokens: { used: 423_000, max: 1_000_000, compacts_at: 967_000 }, limits: null }),
 ];
 
 const reasoning_efforts = ['low', 'medium', 'high', 'xhigh', 'max'].map((value) => ({ value }));
@@ -278,7 +278,7 @@ const extraEvents: Record<string, Record<string, unknown>[]> = {
     t(2, { ts: now - 4 * 36e5, type: 'user_message', text: 'Translate the landing page into French.', source: 'app' }),
     t(3, { ts: now - 4 * 36e5, type: 'assistant_message', message_id: 'p1', blocks: [{ kind: 'text', text: 'The French page is in `src/pages/fr.md`.' }] }),
     // Large, and longer ago than Claude keeps it, so the next message compacts it first.
-    t(4, { ts: now - 4 * 36e5, type: 'usage_snapshot', context_tokens: { used: 287_000, max: 1_000_000 }, limits: null }),
+    t(4, { ts: now - 4 * 36e5, type: 'usage_snapshot', context_tokens: { used: 287_000, max: 1_000_000, compacts_at: 367_000 }, limits: null }),
     t(5, { ts: now - 4 * 36e5, type: 'turn_end', interrupted: false, duration_ms: 95_000 }),
     t(6, { ts: now - 4 * 36e5, type: 'prompt_suggestion', text: 'Add a link to the French page in the header' }),
   ],

@@ -536,7 +536,7 @@ describe('models', () => {
 });
 
 describe('compaction', () => {
-  it('saves both settings of a Claude provider at once', async () => {
+  it('saves each setting of a Claude provider at once', async () => {
     renderPage();
     const personal = await select('Personal');
     const first = personal.getByRole('switch', { name: 'Compact first after a long break' });
@@ -544,6 +544,11 @@ describe('compaction', () => {
     fireEvent.click(first);
     await waitFor(() => expect(api.providerChange).toHaveBeenLastCalledWith('personal', { compact_idle: false }));
     expect(first.getAttribute('aria-checked')).toBe('false');
+    const ahead = personal.getByRole('switch', { name: 'Prepare in the background' });
+    expect(ahead.getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(ahead);
+    await waitFor(() => expect(api.providerChange).toHaveBeenLastCalledWith('personal', { compact_ahead: false }));
+    expect(ahead.getAttribute('aria-checked')).toBe('false');
 
     const size = personal.getByRole('combobox', { name: 'Compact automatically' });
     const choose = async (name: string) => {

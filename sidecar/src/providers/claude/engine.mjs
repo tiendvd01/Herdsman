@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { forkSession, getSessionMessages, query } from '@anthropic-ai/claude-agent-sdk';
 import { claudeFailure, createClaudeActivity, trackClaudeTasks } from './activity.mjs';
+import { prepareCompactions } from './compaction.mjs';
 import { userQuestions } from '../user-question.mjs';
 import { trackClaudeShells } from './shell.mjs';
 import { toolResult } from '../../tool-result.mjs';
@@ -129,6 +130,7 @@ function steerUnconfirmed() {
 /**
  * @param {{cwd: string, binary?: string, args?: string[], mode: string, model?: string, inheritedModel?: boolean, fastMode?: boolean, resumeId?: string,
  *   projectSkillsPlugin?: string,
+ *   compactAhead?: {saved?: object, save: (summary?: object) => void},
  *   recordedClaudeTodos?: object[],
  *   mcpServers?: Record<string, object>,
  *   mcpDenied?: string[],
@@ -153,7 +155,12 @@ export function createClaudeEngine(ctx, runQuery = query) {
   // Claude ignores it on a model without fast mode, and leaves it off in SDK sessions that do not ask for it.
   let fastMode = ctx.fastMode ?? false;
   let hasContext = !!ctx.resumeId;
+  /** What the model holds. */
   let contextWindow;
+  /** Where Claude compacts by itself: undefined before Claude said it, null when it does not. */
+  let compactsAt;
+  let askedCompactsAt = false;
+  let lastContextUsed;
   let contextRevision = 0;
   let resumeId = ctx.resumeId;
   let resumeAt;
@@ -190,6 +197,30 @@ export function createClaudeEngine(ctx, runQuery = query) {
     ? { requested: model, prompt: null, queued: [], rejected: false, hasOutput: false, retrying: false, overridden: false }
     : null;
 
+  /** The last step that Claude has done or been given, as the summary of a compaction names it. */
+  let lastStep;
+  const compaction = ctx.compactAhead && prepareCompactions({
+    ...ctx.compactAhead,
+    // `/btw` of Claude Code uses it. The types of the SDK do not list it, so a later one may not have it.
+    ask: async (question) => q?.askSideQuestion?.(question),
+  });
+
+  function forgetWindow() {
+    contextWindow = undefined;
+    compactsAt = undefined;
+    askedCompactsAt = false;
+  }
+
+  /** Every tool call tells how much the model holds, also in the first turn and when a smaller size to compact at is chosen. */
+  async function noteWindow({ agent_id, context_window }) {
+    const size = context_window?.context_window_size;
+    if (!agent_id && size > 0 && size !== contextWindow) {
+      contextWindow = size;
+      if (lastContextUsed) publishContext(lastContextUsed);
+    }
+    return {};
+  }
+
   function finishInitialTurn() {
     const first = initial;
     initial = null;
@@ -210,7 +241,7 @@ export function createClaudeEngine(ctx, runQuery = query) {
       fallbackChange = undefined;
     }
     model = undefined;
-    contextWindow = undefined;
+    forgetWindow();
     lastTurnModel = null;
     ctx.onModelFallback(first.requested, `Claude model "${first.requested}" is unavailable. Retrying with Claude’s default model.`);
     if (interrupted) return false;
@@ -251,7 +282,8 @@ export function createClaudeEngine(ctx, runQuery = query) {
   function start(effort) {
     input = new InputQueue();
     appliedEffort = effort ?? null;
-    contextWindow = undefined;
+    forgetWindow();
+    lastContextUsed = undefined;
     cancelQueuedOnStop = false;
     const options = {
       cwd: ctx.cwd,
@@ -288,6 +320,7 @@ export function createClaudeEngine(ctx, runQuery = query) {
         if (res.decision === 'allow') return { behavior: 'allow', updatedInput: res.updated_input ?? toolInput };
         return { behavior: 'deny', message: 'The user denied this request.' };
       },
+      hooks: { PreToolUse: [{ hooks: [noteWindow] }], ...compaction?.hooks },
     };
     // The SDK puts these in front of its own, and the last one of a flag with a value counts. So the app wins.
     if (ctx.args) options.executableArgs = ctx.args;
@@ -364,11 +397,11 @@ export function createClaudeEngine(ctx, runQuery = query) {
       (usage.cache_creation_input_tokens ?? 0) + (usage.output_tokens ?? 0)) || undefined;
   }
 
-  function publishContext(used, max) {
+  function publishContext(used) {
     hasContext = true;
     ctx.emit('usage_snapshot', {
-      context_pct: max > 0 ? used / max * 100 : null,
-      context_tokens: { used, max: max > 0 ? max : null },
+      context_pct: contextWindow ? used / contextWindow * 100 : null,
+      context_tokens: { used, max: contextWindow ?? null, ...(compactsAt !== undefined && { compacts_at: compactsAt }) },
       limits: null,
     });
   }
@@ -377,18 +410,23 @@ export function createClaudeEngine(ctx, runQuery = query) {
     const usageModel = model;
     const effort = appliedEffort;
     const revision = contextRevision;
-    let estimated;
+    let context;
+    askedCompactsAt = true;
     try {
-      const c = await stream.getContextUsage({ detail: 'summary' });
-      estimated = c?.totalTokens;
-      max = c?.rawMaxTokens ?? c?.maxTokens ?? max;
+      context = await stream.getContextUsage({ detail: 'summary' });
     } catch {}
-    if (stream !== q || model !== usageModel || effort !== appliedEffort || (publish && revision !== contextRevision)) return;
-    contextWindow = max > 0 ? max : contextWindow;
-    const used = usedTokens(usage) ?? estimated;
-    if (publish && Number.isFinite(used)) {
-      publishContext(used, contextWindow);
+    if (stream !== q || model !== usageModel || effort !== appliedEffort) {
+      askedCompactsAt = false;
+      return;
     }
+    if (context) compactsAt = (context.isAutoCompactEnabled && context.autoCompactThreshold) || null;
+    if (publish && revision !== contextRevision) return;
+    // With a size that was chosen, Claude reports that size in place of what the model holds.
+    const chosen = ['env', 'settings'].includes(context?.autocompactSource);
+    max ??= contextWindow ?? (chosen ? undefined : context?.rawMaxTokens ?? context?.maxTokens);
+    contextWindow = max > 0 ? max : undefined;
+    const used = usedTokens(usage) ?? context?.totalTokens;
+    if (publish && Number.isFinite(used)) publishContext(used);
     return contextWindow;
   }
 
@@ -397,7 +435,10 @@ export function createClaudeEngine(ctx, runQuery = query) {
     let mainMessageId = null;
     let assistantError;
     let lastAssistantUsage;
-    let lastContextUsed;
+    let replyId;
+    /** The last step that Claude knew when it began its reply. */
+    let knownStep;
+    const calls = new Map();
     let outputTokens = 0;
     const messageOutputTokens = new Map();
     function startSelfStartedTurn() {
@@ -412,7 +453,8 @@ export function createClaudeEngine(ctx, runQuery = query) {
       if (used == null || used === lastContextUsed) return;
       contextRevision++;
       lastContextUsed = used;
-      publishContext(used, contextWindow);
+      publishContext(used);
+      if (!askedCompactsAt) void readContextUsage(stream, { publish: false });
     }
     function updateOutputTokens(id, tokens) {
       if (!id || !Number.isFinite(tokens) || tokens < 0) return;
@@ -485,7 +527,7 @@ export function createClaudeEngine(ctx, runQuery = query) {
       unconfirmedSteer = false;
       contextRevision++;
       interrupted = false;
-      const window = msg.modelUsage?.[lastTurnModel ?? model]?.contextWindow;
+      const window = (msg.modelUsage?.[lastTurnModel ?? model] ?? msg.modelUsage?.[model])?.contextWindow;
       void readContextUsage(stream, { usage: contextUsage, max: window, publish: true });
       betweenTurns = true;
       ctx.onTurnState(isError && msg.subtype !== 'success' ? 'error' : 'idle', completed ? 'turn_complete' : undefined);
@@ -547,6 +589,7 @@ export function createClaudeEngine(ctx, runQuery = query) {
               contextRevision++;
               lastAssistantUsage = undefined;
               lastContextUsed = undefined;
+              if (!msg.parent_tool_use_id) compaction?.forget();
             }
             activity.system(msg);
           }
@@ -597,6 +640,11 @@ export function createClaudeEngine(ctx, runQuery = query) {
               lastAssistantUsage = msg.message?.usage ?? lastAssistantUsage;
               updateContext(msg.message?.usage);
               updateOutputTokens(msg.message?.id, msg.message?.usage?.output_tokens);
+              if (msg.message?.id !== replyId) {
+                replyId = msg.message?.id;
+                knownStep = lastStep;
+              }
+              void compaction?.reached({ tokens: lastContextUsed, compactsAt, session: resumeId, step: knownStep });
             }
           }
           if (initial?.prompt && msg.message?.content?.length) initial.hasOutput = true;
@@ -617,7 +665,10 @@ export function createClaudeEngine(ctx, runQuery = query) {
           for (const b of msg.message?.content ?? []) {
             if (b.type === 'tool_use') {
               ctx.emit('tool_use', { tool_use_id: b.id, tool: b.name, input: b.input, ...(b.name === 'Bash' ? { live_shell: true } : {}), parent_tool_use_id: msg.parent_tool_use_id ?? null });
-              if (!msg.parent_tool_use_id) activity.tool(b);
+              if (!msg.parent_tool_use_id) {
+                activity.tool(b);
+                calls.set(b.id, `the step ${b.name} ${JSON.stringify(b.input ?? {}).slice(0, 200)}`);
+              }
             }
           }
           break;
@@ -633,6 +684,8 @@ export function createClaudeEngine(ctx, runQuery = query) {
               const structured = results.length === 1 ? msg.tool_use_result?.structuredContent : undefined;
               // The checklist comes first, or the step that it replaces shows for a moment.
               activity.result(b, msg.tool_use_result);
+              lastStep = calls.get(b.tool_use_id) ?? lastStep;
+              calls.delete(b.tool_use_id);
               ctx.emit('tool_result', { tool_use_id: b.tool_use_id, is_error: !!b.is_error, ...toolResult(b.content, structured) });
             }
           }
@@ -701,6 +754,7 @@ export function createClaudeEngine(ctx, runQuery = query) {
       tookBack = false;
       compacting = false;
       if (!running) start(rewindSourceId ? submission?.effort : undefined);
+      lastStep = `the message of the user ${JSON.stringify(text.slice(0, 200))}`;
       const message = claudeUserMessage(text, images, resumeId);
       if (submission?.id) {
         queuedPromptId = submission.id;
@@ -815,7 +869,7 @@ export function createClaudeEngine(ctx, runQuery = query) {
         throw err;
       }
       model = m;
-      contextWindow = undefined;
+      forgetWindow();
       if (initial && !initial.prompt) finishInitialTurn();
     },
     async setReasoningEffort(effort) {
@@ -823,7 +877,7 @@ export function createClaudeEngine(ctx, runQuery = query) {
       if (!running) start();
       await q.applyFlagSettings({ effortLevel: effort });
       appliedEffort = effort;
-      contextWindow = undefined;
+      forgetWindow();
     },
     get fastMode() { return fastMode; },
     async setFastMode(enabled) {
@@ -878,6 +932,7 @@ export function createClaudeEngine(ctx, runQuery = query) {
         q.close();
         await pumpDone;
       }
+      compaction?.forget();
       rewindSourceId = resumeId;
       resumeAt = messages[index - 1]?.uuid;
       if (!resumeAt) {

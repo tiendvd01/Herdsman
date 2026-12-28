@@ -36,6 +36,7 @@ const { values: args } = parseArgs({
     'data-dir': { type: 'string' },
     'project-skills-plugin': { type: 'string' },
     'project-skills-warning': { type: 'string' },
+    'compact-ahead': { type: 'boolean', default: false },
     'mcp-servers-file': { type: 'string' },
     'herdsman-mcp': { type: 'boolean' },
     conductor: { type: 'boolean' },
@@ -339,12 +340,15 @@ const replay = provider.createReplay?.({ meta });
 // A stored null means the session has already fallen back to the default of its agent.
 let currentModel = Object.hasOwn(meta, 'model') ? meta.model : (args.model ?? null);
 const inheritedModel = !!currentModel && (meta.inherited_model ?? (!meta.engine && args['inherited-model']));
-saveMeta({ engine: args.engine, provider_id: providerId, cwd: args.cwd, permission_mode: mode, model: currentModel, inherited_model: inheritedModel });
+saveMeta({ engine: args.engine, provider_id: providerId, cwd: args.cwd, permission_mode: mode, model: currentModel, inherited_model: inheritedModel,
+  // Compactions while this is off would leave an old summary behind.
+  ...(!args['compact-ahead'] && { prepared_summary: undefined }) });
 const ctx = {
   cwd: args.cwd,
   binary: args.binary,
   args: launchArgs,
   projectSkillsPlugin: args['project-skills-plugin'],
+  compactAhead: args['compact-ahead'] ? { saved: meta.prepared_summary, save: (summary) => saveMeta({ prepared_summary: summary }) } : undefined,
   mcpServers,
   mcpDenied,
   herdsmanMcp,

@@ -43,6 +43,8 @@ pub struct Settings {
     pub models: Models,
     /// Whether the first message after a long break compacts a large conversation of Claude. The message box decides.
     pub compact_idle: bool,
+    /// Whether Claude writes the summary of a compaction ahead while it works.
+    pub compact_ahead: bool,
     /// The size in tokens near which Claude compacts by itself, None for its own choice.
     pub compact_at: Option<u32>,
 }
@@ -51,7 +53,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             name: String::new(), color: None, enabled: true, binary: None, home: None, args: Vec::new(), env: Vec::new(),
-            usage: true, models: Models::default(), compact_idle: true, compact_at: None,
+            usage: true, models: Models::default(), compact_idle: true, compact_ahead: true, compact_at: None,
         }
     }
 }
@@ -130,7 +132,7 @@ impl Provider {
             "id": self.id, "engine": self.runtime.name(), "name": self.name(), "color": settings.color,
             "enabled": settings.enabled, "removed": self.removed, "binary": settings.binary, "home": settings.home,
             "args": settings.args, "env": env, "usage": settings.usage, "models": settings.models,
-            "compact_idle": settings.compact_idle, "compact_at": settings.compact_at,
+            "compact_idle": settings.compact_idle, "compact_ahead": settings.compact_ahead, "compact_at": settings.compact_at,
         })
     }
 }
@@ -434,6 +436,7 @@ fn save(c: &Connection, id: &str, change: Map<String, Value>, env: Option<Vec<(S
             "usage" => settings.usage = parse(value)?,
             "models" => settings.models = valid_models(parse(value)?)?,
             "compact_idle" => settings.compact_idle = parse(value)?,
+            "compact_ahead" => settings.compact_ahead = parse(value)?,
             "compact_at" => settings.compact_at = valid_size(parse(value)?)?,
             _ => return Err(invalid(format!("{key} of a provider cannot be changed."))),
         }
@@ -690,7 +693,7 @@ mod tests {
         assert_eq!(removed.view(), json!({
             "id": personal.id, "engine": "claude", "name": "Personal", "color": 2, "enabled": false, "removed": true, "binary": null,
             "home": home, "args": [], "env": [], "usage": true, "models": {"hidden": [], "favorites": [], "order": [], "custom": []},
-            "compact_idle": true, "compact_at": null,
+            "compact_idle": true, "compact_ahead": true, "compact_at": null,
         }));
         assert!(home.is_dir() && secrets.len() == 0 && st.signed_out.lock().is_empty());
         assert_eq!(store::setting_get(&st.db.lock(), &format!("{}_permission_mode_preference", personal.id)).unwrap(), None);
@@ -794,13 +797,13 @@ mod tests {
         let (st, _) = state(dir.path());
         let compaction = |provider: Provider| {
             let view = provider.view();
-            (view["compact_idle"].clone(), view["compact_at"].clone())
+            (view["compact_idle"].clone(), view["compact_ahead"].clone(), view["compact_at"].clone())
         };
         // This row has no settings at all, so it reads like one that an earlier version has saved.
-        assert_eq!(compaction(get(&st.db.lock(), "claude").unwrap()), (json!(true), json!(null)));
+        assert_eq!(compaction(get(&st.db.lock(), "claude").unwrap()), (json!(true), json!(true), json!(null)));
         for size in [json!(100_000), json!(1_000_000), json!(null)] {
-            let saved = set(&st, "claude", json!({"compact_idle": false, "compact_at": size})).await.unwrap();
-            assert_eq!(compaction(saved), (json!(false), size));
+            let saved = set(&st, "claude", json!({"compact_idle": false, "compact_ahead": false, "compact_at": size})).await.unwrap();
+            assert_eq!(compaction(saved), (json!(false), json!(false), size));
         }
     }
 
