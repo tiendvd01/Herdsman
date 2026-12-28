@@ -31,6 +31,16 @@ Run only the tests related to your change, not a full suite each time: full runs
 
 Use short imperative commit subjects, such as “Add session history side panel.” In pull requests, explain the user-facing change and list the checks you ran. Link related issues when available and include screenshots for visible UI changes.
 
+## Versions
+
+A release is a tag `vX.Y.Z`, and the build takes its version from the tag. Before you name or tag a version, read what changed since the last one with `git log $(git describe --tags --abbrev=0)..HEAD`, open the pull requests whose title does not make it clear, and take the highest level that any change reaches:
+
+- **Major** (`X`): the update takes something away or asks the user to act. A feature or setting is removed without a replacement, saved threads, settings or accounts are lost or must be set up again, the app needs a newer macOS, Node.js or `hc`, or the installed app cannot update itself to it.
+- **Minor** (`Y`): the user can do something new or finds something changed. A new feature, setting, screen, shortcut or provider, a redesign, a changed default, or a migration that keeps the data.
+- **Patch** (`Z`): the app does the same things, only better. Bug fixes, speed, small corrections of look or text, and work that the user does not see, such as refactoring, tests, docs and CI.
+
+Raise that number by one and set the ones after it to 0: after `v1.1.10`, a new setting gives `v1.2.0` and only fixes give `v1.1.11`. When a change sits between two levels, take the higher one. Tell the user the version with the change that decided it, and push the tag only when they ask. If nothing changed for the app, such as docs only, no release is needed.
+
 ## Worktrees
 
 A git worktree of this project builds its own Rust `target/` and installs its own `node_modules`, which take several gigabytes. Work in the main checkout unless a worktree is really needed. When you create one, remove it with `git worktree remove` as soon as its work is merged or dropped, in the same task.
