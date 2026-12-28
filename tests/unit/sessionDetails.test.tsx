@@ -197,19 +197,19 @@ it('opens over the session while there is no room, and closes with Esc, a press 
   expect(card()).toBeTruthy();
 });
 
-it('takes the place of the strips and of the action button beside the session, but not of a request', async () => {
+it('takes the place of the setup and of the action button beside the session, but not of what waits for the user', async () => {
   renderApp();
   await screen.findByText('Agents of s1');
   const title = within((await screen.findByRole('heading', { level: 1 })).closest('header')!);
   const elsewhere = () => [
-    screen.queryByRole('region', { name: 'Worktree setup' }),
-    screen.queryByRole('button', { name: /A side chat waits for you/ }), title.queryByRole('button', { name: 'Run Dev server' }),
+    screen.queryByRole('region', { name: 'Worktree setup' }), title.queryByRole('button', { name: 'Run Dev server' }),
   ].map(Boolean);
   expect(await screen.findByRole('alertdialog', { name: /Fix the import/ })).toBeTruthy();
-  expect(elsewhere()).toEqual([false, false, false]);
+  expect(await button('A side chat waits for you')).toBeTruthy();
+  expect(elsewhere()).toEqual([false, false]);
 
   press();
-  await waitFor(() => expect(elsewhere()).toEqual([true, true, true]));
+  await waitFor(() => expect(elsewhere()).toEqual([true, true]));
   // The workers are in the details only, also while those are hidden.
   expect(screen.queryByRole('list', { name: 'Active workers' })).toBeNull();
   expect(screen.getByRole('alertdialog', { name: /Fix the import/ })).toBeTruthy();
@@ -221,12 +221,10 @@ it('takes the place of the strips and of the action button beside the session, b
   expect(document.querySelector('section[aria-label="Worktree setup"]')).toBeTruthy();
 });
 
-it('says above the message box that a worker is stuck, while the details are hidden, and opens it beside the session', async () => {
+it('says above the message box that a worker is stuck, and opens it beside the session', async () => {
   workers = [awaited];
   renderApp();
   await screen.findByText('Agents of s1');
-  expect(screen.queryByRole('button', { name: /A worker/ })).toBeNull();
-  press();
   fireEvent.click(await button('A worker stopped without a report'));
   await waitFor(() => expect(usePanelStore.getState().panels.s1).toMatchObject({ active: 'ws1', tabs: [{ kind: 'worker', id: 'ws1' }] }));
   // It is on view now.
@@ -239,7 +237,6 @@ it.each([
   [undefined, [{ ...awaited, state: 'running' }, { ...awaited, id: 'w2', state: 'succeeded', finished_at: 2 }]],
 ] as [string | undefined, OrchestrationWorker[]][])('names what is stuck: %s', async (name, list) => {
   workers = list;
-  useUiStore.setState({ detailsOpen: false });
   renderApp();
   await button('A side chat waits for you');
   if (name) await button(name);

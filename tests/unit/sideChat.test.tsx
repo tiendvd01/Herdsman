@@ -367,9 +367,9 @@ it('tells on the row and above the message box that a side chat waits', async ()
   expect(button()).toBeNull();
   act(() => useUiStore.setState({ rightOpen: false }));
   expect(button()).toBeTruthy();
-  // Beside the session, the details say it instead.
+  // Also while the details beside the session say it.
   act(() => useUiStore.setState({ detailsOpen: true }));
-  expect(button()).toBeNull();
+  expect(button()).toBeTruthy();
 
   // Settling the session ends it too, so the user is asked.
   requestClose(client, find('s1'));
