@@ -28,9 +28,9 @@ describe('buildCatalog', () => {
   });
 
   it('never replaces a built-in and rejects duplicate names', () => {
-    const c = buildCatalog([f('paper.json', good), f('a.json', { ...good, name: 'Same' }), f('b.json', { ...good, name: 'same' })]);
-    expect(c.themes.find((t) => t.id === 'paper')!.source).toBe('builtin');
-    expect(c.errors.map((e) => e.file).sort()).toEqual(['b.json', 'paper.json']);
+    const c = buildCatalog([f('sand.json', good), f('a.json', { ...good, name: 'Same' }), f('b.json', { ...good, name: 'same' })]);
+    expect(c.themes.find((t) => t.id === 'sand')!.source).toBe('builtin');
+    expect(c.errors.map((e) => e.file).sort()).toEqual(['b.json', 'sand.json']);
     expect(c.themes.filter((t) => t.source === 'custom').map((t) => t.id)).toEqual(['a']);
   });
 

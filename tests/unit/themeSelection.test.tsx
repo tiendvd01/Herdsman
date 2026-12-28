@@ -41,43 +41,43 @@ afterEach(() => {
 
 describe('resolveThemeId', () => {
   it('Dark mode and System+dark macOS use the dark theme, otherwise the light one', () => {
-    expect(resolveThemeId('dark', 'paper', 'dark', false)).toBe('dark');
-    expect(resolveThemeId('light', 'paper', 'dark', true)).toBe('paper');
-    expect(resolveThemeId('system', 'paper', 'dark', true)).toBe('dark');
-    expect(resolveThemeId('system', 'paper', 'dark', false)).toBe('paper');
+    expect(resolveThemeId('dark', 'sand', 'dark', false)).toBe('dark');
+    expect(resolveThemeId('light', 'sand', 'dark', true)).toBe('sand');
+    expect(resolveThemeId('system', 'sand', 'dark', true)).toBe('dark');
+    expect(resolveThemeId('system', 'sand', 'dark', false)).toBe('sand');
   });
 });
 
 describe('theme on <html>', () => {
   it('writes the colours and the dark class for the theme in effect', () => {
     renderHook(() => useThemeEffect(), { wrapper });
-    expect(html().style.getPropertyValue('--background')).toBe('#fefefd');
+    expect(html().style.getPropertyValue('--background')).toBe('#f9f9fb');
     const lightIgnored = html().style.getPropertyValue('--git-ignored-fg');
     expect(lightIgnored).toMatch(/^#[\da-f]{6}$/i);
     expect(html().classList.contains('dark')).toBe(false);
-    act(() => useUiStore.setState({ lightTheme: 'paper' }));
-    expect(html().style.getPropertyValue('--background')).toBe('#f6f1e7');
+    act(() => useUiStore.setState({ lightTheme: 'sand' }));
+    expect(html().style.getPropertyValue('--background')).toBe('#f8f1e4');
     act(() => useUiStore.setState({ theme: 'dark' }));
-    expect(html().style.getPropertyValue('--background')).toBe('#1c1c1d');
+    expect(html().style.getPropertyValue('--background')).toBe('#1c1c1e');
     expect(html().classList.contains('dark')).toBe(true);
     const darkIgnored = html().style.getPropertyValue('--git-ignored-fg');
     expect(darkIgnored).toMatch(/^#[\da-f]{6}$/i);
     expect(darkIgnored).not.toBe(lightIgnored);
-    act(() => useUiStore.setState({ darkTheme: 'one-dark-pro' }));
+    act(() => useUiStore.setState({ darkTheme: 'midnight' }));
     expect(html().style.getPropertyValue('--git-ignored-fg')).toMatch(/^#[\da-f]{6}$/i);
     act(() => useUiStore.setState({ theme: 'light', lightTheme: 'light' }));
     expect(html().style.getPropertyValue('--git-ignored-fg')).toBe(lightIgnored);
   });
 
-  it('System + macOS toggle switches Paper ↔ Dark and keeps the choice', () => {
-    useUiStore.setState({ lightTheme: 'paper' });
+  it('System + macOS toggle switches Sand ↔ Dark and keeps the choice', () => {
+    useUiStore.setState({ lightTheme: 'sand' });
     renderHook(() => useThemeEffect(), { wrapper });
-    expect(html().style.getPropertyValue('--background')).toBe('#f6f1e7');
+    expect(html().style.getPropertyValue('--background')).toBe('#f8f1e4');
     setSystem(true);
     expect(html().classList.contains('dark')).toBe(true);
     setSystem(false);
-    expect(html().style.getPropertyValue('--background')).toBe('#f6f1e7');
-    expect(useUiStore.getState().lightTheme).toBe('paper');
+    expect(html().style.getPropertyValue('--background')).toBe('#f8f1e4');
+    expect(useUiStore.getState().lightTheme).toBe('sand');
   });
 
   it('a custom theme file becomes selectable and applies', async () => {
@@ -87,15 +87,15 @@ describe('theme on <html>', () => {
     });
     act(() => useUiStore.setState({ lightTheme: 'sepia' }));
     expect(result.current.id).toBe('sepia');
-    expect(result.current.colors.popover).toBe(result.current.colors.surface);
+    expect(result.current.colors.background).toBe('#fbf7ef');
   });
 
   it('a missing or wrong-brightness theme falls back to the default', () => {
-    useUiStore.setState({ lightTheme: 'gone', darkTheme: 'paper', theme: 'system' });
+    useUiStore.setState({ lightTheme: 'gone', darkTheme: 'sand', theme: 'system' });
     const { result } = renderHook(() => useThemeColors(), { wrapper });
     expect(result.current.id).toBe('light');
     setSystem(true);
-    expect(result.current.id).toBe('dark'); // 'paper' is light, so Dark falls back
+    expect(result.current.id).toBe('dark'); // 'sand' is light, so Dark falls back
   });
 
   it('paints the current built-in palette when an older version was cached', () => {
@@ -104,7 +104,7 @@ describe('theme on <html>', () => {
       colors: { background: '#ffffff', foreground: '#09090b' },
     } }));
     bootTheme();
-    expect(html().style.getPropertyValue('--background')).toBe('#fefefd');
+    expect(html().style.getPropertyValue('--background')).toBe('#f9f9fb');
   });
 
   it('derives the ignored foreground when restoring an older cached custom theme', () => {
@@ -115,21 +115,20 @@ describe('theme on <html>', () => {
     } }));
     bootTheme();
     expect(html().style.getPropertyValue('--background')).toBe('#fbf7ef');
-    expect(html().style.getPropertyValue('--popover')).toBe(html().style.getPropertyValue('--surface'));
     expect(html().style.getPropertyValue('--git-ignored-fg')).toMatch(/^#[\da-f]{6}$/i);
   });
 });
 
 describe('⌘⇧L cycle', () => {
   it('goes System → Light → Dark → System and keeps both theme choices', () => {
-    useUiStore.setState({ lightTheme: 'paper', darkTheme: 'dark' });
+    useUiStore.setState({ lightTheme: 'sand', darkTheme: 'dark' });
     const seen: string[] = [];
     for (let i = 0; i < 3; i++) {
       cycleTheme();
       seen.push(useUiStore.getState().theme);
     }
     expect(seen).toEqual(['light', 'dark', 'system']);
-    expect(useUiStore.getState().lightTheme).toBe('paper');
+    expect(useUiStore.getState().lightTheme).toBe('sand');
   });
 });
 
@@ -139,10 +138,11 @@ describe('persistence', () => {
     expect(useUiStore.getState().darkTheme).toBe('dark');
   });
 
-  it('migrates the legacy Light style to a theme id (v3 → v4)', () => {
-    expect(migrateUi({ lightStyle: 'paper' }, 3)).toMatchObject({ lightTheme: 'paper', darkTheme: 'dark' });
-    expect(migrateUi({ lightStyle: 'default' }, 3)).toMatchObject({ lightTheme: 'light' });
-    expect('lightStyle' in migrateUi({ lightStyle: 'paper' }, 3)).toBe(false);
+  it('starts with the themes and the fonts of the system once (v8 → v9)', () => {
+    expect(migrateUi({ theme: 'dark', lightTheme: 'paper', darkTheme: 'nord', uiFont: 'geist', codeFont: 'menlo' }, 8))
+      .toMatchObject({ theme: 'system', lightTheme: 'light', darkTheme: 'dark', uiFont: 'system', codeFont: 'menlo' });
+    expect(migrateUi({ theme: 'dark', darkTheme: 'nord' }, 9)).toMatchObject({ theme: 'dark', darkTheme: 'nord' });
+    expect('lightStyle' in migrateUi({ lightStyle: 'default' }, 3)).toBe(false);
   });
 
   it('replaces junk theme ids when restoring', () => {

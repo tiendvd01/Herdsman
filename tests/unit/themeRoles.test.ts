@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { contrast, isHex, isHexA } from '@/theme/color';
-import { ROLES, themeRolesCss, type Role } from '@/theme/roles';
-import { cssVars, resolveTheme } from '@/theme/resolve';
+import { ALPHA_ROLES, ROLES, themeRolesCss, type Role } from '@/theme/roles';
+import { cssVars, resolveTheme, solidColors } from '@/theme/resolve';
 import { builtinThemes } from '@/theme/catalog';
 import type { ParsedTheme } from '@/theme/schema';
 
@@ -19,51 +19,32 @@ describe('role registry', () => {
   it('derives a valid colour for every role from just background and foreground', () => {
     for (const t of [minimal('#fbf7ef', '#2a2622', 'light'), minimal('#101014', '#ececf0', 'dark')]) {
       const r = resolveTheme(t);
-      for (const role of ROLES) expect(role.key === 'scrim' ? isHexA(r.colors[role.key]) : isHex(r.colors[role.key]), role.key).toBe(true);
+      for (const role of ROLES) expect(ALPHA_ROLES.has(role.key) ? isHexA(r.colors[role.key]) : isHex(r.colors[role.key]), role.key).toBe(true);
     }
   });
 
-  it('preserves legacy palette roles and prefers explicitly provided shadcn roles', () => {
-    const theme = minimal('#ffffff', '#111111', 'light');
-    const colors = resolveTheme({
-      ...theme,
-      colors: { surface: '#eeeeee', popover: '#dddddd', working: '#224466' },
-    }).colors;
-    expect(colors).toMatchObject({
-      card: '#eeeeee',
-      popover: '#dddddd',
-      sidebar: '#eeeeee',
-      card_foreground: '#111111',
-      chart_2: '#224466',
-    });
+  it('prefers the roles that the theme lists', () => {
+    const { colors } = resolveTheme({ ...minimal('#ffffff', '#111111', 'light'), colors: { surface: '#eeeeee', done: '#224466' } });
+    expect(colors).toMatchObject({ surface: '#eeeeee', done: '#224466', diff_add_fg: '#224466', card_foreground: '#111111' });
   });
 
-  it('keeps normal text readable on default shadcn surfaces', () => {
+  it('keeps normal text readable on every fill', () => {
     const pairs = [
-      ['background', 'foreground'], ['card', 'card_foreground'],
-      ['popover', 'popover_foreground'], ['primary', 'primary_foreground'],
-      ['secondary', 'secondary_foreground'], ['muted', 'muted_foreground'],
-      ['accent', 'accent_foreground'], ['destructive', 'destructive_foreground'],
-      ['sidebar', 'sidebar_foreground'], ['sidebar_primary', 'sidebar_primary_foreground'],
-      ['sidebar_accent', 'sidebar_accent_foreground'],
+      ['background', 'foreground'], ['card', 'card_foreground'], ['bubble', 'foreground'], ['selected', 'foreground'], ['primary', 'primary_foreground'],
+      ['secondary', 'secondary_foreground'], ['muted', 'muted_foreground'], ['accent', 'accent_foreground'], ['destructive', 'destructive_foreground'],
     ];
-    for (const { id, colors } of builtinThemes().filter((theme) => theme.id === theme.appearance)) {
+    for (const theme of builtinThemes()) {
+      const colors = solidColors(theme);
       for (const [bg, fg] of pairs) {
-        expect(contrast(colors[bg], colors[fg]), id + ': ' + fg + ' on ' + bg).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(colors[bg], colors[fg]), theme.id + ': ' + fg + ' on ' + bg).toBeGreaterThanOrEqual(4.5);
       }
     }
-  });
-
-  it('keeps the Log dark whatever the theme', () => {
-    const r = resolveTheme(minimal('#ffffff', '#000000', 'light'));
-    expect(r.colors.term_bg).toBe('#09090b');
-    expect(r.colors.term_fg).toBe('#d4d4d8');
   });
 
   it('uses ansi colours for status when the theme gives them', () => {
     const ansi = ['#000000', '#aa0000', '#00aa00', '#aaaa00', '#0000aa', '#aa00aa', '#00aaaa', '#aaaaaa', '#555555', '#ff0000', '#00ff00', '#ffff00', '#0000ff', '#ff00ff', '#00ffff', '#ffffff'];
     const r = resolveTheme({ ...minimal('#ffffff', '#000000', 'light'), ansi });
-    expect([r.colors.error, r.colors.done, r.colors.blocked, r.colors.working, r.colors.idle]).toEqual(['#aa0000', '#00aa00', '#aaaa00', '#0000aa', '#555555']);
+    expect([r.colors.error, r.colors.done, r.colors.blocked, r.colors.working]).toEqual(['#aa0000', '#00aa00', '#aaaa00', '#0000aa']);
     expect(r.colors.destructive).toBe('#aa0000'); // derived from the (overridden) error role
   });
 });

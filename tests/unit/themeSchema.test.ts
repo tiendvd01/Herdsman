@@ -23,7 +23,7 @@ describe('parseThemeFile', () => {
     ['missing background', { foreground: '#000000' }, 'background'],
     ['3-digit hex', { ...min, background: '#fff' }, 'background'],
     ['rgb()', { ...min, foreground: 'rgb(0,0,0)' }, 'foreground'],
-    ['alpha on a normal colour', { ...min, colors: { border: '#00000080' } }, 'colors.border'],
+    ['alpha on a normal colour', { ...min, colors: { foreground: '#00000080' } }, 'colors.foreground'],
     ['15 ansi colours', { ...min, ansi: Array(15).fill('#000000') }, 'ansi'],
     ['bad ansi entry', { ...min, ansi: [...Array(15).fill('#000000'), 'red'] }, 'ansi[15]'],
     ['bad appearance', { ...min, appearance: 'sepia' }, 'appearance'],
@@ -46,12 +46,12 @@ describe('parseThemeFile', () => {
   });
 
   it('rejects names that clash with a built-in theme (custom only)', () => {
-    expect(parseThemeFile('paper.json', ok(min)).ok).toBe(false);
+    expect(parseThemeFile('sand.json', ok(min)).ok).toBe(false);
     expect(parseThemeFile('x.json', ok({ ...min, name: 'Dark' })).ok).toBe(false);
-    expect(parseThemeFile('paper.json', ok(min), 'builtin').ok).toBe(true);
+    expect(parseThemeFile('sand.json', ok(min), 'builtin').ok).toBe(true);
   });
 
-  it('only `scrim` takes #rrggbbaa; unknown role keys are warnings, not errors', () => {
+  it('fills take #rrggbbaa; unknown role keys are warnings, not errors', () => {
     const r = parseThemeFile('t.json', ok({ ...min, colors: { scrim: '#00000099', glow: '#ff00ff' } }));
     expect(r.ok).toBe(true);
     if (r.ok) {
