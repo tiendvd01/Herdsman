@@ -20,10 +20,11 @@ describe('running spinner', () => {
 });
 
 describe('status robot', () => {
-  it.each(['idle', 'asleep', 'working', 'blocked', 'done', 'error'] as const)('%s has its label, and only working pulses', (status) => {
+  it.each(['idle', 'asleep', 'working', 'waiting', 'blocked', 'done', 'error'] as const)('%s has its label, and only working pulses and blinks', (status) => {
     const { container } = render(<StatusDot status={status} />);
     expect(container.querySelector('[role="img"]')!.getAttribute('aria-label')).toBe(STATUS_LABEL[status]);
     expect(container.querySelector('.hs-pulse') !== null).toBe(status === 'working');
+    expect([...container.querySelectorAll('.hs-eyes')].map((eyes) => eyes.getAttribute('d'))).toEqual(status === 'working' ? [EYES.working.d] : []);
   });
 
   it('opens only the eyes of its state, and keeps its parts so that they can blink into the next one', () => {

@@ -39,7 +39,7 @@ export const STATUS_LABEL: Record<RobotState, string> = {
 /** It blinks into its next state. An empty `label` hides it from screen readers, for where the text next to it says the same. */
 export function StatusDot({ status, className, label = STATUS_LABEL[status] }: { status: RobotState; className?: string; label?: string }) {
   const working = status === 'working';
-  // Its last pulse goes on to the end, where the light is full.
+  // Its last pulse goes on to the end, where the light is full. The blink lasts as long, so that it does not stop halfway while the eyes shut.
   const [pulses, setPulses] = useState(working);
   if (working && !pulses) setPulses(true);
   const id = useId();
@@ -65,7 +65,8 @@ export function StatusDot({ status, className, label = STATUS_LABEL[status] }: {
       <g strokeLinecap="round" fill="none" transform="translate(0 -1.9)" className="stroke-white/90">
         {Object.entries(EYES).map(([state, { d, width }]) => (
           <path key={state} d={d} strokeWidth={width}
-            className={cn('origin-[12px_14px] transition-[scale] motion-reduce:transition-none', state === status ? 'delay-100' : 'scale-y-0')} />
+            className={cn('origin-[12px_14px] transition-[scale] motion-reduce:transition-none', state === status ? 'delay-100' : 'scale-y-0',
+              state === 'working' && pulses && 'hs-eyes')} />
         ))}
       </g>
     </svg>
