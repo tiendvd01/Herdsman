@@ -51,7 +51,7 @@ export function AddProviderDialog({ onClose, onCloseAutoFocus }: {
           <RadioGroup aria-label="Agent" orientation="horizontal" value={engine} onValueChange={(value) => setEngine(value as typeof engine)} className="flex gap-2">
             {ENGINES.map((value) => (
               <RadioGroupItem key={value} value={value} aria-label={ENGINE_LABEL[value]}
-                className="flex flex-1 cursor-pointer items-center gap-2 rounded-lg border-border p-3 text-sm font-medium text-foreground hover:bg-accent aria-checked:font-semibold">
+                className="flex flex-1 cursor-pointer items-center gap-2 rounded-xl bg-surface p-3 text-sm font-medium text-foreground hover:bg-accent aria-checked:font-semibold">
                 <span aria-hidden="true" className="flex"><EngineIcon engine={value} tooltip={false} className="size-5" /></span>{ENGINE_LABEL[value]}
               </RadioGroupItem>
             ))}

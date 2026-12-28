@@ -35,7 +35,7 @@ export function ProvidersSettingsSection() {
 
   return (
     <div className="@container flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 pl-4">
         <p className="text-xs text-muted-foreground">
           The accounts that threads run with. <span role="status">{checkedAt ? `Checked at ${clockTime(checkedAt)}.` : 'Checking…'}</span>
         </p>
@@ -48,19 +48,19 @@ export function ProvidersSettingsSection() {
           <Button variant="outline" size="sm" onClick={add}><Plus data-icon="inline-start" /> Add provider</Button>
         </div>
       </div>
-      <div className="flex flex-col border-t border-border @min-[40rem]:flex-row">
-        <div className="shrink-0 border-b border-border @min-[40rem]:w-[15rem] @min-[40rem]:border-r @min-[40rem]:border-b-0 @min-[40rem]:pr-3">
+      <div className="flex flex-col gap-4 @min-[40rem]:flex-row">
+        <div className="shrink-0 @min-[40rem]:w-[15rem]">
           {/* The details are long, so the list stays on view next to them. */}
-          <ul ref={list} aria-label="Providers" className="flex flex-col gap-0.5 py-3 @min-[40rem]:sticky @min-[40rem]:top-0">
+          <ul ref={list} aria-label="Providers" className="flex flex-col gap-0.5 @min-[40rem]:sticky @min-[40rem]:top-0">
             {providers.map((provider, i) => (
               <ProviderRow key={provider.id} provider={provider} status={states[i]} selected={i === index} onSelect={() => setSelectedId(provider.id)} />
             ))}
             <li>
-              <Button variant="muted" className="w-full justify-start gap-2 px-2" onClick={add}><Plus aria-hidden="true" className="mx-0.5" />Add provider</Button>
+              <Button variant="muted" className="w-full justify-start gap-2 rounded-lg px-2" onClick={add}><Plus aria-hidden="true" className="mx-0.5" />Add provider</Button>
             </li>
           </ul>
         </div>
-        <div className="min-w-0 flex-1 pt-4 @min-[40rem]:pl-6">
+        <div className="min-w-0 flex-1">
           <ProviderDetails key={providers[index].id} provider={providers[index]} status={states[index]} onRemoved={() => {
             // The first one is selected now. Its row is there already, while that of the removed one may still be.
             setSelectedId(undefined);
@@ -99,10 +99,10 @@ function ProviderRow({ provider: { id, engine, name, enabled }, status, selected
   const state = enabled ? stateOf(status) : 'Off';
   const outdated = isOutdated(status.data);
   return (
-    <li className={cn('relative flex items-center gap-2 rounded-md px-2 py-1.5 transition-colors motion-reduce:transition-none hover:bg-accent', selected && 'bg-selected hover:bg-selected')}>
+    <li className={cn('relative flex items-center gap-2 rounded-lg px-2 py-1.5 transition-colors motion-reduce:transition-none hover:bg-accent', selected && 'bg-selected hover:bg-selected')}>
       <button type="button" aria-label={[name, state, outdated && 'Newer version available'].filter(Boolean).join(', ')} aria-current={selected ? 'true' : undefined}
         title={state === 'Could not check' ? status.error ? errMsg(status.error) : status.data?.problem ?? undefined : undefined} onClick={onSelect}
-        className="absolute inset-0 cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring" />
+        className="absolute inset-0 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring" />
       <span aria-hidden="true" className={cn('pointer-events-none flex', !enabled && 'opacity-50')}><EngineIcon engine={engine} provider={id} tooltip={false} className="size-5" /></span>
       <span className={cn('flex min-w-0 flex-1 flex-col gap-0.5', !enabled && 'text-muted-foreground')}>
         <span className="flex items-center gap-1.5">

@@ -6,7 +6,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { EngineIcon } from '@/components/ui/engine-icon';
-import { Input, Label } from '@/components/ui/input';
+import { field, Input, Label } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
@@ -14,17 +14,17 @@ import { toast } from '@/components/ui/toast';
 import { api, errMsg } from '@/lib/api';
 import { usePathLabel } from '@/lib/homePath';
 import type { Engine, Provider, ProviderStatus } from '@/lib/types';
+import { cn } from '@/lib/utils';
 import { ENGINE_LABEL, loadProviders, putProvider, useProvider } from '@/stores/useProviderStore';
 import { KeyValueRows, type Row as Variable } from './McpServerDialog';
 import { ProviderModels } from './ProviderModels';
 import { ProviderSignIn } from './ProviderSignIn';
 import { ColorPicker, isOutdated, useProviderChange } from './providerSettings';
-import { Row } from './Row';
+import { GROUP, GROUP_TITLE, Row } from './Row';
 
 type Status = UseQueryResult<ProviderStatus>;
 
-const SECTION = 'flex flex-col gap-4 border-t border-border py-4';
-const TITLE = 'text-sm font-bold';
+const SECTION = 'flex flex-col gap-2';
 const HINT = 'text-xs text-muted-foreground';
 
 export function ProviderDetails({ provider, status, onRemoved }: { provider: Provider; status: Status; onRemoved: () => void }) {
@@ -33,16 +33,18 @@ export function ProviderDetails({ provider, status, onRemoved }: { provider: Pro
   const change = useProviderChange(id);
   const builtIn = id === engine;
   return (
-    <article aria-labelledby={titleId}>
-      <h3 id={titleId} className="flex items-center gap-2 pb-3 text-lg font-bold">
+    <article aria-labelledby={titleId} className="flex flex-col gap-4">
+      <h3 id={titleId} className="flex items-center gap-2 px-4 pt-1 text-base font-semibold">
         <span aria-hidden="true" className="flex"><EngineIcon engine={engine} provider={id} tooltip={false} className="size-5" /></span>
         <span className="min-w-0 wrap-anywhere">{name}</span>
       </h3>
-      <State provider={provider} status={status} />
-      <NameForm provider={provider} />
-      <Row label="Show usage in the status bar" hint="When this is off, Herdsman does not ask the account how much of its limits it has used.">
-        <Switch aria-label="Show usage in the status bar" checked={usage} onCheckedChange={(usage) => change.mutate(() => ({ usage }))} />
-      </Row>
+      <div className={GROUP}>
+        <State provider={provider} status={status} />
+        <NameForm provider={provider} />
+        <Row label="Show usage in the status bar" hint="When this is off, Herdsman does not ask the account how much of its limits it has used.">
+          <Switch aria-label="Show usage in the status bar" checked={usage} onCheckedChange={(usage) => change.mutate(() => ({ usage }))} />
+        </Row>
+      </div>
       {engine === 'claude' && <Compaction provider={provider} />}
       <AgentForm provider={provider} status={status} />
       <ProviderModels provider={provider} installed={status.isPending ? undefined : status.data?.binary !== null} />
@@ -116,9 +118,9 @@ function State({ provider, status: { data, isPending, error } }: { provider: Pro
           </Button>
         )}
       </Row>
-      {problem && <Alert variant="destructive" className="mb-3"><AlertDescription className="wrap-anywhere">{problem}</AlertDescription></Alert>}
+      {problem && <Alert variant="destructive" className="rounded-none px-4"><AlertDescription className="wrap-anywhere">{problem}</AlertDescription></Alert>}
       {said && (
-        <Alert variant={last?.error ? 'destructive' : 'default'} className="mb-3"><AlertDescription className="whitespace-pre-wrap wrap-anywhere">{said}</AlertDescription></Alert>
+        <Alert variant={last?.error ? 'destructive' : 'default'} className="rounded-none px-4"><AlertDescription className="whitespace-pre-wrap wrap-anywhere">{said}</AlertDescription></Alert>
       )}
     </>
   );
@@ -143,17 +145,17 @@ function NameForm({ provider: { id, engine, name, color } }: { provider: Provide
   // Without a name, one of the two from the start has that of its agent.
   const canSave = (next.name.trim() !== name || next.color !== color) && (!!next.name.trim() || id === engine) && !save.isPending;
   return (
-    <form className={SECTION} onSubmit={(event) => {
+    <form className="flex flex-col gap-3 px-4 py-3" onSubmit={(event) => {
       event.preventDefault();
       if (canSave) save.mutate();
     }}>
       <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
         <div className="flex min-w-44 max-w-sm flex-1 flex-col gap-2">
-          <Label htmlFor={inputId} className="font-semibold">Name</Label>
+          <Label htmlFor={inputId}>Name</Label>
           <Input id={inputId} maxLength={40} placeholder={ENGINE_LABEL[engine]} value={next.name} onChange={(event) => edit({ name: event.target.value })} />
         </div>
         <div className="flex flex-col gap-2">
-          <span aria-hidden="true" className="text-sm font-semibold">Color</span>
+          <span aria-hidden="true" className="text-sm font-medium">Color</span>
           <ColorPicker value={next.color} onChange={(color) => edit({ color })} />
         </div>
         <Button type="submit" variant="outline" disabled={!canSave}>Save</Button>
@@ -172,9 +174,9 @@ function Compaction({ provider: { id, compact_idle, compact_at } }: { provider: 
   const idleLabel = 'Compact first after a long break';
   const sizeLabel = 'Compact automatically';
   return (
-    <section aria-labelledby={titleId} className="border-t border-border pt-4 pb-1">
-      <h4 id={titleId} className={TITLE}>Compaction</h4>
-      <div>
+    <section aria-labelledby={titleId} className={SECTION}>
+      <h4 id={titleId} className={GROUP_TITLE}>Compaction</h4>
+      <div className={GROUP}>
         <Row label={idleLabel} hint="After an hour without a turn, Claude has to read a conversation again as a whole. If it holds 200,000 tokens or more, your next message compacts it first. The message box says so before you send, and lets you keep the full history.">
           <Switch aria-label={idleLabel} checked={compact_idle} onCheckedChange={(compact_idle) => change.mutate(() => ({ compact_idle }))} />
         </Row>
@@ -221,47 +223,49 @@ function AgentForm({ provider: { id, engine, home, binary, args, env }, status: 
   const folder = home ?? data?.home;
   return (
     <section aria-labelledby={`${inputId}-title`} className={SECTION}>
-      <h4 id={`${inputId}-title`} className={TITLE}>Agent</h4>
-      <div className="flex flex-col gap-1">
-        <span className="text-sm font-semibold">Config folder</span>
-        <code className="font-mono text-sm wrap-anywhere">{folder ? pathLabel(folder) : `The default folder of ${ENGINE_LABEL[engine]}`}</code>
-        <p className={HINT}>
-          It stays, because the sign-in and the conversations are stored there.
-          {home && ' The global instructions, skills, MCP servers and permissions of the default folder do not apply in it.'}
-        </p>
-      </div>
-      <form onSubmit={(event) => {
-        event.preventDefault();
-        save.mutate(draft);
-      }}>
-        <fieldset disabled={save.isPending} className="flex flex-col gap-4 [&_legend]:mb-2 [&_legend]:font-semibold">
-          <div className="flex flex-col gap-2">
-            <Label htmlFor={`${inputId}-program`} className="font-semibold">Program</Label>
-            <div className="flex gap-2">
-              <Input id={`${inputId}-program`} aria-describedby={`${inputId}-program-hint`} className="min-w-0 flex-1 font-mono" spellCheck={false}
-                placeholder={(!binary && data?.binary) || 'The installed one'} value={draft.binary ?? binary ?? ''} onChange={(event) => edit({ binary: event.target.value })} />
-              <Button variant="outline" onClick={() => void open({ multiple: false })
-                .then((path) => { if (path) edit({ binary: path }); })
-                .catch((error) => toast(errMsg(error), 'error'))}>Choose…</Button>
+      <h4 id={`${inputId}-title`} className={GROUP_TITLE}>Agent</h4>
+      <div className={GROUP}>
+        <div className="flex flex-col gap-1 px-4 py-3">
+          <span className="text-sm font-medium">Config folder</span>
+          <code className="font-mono text-sm wrap-anywhere">{folder ? pathLabel(folder) : `The default folder of ${ENGINE_LABEL[engine]}`}</code>
+          <p className={HINT}>
+            It stays, because the sign-in and the conversations are stored there.
+            {home && ' The global instructions, skills, MCP servers and permissions of the default folder do not apply in it.'}
+          </p>
+        </div>
+        <form onSubmit={(event) => {
+          event.preventDefault();
+          save.mutate(draft);
+        }}>
+          <fieldset disabled={save.isPending} className="flex flex-col gap-4 px-4 py-3">
+            <div className="flex flex-col gap-2">
+              <Label htmlFor={`${inputId}-program`}>Program</Label>
+              <div className="flex gap-2">
+                <Input id={`${inputId}-program`} aria-describedby={`${inputId}-program-hint`} className="min-w-0 flex-1 font-mono" spellCheck={false}
+                  placeholder={(!binary && data?.binary) || 'The installed one'} value={draft.binary ?? binary ?? ''} onChange={(event) => edit({ binary: event.target.value })} />
+                <Button variant="outline" onClick={() => void open({ multiple: false })
+                  .then((path) => { if (path) edit({ binary: path }); })
+                  .catch((error) => toast(errMsg(error), 'error'))}>Choose…</Button>
+              </div>
+              <p id={`${inputId}-program-hint`} className={HINT}>The path of the {engine} command. Without one, Herdsman runs the one that is installed.</p>
             </div>
-            <p id={`${inputId}-program-hint`} className={HINT}>The path of the {engine} command. Without one, Herdsman runs the one that is installed.</p>
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor={`${inputId}-args`} className="font-semibold">Arguments</Label>
-            <textarea id={`${inputId}-args`} aria-describedby={`${inputId}-args-hint`} rows={3} spellCheck={false}
-              value={draft.args ?? args.join('\n')} onChange={(event) => edit({ args: event.target.value })}
-              className="rounded-md bg-code px-3 py-2 font-mono text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50" />
-            <p id={`${inputId}-args-hint`} className={HINT}>One argument in each line. What a thread sets itself, such as its mode, wins over them.</p>
-          </div>
-          <KeyValueRows allowPlain label="Environment variables" keyLabel="Variable" onChange={(env) => edit({ env })}
-            rows={draft.env ?? env.map(({ name, value, secret }) => ({ key: name, value: value ?? '', plain: !secret, stored: secret ? name : undefined }))} />
-          {save.isError && <Alert variant="destructive"><AlertDescription className="wrap-anywhere">{errMsg(save.error)}</AlertDescription></Alert>}
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <Button type="submit" variant="outline" disabled={!Object.keys(draft).length}>{save.isPending ? 'Saving…' : 'Save agent settings'}</Button>
-            <p className={HINT}>Applies when an agent starts.</p>
-          </div>
-        </fieldset>
-      </form>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor={`${inputId}-args`}>Arguments</Label>
+              <textarea id={`${inputId}-args`} aria-describedby={`${inputId}-args-hint`} rows={3} spellCheck={false}
+                value={draft.args ?? args.join('\n')} onChange={(event) => edit({ args: event.target.value })}
+                className={cn(field, 'py-2 font-mono text-sm')} />
+              <p id={`${inputId}-args-hint`} className={HINT}>One argument in each line. What a thread sets itself, such as its mode, wins over them.</p>
+            </div>
+            <KeyValueRows allowPlain label="Environment variables" keyLabel="Variable" onChange={(env) => edit({ env })}
+              rows={draft.env ?? env.map(({ name, value, secret }) => ({ key: name, value: value ?? '', plain: !secret, stored: secret ? name : undefined }))} />
+            {save.isError && <Alert variant="destructive"><AlertDescription className="wrap-anywhere">{errMsg(save.error)}</AlertDescription></Alert>}
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <Button type="submit" variant="outline" disabled={!Object.keys(draft).length}>{save.isPending ? 'Saving…' : 'Save agent settings'}</Button>
+              <p className={HINT}>Applies when an agent starts.</p>
+            </div>
+          </fieldset>
+        </form>
+      </div>
     </section>
   );
 }
@@ -280,9 +284,11 @@ function Remove({ provider: { id, name, home }, onRemoved }: { provider: Provide
     onError: (error) => toast(errMsg(error), 'error'),
   });
   return (
-    <section className="flex flex-col items-start gap-2 border-t border-border py-4">
-      <h4 className={TITLE}>Remove provider</h4>
-      <p className={HINT}>Its config folder and its threads stay.</p>
+    <section className={cn(GROUP, 'flex items-center justify-between gap-6 divide-y-0 px-4 py-3')}>
+      <div className="flex flex-col gap-0.5">
+        <h4 className="text-sm font-medium">Remove provider</h4>
+        <p className={HINT}>Its config folder and its threads stay.</p>
+      </div>
       <Button ref={button} size="sm" variant="outline" disabled={remove.isPending} onClick={() => setConfirming(true)}>Remove {name}</Button>
       <ConfirmDialog open={confirming} onOpenChange={setConfirming} destructive confirmLabel="Remove provider" title={`Remove ${name}?`}
         onCloseAutoFocus={(event) => {

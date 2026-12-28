@@ -40,7 +40,7 @@ export function NotesView() {
   const row = (note: Note) => (
     <li key={note.id}>
       <button type="button" aria-current={note === selected ? 'true' : undefined} onClick={() => setChosen(keyOf(note))}
-        className={cn('w-full cursor-pointer rounded-md px-2 py-1.5 text-left text-sm font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        className={cn('w-full cursor-pointer rounded-lg px-2 py-1.5 text-left text-sm font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
           note === selected && 'bg-selected font-semibold hover:bg-selected')}>
         <span className="line-clamp-2 wrap-anywhere">{note.question.replace(/`|\*\*/g, '')}</span>
         {!due.includes(note) && <span className="block text-xs font-normal text-muted-foreground">Review {dueLabel(note.dueAt)}</span>}
@@ -51,17 +51,17 @@ export function NotesView() {
   return (
     <section aria-labelledby="notes-title" className="flex min-h-0 min-w-0 flex-1 flex-col">
       <ModuleHeader id="notes-title" title="Notes" />
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-code px-4 py-2">
-        <Input aria-label="Search notes" placeholder="Search notes…" className="max-w-xs bg-surface" value={query}
+      <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 pb-2">
+        <Input aria-label="Search notes" placeholder="Search notes…" className="max-w-xs rounded-full px-4" value={query}
           onChange={(event) => { setQuery(event.target.value); setChosen(undefined); }} />
         <Button variant="outline" onClick={() => openDialog({})}><Plus aria-hidden="true" data-icon="inline-start" />New note</Button>
       </div>
       {notes.isError && (
-        <div className="px-4 pt-4"><Alert variant="destructive"><AlertDescription>{errMsg(notes.error)}</AlertDescription></Alert></div>
+        <div className="px-4 pt-2"><Alert variant="destructive"><AlertDescription>{errMsg(notes.error)}</AlertDescription></Alert></div>
       )}
       {notes.isSuccess && found.length === 0 ? (
-        <div className="p-4">
-          <Empty>
+        <div className="grid flex-1 place-items-center p-4">
+          <Empty className="max-w-md">
             <EmptyMedia><NotebookPen aria-hidden="true" /></EmptyMedia>
             <EmptyDescription>
               {needle ? 'No notes match your search.'
@@ -71,22 +71,22 @@ export function NotesView() {
         </div>
       ) : found.length > 0 && (
         <div className="flex min-h-0 flex-1">
-          <nav aria-label="Notes" className="flex w-72 shrink-0 flex-col gap-3 overflow-y-auto border-r border-border p-2">
+          <nav aria-label="Notes" className="flex w-72 shrink-0 flex-col gap-3 overflow-y-auto px-2 pt-1 pb-4">
             {due.length > 0 && (
               <section aria-label="To review">
-                <h2 className="flex items-center gap-2 px-2 pt-1 pb-1.5 text-xs font-semibold">To review <Count attention>{due.length}</Count></h2>
+                <h2 className="flex items-center gap-2 px-2 pt-1 pb-1.5 text-xs font-medium">To review <Count attention>{due.length}</Count></h2>
                 <ul className="flex flex-col gap-0.5">{due.map(row)}</ul>
               </section>
             )}
             {[...days].map(([day, list]) => (
               <section key={day} aria-label={day}>
-                <h2 className="px-2 pt-1 pb-1.5 text-xs font-semibold text-muted-foreground">{day}</h2>
+                <h2 className="px-2 pt-1 pb-1.5 text-xs font-medium text-muted-foreground">{day}</h2>
                 <ul className="flex flex-col gap-0.5">{list.map(row)}</ul>
               </section>
             ))}
           </nav>
-          <div className="min-h-0 min-w-0 flex-1 overflow-y-auto px-6 py-4">
-            <div className="mx-auto max-w-3xl">
+          <div className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 pt-1 pb-4">
+            <div className="max-w-3xl">
               {selected ? <NoteCard key={keyOf(selected)} note={selected} /> : (
                 <Empty>
                   <EmptyMedia><CircleCheck aria-hidden="true" /></EmptyMedia>

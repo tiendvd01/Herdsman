@@ -101,7 +101,7 @@ export function ProviderSignIn({ provider: { id, engine, name } }: { provider: P
           : 'Finish in the browser. It signs in the account that is open there.'} />
         {failure && <Alert variant="destructive"><AlertDescription>{failure}</AlertDescription></Alert>}
         {terminal && (
-          <div className="flex h-72 flex-col overflow-hidden rounded-lg bg-background">
+          <div className="flex h-72 flex-col overflow-hidden rounded-xl bg-term-bg">
             <Suspense><TerminalView address={terminal} live onCloseWindow={onEnd} /></Suspense>
           </div>
         )}

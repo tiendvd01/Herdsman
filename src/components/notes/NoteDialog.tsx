@@ -71,7 +71,7 @@ function NewNotes({ text = '', written = [], onWritten }: { text?: string; writt
           }}
           placeholder="git rebase --onto, when to use it"
           className="max-h-60 w-full resize-none overflow-x-hidden overflow-y-auto whitespace-pre-wrap break-words bg-transparent px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground read-only:opacity-60" />
-        <PromptInputFooter className="justify-between px-1">
+        <PromptInputFooter className="justify-between pl-2">
           <span role="status" className="truncate text-xs text-muted-foreground">
             {write.isPending ? 'Claude is writing…' : write.data?.length === 0 ? 'Claude found nothing to remember here.' : 'Enter to write · Shift+Enter for a new line'}
           </span>

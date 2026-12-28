@@ -38,8 +38,8 @@ export function ResourceMeters({ usage, className }: { usage: SystemUsage; class
     <div className={className}>
       {resources(usage).map(({ label, Icon, pct, detail }) => (
         <div key={label} className="flex min-w-0 flex-col gap-1">
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 font-medium"><Icon aria-hidden="true" className="size-4 self-center" />{label}</span>
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 font-medium"><Icon aria-hidden="true" className="size-4" />{label}</span>
             <span className="tabular-nums">{formatPct(pct)}</span>
           </div>
           <Meter pct={pct ?? 0} />
@@ -60,10 +60,10 @@ export function ResourceUsage() {
   const shares = resources(data);
   return (
     <Tooltip side="top" align="end"
-      contentClassName="w-64 rounded-2xl p-3.5 text-sm"
-      content={<ResourceMeters usage={data} className="flex flex-col gap-3" />}>
+      contentClassName="w-64 rounded-2xl p-0 text-sm"
+      content={<ResourceMeters usage={data} className="flex max-h-(--popup-height) overflow-y-auto flex-col gap-3 p-4" />}>
       <Button variant="ghost" size="xs" aria-label={`Resources: ${shares.map(({ label, pct }) => `${label} ${formatPct(pct)}`).join(', ')}`}
-        className="shrink-0 gap-3 font-normal tabular-nums hover:bg-background/60" onClick={() => setScreen('processes')}>
+        className="shrink-0 gap-3 font-normal tabular-nums" onClick={() => setScreen('processes')}>
         {shares.map(({ label, Icon, pct }) => {
           const level = levelOf(pct);
           return (

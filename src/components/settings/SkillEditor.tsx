@@ -17,7 +17,7 @@ export function SkillEditor({ projectId }: { projectId: string }) {
   const file = tab?.kind === 'file' ? tab : undefined;
   const skill = file?.skill;
   const opened = usePanelStore((s) => s.opened);
-  const { area, width, covers, resizeHandle, expandButton } = useDrawerWidth('skill editor', !!file);
+  const { area, width, resizeHandle, expandButton } = useDrawerWidth('skill editor', !!file);
   const files = useQuery({ queryKey: ['skill-files', projectId, skill], queryFn: () => api.skillFiles(projectId, skill!), enabled: !!skill });
   const others = files.data?.map(({ path }) => path).filter((name) => name !== 'SKILL.md').sort() ?? [];
 
@@ -40,10 +40,9 @@ export function SkillEditor({ projectId }: { projectId: string }) {
 
   if (!file || !skill) return null;
   return (
-    <div ref={area} className="pointer-events-none absolute inset-0 z-10 overflow-clip">
+    <div ref={area} className="pointer-events-none absolute inset-0 z-10">
       <section aria-label="Skill editor" style={{ width }}
-        className={cn('pointer-events-auto absolute inset-y-0 right-0 grid grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_minmax(0,1fr)] bg-background motion-safe:animate-[github-detail-enter_220ms_ease-out_both]',
-          !covers && '')}>
+        className="glass pointer-events-auto absolute inset-y-0 right-0 grid grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_minmax(0,1fr)] overflow-clip rounded-2xl motion-safe:animate-[github-detail-enter_220ms_ease-out_both]">
         {/* Over both columns and rows, as in the side panel. */}
         <div className="col-[1/3] row-[1/3] grid min-h-0 min-w-0 grid-cols-subgrid grid-rows-subgrid">
           <FileEditor key={file.id} view={view} file={file} folder={null} controls={<>

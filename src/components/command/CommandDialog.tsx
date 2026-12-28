@@ -481,9 +481,8 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
   let lastGroup = '';
   return (
     <>
-      {/* The ink line shows that the field has the focus. */}
-      <div className="flex h-13 shrink-0 items-center gap-2 border-border pr-3 pl-4">
-        <Search aria-hidden="true" className="size-4.5 shrink-0" />
+      <div className="flex h-15 shrink-0 items-center gap-3 px-4">
+        <Search aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
         <input
           ref={inputRef}
           type="search"
@@ -509,16 +508,16 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
             }
           }}
           placeholder="Type a command or search…"
-          className="h-full min-w-0 flex-1 bg-transparent text-base text-foreground placeholder:text-muted-foreground focus:outline-none"
+          className="h-full min-w-0 flex-1 bg-transparent text-lg text-foreground placeholder:text-muted-foreground focus:outline-none"
         />
-        <Button variant="ghost" size="xs" className="shrink-0 px-1" onClick={close}><Kbd>Esc</Kbd></Button>
+        <Button variant="ghost" size="xs" className="shrink-0 px-1.5" onClick={close}><Kbd>Esc</Kbd></Button>
       </div>
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-code px-3 py-2">
-        <div role="group" aria-label="Result category" className="flex max-w-full gap-0.5 overflow-x-auto rounded-md p-0.5">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-3 pb-3">
+        <div role="group" aria-label="Result category" className="flex max-w-full gap-0.5 overflow-x-auto p-0.5">
           {CATEGORIES.map((item) => (
             <Button key={item} variant={category === item ? 'secondary' : 'ghost'} size="xs" aria-pressed={category === item}
               onClick={() => { setCategory(item); setActiveKey(undefined); }}
-              className={cn('h-6.5 rounded-sm px-3 focus-visible:ring-inset focus-visible:ring-offset-0', category === item && 'font-semibold')}>
+              className={cn('focus-visible:ring-inset', category !== item && 'text-muted-foreground')}>
               {item}
             </Button>
           ))}
@@ -527,7 +526,7 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
           <label className="flex max-w-full">
             <span className="sr-only">Thread scope</span>
             <NativeSelect value={scoped ? 'project' : 'all'} onChange={(e) => setEverywhere(e.target.value === 'all')}
-              className="h-8 w-auto max-w-full text-xs font-medium">
+              className="h-7 w-auto max-w-full text-xs font-medium [&>select]:rounded-full">
               <option value="all">All threads</option>
               <option value="project" disabled={!project}>{project ? `Current project — ${project.name}` : 'Current project — none selected'}</option>
             </NativeSelect>
@@ -535,16 +534,16 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
         )}
       </div>
       {/* A margin and not a padding: scrollIntoView moves the active row to the very edge of the scroll area. */}
-      <div ref={listRef} id={resultsId} role="listbox" aria-label="Results" className="mb-2 flex min-h-0 max-h-[510px] flex-col overflow-y-auto px-2">
+      <div ref={listRef} id={resultsId} role="listbox" aria-label="Results" className="mb-2 flex min-h-0 max-h-[510px] flex-col overflow-y-auto px-2 pt-1">
         {/* The footer offer announces an empty scoped search; a second live region here would be read twice. */}
         {entries.length === 0 && !searching && !searchError && !browseError && !browsePending
-          ? <p role={offerAllSessions ? undefined : 'status'} className="px-2 py-6 text-center text-xs text-muted-foreground">No results</p> : null}
+          ? <p role={offerAllSessions ? undefined : 'status'} className="px-2 py-8 text-center text-sm text-muted-foreground">No results</p> : null}
         {entries.map((e, i) => {
           const header = e.group !== lastGroup;
           lastGroup = e.group;
           return (
             <div key={e.key} role="presentation" className="flex flex-col">
-              {header ? <span aria-hidden="true" className="px-2 pt-3 pb-1 text-xs font-semibold text-muted-foreground">{e.group}</span> : null}
+              {header ? <span aria-hidden="true" className="px-2 pt-3 pb-1 text-xs font-medium text-muted-foreground">{e.group}</span> : null}
               <button
                 type="button"
                 role="option"
@@ -554,19 +553,19 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
                 data-active={i === selectedIndex}
                 onMouseMove={() => setActiveKey(e.key)}
                 onClick={() => pick(e)}
-                className={cn('flex min-h-8.5 items-center gap-2 rounded-md px-2 py-1 text-left text-sm font-medium',
-                  i === selectedIndex && 'bg-selected font-semibold')}
+                className={cn('flex min-h-9 items-center gap-2 rounded-lg px-2 py-1 text-left text-sm font-medium',
+                  i === selectedIndex && 'bg-selected')}
               >
                 {e.node}
-                {e.kbd ? <Kbd className="shrink-0">{e.kbd}</Kbd> : i === selectedIndex && <Kbd aria-hidden="true" className="shrink-0">↵</Kbd>}
+                {e.kbd ? <Kbd className={cn('shrink-0', i === selectedIndex && 'text-foreground')}>{e.kbd}</Kbd> : i === selectedIndex && <Kbd aria-hidden="true" className="shrink-0 text-foreground">↵</Kbd>}
               </button>
             </div>
           );
         })}
       </div>
       {searching && <p role="status" className="border-t border-border px-4 py-2 text-xs text-muted-foreground">Searching threads…</p>}
-      {(searchError || browseError) && <p role="alert" className="border-t border-border bg-failed px-4 py-2 text-xs text-failed-foreground">Some results could not be loaded.</p>}
-      {unreadCodex.map((text) => <p key={text} role="alert" className="border-t border-border px-4 py-2 text-xs text-destructive">{text}</p>)}
+      {(searchError || browseError) && <p role="alert" className="border-t border-border bg-failed/15 px-4 py-2 text-xs text-st-error">Some results could not be loaded.</p>}
+      {unreadCodex.map((text) => <p key={text} role="alert" className="border-t border-border px-4 py-2 text-xs text-st-error">{text}</p>)}
       {offerAllSessions && (
         <div className="flex shrink-0 items-center gap-2 border-t border-border px-4 py-1.5 text-xs">
           <p role="status" className="min-w-0 flex-1">No threads in this project.</p>

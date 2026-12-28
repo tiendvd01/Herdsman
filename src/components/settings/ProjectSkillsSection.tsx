@@ -55,22 +55,22 @@ export function ProjectSkillsSection({ projectId }: { projectId: string }) {
   return (
     <div className="mx-auto flex w-full max-w-[1320px] flex-col gap-3">
       <div className="flex flex-wrap gap-2">
-        <Input className="min-w-44 flex-1" aria-label="Search skills" placeholder="Search skills" value={search} onChange={(event) => setSearch(event.target.value)} />
+        <Input className="min-w-44 flex-1 rounded-full px-4" aria-label="Search skills" placeholder="Search skills" value={search} onChange={(event) => setSearch(event.target.value)} />
         <Button variant="outline" disabled={catalog.isFetching} onClick={() => void catalog.refetch()}>
           <RefreshCw data-icon="inline-start" /> Refresh
         </Button>
       </div>
-      {catalog.isPending && <p role="status" className="text-sm text-muted-foreground">Loading skills…</p>}
+      {catalog.isPending && <p role="status" className="py-8 text-center text-sm text-muted-foreground">Loading skills…</p>}
       {catalog.isError && <Alert variant="destructive"><AlertDescription>Could not load skills. {errMsg(catalog.error)}</AlertDescription></Alert>}
       {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
       {catalog.data && (
         <>
-          <p className="text-xs text-muted-foreground">Enabled skills apply to new Claude threads in this project.</p>
-          {rows?.length === 0 && <p className="text-sm text-muted-foreground">{term ? 'No matching skills.' : 'No skills found. Add a folder containing skill directories.'}</p>}
-          <ul className="divide-y divide-border">
+          <p className="px-4 text-xs text-muted-foreground">Enabled skills apply to new Claude threads in this project.</p>
+          {rows?.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">{term ? 'No matching skills.' : 'No skills found. Add a folder containing skill directories.'}</p>}
+          <ul className="divide-y divide-border overflow-clip rounded-2xl bg-card">
             {rows?.map((skill) => (
               <li key={JSON.stringify([skill.source_id, skill.directory])}
-                className={cn('group relative -mx-3 flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-3 py-3 hover:bg-accent', skill.path === edited && 'bg-selected hover:bg-selected')}>
+                className={cn('group relative flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-4 py-3 hover:bg-accent', skill.path === edited && 'bg-selected hover:bg-selected')}>
                 <div className="flex min-w-40 flex-1 flex-col gap-0.5">
                   <span className="flex items-center gap-1.5 text-sm font-semibold">
                     {/* Its button takes the presses of the whole row. */}
@@ -99,8 +99,8 @@ export function ProjectSkillsSection({ projectId }: { projectId: string }) {
               </li>
             ))}
           </ul>
-          <section className="flex flex-col gap-2 border-t border-border pt-4">
-            <h3 className="text-sm font-bold">Skill sources</h3>
+          <section className="flex flex-col gap-2 pt-3">
+            <h3 className="px-4 text-sm font-semibold">Skill sources</h3>
             <form className="flex flex-wrap gap-2" onSubmit={(event) => {
               event.preventDefault();
               setPickerError('');
@@ -110,21 +110,23 @@ export function ProjectSkillsSection({ projectId }: { projectId: string }) {
               <Button type="button" variant="outline" onClick={() => void chooseFolder()}>Browse</Button>
               <Button type="submit" disabled={!path.trim() || change.isPending}>Add folder</Button>
             </form>
-            {catalog.data.sources.map((source) => (
-              <div key={source.id} className="flex items-center justify-between gap-3 py-1">
-                <div className="min-w-0 font-mono text-xs break-all text-muted-foreground">
-                  {source.id === 'shared' && <span className="mr-2 font-sans font-semibold text-foreground">Shared library</span>}
-                  {pathLabel(source.path)} {!source.available && <Badge variant="outline">Unavailable</Badge>}
+            <div className="divide-y divide-border rounded-2xl bg-card">
+              {catalog.data.sources.map((source) => (
+                <div key={source.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                  <div className="min-w-0 font-mono text-xs break-all text-muted-foreground">
+                    {source.id === 'shared' && <span className="mr-2 font-sans font-semibold text-foreground">Shared library</span>}
+                    {pathLabel(source.path)} {!source.available && <Badge variant="outline">Unavailable</Badge>}
+                  </div>
+                  {source.id !== 'shared' && <Button variant="outline" size="sm" disabled={change.isPending} onClick={() => {
+                    const confirmed = catalog.data.enabled.filter((skill) => skill.source_id === source.id).map((skill) => skill.directory);
+                    const names = confirmed.map((directory) => catalog.data.skills.find((skill) =>
+                      skill.source_id === source.id && skill.directory === directory,
+                    )?.name ?? directory);
+                    setRemove({ sourceId: source.id, path: source.path, confirmed, names });
+                  }}>Remove</Button>}
                 </div>
-                {source.id !== 'shared' && <Button variant="outline" size="sm" disabled={change.isPending} onClick={() => {
-                  const confirmed = catalog.data.enabled.filter((skill) => skill.source_id === source.id).map((skill) => skill.directory);
-                  const names = confirmed.map((directory) => catalog.data.skills.find((skill) =>
-                    skill.source_id === source.id && skill.directory === directory,
-                  )?.name ?? directory);
-                  setRemove({ sourceId: source.id, path: source.path, confirmed, names });
-                }}>Remove</Button>}
-              </div>
-            ))}
+              ))}
+            </div>
           </section>
         </>
       )}

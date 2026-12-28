@@ -71,16 +71,16 @@ export function ProcessManager() {
   return (
     <section aria-labelledby="resources-title" className="flex min-h-0 flex-1 flex-col">
       <ModuleHeader id="resources-title" title="Resources" />
-      <div ref={content} tabIndex={-1} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 outline-none">
+      <div ref={content} tabIndex={-1} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-1 pb-4 outline-none">
         {system.data && (
-          <section aria-label="System" className="rounded-lg border border-border bg-surface p-3">
+          <section aria-label="System" className="rounded-2xl bg-card p-4">
             <ResourceMeters usage={system.data} className="grid gap-6 sm:grid-cols-3" />
           </section>
         )}
-        {processes.isPending && <Spinner label="Loading processes" className="text-muted-foreground" />}
+        {processes.isPending && <Spinner label="Loading processes" className="m-auto text-muted-foreground" />}
         {processes.isError && <Alert variant="destructive"><AlertDescription>{errMsg(processes.error)}</AlertDescription></Alert>}
         {processes.isSuccess && rows.length === 0 && (
-          <Empty>
+          <Empty className="m-auto">
             <EmptyHeader>
               <EmptyMedia><Activity aria-hidden="true" /></EmptyMedia>
               <EmptyDescription>No agent sessions are running.</EmptyDescription>
@@ -91,18 +91,18 @@ export function ProcessManager() {
           const entries = rows.filter(matches);
           if (!entries.length) return null;
           return (
-            <section key={title} aria-label={title} className="overflow-hidden rounded-lg bg-surface">
-              <h2 className="flex items-center gap-2 border-b border-border bg-code px-3 py-2 text-sm font-bold">
-                <Badge className="font-bold"><Icon aria-hidden="true" />{entries.length}</Badge>
+            <section key={title} aria-label={title} className="rounded-2xl bg-card">
+              <h2 className="flex items-center gap-2 px-4 pt-3 pb-1 text-sm font-semibold">
                 {title}
+                <Badge><Icon aria-hidden="true" />{entries.length}</Badge>
               </h2>
               <ul className="divide-y divide-border">
                 {entries.map((p) => {
                   const share = sessionShare(p, totalMemory);
                   return (
-                    <li key={`${p.address}:${p.created_ms}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
+                    <li key={`${p.address}:${p.created_ms}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2">
                       <div className="flex min-w-40 flex-1 flex-col">
-                        <span className="truncate text-sm font-semibold">{p.name}</span>
+                        <span className="truncate text-sm font-medium">{p.name}</span>
                         <span className="truncate text-xs text-muted-foreground" title={p.cwd}>
                           {[p.project, p.session && sessionPlace(p.session)].filter(Boolean).join(' · ') || p.cwd}
                         </span>
