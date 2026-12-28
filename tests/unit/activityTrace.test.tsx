@@ -256,8 +256,8 @@ it('shows a subagent and the call that started it as one row, with its own state
     ...askToEdit(7, 'child-edit'),
   ]);
   render(<SubagentConversation />, { wrapper: TooltipProvider });
-  expect(screen.getByRole('button', { name: 'Find helpers In progress' }).textContent).toBe('Find helpersExploreIn progress');
-  expect(screen.getByRole('button', { name: 'Update the docs Waiting for input' }).textContent).toBe('Update the docsExplore · 1 stepWaiting for input');
+  expect(screen.getByRole('button', { name: 'Find helpers Running' }).textContent).toBe('Find helpersExploreRunning');
+  expect(screen.getByRole('button', { name: 'Update the docs Waits for you' }).textContent).toBe('Update the docsExplore · 1 stepWaits for you');
   expect(screen.queryByText(/^Agent/)).toBeNull();
   expect(screen.queryByRole('button', { name: /^Activity ·/ })).toBeNull();
 });
@@ -299,7 +299,7 @@ it('folds the subagents that ended in their turn, and keeps the others in view',
   ]);
   render(<SubagentConversation />, { wrapper: TooltipProvider });
   const names = () => screen.getAllByRole('button', { name: /^(Find helpers|Watch the build) / }).map((button) => button.getAttribute('aria-label'));
-  expect(names()).toEqual(['Watch the build In progress']);
+  expect(names()).toEqual(['Watch the build Running']);
   // The user can be reading it.
   act(() => store.applyEvents(sessionId, [runs(9, 'two', 'completed')]));
   expect(names()).toEqual(['Watch the build Completed']);
@@ -316,7 +316,7 @@ it('replays a subagent once, independent of the parent turn, while a Bash sleep 
   ];
   store.applyEvents(sessionId, events);
   const { rerender } = render(<SubagentConversation />);
-  const running = screen.getByRole('button', { name: /Reviewer In progress/ });
+  const running = screen.getByRole('button', { name: /Reviewer Running/ });
   fireEvent.click(running);
   expect(usePanelStore.getState().panels).toMatchObject({ [sessionId]: { active: 'claude-task:child', tabs: [{ kind: 'task', task: { agent: { prompt: 'Review the tests' } } }] } });
   const result: AgentEvent = { type: 'activity_status', seq: 4, ts: 3000, activity_id: 'claude-task:child',

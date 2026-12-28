@@ -13,7 +13,7 @@ import { qk } from '@/lib/queries';
 import type { ActivityStatus, AgentNode, Session } from '@/lib/types';
 import { usePanelStore } from '@/stores/usePanelStore';
 import { useSessionStore, type Item } from '@/stores/useSessionStore';
-import { activityRobot, activityStatusLabel, stepStatus, waitingCalls } from './ActivityTrace';
+import { activityRobot, agentStatusLabel, stepStatus, waitingCalls } from './ActivityTrace';
 import { commandTitle, ToolCard } from './ToolCard';
 
 type ActivityItem = Extract<Item, { kind: 'activity_status' }>;
@@ -194,7 +194,7 @@ export function TaskView({ session, task: opened }: { session: Session; task: Ta
 /** The state of a task, on its tab. */
 export function TaskIcon({ session, task: opened }: { session: Session; task: Task }) {
   const { task } = useTask(session, opened);
-  return isSubagent(task) ? <StatusDot status={activityRobot[task.status] ?? 'idle'} label={activityStatusLabel[task.status]} />
+  return isSubagent(task) ? <StatusDot status={activityRobot[task.status] ?? 'idle'} label={agentStatusLabel[task.status]} />
     : <SquareTerminal aria-hidden="true" className="shrink-0" />;
 }
 

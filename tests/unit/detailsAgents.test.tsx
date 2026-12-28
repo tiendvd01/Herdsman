@@ -20,7 +20,7 @@ let sideChats: Session[];
 vi.mock('@/lib/api', () => ({
   api: {
     orchestrationWorkers: vi.fn(async () => workers), sideChatList: vi.fn(async () => sideChats), agentTree: vi.fn(async () => ({ children: [] })),
-    orchestrationOpenWorker: vi.fn(), orchestrationStopWorker: vi.fn(), sessionPromptQueue: vi.fn(),
+    orchestrationOpenWorker: vi.fn(), orchestrationStopWorker: vi.fn(), sessionPromptQueue: vi.fn(), sessionStopTask: vi.fn(async () => null),
     sessionList: async () => [], sessionClose: vi.fn(async () => null), worktreeList: async () => [], projectSettingsGet: async () => ({}), folderTerminalList: async () => [],
     worktreeDirtyFiles: vi.fn(), workerBranchEnd: vi.fn(),
   },
@@ -166,14 +166,14 @@ it('says that a subagent waits when one of its calls needs an approval', async (
   act(() => useSessionStore.setState((s) => {
     Object.assign(s.sessions[session.id], { childTools: { edit: 'tool-one' }, pending: [{ id: 'perm_1', tool: 'Edit', input: {}, cwd: '/', ts: 1, tool_use_id: 'edit' }] });
   }));
-  expect(agents.getByRole('button', { name: 'Review Waiting for input' })).toBeTruthy();
+  expect(agents.getByRole('button', { name: 'Review Waits for you' })).toBeTruthy();
 });
 
 it('says that a subagent is done until the next message', async () => {
   setItems([subagent('one', 'Review')]);
   render(view());
   const agents = await card();
-  expect(agents.getByRole('button', { name: 'Review In progress' })).toBeTruthy();
+  expect(agents.getByRole('button', { name: 'Review Running' })).toBeTruthy();
   expect(agents.getByText('1 active')).toBeTruthy();
   const done = subagent('one', 'Review', 'completed');
   act(() => setItems([done]));
@@ -201,9 +201,22 @@ it('says which side chat waits for the user, and opens it in the side panel', as
 it('opens a subagent in the side panel', async () => {
   setItems([subagent('one', 'Review'), subagent('two', 'Search')]);
   render(view());
-  fireEvent.click((await card()).getByRole('button', { name: /Search/ }));
+  fireEvent.click((await card()).getByRole('button', { name: /^Search/ }));
   expect(usePanelStore.getState().panels.s1).toMatchObject({ active: 'claude-task:two:1', tabs: [{ kind: 'task', sessionId: 's1' }] });
   expect(useUiStore.getState().detailsOver).toBe(false);
+});
+
+it('stops a subagent after a question, and offers it only while the subagent runs', async () => {
+  setItems([subagent('one', 'Review'), subagent('two', 'Search', 'completed')]);
+  render(view());
+  const agents = await card();
+  expect(agents.queryByRole('button', { name: 'Stop Search' })).toBeNull();
+  fireEvent.click(agents.getByRole('button', { name: 'Stop Review' }));
+  expect(api.sessionStopTask).not.toHaveBeenCalled();
+  fireEvent.click(within(await screen.findByRole('alertdialog', { name: 'Stop “Review”?' })).getByRole('button', { name: 'Stop subagent' }));
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  expect(api.sessionStopTask).toHaveBeenCalledExactlyOnceWith('s1', 'claude-task:one:1', undefined, undefined, undefined);
+  expect(agents.getByRole<HTMLButtonElement>('button', { name: 'Stop Review' }).disabled).toBe(true);
 });
 
 it('keeps a follow-up while the details are closed, until it is sent or cancelled', async () => {

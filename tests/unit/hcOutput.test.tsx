@@ -78,7 +78,7 @@ it('shows a subagent that an hc command started below that command', async () =>
     { type: 'tool_use', seq: 2, ts: 2, tool_use_id: 'launch', tool: 'Bash', input: { command: 'hc run --bg claude' } },
   ]);
   renderMessages(true);
-  expect(screen.getByRole('button', { name: /Native reviewer In progress/ })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /Native reviewer Running/ })).toBeTruthy();
   fireEvent.click(await screen.findByRole('button', { name: 'Terminal reviewer Completed' }));
   expect(usePanelStore.getState().panels).toMatchObject({ session: { active: 'terminal:t2', tabs: [{ kind: 'task', task: { target: 't2', terminal: true, status: 'completed' } }] } });
   expect(launch).toHaveBeenCalledWith('session', 'launch');

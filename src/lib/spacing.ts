@@ -26,6 +26,8 @@ export const SPACING_EXCEPTIONS: readonly { file: string; token: string; reason:
   { file: 'src/lib/platform.ts', token: 'pl-[92px]', reason: 'room for the macOS traffic lights; size set by the OS' },
   { file: 'src/components/conversation/MessageScroller.tsx', token: '-mr-81', reason: 'the width of the column of the thread details, under which the conversation reaches' },
   { file: 'src/components/conversation/MessageScroller.tsx', token: 'pr-81', reason: 'the same width, which keeps the messages beside the details' },
+  { file: 'src/components/conversation/ActiveWorkers.tsx', token: 'pl-7', reason: 'the robot and its gap, so that the lines below the title of a worker start where it does' },
+  { file: 'src/components/conversation/WorkerActivity.tsx', token: 'pl-9', reason: 'the same with the padding of the row, for a worker that has ended' },
 ];
 
 const ALLOWED = new Set<string>(['0', ...SPACING_STEPS.map((s) => s.step)]);

@@ -30,6 +30,7 @@ import { readCitations, SIDE_CHAT, withCitations, type Citation } from '@/lib/ci
 import { EmptySession } from './EmptySession';
 import { BackgroundCommands } from './SessionTasks';
 import { SetupStrip } from './SetupStrip';
+import { StuckWorkers } from './ActiveWorkers';
 import { WaitingSideChats } from './WaitingSideChats';
 import { addComposerCitation, Composer } from '@/components/composer/Composer';
 import { isForMessageBox, useOpenQuestions } from '@/components/permission/openQuestion';
@@ -355,7 +356,10 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
                 focusSessionId={session.id} keys={visible && p === topRequest} />) : [])}
           </div>
         )}
-        {visible && !sideOf && !beside && !inDetails && <WaitingSideChats sessionId={session.id} />}
+        {visible && !sideOf && !beside && !inDetails && <>
+          {workers && <StuckWorkers sessionId={session.id} workers={workers} />}
+          <WaitingSideChats sessionId={session.id} />
+        </>}
         <Composer
           session={session}
           visible={visible}

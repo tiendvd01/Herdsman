@@ -1,4 +1,4 @@
-// The active workers of a coordinator session with their controls, for the thread details, and the way back from a worker.
+// The active workers of a coordinator session with their controls, for the thread details, a word about one that is stuck, and the way back from a worker.
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowUpRight, ChevronRight, MessageSquare, Square } from 'lucide-react';
@@ -19,7 +19,10 @@ import { qk } from '@/lib/queries';
 import { sessionTitle } from '@/lib/sessions';
 import type { OrchestrationWorker, SessionStatus } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { usePanelShows } from '@/lib/useLayoutWidths';
+import { tabOnView, usePanelStore } from '@/stores/usePanelStore';
 import { useProvider } from '@/stores/useProviderStore';
+import { AttentionChip } from './WaitingSideChats';
 import { OpenWorkerItems, useOpenWorker, workerStatusLabel } from './WorkerActivity';
 
 const dot: Partial<Record<OrchestrationWorker['state'], SessionStatus>> = {
@@ -30,7 +33,7 @@ const dot: Partial<Record<OrchestrationWorker['state'], SessionStatus>> = {
 const useFollowUps = create<Record<string, { id: string; text: string } | undefined>>(() => ({}));
 
 function Elapsed({ since }: { since: number }) {
-  return <span className="tabular-nums"> · {formatElapsed(useElapsed(since))}</span>;
+  return <span className="whitespace-nowrap tabular-nums"> · {formatElapsed(useElapsed(since))}</span>;
 }
 
 /** `workers`: only those that have not ended. */
@@ -93,25 +96,24 @@ function ActiveWorker({ sessionId, worker }: { sessionId: string; worker: Orches
     onError: (error) => toast(errMsg(error), 'error'),
     onSettled: () => setConfirming(false),
   });
-  const needsUser = state === 'blocked' || state === 'disconnected';
   const started = state !== 'starting';
 
   const row = (
     // The buttons share the line of the title, and the rest goes below it.
     <li className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2 py-1.5 data-menu-open:bg-accent appear">
-      <StatusDot status={dot[state] ?? 'working'} label="" className="size-6" />
+      <StatusDot status={dot[state] ?? 'working'} label="" className="size-5" />
       {workerSession ? (
         <button type="button" title={`${title}\nOpen beside`} disabled={open.isPending} onClick={() => open.mutate('beside')}
           className="order-1 flex-1 cursor-pointer truncate rounded-sm text-left text-sm font-semibold hover:underline hover:underline-offset-2 focus-visible:outline-offset-1">
           {title}
         </button>
       ) : <span className="order-1 flex-1 truncate text-sm font-semibold" title={title}>{title}</span>}
-      <span className="order-3 basis-full pl-8 text-xs text-muted-foreground">
+      <span className="order-3 basis-full pl-7 text-xs text-muted-foreground">
         {name}{worker.model && ` · ${formatModel(worker.model)}`}{' · '}
-        <span className={cn(needsUser && 'font-semibold text-foreground')}>{workerStatusLabel[state]}</span>
+        <span className={cn('whitespace-nowrap', state === 'blocked' && 'font-semibold text-st-blocked', state === 'disconnected' && 'font-semibold text-st-error')}>{workerStatusLabel[state]}</span>
         {worker.started_at !== null && <Elapsed since={worker.started_at} />}
       </span>
-      {worker.note && <p className="order-4 basis-full truncate pl-8 text-xs text-muted-foreground" title={worker.note}>{worker.note}</p>}
+      {worker.note && <p className="order-4 basis-full truncate pl-7 text-xs text-muted-foreground" title={worker.note}>{worker.note}</p>}
       <div className="order-2 -mr-1 flex shrink-0 gap-1 [&>button]:px-1">
         {started && workerSession && (
           <Tooltip content="Send a follow-up">
@@ -171,6 +173,22 @@ function ActiveWorker({ sessionId, worker }: { sessionId: string; worker: Orches
       <DropdownMenuSeparator />
       <DropdownMenuItem destructive disabled={stop.isPending} onSelect={() => setConfirming(true)}>Stop worker</DropdownMenuItem>
     </SidebarContextMenu>
+  );
+}
+
+/** Above the message box: a worker is stuck, and neither its agent nor that of the session goes on by itself. */
+export function StuckWorkers({ sessionId, workers }: { sessionId: string; workers: OrchestrationWorker[] }) {
+  const onView = usePanelStore((s) => tabOnView(s.panels[sessionId]));
+  const shows = usePanelShows();
+  const stuck = workers.filter(({ state, worker_session_id: id }) =>
+    (state === 'awaiting_report' || state === 'disconnected') && !!id && !(shows && id === onView));
+  const open = useOpenWorker(sessionId, stuck[0]?.id ?? '');
+  if (!stuck.length) return null;
+  const [{ state }] = stuck;
+  return (
+    <AttentionChip status={dot[state]!} onClick={() => open.mutate('beside')}>
+      {stuck.length > 1 ? `${stuck.length} workers need you` : state === 'disconnected' ? 'A worker is disconnected' : 'A worker stopped without a report'}
+    </AttentionChip>
   );
 }
 

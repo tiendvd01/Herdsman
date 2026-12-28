@@ -1,11 +1,18 @@
-import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { Square } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { AgentStatus } from '@/components/panels/SubagentTrace';
 import { activityRobot } from '@/components/conversation/ActivityTrace';
-import { isActive, useSessionTasks } from '@/components/conversation/SessionTasks';
+import { isActive, useSessionTasks, type Task } from '@/components/conversation/SessionTasks';
 import { isEndedWorker, WorkerRosterRow } from '@/components/conversation/WorkerActivity';
 import { ActiveWorkers } from '@/components/conversation/ActiveWorkers';
+import { ConfirmDialog } from '@/components/ui/alert-dialog';
+import { Button } from '@/components/ui/button';
 import { StatusDot } from '@/components/ui/status-dot';
+import { toast } from '@/components/ui/toast';
+import { Tooltip } from '@/components/ui/tooltip';
+import { api, errMsg } from '@/lib/api';
 import { useSideChats, workersQuery } from '@/lib/queries';
 import type { Session } from '@/lib/types';
 import { usePanelStore } from '@/stores/usePanelStore';
@@ -40,18 +47,7 @@ export function DetailsAgents({ session }: { session: Session }) {
       {subagents.length > 0 && <h3 className={KIND}>Subagents</h3>}
       {subagents.length > 0 && (
         <ul aria-label="Subagents">
-          {subagents.map((task) => (
-            <li key={task.key} className="appear">
-              <DetailsRow onClick={() => {
-                usePanelStore.getState().openTask(session.id, session.id, task);
-                leaveDetails();
-              }}>
-                <StatusDot status={activityRobot[task.status] ?? 'idle'} label="" className="size-5!" />
-                <span className="min-w-0 flex-1 truncate text-left" title={task.label}>{task.label}</span>
-                {' '}<AgentStatus status={task.status} />
-              </DetailsRow>
-            </li>
-          ))}
+          {subagents.map((task) => <SubagentRow key={task.key} session={session} task={task} />)}
         </ul>
       )}
       {chats.length > 0 && <h3 className={KIND}>Side chats</h3>}
@@ -68,7 +64,7 @@ export function DetailsAgents({ session }: { session: Session }) {
                 }}>
                   <StatusDot status={robots[index]} label={waits ? '' : undefined} className="size-5!" />
                   <span className="min-w-0 flex-1 truncate text-left" title={name}>{name}</span>
-                  {waits && <>{' '}<span className="shrink-0 text-xs font-semibold">Waits for you</span></>}
+                  {waits && <>{' '}<AgentStatus status="blocked" /></>}
                 </DetailsRow>
               </li>
             );
@@ -76,5 +72,40 @@ export function DetailsAgents({ session }: { session: Session }) {
         </ul>
       )}
     </DetailsBlock>
+  );
+}
+
+function SubagentRow({ session, task }: { session: Session; task: Task }) {
+  /** As it was when the user pressed the button: Codex can start another turn of it before they confirm. */
+  const [confirming, setConfirming] = useState<Task>();
+  const stop = useMutation({
+    mutationFn: ({ target, terminal, background, turnId }: Task) => api.sessionStopTask(session.id, target, terminal, background, turnId),
+    onError: (error) => toast(errMsg(error), 'error'),
+    onSettled: () => setConfirming(undefined),
+  });
+  const stopped = stop.isSuccess && stop.variables.turnId === task.turnId;
+  return (
+    <li className="flex items-center gap-1 appear">
+      <DetailsRow className="flex-1" onClick={() => {
+        usePanelStore.getState().openTask(session.id, session.id, task);
+        leaveDetails();
+      }}>
+        <StatusDot status={activityRobot[task.status] ?? 'idle'} label="" className="size-5!" />
+        <span className="min-w-0 flex-1 truncate text-left" title={task.label}>{task.label}</span>
+        {' '}<AgentStatus status={task.status} />
+      </DetailsRow>
+      {isActive(task) && (
+        <Tooltip content="Stop subagent">
+          {/* A turn of Codex can only be stopped once it is known. */}
+          <Button size="xs" variant="ghost" className="mr-1 shrink-0 px-1" aria-label={`Stop ${task.label}`}
+            disabled={stop.isPending || stopped || (task.agent?.codex && !task.turnId)} onClick={() => setConfirming(task)}>
+            <Square aria-hidden="true" />
+          </Button>
+        </Tooltip>
+      )}
+      <ConfirmDialog open={!!confirming} onOpenChange={() => { if (!stop.isPending) setConfirming(undefined); }}
+        title={`Stop “${task.label}”?`} description="This ends the subagent. What it has changed is kept."
+        destructive confirmLabel="Stop subagent" busy={stop.isPending} onConfirm={() => stop.mutate(confirming!)} />
+    </li>
   );
 }
