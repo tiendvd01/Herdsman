@@ -432,6 +432,7 @@ fn allows_webview_command(label: &str, command: &str) -> bool {
                     | "folder_terminal_detach"
                     | "folder_terminal_input"
                     | "folder_terminal_resize"
+                    | "open_web_url"
                     | "terminal_font_data"
                     | "window_blur"
             ))
@@ -477,6 +478,7 @@ fn terminal_webviews_only_have_terminal_commands() {
         "folder_terminal_detach",
         "folder_terminal_input",
         "folder_terminal_resize",
+        "open_web_url",
         "terminal_font_data",
         "window_blur",
     ] {

@@ -268,3 +268,27 @@ it('navigates the terminal buffer and clears the selection on Escape', () => {
     vi.unstubAllGlobals();
   }
 });
+
+it('opens a link of the terminal on Cmd+click only, and says so while the mouse is over it', () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  const open = vi.spyOn(window, 'open').mockReturnValue(null);
+  const view = render(<TerminalView folder={folder} address="t5" live />);
+  try {
+    const { activate, hover, leave } = checks.instances[checks.instances.length - 1].linkHandler!;
+    const url = 'http://localhost:3000/';
+    const range = { start: { x: 1, y: 1 }, end: { x: 22, y: 1 } };
+    hover?.(new MouseEvent('mousemove'), url, range);
+    expect(screen.getByLabelText('Terminal').title).toBe('⌘-click to open the link');
+    leave?.(new MouseEvent('mousemove'), url, range);
+    expect(screen.getByLabelText('Terminal').title).toBe('');
+
+    activate(new MouseEvent('mouseup'), url, range);
+    expect(open).not.toHaveBeenCalled();
+    activate(new MouseEvent('mouseup', { metaKey: true }), url, range);
+    expect(open).toHaveBeenCalledExactlyOnceWith(url, '_blank', 'noreferrer');
+  } finally {
+    view.unmount();
+    open.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
