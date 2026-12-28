@@ -348,6 +348,8 @@ it('acknowledges a delivery after its events have been applied', async () => {
   mountEvents();
   act(() => {
     useSessionStore.getState().reset('slow-session');
+    // Its log was read, so that new events show at once.
+    useSessionStore.getState().applyEvents('slow-session', [], { synced: true });
     listeners.get('session:events')?.({
       payload: {
         session_id: 'slow-session',
