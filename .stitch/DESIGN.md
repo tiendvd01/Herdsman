@@ -172,8 +172,8 @@ From quiet to strong: `muted`, `accent` (a hovered row), `surface` (a control or
 
 ### Cards
 - What the agent did, such as a tool call, a repository or a tile of the Dashboard, is a `card` fill without an outline.
-- The card that waits for an answer is glass with a yellow rim and a faint warm light at its top left, the yellow robot, the title in the text color, and Allow as the main action.
-- A question of the thread's own agent sits on the top edge of the message box, because the box takes the answer. The options are quiet rows with a key hint, and the picked ones are a stronger fill.
+- The card that waits for Allow or Deny is glass with a yellow rim and a faint warm light at its top left, the yellow robot, the title in the text color, and Allow as the main action.
+- A question of the thread's own agent sits on the top edge of the message box, because the box takes the answer. It has the plain rim of glass; the yellow robot and the warm light say that it waits. The options are quiet rows with a key hint, and the picked ones are a stronger fill.
 - A note that is due for review is a card that waits for an answer. A note that is not due is a quiet card that says when it comes back.
 
 ### Navigation
