@@ -13,7 +13,8 @@ describe('code colours follow the app theme', () => {
   });
 
   it('derives syntax roles and lets a theme override them', () => {
-    const parsed = parseThemeFile('t.json', JSON.stringify({ background: '#ffffff', foreground: '#000000', colors: { syntax_keyword: '#123456' } }));
+    const ansi = Array.from({ length: 16 }, (_, i) => `#0000${i.toString(16)}0`);
+    const parsed = parseThemeFile('t.json', JSON.stringify({ background: '#ffffff', foreground: '#000000', ansi, colors: { syntax_keyword: '#123456' } }));
     if (!parsed.ok) throw new Error(parsed.error.message);
     const { colors } = resolveTheme(parsed.theme);
     expect(colors.syntax_keyword).toBe('#123456');

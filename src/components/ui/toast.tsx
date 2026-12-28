@@ -41,7 +41,7 @@ function ToastItem({ t }: { t: Toast }) {
       onPointerLeave={() => setHovered(false)}
       onFocus={() => setFocused(true)}
       onBlur={(e) => setFocused(e.currentTarget.contains(e.relatedTarget))}
-      className="glass flex max-w-[380px] items-center gap-3 rounded-2xl py-2 pr-2 pl-3.5 text-xs"
+      className="glass flex max-w-[380px] items-center gap-3 rounded-2xl py-2 pr-2 pl-4 text-xs"
     >
       {t.tone === 'error' && <StatusDot status="error" label="" className="size-6 self-start" />}
       <span className="min-w-0 flex-1 wrap-anywhere">{t.text}</span>

@@ -124,7 +124,7 @@ export function ProjectBar() {
       className={cn('flex h-shell-bar shrink-0 select-none items-center gap-2 pr-2',
         IS_MAC ? TRAFFIC_LIGHTS_PAD : 'pl-2')}>
       {projects.length > 0 && (
-        <div className="glass group/scroller min-w-0 rounded-full p-0.75">
+        <div className="glass group/scroller min-w-0 rounded-full p-1">
           {/* The selected tab sticks to the edges, so the scroll padding keeps it off a tab that gets the focus. */}
           <div ref={scroller} role="tablist" aria-label="Open projects" data-project-tabs data-reorder-scroll onKeyDown={moveFocus}
             className="overflow-x-auto rounded-full scroll-px-29 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">

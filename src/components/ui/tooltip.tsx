@@ -17,7 +17,7 @@ export function Tooltip({ content, children, side = 'bottom', align, sideOffset 
     <T.Root {...rootProps}>
       <T.Trigger asChild>{children}</T.Trigger>
       <T.Portal>
-        <T.Content side={side} align={align} sideOffset={sideOffset} collisionPadding={8} className={cn('glass z-50 max-w-(--popup-width) rounded-xl px-2.5 py-1.5 text-xs text-foreground', contentClassName)}>
+        <T.Content side={side} align={align} sideOffset={sideOffset} collisionPadding={8} className={cn('glass z-50 max-w-(--popup-width) rounded-xl px-3 py-1.5 text-xs text-foreground', contentClassName)}>
           {content}
         </T.Content>
       </T.Portal>

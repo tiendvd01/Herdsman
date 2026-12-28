@@ -68,7 +68,7 @@ export const ROLES: Role[] = [
   { key: 'secondary_foreground', cssVar: '--secondary-foreground', tailwind: true, derive: (_b, c) => c('foreground') },
   // Where the user is: the selected row, tab or view.
   { key: 'selected', cssVar: '--selected', tailwind: true, derive: ink(0.14, 0.12) },
-  { key: 'muted_foreground', cssVar: '--muted-foreground', tailwind: true, derive: (b) => mix(b.background, b.foreground, b.dark ? 72 : 70) },
+  { key: 'muted_foreground', cssVar: '--muted-foreground', tailwind: true, derive: (b) => mix(b.background, b.foreground, b.dark ? 72 : 74) },
   { key: 'border', cssVar: '--border', tailwind: true, derive: ink(0.1, 0.1) },
   // A recess in the glass, for code and logs.
   { key: 'code', cssVar: '--code', tailwind: true, derive: (b) => withAlpha('#000000', b.dark ? 0.2 : 0.045) },
@@ -139,8 +139,8 @@ export const ROLES: Role[] = [
   { key: 'syntax_inserted', cssVar: '--syntax-inserted', tailwind: false, derive: (_b, c) => c('diff_add_fg') },
   { key: 'syntax_deleted', cssVar: '--syntax-deleted', tailwind: false, derive: (_b, c) => c('diff_del_fg') },
   { key: 'scrim', cssVar: '--scrim', tailwind: true, derive: (b) => withAlpha('#000000', b.dark ? 0.36 : 0.16) },
-  { key: 'scrollbar_thumb', cssVar: '--scrollbar-thumb', tailwind: false, derive: ink(0.24, 0.24) },
-  { key: 'scrollbar_thumb_hover', cssVar: '--scrollbar-thumb-hover', tailwind: false, derive: ink(0.45, 0.45) },
+  { key: 'scrollbar_thumb', cssVar: '--scrollbar-thumb', tailwind: false, derive: ink(0.46, 0.56) },
+  { key: 'scrollbar_thumb_hover', cssVar: '--scrollbar-thumb-hover', tailwind: false, derive: ink(0.62, 0.72) },
 ];
 
 export const ROLE_KEYS = new Set(ROLES.map((r) => r.key));

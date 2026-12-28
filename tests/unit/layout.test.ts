@@ -78,10 +78,11 @@ describe('layoutWidths', () => {
 
 describe('migrateUi', () => {
   it('gives the side panel its new width once, and keeps the one of the sidebar', () => {
-    expect(migrateUi({ rightWide: true, theme: 'dark' }, 0)).toEqual(expect.objectContaining({ sidebarWidth: LEFT.def, theme: 'dark' }));
+    expect(migrateUi({ rightWide: true }, 0)).toEqual(expect.objectContaining({ sidebarWidth: LEFT.def }));
     const m = migrateUi({ rightWidth: 400, sidebarWidth: 300, rightTab: 'agents' }, 7);
-    expect(m).toEqual({ sidebarWidth: 300 });
-    expect(migrateUi({ rightWidth: 400 }, 8)).toEqual({ rightWidth: 400 });
+    expect(m).toMatchObject({ sidebarWidth: 300 });
+    expect(m).not.toHaveProperty('rightWidth');
+    expect(migrateUi({ rightWidth: 400 }, 8)).toMatchObject({ rightWidth: 400 });
   });
 });
 

@@ -72,7 +72,7 @@
   --secondary: rgba(29, 29, 31, 0.1);
   --secondary-foreground: #1d1d1f;
   --selected: rgba(29, 29, 31, 0.12);
-  --muted-foreground: #5f5f61;
+  --muted-foreground: #565658;
   --border: rgba(29, 29, 31, 0.1);
   --code: rgba(0, 0, 0, 0.04);
   --term-bg: rgba(0, 0, 0, 0.06);
@@ -102,7 +102,7 @@
   --chart-2: #6155f5;
   --chart-3: #c25e00;
   --chart-4: #1f8a3f;
-  --chart-5: #5f5f61;
+  --chart-5: #565658;
   --project-1: #d3bdfe;
   --project-2: #74e0d9;
   --project-3: #fbbb87;
@@ -133,7 +133,7 @@
   --syntax-string: #c41a16;
   --syntax-regexp: #c41a16;
   --syntax-escape: #9b2393;
-  --syntax-comment: #5f5f61;
+  --syntax-comment: #565658;
   --syntax-heading: #326d74;
   --syntax-tag: #9b2393;
   --syntax-attribute: #643820;
@@ -142,8 +142,8 @@
   --syntax-inserted: #0f6428;
   --syntax-deleted: #b01016;
   --scrim: rgba(0, 0, 0, 0.16);
-  --scrollbar-thumb: rgba(29, 29, 31, 0.24);
-  --scrollbar-thumb-hover: rgba(29, 29, 31, 0.45);
+  --scrollbar-thumb: rgba(29, 29, 31, 0.56);
+  --scrollbar-thumb-hover: rgba(29, 29, 31, 0.72);
 }
 
 .dark {
@@ -232,6 +232,6 @@
   --syntax-inserted: #4fdc72;
   --syntax-deleted: #ff8587;
   --scrim: rgba(0, 0, 0, 0.36);
-  --scrollbar-thumb: rgba(238, 238, 239, 0.24);
-  --scrollbar-thumb-hover: rgba(238, 238, 239, 0.45);
+  --scrollbar-thumb: rgba(238, 238, 239, 0.46);
+  --scrollbar-thumb-hover: rgba(238, 238, 239, 0.62);
 }
