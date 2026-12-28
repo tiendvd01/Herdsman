@@ -212,13 +212,13 @@ it('takes the place of the strips and of the action button beside the session, b
   expect(document.querySelector('section[aria-label="Worktree setup"]')).toBeTruthy();
 });
 
-it('leaves the tasks of a side chat where they are, because the details are those of its session', async () => {
+it('names the background commands of a side chat in its own conversation', async () => {
   render(
     <QueryClientProvider client={new QueryClient()}><TooltipProvider><SessionView session={{ ...sideChats[0], status: 'working' }} /></TooltipProvider></QueryClientProvider>,
   );
   await screen.findByText('Answer in c1');
   act(() => useSessionStore.getState().applyEvents('c1', [
-    { type: 'activity_status', seq: 2, ts: 2, activity_id: 'claude-task:agent:1', label: 'reviewer', status: 'running', subagent: true },
+    { type: 'activity_status', seq: 2, ts: 2, activity_id: 'claude-task:dev:1', label: 'pnpm dev', status: 'running', background: true },
   ]));
-  expect(await screen.findByRole('button', { name: '1 subagent' })).toBeTruthy();
+  expect(await screen.findByRole('button', { name: 'Background command pnpm dev' })).toBeTruthy();
 });

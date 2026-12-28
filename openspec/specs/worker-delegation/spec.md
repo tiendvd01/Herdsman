@@ -88,6 +88,21 @@ The system SHALL decide from the session's permission mode whether starting a wo
 - **WHEN** the agent of a Codex session in the `ask` mode starts a worker
 - **THEN** no worker is created, and the agent is told to have the user choose a writable mode
 
+### Requirement: A worker has the permission mode of its coordinator
+A worker SHALL start in the permission mode that its coordinator has at that time, also in `bypass`. A worker of the other agent SHALL start in the mode that does the same there, and in `ask` when there is none. A later change of the mode of one of them SHALL NOT change the other.
+
+#### Scenario: Bypass
+- **WHEN** the agent of a session in the `bypass` mode starts a worker
+- **THEN** the worker runs its commands without asking the user
+
+#### Scenario: Worker of the other agent
+- **WHEN** the agent of a Claude session in the `accept_edits` mode starts a Codex worker
+- **THEN** the worker starts in `auto`, which the app shows as "Ask"
+
+#### Scenario: Mode without a counterpart
+- **WHEN** the agent of a Codex session in the `custom` mode starts a Claude worker
+- **THEN** the worker starts in `ask`
+
 ### Requirement: Following and reporting work needs no approval
 The system SHALL let an agent list its workers, and a worker report progress and its result, in every permission mode without asking the user and without rejecting the call.
 

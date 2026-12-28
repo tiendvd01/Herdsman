@@ -110,7 +110,7 @@ function showRange(viewport: HTMLElement, range: Range) {
   }
 }
 
-export function MessageList({ sessionId, panelView = sessionId, visible = true, besideDetails, projectId, provider, workDir, working, agentName, transcript, workers, starting, sendCount, onCancelSending, onEditMessage, onFork, onCite, onAsk, onAddToChat, onNote, jumpToCitationRef }: {
+export function MessageList({ sessionId, panelView = sessionId, visible = true, besideDetails, projectId, provider, workDir, working, agentName, transcript, workers, background, starting, sendCount, onCancelSending, onEditMessage, onFork, onCite, onAsk, onAddToChat, onNote, jumpToCitationRef }: {
   sessionId: string;
   /** Whose side panel shows the files that the conversation names. */
   panelView?: string;
@@ -126,6 +126,8 @@ export function MessageList({ sessionId, panelView = sessionId, visible = true, 
   agentName: string;
   transcript?: ConversationTranscript;
   workers?: OrchestrationWorker[];
+  /** The commands in the background, at the end of the status line, or on a line of their own when `idle`. */
+  background?: (idle: boolean) => ReactNode;
   starting?: Starting;
   sendCount?: number;
   /** Takes back the message that is on its way. Missing when that is not possible. */
@@ -621,7 +623,7 @@ export function MessageList({ sessionId, panelView = sessionId, visible = true, 
                     ) : (
                       <Message>
                         <MessageContent>
-                          <StreamRow transcript={transcript} sessionId={sessionId} visible={visible} show={hasStream || working || !!starting} working={working} starting={starting} afterMessage={afterMessage} agentName={agentName} openFile={openFile}
+                          <StreamRow transcript={transcript} sessionId={sessionId} visible={visible} show={hasStream || working || !!starting} working={working} starting={starting} background={background} afterMessage={afterMessage} agentName={agentName} openFile={openFile}
                             animateReply={stick.current && !reducedMotion && lastConversation.sessionId === sessionId && !lastConversation.hasStreamText} />
                         </MessageContent>
                       </Message>
@@ -1076,7 +1078,7 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
       );
     }
     case 'activity_status': {
-      if (item.subagent || item.agentId) return <SubagentTrace sessionId={sessionId} agent={item} disclosure={disclosure} />;
+      if (item.subagent || item.agentId) return <SubagentTrace sessionId={sessionId} agent={item} />;
       const Icon = item.background ? SquareTerminal : Activity;
       const heading = (
         <>
@@ -1207,19 +1209,20 @@ function WorkingDetails({ startedAt, workedMs, outputTokens }: { startedAt: numb
 function StatusLine({ starting, children }: { starting: boolean; children: ReactNode }) {
   const [fades] = useState(!starting);
   return (
-    <div role={starting ? 'status' : undefined} className={cn('flex items-center gap-2 font-sans text-sm tabular-nums text-muted-foreground', fades && 'appear')}>
+    <div role={starting ? 'status' : undefined} className={cn('flex flex-wrap items-center gap-x-2 gap-y-1 font-sans text-sm tabular-nums text-muted-foreground', fades && 'appear')}>
       {children}
     </div>
   );
 }
 
-function StreamRow({ transcript, sessionId, visible, show, working, starting, afterMessage, agentName, openFile, animateReply }: {
+function StreamRow({ transcript, sessionId, visible, show, working, starting, background, afterMessage, agentName, openFile, animateReply }: {
   sessionId: string;
   visible: boolean;
   transcript?: ConversationTranscript;
   show: boolean;
   working: boolean;
   starting?: Starting;
+  background?: (idle: boolean) => ReactNode;
   afterMessage: boolean;
   agentName: string;
   openFile: OpenFile;
@@ -1240,7 +1243,7 @@ function StreamRow({ transcript, sessionId, visible, show, working, starting, af
   // The list folds away once the agent works, with its last step done.
   const steps = useRef(starting?.steps);
   if (starting) steps.current = starting.steps;
-  if (!show) return <div className="h-6" />;
+  if (!show) return <div className="pb-6">{background?.(true)}</div>;
   return (
     <div className="pb-6">
       {afterMessage ? <div className="pt-2" /> : null}
@@ -1264,6 +1267,7 @@ function StreamRow({ transcript, sessionId, visible, show, working, starting, af
                 <WorkingDetails key={`${sessionId}:${startedAt}`} startedAt={startedAt ?? null} workedMs={workedMs ?? 0} outputTokens={outputTokens} />
               )}
             </span>
+            {background?.(false)}
           </StatusLine>
         )}
         {steps.current?.worktree && (

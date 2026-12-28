@@ -79,6 +79,8 @@ Both have a height that hardly changes, so what the user presses there stays in 
 
 ### 6. The sheet of a task stays in the conversation
 
+Replaced: a subagent and a background command now have a tab in the side panel, and the sheet and the pill are gone. See the specs `side-panel` and `session-status`.
+
 `SessionTasks` is split: a hook collects the tasks, a list shows them, and the pill, the card and the sheet use these. Which task the sheet shows moves from its state into a small store with the session and the button that opened it. So the card can open it, it lies over the conversation only, and Esc gives the focus back to the entry in the card. A press in the card does not close the sheet, like one in the conversation.
 
 ### 7. Workers look the same in both places

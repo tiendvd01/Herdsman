@@ -18,7 +18,7 @@ A `<details>` block in Markdown SHALL show as a block with its title, closed unl
 - **THEN** what arrived is already in the block, and the text after its end is outside of it
 
 ### Requirement: A subagent has one row
-A subagent and the call that started it SHALL show as one row in the conversation, with its task, its kind, the number of its steps, its time and its own state. The row SHALL say when the subagent waits for the user. When the work of a turn is folded, the subagents that ended in the turn SHALL be folded with it, and those that still run or ended later SHALL stay in view.
+A subagent and the call that started it SHALL show as one row in the conversation, with its task, its kind, the number of its steps, its time and its own state. The row SHALL say when the subagent waits for the user, and choosing it SHALL show the subagent in the side panel. When the work of a turn is folded, the subagents that ended in the turn SHALL be folded with it, and those that still run or ended later SHALL stay in view.
 
 #### Scenario: Subagent in the background
 - **WHEN** a subagent goes on after the call that started it has returned

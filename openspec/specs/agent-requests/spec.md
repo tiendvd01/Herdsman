@@ -52,13 +52,6 @@ Claude checks shell commands for dangerous deletions in every mode, and also sto
 - **WHEN** a session is in Bypass and a rule in the settings of Claude asks for the same command
 - **THEN** the request is shown
 
-### Requirement: The task summary does not cover requests
-The system SHALL show the list of a session's background tasks and subagents without covering pending requests or the message box.
-
-#### Scenario: Task list opened while a request waits
-- **WHEN** the user opens the task summary while a request card is shown
-- **THEN** the Allow and Deny buttons of the request stay visible and can be clicked
-
 ### Requirement: Declining a set of questions says that it skips all of them
 When the agent asks several questions at once, the control that declines them SHALL say that it skips all of them.
 

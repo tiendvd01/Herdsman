@@ -6,6 +6,7 @@ import { toast } from '@/components/ui/toast';
 import { api, errMsg, type GitIndexArea, type ProjectFileDocument } from '@/lib/api';
 import { folderName } from '@/lib/sessions';
 import type { Folder, FolderRef } from '@/lib/types';
+import type { Task } from '@/components/conversation/SessionTasks';
 import { newSessionKey, panelShows, useUiStore } from './useUiStore';
 
 export type FilePosition = { line: number; column?: number };
@@ -71,7 +72,18 @@ export interface WorkerTab {
   id: string;
 }
 
-export type PanelTab = FileTab | DiffTab | SideTab | WorkerTab | { kind: 'files'; id: 'files' } | { kind: 'log'; id: 'log' };
+/** A subagent or a command in the background. */
+export interface TaskTab {
+  kind: 'task';
+  /** The key of the task. */
+  id: string;
+  /** The session whose agent started it: that of the view, or a worker or side chat beside it. */
+  sessionId: string;
+  /** The task as it was when it was opened. Its session does not list it for ever. */
+  task: Task;
+}
+
+export type PanelTab = FileTab | DiffTab | SideTab | WorkerTab | TaskTab | { kind: 'files'; id: 'files' } | { kind: 'log'; id: 'log' };
 
 export interface Panel {
   tabs: PanelTab[];
@@ -130,6 +142,8 @@ interface PanelState {
   openSideChat: (view: string, tab: SideTab) => void;
   /** Shows a worker beside the session that started it. */
   openWorker: (view: string, id: string) => void;
+  /** Shows a subagent or a command in the background. */
+  openTask: (view: string, sessionId: string, task: Task) => void;
   /** Puts another state of a side chat into its tab. False when the user has closed the tab. */
   replaceSideChat: (view: string, id: string, tab: SideTab) => boolean;
   /** Shows a terminal in the view that has this folder. */
@@ -242,6 +256,7 @@ export const usePanelStore = create<PanelState>()(persist((set, get) => {
     openLog: (view) => show(view, { kind: 'log', id: 'log' }),
     openSideChat: show,
     openWorker: (view, id) => show(view, { kind: 'worker', id }),
+    openTask: (view, sessionId, task) => show(view, { kind: 'task', id: task.key, sessionId, task }),
     replaceSideChat: (view, id, tab) => {
       const panel = get().panels[view];
       if (!panel?.tabs.some((other) => other.id === id)) return false;
@@ -266,7 +281,8 @@ export const usePanelStore = create<PanelState>()(persist((set, get) => {
     close: (view, id) => get().leave(view, () => set(({ panels }) => {
       const { tabs = [], active, terminal } = panels[view] ?? {};
       const at = tabs.findIndex((tab) => tab.id === id);
-      const others = tabs.filter((tab) => tab.id !== id);
+      // A worker or a side chat takes its tasks along, which are read with its conversation.
+      const others = tabs.filter((tab) => tab.id !== id && !(tab.kind === 'task' && tab.sessionId === id));
       return { panels: { ...panels, [view]: { tabs: others, active: active === id ? (others[at] ?? others[at - 1])?.id : active, terminal } } };
     }), id),
     release: (view) => set(({ panels: { [view]: _, ...panels } }) => ({ panels })),

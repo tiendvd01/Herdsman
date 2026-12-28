@@ -288,9 +288,7 @@ pub async fn create_session(
 ) -> AppResult<Session> {
     let engine = crate::providers::usable(&st.db.lock(), provider)?;
     if let Some(mode) = permission_mode {
-        if engine == "codex" && !matches!(mode, "ask" | "auto" | "accept_edits" | "custom")
-            || engine != "codex" && mode == "custom"
-        {
+        if !MODES.contains(&mode) && !(mode == "custom" && engine == "codex") {
             return Err(AppError::new("bad_mode", mode));
         }
     }

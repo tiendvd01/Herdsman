@@ -415,20 +415,16 @@ body.reordering-navigation * {
   to { opacity: 0; transform: translateY(-4px); }
 }
 
-.task-sheet[data-state='closed'] {
-  pointer-events: none;
-}
-
 /* The focus line of the handle would run past the round corners of the card, so the grip shows the focus. */
-.task-sheet-handle {
+.top-grip {
   top: 0;
 }
 
-.task-sheet-handle > * {
+.top-grip > * {
   display: none;
 }
 
-.task-sheet-handle::after {
+.top-grip::after {
   content: '';
   position: absolute;
   width: 2rem;
@@ -437,37 +433,9 @@ body.reordering-navigation * {
   background: var(--muted-foreground);
 }
 
-.task-sheet-handle:focus-visible::after {
+.top-grip:focus-visible::after {
   outline: 2px solid var(--ring);
   outline-offset: 1px;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .task-sheet {
-    transition: height 180ms cubic-bezier(0.2, 0.75, 0.25, 1);
-  }
-
-  .task-sheet:has([data-dragging]) {
-    transition: none;
-  }
-
-  .task-sheet[data-state='open'] {
-    animation: task-sheet-enter 200ms ease-out both;
-  }
-
-  .task-sheet[data-state='closed'] {
-    animation: task-sheet-exit 160ms ease-in both;
-  }
-}
-
-@keyframes task-sheet-enter {
-  from { opacity: 0; transform: translateY(24px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-@keyframes task-sheet-exit {
-  from { opacity: 1; transform: translateY(0); }
-  to { opacity: 0; transform: translateY(24px); }
 }
 
 /* The drawer stands off the edge of the window, so it goes further than its own width, with its shadow. */

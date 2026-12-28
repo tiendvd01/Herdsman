@@ -495,6 +495,12 @@ async fn base_branch(coordinator: &Session) -> AppResult<String> {
         })
 }
 
+/// A worker may do without asking what the session that starts it may.
+fn worker_mode<'a>(coordinator: &'a Session, engine: &str) -> &'a str {
+    let mode = coordinator.permission_mode.as_str();
+    if coordinator.engine == engine { mode } else { store::mode_for_other_agent(mode) }
+}
+
 async fn launch(
     st: &Arc<AppState>,
     coordinator: &Session,
@@ -742,10 +748,7 @@ pub(crate) async fn call(
                 changed(st);
                 let st = st.clone();
                 tokio::spawn(async move {
-                    let mode = match session.permission_mode.as_str() {
-                        mode @ ("auto" | "accept_edits") => mode,
-                        _ => "ask",
-                    };
+                    let mode = worker_mode(&session, &worker.engine);
                     if let Err(error) = launch(&st, &session, &provider, mode, &worker).await {
                         fail(&st, &worker.id, error);
                     }
@@ -931,8 +934,12 @@ mod tests {
         let coordinator = {
             let db = st.db.lock();
             let project = store::project_add(&db, "Demo", repo.to_str().unwrap()).unwrap();
-            store::session_insert(&db, &Folder::project(&project), own, "auto", None).unwrap()
+            store::session_insert(&db, &Folder::project(&project), own, "bypass", None).unwrap()
         };
+        for (mode, codex, claude) in [("ask", "ask", "ask"), ("auto", "auto", "accept_edits"), ("bypass", "bypass", "bypass"), ("custom", "custom", "ask")] {
+            let session = Session { permission_mode: mode.into(), ..coordinator.clone() };
+            assert_eq!((worker_mode(&session, "codex"), worker_mode(&session, "claude")), (codex, claude));
+        }
         let start = |key: &str, engine: &str| {
             let args = json!({"request_id": key, "title": "Check the docs", "spec": "Review and report.", "engine": engine});
             call(&st, coordinator.clone(), "worker_start", args)

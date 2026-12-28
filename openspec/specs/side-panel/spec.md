@@ -2,12 +2,12 @@
 
 ## Purpose
 
-Defines the panel beside a session: the tabs that the user opens in it for files, changes, side chats, workers, terminals and the log, how they close, and when the panel lies over the session.
+Defines the panel beside a session: the tabs that the user opens in it for files, changes, side chats, workers, subagents, background commands, terminals and the log, how they close, and when the panel lies over the session.
 
 ## Requirements
 
 ### Requirement: The panel has only the tabs that the user opened
-The side panel SHALL have no fixed tabs. While nothing is open, it SHALL list what it offers: the files, the changes and the terminals of the folder on view, and side chats. While what is on view cannot have a side chat, that entry SHALL say what it needs and SHALL open nothing. The button "+" after the tabs SHALL offer the same in a menu, and so SHALL Cmd/Ctrl+T while the focus is in a panel with something on view. When the menu closes without a choice, the focus SHALL be back where it was. While the list or this menu shows, the first letter of an entry SHALL open it too, unless the user types elsewhere. Files, the Diff and the log of a session SHALL have one tab each, and so SHALL every open file, every side chat, every worker and every terminal that the user did not put beside another one.
+The side panel SHALL have no fixed tabs. While nothing is open, it SHALL list what it offers: the files, the changes and the terminals of the folder on view, and side chats. While what is on view cannot have a side chat, that entry SHALL say what it needs and SHALL open nothing. The button "+" after the tabs SHALL offer the same in a menu, and so SHALL Cmd/Ctrl+T while the focus is in a panel with something on view. When the menu closes without a choice, the focus SHALL be back where it was. While the list or this menu shows, the first letter of an entry SHALL open it too, unless the user types elsewhere. Files, the Diff and the log of a session SHALL have one tab each, and so SHALL every open file, every side chat, every worker, every subagent, every command in the background and every terminal that the user did not put beside another one.
 
 #### Scenario: Nothing open
 - **WHEN** nothing is open and the user presses D with the focus in the panel
@@ -51,6 +51,21 @@ Choosing a worker in its session SHALL show its conversation in a tab beside tha
 #### Scenario: Same file in both folders
 - **WHEN** a file of the session is open and the user chooses the file with the same path in the conversation of the worker
 - **THEN** each has a tab, with the text from its own folder
+
+### Requirement: A subagent or a background command can be beside its session
+Choosing a subagent, or a command that runs in the background, SHALL show it in a tab beside its session: the conversation of the subagent, to which the user can write while it runs, or the output of the command. The tab SHALL show its state and SHALL let the user stop it. Closing the tab SHALL leave it as it is. Closing the tab of a worker or a side chat SHALL also close the tabs of its subagents and commands.
+
+#### Scenario: Two subagents
+- **WHEN** the user chooses one subagent and then another one
+- **THEN** each has a tab, and the session stays on view beside them
+
+#### Scenario: Command ends
+- **WHEN** a command ends while its tab is on view
+- **THEN** the tab keeps its output and says how it ended
+
+#### Scenario: Subagent of a worker
+- **WHEN** the user chooses a subagent in the conversation of a worker beside the session
+- **THEN** it shows in a tab of the same panel and goes on to follow the subagent
 
 ### Requirement: Terminals are tabs that can be split
 "Terminal" SHALL start a shell in the folder on view, in a new tab. The tabs of the terminals SHALL come after the others and SHALL show in every session of the folder, but what is on view SHALL be up to each session. The user SHALL be able to split a terminal to the right or down, which starts another shell in the same tab. The terminals of one tab SHALL all lie the way that was chosen last, and SHALL do so again after a restart of the app. Closing one of them SHALL end that one, and closing the tab SHALL end all of them. A terminal that ends by itself SHALL go too. When the last terminal is gone, the panel SHALL show what was on view before the terminals.

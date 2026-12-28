@@ -1,41 +1,42 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { create } from 'zustand';
+// The subagents and the commands in the background of a session: which there are, and how one shows in the side panel.
 import { useShallow } from 'zustand/react/shallow';
-import { Content as DialogContent } from '@radix-ui/react-dialog';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Bot, ChevronDown, ChevronUp, Square, Terminal, X } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Dialog, DialogClose, DialogHeader } from '@/components/ui/dialog';
-import { ResizeHandle } from '@/components/layout/ResizeHandle';
-import { Spinner } from '@/components/ui/spinner';
-import { StatusDot } from '@/components/ui/status-dot';
+import { Square, SquareTerminal } from 'lucide-react';
 import { SubagentDetail } from '@/components/panels/SubagentDetail';
 import { AgentStatus, hcSubagentStatus } from '@/components/panels/SubagentTrace';
-import { leaveDetails } from '@/components/session/details/DetailsBlock';
+import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
+import { StatusDot } from '@/components/ui/status-dot';
 import { api, errMsg } from '@/lib/api';
+import { modelLabel } from '@/lib/model';
 import { qk } from '@/lib/queries';
-import { currentZoomFactor } from '@/lib/uiZoom';
-import { cn } from '@/lib/utils';
-import type { ActivityStatus, AgentNode, OrchestrationWorker, Session } from '@/lib/types';
+import type { ActivityStatus, AgentNode, Session } from '@/lib/types';
+import { usePanelStore } from '@/stores/usePanelStore';
 import { useSessionStore, type Item } from '@/stores/useSessionStore';
 import { activityRobot, activityStatusLabel, stepStatus, waitingCalls } from './ActivityTrace';
-import { COLUMN } from './MessageList';
-import { ToolCard } from './ToolCard';
-import { isEndedWorker, WorkerRosterRow } from './WorkerActivity';
+import { commandTitle, ToolCard } from './ToolCard';
 
-type Task = {
+type ActivityItem = Extract<Item, { kind: 'activity_status' }>;
+
+export type Task = {
   key: string;
   target: string;
   label: string;
   status: ActivityStatus;
-  agent?: Extract<Item, { kind: 'activity_status' }>;
+  agent?: ActivityItem;
   terminal?: boolean;
   background?: boolean;
   toolUseId?: string;
   turnId?: string;
 };
 
-function isActive(task: Task) {
+/** The task of an entry in the conversation. Its target is empty when it did not start. */
+export function taskOf(item: ActivityItem): Task {
+  const target = item.codex ? item.agentId : item.activityId?.startsWith('claude-task:') ? item.activityId : undefined;
+  return { key: item.activityId ?? item.key, target: target ?? '', label: item.label, status: item.status, agent: item, toolUseId: item.taskToolUseId, turnId: item.agentTurnId };
+}
+
+export function isActive(task: Pick<Task, 'status'>) {
   return ['running', 'pending', 'blocked', 'idle'].includes(task.status);
 }
 
@@ -43,38 +44,23 @@ function isSubagent(task: Task) {
   return !!(task.agent?.subagent || task.terminal);
 }
 
-function countLabel(count: number, name: string) {
-  return `${count} ${name}${count === 1 ? '' : 's'}`;
-}
+export const taskName = (task: Task) => isSubagent(task) ? task.label : commandTitle(task.label);
 
-type BackgroundCommands = Awaited<ReturnType<typeof api.sessionBackgroundTasks>>;
+const countLabel = (count: number, name: string) => `${count} ${name}${count === 1 ? '' : 's'}`;
 
-function commandKey({ id, item_id }: BackgroundCommands[number]) {
-  return JSON.stringify([id, item_id]);
-}
+export const terminalTask = (address: string, label: string, status: ActivityStatus): Task =>
+  ({ key: `terminal:${address}`, target: address, label, status, terminal: true });
 
 function terminalTasks(nodes: AgentNode[]): Task[] {
-  return nodes.flatMap((node) => [{
-    key: `terminal:${node.terminal}`,
-    target: node.terminal,
-    label: node.title || node.terminal,
-    status: hcSubagentStatus(node),
-    terminal: true,
-  }, ...terminalTasks(node.children)]);
+  return nodes.flatMap((node) => [terminalTask(node.terminal, node.title || node.terminal, hcSubagentStatus(node)), ...terminalTasks(node.children)]);
 }
 
-/** The task that the sheet of a session shows, by session. The details open it too, from outside of the conversation. */
-const useTaskSheets = create<Record<string, { task: Task; open: boolean; opener: HTMLElement } | undefined>>(() => ({}));
-
-function openTask(sessionId: string, task: Task, opener: HTMLElement) {
-  useTaskSheets.setState({ [sessionId]: { task, open: true, opener } });
-  leaveDetails();
-}
-
-/** The subagents and background tasks of a session. While `expanded`, commands that have ended stay until the next message. */
-export function useSessionTasks({ session, items, expanded }: { session: Session; items?: Item[]; expanded: boolean }) {
-  const selected = useTaskSheets((s) => s[session.id]?.task);
-  const [observed, setObserved] = useState<{ turnKey?: string; commands: BackgroundCommands }>();
+/** The subagents and the commands in the background of a session, while its agent is there. */
+export function useSessionTasks(session: Session) {
+  const items = useSessionStore((s) => {
+    const view = s.sessions[session.id];
+    return view?.loaded && !view.closed && !view.error && !view.syncError ? view.items : undefined;
+  });
   const tree = useQuery({
     queryKey: qk.agentTree(session.id),
     queryFn: () => api.agentTree(session.id),
@@ -89,288 +75,127 @@ export function useSessionTasks({ session, items, expanded }: { session: Session
     refetchInterval: (query) => query.state.error ? 15_000 : 3000,
     retry: false,
   });
-
   const waiting = useSessionStore(useShallow((s) => waitingCalls(s.sessions[session.id])));
 
   const tasks: Task[] = [];
-  const tools = new Map<string, Extract<Item, { kind: 'tool' }>>();
   const recent = new Set<string>();
-  let turnKey: string | undefined;
+  const calls = new Map<string, unknown>();
   for (const item of items ?? []) {
-    if (item.kind === 'user') {
-      turnKey = item.key;
-      recent.clear();
+    if (item.kind === 'user') recent.clear();
+    if (item.kind === 'tool') calls.set(item.tool_use_id, item.input.command);
+    if (item.kind !== 'activity_status' || !(item.subagent || item.background)) continue;
+    const task = taskOf(item);
+    if (!task.target) continue;
+    // Claude names a command after what it says about it.
+    const command = !item.subagent && task.toolUseId && calls.get(task.toolUseId);
+    if (typeof command === 'string') task.label = command;
+    if (task.status === 'running' && item.agentToolUseId && waiting.has(item.agentToolUseId)) task.status = 'blocked';
+    tasks.push(task);
+    recent.add(task.key);
+  }
+  if (items) {
+    tasks.push(...terminalTasks(tree.data?.children ?? []));
+    // Codex only lists the commands that run.
+    for (const { id, item_id, label } of background.data ?? []) {
+      tasks.push({ key: `background:${JSON.stringify([id, item_id])}`, target: id, label, status: 'running', background: true, toolUseId: item_id });
     }
-    if (item.kind === 'tool' && session.engine === 'codex') tools.set(item.tool_use_id, item);
-    if (item.kind !== 'activity_status' || !item.activityId) continue;
-    const target = item.codex ? item.agentId : item.activityId.startsWith('claude-task:') ? item.activityId : undefined;
-    if (!target || (!item.subagent && !item.background && selected?.key !== item.key)) continue;
-    tasks.push({ key: item.key, target, label: item.label, status: item.status === 'running' && item.agentToolUseId && waiting.has(item.agentToolUseId) ? 'blocked' : item.status, agent: item, toolUseId: item.taskToolUseId, turnId: item.agentTurnId });
-    recent.add(item.key);
   }
-  if (items) tasks.push(...terminalTasks(tree.data?.children ?? []));
-
-  // Codex only lists live commands. Keep visible rows so the transcript can supply their final status.
-  const liveCommands = items ? background.data : undefined;
-  useEffect(() => {
-    if (!expanded) setObserved(undefined);
-    if (!expanded || !liveCommands?.length) return;
-    setObserved((previous) => {
-      const earlier = previous?.turnKey === turnKey ? previous?.commands ?? [] : [];
-      const commands = new Map(earlier.map((command) => [commandKey(command), command]));
-      for (const command of liveCommands) commands.set(commandKey(command), command);
-      return { turnKey, commands: [...commands.values()] };
-    });
-  }, [expanded, liveCommands, turnKey]);
-
-  const earlier = expanded && observed?.turnKey === turnKey ? observed?.commands ?? [] : [];
-  const commands = new Map(earlier.map((command) => [commandKey(command), { command, running: false }]));
-  for (const command of liveCommands ?? []) commands.set(commandKey(command), { command, running: true });
-  for (const [id, { command, running }] of commands) {
-    const key = `background:${id}`;
-    const tool = command.item_id ? tools.get(command.item_id) : undefined;
-    const status = tool ? stepStatus(tool, running, !running) : running ? 'running' : 'unknown';
-    tasks.push({ key, target: command.id, label: command.label, status, background: true, toolUseId: command.item_id });
-    recent.add(key);
-  }
-
-  const active = tasks.filter(isActive);
-  const roster = tasks.filter((entry) => isActive(entry) || recent.has(entry.key));
-  const groups = [
-    { label: 'Subagents', name: 'subagent', Icon: Bot, entries: roster.filter(isSubagent) },
-    { label: 'Background tasks', name: 'background task', Icon: Terminal, entries: roster.filter((entry) => !isSubagent(entry)) },
-  ];
-  return { tasks, active, groups, tree, background };
+  return {
+    live: !!items,
+    tasks,
+    /** Those that run or are of the last turn. */
+    subagents: tasks.filter((task) => isSubagent(task) && (isActive(task) || recent.has(task.key))),
+    commands: tasks.filter((task) => !isSubagent(task) && isActive(task)),
+    refetch: () => { void tree.refetch(); void background.refetch(); },
+  };
 }
 
-type TaskGroups = ReturnType<typeof useSessionTasks>['groups'];
-
-/** Each entry opens the sheet of its task, which `SessionTasks` shows in the conversation. */
-export function TaskGroupList({ sessionId, groups, headings = false }: { sessionId: string; groups: TaskGroups; headings?: boolean }) {
-  return groups.map(({ label, Icon, entries }) => entries.length > 0 && (
-    <div key={label} className={cn(headings && 'not-first:mt-2')}>
-      {headings && <div className="px-2 py-1 text-sm font-semibold">{label}</div>}
-      <ul aria-label={label}>
-        {entries.map((entry) => (
-          <li key={entry.key} className="appear">
-            <Button type="button" variant="ghost" size="sm" className="w-full justify-start gap-2 rounded-lg px-2"
-              aria-haspopup="dialog" onClick={(event) => openTask(sessionId, entry, event.currentTarget)}>
-              <span aria-hidden="true">
-                {isSubagent(entry) ? <StatusDot status={activityRobot[entry.status] ?? 'idle'} label="" className="size-5!" /> : <Icon className={cn(entry.status === 'running' && 'text-st-working')} />}
-              </span>
-              <span className={cn('min-w-0 flex-1 truncate text-left', !isSubagent(entry) && 'font-mono text-xs')}
-                title={entry.label}>{entry.label}</span>
-              {' '}
-              <AgentStatus status={entry.status} />
-            </Button>
-          </li>
-        ))}
-      </ul>
-    </div>
-  ));
-}
-
-export function SessionTasks({ session, items, workers = [], pill = true }: {
-  session: Session;
-  /** False while the details show the tasks. The sheet of a task stays here. */
-  pill?: boolean;
-  items?: Item[];
-  workers?: OrchestrationWorker[];
-}) {
-  const [expanded, setExpanded] = useState(false);
-  const sheet = useTaskSheets((s) => s[session.id]);
-  const open = !!sheet?.open;
-  const selected = sheet?.task;
-  const rosterId = useId();
-  const summary = useRef<HTMLButtonElement>(null);
-  // A command that ends while its sheet is open keeps its status, also when the details opened it.
-  const { tasks, active, groups, tree, background } = useSessionTasks({ session, items, expanded: expanded || open || !pill });
-  useEffect(() => () => useTaskSheets.setState({ [session.id]: undefined }), [session.id]);
-
-  const counts = groups.flatMap(({ name, entries }) => {
-    const count = entries.filter(isActive).length;
-    return count ? [countLabel(count, name)] : [];
+/** A task as it is now, also when its session does not list it any more. */
+function useTask(session: Session, opened: Task) {
+  const { live, tasks, refetch } = useSessionTasks(session);
+  const left = useSessionStore((s) => {
+    const view = s.sessions[session.id];
+    const item = view?.items.find((item) => item.kind === 'activity_status' && item.activityId === opened.key);
+    if (item?.kind === 'activity_status') return item.status;
+    const tool = opened.toolUseId ? view?.items[view.toolIndex[opened.toolUseId]] : undefined;
+    return opened.background && tool ? stepStatus(tool, false, true) : opened.status;
   });
-  const robot = (['blocked', 'running'] as const).find((status) => active.some((entry) => entry.status === status && isSubagent(entry)));
-  const task = selected && (tasks.find(({ key }) => key === selected.key)
-    ?? { ...selected, status: 'unknown' as const });
-  // WorkerStrip shows the active ones.
-  const finishedWorkers = workers.filter(isEndedWorker);
-  counts.unshift(...([['succeeded', 'completed'], ['failed', 'failed'], ['stopped', 'stopped']] as const).flatMap(([outcome, label]) => {
-    const count = finishedWorkers.filter(({ state }) => state === outcome).length;
-    return count ? [`${countLabel(count, 'worker')} ${label}`] : [];
-  }));
-  const showRoster = pill && (finishedWorkers.length > 0 || active.length > 0 || (expanded && groups.some(({ entries }) => entries.length > 0)));
-
-  function toggleRoster() {
-    setExpanded(!expanded);
-  }
-
-  if (!showRoster && !task) return null;
-
-  return (
-    <Dialog modal={false} open={open} onOpenChange={(next) => {
-      if (sheet) useTaskSheets.setState({ [session.id]: { ...sheet, open: next } });
-    }}>
-      {showRoster && (
-        // Reversed, so the roster shows above the summary and still follows it in focus order.
-        // Near-zero shrink weight: the requests above give up their room first, then this shrinks to the
-        // summary (h-7 + pb-2), so the composer stays in view.
-        <div className={`${COLUMN} flex min-h-9 shrink-[0.01] flex-col-reverse items-center pb-2`} onKeyDown={(event) => {
-          if (event.key === 'Escape' && expanded && !open) {
-            event.stopPropagation();
-            summary.current?.focus();
-            toggleRoster();
-          }
-        }}>
-          <Button ref={summary} type="button" variant="glass" size="xs" className="shrink-0 appear"
-            aria-expanded={expanded} aria-controls={expanded ? rosterId : undefined} onClick={toggleRoster}>
-            <span aria-hidden="true">
-              {robot ? <StatusDot status={robot === 'blocked' ? 'blocked' : 'working'} label="" className="size-5!" />
-                : active.some((entry) => entry.status === 'running') ? <Spinner className="text-st-working" /> : active.some(isSubagent) ? <Bot /> : <Terminal />}
-            </span>
-            {counts.length ? counts.join(' · ') : 'Recent tasks'}
-            <ChevronUp className={cn(expanded && 'rotate-180')} />
-          </Button>
-          {expanded && (
-            <div id={rosterId} role="region" aria-label="Thread tasks" className="glass mb-1.5 flex max-h-[min(14rem,32dvh)] w-full max-w-xl flex-col rounded-2xl">
-              <div className="overflow-y-auto overscroll-contain rounded-2xl p-1.5">
-              {finishedWorkers.length > 0 && (
-                <div>
-                  <div className="px-2 py-1 text-sm font-semibold">Workers</div>
-                  <ul aria-label="Workers">
-                    {finishedWorkers.map((worker) => <WorkerRosterRow key={worker.id} sessionId={session.id} worker={worker} />)}
-                  </ul>
-                </div>
-              )}
-              <TaskGroupList sessionId={session.id} groups={groups} headings />
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-      {task && selected && (
-        <TaskSheet key={JSON.stringify([task.key, selected.turnId])} task={task} expectedTurnId={selected.turnId}
-          sessionId={session.id} open={open} restoreFocus={() => {
-          const now = useTaskSheets.getState()[session.id];
-          // Another task took the place of this one, and its sheet has the focus.
-          if (now?.open) return;
-          (now?.opener.isConnected ? now.opener : summary.current)?.focus();
-        }} onStopped={() => {
-          if (task.terminal) void tree.refetch();
-          if (task.background) void background.refetch();
-        }} />
-      )}
-    </Dialog>
-  );
+  const listed = tasks.find(({ key }) => key === opened.key);
+  // Only a subagent of a subagent is in no list while it runs.
+  const gone = !live || opened.terminal || opened.background;
+  const task: Task = listed ?? { ...opened, status: gone && isActive({ status: left }) ? 'unknown' : left };
+  return { task, refetch };
 }
 
-const MIN_SHEET_HEIGHT = 80;
-
-function defaultSheetHeight() {
-  return Math.max(MIN_SHEET_HEIGHT, Math.round(window.innerHeight / currentZoomFactor() / 2));
+/** The commands in the background, at the end of the line that says what the agent does. `idle`: there is no such line. `view`: whose side panel shows them. */
+export function BackgroundCommands({ session, view, idle }: { session: Session; view: string; idle: boolean }) {
+  const { commands } = useSessionTasks(session);
+  if (!commands.length) return null;
+  const chips = commands.map((task) => {
+    const name = taskName(task);
+    return (
+      <Button key={task.key} type="button" variant="secondary" size="xs" className="max-w-60 min-w-0 appear" aria-label={`Background command ${name}`} title={task.agent?.label ?? task.label}
+        onClick={() => usePanelStore.getState().openTask(view, session.id, task)}>
+        <SquareTerminal aria-hidden="true" />
+        <span className="truncate font-mono font-normal">{name}</span>
+      </Button>
+    );
+  });
+  return idle ? (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-4 text-sm text-muted-foreground">In background {chips}</div>
+  ) : chips;
 }
 
-function TaskSheet({ task, expectedTurnId, sessionId, open, restoreFocus, onStopped }: {
-  task: Task;
-  expectedTurnId?: string;
-  sessionId: string;
-  open: boolean;
-  restoreFocus: () => void;
-  onStopped: () => void;
-}) {
+/** A subagent or a command in the background, in the side panel: what it does, and a way to stop it. */
+export function TaskView({ session, task: opened }: { session: Session; task: Task }) {
+  const { task, refetch } = useTask(session, opened);
   const { agent } = task;
-  const content = useRef<HTMLDivElement>(null);
-  const dismissedByPointer = useRef(false);
-  const [height, setHeight] = useState(defaultSheetHeight);
-  const [maxHeight, setMaxHeight] = useState(640);
-  const expandedHeight = useRef(height);
-  const collapsed = height === MIN_SHEET_HEIGHT;
-
-  useLayoutEffect(() => {
-    if (!open) return;
-    const initialHeight = defaultSheetHeight();
-    setHeight(initialHeight);
-    expandedHeight.current = initialHeight;
-    const chat = content.current?.closest<HTMLElement>('[data-slot="chat"]');
-    if (!chat) return;
-    const measure = () => setMaxHeight(Math.max(MIN_SHEET_HEIGHT, chat.clientHeight - 16));
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(chat);
-    return () => observer.disconnect();
-  }, [open]);
-
-  function resize(next: number) {
-    setHeight(next);
-    if (next > MIN_SHEET_HEIGHT) expandedHeight.current = next;
-  }
-
-  const stop = useMutation({
-    mutationFn: () => api.sessionStopTask(sessionId, task.target, task.terminal, task.background, expectedTurnId),
-    onSuccess: onStopped,
+  const call = useSessionStore((s) => {
+    const view = s.sessions[session.id];
+    const item = agent?.agentToolUseId ? view?.items[view.toolIndex[agent.agentToolUseId]] : undefined;
+    return item?.kind === 'tool' ? item : undefined;
   });
-  const turnChanged = agent?.codex && expectedTurnId !== task.turnId;
-  const waitingForTurn = agent?.codex && !expectedTurnId;
+  const stop = useMutation({
+    mutationFn: () => api.sessionStopTask(session.id, task.target, task.terminal, task.background, opened.turnId),
+    onSuccess: refetch,
+  });
+  const running = isActive(task) && !stop.isSuccess;
+  const turnChanged = agent?.codex && opened.turnId !== task.turnId;
+  const waitingForTurn = agent?.codex && !opened.turnId;
+  const model = agent?.model ?? call?.input.model;
+  const facts = [
+    call?.input.subagent_type, typeof model === 'string' && modelLabel(model), !!call?.steps && countLabel(call.steps, 'step'),
+  ].filter((fact) => typeof fact === 'string');
   return (
-    <div className="pointer-events-none absolute inset-0 z-30 overflow-clip">
-      <DialogContent ref={content}
-        className="task-sheet glass pointer-events-auto absolute inset-x-4 bottom-2 flex max-h-[calc(100%-1rem)] flex-col overflow-clip rounded-3xl outline-none"
-        style={{ height: Math.min(height, maxHeight) }}
-        onInteractOutside={(event) => {
-          const { originalEvent } = event.detail;
-          const chat = content.current?.closest('[data-slot="chat"]');
-          const inDetails = event.target instanceof Element && event.target.closest('[data-slot="session-details"]');
-          if (originalEvent.type !== 'pointerdown' || inDetails || (event.target instanceof Node && chat?.contains(event.target))) {
-            event.preventDefault();
-          } else {
-            dismissedByPointer.current = true;
-          }
-        }}
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          if (!dismissedByPointer.current) restoreFocus();
-          dismissedByPointer.current = false;
-        }}>
-        <ResizeHandle side="left" orientation="horizontal" label="Resize task sheet"
-          value={Math.min(height, maxHeight)} min={MIN_SHEET_HEIGHT} max={maxHeight}
-          onChange={resize} onReset={() => resize(defaultSheetHeight())}
-          className="task-sheet-handle h-3!" />
-        <div className="flex shrink-0 items-center justify-between gap-2 px-4 pb-2 pt-4">
-          <div className="min-w-0">
-            <DialogHeader title={<span className="line-clamp-1 break-all">{task.label}</span>} description={stop.isPending ? 'Stopping…' : activityStatusLabel[task.status]} />
-          </div>
-          <div className="flex shrink-0 items-center gap-1">
-            <Button variant="ghost" size="icon-sm" aria-label={collapsed ? 'Expand task sheet' : 'Collapse task sheet'}
-              aria-expanded={!collapsed} onClick={() => setHeight(collapsed ? expandedHeight.current : MIN_SHEET_HEIGHT)}>
-              {collapsed ? <ChevronUp /> : <ChevronDown />}
-            </Button>
-            <DialogClose asChild>
-              <Button variant="ghost" size="icon-sm" aria-label="Close"><X /></Button>
-            </DialogClose>
-          </div>
-        </div>
-        <div hidden={collapsed} className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
-          <div className="flex h-full min-w-0 flex-col gap-3">
-            {isSubagent(task) ? (
-              <SubagentDetail fill sessionId={sessionId} target={task.terminal ? task.target : agent?.agentId}
-                toolUseId={agent?.agentToolUseId} codex={agent?.codex} terminal={task.terminal}
-                running={isActive(task) && !stop.isSuccess} prompt={agent?.prompt} model={agent?.model} detail={agent?.detail} />
-            ) : <BackgroundOutput task={task} sessionId={sessionId} />}
-            {stop.error && <p role="alert" className="break-words text-xs text-destructive">{errMsg(stop.error)}</p>}
-            {isActive(task) && (
-              <Button type="button" className="self-end" variant="outline" size="sm"
-                disabled={stop.isPending || stop.isSuccess || turnChanged || waitingForTurn} onClick={() => stop.mutate()}>
-                {stop.isPending ? <Spinner /> : <Square />}
-                {stop.isPending ? 'Stopping…' : turnChanged ? 'Reopen task to stop' : waitingForTurn ? 'Waiting for turn…' : stop.isSuccess ? 'Stop requested' : 'Stop'}
-              </Button>
-            )}
-          </div>
-        </div>
-      </DialogContent>
+    <div className="flex min-h-0 flex-1 flex-col gap-2 px-3 pb-3">
+      <div className="flex min-h-8 shrink-0 items-center gap-1 px-1 text-xs text-muted-foreground">
+        {facts.length > 0 && <span className="min-w-0 truncate">{facts.join(' · ')} ·</span>}
+        <AgentStatus status={task.status} />
+        <span className="flex-1" />
+        {isActive(task) && (
+          <Button type="button" variant="secondary" size="xs" className="shrink-0"
+            disabled={stop.isPending || stop.isSuccess || turnChanged || waitingForTurn} onClick={() => stop.mutate()}>
+            {stop.isPending ? <Spinner /> : <Square />}
+            {stop.isPending ? 'Stopping…' : turnChanged ? 'Reopen task to stop' : waitingForTurn ? 'Waiting for turn…' : stop.isSuccess ? 'Stop requested' : 'Stop'}
+          </Button>
+        )}
+      </div>
+      {stop.error && <p role="alert" className="px-1 text-xs break-words text-destructive">{errMsg(stop.error)}</p>}
+      {isSubagent(task) ? (
+        <SubagentDetail sessionId={session.id} target={task.terminal ? task.target : agent?.agentId} toolUseId={agent?.agentToolUseId}
+          codex={agent?.codex} terminal={task.terminal} running={running} prompt={agent?.prompt} detail={agent?.detail} />
+      ) : (
+        <div className="min-h-0 flex-1 overflow-y-auto"><BackgroundOutput task={task} sessionId={session.id} /></div>
+      )}
     </div>
   );
+}
+
+/** The state of a task, on its tab. */
+export function TaskIcon({ session, task: opened }: { session: Session; task: Task }) {
+  const { task } = useTask(session, opened);
+  return isSubagent(task) ? <StatusDot status={activityRobot[task.status] ?? 'idle'} label={activityStatusLabel[task.status]} />
+    : <SquareTerminal aria-hidden="true" className="shrink-0" />;
 }
 
 function BackgroundOutput({ task, sessionId }: { task: Task; sessionId: string }) {

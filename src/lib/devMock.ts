@@ -69,7 +69,7 @@ const S = (id: string, project: Pick<Project, 'id' | 'path'>, title: string | nu
 const SESSIONS = [
   // No model set, like a fresh session on the engine default.
   S('s1', P, 'Draw the login flow', 'blocked', { model: null, completed_at: now - 12 * 6e4 }, FIX_LOGIN),
-  S('s2', P, 'Write e2e tests', 'working', { permission_mode: 'accept_edits', created_at: now - 40 * 6e4, working_since: now - 154e3 }, FIX_LOGIN),
+  S('s2', P, 'Write e2e tests', 'working', { permission_mode: 'accept_edits', created_at: now - 40 * 6e4, working_since: now - 154e3, waiting: true }, FIX_LOGIN),
   S('s3', P, 'Split the store', 'idle', { permission_mode: 'bypass', completed_at: now - 17e4 }),
   S('codex-reasoning', P, 'Review store changes', 'idle', { engine: 'codex', model: 'codex-preview', completed_at: now - 3 * 36e5 }),
   S('s6', P, 'Rework the settings page', 'blocked'),
@@ -240,6 +240,31 @@ const extraEvents: Record<string, Record<string, unknown>[]> = {
     t(4, { type: 'tool_result', tool_use_id: 'c-1', is_error: false, content: ' src/stores/useUiStore.ts | 12 ++++++------' }),
     t(5, { type: 'assistant_message', message_id: 'reviewed', blocks: [{ kind: 'text', text: 'The changes of the store are fine.' }] }),
     t(6, { type: 'turn_end', interrupted: false, duration_ms: 42000 }),
+  ],
+  // Its turn is over, while two subagents and two commands go on in the background.
+  s2: [
+    t(1, { ts: now - 40 * 6e4, type: 'session_started', engine: 'claude', model: 'claude-opus-5-5', cwd: FIX_LOGIN.path, permission_mode: 'accept_edits', resumed: false }),
+    t(2, { ts: now - 9 * 6e4, type: 'user_message', text: 'Write e2e tests for the sign-in. Look at how the other flows are tested first.', source: 'app' }),
+    t(3, { ts: now - 9 * 6e4, type: 'assistant_message', message_id: 'e1', blocks: [{ kind: 'text', text: 'Three subagents read the code first, one for each part.' }] }),
+    ...[['agent-1', 'Map the existing e2e helpers', 'Explore'], ['agent-2', 'Find every sign-in route', 'Explore'], ['agent-3', 'Check the token refresh', 'general-purpose']].flatMap(([id, label, kind], index) => [
+      t(4 + index * 2, { ts: now - 8.5 * 6e4, type: 'tool_use', tool_use_id: id, tool: 'Agent', input: { description: label, subagent_type: kind, prompt: `${label}. Read the code, do not change it, and report the files with line numbers.`, model: 'haiku' } }),
+      t(5 + index * 2, { ts: now - 8.5 * 6e4, type: 'activity_status', activity_id: `claude-task:${id}:1`, label, status: 'running', background: true, agent_id: id, agent_tool_use_id: id, task_tool_use_id: id, subagent: true }),
+    ]),
+    t(10, { ts: now - 8.4 * 6e4, type: 'tool_use', tool_use_id: 'a2-1', tool: 'Grep', input: { pattern: 'signIn\\(', path: 'src' }, parent_tool_use_id: 'agent-2' }),
+    t(11, { ts: now - 8.3 * 6e4, type: 'tool_result', tool_use_id: 'a2-1', is_error: false, content: 'src/routes/login.ts:14\nsrc/routes/callback.ts:9', parent_tool_use_id: 'agent-2' }),
+    t(12, { ts: now - 8.2 * 6e4, type: 'assistant_message', message_id: 'a2-m1', parent_tool_use_id: 'agent-2', blocks: [{ kind: 'text', text: 'Two routes call `signIn` so far:\n\n- `src/routes/login.ts:14` starts the redirect.\n- `src/routes/callback.ts:9` exchanges the code.\n\nNext I check the guards that send a user back to the sign-in.' }] }),
+    t(13, { ts: now - 8.1 * 6e4, type: 'tool_use', tool_use_id: 'a2-2', tool: 'Read', input: { file_path: 'src/routes/guard.ts' }, parent_tool_use_id: 'agent-2' }),
+    t(14, { ts: now - 6 * 6e4, type: 'activity_status', activity_id: 'claude-task:agent-1:1', status: 'completed', duration_ms: 142_000, detail: 'The helpers are in `tests/e2e/helpers.ts`.' }),
+    t(15, { ts: now - 5 * 6e4, type: 'assistant_message', message_id: 'e2', blocks: [{ kind: 'text', text: 'The helpers in `tests/e2e/helpers.ts` cover the browser and the sample user. I start the server and the build, so that the first test can run as soon as the other two report.' }] }),
+    ...[['bg-1', 'pnpm dev --port 4173', 'Start the dev server', 'VITE v6.4.1  ready in 412 ms\n\n  ➜  Local:   http://localhost:4173/\n'], ['bg-2', 'pnpm build', 'Build the app', 'vite v6.4.1 building for production...\ntransforming (1204) src/routes/callback.ts\n']].flatMap(([id, command, description, output], index) => [
+      t(16 + index * 4, { ts: now - 5 * 6e4, type: 'tool_use', tool_use_id: id, tool: 'Bash', input: { command, description, run_in_background: true }, live_shell: true }),
+      t(17 + index * 4, { ts: now - 5 * 6e4, type: 'activity_status', activity_id: `claude-task:${id}:1`, label: description, status: 'running', background: true, task_tool_use_id: id }),
+      t(18 + index * 4, { ts: now - 5 * 6e4, type: 'shell_update', tool_use_id: id, status: 'running', background: true, output }),
+      t(19 + index * 4, { ts: now - 5 * 6e4, type: 'tool_result', tool_use_id: id, is_error: false, content: `Command running in background with ID: ${id}` }),
+    ]),
+    t(24, { ts: now - 154e3, type: 'assistant_message', message_id: 'e3', blocks: [{ kind: 'text', text: 'Both run. I go on when the subagents have reported and the build has ended.' }] }),
+    t(25, { ts: now - 154e3, type: 'turn_end', interrupted: false, duration_ms: 386_000 }),
+    t(26, { ts: now - 154e3, type: 'status', state: 'working', waiting: true, kind: null }),
   ],
   // An earlier worker of s3 has ended and woke it, between the starts of the two in WORKERS.
   s3: [
@@ -702,7 +727,7 @@ export function installDevMock() {
           })();
         case 'session_open': {
           const closed = sessionOf(a.id)?.status === 'done';
-          setTimeout(() => emit('session:events', { session_id: a.id, closed, synced: !closed, events: [...(a.id === 's1' ? EVENTS : ['s2', 'wk1', 'wk2'].includes(a.id) ? EVENTS.slice(0, 2) : []), ...(extraEvents[a.id] ?? [])] }), 50);
+          setTimeout(() => emit('session:events', { session_id: a.id, closed, synced: !closed, events: [...(a.id === 's1' ? EVENTS : ['wk1', 'wk2'].includes(a.id) ? EVENTS.slice(0, 2) : []), ...(extraEvents[a.id] ?? [])] }), 50);
           return null;
         }
         case 'session_list_models':
@@ -790,6 +815,9 @@ export function installDevMock() {
           return null;
         case 'orchestration_coordinator':
           return WORKERS.some((worker) => worker.worker_session_id === a.sessionId) ? sessionOf('s3') : null;
+        // Codex has ended its turn and left a server running.
+        case 'session_background_tasks':
+          return a.sessionId === 'codex-reasoning' ? [{ id: 'process-1', label: 'pnpm dev --port 4173' }] : [];
         case 'agent_tree':
           return { terminal: 't1', title: 'herdsman-agent', state: 'live', status: 'blocked', kind: 'permission', progress: null, children: [
             { terminal: 't7', title: 'reviewer', state: 'live', status: 'working', kind: null, progress: 60, children: [] },

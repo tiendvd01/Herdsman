@@ -1,14 +1,15 @@
-import { useId, useState, type ReactNode } from 'react';
-import { ChevronDown } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { PanelRight } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
-import { Kept } from '@/components/ui/kept';
 import { StatusDot } from '@/components/ui/status-dot';
 import { Trace, TraceIcon, TraceLine, TraceTitle } from '@/components/ui/trace';
-import { activityRobot, activityStatusLabel, waitingCalls, type Disclosure } from '@/components/conversation/ActivityTrace';
+import { activityRobot, activityStatusLabel, waitingCalls } from '@/components/conversation/ActivityTrace';
+import { taskOf, terminalTask } from '@/components/conversation/SessionTasks';
 import { useSessionStore, type Item } from '@/stores/useSessionStore';
 import type { ActivityStatus } from '@/lib/types';
+import { useView } from '@/lib/sessions';
 import { cn } from '@/lib/utils';
-import { SubagentDetail } from './SubagentDetail';
+import { usePanelStore } from '@/stores/usePanelStore';
 
 /** The state of an agent in words. Only one that waits for the user or has failed stands out. */
 export function AgentStatus({ status, children = activityStatusLabel[status], className }: { status: ActivityStatus; children?: ReactNode; className?: string }) {
@@ -17,16 +18,15 @@ export function AgentStatus({ status, children = activityStatusLabel[status], cl
     : <span className={cn('shrink-0 text-xs font-normal text-muted-foreground', className)}>{children}</span>;
 }
 
-export function SubagentTrace({ sessionId, agent, disclosure, terminal }: {
+/** A subagent in the conversation. It opens in the side panel. */
+export function SubagentTrace({ sessionId, agent, terminal }: {
   sessionId: string;
   agent: Extract<Item, { kind: 'activity_status' }>;
-  disclosure?: Disclosure;
   terminal?: boolean;
 }) {
-  const id = useId();
-  const [localOpen, setLocalOpen] = useState(false);
-  const open = disclosure?.open ?? localOpen;
-  const setOpen = disclosure?.onOpenChange ?? setLocalOpen;
+  const { view } = useView();
+  const open = () => usePanelStore.getState().openTask(view ?? sessionId, sessionId,
+    terminal ? { ...terminalTask(agent.agentId!, agent.label, agent.status), agent } : taskOf(agent));
   const disconnected = useSessionStore((s) => {
     const session = s.sessions[sessionId];
     return !!(session?.closed || session?.error || session?.syncError);
@@ -47,20 +47,16 @@ export function SubagentTrace({ sessionId, agent, disclosure, terminal }: {
   const running = status === 'running';
   return (
     <Trace className="gap-0">
-      <button type="button" className="py-1.5" aria-expanded={open} aria-controls={id}
-        aria-label={`${agent.label} ${activityStatusLabel[status]}`} onClick={() => setOpen(!open)}>
+      <button type="button" className="py-1.5" aria-label={`${agent.label} ${activityStatusLabel[status]}`} title="Open in the side panel"
+        onClick={open}>
         <TraceLine status={running ? 'running' : undefined}>
           <StatusDot status={activityRobot[status] ?? 'idle'} label="" className="size-6" />
           <TraceTitle className="font-medium whitespace-normal break-words text-foreground">{agent.label}</TraceTitle>
           {facts.length > 0 && <span className="shrink-0 text-xs">{facts.join(' · ')}</span>}
           <AgentStatus status={status} />
-          <TraceIcon><ChevronDown className={cn(open && 'rotate-180')} /></TraceIcon>
+          <TraceIcon><PanelRight /></TraceIcon>
         </TraceLine>
       </button>
-      <div id={id} className="hs-opens" data-open={open || undefined}>
-        <Kept open={open}><div className="pt-2"><SubagentDetail sessionId={sessionId} target={agent.agentId} toolUseId={agent.agentToolUseId}
-          codex={agent.codex} terminal={terminal} running={running || (!!terminal && status === 'idle')} prompt={agent.prompt} model={agent.model} detail={agent.detail} /></div></Kept>
-      </div>
     </Trace>
   );
 }
