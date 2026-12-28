@@ -8,7 +8,7 @@ Herdsman is a desktop app for developers who use Claude or Codex across Git proj
 
 ## Requirements
 
-You need macOS 13.5 or later, on Apple Silicon or Intel, and an account for Claude or Codex. For Linux, see [Linux](#linux).
+You need macOS 13.5 or later, on Apple Silicon or Intel, and an account for Claude or Codex. For Linux, see [Linux](#linux). The Liquid Glass look needs macOS 26; on older versions the window is blurred instead.
 
 ### To run the app
 
@@ -76,12 +76,24 @@ When you start a thread, the React frontend sends a Tauri command to the Rust ba
 
 ## Working with Herdsman
 
-1. **Open a project.** Choose **Projects** on the left to see every project that you saved, and **Add project** there to add a local Git repository. Choosing a project opens it as a tab in the title bar, and the sidebar lists the threads of the selected one.
-2. **Start a thread.** A thread is a conversation with an agent. Choose **New thread**, describe the task, and send it to Claude or Codex. The agent works in the project folder, or in a new Git worktree when you want to work in parallel. The app fetches the default branch and names the new branch after your message. The settings of a project hold the instructions for these names, whether its threads start in a new worktree, and when worktrees that are no longer needed are deleted. A thread whose worktree was deleted gets it back when you continue it. You can respond to permission requests and answer the questions of the agent as it works.
+1. **Open a project.** Choose **Projects** on the left to see every project that you saved, and **Add project** there to add a local folder. Worktrees and diffs need a Git repository. Choosing a project opens it as a tab in the title bar, and the sidebar lists the threads of the selected one. Closing the tab stops the agents of the project, after asking, and keeps its threads.
+2. **Start a thread.** A thread is a conversation with an agent. Choose **New thread**, describe the task, and send it to Claude or Codex. The agent works in the project folder, or in a Git worktree when you want to work in parallel, as you choose below the message box. The app fetches the default branch and names the new branch after your message. The settings of a project hold the instructions for these names, whether its threads start in a new worktree, and when worktrees that are no longer needed are deleted. A thread whose worktree was deleted gets it back when you continue it. You can respond to permission requests and answer the questions of the agent as it works. A message that you send meanwhile steers the running turn, and `Cmd+Return` queues it for after the turn.
 3. **Keep an eye on the thread.** **Thread details**, at the top right of the conversation, shows its actions, its branch with the pull request and what is not committed or pushed, a way to switch the branch of the project folder, the plan of the agent, its workers, subagents and side chats, the terminals of its folder, and the limits of the account. It also opens that folder in Zed. The button above it hides and shows it. In a narrow window it opens over the conversation instead. Choose a worker or a subagent there to follow it in the side panel beside the thread. Right-click it for more, such as deleting a worker that has ended together with its worktree and branch. The row of the thread in the sidebar tells how many of its workers run and whether one waits for you.
 4. **Run the commands of the project.** Choose **Add action** in the thread details, or above the conversation while they are hidden, to save a command, such as a dev server or the tests. It runs in a terminal of the thread’s folder. An action can also run automatically in each new worktree, for example to install dependencies.
 5. **Review the result.** Open changed files, inspect diffs and commit history, or use the terminal of the thread’s folder. You can edit a file in the side panel, and with **Vim keys in the file editor** under **Settings → Keyboard Shortcuts** you do so as in Vim.
 6. **Pick up where you left off.** A thread that you settle stays in the sidebar under **Settled**. Look there or in the Command Palette for an earlier thread and continue its conversation. **Delete thread** in the context menu of a row deletes one for good.
+
+### Other screens
+
+| Screen | What it is for |
+| --- | --- |
+| **Pull Requests**, **Issues** | Read, comment on, and review what is on GitHub, merge a pull request, or add an item to a thread. They need the [GitHub CLI](#optional-tools). |
+| **Notes** | Questions and answers that Claude writes about a passage, an answer, or your own text. They come back for review when you are about to forget them. |
+| **Skills**, **MCP** | Choose the skills and the MCP servers for new Claude threads of a project, and edit the skills. |
+| **Dashboard** | The tokens that your threads used, by model and project, and the limits of your accounts. |
+| **HC Terminals**, **Resources** | The open terminals of `hc`, and the agent sessions with the processor time and the memory that they use, where you can stop them. |
+
+**Settings → Appearance** has the theme, the fonts, and how much of the desktop shows through the window. The themes are Light, Dark, Graphite, Midnight, and Sand, and you can add your own as a JSON file.
 
 ### Without the mouse
 
@@ -133,7 +145,7 @@ pnpm tauri dev
 
 The desktop dev command and the installed app use the same Herdsman data and terminals. Both honor `HERDSMAN_DATA_DIR` when set. Data created by the former isolated development app stays in its original location.
 
-To work on the frontend by itself, run `pnpm dev` and open `http://localhost:1420`.
+To work on the frontend by itself, run `pnpm dev` and open `http://localhost:1420/?mock`, which shows it with sample data.
 
 ## Testing and packaging
 
@@ -163,3 +175,4 @@ To publish an update, set the repository secret `TAURI_SIGNING_PRIVATE_KEY` to t
 | [`src-tauri/`](src-tauri/) | Rust backend, Tauri configuration, and SQLite migrations |
 | [`sidecar/`](sidecar/) | Node.js process that runs agent sessions |
 | [`tests/unit/`](tests/unit/) | Frontend tests using Vitest and React Testing Library |
+| [`openspec/`](openspec/) | Specs of how the app behaves, and the changes to them |
