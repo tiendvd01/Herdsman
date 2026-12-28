@@ -46,7 +46,7 @@ Button.displayName = 'Button';
 export function Kbd({ className, ...props }: React.HTMLAttributes<HTMLElement>) {
   return (
     <kbd
-      className={cn('inline-flex h-5 items-center rounded-[6px] bg-secondary px-1.5 text-[11px] font-medium leading-none text-muted-foreground', className)}
+      className={cn('inline-flex h-5 items-center rounded-[6px] bg-secondary px-1.5 text-[11px] font-medium leading-none text-foreground/85', className)}
       {...props}
     />
   );
