@@ -3,7 +3,7 @@ import { isTauri } from '@tauri-apps/api/core';
 import { useUiStore, type Theme } from '@/stores/useUiStore';
 import { fontStack } from '@/lib/fonts';
 import { IS_MAC } from '@/lib/platform';
-import { useWindowAppearance } from '@/lib/windowGlass';
+import { useWindowAppearance, useWindowBlur } from '@/lib/windowGlass';
 import { useThemeFiles } from '@/theme/files';
 import { applyTheme } from '@/theme/apply';
 import { buildCatalog, pickTheme, type ThemeCatalog } from '@/theme/catalog';
@@ -129,6 +129,7 @@ function useFaviconEffect() {
 
 export function useAppearanceEffect() {
   useWindowAppearance(useUiStore((s) => s.theme));
+  useWindowBlur(useUiStore((s) => s.backgroundBlur));
   useThemeEffect();
   useFaviconEffect();
   const uiFont = useUiStore((s) => s.uiFont);

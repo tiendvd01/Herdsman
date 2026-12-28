@@ -363,10 +363,7 @@ describe('SettingsDialog', () => {
       });
       expect(useUiStore.getState().theme).toBe('system');
       expect(useUiStore.getState().windowTransparency).toBeNull();
-      expect(useUiStore.getState()).not.toHaveProperty('backgroundBlur');
-
-      render(<SettingsDialog />);
-      expect(screen.queryByRole('slider', { name: 'Background blur' })).toBeNull();
+      expect(useUiStore.getState().backgroundBlur).toBeNull();
     } finally {
       await act(async () => {
         localStorage.setItem(key, previous);
@@ -588,6 +585,23 @@ describe('SettingsDialog', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Reset window transparency' }));
       expect(useUiStore.getState().windowTransparency).toBeNull();
       expect(slider.getAttribute('aria-valuetext')).toBe('34%');
+    } finally {
+      act(() => useUiStore.setState(previous));
+    }
+  });
+
+  it('starts at the blur of macOS, keeps a chosen one and resets it', () => {
+    const previous = useUiStore.getState();
+    try {
+      act(() => useUiStore.setState({ backgroundBlur: null }));
+      render(<SettingsDialog />);
+      const slider = screen.getByRole('slider', { name: 'Background blur' });
+      expect(slider.getAttribute('aria-valuetext')).toBe('25%');
+      fireEvent.change(slider, { target: { value: '0' } });
+      expect(slider.getAttribute('aria-valuetext')).toBe('0%');
+      expect(JSON.parse(localStorage.getItem('herdsman-ui')!).state.backgroundBlur).toBe(0);
+      fireEvent.click(screen.getByRole('button', { name: 'Reset background blur' }));
+      expect(useUiStore.getState().backgroundBlur).toBeNull();
     } finally {
       act(() => useUiStore.setState(previous));
     }

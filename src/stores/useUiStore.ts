@@ -139,6 +139,8 @@ interface UiState {
   codeFontSize: number | null;
   /** How far the desktop shows through the window, in percent; null for what the theme says. */
   windowTransparency: number | null;
+  /** How soft the desktop behind the window is, in percent; null for the blur of macOS. */
+  backgroundBlur: number | null;
   /** The editor of a file has the keys of Vim. */
   vimMode: boolean;
   setVimMode: (vimMode: boolean) => void;
@@ -194,6 +196,7 @@ interface UiState {
   setCodeFont: (id: string) => void;
   setCodeFontSize: (size: number | null) => void;
   setWindowTransparency: (percent: number | null) => void;
+  setBackgroundBlur: (percent: number | null) => void;
   setCompletionNotifications: (enabled: boolean) => void;
   setCompletionSound: (enabled: boolean) => void;
   setGitHubAccount: (account: string | null) => void;
@@ -293,6 +296,7 @@ export const useUiStore = create<UiState>()(
       codeFont: DEFAULT_FONT.code,
       codeFontSize: null,
       windowTransparency: null,
+      backgroundBlur: null,
       vimMode: false,
       completionNotifications: true,
       completionSound: true,
@@ -338,6 +342,7 @@ export const useUiStore = create<UiState>()(
       setCodeFont: (codeFont) => set({ codeFont }),
       setCodeFontSize: (size) => set({ codeFontSize: normalizeCodeFontSize(size) }),
       setWindowTransparency: (windowTransparency) => set({ windowTransparency }),
+      setBackgroundBlur: (backgroundBlur) => set({ backgroundBlur }),
       setVimMode: (vimMode) => set({ vimMode }),
       setCompletionNotifications: (completionNotifications) => set({ completionNotifications }),
       setCompletionSound: (completionSound) => set({ completionSound }),
@@ -413,6 +418,7 @@ export const useUiStore = create<UiState>()(
         codeFont: s.codeFont,
         codeFontSize: s.codeFontSize,
         windowTransparency: s.windowTransparency,
+        backgroundBlur: s.backgroundBlur,
         vimMode: s.vimMode,
         completionNotifications: s.completionNotifications,
         completionSound: s.completionSound,

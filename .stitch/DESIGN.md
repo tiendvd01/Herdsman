@@ -117,7 +117,7 @@ Spacing follows a compact 3.6px step and type sits at 12 to 13px, so a lot of in
 
 ## 2. Themes, Colors & Roles
 
-There are five built-in themes, and the user can add files of their own. A theme is a tint of the window (`ground`), a tint of the glass (`pane`) and an accent (`primary`, `primary_top`, `tint`). The states never change with it. The user can set the transparency of the window in Settings → Appearance, which replaces that of `ground` in every theme.
+There are five built-in themes, and the user can add files of their own. A theme is a tint of the window (`ground`), a tint of the glass (`pane`) and an accent (`primary`, `primary_top`, `tint`). The states never change with it. The user can set the transparency of the window in Settings → Appearance, which replaces that of `ground` in every theme, and the blur of the desktop behind it.
 
 | Theme | Look |
 | --- | --- |
