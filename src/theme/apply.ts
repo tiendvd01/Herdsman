@@ -9,5 +9,4 @@ export function applyTheme(theme: ResolvedTheme, root: HTMLElement = document.do
   for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v);
   applied = new Set(Object.keys(vars));
   root.classList.toggle('dark', theme.appearance === 'dark');
-  root.classList.remove('paper');
 }

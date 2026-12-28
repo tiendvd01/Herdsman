@@ -220,7 +220,7 @@ export function CommandDialog() {
               : document.querySelector<HTMLElement>('main');
             destination?.focus({ preventScroll: true });
           }}
-          className="command-palette fixed inset-x-0 top-[min(12%,120px)] z-50 mx-auto flex max-h-[82%] w-[min(600px,calc(100%-32px))] flex-col overflow-hidden rounded-xl border-[1.5px] border-edge bg-surface shadow-sm focus:outline-none"
+          className="command-palette glass fixed inset-x-0 top-[min(12%,120px)] z-50 mx-auto flex max-h-[82%] w-[min(600px,calc(100%-32px))] flex-col overflow-hidden rounded-3xl focus:outline-none"
         >
           <D.Title className="sr-only">{fileMode ? 'Quick Open File' : 'Command menu'}</D.Title>
           {fileMode
@@ -482,7 +482,7 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
   return (
     <>
       {/* The ink line shows that the field has the focus. */}
-      <div className="flex h-13 shrink-0 items-center gap-2 border-b-[1.5px] border-border pr-3 pl-4 has-[input:focus]:border-edge">
+      <div className="flex h-13 shrink-0 items-center gap-2 border-border pr-3 pl-4">
         <Search aria-hidden="true" className="size-4.5 shrink-0" />
         <input
           ref={inputRef}
@@ -514,7 +514,7 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
         <Button variant="ghost" size="xs" className="shrink-0 px-1" onClick={close}><Kbd>Esc</Kbd></Button>
       </div>
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-code px-3 py-2">
-        <div role="group" aria-label="Result category" className="flex max-w-full gap-0.5 overflow-x-auto rounded-md border-[1.5px] border-edge p-0.5">
+        <div role="group" aria-label="Result category" className="flex max-w-full gap-0.5 overflow-x-auto rounded-md p-0.5">
           {CATEGORIES.map((item) => (
             <Button key={item} variant={category === item ? 'secondary' : 'ghost'} size="xs" aria-pressed={category === item}
               onClick={() => { setCategory(item); setActiveKey(undefined); }}
@@ -544,7 +544,7 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
           lastGroup = e.group;
           return (
             <div key={e.key} role="presentation" className="flex flex-col">
-              {header ? <span aria-hidden="true" className="border-x-[1.5px] border-transparent px-2 pt-3 pb-1 text-xs font-semibold text-muted-foreground">{e.group}</span> : null}
+              {header ? <span aria-hidden="true" className="px-2 pt-3 pb-1 text-xs font-semibold text-muted-foreground">{e.group}</span> : null}
               <button
                 type="button"
                 role="option"
@@ -554,8 +554,8 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
                 data-active={i === selectedIndex}
                 onMouseMove={() => setActiveKey(e.key)}
                 onClick={() => pick(e)}
-                className={cn('flex min-h-8.5 items-center gap-2 rounded-md border-[1.5px] border-transparent px-2 py-1 text-left text-sm font-medium',
-                  i === selectedIndex && 'border-edge bg-selected font-semibold')}
+                className={cn('flex min-h-8.5 items-center gap-2 rounded-md px-2 py-1 text-left text-sm font-medium',
+                  i === selectedIndex && 'bg-selected font-semibold')}
               >
                 {e.node}
                 {e.kbd ? <Kbd className="shrink-0">{e.kbd}</Kbd> : i === selectedIndex && <Kbd aria-hidden="true" className="shrink-0">↵</Kbd>}

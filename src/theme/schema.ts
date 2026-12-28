@@ -3,7 +3,7 @@ import { isHex, isHexA, luminance } from './color.ts';
 import { ALPHA_ROLES, ROLE_KEYS } from './roles.ts';
 
 export const MAX_THEME_BYTES = 256 * 1024;
-export const BUILTIN_IDS = ['light', 'paper', 'dark'] as const;
+export const BUILTIN_IDS = ['light', 'sand', 'dark', 'graphite', 'midnight'] as const;
 
 export interface ParsedTheme {
   id: string;
@@ -62,7 +62,7 @@ export function parseThemeFile(file: string, text: string, source: 'builtin' | '
   }
   if (source === 'custom') {
     const clash = (s: string) => (BUILTIN_IDS as readonly string[]).includes(s.toLowerCase());
-    if (clash(id) || clash(name)) return fail(file, 'name is already used by a built-in theme (light, paper, dark)', 'name');
+    if (clash(id) || clash(name)) return fail(file, `name is already used by a built-in theme (${BUILTIN_IDS.join(', ')})`, 'name');
   }
 
   const colors: Record<string, string> = {};

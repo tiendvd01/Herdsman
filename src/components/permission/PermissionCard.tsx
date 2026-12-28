@@ -89,8 +89,8 @@ export function PermissionCard({ sessionId, req, agentName = 'Agent', focusSessi
     // Keeps a card that fills the pane off the header line. A low window needs that room for the text of the request.
     <div ref={cardRef} className={`${COLUMN} pb-3 appear [@media(min-height:30rem)]:first:pt-2`} role="alertdialog" aria-label={askTitle(agentName, req.tool, call.name)}>
       {/* Clip, not hidden: hidden would make this the scroll box of the sticky buttons. */}
-      <div data-slot="confirmation" className="overflow-clip rounded-lg border-[1.5px] border-edge bg-background shadow-sm">
-        <ItemContent className="flex-row flex-wrap items-center gap-x-2 gap-y-1 border-b-[1.5px] border-edge bg-attention px-3 py-1.5 text-attention-foreground [--edge:var(--attention-foreground)] [--ground:var(--attention)]">
+      <div data-slot="confirmation" className="overflow-clip rounded-lg bg-background shadow-sm">
+        <ItemContent className="flex-row flex-wrap items-center gap-x-2 gap-y-1 bg-attention px-3 py-1.5 text-attention-foreground [--edge:var(--attention-foreground)] [--ground:var(--attention)]">
           <ItemTitle className="line-clamp-none flex min-w-0 flex-auto text-base font-semibold">
             <StatusDot status="blocked" label="" className="size-6" />
             <span className="min-w-0 break-words">{askTitle(agentName, req.tool, call.name)}</span>

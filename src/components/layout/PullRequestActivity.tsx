@@ -319,7 +319,7 @@ export function PullRequestTimeline({ query, account, repository, number, commen
   ].sort(byDate);
   return (
     <section aria-labelledby="pr-timeline-title" className="flex min-w-0 flex-col gap-3">
-      <h3 id="pr-timeline-title" className="flex items-center gap-2 font-display text-[15px] font-extrabold"><MessageSquareText aria-hidden="true" className="size-4" />Activity</h3>
+      <h3 id="pr-timeline-title" className="flex items-center gap-2 text-sm font-bold"><MessageSquareText aria-hidden="true" className="size-4" />Activity</h3>
       <SectionMessage query={query}>
         {activity?.threads.error && <PartMessage error={activity.threads.error} />}
         {activity?.reviews.error && <PartMessage error={activity.reviews.error} />}
@@ -346,7 +346,7 @@ export function PullRequestTimeline({ query, account, repository, number, commen
 export function PullRequestDescription({ query, body }: { query: ActivityQuery; body?: string }) {
   return (
     <section aria-labelledby="pr-description-title" className="flex min-w-0 flex-col gap-3">
-      <h3 id="pr-description-title" className="flex items-center gap-2 font-display text-[15px] font-extrabold"><FileText aria-hidden="true" className="size-4" />Description</h3>
+      <h3 id="pr-description-title" className="flex items-center gap-2 text-sm font-bold"><FileText aria-hidden="true" className="size-4" />Description</h3>
       <SectionMessage query={query} loading={query.isPending && body === undefined}>
         {body !== undefined && (body.trim()
           ? <GitHubDetailMarkdown body={body} />

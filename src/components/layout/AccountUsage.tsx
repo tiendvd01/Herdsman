@@ -83,7 +83,7 @@ export function AccountUsage() {
 
   return (
     <Tooltip side="top" align="end" onOpenChange={(open) => { if (open) refresh(); }}
-      contentClassName="max-h-(--radix-tooltip-content-available-height) w-64 overflow-y-auto rounded-lg border-[1.5px] border-edge bg-popover p-3 text-sm text-popover-foreground shadow-sm"
+      contentClassName="w-64 rounded-2xl p-3.5 text-sm"
       content={
         <div className="flex flex-col divide-y divide-border">
           {providers.map((provider) => <AccountLimits key={provider.id} provider={provider} />)}

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
+import { isTauri } from '@tauri-apps/api/core';
 import { useUiStore, type Theme } from '@/stores/useUiStore';
 import { fontStack } from '@/lib/fonts';
+import { IS_MAC } from '@/lib/platform';
 import { useThemeFiles } from '@/theme/files';
 import { applyTheme } from '@/theme/apply';
 import { buildCatalog, pickTheme, type ThemeCatalog } from '@/theme/catalog';
@@ -82,8 +84,9 @@ function writeCache(t: ResolvedTheme) {
   }
 }
 
-/** Synchronous first paint (before React): cached theme of the chosen id, else the built-in one. */
+/** Synchronous first paint (before React), with the desktop behind it in the app: cached theme of the chosen id, else the built-in one. */
 export function bootTheme() {
+  if (IS_MAC && isTauri()) document.documentElement.dataset.window = 'clear';
   const { theme: mode, lightTheme, darkTheme } = useUiStore.getState();
   const dark = isDarkMode(mode, darkMql()?.matches ?? false);
   const id = dark ? darkTheme : lightTheme;
@@ -126,5 +129,5 @@ export function useAppearanceEffect() {
 /** Current interface font stack, for renderers that need a literal family name (Mermaid, charts). */
 export function currentFontSans(): string {
   const v = getComputedStyle(document.documentElement).getPropertyValue('--font-sans').trim();
-  return v || "'Geist', system-ui, sans-serif";
+  return v || 'system-ui, sans-serif';
 }

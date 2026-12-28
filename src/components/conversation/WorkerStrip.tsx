@@ -43,9 +43,9 @@ export function WorkerStrip({ sessionId, workers }: { sessionId: string; workers
   if (!active.length) return null;
   return (
     <section aria-label="Active workers" className={`${COLUMN} pb-2 appear`}>
-      <div className="rounded-lg border-[1.5px] border-edge bg-code">
+      <div className="rounded-lg bg-code">
         <div className="flex h-9 items-center justify-between px-3">
-          <span className="font-display text-[15px] font-extrabold">Workers</span>
+          <span className="text-sm font-bold">Workers</span>
           <span className="text-xs text-muted-foreground">{active.length} / {WORKER_LIMIT} active</span>
         </div>
         <div className="max-h-56 overflow-y-auto border-t border-border"><ActiveWorkers sessionId={sessionId} workers={active} /></div>

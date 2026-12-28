@@ -263,7 +263,7 @@ export function SearchList<T>({ label, listLabel, placeholder, value, invalid, h
           {shown.map(({ key, label, note, icon: Icon, value }, index) => (
             <li key={key} id={`${id}-${index}`} role="option" aria-selected={index === active} title={label}
               onMouseDown={(event) => event.preventDefault()} onClick={() => onPick(value)}
-              className="flex cursor-pointer items-center gap-2 rounded-sm border-[1.5px] border-transparent px-2 py-1 text-sm hover:bg-accent aria-selected:border-edge aria-selected:bg-selected">
+              className="flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-sm hover:bg-accent aria-selected:bg-selected">
               <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
               <span className="min-w-0 flex-1 truncate">{label}</span>
               {note && <span className="max-w-32 shrink-0 truncate text-xs text-muted-foreground">{note}</span>}

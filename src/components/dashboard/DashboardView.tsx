@@ -30,10 +30,10 @@ const exact = new Intl.NumberFormat('en');
 const percent = (share: number) => `${Math.round(share * 100)}%`;
 const HOUR_LABEL = new Intl.DateTimeFormat('en', { weekday: 'short', hour: 'numeric' });
 const DAY_LABEL = new Intl.DateTimeFormat('en', { weekday: 'short', month: 'short', day: 'numeric' });
-const SEGMENTED = 'inline-flex gap-0.5 rounded-md border-[1.5px] border-edge bg-code p-0.5';
+const SEGMENTED = 'inline-flex gap-0.5 rounded-md bg-code p-0.5';
 const SEGMENT = 'flex h-7 items-center px-3 text-xs font-medium text-foreground hover:bg-accent aria-checked:font-semibold';
 const CARD = 'flex min-w-0 flex-col gap-3 rounded-lg border border-border bg-card p-4';
-const CARD_TITLE = 'font-display text-[15px] font-extrabold';
+const CARD_TITLE = 'text-sm font-bold';
 
 /** A compact number for the eye, the exact one for the pointer and for screen readers. */
 function Count({ value }: { value: number }) {
@@ -177,7 +177,7 @@ function Tokens({ summary, period, nameOf, colors }: { summary: UsageSummary; pe
           ].map(({ label, value, size }) => (
             <div key={label} className="contents">
               <dt className="text-xs text-muted-foreground">{label}</dt>
-              <dd className={cn('font-display font-extrabold', size)}>{value}</dd>
+              <dd className={cn('font-bold', size)}>{value}</dd>
             </div>
           ))}
         </dl>

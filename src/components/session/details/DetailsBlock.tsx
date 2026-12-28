@@ -9,7 +9,7 @@ export function DetailsBlock({ title, aside, children }: { title: string; aside?
   return (
     <section aria-label={title} className="px-1 pt-1 pb-1.5">
       <div className="flex h-8 items-center justify-between gap-2 px-2">
-        <h2 className="font-display text-[15px] font-extrabold">{title}</h2>
+        <h2 className="text-sm font-bold">{title}</h2>
         <span className="flex min-w-0 shrink-0 items-center text-xs text-muted-foreground tabular-nums">{aside}</span>
       </div>
       {children}

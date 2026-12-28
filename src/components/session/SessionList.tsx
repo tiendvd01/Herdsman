@@ -29,7 +29,7 @@ function useGlide() {
   useEffect(() => { mounted.current = true; }, []);
   return (id: string) => ({
     // In the colour of the sidebar, so that the text of a row does not mix with what it passes.
-    className: 'bg-sidebar', layout: 'position', layoutId: id, initial: mounted.current && { opacity: 0 }, animate: { opacity: 1 },
+    layout: 'position', layoutId: id, initial: mounted.current && { opacity: 0 }, animate: { opacity: 1 },
     // Slower than a panel and soft at both ends, as the way to another shelf can be long.
     transition: { duration: reduced ? 0 : 0.3, ease: [0.4, 0, 0.2, 1] },
   } as const);
@@ -97,7 +97,7 @@ export function SessionList({ project, pulls }: { project: Project; pulls?: Proj
           {rows.map((chat) => (
             <motion.li key={chat} {...glide(chat)}><NewSessionRow projectId={project.id} chat={chat} onView={chat === onViewChat} /></motion.li>
           ))}
-          {rows.length > 0 && listed.length > 0 && <li aria-hidden="true" className="mx-2 my-1 h-px bg-sidebar-border/60" />}
+          {rows.length > 0 && listed.length > 0 && <li aria-hidden="true" className="mx-2 my-1 h-px bg-border" />}
           {listed.map(groupItem)}
         </ul>
         {working.length > 0 && (
@@ -130,7 +130,7 @@ function Shelf({ label, count, open, onToggle, list, className, glide, children,
   return (
     <div className={cn('flex flex-col gap-0.5 pt-2', className)}>
       <motion.button {...glide(list)} type="button" data-row="" aria-expanded={open} aria-controls={list} onClick={onToggle}
-        className="flex h-7 items-center gap-1.5 rounded-md bg-sidebar px-2 text-xs font-medium text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sidebar-ring">
+        className="flex h-7 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring">
         <ChevronRight aria-hidden="true" className={cn('size-3.5', open && 'rotate-90')} />
         {label}{' '}
         <Count className="ml-auto">{count}</Count>

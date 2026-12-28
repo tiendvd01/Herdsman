@@ -114,8 +114,8 @@ function Stage({ svg, onClose }: { svg: string; onClose: () => void }) {
   const px = dims.current.fit * view.scale;
   return (
     <>
-      <div className="flex items-center justify-between gap-2 border-b-[1.5px] border-edge px-3 py-2" onKeyDown={onKeyDown}>
-        <D.Title className="font-display text-lg font-extrabold">Mermaid diagram</D.Title>
+      <div className="flex items-center justify-between gap-2 px-3 py-2" onKeyDown={onKeyDown}>
+        <D.Title className="text-lg font-bold">Mermaid diagram</D.Title>
         <div className="flex items-center gap-1">
           <Button variant="ghost" size="icon" aria-label="Zoom out" disabled={view.scale <= MIN_SCALE} onClick={() => zoom(1 / ZOOM_FACTOR)}>
             <Minus />
@@ -179,7 +179,7 @@ export function MermaidViewer({ svg, open, onOpenChange }: { svg: string; open: 
         <D.Content
           data-testid="mermaid-viewer"
           aria-describedby={undefined}
-          className="fixed inset-x-0 inset-y-4 z-50 mx-auto flex w-4/5 flex-col overflow-hidden rounded-xl border-[1.5px] border-edge bg-popover shadow-sm focus:outline-none"
+          className="glass fixed inset-x-0 inset-y-4 z-50 mx-auto flex w-4/5 flex-col overflow-hidden rounded-3xl focus:outline-none"
         >
           <Stage svg={svg} onClose={() => onOpenChange(false)} />
         </D.Content>

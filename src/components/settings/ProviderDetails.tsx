@@ -24,7 +24,7 @@ import { Row } from './Row';
 type Status = UseQueryResult<ProviderStatus>;
 
 const SECTION = 'flex flex-col gap-4 border-t border-border py-4';
-const TITLE = 'font-display text-[15px] font-extrabold';
+const TITLE = 'text-sm font-bold';
 const HINT = 'text-xs text-muted-foreground';
 
 export function ProviderDetails({ provider, status, onRemoved }: { provider: Provider; status: Status; onRemoved: () => void }) {
@@ -34,7 +34,7 @@ export function ProviderDetails({ provider, status, onRemoved }: { provider: Pro
   const builtIn = id === engine;
   return (
     <article aria-labelledby={titleId}>
-      <h3 id={titleId} className="flex items-center gap-2 pb-3 font-display text-[17px] font-extrabold">
+      <h3 id={titleId} className="flex items-center gap-2 pb-3 text-lg font-bold">
         <span aria-hidden="true" className="flex"><EngineIcon engine={engine} provider={id} tooltip={false} className="size-5" /></span>
         <span className="min-w-0 wrap-anywhere">{name}</span>
       </h3>
@@ -250,7 +250,7 @@ function AgentForm({ provider: { id, engine, home, binary, args, env }, status: 
             <Label htmlFor={`${inputId}-args`} className="font-semibold">Arguments</Label>
             <textarea id={`${inputId}-args`} aria-describedby={`${inputId}-args-hint`} rows={3} spellCheck={false}
               value={draft.args ?? args.join('\n')} onChange={(event) => edit({ args: event.target.value })}
-              className="rounded-md border-[1.5px] border-input bg-code px-3 py-2 font-mono text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50" />
+              className="rounded-md bg-code px-3 py-2 font-mono text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50" />
             <p id={`${inputId}-args-hint`} className={HINT}>One argument in each line. What a thread sets itself, such as its mode, wins over them.</p>
           </div>
           <KeyValueRows allowPlain label="Environment variables" keyLabel="Variable" onChange={(env) => edit({ env })}

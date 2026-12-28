@@ -12,7 +12,7 @@ import { ResourceUsage } from './ResourceUsage';
 import { UpdateButton } from './UpdateButton';
 import { version } from '../../../src-tauri/tauri.conf.json';
 
-const divider = <span aria-hidden="true" className="mx-1 h-3.5 w-px shrink-0 bg-edge/30 first:hidden" />;
+const divider = <span aria-hidden="true" className="mx-1 h-3.5 w-px shrink-0 bg-border first:hidden" />;
 
 /** The robot of the state and how many sessions have it; the words are in the tooltip and for screen readers. */
 function SessionCount({ status, count, text }: { status: 'working' | 'waiting' | 'blocked'; count: number; text: string }) {
@@ -57,8 +57,8 @@ export function StatusBar({ folder }: { folder: Parameters<typeof openInRex>[0] 
             {/* The dot says the state; the words are in the tooltip and for screen readers. */}
             <span tabIndex={0} aria-live="polite"
               className="inline-flex items-center gap-1.5 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              <span aria-hidden="true" className={cn('size-2.5 rounded-full border-[1.5px] border-edge transition-colors motion-reduce:transition-none',
-                isError || (data && !connected) ? 'bg-failed' : connected ? 'bg-success' : 'bg-background')} />
+              <span aria-hidden="true" className={cn('size-2 rounded-full transition-colors motion-reduce:transition-none',
+                isError || (data && !connected) ? 'bg-failed' : connected ? 'bg-success' : 'bg-st-idle')} />
               <span aria-hidden="true">hc</span>
               <span className="sr-only">{label}</span>
             </span>
@@ -77,7 +77,7 @@ export function StatusBar({ folder }: { folder: Parameters<typeof openInRex>[0] 
           {divider}
           <AccountUsage />
           <Tooltip side="top" content="Terminal">
-            <Button variant="muted" size="icon-sm" className="shrink-0 hover:bg-background/60" aria-label="Terminal" onClick={() => openInRex(folder)}>
+            <Button variant="muted" size="icon-sm" className="shrink-0" aria-label="Terminal" onClick={() => openInRex(folder)}>
               <SquareTerminal aria-hidden="true" />
             </Button>
           </Tooltip>
@@ -85,7 +85,7 @@ export function StatusBar({ folder }: { folder: Parameters<typeof openInRex>[0] 
           <span className="shrink-0 tabular-nums text-muted-foreground">v{version}</span>
           {update && (
             <Tooltip content={`Herdsman v${update.version} is ${step === 'ready' ? 'ready to install' : 'available'}`}>
-              <UpdateButton variant="ghost" size="xs" className="shrink-0 hover:bg-background/60" />
+              <UpdateButton variant="ghost" size="xs" className="shrink-0" />
             </Tooltip>
           )}
         </div>

@@ -58,7 +58,7 @@ export function useGitHubItem<Item extends IssueItem | PullItem>(account: string
 
 export type Control<Item extends IssueItem | PullItem> = ReturnType<typeof useGitHubItem<Item>>;
 
-export const textarea = 'w-full min-w-0 rounded-md border-[1.5px] border-input bg-code px-3 py-1.5 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
+export const textarea = 'w-full min-w-0 rounded-md bg-code px-3 py-1.5 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
 
 const mergeMethods = [
   { method: 'SQUASH', label: 'Squash and merge', allowed: 'squashMergeAllowed' },

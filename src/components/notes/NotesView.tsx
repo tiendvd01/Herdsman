@@ -40,8 +40,8 @@ export function NotesView() {
   const row = (note: Note) => (
     <li key={note.id}>
       <button type="button" aria-current={note === selected ? 'true' : undefined} onClick={() => setChosen(keyOf(note))}
-        className={cn('w-full cursor-pointer rounded-md border-[1.5px] border-transparent px-2 py-1.5 text-left text-sm font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-          note === selected && 'border-edge bg-selected font-semibold hover:bg-selected')}>
+        className={cn('w-full cursor-pointer rounded-md px-2 py-1.5 text-left text-sm font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          note === selected && 'bg-selected font-semibold hover:bg-selected')}>
         <span className="line-clamp-2 wrap-anywhere">{note.question.replace(/`|\*\*/g, '')}</span>
         {!due.includes(note) && <span className="block text-xs font-normal text-muted-foreground">Review {dueLabel(note.dueAt)}</span>}
       </button>

@@ -89,7 +89,7 @@ function CommentField({ comment, onSave, onClose, onSend, sendLabel, canSend, fo
       }}>
       <textarea aria-label="Comment on cited passage" placeholder="Add an optional comment…" rows={2} value={value}
         aria-invalid={tooLong || undefined}
-        className="max-h-40 min-h-12 w-full resize-none rounded-md border-[1.5px] border-input bg-code px-2 py-1 text-sm field-sizing-content placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset aria-invalid:border-destructive"
+        className="max-h-40 min-h-12 w-full resize-none rounded-md bg-code px-2 py-1 text-sm field-sizing-content placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset aria-invalid:border-destructive"
         onChange={(event) => setValue(event.target.value)}
         onKeyDown={(event) => {
           if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;

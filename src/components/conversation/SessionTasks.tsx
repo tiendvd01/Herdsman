@@ -149,7 +149,7 @@ type TaskGroups = ReturnType<typeof useSessionTasks>['groups'];
 export function TaskGroupList({ sessionId, groups, headings = false }: { sessionId: string; groups: TaskGroups; headings?: boolean }) {
   return groups.map(({ label, Icon, entries }) => entries.length > 0 && (
     <div key={label} className={cn(headings && 'not-first:mt-1 not-first:border-t not-first:border-border not-first:pt-1')}>
-      {headings && <div className="px-2 py-1 font-display text-[15px] font-extrabold">{label}</div>}
+      {headings && <div className="px-2 py-1 text-sm font-bold">{label}</div>}
       <ul aria-label={label}>
         {entries.map((entry) => (
           <li key={entry.key} className="appear">
@@ -234,10 +234,10 @@ export function SessionTasks({ session, items, workers = [], pill = true }: {
           </Button>
           {expanded && (
             <div id={rosterId} role="region" aria-label="Thread tasks"
-              className="mb-1.5 max-h-[min(14rem,32dvh)] w-full max-w-xl overflow-y-auto overscroll-contain rounded-lg border-[1.5px] border-edge bg-code p-1.5">
+              className="mb-1.5 max-h-[min(14rem,32dvh)] w-full max-w-xl overflow-y-auto overscroll-contain rounded-lg bg-code p-1.5">
               {finishedWorkers.length > 0 && (
                 <div>
-                  <div className="px-2 py-1 font-display text-[15px] font-extrabold">Workers</div>
+                  <div className="px-2 py-1 text-sm font-bold">Workers</div>
                   <ul aria-label="Workers">
                     {finishedWorkers.map((worker) => <WorkerRosterRow key={worker.id} sessionId={session.id} worker={worker} />)}
                   </ul>
@@ -315,7 +315,7 @@ function TaskSheet({ task, expectedTurnId, sessionId, open, restoreFocus, onStop
   return (
     <div className="pointer-events-none absolute inset-0 z-30 overflow-clip">
       <DialogContent ref={content}
-        className="task-sheet pointer-events-auto absolute inset-x-4 bottom-2 flex max-h-[calc(100%-1rem)] flex-col rounded-lg border-[1.5px] border-edge bg-popover text-popover-foreground outline-none"
+        className="task-sheet pointer-events-auto absolute inset-x-4 bottom-2 flex max-h-[calc(100%-1rem)] flex-col rounded-lg bg-popover text-popover-foreground outline-none"
         style={{ height: Math.min(height, maxHeight) }}
         onInteractOutside={(event) => {
           const { originalEvent } = event.detail;

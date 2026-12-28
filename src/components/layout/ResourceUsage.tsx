@@ -60,7 +60,7 @@ export function ResourceUsage() {
   const shares = resources(data);
   return (
     <Tooltip side="top" align="end"
-      contentClassName="w-64 rounded-lg border-[1.5px] border-edge bg-popover p-3 text-sm text-popover-foreground shadow-sm"
+      contentClassName="w-64 rounded-2xl p-3.5 text-sm"
       content={<ResourceMeters usage={data} className="flex flex-col gap-3" />}>
       <Button variant="ghost" size="xs" aria-label={`Resources: ${shares.map(({ label, pct }) => `${label} ${formatPct(pct)}`).join(', ')}`}
         className="shrink-0 gap-3 font-normal tabular-nums hover:bg-background/60" onClick={() => setScreen('processes')}>

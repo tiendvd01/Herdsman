@@ -182,7 +182,7 @@ export function DiffPanel({ view, tab: { scope, target }, folder, session, visib
             : <Nothing>{scope.kind === 'branch' ? `Nothing changed since ${base}.` : 'This commit changed no files.'}</Nothing>}
         </div>
         {treeOpen && !error && changes && changes.length > 0 && (
-          <section aria-label="Changed files" className="hidden w-52 shrink-0 overflow-auto border-l border-border bg-sidebar p-2 @lg:block">
+          <section aria-label="Changed files" className="hidden w-52 shrink-0 overflow-auto border-l border-border p-2 @lg:block">
             <ChangedTree changes={changes} onPick={setJump} />
           </section>
         )}
@@ -440,7 +440,7 @@ const ChangedFile = memo(function ChangedFile({ view, folder, scope, base, chang
     }}>
       <textarea ref={editor} value={comment} onChange={(event) => setComment(event.target.value)}
         aria-label={`Review note for ${noteLocation(target)}`} placeholder="Review note"
-        className="min-h-14 w-full rounded-md border-[1.5px] border-input bg-code p-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+        className="min-h-14 w-full rounded-md bg-code p-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
       <div className="flex justify-end gap-1">
         <Button type="button" size="xs" variant="ghost" onClick={() => setTarget(undefined)}>Cancel</Button>
         <Button type="submit" size="xs" disabled={!comment.trim()}>Save note</Button>

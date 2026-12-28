@@ -83,7 +83,7 @@ function ProjectCard({ project, onDelete }: { project: Project; onDelete?: () =>
   return (
     <li className="relative">
       <button type="button" onClick={() => void openProject(qc, project.id).catch((error) => toast(errMsg(error), 'error'))}
-        className="flex h-full w-full items-center gap-3 rounded-lg border-[1.5px] border-edge bg-surface p-3 text-left hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        className="flex h-full w-full items-center gap-3 rounded-lg bg-surface p-3 text-left hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <ProjectIcon project={project} className="size-9 rounded-md text-lg" />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <TruncatedText className="truncate text-sm font-semibold">{project.name}</TruncatedText>
@@ -113,7 +113,7 @@ export function ProjectIcon({ project, className }: { project: Project; classNam
   if (!color && url && url !== broken) return <img src={url} alt="" className={cn('size-5 shrink-0 rounded-[5px] object-contain', className)} onError={() => setBroken(url)} />;
   return (
     <span aria-hidden="true" style={color ? { background: `var(--project-${color})` } : undefined}
-      className={cn('grid size-5 shrink-0 place-items-center rounded-[5px] border-[1.5px] border-edge font-display text-[11px] leading-none font-extrabold', color ? 'text-project-foreground' : 'bg-secondary', className, !color && isPending && 'invisible')}>
+      className={cn('grid size-5 shrink-0 place-items-center rounded-[5px] text-[11px] leading-none font-bold', color ? 'text-project-foreground' : 'bg-secondary', className, !color && isPending && 'invisible')}>
       {(name.match(/\p{L}/u)?.[0] ?? name[0])?.toUpperCase()}
     </span>
   );

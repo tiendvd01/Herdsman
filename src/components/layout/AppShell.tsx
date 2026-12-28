@@ -117,13 +117,13 @@ export function AppShell() {
           <div className="relative flex min-h-0 flex-1 flex-col">
           {/* Keep the chat laid out (not display:none) so its virtualized list keeps measurements and scroll when switching screens. */}
           <div aria-hidden={sessionHidden || undefined} {...(sessionHidden && { inert: '' })}
-            className={cn('tile absolute inset-0 flex min-h-0 flex-col', sessionHidden && 'invisible')}>
+            className={cn('absolute inset-0 flex min-h-0 flex-col', sessionHidden && 'invisible')}>
             <SessionPane visible={projectsVisible} />
           </div>
           {screen === 'pull-requests' && <PullRequestsView tracker={pullRequests} />}
           {screen === 'issue-mentions' && <IssuesView />}
           {!projectsVisible && !pullRequestsVisible && screen !== 'issue-mentions' && (
-            <div className="tile flex min-h-0 flex-1 flex-col">
+            <div className="flex min-h-0 flex-1 flex-col">
               {screen === 'project-list' && <ProjectsView />}
               {screen === 'notes' && <NotesView />}
               {screen === 'dashboard' && <DashboardView />}

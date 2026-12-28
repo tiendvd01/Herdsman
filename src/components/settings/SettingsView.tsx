@@ -82,19 +82,19 @@ function SettingsView() {
   const { label, Content } = SECTIONS.find((item) => item.id === section) ?? SECTIONS[0];
   return (
     <>
-      <nav aria-label="Settings sections" className="flex w-57 shrink-0 flex-col gap-0.5 overflow-y-auto border-r-[1.5px] border-edge bg-sidebar p-2 text-sidebar-foreground">
+      <nav aria-label="Settings sections" className="flex w-57 shrink-0 flex-col gap-0.5 overflow-y-auto bg-sidebar p-2 text-sidebar-foreground">
         {SECTIONS.map(({ id, label, Icon }) => (
           <Button key={id} variant="ghost" size="sm"
             aria-current={section === id ? 'page' : undefined} onClick={() => setSection(id)}
-            className="h-8.5 shrink-0 justify-start gap-2 px-2 aria-[current]:border-edge aria-[current]:bg-selected aria-[current]:font-semibold">
+            className="h-8.5 shrink-0 justify-start gap-2 px-2 aria-[current]:bg-selected aria-[current]:font-semibold">
             <Icon aria-hidden="true" />
             {label}
           </Button>
         ))}
       </nav>
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-panel-bar shrink-0 items-center justify-between gap-2 border-b-[1.5px] border-edge pr-3 pl-6">
-          <DialogTitle className="flex items-center gap-2 font-display text-[17px] font-extrabold">
+        <header className="flex h-panel-bar shrink-0 items-center justify-between gap-2 pr-3 pl-6">
+          <DialogTitle className="flex items-center gap-2 text-lg font-bold">
             Settings <span aria-hidden="true" className="font-normal text-muted-foreground">/</span> {label}
           </DialogTitle>
           <DialogClose asChild>
@@ -178,12 +178,12 @@ function CodeFontSizePicker() {
       <div
         role="group"
         aria-label="Code font size"
-        className="flex h-8.5 shrink-0 items-center overflow-hidden rounded-md border-[1.5px] border-edge bg-surface"
+        className="flex h-8.5 shrink-0 items-center overflow-hidden rounded-md bg-surface"
       >
         <Button variant="ghost" size="icon" className="h-full rounded-none rounded-l-sm border-0 focus-visible:ring-inset focus-visible:ring-offset-0" aria-label="Decrease code font size" disabled={displayedSize <= CODE_FONT_SIZE.min} onClick={() => setSize(displayedSize - 1)}>
           <Minus />
         </Button>
-        <output aria-label="Current code font size" className="grid h-full w-12 place-items-center border-x-[1.5px] border-edge font-mono text-sm font-semibold tabular-nums">
+        <output aria-label="Current code font size" className="grid h-full w-12 place-items-center font-mono text-sm font-semibold tabular-nums">
           {displayedSize}
         </output>
         <Button variant="ghost" size="icon" className="h-full rounded-none rounded-r-sm border-0 focus-visible:ring-inset focus-visible:ring-offset-0" aria-label="Increase code font size" disabled={displayedSize >= CODE_FONT_SIZE.max} onClick={() => setSize(displayedSize + 1)}>
@@ -226,16 +226,16 @@ function ThemePreviewGroup({ dark }: { dark: boolean }) {
               className="group flex min-w-0 cursor-pointer flex-col gap-1.5 rounded-xl p-2 text-left text-foreground hover:bg-accent"
             >
               <span aria-hidden="true" style={cssVars(theme) as CSSProperties}
-                className="flex h-21 w-full gap-1 rounded-lg border-[1.5px] border-edge bg-ground p-1.5">
-                <span className="flex w-[32%] flex-col gap-1 rounded-sm border-[1.5px] border-edge bg-background p-1.5">
-                  <span className="h-3 rounded-[4px] border-[1.5px] border-edge bg-primary shadow-[1px_1px_0_var(--edge)]" />
+                className="flex h-21 w-full gap-1 rounded-lg bg-ground p-1.5">
+                <span className="flex w-[32%] flex-col gap-1 rounded-sm bg-background p-1.5">
+                  <span className="h-3 rounded-[4px] bg-primary shadow-[1px_1px_0_var(--edge)]" />
                   <span className="h-1 w-4/5 rounded-full bg-foreground/75" />
                   <span className="h-1 w-3/5 rounded-full bg-foreground/45" />
                 </span>
-                <span className="flex min-w-0 flex-1 flex-col justify-between rounded-sm border-[1.5px] border-edge bg-background p-2">
+                <span className="flex min-w-0 flex-1 flex-col justify-between rounded-sm bg-background p-2">
                   <span className="h-1.5 w-3/5 rounded-full bg-foreground" />
                   <span className="flex gap-1">
-                    {fills.map((fill) => <span key={fill} className={cn('size-3 rounded-full border-[1.5px] border-edge', fill)} />)}
+                    {fills.map((fill) => <span key={fill} className={cn('size-3 rounded-full', fill)} />)}
                   </span>
                 </span>
               </span>
@@ -285,7 +285,7 @@ export function ThemePicker() {
   const theme = useUiStore((s) => s.theme);
   const setTheme = useUiStore((s) => s.setTheme);
   return (
-    <RadioGroup orientation="horizontal" value={theme} onValueChange={(value) => setTheme(value as typeof theme)} aria-label="Theme" className="inline-flex gap-0.5 rounded-md border-[1.5px] border-edge bg-code p-0.5">
+    <RadioGroup orientation="horizontal" value={theme} onValueChange={(value) => setTheme(value as typeof theme)} aria-label="Theme" className="inline-flex gap-0.5 rounded-md bg-code p-0.5">
       {THEMES.map(({ value, label, Icon }) => (
         <RadioGroupItem
           key={value}
@@ -339,7 +339,7 @@ export function FontPicker({ kind }: { kind: FontKind }) {
       >
         <PopoverTrigger
           aria-label={label}
-          className="inline-flex h-8.5 w-[220px] items-center justify-between gap-2 rounded-md border-[1.5px] border-input bg-surface px-3 text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="inline-flex h-8.5 w-[220px] items-center justify-between gap-2 rounded-md bg-surface px-3 text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <TruncatedText className="truncate" style={{ fontFamily: fontStack(kind, current.id) }}>
             {current.label}
@@ -384,7 +384,7 @@ export function FontPicker({ kind }: { kind: FontKind }) {
                       focusOption(i, e.key === 'ArrowDown' ? 1 : -1);
                     }
                   }}
-                  className="flex min-h-8 w-full items-center gap-2 rounded-sm border-[1.5px] border-transparent px-2 py-1 text-left text-sm hover:bg-accent focus-visible:border-edge focus-visible:bg-accent focus-visible:outline-none"
+                  className="flex min-h-8 w-full items-center gap-2 rounded-sm px-2 py-1 text-left text-sm hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
                 >
                   <TruncatedText className="min-w-0 flex-1 truncate" style={{ fontFamily: fontStack(kind, f.id) }}>
                     {f.label}

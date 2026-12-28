@@ -1,0 +1,13 @@
+{
+  "name": "Midnight",
+  "appearance": "dark",
+  "background": "#1a1938",
+  "foreground": "#eeeef8",
+  "colors": {
+    "ground": "#14123aa8",
+    "pane": "#3a34963d",
+    "primary": "#4b48dc",
+    "primary_top": "#6f74ff",
+    "tint": "#aab0ff"
+  }
+}

@@ -315,7 +315,7 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
       {notice ? (
         <div className={`${COLUMN} pb-2`}>
           <div role="status" className={cn('flex items-center gap-2 rounded-lg px-3 py-2 appear',
-            notice.failed ? 'border-[1.5px] border-edge bg-failed text-failed-foreground *:[--edge:var(--failed-foreground)]' : 'border border-border bg-surface')}>
+            notice.failed ? 'bg-failed text-failed-foreground *:[--edge:var(--failed-foreground)]' : 'border border-border bg-surface')}>
             {notice.failed && <StatusDot status="error" label="" className="size-6 self-start" />}
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span className="text-sm font-semibold">{notice.title}</span>
@@ -374,7 +374,7 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
             )}
             <textarea
               aria-label="Message"
-              className="min-h-24 resize-y rounded-md border-[1.5px] border-input bg-code p-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="min-h-24 resize-y rounded-md bg-code p-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               disabled={resending}
               value={edited?.text ?? ''}
               onChange={(event) => setEdited((current) => current && { ...current, text: event.target.value })}

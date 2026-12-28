@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 
 const attachmentVariants = cva(
-  "group/attachment relative flex w-fit max-w-full min-w-0 shrink-0 flex-wrap rounded-lg border-[1.5px] border-edge bg-surface text-foreground transition-colors has-[>a,>button]:hover:bg-accent data-[state=error]:bg-failed data-[state=error]:text-failed-foreground data-[state=idle]:border-dashed",
+  "group/attachment relative flex w-fit max-w-full min-w-0 shrink-0 flex-wrap rounded-lg bg-surface text-foreground transition-colors has-[>a,>button]:hover:bg-accent data-[state=error]:bg-failed/20 data-[state=error]:text-st-error data-[state=idle]:border-dashed",
   {
     variants: {
       size: {

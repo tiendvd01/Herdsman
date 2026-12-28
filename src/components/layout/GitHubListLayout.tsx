@@ -43,13 +43,13 @@ export function GitHubListLayout<View extends string>({ kind, titleId, title, Ic
         {/* Each tile has its upper part here and its lower part in the row below. */}
         <header className="contents">
           <div className="tile rounded-b-none border-b-0">
-            <h1 id={titleId} className="flex h-panel-bar items-center justify-center border-b-[1.5px] border-edge font-display text-[17px] font-extrabold xl:justify-start xl:px-4">
+            <h1 id={titleId} className="flex h-panel-bar items-center justify-center text-lg font-bold xl:justify-start xl:px-4">
               <Icon aria-hidden="true" className="size-4.5 xl:hidden" />
               <span className="sr-only xl:not-sr-only">{title}</span>
             </h1>
           </div>
           <div className="tile flex min-w-0 items-center gap-2 rounded-b-none px-4">
-            <span aria-hidden="true" className="mr-auto shrink-0 font-display text-[17px] font-extrabold">{views.find(({ key }) => key === view)?.label}</span>
+            <span aria-hidden="true" className="mr-auto shrink-0 text-lg font-bold">{views.find(({ key }) => key === view)?.label}</span>
             {toolbar}
           </div>
         </header>
@@ -99,7 +99,7 @@ export function ReadFilterButtons(props: Omit<FilterButtonsProps<ReadFilter>, 'f
 
 export function FilterButtons<Filter extends string>({ label, filters, value, disabled, onChange }: FilterButtonsProps<Filter>) {
   return (
-    <div role="group" aria-label={label} className="flex gap-0.5 rounded-md border-[1.5px] border-edge bg-code p-0.5">
+    <div role="group" aria-label={label} className="flex gap-0.5 rounded-md bg-code p-0.5">
       {filters.map((filter) => (
         <Button key={filter} variant={value === filter ? 'secondary' : 'ghost'} size="xs" className="h-6.5 rounded-sm"
           aria-pressed={value === filter} disabled={disabled} onClick={() => onChange(filter)}>
@@ -185,7 +185,7 @@ export function RepositoryCard({ noun, repository, projectId, keys, selection, f
   const expanded = !folds.folded.has(projectId ?? repository);
   const titleId = `${noun}-${projectId ?? repository}`.replace(' ', '-').toLowerCase();
   return (
-    <section aria-labelledby={titleId} className="overflow-hidden rounded-lg border-[1.5px] border-edge bg-surface">
+    <section aria-labelledby={titleId} className="overflow-hidden rounded-lg bg-surface">
       <div className="group relative flex min-h-9 items-center gap-3 bg-code px-3 transition-colors motion-reduce:transition-none hover:bg-accent">
         <SelectIcon icon={<RepositoryIcon repository={repository} projectId={projectId} />} label={`Select all ${noun.toLowerCase()} in ${repository}`} keys={keys} selection={selection} />
         <h2 id={titleId} className="min-w-0 flex-1 text-sm font-semibold">
@@ -197,7 +197,7 @@ export function RepositoryCard({ noun, repository, projectId, keys, selection, f
           </button>
         </h2>
       </div>
-      {expanded && <ul aria-label={`${noun} in ${repository}`} className="flex flex-col divide-y divide-edge/30 border-t border-edge/30">{children}</ul>}
+      {expanded && <ul aria-label={`${noun} in ${repository}`} className="flex flex-col divide-y divide-border border-t border-border">{children}</ul>}
     </section>
   );
 }
@@ -233,7 +233,7 @@ export function GitHubRow({ rowKey, name, label, icon, title, unread, open, sele
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <h3 className={cn('wrap-anywhere text-sm', unread && 'font-bold')}>{title}</h3>
-          {unread && <span role="img" aria-label="Unread" className="size-2.5 shrink-0 rounded-full border-[1.5px] border-edge bg-attention" />}
+          {unread && <span role="img" aria-label="Unread" className="size-2.5 shrink-0 rounded-full bg-attention" />}
           {titleNote}
         </div>
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">{metadata}</div>

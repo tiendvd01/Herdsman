@@ -83,7 +83,7 @@ export function RightPanel({ pullRequestsByProject }: { pullRequestsByProject?: 
         onReset={() => useUiStore.getState().setRightWidth(RIGHT.def)}
       />
     }>
-      <aside className="tile flex h-full w-full flex-col bg-sidebar" aria-label="Side panel">
+      <aside className="tile flex h-full w-full flex-col" aria-label="Side panel">
         <PanelTabs view={view} session={session} folder={folder} maximized={maximized} visible={visible} pullRequestsByProject={pullRequestsByProject} />
       </aside>
     </PanelReveal>
@@ -194,7 +194,7 @@ function PanelTabs({ view, session, folder, maximized, visible, pullRequestsByPr
   return (
     <Tabs ref={panel} data-panel-tabs="" tabIndex={-1} value={active?.id ?? ''} activationMode="manual"
       onValueChange={select} className="flex min-h-0 flex-1 flex-col outline-none">
-      <div className="flex h-panel-bar shrink-0 items-center gap-1 border-b-[1.5px] border-edge px-3">
+      <div className="flex h-panel-bar shrink-0 items-center gap-1 px-3">
         {view !== undefined && tabs.length > 0 && <TabStrip view={view} session={session} folder={folder} tabs={tabs} active={active} />}
         {openers.length > 0 && (
           <DropdownMenu open={offers} onOpenChange={(open) => {
@@ -291,7 +291,7 @@ function PanelTabs({ view, session, folder, maximized, visible, pullRequestsByPr
           {folder && (active.kind === 'files' || (active.kind === 'file' && !active.worker && fileTree)) && (
             <section key="files" role={active.kind === 'files' ? 'tabpanel' : undefined} aria-label="Files"
               className={cn('min-h-0 min-w-0 flex-col p-2', active.kind === 'files' ? 'col-[1/3] row-[1/3] flex'
-                : 'col-start-2 row-start-2 hidden w-52 border-l border-border bg-sidebar @lg:flex')}>
+                : 'col-start-2 row-start-2 hidden w-52 border-l border-border @lg:flex')}>
               <FileTree key={folder.path} folder={folder} view={view} />
             </section>
           )}
@@ -366,7 +366,7 @@ function TabStrip({ view, session, folder, tabs, active }: { view: string; sessi
   );
 }
 
-const CHIP = 'flex h-7 shrink-0 items-center rounded-md border-[1.5px] border-transparent transition-colors motion-reduce:transition-none has-[[aria-selected=true]]:border-edge has-[[aria-selected=true]]:bg-selected';
+const CHIP = 'flex h-7 shrink-0 items-center rounded-md transition-colors motion-reduce:transition-none has-[[aria-selected=true]]:bg-selected';
 const CHIP_NAME = 'h-full max-w-40 shrink-0 select-none border-0 px-1.5 whitespace-nowrap focus-visible:ring-inset';
 const CHIP_CLOSE = 'group/close size-6 shrink-0 focus-visible:ring-inset focus-visible:ring-offset-0';
 

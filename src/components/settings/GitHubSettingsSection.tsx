@@ -60,7 +60,7 @@ function AddAccountDialog({ onAdded }: { onAdded: () => void }) {
         <DialogHeader title="Add a GitHub account"
           description="Enter this code on GitHub, in a browser that is signed in to the account you want to add." />
         {failure ? <Alert variant="destructive"><AlertDescription>{failure}</AlertDescription></Alert> : <>
-          {code && <code className="self-center rounded-md border-[1.5px] border-edge bg-code px-4 py-2 font-mono text-lg select-all">{code}</code>}
+          {code && <code className="self-center rounded-md bg-code px-4 py-2 font-mono text-lg select-all">{code}</code>}
           <p role="status" className="text-xs text-muted-foreground">{code ? 'Waiting for you to enter the code…' : 'Asking GitHub for a code…'}</p>
         </>}
         <DialogFooter>

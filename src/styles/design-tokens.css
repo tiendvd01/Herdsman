@@ -1,8 +1,13 @@
-/* Soft neobrutalism on neutral colours. White panels with an ink outline float on a grey ground.
-   Outline: a panel, or something to use. Hard shadow: what to press first, what waits for the user, what floats.
-   Colour: tells states, the selection, projects, files and branches apart. The rules are in .stitch/DESIGN.md. */
+/* Liquid Glass. The content lies on the window, which lets the desktop through; what controls it floats above as glass.
+   Glass never lies on glass: on a panel of glass, controls are fills. The rules are in .stitch/DESIGN.md. */
 :root {
-  --radius: 10px;
+  --radius: 11px;
+  --lift: 0 12px 32px rgb(0 0 0 / 0.13), 0 1px 3px rgb(0 0 0 / 0.08);
+  --rim: 0.8;
+}
+.dark {
+  --lift: 0 12px 32px rgb(0 0 0 / 0.28), 0 1px 3px rgb(0 0 0 / 0.2);
+  --rim: 0.16;
 }
 
 @theme {
@@ -17,12 +22,8 @@
   --text-lg--line-height: 1.5;
   --text-xl: 18px;
   --text-xl--line-height: 1.5;
-  --font-sans: 'Geist', system-ui, sans-serif;
-  --font-mono: 'Geist Mono', ui-monospace, monospace;
-  /* Titles of screens, sessions and panel sections. Use it with font-extrabold, its only weight. */
-  --font-display: 'Barlow', 'Arial Narrow', system-ui, sans-serif;
-  /* The only shadow of the app. */
-  --shadow-sm: 2px 2px 0 var(--shade);
+  --font-sans: system-ui, sans-serif;
+  --font-mono: ui-monospace, monospace;
   --default-transition-duration: 150ms;
 }
 
@@ -31,18 +32,63 @@
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-2xl: calc(var(--radius) * 1.64);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
-  --spacing-shell-bar: calc(var(--spacing) * 11);
+  --spacing-shell-bar: 50px;
   --spacing-panel-bar: calc(var(--spacing) * 12);
 }
 
-/* A panel on the ground. */
-@utility tile {
-  border-width: 1.5px;
-  border-color: var(--edge);
-  border-radius: calc(var(--radius) * 1.4);
-  background-color: var(--background);
-  overflow: clip;
+@layer components {
+  /* What floats. It must not be a scroll box itself: its two layers would scroll away. Give it a radius. */
+  .glass,
+  .tile {
+    position: relative;
+    isolation: isolate;
+    box-shadow: var(--lift);
+  }
+  /* A panel. It stands 8px from the edge of the window, so its corners are concentric with those of the window. */
+  .tile {
+    border-radius: 18px;
+    overflow: clip;
+  }
+  /* The system fills the whole layer of an element with glass, its shadow included, so the glass has a layer of its own. */
+  :is(.glass, .tile)::before,
+  :is(.glass, .tile)::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+  }
+  :is(.glass, .tile)::before {
+    z-index: -1;
+    background: var(--pane-dense);
+    -webkit-backdrop-filter: blur(28px) saturate(1.5);
+    backdrop-filter: blur(28px) saturate(1.5);
+  }
+  /* The light on the rim. */
+  :is(.glass, .tile)::after {
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / var(--rim)), inset 0 0 0 0.5px rgb(255 255 255 / calc(var(--rim) * 0.7));
+  }
+  /* The real thing, from macOS 26. See src-tauri/src/glass.rs. */
+  @supports (-apple-visual-effect: -apple-system-glass-material) {
+    :is(.glass, .tile)::before {
+      background: var(--pane);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+      -apple-visual-effect: -apple-system-glass-material;
+    }
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    :is(.glass, .tile)::before {
+      background: var(--background);
+    }
+  }
+}
+
+/* The main action: glass in the main colour, lit from above. */
+@utility lit {
+  background-image: linear-gradient(var(--primary-top), var(--primary));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.38), 0 4px 14px color-mix(in srgb, var(--primary-top) 30%, transparent);
 }

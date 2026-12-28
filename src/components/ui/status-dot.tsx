@@ -1,5 +1,5 @@
-// The state of a session as a robot of the herd in the app's logo. Its eyes and its colour tell the state.
-import { useState } from 'react';
+// The state of a session as a robot of the herd in the app's logo, a head of glass with a dark visor. Its eyes and its colour tell the state.
+import { useId, useState } from 'react';
 import { cn } from '@/lib/utils';
 import type { SessionStatus } from '@/lib/types';
 
@@ -7,8 +7,8 @@ import type { SessionStatus } from '@/lib/types';
 export type RobotState = SessionStatus | 'asleep' | 'waiting';
 
 export const HEAD: Record<RobotState, string> = {
-  idle: 'fill-background',
-  asleep: 'fill-background',
+  idle: 'fill-st-idle',
+  asleep: 'fill-st-idle',
   working: 'fill-info',
   waiting: 'fill-info',
   blocked: 'fill-attention',
@@ -42,17 +42,27 @@ export function StatusDot({ status, className, label = STATUS_LABEL[status] }: {
   // Its last pulse goes on to the end, where the light is full.
   const [pulses, setPulses] = useState(working);
   if (working && !pulses) setPulses(true);
+  const id = useId();
+  const head = { x: 1, y: 2.4, width: 22, height: 19.2, rx: 8.6 };
   return (
-    <svg viewBox="0 0 24 24" className={cn('size-4.5 shrink-0 transition-opacity duration-300 motion-reduce:transition-none', (status === 'idle' || status === 'asleep') && 'opacity-60', className)}
+    <svg viewBox="0 0 24 24" className={cn('size-4.5 shrink-0', className)}
       {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}>
-      <g strokeWidth="1.6" className={cn('stroke-edge transition-[fill] duration-300 motion-reduce:transition-none', HEAD[status])}>
-        <path d="M12 7V4" />
-        <circle cx="12" cy="3" r="2" className={pulses ? 'hs-pulse' : undefined} onAnimationIteration={() => setPulses(working)} />
-        <rect x="2" y="6.6" width="20" height="15" rx="7.2" />
+      <defs>
+        <radialGradient id={`${id}light`} cx=".5" cy="0" r=".95">
+          <stop stopColor="#fff" stopOpacity=".62" /><stop offset=".5" stopColor="#fff" stopOpacity=".08" /><stop offset="1" stopColor="#000" stopOpacity=".2" />
+        </radialGradient>
+        <linearGradient id={`${id}rim`} x2="0" y2="1">
+          <stop stopColor="#fff" stopOpacity=".9" /><stop offset=".45" stopColor="#fff" stopOpacity=".12" /><stop offset="1" stopColor="#fff" stopOpacity=".42" />
+        </linearGradient>
+      </defs>
+      <rect {...head} className={cn('transition-[fill] duration-300 motion-reduce:transition-none', HEAD[status])} />
+      <g className={cn((status === 'idle' || status === 'asleep') && 'opacity-35')}>
+        <rect {...head} fill={`url(#${id}light)`} className={pulses ? 'hs-pulse' : undefined} onAnimationIteration={() => setPulses(working)} />
       </g>
-      <rect x="5" y="10" width="14" height="7.4" rx="3.7" className="fill-foreground dark:fill-background" />
+      <rect x="1.45" y="2.85" width="21.1" height="18.3" rx="8.15" fill="none" stroke={`url(#${id}rim)`} strokeWidth=".9" />
+      <rect x="4.3" y="7.4" width="15.4" height="9" rx="4.5" className="fill-black/62" />
       {/* All eyes are there, shut but for those of the state: the old ones close, then the new ones open. */}
-      <g strokeLinecap="round" fill="none" className="stroke-background dark:stroke-foreground">
+      <g strokeLinecap="round" fill="none" transform="translate(0 -1.9)" className="stroke-white/90">
         {Object.entries(EYES).map(([state, { d, width }]) => (
           <path key={state} d={d} strokeWidth={width}
             className={cn('origin-[12px_14px] transition-[scale] motion-reduce:transition-none', state === status ? 'delay-100' : 'scale-y-0')} />

@@ -91,9 +91,9 @@ export function ProcessManager() {
           const entries = rows.filter(matches);
           if (!entries.length) return null;
           return (
-            <section key={title} aria-label={title} className="overflow-hidden rounded-lg border-[1.5px] border-edge bg-surface">
-              <h2 className="flex items-center gap-2 border-b border-border bg-code px-3 py-2 font-display text-[15px] font-extrabold">
-                <Badge className="font-extrabold"><Icon aria-hidden="true" />{entries.length}</Badge>
+            <section key={title} aria-label={title} className="overflow-hidden rounded-lg bg-surface">
+              <h2 className="flex items-center gap-2 border-b border-border bg-code px-3 py-2 text-sm font-bold">
+                <Badge className="font-bold"><Icon aria-hidden="true" />{entries.length}</Badge>
                 {title}
               </h2>
               <ul className="divide-y divide-border">

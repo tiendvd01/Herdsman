@@ -68,7 +68,7 @@ interface ModelPickerProps {
 const effortLabel = (value: string) => value === 'xhigh' ? 'Extra high' : value[0].toUpperCase() + value.slice(1);
 const HEADER = 'flex h-10 shrink-0 items-center gap-2 border-b border-border px-3 text-sm';
 const HINT = 'px-2 py-1 text-xs text-muted-foreground';
-const CHOICE = 'cursor-pointer rounded-sm border-[1.5px] border-transparent text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-edge aria-pressed:bg-selected disabled:cursor-not-allowed disabled:opacity-50';
+const CHOICE = 'cursor-pointer rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-selected disabled:cursor-not-allowed disabled:opacity-50';
 
 export function ModelPicker({
   provider, locked, onProvider, onSwitch, list, model, onModel, efforts, effort, defaultEffort, onEffort, effortLocked, fast, onFast, mode, permissions, disabled, pending, onOpen,
@@ -260,7 +260,7 @@ function Models({ provider, list, models, model, disabled, onModel }: Pick<Model
         {shown.map((option, index) => (
           <li key={option.value} id={`${id}-${index}`} role="option" aria-selected={option.value === selected} aria-disabled={disabled || undefined} title={option.description || undefined}
             onMouseDown={(event) => event.preventDefault()} onClick={() => pick(option)}
-            className={cn('flex min-h-8 shrink-0 cursor-pointer items-center gap-2 rounded-sm border-[1.5px] border-transparent px-2 text-sm hover:bg-accent aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-selected:border-edge aria-selected:bg-selected',
+            className={cn('flex min-h-8 shrink-0 cursor-pointer items-center gap-2 rounded-sm px-2 text-sm hover:bg-accent aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-selected:bg-selected',
               index === at && option.value !== selected && 'bg-accent')}>
             <span aria-hidden="true" className="flex shrink-0"><EngineIcon engine={provider.engine} provider={provider.id} tooltip={false} className="size-4" /></span>
             <span className="min-w-0 truncate">{option.display_name}</span>

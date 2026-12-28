@@ -115,7 +115,7 @@ export function ProjectMcpSection({ projectId }: { projectId: string }) {
             ))}
           </ul>
           <section aria-labelledby="mcp-native-title" className="flex flex-col gap-2 border-t border-border pt-4">
-            <h3 id="mcp-native-title" className="font-display text-[15px] font-extrabold">Loaded by Claude</h3>
+            <h3 id="mcp-native-title" className="text-sm font-bold">Loaded by Claude</h3>
             <p className="text-xs text-muted-foreground">Turn a server off to keep it out of new Claude threads in this project. Claude's config files stay unchanged.</p>
             {!term && native?.length === 0 && <p className="text-xs text-muted-foreground">Claude loads no MCP servers of its own for this project.</p>}
             <ul className="divide-y divide-border">

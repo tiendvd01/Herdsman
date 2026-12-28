@@ -191,7 +191,7 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
           ) },
           { id: 'checks', label: 'Checks', content: (
             <section aria-labelledby="pr-checks-title" className="flex min-w-0 flex-col gap-3">
-              <h3 id="pr-checks-title" className="flex items-center gap-2 font-display text-[15px] font-extrabold"><Activity aria-hidden="true" className="size-4" />CI checks</h3>
+              <h3 id="pr-checks-title" className="flex items-center gap-2 text-sm font-bold"><Activity aria-hidden="true" className="size-4" />CI checks</h3>
               <PullRequestCi query={activity} previousCommit={previousCommit} />
             </section>
           ) },

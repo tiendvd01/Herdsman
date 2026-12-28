@@ -32,11 +32,11 @@ export function SessionPane({ visible = true }: { visible?: boolean }) {
 
   return (
     <>
-      <header className="@container/title flex h-panel-bar shrink-0 items-center gap-2 border-b-[1.5px] border-edge px-3">
+      <header className="@container/title flex h-panel-bar shrink-0 items-center gap-2 px-3">
         <SidebarToggle />
         {session?.coordinator_id && <CoordinatorCrumb key={session.id} sessionId={session.id} />}
         {session !== undefined && (
-          <h1 className="min-w-0 font-display text-[17px] font-extrabold">
+          <h1 className="min-w-0 text-lg font-bold">
             <TruncatedText className="block truncate">{session ? sessionTitle(session) : withoutImageMarks(first ?? '').trim().slice(0, 80) || 'New thread'}</TruncatedText>
           </h1>
         )}
@@ -54,7 +54,7 @@ export function SessionPane({ visible = true }: { visible?: boolean }) {
           {project && session === null && <NewSessionChat project={project} visible={visible} />}
           {view === '' && (
             <div className="flex flex-1 flex-col items-center justify-center gap-1 p-8 text-center">
-              <h2 className="font-display text-2xl font-extrabold">Open a project</h2>
+              <h2 className="text-2xl font-bold">Open a project</h2>
               <p className="text-sm text-muted-foreground">Use + on the bar above. Agents work in the folder of a project.</p>
             </div>
           )}

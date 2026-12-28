@@ -88,7 +88,7 @@ function Chat({ chat, project, visible = true }: { chat: string; project: Projec
       {starting ? <MessageList sessionId={chat} visible={visible} besideDetails={besideDetails} working={false} starting={{ label: STARTING, steps: chosen.steps }} agentName={ENGINE_LABEL[engine] ?? 'Agent'} />
       : <div className="@container-[size] flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-6 py-4 text-center">
         <HerdDrawing className="mb-4 hidden min-h-0 w-130 max-w-full [@container(min-height:13rem)]:block" />
-        <h2 className="font-display text-xl leading-tight font-extrabold text-balance [@container(min-height:13rem)]:text-[29px]">What do you want to work on?</h2>
+        <h2 className="text-xl leading-tight font-bold text-balance [@container(min-height:13rem)]:text-[29px]">What do you want to work on?</h2>
         <p className="mt-1 max-w-full truncate text-sm text-muted-foreground">{project.name}</p>
       </div>}
       <div className={cn(COLUMN, 'flex shrink-0 flex-col gap-1 pb-2 text-xs empty:hidden')}>

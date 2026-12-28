@@ -42,7 +42,7 @@ export function GitHubDetail({ account, repository, number, title, headingRef, o
             <span className="ml-auto flex min-w-0 items-center gap-1 text-xs whitespace-nowrap text-muted-foreground">Acting as <GitHubAccountName login={account} /></span>
           </div>
           <h2 id={titleId} ref={headingRef} tabIndex={-1} title={title}
-            className="line-clamp-3 wrap-anywhere font-display text-[17px] leading-snug font-extrabold outline-none">{title}</h2>
+            className="line-clamp-3 wrap-anywhere text-lg leading-snug font-bold outline-none">{title}</h2>
           {metadata && <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">{metadata}</div>}
           <div className="mt-0.5 flex flex-wrap items-center gap-2">{actions}</div>
         </div>

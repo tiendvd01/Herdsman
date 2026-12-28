@@ -100,7 +100,7 @@ export function ProjectSkillsSection({ projectId }: { projectId: string }) {
             ))}
           </ul>
           <section className="flex flex-col gap-2 border-t border-border pt-4">
-            <h3 className="font-display text-[15px] font-extrabold">Skill sources</h3>
+            <h3 className="text-sm font-bold">Skill sources</h3>
             <form className="flex flex-wrap gap-2" onSubmit={(event) => {
               event.preventDefault();
               setPickerError('');

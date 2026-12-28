@@ -41,7 +41,7 @@ export function editorHover(folder: FolderRef, path: string, text: string,
       create: () => {
         const dom = document.createElement('div');
         dom.setAttribute('role', 'tooltip');
-        dom.className = 'max-h-60 max-w-[min(32rem,85vw)] overflow-auto rounded-lg border-[1.5px] border-edge bg-popover px-3 py-2 font-mono text-xs whitespace-pre-wrap wrap-anywhere text-popover-foreground shadow-sm';
+        dom.className = 'glass max-h-60 max-w-[min(32rem,85vw)] overflow-auto rounded-xl px-3 py-2 font-mono text-xs whitespace-pre-wrap wrap-anywhere';
         dom.textContent = summary;
         return { dom };
       },

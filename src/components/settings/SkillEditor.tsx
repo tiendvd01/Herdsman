@@ -43,7 +43,7 @@ export function SkillEditor({ projectId }: { projectId: string }) {
     <div ref={area} className="pointer-events-none absolute inset-0 z-10 overflow-clip">
       <section aria-label="Skill editor" style={{ width }}
         className={cn('pointer-events-auto absolute inset-y-0 right-0 grid grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_minmax(0,1fr)] bg-background motion-safe:animate-[github-detail-enter_220ms_ease-out_both]',
-          !covers && 'border-l-[1.5px] border-edge')}>
+          !covers && '')}>
         {/* Over both columns and rows, as in the side panel. */}
         <div className="col-[1/3] row-[1/3] grid min-h-0 min-w-0 grid-cols-subgrid grid-rows-subgrid">
           <FileEditor key={file.id} view={view} file={file} folder={null} controls={<>
@@ -55,7 +55,7 @@ export function SkillEditor({ projectId }: { projectId: string }) {
           </>} />
         </div>
         {others.length > 0 && (
-          <nav aria-label="Files of the skill" className="col-start-2 row-start-2 flex w-48 min-w-0 flex-col gap-0.5 overflow-y-auto border-l border-border bg-sidebar p-2">
+          <nav aria-label="Files of the skill" className="col-start-2 row-start-2 flex w-48 min-w-0 flex-col gap-0.5 overflow-y-auto border-l border-border p-2">
             {['SKILL.md', ...others].map((name) => {
               const current = file.path === `${skill}/${name}`;
               return (

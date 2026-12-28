@@ -66,10 +66,10 @@ export function QuestionPanel({ answers, agentName, keys = false, className, chi
   });
 
   return (
-    <section ref={panel} aria-labelledby={`${panelId}-title`} className={cn('flex min-h-0 flex-col overflow-clip border-[1.5px] border-edge bg-background appear', className)}
+    <section ref={panel} aria-labelledby={`${panelId}-title`} className={cn('flex min-h-0 flex-col overflow-clip bg-background appear', className)}
       // A click on a button leaves the focus in the text field, so that the user can go on typing.
       onMouseDown={(event) => { if (event.target instanceof Element && event.target.closest('button')) event.preventDefault(); }}>
-      <div className={cn('flex shrink-0 items-center gap-1 bg-attention py-1 pr-1 pl-3 text-attention-foreground [--edge:var(--attention-foreground)]', open && 'border-b-[1.5px] border-edge')}>
+      <div className={cn('flex shrink-0 items-center gap-1 bg-attention py-1 pr-1 pl-3 text-attention-foreground [--edge:var(--attention-foreground)]', open && '')}>
         <h2 id={`${panelId}-title`} className="flex min-w-0 flex-1 items-center gap-2 text-sm font-semibold">
           <StatusDot status="blocked" label="" className="size-5" />
           <span className={open ? 'min-w-0 wrap-anywhere' : 'truncate'}>{agentName} asks{header && ` · ${header}`}{!open && `: ${question}`}</span>
@@ -96,8 +96,8 @@ export function QuestionPanel({ answers, agentName, keys = false, className, chi
                   <div key={option}>
                     <button type="button" disabled={sending} aria-keyshortcuts={binding && shortcutLabel(binding, true)}
                       {...(multiSelect ? { role: 'checkbox', 'aria-checked': on } : { 'aria-pressed': on })}
-                      className={cn('flex w-full cursor-pointer items-start gap-2 rounded-md border-[1.5px] border-transparent px-2 py-1 text-left text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default',
-                        on && 'border-edge bg-selected hover:bg-selected', sending && !on && 'opacity-50')}
+                      className={cn('flex w-full cursor-pointer items-start gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default',
+                        on && 'bg-selected hover:bg-selected', sending && !on && 'opacity-50')}
                       onClick={() => pick(label)}>
                       <Mark aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
                       <span className="min-w-0 flex-1 wrap-anywhere">

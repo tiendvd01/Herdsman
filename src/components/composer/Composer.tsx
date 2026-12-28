@@ -253,7 +253,7 @@ function UsageLimitBanner({ text, blocked, resetsAt, account }: { text: string; 
   if (hidden || dismissed || (resetsAt != null && resetsAt <= Date.now())) return null;
   return (
     <div className={cn('flex shrink-0 items-center gap-2 rounded-lg px-3 py-1.5 text-xs',
-      blocked ? 'border-[1.5px] border-edge bg-failed text-failed-foreground' : 'border border-border bg-surface')}>
+      blocked ? 'bg-failed text-failed-foreground' : 'border border-border bg-surface')}>
       <Gauge aria-hidden="true" className="size-4 shrink-0" />
       <span role={blocked ? 'alert' : 'status'} className="min-w-0 flex-1 break-words">{text}</span>
       <Button size="icon-sm" variant="ghost" className="text-current hover:bg-current/10 hover:text-current active:bg-current/20 focus-visible:ring-current focus-visible:ring-offset-0"
@@ -958,7 +958,7 @@ export function Composer({
           updateQueue={updateQueue} onSelect={setPreview} />
       )}
       {slash.length ? (
-        <div className="flex max-h-72 shrink-[100] flex-col rounded-lg border-[1.5px] border-edge bg-popover p-1 shadow-sm" style={menuFloor(slash.length)}>
+        <div className="glass flex max-h-72 shrink-[100] flex-col rounded-2xl p-1.5" style={menuFloor(slash.length)}>
           <span className="shrink-0 px-2 py-1.5 text-xs font-medium text-muted-foreground">Commands</span>
           <div ref={slashListRef} role="listbox" aria-label="Slash commands" className="flex min-h-0 flex-col overflow-y-auto">
             {slash.map((s, i) => (
@@ -968,7 +968,7 @@ export function Composer({
                 aria-selected={i === slashIdx}
                 key={s.cmd}
                 title={s.label ? `${s.cmd}\n${s.desc}` : s.desc}
-                className={cn('flex h-8 shrink-0 items-center gap-3 rounded-sm border-[1.5px] border-transparent px-2 text-left hover:bg-accent', i === slashIdx && 'border-edge bg-selected hover:bg-selected')}
+                className={cn('flex h-8 shrink-0 items-center gap-3 rounded-sm px-2 text-left hover:bg-accent', i === slashIdx && 'bg-selected hover:bg-selected')}
                 onMouseMove={() => setSlashIdx(i)}
                 onClick={() => pickSlash(s.cmd)}
               >
@@ -984,10 +984,10 @@ export function Composer({
         </div>
       ) : null}
       {(launch || asleep) && menuShown && commands.isLoading && (
-        <p role="status" className="shrink-0 rounded-lg border-[1.5px] border-edge bg-popover px-3 py-2 text-xs text-muted-foreground shadow-sm">Loading commands…</p>
+        <p role="status" className="glass shrink-0 rounded-2xl px-3.5 py-2 text-xs text-muted-foreground">Loading commands…</p>
       )}
       {mentions.length ? (
-        <div className="flex max-h-72 shrink-[100] flex-col rounded-lg border-[1.5px] border-edge bg-popover p-1 shadow-sm" style={menuFloor(mentions.length)}>
+        <div className="glass flex max-h-72 shrink-[100] flex-col rounded-2xl p-1.5" style={menuFloor(mentions.length)}>
           <span className="shrink-0 px-2 py-1.5 text-xs font-medium text-muted-foreground">Files</span>
           <div ref={mentionListRef} role="listbox" aria-label="File mentions" className="flex min-h-0 flex-col overflow-y-auto">
             {mentions.map((f, i) => (
@@ -997,7 +997,7 @@ export function Composer({
                 aria-selected={i === mentionIdx}
                 key={f.path}
                 title={f.path}
-                className={cn('flex h-8 shrink-0 items-center gap-2 rounded-sm border-[1.5px] border-transparent px-2 text-left hover:bg-accent', i === mentionIdx && 'border-edge bg-selected hover:bg-selected')}
+                className={cn('flex h-8 shrink-0 items-center gap-2 rounded-sm px-2 text-left hover:bg-accent', i === mentionIdx && 'bg-selected hover:bg-selected')}
                 onMouseMove={() => setMentionIdx(i)}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => pickMention(f.path, f.directory)}
@@ -1269,7 +1269,7 @@ export function Composer({
             <motion.div layout="position" layoutDependency={showStop} transition={interfaceTransition(reducedMotion)} className="shrink-0">
               <Tooltip content={asking || starting ? 'Stop' : 'Stop (Esc)'}>
                 {/* It takes the place of the button that sends, and starts with the look that one had. */}
-                <Button size="icon" className="starting:border-border starting:bg-code starting:text-muted-foreground starting:shadow-none" type="button"
+                <Button size="icon" className="starting:bg-surface starting:bg-none starting:text-muted-foreground starting:shadow-none" type="button"
                   onClick={() => { if (starting) return launch?.onCancel?.(); void interrupt(); ta.current?.focus(); }}
                   disabled={starting ? !launch?.onCancel : disabled || stopping}
                   aria-label="Stop" aria-keyshortcuts={asking || starting ? undefined : 'Escape'}>

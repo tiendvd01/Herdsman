@@ -5,7 +5,7 @@ import { CodeBlock } from './CodeBlock';
 import { MermaidViewer } from './MermaidViewer';
 import { useInView } from './useInView';
 import { currentFontSans, useThemeColors } from '@/lib/theme';
-import type { ResolvedTheme } from '@/theme/resolve';
+import { solidColors, type ResolvedTheme } from '@/theme/resolve';
 
 const cache = new Map<string, string>();
 let seq = 0;
@@ -23,8 +23,8 @@ async function renderMermaid(code: string, theme: ResolvedTheme) {
   const themeKey = `${fingerprint}\0${font}`;
   if (themeKey !== lastTheme) {
     // The app's colours; compact sizes like the design.
-    const k = theme.colors;
-    const c = { bg: k.background, node: k.surface, border: k.edge, text: k.foreground, line: k.edge, note: k.muted };
+    const k = solidColors(theme);
+    const c = { bg: k.background, node: k.surface, border: k.muted_foreground, text: k.foreground, line: k.muted_foreground, note: k.muted };
     mermaid.initialize({
       startOnLoad: false,
       securityLevel: 'strict',

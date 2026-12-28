@@ -114,7 +114,7 @@ export function PromptQueue({ queue, shown, sessionId, blocked, updating, ended,
                         </div>
                       ))}
                       <textarea aria-label="Queued message text" autoFocus rows={3} value={editing.text}
-                        className="w-full rounded-md border-[1.5px] border-input bg-code px-2 py-1 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
+                        className="w-full rounded-md bg-code px-2 py-1 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
                         onChange={(event) => setEdit({ ...editing, text: event.target.value })}
                         onKeyDown={(event) => {
                           if (event.key === 'Escape') {

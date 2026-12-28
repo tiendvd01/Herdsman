@@ -57,7 +57,7 @@ export function NoteCard({ note }: { note: Note }) {
   return (
     // A click into the text gives it the focus, so that the number keys go on working.
     <article aria-label={note.question} tabIndex={-1}
-      className={cn('overflow-clip rounded-lg bg-background outline-none', due ? 'border-[1.5px] border-edge shadow-sm' : 'border border-border')}
+      className={cn('overflow-clip rounded-lg bg-background outline-none', due ? 'shadow-sm' : 'border border-border')}
       onKeyDown={(event) => {
         const pressed = GRADES[Number(event.key) - 1];
         if (!due || asks || editing || !pressed || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
@@ -65,7 +65,7 @@ export function NoteCard({ note }: { note: Note }) {
         save(reviewed(note, pressed.grade));
       }}>
       <header className={cn('flex items-center gap-1 py-1 pr-1 pl-3 text-xs',
-        due ? 'border-b-[1.5px] border-edge bg-attention text-attention-foreground [--edge:var(--attention-foreground)]' : 'border-b border-border text-muted-foreground')}>
+        due ? 'bg-attention text-attention-foreground [--edge:var(--attention-foreground)]' : 'border-b border-border text-muted-foreground')}>
         {due && <StatusDot status="blocked" label="" className="size-5" />}
         <span className={cn('min-w-0 flex-1 px-1', due && 'text-sm font-semibold')}>{due ? 'Do you still know this?' : `Next review ${dueLabel(note.dueAt)}`}</span>
         <Button variant="muted" size="icon-sm" className={due ? onBand : undefined} aria-label="Edit note" onClick={() => setEditing(true)}><Pencil aria-hidden="true" /></Button>

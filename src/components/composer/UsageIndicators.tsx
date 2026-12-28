@@ -32,7 +32,7 @@ export function UsageIndicators({ sessionId, contextWindow, onCompact, compactDi
       </span>
       {onCompact && level !== 'normal' && (
         <button type="button" aria-label="Compact" title="Compact context"
-          className="shrink-0 rounded-sm border-[1.5px] border-edge px-1.5 leading-4 font-medium text-foreground hover:bg-accent disabled:opacity-50"
+          className="shrink-0 rounded-sm px-1.5 leading-4 font-medium text-foreground hover:bg-accent disabled:opacity-50"
           disabled={compactDisabled} onClick={onCompact}>
           Compact
         </button>

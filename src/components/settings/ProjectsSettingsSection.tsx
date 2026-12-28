@@ -62,7 +62,7 @@ export function ProjectsSettingsSection() {
       )}
       {projects.isSuccess && projects.data.length === 0 && <p className="text-sm text-muted-foreground">No projects yet.</p>}
       {!!projects.data?.length && (
-        <ul aria-label="Registered projects" className="divide-y divide-border overflow-hidden rounded-lg border-[1.5px] border-edge bg-surface">
+        <ul aria-label="Registered projects" className="divide-y divide-border overflow-hidden rounded-lg bg-surface">
           {projects.data.map((project) => (
             <li key={project.id} className="first:*:rounded-t-md last:*:rounded-b-md">
               <button type="button" className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-accent" onClick={() => setProjectId(project.id)}>
@@ -133,7 +133,7 @@ function ProjectSettings({ project }: { project: Project }) {
   return (
     <div className="divide-y divide-border">
       <div className="flex min-w-0 flex-col gap-1 pb-4">
-        <h2 className="font-display text-[17px] font-extrabold wrap-anywhere">{project.name}</h2>
+        <h2 className="text-lg font-bold wrap-anywhere">{project.name}</h2>
         <p className="wrap-anywhere font-mono text-xs text-muted-foreground">{project.path}</p>
         {project.missing && <p className="text-xs text-muted-foreground">Folder missing</p>}
         {project.closed && <p className="text-xs text-muted-foreground">Closed</p>}
@@ -151,7 +151,7 @@ function ProjectSettings({ project }: { project: Project }) {
         {rename.isError && <Alert variant="destructive"><AlertDescription>{errMsg(rename.error)}</AlertDescription></Alert>}
       </form>
       <section className="flex flex-col items-start gap-2 py-4">
-        <h3 className="font-display text-[15px] font-extrabold">Icon</h3>
+        <h3 className="text-sm font-bold">Icon</h3>
         <p className="text-xs text-muted-foreground">Choose a picture, or a color for the first letter of the name. Reset looks for a favicon or logo in the project folder again.</p>
         <div className="flex flex-wrap items-center gap-3">
           <ProjectIcon project={project} className="size-9 rounded-md text-lg" />
@@ -164,7 +164,7 @@ function ProjectSettings({ project }: { project: Project }) {
       <Actions projectId={project.id} />
       {!project.closed && (
         <section className="flex flex-col items-start gap-2 py-4">
-          <h3 className="font-display text-[15px] font-extrabold">Close project</h3>
+          <h3 className="text-sm font-bold">Close project</h3>
           <p className="text-xs text-muted-foreground">You can reopen it from Closed projects.</p>
           <Button size="sm" variant="outline" onClick={() => setClosing(true)}>Close project</Button>
           {closing && <DeleteProjectDialog open project={project} onOpenChange={setClosing} />}
@@ -208,7 +208,7 @@ function Worktrees({ projectId }: { projectId: string }) {
 
   return (
     <section className="flex flex-col gap-4 py-4">
-      <h3 className="font-display text-[15px] font-extrabold">Worktrees</h3>
+      <h3 className="text-sm font-bold">Worktrees</h3>
       {query.isError && (
         <div className="flex items-center gap-2">
           <p role="alert" className="text-sm">Could not load the settings of this project.</p>
@@ -259,7 +259,7 @@ function Worktrees({ projectId }: { projectId: string }) {
           Haiku follows them when it names the branch of a new worktree after your first message. The app adds that it must answer with the name only.
         </p>
         <textarea id={`${id}-names`} aria-describedby={`${id}-names-hint`} rows={8} spellCheck={false} disabled={!settings} value={instructions}
-          className="w-full resize-y rounded-md border-[1.5px] border-input bg-code p-3 font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+          className="w-full resize-y rounded-md bg-code p-3 font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
           onChange={(event) => setDraft(event.target.value)} />
         <div className="flex flex-wrap gap-2">
           <Button type="submit" size="sm" disabled={!settings || save.isPending || instructions === saved}>Save instructions</Button>
@@ -279,7 +279,7 @@ function Actions({ projectId }: { projectId: string }) {
   const [editing, setEditing] = useState<ProjectAction | 'new'>();
   return (
     <section className="flex flex-col items-start gap-2 py-4">
-      <h3 className="font-display text-[15px] font-extrabold">Actions</h3>
+      <h3 className="text-sm font-bold">Actions</h3>
       <p className="text-xs text-muted-foreground">Commands that you run from the title line of a thread, or that prepare each new worktree.</p>
       {actions.isError && (
         <div className="flex items-center gap-2">
@@ -288,7 +288,7 @@ function Actions({ projectId }: { projectId: string }) {
         </div>
       )}
       {!!actions.data?.length && (
-        <ul aria-label="Actions" className="w-full max-w-2xl divide-y divide-border overflow-hidden rounded-lg border-[1.5px] border-edge bg-surface">
+        <ul aria-label="Actions" className="w-full max-w-2xl divide-y divide-border overflow-hidden rounded-lg bg-surface">
           {actions.data.map((action) => {
             const Icon = actionIcon(action);
             return (

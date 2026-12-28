@@ -1168,7 +1168,7 @@ function Notice({ tone, children }: { tone: Extract<Item, { kind: 'notice' }>['t
   const { Icon, style } = {
     info: { Icon: Info, style: 'border border-border' },
     warning: { Icon: TriangleAlert, style: 'border border-border' },
-    error: { Icon: AlertCircle, style: 'border-[1.5px] border-edge bg-failed text-failed-foreground' },
+    error: { Icon: AlertCircle, style: 'bg-failed text-failed-foreground' },
   }[tone];
   return (
     <div className="pt-4">

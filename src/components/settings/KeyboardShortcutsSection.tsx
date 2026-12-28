@@ -88,7 +88,7 @@ export function KeyboardShortcutsSection() {
           const errorId = `shortcut-error-${id}`;
           return (
             <li key={id} className="flex flex-wrap items-center justify-between gap-2 border-t border-border py-2">
-              {group !== matches[index - 1]?.group && <h3 className="basis-full pt-4 font-display text-[15px] font-extrabold">{group}</h3>}
+              {group !== matches[index - 1]?.group && <h3 className="basis-full pt-4 text-sm font-bold">{group}</h3>}
               <div>
                 <div className="text-sm font-semibold">{label}</div>
                 <div className="text-xs text-muted-foreground">Default {shortcutLabel(defaultKey)}</div>

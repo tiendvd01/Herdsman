@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { CodeBlock } from './CodeBlock';
 import { useInView } from './useInView';
 import { currentFontSans, useThemeColors } from '@/lib/theme';
+import { solidColors } from '@/theme/resolve';
 import { cn } from '@/lib/utils';
 
 export function Chart({ code, className }: { code: string; className?: string }) {
@@ -21,7 +22,7 @@ export function Chart({ code, className }: { code: string; className?: string })
         delete usermeta?.embedOptions;
         const { default: embed } = await import('vega-embed');
         if (!alive || !target.current) return;
-        const k = theme.colors;
+        const k = solidColors(theme);
         const dark = theme.appearance === 'dark';
         const font = currentFontSans();
         const res = await embed(target.current, { width: 'container', ...spec, usermeta, $schema: spec.$schema ?? 'https://vega.github.io/schema/vega-lite/v6.json' }, {

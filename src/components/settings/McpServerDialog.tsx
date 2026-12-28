@@ -122,7 +122,7 @@ export function McpServerDialog({ server, open, onOpenChange, onSave, busy, erro
                 <Label htmlFor="mcp-args">Arguments</Label>
                 <textarea id="mcp-args" value={args} onChange={(e) => setArgs(e.target.value)} rows={3}
                   placeholder={'-y\n@acme/mcp-server'}
-                  className="rounded-md border-[1.5px] border-input bg-code px-3 py-2 font-mono text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+                  className="rounded-md bg-code px-3 py-2 font-mono text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
                 <p className="text-xs text-muted-foreground">One argument per line.</p>
               </div>
               <KeyValueRows label="Environment variables" keyLabel="Variable" rows={env} onChange={setEnv} />

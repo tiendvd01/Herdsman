@@ -48,7 +48,7 @@ export function ImageThumbnail({ src, label, caption, className, imageClassName,
     <button
       type="button"
       aria-label={`View ${label}`}
-      className={cn('inline-flex shrink-0 cursor-pointer overflow-hidden rounded-md border-[1.5px] border-edge focus-visible:outline-offset-1', className)}
+      className={cn('inline-flex shrink-0 cursor-pointer overflow-hidden rounded-md focus-visible:outline-offset-1', className)}
       onClick={(event) => onSelect({ src, label, trigger: event.currentTarget })}
     >
       <img src={src} alt="" className={cn('object-cover', caption ? 'size-5 rounded-sm' : 'size-full', imageClassName)} onError={() => setFailedSrc(src)} />

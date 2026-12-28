@@ -44,8 +44,8 @@ export function GitHubDetailDrawer({ kind, itemKey, headingRef, triggerRef, fall
           aria-describedby={undefined}
           aria-hidden={!itemKey || undefined}
           // The area clips the top and bottom lines, because the panel under the drawer has its own there.
-          className={cn('pointer-events-auto absolute -inset-y-[1.5px] right-0 flex w-full min-w-0 flex-col overflow-clip border-y-[1.5px] border-edge bg-background outline-none data-[state=closed]:pointer-events-none motion-safe:data-[state=open]:animate-[github-detail-enter_220ms_ease-out_both] motion-safe:data-[state=closed]:animate-[github-detail-exit_160ms_ease-in_both]',
-            !covers && 'rounded-l-xl border-l-[1.5px]')}
+          className={cn('pointer-events-auto absolute -inset-y-[1.5px] right-0 flex w-full min-w-0 flex-col overflow-clip bg-background outline-none data-[state=closed]:pointer-events-none motion-safe:data-[state=open]:animate-[github-detail-enter_220ms_ease-out_both] motion-safe:data-[state=closed]:animate-[github-detail-exit_160ms_ease-in_both]',
+            !covers && 'rounded-l-xl')}
           style={{ width }}
           onFocusOutside={(event) => event.preventDefault()}
           onPointerDownOutside={(event) => {
@@ -71,7 +71,7 @@ export function GitHubDetailDrawer({ kind, itemKey, headingRef, triggerRef, fall
             (trigger?.isConnected ? trigger : fallbackFocusRef.current)?.focus({ preventScroll: true });
           }}>
           {itemKey && resizeHandle}
-          <div className="flex h-panel-bar shrink-0 items-center justify-between gap-2 border-b-[1.5px] border-edge px-4">
+          <div className="flex h-panel-bar shrink-0 items-center justify-between gap-2 px-4">
             <DialogTitle className="sr-only">{kind} details</DialogTitle>
             <DialogClose asChild>
               <Button variant="ghost" size="sm" className="-ml-2">
