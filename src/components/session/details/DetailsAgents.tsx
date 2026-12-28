@@ -4,7 +4,7 @@ import { AgentStatus } from '@/components/panels/SubagentTrace';
 import { activityRobot } from '@/components/conversation/ActivityTrace';
 import { isActive, useSessionTasks } from '@/components/conversation/SessionTasks';
 import { isEndedWorker, WorkerRosterRow } from '@/components/conversation/WorkerActivity';
-import { ActiveWorkers } from '@/components/conversation/WorkerStrip';
+import { ActiveWorkers } from '@/components/conversation/ActiveWorkers';
 import { StatusDot } from '@/components/ui/status-dot';
 import { useSideChats, workersQuery } from '@/lib/queries';
 import type { Session } from '@/lib/types';

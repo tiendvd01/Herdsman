@@ -42,6 +42,5 @@ Run only the tests named in a task, with at most six workers (`vitest --maxWorke
 
 ## Workflow follow-up
 
-- When `worker-visibility-and-control` is archived, its requirement "Active workers are always visible in the coordinator session" has to name the details as a place besides the message box.
 - The picture in `README.md` shows the app without the card. Take it again after the merge if the user wants that.
 - Archive the change after it is merged.

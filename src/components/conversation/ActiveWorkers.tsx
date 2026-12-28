@@ -1,4 +1,4 @@
-// Active workers of a coordinator session: always in view above its message box, with their controls.
+// The active workers of a coordinator session with their controls, for the thread details, and the way back from a worker.
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowUpRight, ChevronRight, MessageSquare, Square } from 'lucide-react';
@@ -20,45 +20,23 @@ import { sessionTitle } from '@/lib/sessions';
 import type { OrchestrationWorker, SessionStatus } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { useProvider } from '@/stores/useProviderStore';
-import { COLUMN } from './MessageList';
 import { OpenWorkerItems, useOpenWorker, workerStatusLabel } from './WorkerActivity';
-
-const WORKER_LIMIT = 10; // Same limit as `reserve` in orchestration.rs.
 
 const dot: Partial<Record<OrchestrationWorker['state'], SessionStatus>> = {
   blocked: 'blocked', disconnected: 'error', awaiting_report: 'idle',
 };
 
-const actionLabel = 'hidden @[36rem]:inline';
-
-/** The follow-ups that the user writes, by worker: the list can move between the conversation and the details meanwhile. */
+/** The follow-ups that the user writes, by worker: the details can close or change their place meanwhile. */
 const useFollowUps = create<Record<string, { id: string; text: string } | undefined>>(() => ({}));
 
 function Elapsed({ since }: { since: number }) {
   return <span className="tabular-nums"> · {formatElapsed(useElapsed(since))}</span>;
 }
 
-export function WorkerStrip({ sessionId, workers }: { sessionId: string; workers: OrchestrationWorker[] }) {
-  const active = workers.filter(({ finished_at }) => finished_at === null);
-  if (!active.length) return null;
-  return (
-    <section aria-label="Active workers" className={`${COLUMN} pb-2 appear`}>
-      {/* In a thread that is not on view the system would still draw the glass. */}
-      <div className="glass overflow-clip rounded-2xl">
-        <div className="flex h-9 items-center justify-between px-3">
-          <span className="text-sm font-semibold">Workers</span>
-          <span className="text-xs text-muted-foreground">{active.length} / {WORKER_LIMIT} active</span>
-        </div>
-        <div className="max-h-56 overflow-y-auto border-t border-border"><ActiveWorkers sessionId={sessionId} workers={active} /></div>
-      </div>
-    </section>
-  );
-}
-
 /** `workers`: only those that have not ended. */
 export function ActiveWorkers({ sessionId, workers }: { sessionId: string; workers: OrchestrationWorker[] }) {
   return (
-    <ul aria-label="Active workers" className="@container divide-y divide-border">
+    <ul aria-label="Active workers" className="divide-y divide-border">
       {workers.map((worker) => <ActiveWorker key={worker.id} sessionId={sessionId} worker={worker} />)}
     </ul>
   );
@@ -74,7 +52,7 @@ function ActiveWorker({ sessionId, worker }: { sessionId: string; worker: Orches
   const messageButton = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const writing = !!draft;
-  // The details over the conversation show the same worker again: only the list with the pressed button takes the focus.
+  // Details that open again with an unsent follow-up leave the focus where it is.
   const pressed = useRef(false);
   const followUpChosen = useRef(false);
   useEffect(() => {
@@ -119,38 +97,34 @@ function ActiveWorker({ sessionId, worker }: { sessionId: string; worker: Orches
   const started = state !== 'starting';
 
   const row = (
-    // Too narrow for the buttons beside the text, they share the line of the title and the rest goes below it.
-    <li className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2 py-1.5 data-menu-open:bg-accent @[20rem]:pl-3 appear">
+    // The buttons share the line of the title, and the rest goes below it.
+    <li className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2 py-1.5 data-menu-open:bg-accent appear">
       <StatusDot status={dot[state] ?? 'working'} label="" className="size-6" />
-      <div className="contents min-w-40 flex-1 @[20rem]:block">
-        <div className="contents flex-wrap items-baseline gap-x-2 text-sm @[20rem]:flex">
-          {workerSession ? (
-            <button type="button" title={`${title}\nOpen beside`} disabled={open.isPending} onClick={() => open.mutate('beside')}
-              className="order-1 max-w-full flex-1 cursor-pointer truncate rounded-sm text-left font-semibold hover:underline hover:underline-offset-2 focus-visible:outline-offset-1 @[20rem]:flex-initial">
-              {title}
-            </button>
-          ) : <span className="order-1 max-w-full flex-1 truncate font-semibold @[20rem]:flex-initial" title={title}>{title}</span>}
-          <span className="order-3 basis-full pl-8 text-xs text-muted-foreground @[20rem]:basis-auto @[20rem]:pl-0">
-            {name}{worker.model && ` · ${formatModel(worker.model)}`}{' · '}
-            <span className={cn(needsUser && 'font-semibold text-foreground')}>{workerStatusLabel[state]}</span>
-            {worker.started_at !== null && <Elapsed since={worker.started_at} />}
-          </span>
-        </div>
-        {worker.note && <p className="order-4 basis-full truncate pl-8 text-xs text-muted-foreground @[20rem]:pl-0" title={worker.note}>{worker.note}</p>}
-      </div>
-      <div className="order-2 flex shrink-0 gap-1 @max-[20rem]:-mr-1 @max-[20rem]:[&>button]:px-1">
+      {workerSession ? (
+        <button type="button" title={`${title}\nOpen beside`} disabled={open.isPending} onClick={() => open.mutate('beside')}
+          className="order-1 flex-1 cursor-pointer truncate rounded-sm text-left text-sm font-semibold hover:underline hover:underline-offset-2 focus-visible:outline-offset-1">
+          {title}
+        </button>
+      ) : <span className="order-1 flex-1 truncate text-sm font-semibold" title={title}>{title}</span>}
+      <span className="order-3 basis-full pl-8 text-xs text-muted-foreground">
+        {name}{worker.model && ` · ${formatModel(worker.model)}`}{' · '}
+        <span className={cn(needsUser && 'font-semibold text-foreground')}>{workerStatusLabel[state]}</span>
+        {worker.started_at !== null && <Elapsed since={worker.started_at} />}
+      </span>
+      {worker.note && <p className="order-4 basis-full truncate pl-8 text-xs text-muted-foreground" title={worker.note}>{worker.note}</p>}
+      <div className="order-2 -mr-1 flex shrink-0 gap-1 [&>button]:px-1">
         {started && workerSession && (
           <Tooltip content="Send a follow-up">
             <Button ref={messageButton} size="xs" variant="ghost" aria-expanded={writing} aria-label={`Message ${title}`}
               onClick={draft ? closeDraft : writeDraft}>
-              <MessageSquare aria-hidden="true" /> <span className={actionLabel}>Message</span>
+              <MessageSquare aria-hidden="true" />
             </Button>
           </Tooltip>
         )}
         {workerSession && (
           <Tooltip content="Open as thread">
             <Button size="xs" variant="ghost" aria-label={`Open ${title}`} disabled={open.isPending} onClick={() => open.mutate('thread')}>
-              <ArrowUpRight aria-hidden="true" /> <span className={actionLabel}>Open</span>
+              <ArrowUpRight aria-hidden="true" />
             </Button>
           </Tooltip>
         )}
@@ -158,7 +132,7 @@ function ActiveWorker({ sessionId, worker }: { sessionId: string; worker: Orches
           <Tooltip content="Stop worker">
             <Button size="xs" variant="ghost" aria-label={`Stop ${title}`}
               disabled={stop.isPending} onClick={() => setConfirming(true)}>
-              <Square aria-hidden="true" /> <span className={actionLabel}>{stop.isPending ? 'Stopping…' : 'Stop'}</span>
+              <Square aria-hidden="true" />
             </Button>
           </Tooltip>
         )}

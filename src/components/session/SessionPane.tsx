@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { PanelLeft } from 'lucide-react';
 import { SessionView } from '@/components/conversation/SessionView';
-import { CoordinatorCrumb } from '@/components/conversation/WorkerStrip';
+import { CoordinatorCrumb } from '@/components/conversation/ActiveWorkers';
 import { ProjectActions } from '@/components/project/ProjectActions';
 import { Button } from '@/components/ui/button';
 import { EarTag } from '@/components/ui/ear-tag';
