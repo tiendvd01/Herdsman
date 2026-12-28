@@ -30,7 +30,7 @@ beforeEach(() => {
     addEventListener: (_: string, fn: () => void) => listeners.add(fn),
     removeEventListener: (_: string, fn: () => void) => listeners.delete(fn),
   })) as unknown as typeof window.matchMedia;
-  useUiStore.setState({ theme: 'system', lightTheme: 'light', darkTheme: 'dark' });
+  useUiStore.setState({ theme: 'system', lightTheme: 'light', darkTheme: 'dark', windowTransparency: null });
   html().className = '';
   html().removeAttribute('style');
   localStorage.clear();
@@ -67,6 +67,22 @@ describe('theme on <html>', () => {
     expect(html().style.getPropertyValue('--git-ignored-fg')).toMatch(/^#[\da-f]{6}$/i);
     act(() => useUiStore.setState({ theme: 'light', lightTheme: 'light' }));
     expect(html().style.getPropertyValue('--git-ignored-fg')).toBe(lightIgnored);
+  });
+
+  it('covers the desktop as much as the user chose, now and at the next start', () => {
+    const ground = () => html().style.getPropertyValue('--ground');
+    renderHook(() => useThemeEffect(), { wrapper });
+    const own = ground();
+    act(() => useUiStore.setState({ windowTransparency: 0 }));
+    expect(ground()).toBe('rgba(246, 246, 250, 1)');
+    act(() => useUiStore.setState({ windowTransparency: 100 }));
+    expect(ground()).toBe('rgba(246, 246, 250, 0)');
+    expect(localStorage.getItem('herdsman-ground')).toBe('#f6f6fa00');
+    html().removeAttribute('style');
+    bootTheme();
+    expect(ground()).toBe('rgba(246, 246, 250, 0)');
+    act(() => useUiStore.setState({ windowTransparency: null }));
+    expect(ground()).toBe(own);
   });
 
   it('System + macOS toggle switches Sand ↔ Dark and keeps the choice', () => {

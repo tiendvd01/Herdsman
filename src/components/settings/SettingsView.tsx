@@ -16,7 +16,7 @@ import { DEFAULT_FONT, fontChoices, fontOption, fontStack, sameFont, type FontKi
 import { useFontFamilies } from '@/lib/queries';
 import { CODE_FONT_SIZE } from '@/lib/uiZoom';
 import { useUiStore, type Theme } from '@/stores/useUiStore';
-import { useThemeCatalog } from '@/lib/theme';
+import { useThemeCatalog, useThemeColors } from '@/lib/theme';
 import { useThemeFiles } from '@/theme/files';
 import { useAppInfo } from '@/lib/queries';
 import { pickTheme } from '@/theme/catalog';
@@ -150,6 +150,7 @@ function AppearanceSection() {
         <ThemePreviewGroup dark />
         <ThemePreviewGroup dark={false} />
         <CustomThemes />
+        <WindowTransparency />
       </div>
       <div className={GROUP}>
         <Row label="Interface font" hint="Menus, sidebar and conversation text.">
@@ -163,6 +164,29 @@ function AppearanceSection() {
         </Row>
       </div>
     </div>
+  );
+}
+
+function WindowTransparency() {
+  const chosen = useUiStore((s) => s.windowTransparency);
+  const set = useUiStore((s) => s.setWindowTransparency);
+  const { ground } = useThemeColors().colors;
+  // The last two digits of `#rrggbbaa` are the cover.
+  const value = chosen ?? Math.round(100 - parseInt(ground.slice(7) || 'ff', 16) / 2.55);
+  return (
+    <Row label="Window transparency" htmlFor="window-transparency" hint="How much of the desktop shows through, in every theme.">
+      <div className="flex items-center gap-1.5">
+        {chosen !== null && (
+          <Button variant="ghost" size="sm" onClick={() => set(null)} aria-label="Reset window transparency">
+            Reset
+          </Button>
+        )}
+        <input id="window-transparency" type="range" min={0} max={100} value={value} aria-valuetext={`${value}%`} aria-describedby="window-transparency-hint"
+          onChange={(event) => set(event.currentTarget.valueAsNumber)}
+          className="h-7 w-40 accent-primary focus-visible:outline-2 focus-visible:outline-ring" />
+        <span aria-hidden="true" className="w-10 text-right text-sm tabular-nums">{value}%</span>
+      </div>
+    </Row>
   );
 }
 

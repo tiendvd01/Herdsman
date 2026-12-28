@@ -7,6 +7,7 @@ import { useWindowAppearance } from '@/lib/windowGlass';
 import { useThemeFiles } from '@/theme/files';
 import { applyTheme } from '@/theme/apply';
 import { buildCatalog, pickTheme, type ThemeCatalog } from '@/theme/catalog';
+import { withAlpha } from '@/theme/color';
 import { resolveTheme, type ResolvedTheme } from '@/theme/resolve';
 
 // colours come from theme files (src/theme/builtin/*.json + <data_dir>/themes/*.json) through the role registry.
@@ -56,15 +57,23 @@ export function useThemeColors(): ResolvedTheme {
   return useMemo(() => pickTheme(catalog, dark ? darkTheme : lightTheme, dark), [catalog, dark, lightTheme, darkTheme]);
 }
 
+/** The theme with the transparency of the window that the user chose. */
+function seeThrough(theme: ResolvedTheme, transparency: number | null): ResolvedTheme {
+  if (transparency === null) return theme;
+  return { ...theme, colors: { ...theme.colors, ground: withAlpha(theme.colors.ground.slice(0, 7), 1 - transparency / 100) } };
+}
+
 /** Apply the theme in effect to <html> and remember it, so the next launch paints it before React renders. */
 export function useThemeEffect() {
   const load = useThemeFiles((s) => s.load);
   useEffect(() => void load(), [load]);
   const theme = useThemeColors();
+  const transparency = useUiStore((s) => s.windowTransparency);
   useEffect(() => {
-    applyTheme(theme);
-    writeCache(theme);
-  }, [theme]);
+    const shown = seeThrough(theme, transparency);
+    applyTheme(shown);
+    writeCache(theme, shown.colors.ground);
+  }, [theme, transparency]);
 }
 
 function readCache(): Partial<Record<'light' | 'dark', ResolvedTheme>> {
@@ -75,11 +84,11 @@ function readCache(): Partial<Record<'light' | 'dark', ResolvedTheme>> {
   }
 }
 
-function writeCache(t: ResolvedTheme) {
+function writeCache(t: ResolvedTheme, ground: string) {
   try {
     localStorage.setItem(CACHE_KEY, JSON.stringify({ ...readCache(), [t.appearance]: t }));
     // For the start screen in index.html, which shows before any module is there.
-    localStorage.setItem('herdsman-ground', t.colors.ground);
+    localStorage.setItem('herdsman-ground', ground);
   } catch {
     /* storage unavailable: the built-in theme paints first instead */
   }
@@ -88,15 +97,14 @@ function writeCache(t: ResolvedTheme) {
 /** Synchronous first paint (before React), with the desktop behind it in the app: cached theme of the chosen id, else the built-in one. */
 export function bootTheme() {
   if (IS_MAC && isTauri()) document.documentElement.dataset.window = 'clear';
-  const { theme: mode, lightTheme, darkTheme } = useUiStore.getState();
+  const { theme: mode, lightTheme, darkTheme, windowTransparency } = useUiStore.getState();
   const dark = isDarkMode(mode, darkMql()?.matches ?? false);
   const id = dark ? darkTheme : lightTheme;
   const cached = readCache()[dark ? 'dark' : 'light'];
-  if (cached?.source === 'custom' && cached.id === id && cached.colors?.background && cached.colors.foreground) {
-    applyTheme(resolveTheme({ ...cached, background: cached.colors.background, foreground: cached.colors.foreground }));
-  } else {
-    applyTheme(pickTheme(buildCatalog(), id, dark));
-  }
+  const theme = cached?.source === 'custom' && cached.id === id && cached.colors?.background && cached.colors.foreground
+    ? resolveTheme({ ...cached, background: cached.colors.background, foreground: cached.colors.foreground })
+    : pickTheme(buildCatalog(), id, dark);
+  applyTheme(seeThrough(theme, windowTransparency));
 }
 
 /** Interface/code fonts: override the Tailwind font tokens on <html>, so every font-sans / font-mono follows. */
