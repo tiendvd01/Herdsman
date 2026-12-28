@@ -8,7 +8,8 @@ use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize}
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::io::{Read, Write};
-use std::sync::Arc;
+use std::sync::{mpsc, Arc};
+use std::time::Duration;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
@@ -199,6 +200,28 @@ fn hc_attach_command(hc: &Hc, address: &str) -> CommandBuilder {
     cmd
 }
 
+/// Passes on the output until it ends or `send` fails. A PTY hands it over in pieces of 1 KB, and each message costs
+/// the window time, so what arrives shortly after a message goes together into the next one.
+fn forward(mut reader: Box<dyn Read + Send>, send: impl Fn(Vec<u8>) -> bool) {
+    const PIECES: usize = 256;
+    let (pieces, arrived) = mpsc::sync_channel::<Vec<u8>>(PIECES);
+    std::thread::spawn(move || {
+        let mut buffer = [0; 8192];
+        while let Ok(count @ 1..) = reader.read(&mut buffer) {
+            if pieces.send(buffer[..count].to_vec()).is_err() {
+                break;
+            }
+        }
+    });
+    while let Ok(mut bytes) = arrived.recv() {
+        bytes.extend(arrived.try_iter().take(PIECES).flatten());
+        if !send(bytes) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(4));
+    }
+}
+
 async fn start_view(
     hc: &Hc,
     viewers: &Viewers,
@@ -227,22 +250,13 @@ async fn start_view(
             "The terminal view already exists",
         ));
     }
-    let (viewer, mut reader) = attach(cmd, dimensions)?;
+    let (viewer, reader) = attach(cmd, dimensions)?;
     entries.insert(key.clone(), viewer);
     drop(entries);
 
     let viewers = viewers.clone();
     std::thread::spawn(move || {
-        let mut buffer = [0; 8192];
-        while let Ok(count) = reader.read(&mut buffer) {
-            if count == 0
-                || output
-                    .send(InvokeResponseBody::Raw(buffer[..count].to_vec()))
-                    .is_err()
-            {
-                break;
-            }
-        }
+        forward(reader, |bytes| output.send(InvokeResponseBody::Raw(bytes)).is_ok());
         let viewer = viewers.entries.lock().remove(&key);
         drop(viewer);
         let _ = output.send(InvokeResponseBody::Raw(Vec::new()));
@@ -568,8 +582,7 @@ pub(crate) async fn folder_terminal_detach(
 mod tests {
     use super::*;
     use crate::hc::TestCore;
-    use std::sync::mpsc;
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
 
     #[test]
     fn standalone_terminal_can_only_attach_to_its_address() {
@@ -583,6 +596,35 @@ mod tests {
         assert!(viewers.can_attach_floating("terminal-first", "shell-first"));
         assert!(!viewers.can_attach_floating("terminal-first", "shell-second"));
         assert!(!viewers.can_attach_floating("terminal-second", "shell-first"));
+    }
+
+    #[test]
+    fn a_burst_of_output_goes_together_and_stays_in_order() {
+        struct Pieces(std::vec::IntoIter<Vec<u8>>);
+        impl Read for Pieces {
+            fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+                let piece = self.0.next().unwrap_or_default();
+                buffer[..piece.len()].copy_from_slice(&piece);
+                Ok(piece.len())
+            }
+        }
+        let pieces: Vec<_> = (0..1000u32).map(|n| n.to_be_bytes().repeat(256)).collect();
+
+        let sent = Mutex::new(Vec::new());
+        forward(Box::new(Pieces(pieces.clone().into_iter())), |bytes| {
+            sent.lock().push(bytes);
+            true
+        });
+        let sent = sent.into_inner();
+        assert!(sent.len() < 100, "{} messages", sent.len());
+        assert!(sent.concat() == pieces.concat());
+
+        let count = Mutex::new(0);
+        forward(Box::new(Pieces(pieces.into_iter())), |_| {
+            *count.lock() += 1;
+            false
+        });
+        assert_eq!(count.into_inner(), 1);
     }
 
     fn wait_for_output(reader: Box<dyn Read + Send>) -> mpsc::Receiver<String> {

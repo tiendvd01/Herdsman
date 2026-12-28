@@ -53,7 +53,7 @@ export function focusMessageBox() {
 }
 
 /** What takes keys in the side panel: a text, one that can only be read, a terminal or message box, a preview, the files, and their search until they are loaded. */
-const TAKES_KEYS = ['.cm-content[contenteditable="true"]', '.cm-scroller', 'textarea', '[role="region"][tabindex="0"]', '[role="tree"]', 'input'];
+const TAKES_KEYS = ['.cm-content[contenteditable="true"]', '.cm-scroller', 'textarea', '.terminal-viewport', '[role="region"][tabindex="0"]', '[role="tree"]', 'input'];
 
 /** Gives the focus to what takes keys in the side panel or in one of its terminals, or else to the panel itself. */
 export function focusSidePanel(area = document.querySelector<HTMLElement>('[data-panel-tabs]')) {
@@ -79,7 +79,7 @@ export function scrollPage({ key, target }: KeyboardEvent) {
   const from = target instanceof Element ? target : document.body;
   const panel = from.closest('[data-panel-tabs]');
   if ((!panel && from !== document.body && !from.closest('main')) || from.closest('[data-page-keys], [role="tree"]')) return false;
-  const field = from.closest('input, textarea, select, [contenteditable="true"]');
+  const field = from.closest('input, textarea, select, [contenteditable="true"], .terminal-viewport');
   // A long message scrolls in its box.
   const box = field?.id.startsWith('composer-') && field.closest('.cm-scroller');
   if (field && !(box && box.scrollHeight - box.clientHeight < 2)) return false;

@@ -22,7 +22,7 @@ function pickedNumber(event: KeyboardEvent, panel: Element) {
   const target = event.target instanceof Element ? event.target : document.body;
   // Without a focus, the keys are for the conversation in the centre.
   if (target === document.body && panel.closest('[data-panel-tabs]')) return;
-  const field = target.closest('input, textarea, select, [contenteditable="true"]');
+  const field = target.closest('input, textarea, select, [contenteditable="true"], .terminal-viewport');
   // With Option, some keyboards type a symbol, a quotation mark or, on a Mac, the digit itself.
   const types = (IS_MAC ? /^[!-~€“”„‘’«»]$/ : /^[!-/:-~€“”„‘’«»]$/).test(event.key);
   // A click beside the buttons gives the focus to an element around the panel, which is as good as none.

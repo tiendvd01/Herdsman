@@ -134,7 +134,7 @@ function TerminalPane({ folder, terminal, visible, focused, split }: {
       className={cn('min-h-0 min-w-0 flex-col overflow-hidden rounded-lg bg-term-bg', visible && 'flex')}>
       {split && (
         <div className="flex h-7 shrink-0 items-center pr-1">
-          <button type="button" title={`${name} · ${address}`} onClick={() => pane.current!.querySelector('textarea')?.focus()}
+          <button type="button" title={`${name} · ${address}`} onClick={() => pane.current!.querySelector<HTMLElement>('.terminal-viewport')?.focus()}
             className={cn('flex h-full min-w-0 flex-1 items-center gap-1.5 pl-3 text-xs font-medium [&>svg]:size-4', focused ? '[&>.lucide]:text-tint' : 'text-muted-foreground')}>
             <ActionState terminals={[terminal]} />
             <span className="truncate">{name}</span>

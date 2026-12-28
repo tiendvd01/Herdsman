@@ -524,7 +524,7 @@ export function Composer({
       if (panel && !panel.contains(current)) return;
       // Leave focus alone when the user is in a dialog or another text field.
       if (current && current !== document.body && (current.closest('[role="dialog"],[role="alertdialog"]') || (!panel && current.closest('[data-panel-tabs]'))
-        || current.isContentEditable || current.matches('input, textarea, select'))) return;
+        || current.isContentEditable || current.matches('input, textarea, select, .terminal-viewport'))) return;
       el.focus();
     });
     return () => cancelAnimationFrame(id);

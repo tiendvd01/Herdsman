@@ -126,8 +126,8 @@ describe('sidebar bindings', () => {
         </main>
         <section data-panel-tabs id="panel" tabindex="-1">
           <button role="tab" id="tab"></button><input id="search" />
-          <div hidden><div data-page-keys></div><div data-terminal-pane><textarea id="hidden"></textarea></div></div>
-          <div data-terminal-pane><textarea id="one"></textarea></div><div data-terminal-pane><textarea id="two"></textarea></div>
+          <div hidden><div data-page-keys></div><div data-terminal-pane><div class="terminal-viewport" tabindex="0" id="hidden"></div></div></div>
+          <div data-terminal-pane><div class="terminal-viewport" tabindex="0" id="one"></div></div><div data-terminal-pane><div class="terminal-viewport" tabindex="0" id="two"></div></div>
         </section>`);
     });
 
