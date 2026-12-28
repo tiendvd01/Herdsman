@@ -1,4 +1,4 @@
-// Fonts for Settings → Appearance: bundled Geist + every family installed on the machine (offline only).
+// Fonts for Settings → Appearance: the system font, bundled Geist and every family installed on the machine (offline only).
 export type FontKind = 'ui' | 'code';
 
 export interface FontOption {
@@ -9,7 +9,7 @@ export interface FontOption {
   bundled?: boolean;
 }
 
-export const DEFAULT_FONT: Record<FontKind, string> = { ui: 'geist', code: 'geist-mono' };
+export const DEFAULT_FONT: Record<FontKind, string> = { ui: 'system', code: 'system-mono' };
 
 const BASE_STACK: Record<FontKind, string> = {
   ui: "'Geist', system-ui, sans-serif",
@@ -17,14 +17,15 @@ const BASE_STACK: Record<FontKind, string> = {
 };
 
 export const UI_FONTS: FontOption[] = [
-  { id: 'geist', label: 'Geist', family: 'Geist', bundled: true },
   { id: 'system', label: 'System (SF Pro)', family: null },
+  { id: 'geist', label: 'Geist', family: 'Geist', bundled: true },
   { id: 'inter', label: 'Inter', family: 'Inter' },
   { id: 'helvetica-neue', label: 'Helvetica Neue', family: 'Helvetica Neue' },
   { id: 'avenir-next', label: 'Avenir Next', family: 'Avenir Next' },
 ];
 
 export const CODE_FONTS: FontOption[] = [
+  { id: 'system-mono', label: 'System (SF Mono)', family: null },
   { id: 'geist-mono', label: 'Geist Mono', family: 'Geist Mono', bundled: true },
   { id: 'sf-mono', label: 'SF Mono', family: 'SF Mono' },
   { id: 'menlo', label: 'Menlo', family: 'Menlo' },

@@ -114,8 +114,8 @@ function Stage({ svg, onClose }: { svg: string; onClose: () => void }) {
   const px = dims.current.fit * view.scale;
   return (
     <>
-      <div className="flex items-center justify-between gap-2 border-b-[1.5px] border-edge px-3 py-2" onKeyDown={onKeyDown}>
-        <D.Title className="font-display text-lg font-extrabold">Mermaid diagram</D.Title>
+      <div className="flex items-center justify-between gap-2 py-2 pr-3 pl-6" onKeyDown={onKeyDown}>
+        <D.Title className="text-lg font-bold">Mermaid diagram</D.Title>
         <div className="flex items-center gap-1">
           <Button variant="ghost" size="icon" aria-label="Zoom out" disabled={view.scale <= MIN_SCALE} onClick={() => zoom(1 / ZOOM_FACTOR)}>
             <Minus />
@@ -138,7 +138,7 @@ function Stage({ svg, onClose }: { svg: string; onClose: () => void }) {
         ref={box}
         tabIndex={0}
         onKeyDown={onKeyDown}
-        className={`relative min-h-0 flex-1 touch-none select-none overflow-hidden bg-background focus-visible:outline-none focus-visible:after:pointer-events-none focus-visible:after:absolute focus-visible:after:inset-0 focus-visible:after:z-10 focus-visible:after:border-2 focus-visible:after:border-ring ${dragging ? 'cursor-grabbing' : 'cursor-grab'}`}
+        className={`relative min-h-0 flex-1 touch-none select-none mx-3 mb-3 overflow-hidden rounded-xl bg-code focus-visible:outline-none focus-visible:after:pointer-events-none focus-visible:after:absolute focus-visible:after:inset-0 focus-visible:after:z-10 focus-visible:after:rounded-xl focus-visible:after:border-2 focus-visible:after:border-ring ${dragging ? 'cursor-grabbing' : 'cursor-grab'}`}
         onPointerDown={(e) => {
           drag.current = { x: e.clientX, y: e.clientY };
           setDragging(true);
@@ -179,7 +179,7 @@ export function MermaidViewer({ svg, open, onOpenChange }: { svg: string; open: 
         <D.Content
           data-testid="mermaid-viewer"
           aria-describedby={undefined}
-          className="fixed inset-x-0 inset-y-4 z-50 mx-auto flex w-4/5 flex-col overflow-hidden rounded-xl border-[1.5px] border-edge bg-popover shadow-sm focus:outline-none"
+          className="glass fixed inset-x-0 inset-y-4 z-50 mx-auto flex w-4/5 flex-col overflow-hidden rounded-3xl focus:outline-none"
         >
           <Stage svg={svg} onClose={() => onOpenChange(false)} />
         </D.Content>

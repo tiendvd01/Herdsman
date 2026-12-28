@@ -68,7 +68,7 @@ export function HcOutput({ item, sessionId }: { item: HcShellItem; sessionId: st
           const el = event.currentTarget;
           follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
         }}
-        className="m-0 max-h-64 overflow-auto bg-term-bg px-3 py-2 font-mono text-content-code leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] text-term-fg"
+        className="m-0 max-h-64 overflow-auto px-3 py-2 font-mono text-content-code leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] text-term-fg"
       >
         {text || placeholder}
       </pre>

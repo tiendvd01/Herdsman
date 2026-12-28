@@ -1,0 +1,14 @@
+{
+  "name": "Sand",
+  "appearance": "light",
+  "background": "#f8f1e4",
+  "foreground": "#26221c",
+  "colors": {
+    "ground": "#f3e6d0bd",
+    "pane": "#fff9ee75",
+    "primary": "#24211e",
+    "primary_top": "#3a3733",
+    "tint": "#8a4b12",
+    "working": "#0056ad"
+  }
+}

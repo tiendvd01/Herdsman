@@ -18,7 +18,7 @@ import type { ProjectAction } from '@/lib/types';
 const shellEditorLanguage = new Compartment();
 const shellEditorReadOnly = new Compartment();
 const shellEditorTheme = EditorView.theme({
-  '&': { color: 'var(--foreground)', background: 'var(--code)' },
+  '&': { color: 'var(--foreground)', background: 'var(--surface)' },
   '.cm-scroller': {
     minHeight: '8rem',
     maxHeight: 'min(16rem, 40vh)',
@@ -82,7 +82,7 @@ function ShellCommandEditor({ initialCommand, editor, disabled, onChange }: {
   return (
     <div className="flex flex-col gap-1.5 text-sm">
       <span id={`${fieldId}-label`} className="font-medium">Shell command</span>
-      <div ref={host} className="min-w-0 overflow-hidden rounded-md border-[1.5px] border-input focus-within:ring-2 focus-within:ring-ring" />
+      <div ref={host} className="min-w-0 overflow-hidden rounded-lg focus-within:ring-2 focus-within:ring-ring" />
       <span id={`${fieldId}-help`} className="text-xs text-muted-foreground">
         Runs in a terminal of the folder on view. <code>$HERDSMAN_PROJECT_ROOT</code> is the project folder.
       </span>

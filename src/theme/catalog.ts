@@ -1,6 +1,6 @@
 // built-in + custom themes → one catalog (valid themes, errors, warnings).
 import { contrastReport, resolveTheme, type ResolvedTheme } from './resolve.ts';
-import { parseThemeFile, type ThemeIssue } from './schema.ts';
+import { BUILTIN_IDS, parseThemeFile, type ThemeIssue } from './schema.ts';
 
 /** A raw file from `<data_dir>/themes/` (Rust only reads; validation happens here). Same shape as `ThemeFile` in src/lib/types.ts. */
 export interface ThemeFile {
@@ -20,7 +20,7 @@ export const DEFAULT_DARK = 'dark';
 
 const raw = import.meta.glob('./builtin/*.json', { eager: true, query: '?raw', import: 'default' }) as Record<string, string>;
 
-const BUILTIN: ResolvedTheme[] = ['light', 'paper', 'clear-light', 'minimal', 'dark', 'catppuccin-frappe', 'one-dark-pro'].map((id) => {
+const BUILTIN: ResolvedTheme[] = BUILTIN_IDS.map((id) => {
   const text = raw[`./builtin/${id}.json`];
   const r = parseThemeFile(`${id}.json`, text, 'builtin');
   if (!r.ok) throw new Error(`built-in theme ${id}: ${r.error.message} (${r.error.field ?? ''})`);

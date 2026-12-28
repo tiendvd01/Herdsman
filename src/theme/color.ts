@@ -6,7 +6,7 @@ const HEX6 = /^#[0-9a-fA-F]{6}$/;
 const HEX8 = /^#[0-9a-fA-F]{8}$/;
 
 export const isHex = (s: unknown): s is string => typeof s === 'string' && HEX6.test(s);
-/** `#rrggbb` or `#rrggbbaa` (only the `scrim` role takes alpha). */
+/** `#rrggbb` or `#rrggbbaa` (only the roles in `ALPHA_ROLES` take alpha). */
 export const isHexA = (s: unknown): s is string => typeof s === 'string' && (HEX6.test(s) || HEX8.test(s));
 
 export function parseHex(s: string): RGB {
@@ -41,6 +41,11 @@ export function contrast(a: string, b: string): number {
 /** `#rrggbb` + alpha 0..1 → `#rrggbbaa`. */
 export function withAlpha(hex: string, alpha: number): string {
   return hex + Math.round(alpha * 255).toString(16).padStart(2, '0');
+}
+
+/** The colour that `top` (`#rrggbb` or `#rrggbbaa`) makes on the solid colour `bottom`. */
+export function over(top: string, bottom: string): string {
+  return HEX8.test(top) ? mix(bottom, top.slice(0, 7), (parseInt(top.slice(7, 9), 16) / 255) * 100) : top;
 }
 
 /** CSS value for a stored colour: `#rrggbbaa` becomes `rgba()` so every WebView renders it the same. */

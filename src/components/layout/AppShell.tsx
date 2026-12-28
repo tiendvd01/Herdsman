@@ -117,13 +117,13 @@ export function AppShell() {
           <div className="relative flex min-h-0 flex-1 flex-col">
           {/* Keep the chat laid out (not display:none) so its virtualized list keeps measurements and scroll when switching screens. */}
           <div aria-hidden={sessionHidden || undefined} {...(sessionHidden && { inert: '' })}
-            className={cn('tile absolute inset-0 flex min-h-0 flex-col', sessionHidden && 'invisible')}>
+            className={cn('absolute inset-0 flex min-h-0 flex-col', sessionHidden && 'invisible')}>
             <SessionPane visible={projectsVisible} />
           </div>
           {screen === 'pull-requests' && <PullRequestsView tracker={pullRequests} />}
           {screen === 'issue-mentions' && <IssuesView />}
           {!projectsVisible && !pullRequestsVisible && screen !== 'issue-mentions' && (
-            <div className="tile flex min-h-0 flex-1 flex-col">
+            <div className="flex min-h-0 flex-1 flex-col">
               {screen === 'project-list' && <ProjectsView />}
               {screen === 'notes' && <NotesView />}
               {screen === 'dashboard' && <DashboardView />}
@@ -133,7 +133,7 @@ export function AppShell() {
                 <section aria-labelledby="skills-title" className="flex min-h-0 flex-1 flex-col">
                   <ModuleHeader id="skills-title" title="Skills" />
                   <div className="relative flex min-h-0 flex-1 flex-col">
-                    <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+                    <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-2 pb-4">
                       {skillsProjectId ? (
                         <ProjectSkillsSection key={skillsProjectId} projectId={skillsProjectId} />
                       ) : !projectQuery.isPending && !projectQuery.isError && (
@@ -147,7 +147,7 @@ export function AppShell() {
               {mcpVisible && (
                 <section aria-labelledby="mcp-title" className="flex min-h-0 flex-1 flex-col">
                   <ModuleHeader id="mcp-title" title="MCP" />
-                  <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+                  <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-2 pb-4">
                     {skillsProjectId ? (
                       <ProjectMcpSection key={skillsProjectId} projectId={skillsProjectId} />
                     ) : !projectQuery.isPending && !projectQuery.isError && (

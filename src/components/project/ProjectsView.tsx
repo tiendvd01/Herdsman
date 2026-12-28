@@ -35,22 +35,22 @@ export function ProjectsView() {
   return (
     <section aria-labelledby="projects-title" className="flex min-h-0 flex-1 flex-col">
       <ModuleHeader id="projects-title" title="Projects" />
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-code px-4 py-2">
-        <Input aria-label="Search projects" placeholder="Search projects…" className="max-w-xs bg-surface" value={search} onChange={(event) => setSearch(event.target.value)} />
+      <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 pb-2">
+        <Input aria-label="Search projects" placeholder="Search projects…" className="max-w-xs rounded-full px-4" value={search} onChange={(event) => setSearch(event.target.value)} />
         <Button onClick={() => useUiStore.getState().setAddProjectOpen(true)}>
           <Plus aria-hidden="true" data-icon="inline-start" />Add project
         </Button>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto p-4">
-        {projects.isPending && <p role="status" className="text-sm text-muted-foreground">Loading projects…</p>}
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-2 pb-4">
+        {projects.isPending && <p role="status" className="m-auto text-sm text-muted-foreground">Loading projects…</p>}
         {projects.isError && (
-          <div className="flex items-center gap-2">
+          <div className="m-auto flex items-center gap-2">
             <p role="alert" className="text-sm">Could not load projects.</p>
             <Button size="sm" variant="outline" onClick={() => void projects.refetch()}>Retry</Button>
           </div>
         )}
         {projects.isSuccess && shown.length === 0 && (
-          <Empty>
+          <Empty className="m-auto">
             <EmptyMedia><Folders aria-hidden="true" /></EmptyMedia>
             <EmptyDescription>{query ? 'No projects match your search.' : 'No projects yet. Add a folder from this machine.'}</EmptyDescription>
           </Empty>
@@ -74,7 +74,7 @@ export function ProjectsView() {
   );
 }
 
-const GRID = 'grid grid-cols-[repeat(auto-fill,minmax(20rem,1fr))] gap-2';
+const GRID = 'grid grid-cols-[repeat(auto-fill,minmax(20rem,1fr))] gap-3';
 
 /** Opens the project on a click. A closed one can also be deleted for good. */
 function ProjectCard({ project, onDelete }: { project: Project; onDelete?: () => void }) {
@@ -83,8 +83,8 @@ function ProjectCard({ project, onDelete }: { project: Project; onDelete?: () =>
   return (
     <li className="relative">
       <button type="button" onClick={() => void openProject(qc, project.id).catch((error) => toast(errMsg(error), 'error'))}
-        className="flex h-full w-full items-center gap-3 rounded-lg border-[1.5px] border-edge bg-surface p-3 text-left hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-        <ProjectIcon project={project} className="size-9 rounded-md text-lg" />
+        className="flex h-full w-full items-center gap-3 rounded-2xl bg-card p-3 text-left hover:bg-bubble focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <ProjectIcon project={project} className="size-9 rounded-lg text-lg" />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <TruncatedText className="truncate text-sm font-semibold">{project.name}</TruncatedText>
           <TruncatedText className="truncate font-mono text-xs text-muted-foreground">{pathLabel(project.path)}</TruncatedText>
@@ -113,7 +113,7 @@ export function ProjectIcon({ project, className }: { project: Project; classNam
   if (!color && url && url !== broken) return <img src={url} alt="" className={cn('size-5 shrink-0 rounded-[5px] object-contain', className)} onError={() => setBroken(url)} />;
   return (
     <span aria-hidden="true" style={color ? { background: `var(--project-${color})` } : undefined}
-      className={cn('grid size-5 shrink-0 place-items-center rounded-[5px] border-[1.5px] border-edge font-display text-[11px] leading-none font-extrabold', color ? 'text-project-foreground' : 'bg-secondary', className, !color && isPending && 'invisible')}>
+      className={cn('grid size-5 shrink-0 place-items-center rounded-[5px] text-[11px] leading-none font-bold', color ? 'text-project-foreground' : 'bg-secondary', className, !color && isPending && 'invisible')}>
       {(name.match(/\p{L}/u)?.[0] ?? name[0])?.toUpperCase()}
     </span>
   );

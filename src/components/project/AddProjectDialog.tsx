@@ -91,9 +91,9 @@ export function AddProjectDialog({ open, onOpenChange, onAdded }: {
           )}
           {saved.isSuccess && saved.data.length === 0 && <p className="text-sm text-muted-foreground">No closed projects.</p>}
           {saved.data && saved.data.length > 0 && (
-            <ul className="-mr-2 max-h-48 divide-y divide-border overflow-y-auto pr-2">
+            <ul className="max-h-48 divide-y divide-border overflow-y-auto rounded-xl bg-surface">
               {saved.data.map((project) => (
-                <li key={project.id} className="flex items-center gap-2 py-1.5">
+                <li key={project.id} className="flex items-center gap-2 px-3 py-2">
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium" title={project.name}>{project.name}</p>
                     <p className="truncate text-xs text-muted-foreground" title={project.path}>{project.path}</p>

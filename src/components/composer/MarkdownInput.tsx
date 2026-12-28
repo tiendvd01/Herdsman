@@ -46,7 +46,7 @@ const LINES: Record<string, Decoration> = Object.fromEntries(Object.entries({
   ATXHeading5: 'font-bold',
   ATXHeading6: 'font-bold',
   FencedCode: 'bg-code font-mono text-content-code',
-  Blockquote: 'border-l-2 border-edge text-muted-foreground',
+  Blockquote: 'border-l-2 text-muted-foreground',
 }).map(([name, className]) => [name, Decoration.line({ class: className })]));
 
 /** The signs of the format. They show only while the caret is at what they format. */

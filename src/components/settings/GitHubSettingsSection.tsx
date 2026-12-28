@@ -10,6 +10,7 @@ import { toast } from '@/components/ui/toast';
 import { accountAvatar, GitHubAvatar } from '@/components/layout/GitHubAvatar';
 import { api, errMsg, type GitHubAccount } from '@/lib/api';
 import { useUiStore } from '@/stores/useUiStore';
+import { GROUP, Row } from './Row';
 
 const automatic = ':automatic';
 
@@ -60,7 +61,7 @@ function AddAccountDialog({ onAdded }: { onAdded: () => void }) {
         <DialogHeader title="Add a GitHub account"
           description="Enter this code on GitHub, in a browser that is signed in to the account you want to add." />
         {failure ? <Alert variant="destructive"><AlertDescription>{failure}</AlertDescription></Alert> : <>
-          {code && <code className="self-center rounded-md border-[1.5px] border-edge bg-code px-4 py-2 font-mono text-lg select-all">{code}</code>}
+          {code && <code className="self-center rounded-xl bg-code px-4 py-2 font-mono text-lg select-all">{code}</code>}
           <p role="status" className="text-xs text-muted-foreground">{code ? 'Waiting for you to enter the code…' : 'Asking GitHub for a code…'}</p>
         </>}
         <DialogFooter>
@@ -104,39 +105,35 @@ export function GitHubSettingsSection() {
   }
 
   return (
-    <div className="flex flex-col gap-3 py-3">
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
-        <div className="flex min-w-40 flex-1 flex-col gap-0.5">
-          <label htmlFor="github-account" className="text-sm font-semibold">GitHub account</label>
-          <p id="github-account-hint" className="text-xs text-muted-foreground">
-            Automatic uses the account with the most access to each repository. Pick an account to use it for all of them.
-          </p>
-        </div>
-        <Select value={picked ?? automatic} onValueChange={(value) => pickAccount(value === automatic ? null : value)}>
-          <SelectTrigger id="github-account" aria-describedby="github-account-hint" className="w-56">
-            <span className="min-w-0 truncate"><SelectValue /></span>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectGroup>
-              <SelectItem value={automatic}>Automatic</SelectItem>
-              {picked && !logins.includes(picked) && <AccountItem login={picked} />}
-              {logins.map((login) => <AccountItem key={login} login={login} />)}
-            </SelectGroup>
-          </SelectContent>
-        </Select>
+    <div className="flex flex-col gap-4">
+      <div className={GROUP}>
+        <Row label="GitHub account" htmlFor="github-account" hint="Automatic uses the account with the most access to each repository. Pick an account to use it for all of them.">
+          <Select value={picked ?? automatic} onValueChange={(value) => pickAccount(value === automatic ? null : value)}>
+            <SelectTrigger id="github-account" aria-describedby="github-account-hint" className="w-56">
+              <span className="min-w-0 truncate"><SelectValue /></span>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                <SelectItem value={automatic}>Automatic</SelectItem>
+                {picked && !logins.includes(picked) && <AccountItem login={picked} />}
+                {logins.map((login) => <AccountItem key={login} login={login} />)}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+        </Row>
       </div>
       {accounts.isError && <Alert variant="destructive"><AlertDescription>{errMsg(accounts.error)}</AlertDescription></Alert>}
-      {accounts.isPending && <p role="status" className="text-xs text-muted-foreground">Loading GitHub accounts…</p>}
+      {accounts.isPending && <p role="status" className="py-6 text-center text-xs text-muted-foreground">Loading GitHub accounts…</p>}
       {accounts.data && logins.length === 0 && (
-        <p className="text-xs text-muted-foreground">No GitHub accounts are signed in.</p>
+        <p className="py-6 text-center text-xs text-muted-foreground">No GitHub accounts are signed in.</p>
       )}
       {accounts.data && picked && !logins.includes(picked) && (
-        <p role="status" className="text-xs text-muted-foreground">The selected account is no longer signed in.</p>
+        <p role="status" className="px-4 text-xs text-muted-foreground">The selected account is no longer signed in.</p>
       )}
       {logins.length > 0 && (
-        <ul aria-label="GitHub accounts" className="flex flex-col divide-y divide-border rounded-lg border border-border">
+        <ul aria-label="GitHub accounts" className={GROUP}>
           {accounts.data?.map((account) => (
-            <li key={account.login} className="flex min-w-0 items-center gap-3 px-3 py-2">
+            <li key={account.login} className="flex min-w-0 items-center gap-3 px-4 py-2">
               <GitHubAvatar avatarUrl={accountAvatar(account.login)} className="size-8" />
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="truncate text-sm font-medium">@{account.login}</span>

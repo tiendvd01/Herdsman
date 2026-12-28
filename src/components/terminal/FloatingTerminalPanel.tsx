@@ -54,12 +54,12 @@ export function FloatingTerminalPanel({ terminal, terminals, position, onMove, o
 
   return (
     <section ref={panel} aria-label="Floating terminal" id="floating-terminal-panel"
-      className="fixed z-40 flex h-[min(28rem,calc(100dvh-6rem))] w-[min(48rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-xl border-[1.5px] border-edge bg-background text-foreground shadow-sm"
+      className="glass fixed z-40 flex h-[min(28rem,calc(100dvh-6rem))] w-[min(48rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl text-foreground"
       style={position ? {
         left: `clamp(0px, ${position.left}px, max(0px, calc(100vw - min(48rem, 100vw - 2rem))))`,
         top: `clamp(0px, ${position.top}px, max(0px, calc(100dvh - min(28rem, 100dvh - 6rem) - 2rem)))`,
       } : { right: '1rem', bottom: '3rem' }}>
-      <header className="flex min-w-0 shrink-0 items-center gap-1 border-b-[1.5px] border-edge pr-2">
+      <header className="flex min-w-0 shrink-0 items-center gap-1 pr-2">
         <div className="flex h-9 shrink-0 cursor-grab touch-none select-none items-center px-3 active:cursor-grabbing"
           title="Drag terminal panel"
           onPointerDown={startDrag}
@@ -73,12 +73,12 @@ export function FloatingTerminalPanel({ terminal, terminals, position, onMove, o
         </div>
         <div role="group" aria-label="Terminal tabs" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-0.5">
           {terminals.map((address, index) => (
-            <div key={address} className={cn('flex shrink-0 items-center rounded-md border-[1.5px] border-transparent', address === terminal && 'border-edge bg-selected')}>
-              <Button size="xs" className="h-6 border-0 focus-visible:ring-inset focus-visible:ring-offset-0" variant={address === terminal ? 'ghost' : 'muted'}
+            <div key={address} className={cn('flex shrink-0 items-center rounded-full pr-0.5', address === terminal && 'bg-selected')}>
+              <Button size="xs" className="focus-visible:ring-inset" variant={address === terminal ? 'ghost' : 'muted'}
                 aria-pressed={address === terminal} onClick={() => onSelect(address)}>
                 Terminal {index + 1}
               </Button>
-              <Button size="xs" variant="muted" className="size-6 px-0 focus-visible:ring-inset focus-visible:ring-offset-0" disabled={closing}
+              <Button size="xs" variant="muted" className="size-6 px-0 focus-visible:ring-inset" disabled={closing}
                 aria-label={`Close Terminal ${index + 1}`} onClick={() => onClose(address)}>
                 <X aria-hidden="true" />
               </Button>
@@ -90,7 +90,11 @@ export function FloatingTerminalPanel({ terminal, terminals, position, onMove, o
         <Button size="icon-sm" variant="muted" aria-label="Minimize Terminal" aria-keyshortcuts="Escape" title="Minimize Terminal (Esc)" onClick={onHide}><Minus aria-hidden="true" /></Button>
       </header>
       {error && <p role="status" className="p-2 text-destructive">{error}</p>}
-      {terminal ? <TerminalView key={terminal} address={terminal} live /> : (
+      {terminal ? (
+        <div className="mx-2 mb-2 flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg bg-term-bg">
+          <TerminalView key={terminal} address={terminal} live />
+        </div>
+      ) : (
         <p className="p-3 text-muted-foreground">{loading ? 'Loading terminals…' : 'Select + to start a shell.'}</p>
       )}
     </section>

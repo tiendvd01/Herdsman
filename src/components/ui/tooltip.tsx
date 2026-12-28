@@ -17,7 +17,7 @@ export function Tooltip({ content, children, side = 'bottom', align, sideOffset 
     <T.Root {...rootProps}>
       <T.Trigger asChild>{children}</T.Trigger>
       <T.Portal>
-        <T.Content side={side} align={align} sideOffset={sideOffset} collisionPadding={8} className={cn('z-50 max-w-(--popup-width) rounded-sm bg-primary px-2 py-1.5 text-xs text-primary-foreground', contentClassName)}>
+        <T.Content side={side} align={align} sideOffset={sideOffset} collisionPadding={8} className={cn('glass z-50 max-w-(--popup-width) rounded-xl px-3 py-1.5 text-xs text-foreground', contentClassName)}>
           {content}
         </T.Content>
       </T.Portal>
@@ -30,7 +30,7 @@ export function ShortcutHint({ label, kbd }: { label: string; kbd: string }) {
   return (
     <span className="flex items-center gap-2">
       {label}
-      <Kbd className="bg-primary-foreground/15 text-primary-foreground">{kbd}</Kbd>
+      <Kbd>{kbd}</Kbd>
     </span>
   );
 }

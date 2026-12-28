@@ -95,7 +95,7 @@ it('lists a pull request once in the Inbox and keeps its read state in every vie
   const titles = () => screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent);
   expect(titles()).toEqual(['Own change', 'Change in B', 'Unknown state']);
   expect(own().textContent).toContain('Changes requestedreviewer');
-  expect(within(own()).getByText('Changes requested').classList.contains('bg-attention')).toBe(true);
+  expect(within(own()).getByText('Changes requested').classList.contains('bg-attention/20')).toBe(true);
   expect(screen.getByRole('img', { name: 'State not known' })).toBeTruthy();
 
   fireEvent.click(screen.getByRole('button', { name: 'Reviewed' }));
@@ -325,9 +325,8 @@ it('opens Settings over the session on view and keeps module headings in main', 
   const pullRequests = screen.getByRole('region', { name: 'Pull Requests' });
   const pullRequestsHeader = within(pullRequests).getByRole('heading', { name: 'Pull Requests' }).closest('header');
   expect(pullRequestsHeader?.contains(within(pullRequests).getByRole('combobox', { name: 'Filter by project' }))).toBe(true);
-  const pullRequestsSidebar = within(pullRequests).getByRole('complementary', { name: 'Pull request navigation' });
-  const views = within(pullRequestsSidebar).getByRole('tablist', { name: 'Pull request views' });
-  expect(views.getAttribute('aria-orientation')).toBe('vertical');
+  const views = within(pullRequestsHeader!).getByRole('tablist', { name: 'Pull request views' });
+  expect(views.getAttribute('aria-orientation')).toBe('horizontal');
   expect(within(views).getAllByRole('tab')).toHaveLength(4);
   expect(within(pullRequests).getByRole('button', { name: /Refresh/ })).toBeTruthy();
 

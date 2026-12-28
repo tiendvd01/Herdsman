@@ -22,6 +22,7 @@ import { toast } from '@/components/ui/toast';
 import { PlaceLabel } from '@/components/session/PlacePicker';
 import { engineStart, STARTING, WakeSteps } from '@/components/session/StartSteps';
 import { COLUMN, MessageList, type CiteMessage } from './MessageList';
+import { OverMessages } from './MessageScroller';
 import { CitationCard } from './CitationCard';
 import { RunCommand } from './CodeBlock';
 import { SessionFolder } from './fileLinks';
@@ -305,56 +306,77 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
           </RunCommand.Provider>
         </SessionFolder.Provider>
       )}
-      {view?.syncError && !view.error ? (
-        <div className={`${COLUMN} pb-2`}>
-          <div role="status" className="rounded-lg border border-border px-3 py-2 text-xs break-words text-muted-foreground">
-            Conversation synchronization is incomplete. {view.syncError}
-          </div>
-        </div>
-      ) : null}
-      {notice ? (
-        <div className={`${COLUMN} pb-2`}>
-          <div role="status" className={cn('flex items-center gap-2 rounded-lg px-3 py-2 appear',
-            notice.failed ? 'border-[1.5px] border-edge bg-failed text-failed-foreground *:[--edge:var(--failed-foreground)]' : 'border border-border bg-surface')}>
-            {notice.failed && <StatusDot status="error" label="" className="size-6 self-start" />}
-            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="text-sm font-semibold">{notice.title}</span>
-              <span className={cn('text-xs break-words', !notice.failed && 'text-muted-foreground')}>{notice.text}</span>
+      <OverMessages>
+        {view?.syncError && !view.error ? (
+          <div className={`${COLUMN} pb-2`}>
+            <div role="status" className="glass rounded-2xl px-4 py-2 text-xs break-words text-muted-foreground">
+              Conversation synchronization is incomplete. {view.syncError}
             </div>
-            {(view?.error || (needsResume && !quiet)) && !orphaned && (
-              <Button size="sm" variant="outline" onClick={() => resume().catch((e) => toast(errMsg(e), 'error'))} disabled={resuming || switching}>
-                <RotateCcw /> {resuming ? 'Resuming…' : 'Resume'}
-              </Button>
-            )}
           </div>
-        </div>
-      ) : null}
-      {/* The agent of an empty side chat starts while the user writes. */}
-      {wakeSteps && ((resuming && !wakeLabel && (!sideOf || sending)) || wakeFailed) && (
-        <div className={`${COLUMN} pb-2`}><WakeSteps session={session} steps={wakeSteps} /></div>
-      )}
-      {!sideOf && !inDetails && <SetupStrip session={session} visible={visible} />}
-      {requests.length > 0 && !askedBeside && (
-        // Above the pinned prompt, which reaches over the requests when a low window leaves the messages no room.
-        <div data-slot="session-requests" className="relative z-10 min-h-0 shrink overflow-y-auto">
-          {requests.map((p) =>
-            <RequestCard key={`${session.id}:${p.id}`} sessionId={session.id} req={p} agentName={agentName} keys={visible && p === topRequest} />)}
-        </div>
-      )}
-      {!!workers?.length && (
-        // One scroll area, so a low window can still reach both the requests and the controls.
-        <div className="relative z-10 min-h-0 shrink overflow-y-auto">
-          {workers.flatMap(({ title, worker_session_id: workerSession, pending }) => workerSession ? pending.map((p) =>
-            <RequestCard key={`${workerSession}:${p.id}`} sessionId={workerSession} req={p} agentName={`Worker “${title}”`}
-              focusSessionId={session.id} keys={visible && p === topRequest} />) : [])}
-          {!inDetails && <WorkerStrip sessionId={session.id} workers={workers} />}
-        </div>
-      )}
-      {visible && (
-        <LiveSessionTasks key={`tasks:${session.id}`} session={session} workers={workers} pill={!inDetails}
-          live={!!view?.loaded && !view.closed && !view.error && !view.syncError} />
-      )}
-      {visible && !sideOf && !beside && !inDetails && <WaitingSideChats sessionId={session.id} />}
+        ) : null}
+        {notice ? (
+          <div className={`${COLUMN} pb-2`}>
+            <div role="status" className="glass rounded-3xl appear">
+              <div className={cn('flex items-center gap-3 rounded-[inherit] px-4 py-3', notice.failed && 'bg-failed/15')}>
+                {notice.failed && <StatusDot status="error" label="" className="size-6 self-start" />}
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="text-sm font-semibold">{notice.title}</span>
+                  <span className="text-xs break-words text-muted-foreground">{notice.text}</span>
+                </div>
+                {(view?.error || (needsResume && !quiet)) && !orphaned && (
+                  <Button size="sm" variant="outline" onClick={() => resume().catch((e) => toast(errMsg(e), 'error'))} disabled={resuming || switching}>
+                    <RotateCcw /> {resuming ? 'Resuming…' : 'Resume'}
+                  </Button>
+                )}
+              </div>
+            </div>
+          </div>
+        ) : null}
+        {/* The agent of an empty side chat starts while the user writes. */}
+        {wakeSteps && ((resuming && !wakeLabel && (!sideOf || sending)) || wakeFailed) && (
+          <div className={`${COLUMN} pb-2`}><div className="glass rounded-3xl px-4 py-3"><WakeSteps session={session} steps={wakeSteps} /></div></div>
+        )}
+        {!sideOf && !inDetails && <SetupStrip session={session} visible={visible} />}
+        {requests.length > 0 && !askedBeside && (
+          <div data-slot="session-requests" className="min-h-0 shrink overflow-y-auto">
+            {requests.map((p) =>
+              <RequestCard key={`${session.id}:${p.id}`} sessionId={session.id} req={p} agentName={agentName} keys={visible && p === topRequest} />)}
+          </div>
+        )}
+        {!!workers?.length && (
+          // One scroll area, so a low window can still reach both the requests and the controls.
+          <div className="min-h-0 shrink overflow-y-auto">
+            {workers.flatMap(({ title, worker_session_id: workerSession, pending }) => workerSession ? pending.map((p) =>
+              <RequestCard key={`${workerSession}:${p.id}`} sessionId={workerSession} req={p} agentName={`Worker “${title}”`}
+                focusSessionId={session.id} keys={visible && p === topRequest} />) : [])}
+            {!inDetails && <WorkerStrip sessionId={session.id} workers={workers} />}
+          </div>
+        )}
+        {visible && (
+          <LiveSessionTasks key={`tasks:${session.id}`} session={session} workers={workers} pill={!inDetails}
+            live={!!view?.loaded && !view.closed && !view.error && !view.syncError} />
+        )}
+        {visible && !sideOf && !beside && !inDetails && <WaitingSideChats sessionId={session.id} />}
+        <Composer
+          session={session}
+          visible={visible}
+          forkRef={forkRef}
+          onJumpToCitation={jumpToCitation}
+          status={status}
+          mode={view?.mode ?? session.permission_mode}
+          disabled={!canCompose}
+          unavailable={cannotContinue ? 'The project folder no longer exists.' : switching ? 'Changing the agent…' : orphaned ? pickProvider : undefined}
+          onNeedResume={needsResume ? resume : undefined}
+          // Until the conversation is loaded, only the status tells that the agent does not run.
+          ended={leaves || ((stopped || (over && !view?.loaded)) && !asleep)}
+          onSwitched={((stopped && !view?.error && !asleep) || leaves) && !cannotContinue && !switching && !resuming ? reopen : undefined}
+          onSend={() => setSendCount((count) => count + 1)}
+          sendNow={doesFirst === 'send' && canCompose}
+          askedBeside={askedBeside}
+          agentName={agentName}
+          place={!sideOf && !folderGone && <PlaceLabel icon={session.worktree ? GitBranch : FolderIcon} label={sessionPlace(session, worktrees)} />}
+        />
+      </OverMessages>
       <Dialog open={!!edited} onOpenChange={(open) => { if (!open && !resending) setEdited(undefined); }}>
         <DialogContent hideClose={resending}>
           <DialogHeader title="Edit message" description="Sending again replaces this message and the conversation that follows it. File changes are kept." />
@@ -374,7 +396,7 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
             )}
             <textarea
               aria-label="Message"
-              className="min-h-24 resize-y rounded-md border-[1.5px] border-input bg-code p-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="min-h-24 resize-y rounded-xl bg-code p-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               disabled={resending}
               value={edited?.text ?? ''}
               onChange={(event) => setEdited((current) => current && { ...current, text: event.target.value })}
@@ -388,25 +410,6 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
           </form>
         </DialogContent>
       </Dialog>
-      <Composer
-        session={session}
-        visible={visible}
-        forkRef={forkRef}
-        onJumpToCitation={jumpToCitation}
-        status={status}
-        mode={view?.mode ?? session.permission_mode}
-        disabled={!canCompose}
-        unavailable={cannotContinue ? 'The project folder no longer exists.' : switching ? 'Changing the agent…' : orphaned ? pickProvider : undefined}
-        onNeedResume={needsResume ? resume : undefined}
-        // Until the conversation is loaded, only the status tells that the agent does not run.
-        ended={leaves || ((stopped || (over && !view?.loaded)) && !asleep)}
-        onSwitched={((stopped && !view?.error && !asleep) || leaves) && !cannotContinue && !switching && !resuming ? reopen : undefined}
-        onSend={() => setSendCount((count) => count + 1)}
-        sendNow={doesFirst === 'send' && canCompose}
-        askedBeside={askedBeside}
-        agentName={agentName}
-        place={!sideOf && !folderGone && <PlaceLabel icon={session.worktree ? GitBranch : FolderIcon} label={sessionPlace(session, worktrees)} />}
-      />
     </motion.div>
   );
 }

@@ -37,8 +37,8 @@ export const RAIL_SCREENS = [
 /** No screen but a dialog, so it sits apart at the bottom of the rail. */
 const SETTINGS = { id: 'settings', name: 'Settings', Icon: Settings } as const;
 
-/** A button in the padding and the outline of the panel, with the ground on both sides. */
-const FOLDED = '(var(--spacing) * 17 + 3px)';
+/** A button in the padding of the panel, with the window on both sides. */
+const FOLDED = '(var(--spacing) * 17)';
 
 export function NavigationRail({ unread, mentionsUnread = 0, notesDue = 0 }: { unread: number; mentionsUnread?: number; notesDue?: number }) {
   const screen = useUiStore((s) => s.screen);
@@ -68,18 +68,18 @@ export function NavigationRail({ unread, mentionsUnread = 0, notesDue = 0 }: { u
     const current = screen === id || (id === 'project-list' && screen === 'projects');
     return (
       <Tooltip key={id} content={count > 0 ? `${name}, ${id === 'notes' ? 'to review' : 'unread notifications'}` : name} side="right">
-        <Button variant="ghost" size="sm" className={cn('h-9 min-w-0 shrink-0 justify-start gap-1 px-0',
-            current && 'border-edge bg-selected font-semibold hover:bg-selected active:bg-selected')}
+        <Button variant="ghost" size="sm" className={cn('h-9 min-w-0 shrink-0 justify-start gap-1 rounded-lg px-0',
+            current && 'bg-selected font-semibold hover:bg-selected active:bg-selected [&_svg]:text-tint')}
           aria-label={count > 0 ? `${name}, ${count} ${id === 'notes' ? 'to review' : 'unread'}` : name} aria-current={current ? 'page' : undefined}
           {...(id === 'settings' && { 'aria-haspopup': 'dialog', 'aria-keyshortcuts': shortcutLabel(settingsKey, true) })}
           onClick={() => id === 'settings' ? setSettingsOpen(true) : setScreen(id)}>
-          {/* As wide as the folded button inside its outline, so the icon stays in place while the rail opens and closes. */}
-          <span className="flex w-[calc(--spacing(9)-3px)] shrink-0 justify-center">
+          {/* As wide as the folded button, so the icon stays in place while the rail opens and closes. */}
+          <span className="flex w-9 shrink-0 justify-center">
             <span className="relative grid size-6 place-items-center">
               <Icon aria-hidden="true" />
               {count > 0 && !expanded && (
                 <span aria-hidden="true" data-slot="unread-dot"
-                  className="pointer-events-none absolute -top-1 -right-1 size-2.5 rounded-full bg-attention border-[1.5px] border-edge" />
+                  className="pointer-events-none absolute -top-1 -right-1 size-2.5 rounded-full bg-attention" />
               )}
             </span>
           </span>
@@ -104,18 +104,18 @@ export function NavigationRail({ unread, mentionsUnread = 0, notesDue = 0 }: { u
       animate={{ '--rail-open': expanded ? 1 : 0 }}
       transition={interfaceTransition(reduced, !expanded)}
     >
-      <nav aria-label="Views" className="tile flex h-full flex-col overflow-y-auto bg-sidebar p-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {/* As high as the headers of the other panels, so their lines meet. */}
-        <div className="-mx-2 -mt-2 mb-2 flex h-panel-bar shrink-0 items-center gap-1.5 border-b-[1.5px] border-edge px-2">
+      <div className="tile h-full">
+      <nav aria-label="Views" className="flex h-full flex-col overflow-y-auto p-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                <div className="-mx-2 -mt-2 mb-2 flex h-panel-bar shrink-0 items-center gap-1.5 px-2">
           <span className="flex w-9 shrink-0 justify-center">
-            <span className="isolate size-8 overflow-hidden rounded-md border-[1.5px] border-edge bg-background">
+            <span className="isolate size-8 overflow-hidden rounded-[9px] bg-background">
               {/* The blend swaps the white or black ground of the art for the one of the theme; the scale trims its empty margin. */}
               <img src={appearance === 'dark' ? darkIconUrl : lightIconUrl} alt="Herdsman"
                 className="size-full translate-y-[5%] scale-118 mix-blend-multiply dark:mix-blend-screen" />
             </span>
           </span>
           {expanded && (
-            <motion.span aria-hidden="true" className="min-w-0 truncate font-display text-[17px] font-extrabold"
+            <motion.span aria-hidden="true" className="min-w-0 truncate text-lg font-bold"
               initial={{ opacity: reduced ? 1 : 0 }} animate={{ opacity: 1 }} transition={interfaceTransition(reduced)}>
               Herdsman
             </motion.span>
@@ -132,13 +132,13 @@ export function NavigationRail({ unread, mentionsUnread = 0, notesDue = 0 }: { u
                   initial={{ opacity: reduced ? 1 : 0 }} animate={{ opacity: 1 }} transition={interfaceTransition(reduced)}>
                   {label}
                 </motion.span>
-              ) : index > 0 && <span data-slot="rail-divider" className="h-px flex-1 bg-edge/30" />}
+              ) : index > 0 && <span data-slot="rail-divider" className="h-px flex-1 bg-border" />}
             </motion.div>
             {RAIL_SCREENS.filter((entry) => entry.group === group).map((entry) => screenButton(entry))}
           </div>
         ))}
         <div className="mt-auto shrink-0 pt-2">
-          <div className={cn('flex gap-0.5 border-t border-edge/30 pt-2', expanded ? '*:first:flex-1' : 'flex-col')}>
+          <div className={cn('flex gap-0.5 border-t border-border pt-2', expanded ? '*:first:flex-1' : 'flex-col')}>
             {screenButton(SETTINGS)}
             <Tooltip content={toggleLabel} side="right">
               <Button variant="muted" size="icon" aria-label={toggleLabel} aria-expanded={expanded}
@@ -149,6 +149,7 @@ export function NavigationRail({ unread, mentionsUnread = 0, notesDue = 0 }: { u
           </div>
         </div>
       </nav>
+      </div>
       {expanded && (
         <ResizeHandle side="left" label="Resize navigation" className="right-0" value={railWidth} min={RAIL.min} max={RAIL.max}
           onChange={setRailWidth} onReset={() => setRailWidth(RAIL.def)} />

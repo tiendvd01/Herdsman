@@ -11,6 +11,7 @@ import { findModel, pickerModels, placeModel } from '@/lib/model';
 import type { ModelPreferences, Provider } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { useProviderChange } from './providerSettings';
+import { GROUP } from './Row';
 
 /** The models of a provider in the order of the picker. `installed` is false when asking for them would download the CLI,
  *  and undefined while that is not known. */
@@ -54,11 +55,13 @@ export function ProviderModels({ provider, installed }: { provider: Provider; in
   }
 
   return (
-    <section aria-labelledby={`${id}-title`} className="flex flex-col gap-3 border-t border-border py-4">
-      <h4 id={`${id}-title`} className="font-display text-[15px] font-extrabold">Models</h4>
-      <p className="text-xs text-muted-foreground">
-        The model picker lists them in this order, with the favorites first. A hidden model stays there while a thread uses it or new threads start with it.
-      </p>
+    <section aria-labelledby={`${id}-title`} className="flex flex-col gap-3">
+      <div className="flex flex-col gap-0.5 px-4">
+        <h4 id={`${id}-title`} className="text-sm font-semibold">Models</h4>
+        <p className="text-xs text-muted-foreground">
+          The model picker lists them in this order, with the favorites first. A hidden model stays there while a thread uses it or new threads start with it.
+        </p>
+      </div>
       <Input aria-label="Search models" placeholder="Search models…" value={search} onChange={(event) => setSearch(event.target.value)} />
       {catalog.isError && (
         <Alert variant="destructive">
@@ -72,13 +75,13 @@ export function ProviderModels({ provider, installed }: { provider: Provider; in
         : catalog.isPending ? <p role="status" className="text-xs text-muted-foreground">Loading models…</p>
         : query && !shown.length && <p role="status" className="text-xs text-muted-foreground">No models match your search.</p>}
       {!!shown.length && (
-        <ul aria-label="Models" className="divide-y divide-border rounded-lg border border-border">
+        <ul aria-label="Models" className={GROUP}>
           {shown.map(({ value, display_name: name }, index) => {
             const favorite = favorites.includes(value);
             // Up and down stay within the favorites or within the others.
             const [above, below] = [shown[index - 1], shown[index + 1]].map((model) => model && favorites.includes(model.value) === favorite ? model.value : undefined);
             return (
-              <li key={value} className="flex items-center gap-1 px-3 py-1.5">
+              <li key={value} className="flex items-center gap-1 px-4 py-1.5">
                 <div className={cn('flex min-w-0 flex-1 flex-wrap items-center gap-x-2 text-sm', hidden.includes(value) && 'text-muted-foreground')}>
                   <span className="wrap-anywhere">{name}</span>
                   {name !== value && <span className="font-mono text-xs wrap-anywhere text-muted-foreground">{value}</span>}

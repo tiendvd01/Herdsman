@@ -5,7 +5,7 @@ import { CodeBlock } from './CodeBlock';
 import { MermaidViewer } from './MermaidViewer';
 import { useInView } from './useInView';
 import { currentFontSans, useThemeColors } from '@/lib/theme';
-import type { ResolvedTheme } from '@/theme/resolve';
+import { solidColors, type ResolvedTheme } from '@/theme/resolve';
 
 const cache = new Map<string, string>();
 let seq = 0;
@@ -23,8 +23,8 @@ async function renderMermaid(code: string, theme: ResolvedTheme) {
   const themeKey = `${fingerprint}\0${font}`;
   if (themeKey !== lastTheme) {
     // The app's colours; compact sizes like the design.
-    const k = theme.colors;
-    const c = { bg: k.background, node: k.surface, border: k.edge, text: k.foreground, line: k.edge, note: k.muted };
+    const k = solidColors(theme);
+    const c = { bg: k.background, node: k.surface, border: k.muted_foreground, text: k.foreground, line: k.muted_foreground, note: k.muted };
     mermaid.initialize({
       startOnLoad: false,
       securityLevel: 'strict',
@@ -105,7 +105,7 @@ export function Mermaid({ code }: { code: string }) {
   const kind = code.trim().split(/\s/)[0] ?? '';
   return (
     // A link in a diagram, also in the viewer, would open its site in place of the app.
-    <figure ref={ref} className="my-2 overflow-hidden rounded-lg border border-border" data-testid="mermaid" onClick={(e) => e.preventDefault()}>
+    <figure ref={ref} className="my-2 overflow-hidden rounded-xl bg-code" data-testid="mermaid" onClick={(e) => e.preventDefault()}>
       <div className="flex min-h-[80px] justify-center overflow-x-auto px-4 pb-4 pt-4">
         {svg ? (
           <div
@@ -119,21 +119,21 @@ export function Mermaid({ code }: { code: string }) {
           />
         ) : <span className="self-center text-xs text-muted-foreground">Rendering diagram…</span>}
       </div>
-      <figcaption className="flex items-center justify-between gap-2 border-t border-border py-1 pl-3 pr-1.5 text-xs text-muted-foreground">
+      <figcaption className="flex items-center justify-between gap-2 py-1 pl-3 pr-1.5 text-xs text-muted-foreground">
         <span className="font-mono">mermaid · {kind}</span>
         <span className="flex items-center gap-1">
           {svg ? (
-            <button type="button" aria-label="Zoom diagram" title="Zoom diagram" className="flex size-7 items-center justify-center rounded-md text-foreground hover:bg-accent" onClick={() => setZoomOpen(true)}>
+            <button type="button" aria-label="Zoom diagram" title="Zoom diagram" className="flex size-7 items-center justify-center rounded-full text-foreground hover:bg-accent" onClick={() => setZoomOpen(true)}>
               <Maximize2 className="size-3.5" />
             </button>
           ) : null}
-          <button type="button" className="h-7 rounded-md px-2 text-xs font-medium text-foreground hover:bg-accent" onClick={() => setShowSource((v) => !v)}>
+          <button type="button" className="h-7 rounded-full px-3 text-xs font-medium text-foreground hover:bg-accent" onClick={() => setShowSource((v) => !v)}>
             {showSource ? 'Diagram' : 'Source'}
           </button>
         </span>
       </figcaption>
       {svg ? <MermaidViewer svg={svg} open={zoomOpen} onOpenChange={setZoomOpen} /> : null}
-      {showSource ? <pre className="m-0 max-h-72 overflow-auto border-t border-border bg-code px-3 py-2 font-mono text-content-code">{code}</pre> : null}
+      {showSource ? <pre className="m-0 max-h-72 overflow-auto border-t border-border px-3 py-2 font-mono text-content-code">{code}</pre> : null}
     </figure>
   );
 }

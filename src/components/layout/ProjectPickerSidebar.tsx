@@ -13,7 +13,7 @@ interface Props {
   onSelect: (id: string) => void;
 }
 
-const row = 'h-auto min-h-8.5 shrink-0 justify-start gap-2 px-2 py-1 text-left aria-[current]:border-edge aria-[current]:bg-selected aria-[current]:font-semibold';
+const row = 'h-auto min-h-9 shrink-0 justify-start gap-2 rounded-lg px-2 py-1 text-left aria-[current]:bg-selected aria-[current]:font-semibold';
 
 export function ProjectPickerSidebar({ projects, selectedId, allProjectsId, pending, onRetry, onSelect }: Props) {
   const names = new Set<string>();
@@ -25,11 +25,11 @@ export function ProjectPickerSidebar({ projects, selectedId, allProjectsId, pend
 
   return (
     <SidebarLayout className="mr-2 w-57 px-0">
-      <div className="flex h-panel-bar shrink-0 items-center border-b-[1.5px] border-edge px-4 font-display text-[17px] font-extrabold">Projects</div>
-      <nav aria-label="Select project" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-2">
-        {pending && <p role="status" className="px-2 text-xs text-muted-foreground">Loading projects…</p>}
+      <div className="flex h-panel-bar shrink-0 items-center px-4 text-sm font-semibold">Projects</div>
+      <nav aria-label="Select project" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-2">
+        {pending && <p role="status" className="px-2 py-6 text-center text-xs text-muted-foreground">Loading projects…</p>}
         {onRetry && (
-          <div className="flex shrink-0 flex-col items-start gap-2 px-2">
+          <div className="flex shrink-0 flex-col items-center gap-2 px-2 py-6">
             <p role="alert" className="text-xs">Could not load projects.</p>
             <Button variant="outline" size="xs" onClick={onRetry}>Retry</Button>
           </div>

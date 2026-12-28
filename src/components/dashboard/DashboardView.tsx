@@ -30,10 +30,10 @@ const exact = new Intl.NumberFormat('en');
 const percent = (share: number) => `${Math.round(share * 100)}%`;
 const HOUR_LABEL = new Intl.DateTimeFormat('en', { weekday: 'short', hour: 'numeric' });
 const DAY_LABEL = new Intl.DateTimeFormat('en', { weekday: 'short', month: 'short', day: 'numeric' });
-const SEGMENTED = 'inline-flex gap-0.5 rounded-md border-[1.5px] border-edge bg-code p-0.5';
+const SEGMENTED = 'inline-flex gap-0.5 rounded-full bg-surface p-0.5';
 const SEGMENT = 'flex h-7 items-center px-3 text-xs font-medium text-foreground hover:bg-accent aria-checked:font-semibold';
-const CARD = 'flex min-w-0 flex-col gap-3 rounded-lg border border-border bg-card p-4';
-const CARD_TITLE = 'font-display text-[15px] font-extrabold';
+const CARD = 'flex min-w-0 flex-col gap-3 rounded-2xl bg-card p-4';
+const CARD_TITLE = 'text-sm font-semibold';
 
 /** A compact number for the eye, the exact one for the pointer and for screen readers. */
 function Count({ value }: { value: number }) {
@@ -72,20 +72,20 @@ export function DashboardView() {
   return (
     <section aria-labelledby="dashboard-title" className="flex min-h-0 min-w-0 flex-1 flex-col">
       <ModuleHeader id="dashboard-title" title="Dashboard" />
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-code px-4 py-2">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 pb-2">
         <RadioGroup orientation="horizontal" value={period} onValueChange={(value) => setDashboard({ period: value as UsagePeriod })} aria-label="Period" className={SEGMENTED}>
           {USAGE_PERIODS.map(({ id, label }) => <RadioGroupItem key={id} value={id} className={SEGMENT}>{label}</RadioGroupItem>)}
         </RadioGroup>
-        <NativeSelect aria-label="Provider" className="h-8 w-auto max-w-full text-xs font-medium" value={provider ?? ''}
+        <NativeSelect aria-label="Provider" className="h-8 w-auto max-w-full text-xs font-medium [&>select]:rounded-full" value={provider ?? ''}
           onChange={(event) => setDashboard({ provider: event.target.value || null })}>
           <option value="">All providers</option>
           {choices.map((id) => <option key={id} value={id}>{nameOf(id)}</option>)}
         </NativeSelect>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto p-4">
-        <div className="@container mx-auto flex max-w-[1320px] flex-col gap-4">
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-2 pb-4">
+        <div className="@container mx-auto flex max-w-[1320px] flex-col gap-3">
           {report.isError && <p role="alert" className="text-sm text-st-error">Could not read the usage: {String((report.error as { message?: string })?.message ?? report.error)}</p>}
-          <div className="flex flex-col gap-4 @3xl:flex-row">
+          <div className="flex flex-col gap-3 @3xl:flex-row">
             {summary && (used
               ? <Tokens summary={summary} period={period} nameOf={nameOf} colors={colors} />
               : (
@@ -100,7 +100,7 @@ export function DashboardView() {
           </div>
           {used && <Types totals={summary.totals} />}
           {used && (
-            <div className="grid gap-4 @5xl:grid-cols-2">
+            <div className="grid gap-3 @5xl:grid-cols-2">
               <Breakdown title="Models" items={summary.byModel.map((item) => ({
                 ...item, key: `${item.providerId}\0${item.model}`, name: item.model, note: nameOf(item.providerId), color: colors.get(item.providerId),
                 icon: <EngineIcon engine={item.engine as Engine} provider={item.providerId} />,
@@ -177,7 +177,7 @@ function Tokens({ summary, period, nameOf, colors }: { summary: UsageSummary; pe
           ].map(({ label, value, size }) => (
             <div key={label} className="contents">
               <dt className="text-xs text-muted-foreground">{label}</dt>
-              <dd className={cn('font-display font-extrabold', size)}>{value}</dd>
+              <dd className={cn('font-bold', size)}>{value}</dd>
             </div>
           ))}
         </dl>
@@ -249,7 +249,7 @@ function Breakdown({ title, items }: { title: string; items: BreakdownItem[] }) 
               <td className="py-2 text-right"><Count value={processed} /></td>
               <td className="py-2">
                 <span className="flex items-center justify-end gap-2 tabular-nums">
-                  <span aria-hidden="true" className="h-1.5 w-24 overflow-hidden rounded-full bg-muted">
+                  <span aria-hidden="true" className="h-1.5 w-24 overflow-hidden rounded-full bg-selected">
                     <span className="block h-full rounded-full bg-muted-foreground" style={{ width: percent(share), background: color }} />
                   </span>
                   <span className="w-9 text-right">{percent(share)}</span>
@@ -278,13 +278,13 @@ export function chartSpec({ buckets, hourly, totals, busiest }: UsageSummary, la
       + (busiest ? `; the busiest ${unit} was ${when(busiest.start)} with ${exact.format(busiest.total)}.` : '.'),
     height: 200,
     data: { values },
-    mark: { type: 'bar', cornerRadiusEnd: 4, stroke: 'var(--card)', strokeWidth: 1.5 },
+    mark: { type: 'bar', cornerRadiusEnd: 4 },
     encoding: {
       x: {
         field: 'start', type: 'ordinal', title: null, scale: { domain: buckets.map(({ start }) => start), paddingInner: buckets.length > 7 ? 0.35 : 0.6 },
         axis: { labelExpr: `timeFormat(datum.value, '${hourly ? '%H:%M' : '%b %-d'}')`, labelOverlap: 'parity', aria: false },
       },
-      y: { field: 'tokens', type: 'quantitative', stack: 'zero', title: null, axis: { tickCount: 4, labelExpr: "replace(replace(format(datum.value, '~s'), 'k', 'K'), 'G', 'B')" } },
+      y: { field: 'tokens', type: 'quantitative', stack: 'zero', title: null, axis: { tickCount: 4, gridColor: 'var(--border)', labelExpr: "replace(replace(format(datum.value, '~s'), 'k', 'K'), 'G', 'B')" } },
       color: { field: 'provider', type: 'nominal', scale: { domain: providers, range: providers.map((id) => colors.get(id)) }, legend: null },
       order: { field: 'rank', type: 'quantitative' },
       description: { field: 'label' },

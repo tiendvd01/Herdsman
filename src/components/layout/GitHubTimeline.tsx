@@ -70,19 +70,17 @@ export function GitHubTimeline({ start = -1, children }: { start?: number; child
   useEffect(showStart, [start, Children.count(children)]);
   return (
     <ol ref={list} onLoadCapture={showStart} onWheel={stopFollowing} onPointerDown={stopFollowing} onKeyDown={stopFollowing}
-      className="flex min-w-0 flex-col gap-3 border-l border-border pl-3">
+      className="flex min-w-0 flex-col gap-3">
       {children}
     </ol>
   );
 }
 
-/** A card for what somebody wrote, or a `line` for an event. With a `mark`, such as "New", it is a yellow card. */
+/** A fill for what somebody wrote, or a `line` for an event. With a `mark`, such as "New", it has a yellow rim. */
 export function TimelineEntry({ line, mark, children }: { line?: boolean; mark?: string; children: ReactNode }) {
   return (
     <li data-marked={mark ? '' : undefined}
-      className={cn('relative flex min-w-0 flex-col gap-2', line && !mark ? 'px-3' : 'rounded-lg border border-border bg-surface p-3',
-        mark && 'border-attention bg-[color-mix(in_srgb,var(--attention)_12%,var(--surface))] shadow-[0_0_0_1px_var(--attention)]')}>
-      <span aria-hidden="true" className={cn('absolute -left-4 size-1.5 rounded-full bg-muted-foreground ring-2 ring-background', line && !mark ? 'top-1.75' : 'top-4')} />
+      className={cn('flex min-w-0 flex-col gap-2', line && !mark ? 'px-3' : 'rounded-xl bg-muted p-3', mark && 'ring-1 ring-attention/45')}>
       {line && mark ? <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">{children}<Badge variant="warn">{mark}</Badge></div> : children}
     </li>
   );

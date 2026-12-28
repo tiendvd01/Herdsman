@@ -377,7 +377,7 @@ export const useUiStore = create<UiState>()(
     }),
     {
       name: 'herdsman-ui',
-      version: 8,
+      version: 9,
       migrate: migrateUi,
       // Saved widths may be stale or corrupt: always clamp them back into range.
       merge: (persisted, current) => {
@@ -451,7 +451,7 @@ export function migrateUi(persisted: unknown, version: number): Partial<UiState>
   }
   if (version < 4) {
     // the Light style became a theme id for Light and one for Dark.
-    p.lightTheme = p.lightStyle === 'paper' ? 'paper' : 'light';
+    p.lightTheme = 'light';
     p.darkTheme = 'dark';
     delete p.lightStyle;
   }
@@ -473,6 +473,14 @@ export function migrateUi(persisted: unknown, version: number): Partial<UiState>
     delete p.rightWidth;
     delete p.rightTab;
     delete p.gitCompareTreeView;
+  }
+  if (version < 9) {
+    // Liquid Glass came with its own themes and the fonts of the system.
+    p.theme = 'system';
+    p.lightTheme = 'light';
+    p.darkTheme = 'dark';
+    if (p.uiFont === 'geist') p.uiFont = DEFAULT_FONT.ui;
+    if (p.codeFont === 'geist-mono') p.codeFont = DEFAULT_FONT.code;
   }
   return p as Partial<UiState>;
 }

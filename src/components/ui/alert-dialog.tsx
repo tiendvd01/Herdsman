@@ -29,9 +29,10 @@ export function ConfirmDialog({
     <A.Root open={open} onOpenChange={onOpenChange}>
       <A.Portal>
         <A.Overlay className="fixed inset-0 z-50 bg-scrim" />
-        <A.Content onCloseAutoFocus={onCloseAutoFocus} className="fixed inset-0 z-50 m-auto flex h-fit max-h-[calc(100%_-_2rem)] w-[min(460px,calc(100%-32px))] overflow-y-auto flex-col gap-4 border-[1.5px] border-edge rounded-xl bg-popover text-popover-foreground p-6 shadow-sm scroll-py-2">
+        <A.Content onCloseAutoFocus={onCloseAutoFocus} className="glass fixed inset-0 z-50 m-auto flex h-fit max-h-[calc(100%_-_2rem)] w-[min(460px,calc(100%-32px))] flex-col overflow-hidden rounded-3xl">
+          <div className="flex min-h-0 scroll-py-2 flex-col gap-4 overflow-y-auto p-6">
           <div className="flex flex-col gap-1.5">
-            <A.Title className="font-display text-lg leading-tight font-extrabold">{title}</A.Title>
+            <A.Title className="text-lg leading-tight font-bold">{title}</A.Title>
             {description ? <A.Description className="text-sm text-muted-foreground">{description}</A.Description> : <A.Description />}
           </div>
           {children}
@@ -49,6 +50,7 @@ export function ConfirmDialog({
             >
               {busy ? 'Working…' : confirmLabel}
             </Button>
+          </div>
           </div>
         </A.Content>
       </A.Portal>

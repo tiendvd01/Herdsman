@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { api, errMsg } from '@/lib/api';
+import { GROUP } from './Row';
 
 const statuses = {
   connected: { label: 'Connected', variant: 'success' },
@@ -21,24 +22,24 @@ export function IntegrationsSettingsSection() {
   });
 
   return (
-    <div className="flex flex-col gap-3 py-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 pl-4">
         <p className="text-xs text-muted-foreground">Local tools available to Herdsman.</p>
         <Button variant="outline" size="sm" disabled={integrations.isFetching} onClick={() => void integrations.refetch()}>
           {integrations.isFetching ? <Spinner data-icon="inline-start" /> : <RefreshCw data-icon="inline-start" />}
           Refresh
         </Button>
       </div>
-      {integrations.isPending && <p role="status" className="text-xs text-muted-foreground">Checking binaries…</p>}
+      {integrations.isPending && <p role="status" className="py-6 text-center text-xs text-muted-foreground">Checking binaries…</p>}
       {integrations.isError && <Alert variant="destructive">
         <AlertDescription>{errMsg(integrations.error)}</AlertDescription>
       </Alert>}
       {integrations.data && (
-        <ul aria-label="Binary integrations" className="divide-y divide-border border-t border-border">
+        <ul aria-label="Binary integrations" className={GROUP}>
           {integrations.data.map(({ name, path, status, version }) => (
-            <li key={name} className="flex items-start justify-between gap-3 py-3">
+            <li key={name} className="flex items-start justify-between gap-3 px-4 py-3">
               <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-sm font-semibold">{name}</span>
+                <span className="text-sm font-medium">{name}</span>
                 {path && <code className="font-mono text-xs break-all text-muted-foreground">{path}</code>}
                 {version && <span className="text-xs text-muted-foreground">{version}</span>}
               </div>

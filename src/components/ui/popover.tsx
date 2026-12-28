@@ -6,16 +6,18 @@ export const Popover = P.Root;
 export const PopoverTrigger = P.Trigger;
 export const PopoverAnchor = P.Anchor;
 
-export function PopoverContent({ className, align = 'end', sideOffset = 6, ...props }: React.ComponentProps<typeof P.Content>) {
+export function PopoverContent({ className, align = 'end', sideOffset = 6, children, ...props }: React.ComponentProps<typeof P.Content>) {
   return (
     <P.Portal>
       <P.Content
         align={align}
         sideOffset={sideOffset}
         collisionPadding={8}
-        className={cn('z-50 max-h-(--popup-height) max-w-(--popup-width) overflow-y-auto border-[1.5px] border-edge rounded-lg bg-popover text-popover-foreground p-1.5 shadow-sm scroll-py-2 focus:outline-none', className)}
+        className="glass z-50 rounded-2xl focus:outline-none"
         {...props}
-      />
+      >
+        <div className={cn('max-h-(--popup-height) max-w-(--popup-width) scroll-py-2 overflow-y-auto rounded-2xl p-1.5', className)}>{children}</div>
+      </P.Content>
     </P.Portal>
   );
 }

@@ -7,7 +7,7 @@ export function PromptInput({ children, top, ...props }: ComponentPropsWithoutRe
   return (
     <form data-slot="prompt-input" className="flex min-h-0 flex-col" {...props}>
       {top}
-      <div data-slot="input-group" className="relative flex min-h-0 flex-col gap-1 rounded-lg border-[1.5px] border-edge bg-surface p-2 has-[textarea:focus,.cm-content:focus]:ring-1 has-[textarea:focus,.cm-content:focus]:ring-ring">
+      <div data-slot="input-group" className="glass flex min-h-0 flex-col gap-1 rounded-3xl p-3 has-[textarea:focus,.cm-content:focus]:outline-1 has-[textarea:focus,.cm-content:focus]:-outline-offset-1 has-[textarea:focus,.cm-content:focus]:outline-ring">
         {children}
       </div>
     </form>

@@ -176,24 +176,24 @@ it('registers a local font hidden by WebKit and applies it to the rendered termi
 it('updates the open terminal when the active theme changes without reconnecting', () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   const { theme, lightTheme, darkTheme } = useUiStore.getState();
-  useUiStore.setState({ theme: 'light', lightTheme: 'minimal', darkTheme: 'dark' });
+  useUiStore.setState({ theme: 'light', lightTheme: 'light', darkTheme: 'dark' });
   const instanceIndex = checks.instances.length;
   const view = render(<TerminalView folder={folder} address="t3" live />);
   try {
     const options = checks.instances[instanceIndex];
     const attachCount = checks.attach.mock.calls.length;
     expect(options?.theme).toMatchObject({
-      background: '#fcfcfa', foreground: '#111111', cursor: '#111111', red: '#c4302b', brightBlue: '#3b3bff',
+      background: '#f9f9fb', foreground: '#1d1d1f', cursor: '#1d1d1f', red: '#b01016', brightBlue: '#0070e0',
     });
 
-    act(() => useUiStore.getState().setLightTheme('clear-light'));
+    act(() => useUiStore.getState().setLightTheme('sand'));
     expect(options?.theme).toMatchObject({
-      background: '#fdfdfc', foreground: '#16181d', cursor: '#16181d', red: '#b3261e', brightBlue: '#1549a0',
+      background: '#f8f1e4', foreground: '#26221c', cursor: '#26221c', red: '#b01016', brightBlue: '#0070e0',
     });
 
     act(() => useUiStore.getState().setTheme('dark'));
     expect(options?.theme).toMatchObject({
-      background: '#1c1c1d', foreground: '#f2f2ef', cursor: '#f2f2ef', selectionBackground: '#f2f2ef26', red: '#f6aca4', brightBlue: '#60a5fa',
+      background: '#1c1c1e', foreground: '#eeeeef', cursor: '#eeeeef', selectionBackground: '#eeeeef26', red: '#ffa0a2', brightBlue: '#3ba7ff',
     });
     expect(checks.instances).toHaveLength(instanceIndex + 1);
     expect(checks.attach).toHaveBeenCalledTimes(attachCount);
@@ -208,18 +208,18 @@ it('updates a standalone terminal when the main window saves a new theme', () =>
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   const { theme, lightTheme, darkTheme } = useUiStore.getState();
   const { name = 'herdsman-ui', version } = useUiStore.persist.getOptions();
-  useUiStore.setState({ theme: 'light', lightTheme: 'minimal', darkTheme: 'dark' });
+  useUiStore.setState({ theme: 'light', lightTheme: 'light', darkTheme: 'dark' });
   const view = render(<TerminalWindow address="standalone" />);
   try {
     const options = checks.instances[checks.instances.length - 1];
     const attachCount = checks.attach.mock.calls.length;
-    expect(options?.theme?.background).toBe('#fcfcfa');
+    expect(options?.theme?.background).toBe('#f9f9fb');
 
     act(() => {
       localStorage.setItem(name, JSON.stringify({ state: { theme: 'dark', darkTheme: 'dark' }, version }));
       window.dispatchEvent(new StorageEvent('storage', { key: name }));
     });
-    expect(options?.theme?.background).toBe('#1c1c1d');
+    expect(options?.theme?.background).toBe('#1c1c1e');
     expect(checks.attach).toHaveBeenCalledTimes(attachCount);
   } finally {
     view.unmount();

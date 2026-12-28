@@ -343,6 +343,7 @@ pub(crate) async fn open_terminal_window(
         .min_inner_size(360.0, 200.0)
         .disable_drag_drop_handler()
         .initialization_script(format!("window.__HERDSMAN_TERMINAL__ = {encoded_address};"))
+        .transparent(true)
         .visible(false)
         .build();
     let window = match window {
@@ -353,6 +354,8 @@ pub(crate) async fn open_terminal_window(
             return Err(pty_error(error));
         }
     };
+    #[cfg(target_os = "macos")]
+    let _ = crate::glass::install(&window);
 
     let address = terminal.address;
     window.on_window_event(move |event| {

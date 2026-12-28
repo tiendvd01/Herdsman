@@ -10,7 +10,7 @@ import {
   type ShortcutId,
 } from '@/lib/keyboardShortcuts';
 import { useUiStore } from '@/stores/useUiStore';
-import { Row } from './Row';
+import { GROUP, GROUP_TITLE, Row } from './Row';
 
 const VIM_KEYS = 'Vim keys in the file editor';
 
@@ -62,12 +62,14 @@ export function KeyboardShortcutsSection() {
       .some((value) => value.toLowerCase().includes(search));
   });
   return (
-    <div className="flex flex-col gap-3 py-2">
-      <Row label={VIM_KEYS} hint="A file opens in normal mode. “jk” leaves insert mode, “:w” saves and “:q” closes.">
-        <Switch aria-label={VIM_KEYS} checked={vimMode} onCheckedChange={setVimMode} />
-      </Row>
+    <div className="flex flex-col gap-4">
+      <div className={GROUP}>
+        <Row label={VIM_KEYS} hint="A file opens in normal mode. “jk” leaves insert mode, “:w” saves and “:q” closes.">
+          <Switch aria-label={VIM_KEYS} checked={vimMode} onCheckedChange={setVimMode} />
+        </Row>
+      </div>
       <div className="flex items-center gap-2">
-        <Input type="search" className="h-8" aria-label="Search shortcuts" placeholder="Search shortcuts" value={query}
+        <Input type="search" className="h-8 rounded-full px-4" aria-label="Search shortcuts" placeholder="Search shortcuts" value={query}
           disabled={!!editing || pending} onChange={(event) => setQuery(event.target.value)} />
         <Button ref={resetAllButton} variant="outline" size="sm" disabled={!!editing || pending} onClick={() => setConfirmReset(true)}>
           Reset all
@@ -81,61 +83,65 @@ export function KeyboardShortcutsSection() {
           event.preventDefault();
           resetAllButton.current?.focus();
         }} />
-      <ul>
-        {matches.map(({ id, group, label, defaultKey }, index) => {
-          const binding = effectiveShortcut(id, bindings);
-          const rowError = error?.id === id ? error.message : undefined;
-          const errorId = `shortcut-error-${id}`;
-          return (
-            <li key={id} className="flex flex-wrap items-center justify-between gap-2 border-t border-border py-2">
-              {group !== matches[index - 1]?.group && <h3 className="basis-full pt-4 font-display text-[15px] font-extrabold">{group}</h3>}
-              <div>
-                <div className="text-sm font-semibold">{label}</div>
-                <div className="text-xs text-muted-foreground">Default {shortcutLabel(defaultKey)}</div>
-              </div>
-              {editing === id ? (
-                <div data-record-shortcut="" className="flex items-center gap-2">
-                  <Input ref={editor} className="h-8" aria-label={`Record shortcut for ${label}`} placeholder="Press shortcut"
-                    aria-describedby={rowError ? errorId : undefined}
-                    value={candidate ? shortcutLabel(candidate) : ''} readOnly
-                    onKeyDown={(event) => {
-                      if (event.key === 'Tab') return;
-                      event.preventDefault();
-                      event.stopPropagation();
-                      if (pending || event.repeat || event.nativeEvent.isComposing) return;
-                      if (event.key === 'Escape') {
-                        setError(undefined);
-                        stopEditing();
-                        return;
-                      }
-                      const recorded = eventBinding(event.nativeEvent);
-                      if (['Alt', 'Control', 'Meta', 'Shift'].includes(event.key)) return;
-                      setCandidate(recorded ?? '');
-                      setError(recorded ? undefined : { id, message: 'Press a supported key with Command, Ctrl, or Alt.' });
-                    }} />
-                  <Button size="sm" disabled={!candidate || pending} onClick={() => void save(id, candidate)}>Save</Button>
-                  <Button variant="ghost" size="sm" disabled={pending} onClick={() => { setError(undefined); stopEditing(); }}>Cancel</Button>
-                </div>
-              ) : (
-                <div className="flex items-center gap-2">
-                  <Kbd>{shortcutLabel(binding)}</Kbd>
-                  <Button variant="outline" size="sm" id={`edit-shortcut-${id}`} aria-label={`Change ${label} shortcut`}
-                    disabled={!!editing || pending} onClick={(event) => {
-                      editButtonId.current = event.currentTarget.id;
-                      setEditing(id);
-                      setCandidate('');
-                      setError(undefined);
-                    }}>Change</Button>
-                  <Button variant="ghost" size="sm" aria-label={`Reset ${label} shortcut`}
-                    disabled={binding === defaultKey || !!editing || pending} onClick={() => void save(id)}>Reset</Button>
-                </div>
-              )}
-              {rowError && <Alert id={errorId} variant="destructive" className="basis-full"><AlertDescription>{rowError}</AlertDescription></Alert>}
-            </li>
-          );
-        })}
-      </ul>
-      {!matches.length && <p className="text-sm text-muted-foreground">No matching shortcuts.</p>}
+      {[...new Set(matches.map(({ group }) => group))].map((group) => (
+        <section key={group} aria-label={group} className="flex flex-col gap-2">
+          <h3 className={GROUP_TITLE}>{group}</h3>
+          <ul className={GROUP}>
+            {matches.filter((shortcut) => shortcut.group === group).map(({ id, label, defaultKey }) => {
+              const binding = effectiveShortcut(id, bindings);
+              const rowError = error?.id === id ? error.message : undefined;
+              const errorId = `shortcut-error-${id}`;
+              return (
+                <li key={id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2">
+                  <div>
+                    <div className="text-sm font-medium">{label}</div>
+                    <div className="text-xs text-muted-foreground">Default {shortcutLabel(defaultKey)}</div>
+                  </div>
+                  {editing === id ? (
+                    <div data-record-shortcut="" className="flex items-center gap-2">
+                      <Input ref={editor} className="h-8" aria-label={`Record shortcut for ${label}`} placeholder="Press shortcut"
+                        aria-describedby={rowError ? errorId : undefined}
+                        value={candidate ? shortcutLabel(candidate) : ''} readOnly
+                        onKeyDown={(event) => {
+                          if (event.key === 'Tab') return;
+                          event.preventDefault();
+                          event.stopPropagation();
+                          if (pending || event.repeat || event.nativeEvent.isComposing) return;
+                          if (event.key === 'Escape') {
+                            setError(undefined);
+                            stopEditing();
+                            return;
+                          }
+                          const recorded = eventBinding(event.nativeEvent);
+                          if (['Alt', 'Control', 'Meta', 'Shift'].includes(event.key)) return;
+                          setCandidate(recorded ?? '');
+                          setError(recorded ? undefined : { id, message: 'Press a supported key with Command, Ctrl, or Alt.' });
+                        }} />
+                      <Button size="sm" disabled={!candidate || pending} onClick={() => void save(id, candidate)}>Save</Button>
+                      <Button variant="ghost" size="sm" disabled={pending} onClick={() => { setError(undefined); stopEditing(); }}>Cancel</Button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <Kbd className="text-foreground">{shortcutLabel(binding)}</Kbd>
+                      <Button variant="outline" size="sm" id={`edit-shortcut-${id}`} aria-label={`Change ${label} shortcut`}
+                        disabled={!!editing || pending} onClick={(event) => {
+                          editButtonId.current = event.currentTarget.id;
+                          setEditing(id);
+                          setCandidate('');
+                          setError(undefined);
+                        }}>Change</Button>
+                      <Button variant="ghost" size="sm" aria-label={`Reset ${label} shortcut`}
+                        disabled={binding === defaultKey || !!editing || pending} onClick={() => void save(id)}>Reset</Button>
+                    </div>
+                  )}
+                  {rowError && <Alert id={errorId} variant="destructive" className="basis-full"><AlertDescription>{rowError}</AlertDescription></Alert>}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
+      {!matches.length && <p className="py-6 text-center text-sm text-muted-foreground">No matching shortcuts.</p>}
     </div>
   );
 }

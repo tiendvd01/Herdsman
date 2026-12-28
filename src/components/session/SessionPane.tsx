@@ -32,36 +32,46 @@ export function SessionPane({ visible = true }: { visible?: boolean }) {
 
   return (
     <>
-      <header className="@container/title flex h-panel-bar shrink-0 items-center gap-2 border-b-[1.5px] border-edge px-3">
+      {/* The messages scroll below it, and the details reach over its end. */}
+      <header className="@container/title z-10 flex h-panel-bar shrink-0 items-center gap-2 px-3">
         <SidebarToggle />
         {session?.coordinator_id && <CoordinatorCrumb key={session.id} sessionId={session.id} />}
         {session !== undefined && (
-          <h1 className="min-w-0 font-display text-[17px] font-extrabold">
+          <h1 className="min-w-0 text-lg font-bold">
             <TruncatedText className="block truncate">{session ? sessionTitle(session) : withoutImageMarks(first ?? '').trim().slice(0, 80) || 'New thread'}</TruncatedText>
           </h1>
         )}
         {session && <>
           {/* A worker has its branch below the message box too, and its title needs the room more. */}
-          <EarTag className={cn('max-w-[40%] shrink-0 appear', session.coordinator_id && '@max-[40rem]/title:hidden')}>{sessionPlace(session, worktrees)}</EarTag>
+          <EarTag className={cn('max-w-[40%] shrink-0 bg-card appear', session.coordinator_id && '@max-[40rem]/title:hidden')}>{sessionPlace(session, worktrees)}</EarTag>
           <SessionMenu key={session.id} session={session} onView />
         </>}
-        <span className="flex-1" />
+        <span className={cn('flex-1', project && beside && 'min-w-81')} />
         {project && !beside && <ProjectActions key={project.id} projectId={project.id} folder={(session ? session.folder_missing : project.missing) ? null : folder} />}
       </header>
-      <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 [--above:var(--spacing-panel-bar)]">
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           {project && <Sessions key={project.id} onView={session ?? undefined} visible={visible} />}
           {project && session === null && <NewSessionChat project={project} visible={visible} />}
           {view === '' && (
             <div className="flex flex-1 flex-col items-center justify-center gap-1 p-8 text-center">
-              <h2 className="font-display text-2xl font-extrabold">Open a project</h2>
+              <h2 className="text-2xl font-bold">Open a project</h2>
               <p className="text-sm text-muted-foreground">Use + on the bar above. Agents work in the folder of a project.</p>
             </div>
           )}
         </div>
         {/* The column keeps its width while another screen shows, or the hidden conversations would move. */}
-        {/* It lies over the right part of the conversation, which scrolls and has its scroll bar in the free room around the card. */}
-        {project && beside && <div className="pointer-events-none relative flex w-81 shrink-0 flex-col py-3 pr-3">{visible && <SessionDetails className="pointer-events-auto" />}</div>}
+        {/* It lies over the right part of the conversation, which scrolls and has its scroll bar in the free room beside the card. */}
+        {project && beside && (
+          <div className="pointer-events-none z-20 -mt-(--above) flex w-81 shrink-0 flex-col items-start">
+            {visible && (
+              <div className="glass pointer-events-auto flex min-h-0 flex-col rounded-2xl">
+                {/* The glass must not scroll itself. */}
+                <div className="min-h-0 overflow-y-auto overscroll-contain rounded-[inherit]"><SessionDetails /></div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </>
   );
@@ -96,8 +106,8 @@ function SidebarToggle() {
   return (
     <Tooltip content={<ShortcutHint label={open ? 'Collapse sidebar' : 'Expand sidebar'} kbd={shortcutLabel(binding)} />}>
       <Button
-        variant="muted"
-        size="icon-sm"
+        variant="glass"
+        size="icon"
         aria-label={open ? 'Collapse sidebar' : 'Expand sidebar'}
         aria-keyshortcuts={shortcutLabel(binding, true)}
         aria-expanded={open}

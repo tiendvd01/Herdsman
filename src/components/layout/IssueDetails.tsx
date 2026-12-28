@@ -86,13 +86,13 @@ export function IssueDetails({ issue, url, toComment, headingRef, actions, onOpe
         { id: 'summary', label: 'Summary', content: context && <>
           <IssueFields control={control} />
           <section aria-labelledby={descriptionId} className="flex min-w-0 flex-col gap-3">
-            <h3 id={descriptionId} className="flex items-center gap-2 font-display text-[15px] font-extrabold"><FileText aria-hidden="true" className="size-4" />Description</h3>
+            <h3 id={descriptionId} className="flex items-center gap-2 text-sm font-semibold"><FileText aria-hidden="true" className="size-4" />Description</h3>
             {context.body.trim() ? <GitHubDetailMarkdown body={context.body} /> : <p className="text-sm text-muted-foreground">This issue has no description.</p>}
           </section>
         </> },
         { id: 'timeline', label: 'Timeline', content: context && (
           <section aria-labelledby={timelineId} className="flex min-w-0 flex-col gap-3">
-            <h3 id={timelineId} className="flex items-center gap-2 font-display text-[15px] font-extrabold"><MessageSquareText aria-hidden="true" className="size-4" />Recent activity</h3>
+            <h3 id={timelineId} className="flex items-center gap-2 text-sm font-semibold"><MessageSquareText aria-hidden="true" className="size-4" />Recent activity</h3>
             {events.isError && <p className="text-xs text-muted-foreground">Only comments are shown. {errMsg(events.error)}</p>}
             {timeline.length === 0 ? <p className="text-sm text-muted-foreground">No comments yet.</p> : (
               <GitHubTimeline start={toComment ? timeline.findIndex(isMention) : undefined}>

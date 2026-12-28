@@ -1,6 +1,6 @@
 import { ProjectsSettingsSection } from './ProjectsSettingsSection';
 import { ProvidersSettingsSection } from './ProvidersSettingsSection';
-import { Row } from './Row';
+import { GROUP, Row } from './Row';
 import { GitHubSettingsSection } from './GitHubSettingsSection';
 import { KeyboardShortcutsSection } from './KeyboardShortcutsSection';
 import { IntegrationsSettingsSection } from './IntegrationsSettingsSection';
@@ -20,7 +20,7 @@ import { useThemeCatalog } from '@/lib/theme';
 import { useThemeFiles } from '@/theme/files';
 import { useAppInfo } from '@/lib/queries';
 import { pickTheme } from '@/theme/catalog';
-import { cssVars } from '@/theme/resolve';
+import { cssVars, solidColors } from '@/theme/resolve';
 import { Tooltip } from '@/components/ui/tooltip';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
@@ -50,8 +50,8 @@ export function SettingsDialog() {
   const opener = useRef<Element | null>(null);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent hideClose aria-describedby={undefined} overlayClassName="bg-scrim/60 backdrop-blur-sm"
-        className="h-[min(860px,calc(100%-4rem))] max-h-none w-[min(1200px,calc(100%-6rem))] bg-background text-foreground"
+      <DialogContent hideClose aria-describedby={undefined} overlayClassName="backdrop-blur-sm"
+        className="h-[min(860px,calc(100%-4rem))] max-h-none w-[min(1200px,calc(100%-6rem))]"
         bodyClassName="flex-1 flex-row gap-0 overflow-hidden p-0"
         onEscapeKeyDown={(event) => {
           // While a shortcut is recorded, Esc only ends the recording.
@@ -82,26 +82,27 @@ function SettingsView() {
   const { label, Content } = SECTIONS.find((item) => item.id === section) ?? SECTIONS[0];
   return (
     <>
-      <nav aria-label="Settings sections" className="flex w-57 shrink-0 flex-col gap-0.5 overflow-y-auto border-r-[1.5px] border-edge bg-sidebar p-2 text-sidebar-foreground">
+      <nav aria-label="Settings sections" className="flex w-57 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border p-3">
         {SECTIONS.map(({ id, label, Icon }) => (
           <Button key={id} variant="ghost" size="sm"
             aria-current={section === id ? 'page' : undefined} onClick={() => setSection(id)}
-            className="h-8.5 shrink-0 justify-start gap-2 px-2 aria-[current]:border-edge aria-[current]:bg-selected aria-[current]:font-semibold">
+            className="h-9 shrink-0 justify-start gap-2 rounded-lg px-2 aria-[current]:bg-selected aria-[current]:font-semibold aria-[current]:[&_svg]:text-tint">
             <Icon aria-hidden="true" />
             {label}
           </Button>
         ))}
       </nav>
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-panel-bar shrink-0 items-center justify-between gap-2 border-b-[1.5px] border-edge pr-3 pl-6">
-          <DialogTitle className="flex items-center gap-2 font-display text-[17px] font-extrabold">
+        {/* As high as the first section and its padding, and over the text of the groups. */}
+        <header className="relative flex h-15 shrink-0 items-center px-6">
+          <DialogTitle className="mx-auto flex w-full max-w-[820px] items-center gap-2 px-4 text-lg font-bold">
             Settings <span aria-hidden="true" className="font-normal text-muted-foreground">/</span> {label}
           </DialogTitle>
           <DialogClose asChild>
-            <Button variant="muted" size="icon-sm" aria-label="Close"><X aria-hidden="true" /></Button>
+            <Button variant="outline" size="icon-sm" className="absolute right-3" aria-label="Close"><X aria-hidden="true" /></Button>
           </DialogClose>
         </header>
-        <div key={section} className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+        <div key={section} className="min-h-0 flex-1 overflow-y-auto px-4 pt-1 pb-6 [scrollbar-gutter:stable_both-edges]">
           <div className="mx-auto max-w-[820px]">
             <Content />
           </div>
@@ -127,39 +128,41 @@ function NotificationsSection() {
   }
 
   return (
-    <>
+    <div className={GROUP}>
       <Row label={completionLabel} hint="Send a notification when an agent finishes a turn.">
         <Switch aria-label={completionLabel} checked={enabled} onCheckedChange={(value) => setOption(setEnabled, value)} />
       </Row>
       <Row label={soundLabel} hint="Play a short chime with completion notifications.">
         <Switch aria-label={soundLabel} checked={sound} onCheckedChange={(value) => setOption(setSound, value)} disabled={!enabled} />
       </Row>
-    </>
+    </div>
   );
 }
 
 function AppearanceSection() {
   const themeKey = effectiveShortcut('theme', useShortcutBindings());
   return (
-    <>
-      <Row label="Theme" hint={`System follows your macOS appearance. Shortcut ${shortcutLabel(themeKey)}.`}>
-        <ThemePicker />
-      </Row>
-      <div className="flex flex-col gap-3 pb-3">
+    <div className="flex flex-col gap-4">
+      <div className={GROUP}>
+        <Row label="Theme" hint={`System follows your macOS appearance. Shortcut ${shortcutLabel(themeKey)}.`}>
+          <ThemePicker />
+        </Row>
         <ThemePreviewGroup dark />
         <ThemePreviewGroup dark={false} />
+        <CustomThemes />
       </div>
-      <CustomThemes />
-      <Row label="Interface font" hint="Menus, sidebar and conversation text.">
-        <FontPicker kind="ui" />
-      </Row>
-      <Row label="Code font" hint="Code blocks, diffs, paths, commands, logs and terminals.">
-        <FontPicker kind="code" />
-      </Row>
-      <Row label="Code font size" hint="Code snippets, file editor, diffs, logs and terminals.">
-        <CodeFontSizePicker />
-      </Row>
-    </>
+      <div className={GROUP}>
+        <Row label="Interface font" hint="Menus, sidebar and conversation text.">
+          <FontPicker kind="ui" />
+        </Row>
+        <Row label="Code font" hint="Code blocks, diffs, paths, commands, logs and terminals.">
+          <FontPicker kind="code" />
+        </Row>
+        <Row label="Code font size" hint="Code snippets, file editor, diffs, logs and terminals.">
+          <CodeFontSizePicker />
+        </Row>
+      </div>
+    </div>
   );
 }
 
@@ -178,15 +181,15 @@ function CodeFontSizePicker() {
       <div
         role="group"
         aria-label="Code font size"
-        className="flex h-8.5 shrink-0 items-center overflow-hidden rounded-md border-[1.5px] border-edge bg-surface"
+        className="flex shrink-0 items-center rounded-full bg-surface p-0.5"
       >
-        <Button variant="ghost" size="icon" className="h-full rounded-none rounded-l-sm border-0 focus-visible:ring-inset focus-visible:ring-offset-0" aria-label="Decrease code font size" disabled={displayedSize <= CODE_FONT_SIZE.min} onClick={() => setSize(displayedSize - 1)}>
+        <Button variant="ghost" size="icon-sm" aria-label="Decrease code font size" disabled={displayedSize <= CODE_FONT_SIZE.min} onClick={() => setSize(displayedSize - 1)}>
           <Minus />
         </Button>
-        <output aria-label="Current code font size" className="grid h-full w-12 place-items-center border-x-[1.5px] border-edge font-mono text-sm font-semibold tabular-nums">
+        <output aria-label="Current code font size" className="w-10 text-center font-mono text-sm font-semibold tabular-nums">
           {displayedSize}
         </output>
-        <Button variant="ghost" size="icon" className="h-full rounded-none rounded-r-sm border-0 focus-visible:ring-inset focus-visible:ring-offset-0" aria-label="Increase code font size" disabled={displayedSize >= CODE_FONT_SIZE.max} onClick={() => setSize(displayedSize + 1)}>
+        <Button variant="ghost" size="icon-sm" aria-label="Increase code font size" disabled={displayedSize >= CODE_FONT_SIZE.max} onClick={() => setSize(displayedSize + 1)}>
           <Plus />
         </Button>
       </div>
@@ -210,8 +213,8 @@ function ThemePreviewGroup({ dark }: { dark: boolean }) {
   // An agent that works, is done, waits or has failed.
   const fills = ['bg-info', 'bg-success', 'bg-attention', 'bg-failed'];
   return (
-    <div className="flex flex-col gap-1">
-      <h3 className="text-sm font-semibold">{label}</h3>
+    <div className="flex flex-col gap-1 px-4 py-3">
+      <h3 className="text-sm font-medium">{label}</h3>
       <RadioGroup
         aria-label={`${label} themes`}
         value={value}
@@ -225,23 +228,26 @@ function ThemePreviewGroup({ dark }: { dark: boolean }) {
               aria-label={theme.name}
               className="group flex min-w-0 cursor-pointer flex-col gap-1.5 rounded-xl p-2 text-left text-foreground hover:bg-accent"
             >
-              <span aria-hidden="true" style={cssVars(theme) as CSSProperties}
-                className="flex h-21 w-full gap-1 rounded-lg border-[1.5px] border-edge bg-ground p-1.5">
-                <span className="flex w-[32%] flex-col gap-1 rounded-sm border-[1.5px] border-edge bg-background p-1.5">
-                  <span className="h-3 rounded-[4px] border-[1.5px] border-edge bg-primary shadow-[1px_1px_0_var(--edge)]" />
-                  <span className="h-1 w-4/5 rounded-full bg-foreground/75" />
-                  <span className="h-1 w-3/5 rounded-full bg-foreground/45" />
+              {/* A small window of the theme: a panel, and the content beside it. */}
+              <span aria-hidden="true" style={cssVars({ ...theme, colors: solidColors(theme) }) as CSSProperties}
+                className="flex h-24 w-full gap-2 rounded-lg bg-ground p-1.5 shadow-sm">
+                <span className="flex w-[34%] flex-col gap-1.5 rounded-md bg-surface p-1.5 shadow-[inset_0_0_0_0.5px_var(--selected)]">
+                  <span className="h-3 rounded-sm bg-selected" />
+                  <span className="mx-1 h-1 w-3/5 rounded-full bg-muted-foreground" />
+                  <span className="mx-1 h-1 w-2/5 rounded-full bg-muted-foreground" />
                 </span>
-                <span className="flex min-w-0 flex-1 flex-col justify-between rounded-sm border-[1.5px] border-edge bg-background p-2">
+                <span className="flex min-w-0 flex-1 flex-col gap-1.5 py-1 pr-1">
                   <span className="h-1.5 w-3/5 rounded-full bg-foreground" />
+                  <span className="h-1 w-4/5 rounded-full bg-muted-foreground" />
+                  <span className="lit mt-auto h-3.5 w-9 rounded-full" />
                   <span className="flex gap-1">
-                    {fills.map((fill) => <span key={fill} className={cn('size-3 rounded-full border-[1.5px] border-edge', fill)} />)}
+                    {fills.map((fill) => <span key={fill} className={cn('size-2 rounded-full', fill)} />)}
                   </span>
                 </span>
               </span>
               <span className="flex w-full items-center gap-1.5 px-0.5 text-sm font-medium group-aria-checked:font-semibold">
                 <span className="truncate">{theme.name}</span>
-                <Check aria-hidden="true" className="invisible size-4 shrink-0 group-aria-checked:visible" />
+                <Check aria-hidden="true" className="invisible size-4 shrink-0 text-tint group-aria-checked:visible" />
               </span>
             </RadioGroupItem>
           </Tooltip>
@@ -257,27 +263,29 @@ function CustomThemes() {
   const load = useThemeFiles((s) => s.load);
   useEffect(() => void load(), [load]); // the section mounts each time Settings opens
   const dir = useAppInfo().data?.data_dir;
+  const problems = catalog.errors.length + catalog.warnings.length;
   return (
-    <Row label="Custom themes" hint={<>Drop a <code className="font-mono text-foreground">.json</code> file with <code className="font-mono text-foreground">background</code> and <code className="font-mono text-foreground">foreground</code> in <code className="font-mono wrap-anywhere text-foreground">{dir ? `${dir}/themes` : 'the themes folder'}</code>. Reopen Settings to reload.</>}>
-      {catalog.errors.length === 0 && catalog.warnings.length === 0 ? (
-        <span className="text-xs text-muted-foreground">No problems found</span>
-      ) : (
-        <ul className="flex max-w-[360px] flex-col gap-1 text-xs" aria-label="Theme problems">
+    <>
+      <Row label="Custom themes" hint={<>Drop a <code className="font-mono text-foreground">.json</code> file with <code className="font-mono text-foreground">background</code> and <code className="font-mono text-foreground">foreground</code> in <code className="font-mono wrap-anywhere text-foreground">{dir ? `${dir}/themes` : 'the themes folder'}</code>. Reopen Settings to reload.</>}>
+        {!problems && <span className="text-xs text-muted-foreground">No problems found</span>}
+      </Row>
+      {!!problems && (
+        <ul className="flex flex-col gap-1 px-4 py-3 text-xs" aria-label="Theme problems">
           {catalog.errors.map((e, i) => (
-            <li key={`e${i}`} className="rounded-sm bg-failed px-2 py-1 wrap-anywhere text-failed-foreground">
+            <li key={`e${i}`} className="rounded-lg bg-failed/15 px-2 py-1 wrap-anywhere text-st-error">
               {e.file}
               {e.field ? ` · ${e.field}` : ''} · {e.message} (skipped)
             </li>
           ))}
           {catalog.warnings.map((w, i) => (
-            <li key={`w${i}`} className="rounded-sm bg-secondary px-2 py-1 wrap-anywhere text-secondary-foreground">
+            <li key={`w${i}`} className="rounded-lg bg-secondary px-2 py-1 wrap-anywhere text-secondary-foreground">
               {w.file}
               {w.field ? ` · ${w.field}` : ''} · {w.message}
             </li>
           ))}
         </ul>
       )}
-    </Row>
+    </>
   );
 }
 
@@ -285,7 +293,7 @@ export function ThemePicker() {
   const theme = useUiStore((s) => s.theme);
   const setTheme = useUiStore((s) => s.setTheme);
   return (
-    <RadioGroup orientation="horizontal" value={theme} onValueChange={(value) => setTheme(value as typeof theme)} aria-label="Theme" className="inline-flex gap-0.5 rounded-md border-[1.5px] border-edge bg-code p-0.5">
+    <RadioGroup orientation="horizontal" value={theme} onValueChange={(value) => setTheme(value as typeof theme)} aria-label="Theme" className="inline-flex gap-0.5 rounded-full bg-surface p-0.5">
       {THEMES.map(({ value, label, Icon }) => (
         <RadioGroupItem
           key={value}
@@ -339,7 +347,7 @@ export function FontPicker({ kind }: { kind: FontKind }) {
       >
         <PopoverTrigger
           aria-label={label}
-          className="inline-flex h-8.5 w-[220px] items-center justify-between gap-2 rounded-md border-[1.5px] border-input bg-surface px-3 text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="inline-flex h-8 w-[220px] items-center justify-between gap-2 rounded-full bg-surface px-3 text-sm hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <TruncatedText className="truncate" style={{ fontFamily: fontStack(kind, current.id) }}>
             {current.label}
@@ -384,7 +392,7 @@ export function FontPicker({ kind }: { kind: FontKind }) {
                       focusOption(i, e.key === 'ArrowDown' ? 1 : -1);
                     }
                   }}
-                  className="flex min-h-8 w-full items-center gap-2 rounded-sm border-[1.5px] border-transparent px-2 py-1 text-left text-sm hover:bg-accent focus-visible:border-edge focus-visible:bg-accent focus-visible:outline-none"
+                  className="flex min-h-8 w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-sm hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
                 >
                   <TruncatedText className="min-w-0 flex-1 truncate" style={{ fontFamily: fontStack(kind, f.id) }}>
                     {f.label}

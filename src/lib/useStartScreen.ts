@@ -13,6 +13,7 @@ export function useStartScreen() {
     const screen = document.getElementById('start-screen');
     if (loading || !screen) return;
     screen.style.pointerEvents = 'none';
+    screen.dataset.leaves = '';
     void screen.animate([{ opacity: 1 }, { opacity: 0 }], { duration: reduced ? 0 : 200, easing: 'ease-out', fill: 'forwards' })
       .finished.then(() => screen.remove());
   }, [loading, reduced]);

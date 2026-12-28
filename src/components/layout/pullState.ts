@@ -10,10 +10,10 @@ export const PULL_STATE = {
 
 /** The colour of the number or the icon of a pull request, by its state. */
 export const PULL_COLOR: Record<string, string> = {
-  Open: 'text-diff-add-fg',
+  Open: 'text-st-done',
   Draft: 'text-muted-foreground',
-  Merged: 'text-[color:color-mix(in_srgb,var(--git-graph-purple),var(--foreground))]',
-  Closed: 'text-destructive',
+  Merged: 'text-(--git-graph-purple)',
+  Closed: 'text-st-error',
 };
 
 /** The pull request of a branch with its repository: an open one first, else the newest. */

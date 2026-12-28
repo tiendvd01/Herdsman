@@ -148,12 +148,12 @@ type TaskGroups = ReturnType<typeof useSessionTasks>['groups'];
 /** Each entry opens the sheet of its task, which `SessionTasks` shows in the conversation. */
 export function TaskGroupList({ sessionId, groups, headings = false }: { sessionId: string; groups: TaskGroups; headings?: boolean }) {
   return groups.map(({ label, Icon, entries }) => entries.length > 0 && (
-    <div key={label} className={cn(headings && 'not-first:mt-1 not-first:border-t not-first:border-border not-first:pt-1')}>
-      {headings && <div className="px-2 py-1 font-display text-[15px] font-extrabold">{label}</div>}
+    <div key={label} className={cn(headings && 'not-first:mt-2')}>
+      {headings && <div className="px-2 py-1 text-sm font-semibold">{label}</div>}
       <ul aria-label={label}>
         {entries.map((entry) => (
           <li key={entry.key} className="appear">
-            <Button type="button" variant="ghost" size="sm" className="w-full justify-start gap-2 px-2"
+            <Button type="button" variant="ghost" size="sm" className="w-full justify-start gap-2 rounded-lg px-2"
               aria-haspopup="dialog" onClick={(event) => openTask(sessionId, entry, event.currentTarget)}>
               <span aria-hidden="true">
                 {isSubagent(entry) ? <StatusDot status={activityRobot[entry.status] ?? 'idle'} label="" className="size-5!" /> : <Icon className={cn(entry.status === 'running' && 'text-st-working')} />}
@@ -223,7 +223,7 @@ export function SessionTasks({ session, items, workers = [], pill = true }: {
             toggleRoster();
           }
         }}>
-          <Button ref={summary} type="button" variant="outline" size="xs" className="shrink-0 rounded-full px-3 appear"
+          <Button ref={summary} type="button" variant="glass" size="xs" className="shrink-0 appear"
             aria-expanded={expanded} aria-controls={expanded ? rosterId : undefined} onClick={toggleRoster}>
             <span aria-hidden="true">
               {robot ? <StatusDot status={robot === 'blocked' ? 'blocked' : 'working'} label="" className="size-5!" />
@@ -233,17 +233,18 @@ export function SessionTasks({ session, items, workers = [], pill = true }: {
             <ChevronUp className={cn(expanded && 'rotate-180')} />
           </Button>
           {expanded && (
-            <div id={rosterId} role="region" aria-label="Thread tasks"
-              className="mb-1.5 max-h-[min(14rem,32dvh)] w-full max-w-xl overflow-y-auto overscroll-contain rounded-lg border-[1.5px] border-edge bg-code p-1.5">
+            <div id={rosterId} role="region" aria-label="Thread tasks" className="glass mb-1.5 flex max-h-[min(14rem,32dvh)] w-full max-w-xl flex-col rounded-2xl">
+              <div className="overflow-y-auto overscroll-contain rounded-2xl p-1.5">
               {finishedWorkers.length > 0 && (
                 <div>
-                  <div className="px-2 py-1 font-display text-[15px] font-extrabold">Workers</div>
+                  <div className="px-2 py-1 text-sm font-semibold">Workers</div>
                   <ul aria-label="Workers">
                     {finishedWorkers.map((worker) => <WorkerRosterRow key={worker.id} sessionId={session.id} worker={worker} />)}
                   </ul>
                 </div>
               )}
               <TaskGroupList sessionId={session.id} groups={groups} headings />
+              </div>
             </div>
           )}
         </div>
@@ -315,7 +316,7 @@ function TaskSheet({ task, expectedTurnId, sessionId, open, restoreFocus, onStop
   return (
     <div className="pointer-events-none absolute inset-0 z-30 overflow-clip">
       <DialogContent ref={content}
-        className="task-sheet pointer-events-auto absolute inset-x-4 bottom-2 flex max-h-[calc(100%-1rem)] flex-col rounded-lg border-[1.5px] border-edge bg-popover text-popover-foreground outline-none"
+        className="task-sheet glass pointer-events-auto absolute inset-x-4 bottom-2 flex max-h-[calc(100%-1rem)] flex-col overflow-clip rounded-3xl outline-none"
         style={{ height: Math.min(height, maxHeight) }}
         onInteractOutside={(event) => {
           const { originalEvent } = event.detail;
@@ -384,7 +385,7 @@ function BackgroundOutput({ task, sessionId }: { task: Task; sessionId: string }
   } : undefined;
 
   return command ? (
-    <div className="overflow-hidden rounded-lg border border-border">
+    <div className="overflow-hidden rounded-2xl bg-card">
       <ToolCard item={command} sessionId={sessionId} liveDetails disconnected={task.status === 'unknown'} />
     </div>
   ) : task.agent?.detail && <p className="whitespace-pre-wrap break-words text-sm">{task.agent.detail}</p>;

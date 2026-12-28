@@ -49,7 +49,7 @@ export function ColorPicker({ value, onChange }: { value: number | null; onChang
       {COLORS.map((name, color) => (
         <Tooltip key={name} content={name}>
           <RadioGroupItem value={String(color)} aria-label={name} className="grid size-9 cursor-pointer place-items-center hover:bg-accent">
-            {color ? <span style={{ background: `var(--project-${color})` }} className="size-4.5 rounded-full border-[1.5px] border-edge" /> : <Ban aria-hidden="true" className="size-4.5" />}
+            {color ? <span style={{ background: `var(--project-${color})` }} className="size-4.5 rounded-full" /> : <Ban aria-hidden="true" className="size-4.5" />}
           </RadioGroupItem>
         </Tooltip>
       ))}

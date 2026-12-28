@@ -5,7 +5,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogFooter, DialogHeader } from '@/components/ui/dialog';
-import { Input, Label, NativeSelect } from '@/components/ui/input';
+import { field, Input, Label, NativeSelect } from '@/components/ui/input';
 import type { McpServerInput, McpServerView, McpTransport } from '@/lib/api';
 import { cn } from '@/lib/utils';
 
@@ -122,7 +122,7 @@ export function McpServerDialog({ server, open, onOpenChange, onSave, busy, erro
                 <Label htmlFor="mcp-args">Arguments</Label>
                 <textarea id="mcp-args" value={args} onChange={(e) => setArgs(e.target.value)} rows={3}
                   placeholder={'-y\n@acme/mcp-server'}
-                  className="rounded-md border-[1.5px] border-input bg-code px-3 py-2 font-mono text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+                  className={cn(field, 'py-2 font-mono text-sm')} />
                 <p className="text-xs text-muted-foreground">One argument per line.</p>
               </div>
               <KeyValueRows label="Environment variables" keyLabel="Variable" rows={env} onChange={setEnv} />

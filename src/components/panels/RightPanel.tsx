@@ -83,7 +83,7 @@ export function RightPanel({ pullRequestsByProject }: { pullRequestsByProject?: 
         onReset={() => useUiStore.getState().setRightWidth(RIGHT.def)}
       />
     }>
-      <aside className="tile flex h-full w-full flex-col bg-sidebar" aria-label="Side panel">
+      <aside className="tile flex h-full w-full flex-col" aria-label="Side panel">
         <PanelTabs view={view} session={session} folder={folder} maximized={maximized} visible={visible} pullRequestsByProject={pullRequestsByProject} />
       </aside>
     </PanelReveal>
@@ -194,7 +194,7 @@ function PanelTabs({ view, session, folder, maximized, visible, pullRequestsByPr
   return (
     <Tabs ref={panel} data-panel-tabs="" tabIndex={-1} value={active?.id ?? ''} activationMode="manual"
       onValueChange={select} className="flex min-h-0 flex-1 flex-col outline-none">
-      <div className="flex h-panel-bar shrink-0 items-center gap-1 border-b-[1.5px] border-edge px-3">
+      <div className="flex h-panel-bar shrink-0 items-center gap-1 px-2">
         {view !== undefined && tabs.length > 0 && <TabStrip view={view} session={session} folder={folder} tabs={tabs} active={active} />}
         {openers.length > 0 && (
           <DropdownMenu open={offers} onOpenChange={(open) => {
@@ -248,8 +248,7 @@ function PanelTabs({ view, session, folder, maximized, visible, pullRequestsByPr
         </Button>
       </div>
       {active && view !== undefined ? (
-        <div className={cn('@container grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_minmax(0,1fr)]',
-          active.kind !== 'files' && 'bg-background')}>
+        <div className="@container grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_minmax(0,1fr)]">
           {diff && folder && (
             <TabsContent key={`${view}:diff`} forceMount value={diff.id} hidden={active !== diff}
               className={cn('col-[1/3] row-[1/3] min-h-0 min-w-0 flex-col', active === diff && 'flex')}>
@@ -290,8 +289,8 @@ function PanelTabs({ view, session, folder, maximized, visible, pullRequestsByPr
               A file of a worker is in another folder. */}
           {folder && (active.kind === 'files' || (active.kind === 'file' && !active.worker && fileTree)) && (
             <section key="files" role={active.kind === 'files' ? 'tabpanel' : undefined} aria-label="Files"
-              className={cn('min-h-0 min-w-0 flex-col p-2', active.kind === 'files' ? 'col-[1/3] row-[1/3] flex'
-                : 'col-start-2 row-start-2 hidden w-52 border-l border-border bg-sidebar @lg:flex')}>
+              className={cn('min-h-0 min-w-0 flex-col px-2 pb-2', active.kind === 'files' ? 'col-[1/3] row-[1/3] flex'
+                : 'col-start-2 row-start-2 hidden w-52 @lg:flex')}>
               <FileTree key={folder.path} folder={folder} view={view} />
             </section>
           )}
@@ -327,10 +326,10 @@ function OpenerList({ openers, run, panel }: { openers: Opener[]; run: (opener: 
   return (
     <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto px-6">
       <div className="w-full max-w-xs">
-        <h2 className="mb-3 text-center text-sm font-medium">Open in the side panel</h2>
+        <h2 className="mb-2 px-3 text-sm font-semibold">Open in the side panel</h2>
         {openers.map((opener) => (
-          <Button key={opener.id} variant="ghost" size="sm" className="w-full justify-start gap-2 px-2 text-sm font-normal" disabled={!!opener.needs} onClick={() => run(opener)}>
-            <opener.Icon aria-hidden="true" />
+          <Button key={opener.id} variant="ghost" size="sm" className="h-9 w-full justify-start gap-2 rounded-lg text-sm font-normal" disabled={!!opener.needs} onClick={() => run(opener)}>
+            <opener.Icon aria-hidden="true" className="text-muted-foreground" />
             <span className="flex-1 text-left">{opener.name}</span>
             {opener.needs ? <span className="text-xs">{opener.needs}</span> : <Kbd aria-hidden="true">{opener.key.toUpperCase()}</Kbd>}
           </Button>
@@ -352,7 +351,7 @@ function TabStrip({ view, session, folder, tabs, active }: { view: string; sessi
   return (
     <div className="group/scroller relative min-w-0">
       <div ref={strip} className="overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <TabsList asChild aria-label="Side panel tabs" className="flex h-auto w-max gap-1 border-0 bg-transparent p-0">
+        <TabsList asChild aria-label="Side panel tabs" className="flex h-auto w-max gap-1 bg-transparent p-0">
           <div ref={track}>
             {tabs.map((tab) => tab.kind === 'side' ? <SideChip key={tab.id} view={view} session={session} tab={tab} />
               : tab.kind === 'worker' ? <WorkerChip key={tab.id} view={view} tab={tab} />
@@ -366,8 +365,8 @@ function TabStrip({ view, session, folder, tabs, active }: { view: string; sessi
   );
 }
 
-const CHIP = 'flex h-7 shrink-0 items-center rounded-md border-[1.5px] border-transparent transition-colors motion-reduce:transition-none has-[[aria-selected=true]]:border-edge has-[[aria-selected=true]]:bg-selected';
-const CHIP_NAME = 'h-full max-w-40 shrink-0 select-none border-0 px-1.5 whitespace-nowrap focus-visible:ring-inset';
+const CHIP = 'flex h-7 shrink-0 items-center rounded-full pr-0.5 transition-colors motion-reduce:transition-none hover:not-has-[[aria-selected=true]]:bg-accent has-[[aria-selected=true]]:bg-selected';
+const CHIP_NAME = 'h-full max-w-40 shrink-0 select-none pr-1 whitespace-nowrap focus-visible:ring-inset aria-selected:bg-transparent';
 const CHIP_CLOSE = 'group/close size-6 shrink-0 focus-visible:ring-inset focus-visible:ring-offset-0';
 
 /** Its robot tells the state of the side chat, also while another tab is on view. */

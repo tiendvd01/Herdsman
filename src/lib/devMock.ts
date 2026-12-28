@@ -299,6 +299,8 @@ let mockNotes = [
 ];
 
 export function installDevMock() {
+  // For a picture in a see-through window.
+  if (location.search.includes('mock=clear')) document.documentElement.dataset.window = 'clear';
   let projects: (Project & { removed?: boolean })[] = [{ ...P }, { ...P2 }, { ...P, id: 'p3', name: 'docs-site', path: '/Users/dev/docs-site', sort: 3, removed: true }];
   const fileContents = new Map(MOCK_SKILLS.flatMap(({ path, directory, files }) => [
     [`${path}/SKILL.md`, `---\nname: ${directory}\ndescription: ${files.description}\n---\n\n# ${directory}\n\nRead the changed files first.\n`],

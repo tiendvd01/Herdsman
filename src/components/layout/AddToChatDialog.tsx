@@ -122,7 +122,7 @@ function ChatForm({ repository, link, close }: { repository: string; link: Link;
         <Popover open={listOpen} onOpenChange={openList}>
           <PopoverTrigger asChild>
             <button id={`${id}-chat`} type="button" aria-labelledby={`${id}-label ${id}-chat`}
-              className={cn(field, 'flex h-9 items-center gap-2 bg-surface text-left text-sm hover:bg-accent')}>
+              className={cn(field, 'flex h-9 items-center gap-2 text-left text-sm hover:bg-secondary')}>
               {choice.Icon && <choice.Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />}
               <span className="min-w-0 flex-1 truncate">{choice.label}</span>
               {choice.note && <span className="max-w-40 shrink-0 truncate text-xs text-muted-foreground">{choice.note}</span>}
@@ -139,7 +139,7 @@ function ChatForm({ repository, link, close }: { repository: string; link: Link;
                 {shown.map((item) => (
                   <div key={item.key} id={optionId(item)} role="option" aria-selected={item === shown[active]}
                     onMouseDown={(event) => event.preventDefault()} onClick={() => pick(item)}
-                    className="flex cursor-pointer items-center gap-2 rounded-sm border-[1.5px] border-transparent px-2 py-1 text-sm hover:bg-accent aria-selected:border-edge aria-selected:bg-selected">
+                    className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1 text-sm hover:bg-accent aria-selected:bg-selected">
                     {item.Icon && <item.Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />}
                     <span className="min-w-0 flex-1 truncate">{item.label}</span>
                     {item.note && <span className="max-w-40 shrink-0 truncate text-xs text-muted-foreground">{item.note}</span>}

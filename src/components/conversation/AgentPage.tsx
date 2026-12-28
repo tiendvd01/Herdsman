@@ -76,13 +76,13 @@ export function AgentPage({ title, page }: { title: string; page: string }) {
   const [height, setHeight] = useState(() => heights.get(page) ?? 240);
   const [full, setFull] = useState(false);
   return (
-    <figure className="mt-2 overflow-hidden rounded-lg border border-border">
+    <figure className="mt-2 overflow-hidden rounded-2xl bg-card">
       <PageFrame title={title} page={page} height={height} onHeight={(value) => {
         const next = Math.min(Math.max(value, 40), 4000);
         heights.set(page, next);
         setHeight(next);
       }} />
-      <figcaption className="flex items-center justify-between gap-2 border-t border-border py-1 pl-3 pr-1.5 text-xs text-muted-foreground">
+      <figcaption className="flex items-center justify-between gap-2 py-1 pl-3 pr-1.5 text-xs text-muted-foreground">
         <span className="min-w-0 truncate">{title}</span>
         <Dialog open={full} onOpenChange={setFull}>
           <DialogTrigger asChild>
@@ -90,7 +90,7 @@ export function AgentPage({ title, page }: { title: string; page: string }) {
           </DialogTrigger>
           <DialogContent className="h-full w-[min(1400px,calc(100%-32px))]" bodyClassName="flex-1 gap-3 p-4">
             <DialogHeader title={title} />
-            <PageFrame title={title} page={page} className="min-h-0 flex-1 rounded-lg border border-border" onEscape={() => setFull(false)} />
+            <PageFrame title={title} page={page} className="min-h-0 flex-1 rounded-xl bg-card" onEscape={() => setFull(false)} />
           </DialogContent>
         </Dialog>
       </figcaption>

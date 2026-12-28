@@ -23,8 +23,8 @@ export function QuestionCard({ sessionId, requestId, questions, agentName, focus
   return (
     // Keeps a card that fills the pane off the header line. A low window needs that room for the text of the request.
     <div ref={cardRef} className={`${COLUMN} min-h-0 shrink overflow-y-auto pb-3 [@media(min-height:30rem)]:first:pt-2`}>
-      <QuestionPanel answers={answers} agentName={agentName} className="rounded-lg shadow-sm">
-        <form className="flex shrink-0 flex-col gap-2 border-t border-border p-3" onSubmit={(event) => {
+      <QuestionPanel answers={answers} agentName={agentName} className="rounded-3xl">
+        <form className="flex shrink-0 flex-col gap-2 px-4 pt-1 pb-3" onSubmit={(event) => {
           event.preventDefault();
           answers.next();
         }}>

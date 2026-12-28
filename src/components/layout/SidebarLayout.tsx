@@ -6,7 +6,7 @@ export function SidebarLayout({ children, className, ...props }: ComponentPropsW
     <aside
       {...props}
       className={cn(
-        'tile flex h-full shrink-0 flex-col bg-sidebar px-2 text-sidebar-foreground',
+        'tile flex h-full shrink-0 flex-col px-2',
         className,
       )}
     >

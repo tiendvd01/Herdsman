@@ -22,8 +22,10 @@ export default function TerminalWindow({ address }: { address: string }) {
   }, []);
 
   return (
-    <main className="flex h-full flex-col bg-background">
-      <TerminalView address={address} live onCloseWindow={closeTerminalWindow} />
+    <main className="h-full bg-ground">
+      <div className="flex h-full flex-col bg-term-bg">
+        <TerminalView address={address} live onCloseWindow={closeTerminalWindow} />
+      </div>
     </main>
   );
 }

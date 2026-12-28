@@ -121,16 +121,15 @@ export function ProjectBar() {
 
   return (
     <header ref={bar} data-tauri-drag-region
-      // The edge, outline and padding of the side panel, so that its button is in line with the one in its header.
-      className={cn('flex h-shell-bar shrink-0 select-none items-center gap-1 border-r-[1.5px] border-transparent pr-2',
+      className={cn('flex h-shell-bar shrink-0 select-none items-center gap-2 pr-2',
         IS_MAC ? TRAFFIC_LIGHTS_PAD : 'pl-2')}>
       {projects.length > 0 && (
-        <div className="group/scroller relative min-w-0">
+        <div className="glass group/scroller min-w-0 rounded-full p-1">
           {/* The selected tab sticks to the edges, so the scroll padding keeps it off a tab that gets the focus. */}
           <div ref={scroller} role="tablist" aria-label="Open projects" data-project-tabs data-reorder-scroll onKeyDown={moveFocus}
-            className="overflow-x-auto scroll-px-29 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            className="overflow-x-auto rounded-full scroll-px-29 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {/* As wide as the tabs at their minimum width, so that a tab sticks along the whole way. */}
-            <div ref={track} className="flex gap-0.5 py-0.5"
+            <div ref={track} className="flex gap-0.5"
               style={{ minWidth: `calc(var(--spacing) * ${reorder.order.length * 28.5})` }}>
               {reorder.order.map((id) => (
                 <ProjectTab key={id} project={projectsById.get(id)!} selected={id === projectId && !listShown} tabStop={id === projectId} reorder={reorder}
@@ -185,10 +184,10 @@ function ProjectTab({ project, selected, tabStop, reorder, sessions, closing, on
     <>
       <SidebarContextMenu label={`Options for project ${project.name}`} row={
         <div {...reorder.row(project.id)} className={cn(reorder.indicator,
-          'flex h-8 min-w-28 max-w-60 shrink items-center rounded-md border-[1.5px] border-transparent pr-0.5 transition-colors motion-reduce:transition-none hover:bg-background/60 data-menu-open:bg-background/60',
-          selected && 'sticky inset-x-0 z-10 border-edge bg-background hover:bg-background data-menu-open:bg-background')}>
+          'flex h-7 min-w-28 max-w-60 shrink items-center rounded-full pr-0.5 transition-colors motion-reduce:transition-none hover:bg-accent data-menu-open:bg-accent',
+          selected && 'sticky inset-x-0 z-10 bg-selected backdrop-blur-xl hover:bg-selected data-menu-open:bg-selected')}>
           <button type="button" role="tab" aria-selected={selected} tabIndex={tabStop ? 0 : -1} {...reorder.item(project.id)}
-            className={cn('flex h-full min-w-0 flex-1 touch-none items-center gap-1.5 rounded-md pr-0.5 pl-1.5 text-left text-xs focus-visible:outline-2 focus-visible:outline-sidebar-ring focus-visible:-outline-offset-2',
+            className={cn('flex h-full min-w-0 flex-1 touch-none items-center gap-1.5 rounded-full pr-0.5 pl-1.5 text-left text-xs focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2',
               selected ? 'font-semibold' : 'font-medium')}
             onClick={() => selectProject(project.id)}>
             {project.missing ? (
@@ -268,7 +267,7 @@ function ClosedProjects({ projects }: { projects: Project[] }) {
   return (
     <Popover open={open} onOpenChange={(next) => { setOpen(next); if (next) setSearch(''); }}>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="icon-sm" className="shrink-0 hover:bg-background/60" aria-label="Add or reopen a project" title="Add or reopen a project">
+        <Button variant="glass" size="icon" className="shrink-0" aria-label="Add or reopen a project" title="Add or reopen a project">
           <Plus />
         </Button>
       </PopoverTrigger>
@@ -324,14 +323,14 @@ function DetailsToggle() {
       <Popover open={over} onOpenChange={useUiStore.getState().setDetailsOver}>
         <Tooltip disableHoverableContent content={<ShortcutHint label={label} kbd={shortcutLabel(binding)} />}>
           <PopoverAnchor asChild>
-            <Button variant={shown ? 'secondary' : 'muted'} size="icon-sm" data-details-toggle="" className={cn('shrink-0', !shown && 'hover:bg-background/60')}
+            <Button variant="glass" size="icon" data-details-toggle="" className={cn('shrink-0', shown && 'text-tint')}
               aria-label={label} aria-keyshortcuts={shortcutLabel(binding, true)} aria-expanded={shown} onClick={toggleDetails}>
               <SquareMenu />
             </Button>
           </PopoverAnchor>
         </Tooltip>
-        {/* The offset leads past the title line. The shortcuts go on working, as beside other details. */}
-        <PopoverContent aria-label="Thread details" data-beside="" sideOffset={63} className="p-0"
+        {/* The shortcuts go on working, as beside other details. */}
+        <PopoverContent aria-label="Thread details" data-beside="" sideOffset={10} className="p-0"
           onOpenAutoFocus={() => { before.current = document.activeElement as HTMLElement | null; }}
           onInteractOutside={(event) => { if (event.target instanceof Element && event.target.closest('[data-details-toggle]')) event.preventDefault(); }}
           onCloseAutoFocus={(event) => {
@@ -342,7 +341,7 @@ function DetailsToggle() {
             if (before.current?.isConnected && before.current !== document.body) before.current.focus();
             else focusMessageBox();
           }}>
-          <SessionDetails className="overflow-visible rounded-none border-0 bg-transparent" />
+          <SessionDetails />
         </PopoverContent>
       </Popover>
       <PanelSpace width={right} />
@@ -357,9 +356,9 @@ function RightPanelToggle() {
     // The tooltip lies over the maximize button of the panel, so it must not stay when the mouse goes there.
     <Tooltip disableHoverableContent content={<ShortcutHint label={rightOpen ? 'Hide side panel' : 'Show side panel'} kbd={shortcutLabel(binding)} />}>
       <Button
-        variant={rightOpen ? 'secondary' : 'muted'}
-        size="icon-sm"
-        className={cn('mr-3 shrink-0', !rightOpen && 'hover:bg-background/60')}
+        variant="glass"
+        size="icon"
+        className={cn('shrink-0', rightOpen && 'text-tint')}
         aria-label={rightOpen ? 'Hide side panel' : 'Show side panel'}
         aria-keyshortcuts={shortcutLabel(binding, true)}
         aria-expanded={rightOpen}

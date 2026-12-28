@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { CodeBlock } from './CodeBlock';
 import { useInView } from './useInView';
 import { currentFontSans, useThemeColors } from '@/lib/theme';
+import { solidColors } from '@/theme/resolve';
 import { cn } from '@/lib/utils';
 
 export function Chart({ code, className }: { code: string; className?: string }) {
@@ -21,7 +22,7 @@ export function Chart({ code, className }: { code: string; className?: string })
         delete usermeta?.embedOptions;
         const { default: embed } = await import('vega-embed');
         if (!alive || !target.current) return;
-        const k = theme.colors;
+        const k = solidColors(theme);
         const dark = theme.appearance === 'dark';
         const font = currentFontSans();
         const res = await embed(target.current, { width: 'container', ...spec, usermeta, $schema: spec.$schema ?? 'https://vega.github.io/schema/vega-lite/v6.json' }, {
@@ -34,7 +35,7 @@ export function Chart({ code, className }: { code: string; className?: string })
             view: { stroke: null },
             scale: { bandPaddingInner: 0.45, bandPaddingOuter: 0.25 },
             bar: { cornerRadiusTopLeft: 4, cornerRadiusTopRight: 4 },
-            axis: { labelFont: font, titleFont: font, titleFontWeight: 500, labelColor: k.muted_foreground, titleColor: k.muted_foreground, domainColor: k.border, gridColor: k.muted, tickColor: k.border } },
+            axis: { labelFont: font, titleFont: font, titleFontWeight: 500, labelColor: k.muted_foreground, titleColor: k.muted_foreground, domainColor: k.border, gridColor: k.selected, tickColor: k.border } },
         });
         finalize = () => res.finalize();
       } catch (e) {
@@ -55,7 +56,7 @@ export function Chart({ code, className }: { code: string; className?: string })
     );
   }
   return (
-    <div ref={wrapRef} className={cn('my-2 rounded-lg border border-border p-4', className)} data-testid="chart">
+    <div ref={wrapRef} className={cn('my-2 rounded-xl bg-code p-4', className)} data-testid="chart">
       <div ref={target} className="w-full" />
     </div>
   );

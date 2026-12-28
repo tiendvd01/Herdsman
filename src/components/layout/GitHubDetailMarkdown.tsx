@@ -66,20 +66,20 @@ export function GitHubImage({ src, alt, width, height }: { src: string } & Pick<
     const loading = `Loading ${label}…`;
     // An SVG takes the same place as the image that follows, also in a cell of a table.
     return typeof width === 'number' && typeof height === 'number'
-      ? <svg role="status" aria-label={loading} width={width} height={height} viewBox={`0 0 ${width} ${height}`} className="inline-block h-auto max-w-full rounded-md bg-muted align-middle" />
+      ? <svg role="status" aria-label={loading} width={width} height={height} viewBox={`0 0 ${width} ${height}`} className="inline-block h-auto max-w-full rounded-lg bg-muted align-middle" />
       : <span role="status" className="text-xs text-muted-foreground">{loading}</span>;
   }
   // A share of the text is the width of the frame, which the image then fills.
   const share = typeof width === 'string' ? width : undefined;
   const image = (
     <img src={shown} alt={linked ? label : ''} width={share ? '100%' : width} height={height} referrerPolicy="no-referrer"
-      style={{ maxHeight: width ? undefined : height }} className="h-auto max-w-full rounded-md border border-border" onError={() => setFailed(true)} />
+      style={{ maxHeight: width ? undefined : height }} className="h-auto max-w-full rounded-lg" onError={() => setFailed(true)} />
   );
   if (linked) return <span style={{ width: share }} className="inline-block max-w-full align-middle">{image}</span>;
   return (
     <>
       <button type="button" aria-label={`View ${label}`} style={{ width: share }}
-        className="inline-block max-w-full cursor-zoom-in rounded-md align-middle focus-visible:outline-offset-1"
+        className="inline-block max-w-full cursor-zoom-in rounded-lg align-middle focus-visible:outline-offset-1"
         onClick={(event) => setPreview({ src: shown, label, trigger: event.currentTarget })}>
         {image}
       </button>
@@ -136,7 +136,7 @@ const markdownComponents: ComponentProps<typeof ReactMarkdown>['components'] = {
 
 export function GitHubDetailMarkdown({ body }: { body: string }) {
   return (
-    <div className="prose-hs min-w-0 wrap-anywhere [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:border [&_pre]:border-border [&_pre]:bg-code [&_pre]:px-3 [&_pre]:py-2 [&_pre]:text-xs [&>:first-child]:mt-0!">
+    <div className="prose-hs min-w-0 wrap-anywhere [&_pre]:overflow-x-auto [&_pre]:rounded-xl [&_pre]:bg-code [&_pre]:px-3 [&_pre]:py-2 [&_pre]:text-xs [&>:first-child]:mt-0!">
       <ReactMarkdown skipHtml remarkPlugins={[remarkGfm, htmlImages]} urlTransform={(url) => safeUrl(url) ?? ''} components={markdownComponents}>
         {body}
       </ReactMarkdown>

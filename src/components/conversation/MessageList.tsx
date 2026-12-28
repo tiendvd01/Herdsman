@@ -6,7 +6,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { ActivityTrace, activityStatusLabel, stepStatus, waitingCalls, type Disclosure } from './ActivityTrace';
 import { compactionStatus, conversationRows, type ActivityRow, type ItemPosition } from './conversationRows';
 import { skipToken, useQuery } from '@tanstack/react-query';
-import { useVirtualizer } from '@tanstack/react-virtual';
+import { observeElementRect, useVirtualizer } from '@tanstack/react-virtual';
 import { saveSessionScroll, sessionScroll } from '@/lib/sessionScroll';
 import { Activity, AlertCircle, Bot, Check, ChevronDown, ChevronRight, Clock, Copy, CornerDownRight, FileIcon, GitFork, Info, ListTodo, Minimize2, MessageCircleQuestionMark, MessageSquarePlus, MessagesSquare, NotebookPen, Pencil, Quote, Reply, SquareTerminal, Terminal, TriangleAlert, X } from 'lucide-react';
 import { ENGINE_LABEL, findProvider, useProviderStore } from '@/stores/useProviderStore';
@@ -24,7 +24,7 @@ import { Fold } from './Fold';
 import { HcOutput } from './HcOutput';
 import { IMAGE_NAME, imageMark, splitImageMarks, withoutImageMarks } from '@/lib/imageMarks';
 import { CITATION_CONTEXT, CITATION_TEXT_MAX, citationsPlainText, readCitations, type Citation } from '@/lib/citations';
-import { MessageScroller, MessageScrollerButton, MessageScrollerViewport, useMessageScroller } from './MessageScroller';
+import { covered, MessageScroller, MessageScrollerButton, MessageScrollerViewport, useMessageScroller } from './MessageScroller';
 import { Reasoning } from './Reasoning';
 import { Spinner } from '@/components/ui/spinner';
 import { StatusDot } from '@/components/ui/status-dot';
@@ -93,6 +93,22 @@ function switchLine({ from, to }: Extract<Item, { kind: 'switch' }>, providers: 
 }
 
 const estimatedRowHeight = 120;
+
+/** The part of the viewport that nothing floats over. */
+function openFrame(viewport: HTMLElement) {
+  const { top, bottom } = viewport.getBoundingClientRect();
+  const { above, below } = covered(viewport);
+  return { top: top + above, bottom: bottom - below };
+}
+
+/** Scrolls a passage to the middle when it is out of sight. */
+function showRange(viewport: HTMLElement, range: Range) {
+  const bounds = range.getBoundingClientRect?.();
+  const frame = openFrame(viewport);
+  if (bounds?.height && (bounds.top < frame.top || bounds.bottom > frame.bottom)) {
+    viewport.scrollTop += bounds.top - (frame.top + frame.bottom) / 2;
+  }
+}
 
 export function MessageList({ sessionId, panelView = sessionId, visible = true, besideDetails, projectId, provider, workDir, working, agentName, transcript, workers, starting, sendCount, onCancelSending, onEditMessage, onFork, onCite, onAsk, onAddToChat, onNote, jumpToCitationRef }: {
   sessionId: string;
@@ -231,7 +247,12 @@ export function MessageList({ sessionId, panelView = sessionId, visible = true, 
     estimateSize: () => estimatedRowHeight,
     initialOffset: initialOffset ?? 0,
     initialMeasurementsCache: initialOffset === undefined ? undefined : savedScroll?.measurements,
-    overscan: 6,
+    // It counts with what the user sees, so that a row in the middle is not below the message box. The rows there and below the title are overscan.
+    observeElementRect: (instance, onChange) => observeElementRect(instance, ({ width, height }) => {
+      const { above, below } = covered(instance.scrollElement!);
+      onChange({ width, height: height - above - below });
+    }),
+    overscan: 10,
   });
 
   const contentRef = useCallback((node: HTMLDivElement | null) => {
@@ -247,7 +268,7 @@ export function MessageList({ sessionId, panelView = sessionId, visible = true, 
     if (!item) return;
     const row = innerRef.current?.querySelector<HTMLElement>(`:scope > [data-index="${item.index}"]`);
     if (!row) return;
-    const frameTop = viewport.getBoundingClientRect().top + viewport.clientTop;
+    const frameTop = openFrame(viewport).top;
     const rect = row.getBoundingClientRect();
     const offset = Math.min(anchor.offset, Math.max(0, rect.height - 1));
     const delta = rect.top - frameTop + offset;
@@ -272,7 +293,7 @@ export function MessageList({ sessionId, panelView = sessionId, visible = true, 
         return;
       }
       const top = Math.max(0, previewScrollTop.current ?? viewport.scrollTop);
-      const frameTop = viewport.getBoundingClientRect().top + viewport.clientTop;
+      const frameTop = openFrame(viewport).top;
       if (previewScrollTop.current === null) {
         for (const row of content.children) {
           const rect = row.getBoundingClientRect();
@@ -360,7 +381,7 @@ export function MessageList({ sessionId, panelView = sessionId, visible = true, 
       const source = content.dataset.citeRow;
       const author = content.dataset.citeAuthor;
       const bounds = range.getBoundingClientRect();
-      const frame = viewport.getBoundingClientRect();
+      const frame = openFrame(viewport);
       if (!scope || !text || !source || !author || bounds.bottom < frame.top || bounds.top > frame.bottom) {
         setSelectionAction(undefined);
         return;
@@ -495,12 +516,7 @@ export function MessageList({ sessionId, panelView = sessionId, visible = true, 
     const highlight = CSS.highlights.get(name) ?? new Highlight();
     highlight.add(range);
     CSS.highlights.set(name, highlight);
-
-    const bounds = range.getBoundingClientRect?.();
-    const frame = viewport.getBoundingClientRect();
-    if (bounds?.height && (bounds.top < frame.top || bounds.bottom > frame.bottom)) {
-      viewport.scrollTop += bounds.top - frame.top - viewport.clientHeight / 2;
-    }
+    showRange(viewport, range);
     return () => { highlight.delete(range); };
   }, [items, matchMounted, matchRow, matchedStreamText, occurrence, query]);
   const citedRow = cited ? conversation.findIndex((row) => row.key === cited.rowKey) : -1;
@@ -522,11 +538,7 @@ export function MessageList({ sessionId, panelView = sessionId, visible = true, 
     const highlight = new Highlight();
     highlight.add(range);
     highlights.set(name, highlight);
-    const bounds = range.getBoundingClientRect?.();
-    const frame = viewport.getBoundingClientRect();
-    if (bounds?.height && (bounds.top < frame.top || bounds.bottom > frame.bottom)) {
-      viewport.scrollTop += bounds.top - frame.top - viewport.clientHeight / 2;
-    }
+    showRange(viewport, range);
     const timer = window.setTimeout(() => setCited(undefined), 2000);
     return () => {
       window.clearTimeout(timer);
@@ -537,12 +549,14 @@ export function MessageList({ sessionId, panelView = sessionId, visible = true, 
   return (
     <MessageScroller ref={findScope} data-find-in-view="">
       {finding && (
-        <FindBar input={findInput} label="Find in conversation" query={query}
-          status={matches.length ? `${currentMatch + 1} of ${matches.length} matches` : query.trim() ? 'No matches' : ''}
-          canNavigate={matches.length > 0}
-          onChange={(value) => { setQuery(value); setMatchIndex(0); }}
-          onMove={(direction) => setMatchIndex((currentMatch + direction + matches.length) % matches.length)}
-          onClose={() => { setFinding(false); parentRef.current?.focus({ preventScroll: true }); }} />
+        <div className="glass z-10 mx-6 shrink-0 rounded-3xl *:border-0">
+          <FindBar input={findInput} label="Find in conversation" query={query}
+            status={matches.length ? `${currentMatch + 1} of ${matches.length} matches` : query.trim() ? 'No matches' : ''}
+            canNavigate={matches.length > 0}
+            onChange={(value) => { setQuery(value); setMatchIndex(0); }}
+            onMove={(direction) => setMatchIndex((currentMatch + direction + matches.length) % matches.length)}
+            onClose={() => { setFinding(false); parentRef.current?.focus({ preventScroll: true }); }} />
+        </div>
       )}
       <MessageScrollerViewport
         ref={parentRef}
@@ -623,21 +637,21 @@ export function MessageList({ sessionId, panelView = sessionId, visible = true, 
       {/* While the message box holds an answer, a passage can still go to a side chat or become a note. */}
       {(onCite || onAsk || onNote) && selectionAction && (
         <div role="group" aria-label="Selected passage"
-          className="absolute z-20 flex rounded-md shadow-sm *:rounded-none *:not-first:border-l-0 *:first:rounded-l-md *:last:rounded-r-md *:focus-visible:z-10"
+          className="glass absolute z-20 flex rounded-full"
           style={{ top: selectionAction.top, left: selectionAction.left }} onMouseDown={(event) => event.preventDefault()}>
           {(onCite || tooLong) && (
-            <Button variant="outline" size="sm" disabled={tooLong}
+            <Button variant="ghost" size="sm" disabled={tooLong}
               onClick={() => takeSelection((citation) => onCite?.(citation, { comment: true }))}>
               <Quote aria-hidden="true" /> {tooLong ? 'Selection is too long to cite' : 'Cite'}
             </Button>
           )}
           {canAsk && (
-            <Button variant="outline" size="sm" onClick={() => takeSelection(onAsk)}>
+            <Button variant="ghost" size="sm" onClick={() => takeSelection(onAsk)}>
               <MessagesSquare aria-hidden="true" /> Side chat
             </Button>
           )}
           {onNote && (
-            <Button variant="outline" size="sm" onClick={() => takeSelection(({ text }) => onNote(text, selectionAction.message.innerText))}>
+            <Button variant="ghost" size="sm" onClick={() => takeSelection(({ text }) => onNote(text, selectionAction.message.innerText))}>
               <NotebookPen aria-hidden="true" /> Note
             </Button>
           )}
@@ -970,7 +984,7 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
               ))}
             </div>
           )}
-          <BubbleContent className={cn('text-content whitespace-pre-wrap', sending && (waits || item.source === 'steer') && 'border-dashed border-muted-foreground bg-transparent text-muted-foreground')}>
+          <BubbleContent className={cn('text-content whitespace-pre-wrap', sending && (waits || item.source === 'steer') && 'bg-transparent text-muted-foreground ring-1 ring-muted-foreground/50 ring-inset')}>
             {item.source === 'hc_send' ? (
               <div className="mb-1 flex items-center gap-1 text-xs text-muted-foreground">
                 <Terminal className="size-3" /> via hc send
@@ -1107,7 +1121,7 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
       const unanswered = item.decision === 'allow' ? 'The answer is hidden' : item.decision === 'deny' ? 'Skipped' : 'Not answered';
       return (
         <div className="pt-2">
-          <div className="flex gap-2 rounded-lg border border-border bg-surface px-3 py-2">
+          <div className="flex gap-2 rounded-2xl bg-card px-4 py-3">
             <MessageCircleQuestionMark aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
             <dl className="flex min-w-0 flex-1 flex-col gap-2 text-content">
               {item.questions.map(({ question, answers }, index) => (
@@ -1136,7 +1150,7 @@ function Plan({ sessionId, text, openFile, disclosure }: { sessionId: string; te
   const asked = useSessionStore((s) => s.sessions[sessionId]?.pending.some(({ tool, input }) => tool === 'ExitPlanMode' && input.plan === text));
   if (asked) return null;
   return (
-    <section aria-label="Plan" className="mt-2 rounded-lg border border-border bg-surface px-3 py-2">
+    <section aria-label="Plan" className="mt-2 rounded-2xl bg-card px-4 py-3">
       <div data-find-ignore="" className="flex items-center gap-2 text-sm font-semibold">
         <ListTodo aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
         <span className="flex-1">Plan</span>
@@ -1166,15 +1180,15 @@ function SwitchNotice({ item }: { item: Extract<Item, { kind: 'switch' }> }) {
 
 function Notice({ tone, children }: { tone: Extract<Item, { kind: 'notice' }>['tone']; children: string }) {
   const { Icon, style } = {
-    info: { Icon: Info, style: 'border border-border' },
-    warning: { Icon: TriangleAlert, style: 'border border-border' },
-    error: { Icon: AlertCircle, style: 'border-[1.5px] border-edge bg-failed text-failed-foreground' },
+    info: { Icon: Info, style: 'bg-card' },
+    warning: { Icon: TriangleAlert, style: 'bg-card [&>svg]:text-warn-icon' },
+    error: { Icon: AlertCircle, style: 'bg-failed/15 [&>svg]:text-st-error' },
   }[tone];
   return (
     <div className="pt-4">
       <div
         role={tone === 'error' ? 'alert' : 'status'}
-        className={`flex items-start gap-2 rounded-lg px-3 py-2 text-xs ${style}`}
+        className={`flex items-start gap-2 rounded-2xl px-4 py-2 text-xs ${style}`}
       >
         <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
         <span className="whitespace-pre-wrap break-words">{children}</span>

@@ -1,12 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AtSign, Check, Copy, ExternalLink, Eye, GitPullRequest, GitPullRequestArrow, Inbox, LayoutGrid, Mail, MailOpen, MessageSquare, MessageSquareWarning, RefreshCw, ScanEye, UserRoundCheck } from 'lucide-react';
+import { AtSign, Check, Copy, ExternalLink, Eye, GitPullRequest, GitPullRequestArrow, Inbox, LayoutGrid, Mail, MailOpen, MessageSquare, MessageSquareWarning, ScanEye, UserRoundCheck } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty';
-import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from '@/components/ui/toast';
 import { Tooltip, TooltipProvider } from '@/components/ui/tooltip';
@@ -18,7 +16,7 @@ import { useUiStore } from '@/stores/useUiStore';
 import { AddToChatDialog } from './AddToChatDialog';
 import { CopyGitHubLinkButton, copyLinks } from './CopyGitHubLinkButton';
 import { GitHubDetailDrawer } from './GitHubDetailDrawer';
-import { dot, FilterButtons, GitHubListLayout, GitHubRow, listDrawerClass, matchesReadFilter, ReadButton, ReadFilterButtons, RepositoryCard, SelectBox, useFolds, type ReadFilter } from './GitHubListLayout';
+import { dot, FilterButtons, GitHubListLayout, GitHubRow, listDrawerClass, ListError, ListLoading, ListMessage, ListSearch, matchesReadFilter, ReadButton, ReadFilterButtons, RefreshButton, RepositoryCard, SelectBox, useFolds, type ReadFilter } from './GitHubListLayout';
 import { Ago } from './GitHubTimeline';
 import { PullRequestStatusChip, pullRequestDetailKey, type TimelineStart } from './PullRequestActivity';
 import { PullRequestAuthor, PullRequestDetails, pullRequestProgress, type PullRequest } from './PullRequestDetails';
@@ -335,13 +333,13 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
 
   return (
     <TooltipProvider delayDuration={300}>
-      <GitHubListLayout kind="Pull request" titleId="pull-requests-title" title="Pull Requests" Icon={GitPullRequest}
+      <GitHubListLayout kind="Pull request" titleId="pull-requests-title" title="Pull Requests"
         views={views.map((item) => ({ ...item, count: counts[item.key], attention: item.key === 'requested' }))}
         view={view} onViewChange={tracker.selectView} scrollRef={scroll}
         toolbar={<>
           {projectOptions.length > 0 && (
             <Select value={projectId} onValueChange={tracker.selectProject}>
-              <SelectTrigger aria-label="Filter by project" className="w-52 min-w-0">
+              <SelectTrigger aria-label="Filter by project" className="glass w-46 min-w-0 bg-transparent hover:bg-accent">
                 <span className="truncate"><SelectValue>{projectsById.get(projectId)?.name ?? 'All projects'}</SelectValue></span>
               </SelectTrigger>
               <SelectContent>
@@ -359,11 +357,8 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
               </SelectContent>
             </Select>
           )}
-          {desktop && <Input ref={searchInput} aria-label="Search pull requests" type="search" placeholder="Search pull requests…" className="h-8 w-64 min-w-0" value={search} onChange={(event) => setSearch(event.target.value)} />}
-          <Button variant="outline" size="sm" className="shrink-0" disabled={tracker.loading || !desktop} onClick={tracker.refresh}>
-            <RefreshCw aria-hidden="true" data-icon="inline-start" className={tracker.loading ? 'motion-safe:animate-spin' : undefined} />
-            {tracker.loading ? 'Refreshing…' : 'Refresh'}
-          </Button>
+          {desktop && <ListSearch ref={searchInput} aria-label="Search pull requests" placeholder="Search pull requests…" value={search} onChange={(event) => setSearch(event.target.value)} />}
+          <RefreshButton busy={tracker.loading} disabled={!desktop} onClick={tracker.refresh} />
         </>}
         drawer={
           <GitHubDetailDrawer kind="Pull request" itemKey={detailKey} headingRef={title}
@@ -420,36 +415,26 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
               )}
             </div>
           )}
-          {tracker.error && (
-            <Alert variant={tracker.stale ? 'default' : 'destructive'}><AlertDescription>{messageFor(tracker.error, tracker.stale)}</AlertDescription></Alert>
-          )}
+          {tracker.error && <ListError listed={tracker.stale}>{messageFor(tracker.error, tracker.stale)}</ListError>}
           {tracker.projectQuery.isError && (
-            <Alert variant="destructive">
-              <AlertDescription className="flex flex-wrap items-center gap-2">
-                Could not load projects.
-                <Button variant="outline" size="xs" onClick={() => void tracker.projectQuery.refetch()}>Retry</Button>
-              </AlertDescription>
-            </Alert>
+            <ListError listed={projects.length > 0}>
+              Could not load projects. <Button variant="outline" size="xs" onClick={() => void tracker.projectQuery.refetch()}>Retry</Button>
+            </ListError>
           )}
           {canShowSnapshot && projectLists.map(({ id, name, current }) => current?.error && (
             <Alert key={id} variant={current.stale ? 'default' : 'destructive'}>
               <AlertDescription>{current.repository ?? name} · {messageFor(current.error, current.stale)}</AlertDescription>
             </Alert>
           ))}
-          {inbox && tracker.inbox.isError && (
-            <Alert variant={tracker.inbox.data ? 'default' : 'destructive'}><AlertDescription>{errMsg(tracker.inbox.error)}</AlertDescription></Alert>
-          )}
-          {(waiting || (inbox && tracker.inbox.isLoading)) && <p role="status" className="text-sm text-muted-foreground">Loading pull requests…</p>}
+          {inbox && tracker.inbox.isError && <ListError listed={!!tracker.inbox.data}>{errMsg(tracker.inbox.error)}</ListError>}
+          {(waiting || (inbox && tracker.inbox.isLoading)) && <ListLoading listed={rows.length > 0}>Loading pull requests…</ListLoading>}
           {(!desktop || (rows.length === 0 && !waiting && !tracker.projectQuery.isError && (projectLists.length === 0 || (loaded && (!inbox || tracker.inbox.data))))) && (
-            <Empty>
-              <EmptyMedia><GitPullRequest aria-hidden="true" /></EmptyMedia>
-              <EmptyDescription>
-                {!desktop ? 'Pull requests are available in the desktop app.' :
-                  projectLists.length === 0 ? 'Add a project with a GitHub origin to see its pull requests.' :
-                    term || (inbox && (readFilter !== 'All' || activity !== 'Any activity')) ? 'No pull requests match your filters.' :
-                      empty[view].replace('open', state.toLowerCase())}
-              </EmptyDescription>
-            </Empty>
+            <ListMessage Icon={GitPullRequest}>
+              {!desktop ? 'Pull requests are available in the desktop app.' :
+                projectLists.length === 0 ? 'Add a project with a GitHub origin to see its pull requests.' :
+                  term || (inbox && (readFilter !== 'All' || activity !== 'Any activity')) ? 'No pull requests match your filters.' :
+                    empty[view].replace('open', state.toLowerCase())}
+            </ListMessage>
           )}
           {[...cards].map(([card, items]) => (
             <RepositoryCard key={card} noun="Pull requests" repository={items[0].repository} projectId={inbox ? undefined : card} keys={items.map(({ key }) => key)} selection={selecting} folds={folds}>

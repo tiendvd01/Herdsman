@@ -24,7 +24,7 @@ export function EngineIcon({ engine, provider, className, tooltip = true }: {
       {url ? <img src={url} alt="" aria-hidden="true" draggable={false} className={cls} /> : <Bot aria-hidden="true" className={cls} />}
       {color && (
         <span aria-hidden="true" style={{ background: `var(--project-${color})` }}
-          className="absolute -right-0.75 -bottom-0.75 size-2 rounded-full border border-edge" />
+          className="absolute -right-0.75 -bottom-0.75 size-2 rounded-full border" />
       )}
     </span>
   );

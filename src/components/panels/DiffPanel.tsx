@@ -165,7 +165,7 @@ export function DiffPanel({ view, tab: { scope, target }, folder, session, visib
       </header>
       <div className="flex min-h-0 flex-1">
         {/* The list keeps the place of the reader itself, see ChangedFile. */}
-        <div key={JSON.stringify([scope, base])} ref={list} data-page-keys="" className="relative min-h-0 min-w-0 flex-1 space-y-2 overflow-auto p-2 [overflow-anchor:none]">
+        <div key={JSON.stringify([scope, base])} ref={list} data-page-keys="" className="relative min-h-0 min-w-0 flex-1 space-y-2 overflow-auto px-2 pb-2 [overflow-anchor:none]">
           {noBase ? <Nothing>This repository has no branch to compare with.</Nothing>
             : error ? <Alert variant="destructive"><AlertDescription>{errMsg(error)}</AlertDescription></Alert>
             : changes === undefined ? <p role="status" className="flex items-center gap-2 p-1 text-xs text-muted-foreground"><Spinner />Loading changes…</p>
@@ -182,7 +182,7 @@ export function DiffPanel({ view, tab: { scope, target }, folder, session, visib
             : <Nothing>{scope.kind === 'branch' ? `Nothing changed since ${base}.` : 'This commit changed no files.'}</Nothing>}
         </div>
         {treeOpen && !error && changes && changes.length > 0 && (
-          <section aria-label="Changed files" className="hidden w-52 shrink-0 overflow-auto border-l border-border bg-sidebar p-2 @lg:block">
+          <section aria-label="Changed files" className="hidden w-52 shrink-0 overflow-auto pr-2 pb-2 @lg:block">
             <ChangedTree changes={changes} onPick={setJump} />
           </section>
         )}
@@ -331,10 +331,10 @@ function ReviewNotes({ view, projectId, session }: { view: string; projectId: st
 
   if (!notes.size) return null;
   return (
-    <footer className="flex shrink-0 flex-wrap items-end justify-end gap-2 border-t border-border p-2">
+    <footer className="flex shrink-0 flex-wrap items-end justify-end gap-2 p-2">
       <ul aria-label="Review notes" className="max-h-32 min-w-60 flex-1 space-y-2 overflow-auto text-xs">
         {Array.from(notes, ([key, note]) => (
-          <li key={key} className="flex min-w-0 items-start gap-2 rounded-lg border border-border bg-surface p-2">
+          <li key={key} className="flex min-w-0 items-start gap-2 rounded-lg bg-surface p-2">
             <div className="min-w-0 flex-1 break-words">
               <span className="font-mono text-muted-foreground">{noteLocation(note)}</span>
               <p className="whitespace-pre-wrap">{note.comment}</p>
@@ -440,7 +440,7 @@ const ChangedFile = memo(function ChangedFile({ view, folder, scope, base, chang
     }}>
       <textarea ref={editor} value={comment} onChange={(event) => setComment(event.target.value)}
         aria-label={`Review note for ${noteLocation(target)}`} placeholder="Review note"
-        className="min-h-14 w-full rounded-md border-[1.5px] border-input bg-code p-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+        className="min-h-14 w-full rounded-lg bg-surface p-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
       <div className="flex justify-end gap-1">
         <Button type="button" size="xs" variant="ghost" onClick={() => setTarget(undefined)}>Cancel</Button>
         <Button type="submit" size="xs" disabled={!comment.trim()}>Save note</Button>
@@ -450,9 +450,9 @@ const ChangedFile = memo(function ChangedFile({ view, folder, scope, base, chang
 
   return (
     <details ref={section} data-change={changeKey(change)} open={open} onToggle={(event) => setOpen(event.currentTarget.open)}
-      className="group/file rounded-lg border border-border">
+      className="group/file overflow-clip rounded-xl">
       <summary title={original ? `${original} → ${path}` : path}
-        className="sticky -top-2 z-10 flex cursor-pointer list-none items-center gap-2 rounded-lg bg-background p-2 text-xs hover:bg-accent focus-visible:outline-ring group-open/file:rounded-b-none [&::-webkit-details-marker]:hidden">
+        className="sticky top-0 z-10 flex cursor-pointer list-none items-center gap-2 bg-surface px-3 py-2 text-xs backdrop-blur-xl hover:bg-secondary focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
         <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground group-open/file:rotate-90" />
         <img src={materialFileIcon(path.slice(path.lastIndexOf('/') + 1), false)} alt="" className={fileIcon} />
         <FilePath path={path} />
@@ -462,7 +462,7 @@ const ChangedFile = memo(function ChangedFile({ view, folder, scope, base, chang
         {added !== null && deleted !== null && <DiffStat add={added} del={deleted} />}
       </summary>
       {open && (
-        <div className="overflow-clip rounded-b-lg border-t border-border">
+        <div className="bg-code [&_pre]:bg-transparent">
           {error ? <Alert variant="destructive"><AlertDescription>{errMsg(error)}</AlertDescription></Alert>
             // About as high as the changes, so that the list moves little when they come.
             : isPending ? <div role="status" className="p-2 text-content-code" style={{ minHeight: `${((added ?? 0) + (deleted ?? 0)) * 1.7}em` }}><Spinner label="Loading changes" /></div>

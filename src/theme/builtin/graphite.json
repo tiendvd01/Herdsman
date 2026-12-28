@@ -1,0 +1,14 @@
+{
+  "name": "Graphite",
+  "appearance": "dark",
+  "background": "#161617",
+  "foreground": "#eeeeef",
+  "colors": {
+    "ground": "#141415bd",
+    "pane": "#0a0a0b57",
+    "primary": "#dcdce0",
+    "primary_top": "#ffffff",
+    "primary_foreground": "#111113",
+    "tint": "#ffffff"
+  }
+}

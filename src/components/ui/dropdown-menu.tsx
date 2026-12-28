@@ -7,16 +7,18 @@ export const DropdownMenuTrigger = M.Trigger;
 export const DropdownMenuGroup = M.Group;
 export const DropdownMenuRadioGroup = M.RadioGroup;
 
-export function DropdownMenuContent({ className, sideOffset = 4, align = 'start', ...props }: React.ComponentProps<typeof M.Content>) {
+export function DropdownMenuContent({ className, sideOffset = 4, align = 'start', children, ...props }: React.ComponentProps<typeof M.Content>) {
   return (
     <M.Portal>
       <M.Content
         sideOffset={sideOffset}
         collisionPadding={8}
         align={align}
-        className={cn('z-50 min-w-[min(180px,var(--popup-width))] max-h-(--popup-height) max-w-(--popup-width) overflow-y-auto border-[1.5px] border-edge rounded-lg bg-popover text-popover-foreground p-1 shadow-sm', className)}
+        className="glass z-50 rounded-2xl"
         {...props}
-      />
+      >
+        <div className={cn('max-h-(--popup-height) min-w-[min(180px,var(--popup-width))] max-w-(--popup-width) overflow-y-auto rounded-2xl p-1.5', className)}>{children}</div>
+      </M.Content>
     </M.Portal>
   );
 }
@@ -25,7 +27,7 @@ export function DropdownMenuItem({ className, destructive, ...props }: React.Com
   return (
     <M.Item
       className={cn(
-        'flex min-h-8 cursor-pointer select-none items-center gap-2 rounded-sm border-[1.5px] border-transparent px-2 py-1 text-xs data-[highlighted]:border-edge data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:opacity-50 [&_svg]:size-4',
+        'flex min-h-8 cursor-pointer select-none items-center gap-2 rounded-lg px-2 py-1 text-xs data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:opacity-50 [&_svg]:size-4',
         destructive && 'text-destructive',
         className,
       )}
@@ -37,7 +39,7 @@ export function DropdownMenuItem({ className, destructive, ...props }: React.Com
 export function DropdownMenuRadioItem({ className, ...props }: React.ComponentProps<typeof M.RadioItem>) {
   return (
     <M.RadioItem
-      className={cn('flex min-h-8 cursor-pointer select-none items-center gap-2 rounded-sm border-[1.5px] border-transparent px-2 py-1 text-xs data-[highlighted]:border-edge data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:opacity-50 [&_svg]:size-4', className)}
+      className={cn('flex min-h-8 cursor-pointer select-none items-center gap-2 rounded-lg px-2 py-1 text-xs data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:opacity-50 [&_svg]:size-4', className)}
       {...props}
     />
   );

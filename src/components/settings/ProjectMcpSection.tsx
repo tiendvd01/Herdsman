@@ -16,6 +16,7 @@ const SCOPE = { project: 'Claude project', local: 'Claude local', user: 'Claude 
 
 const target = (server: McpServerView) =>
   server.transport === 'stdio' ? [server.command, ...server.args].filter(Boolean).join(' ') : server.url ?? '';
+const LIST = 'divide-y divide-border overflow-clip rounded-2xl bg-card';
 const BUILT_IN_NAME = 'herdsman';
 const BUILT_IN_DESCRIPTION = 'Lets agents inspect their thread, create Git worktrees and start workers in this project. Available in Claude and Codex.';
 
@@ -58,7 +59,7 @@ export function ProjectMcpSection({ projectId }: { projectId: string }) {
   return (
     <div className="mx-auto flex w-full max-w-[1320px] flex-col gap-3">
       <div className="flex flex-wrap gap-2">
-        <Input className="min-w-44 flex-1" aria-label="Search MCP servers" placeholder="Search MCP servers" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <Input className="min-w-44 flex-1 rounded-full px-4" aria-label="Search MCP servers" placeholder="Search MCP servers" value={search} onChange={(e) => setSearch(e.target.value)} />
         <Button variant="outline" disabled={catalog.isFetching} onClick={() => void catalog.refetch()}>
           <RefreshCw data-icon="inline-start" /> Refresh
         </Button>
@@ -66,18 +67,18 @@ export function ProjectMcpSection({ projectId }: { projectId: string }) {
           <Plus data-icon="inline-start" /> Add server
         </Button>
       </div>
-      {catalog.isPending && <p role="status" className="text-sm text-muted-foreground">Loading MCP servers…</p>}
+      {catalog.isPending && <p role="status" className="py-8 text-center text-sm text-muted-foreground">Loading MCP servers…</p>}
       {catalog.isError && <Alert variant="destructive"><AlertDescription>Could not load MCP servers. {errMsg(catalog.error)}</AlertDescription></Alert>}
       {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
       {catalog.data && (
         <>
-          <p className="text-xs text-muted-foreground">Servers you add and enable apply to new Claude threads in this project.</p>
+          <p className="px-4 text-xs text-muted-foreground">Servers you add and enable apply to new Claude threads in this project.</p>
           {!showBuiltIn && servers?.length === 0 && native?.length === 0 && (
-            <p className="text-sm text-muted-foreground">No matching MCP servers.</p>
+            <p className="py-8 text-center text-sm text-muted-foreground">No matching MCP servers.</p>
           )}
-          <ul aria-label="Herdsman MCP servers" className="divide-y divide-border">
+          <ul aria-label="Herdsman MCP servers" className={LIST}>
             {showBuiltIn && (
-              <li className="flex flex-col gap-1 py-3">
+              <li className="flex flex-col gap-1 px-4 py-3">
                 <span className="flex flex-wrap items-center gap-2 text-sm font-semibold">
                   <span className="break-words font-mono">{BUILT_IN_NAME}</span>
                   <Badge variant="outline">Built in</Badge>
@@ -86,7 +87,7 @@ export function ProjectMcpSection({ projectId }: { projectId: string }) {
               </li>
             )}
             {servers?.map((server) => (
-              <li key={server.id} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-3">
+              <li key={server.id} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-4 py-3">
                 <div className="flex min-w-40 flex-1 flex-col gap-1">
                   <span className="flex items-center gap-2 text-sm font-semibold">
                     <span className="min-w-0 break-words font-mono">{server.name}</span>
@@ -114,13 +115,13 @@ export function ProjectMcpSection({ projectId }: { projectId: string }) {
               </li>
             ))}
           </ul>
-          <section aria-labelledby="mcp-native-title" className="flex flex-col gap-2 border-t border-border pt-4">
-            <h3 id="mcp-native-title" className="font-display text-[15px] font-extrabold">Loaded by Claude</h3>
-            <p className="text-xs text-muted-foreground">Turn a server off to keep it out of new Claude threads in this project. Claude's config files stay unchanged.</p>
-            {!term && native?.length === 0 && <p className="text-xs text-muted-foreground">Claude loads no MCP servers of its own for this project.</p>}
-            <ul className="divide-y divide-border">
+          <section aria-labelledby="mcp-native-title" className="flex flex-col gap-2 pt-3">
+            <h3 id="mcp-native-title" className="px-4 text-sm font-semibold">Loaded by Claude</h3>
+            <p className="px-4 text-xs text-muted-foreground">Turn a server off to keep it out of new Claude threads in this project. Claude's config files stay unchanged.</p>
+            {!term && native?.length === 0 && <p className="px-4 text-xs text-muted-foreground">Claude loads no MCP servers of its own for this project.</p>}
+            <ul className={LIST}>
               {native?.map((server) => (
-                <li key={`${server.scope}:${server.name}`} className="flex items-start justify-between gap-4 py-2">
+                <li key={`${server.scope}:${server.name}`} className="flex items-start justify-between gap-4 px-4 py-3">
                   <div className="flex min-w-0 flex-col gap-0.5">
                     <span className="flex items-center gap-2 text-sm font-semibold">
                       <span className="min-w-0 break-words font-mono">{server.name}</span>

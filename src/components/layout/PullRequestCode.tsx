@@ -77,7 +77,7 @@ function LineThread({ thread, replying, onReply, onClose }: { thread: Thread; re
       </>
     }>
       {thread.comments.map((comment) => (
-        <article key={comment.id} className="flex min-w-0 flex-col gap-1 border-l-2 border-border pl-3">
+        <article key={comment.id} className="flex min-w-0 flex-col gap-2 not-first:border-t not-first:border-border not-first:pt-2">
           <Metadata author={comment.author} date={comment.createdAt} />
           <GitHubDetailMarkdown body={comment.body} />
         </article>
@@ -122,7 +122,7 @@ const ChangedFile = memo(function ChangedFile({ file, head, startsOpen, threads,
     const { line, side, name } = place;
     if (editing !== name && here.length === 0) return;
     return (
-      <div className="flex min-w-0 flex-col gap-2">
+      <div className="flex min-w-0 flex-col gap-2 [&>details]:bg-card">
         {editing === name && (
           <CommentEditor label={`Comment on line ${line}`} name={name} onClose={close}
             action={(body) => ({ type: 'lineComment', head, path: filename, line, side, body })} />
@@ -138,19 +138,17 @@ const ChangedFile = memo(function ChangedFile({ file, head, startsOpen, threads,
     <details open={open} onToggle={(event) => {
       setOpen(event.currentTarget.open);
       if (!event.currentTarget.open && editing) close();
-    }} className="hs-opens overflow-hidden rounded-lg border border-border bg-surface">
-      <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-xs hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+    }} className="hs-opens overflow-hidden rounded-xl bg-muted">
+      <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-xs hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
         <ChevronRight aria-hidden="true" className="size-4 shrink-0 [[open]>summary>&]:rotate-90" />
         <span role="img" aria-label={label} title={label} className={cn(gitStatusMarker, className)}>{marker}</span>
         <span className="min-w-0 flex-1 font-mono wrap-anywhere">{original && `${original} → `}{filename}</span>
         <DiffStat add={additions} del={deletions} />
       </summary>
       <Kept open={open}>
-        <div className="border-t border-border">
-          {patch ? (
-            <Diff file={filename} original={original ?? undefined} lines={lines} maxHeight={100000} bare lineControl={lineControl} belowLine={belowLine} />
-          ) : <p className="px-3 py-2 text-xs text-muted-foreground">GitHub has no text diff for this file.</p>}
-        </div>
+        {patch ? (
+          <Diff file={filename} original={original ?? undefined} lines={lines} maxHeight={100000} bare lineControl={lineControl} belowLine={belowLine} />
+        ) : <p className="px-3 pb-3 text-xs text-muted-foreground">GitHub has no text diff for this file.</p>}
       </Kept>
     </details>
   );
@@ -177,11 +175,11 @@ function UnsentComments({ pull, places, threads }: { pull: string; places: Set<s
     }
   }
   return (
-    <section aria-label="Unsent comments" className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-surface px-3 py-2">
+    <section aria-label="Unsent comments" className="flex min-w-0 flex-col gap-3 rounded-xl bg-muted p-3">
       <p className="text-xs text-muted-foreground">These comments are not sent, and their place is not in the changes below.</p>
       <ul className="flex min-w-0 flex-col gap-2">
         {unsent.map(([key, text]) => (
-          <li key={key} className="flex min-w-0 flex-col gap-1 border-l-2 border-border pl-3">
+          <li key={key} className="flex min-w-0 flex-col gap-1 border-t border-border pt-2">
             <span className="font-mono text-xs wrap-anywhere">{origin(key.slice(prefix.length))}</span>
             <p className="text-sm whitespace-pre-wrap wrap-anywhere">{text}</p>
             <div className="flex gap-1">

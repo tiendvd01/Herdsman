@@ -31,7 +31,7 @@ export function CitationChip({ citation, open, onOpen, onSave, onClose, onRemove
   return (
     <Popover open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
       <PopoverAnchor asChild>
-        <li className="flex h-6 max-w-full min-w-0 items-center gap-0.5 rounded-sm bg-secondary pl-1.5 text-xs text-secondary-foreground">
+        <li className="flex h-6 max-w-full min-w-0 items-center gap-0.5 rounded-full bg-secondary pl-2 text-xs text-secondary-foreground">
           <Icon aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
           {onJump ? (
             <button type="button" title="Go to the passage" onClick={onJump}
@@ -89,7 +89,7 @@ function CommentField({ comment, onSave, onClose, onSend, sendLabel, canSend, fo
       }}>
       <textarea aria-label="Comment on cited passage" placeholder="Add an optional comment…" rows={2} value={value}
         aria-invalid={tooLong || undefined}
-        className="max-h-40 min-h-12 w-full resize-none rounded-md border-[1.5px] border-input bg-code px-2 py-1 text-sm field-sizing-content placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset aria-invalid:border-destructive"
+        className="max-h-40 min-h-12 w-full resize-none rounded-lg bg-code px-2 py-1 text-sm field-sizing-content placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset aria-invalid:border-destructive"
         onChange={(event) => setValue(event.target.value)}
         onKeyDown={(event) => {
           if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;

@@ -112,7 +112,7 @@ function Question({ session, deleting, worker }: { session: Session; deleting: b
           {deleteWorktree && dirty.isError && <p role="alert" className="text-destructive">{errMsg(dirty.error)}</p>}
           {branch.isError && <p role="alert" className="text-destructive">The branch stays. {errMsg(branch.error)}</p>}
           {lostFiles.length + lostCommits.length > 0 && (
-            <div role="alert" className="flex flex-col gap-3 rounded-lg border border-border bg-code p-3">
+            <div role="alert" className="flex flex-col gap-3 rounded-xl bg-code p-3">
               {lostFiles.length > 0 && (
                 <Lost className="font-mono" title={lostFiles.length === 1 ? 'This file has uncommitted changes that will be lost:'
                   : `These ${lostFiles.length} files have uncommitted changes that will be lost:`}>{lostFiles}</Lost>

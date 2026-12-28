@@ -61,7 +61,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   useThemeFiles.setState({ files: [] });
-  useUiStore.setState({ theme: 'system', lightTheme: 'light', darkTheme: 'dark', uiFont: 'geist', codeFont: 'geist-mono', settingsOpen: true });
+  useUiStore.setState({ theme: 'system', lightTheme: 'light', darkTheme: 'dark', uiFont: 'system', codeFont: 'system-mono', settingsOpen: true });
 });
 
 const render = (ui: React.ReactElement, client = new QueryClient()) => rtlRender(<QueryClientProvider client={client}><TooltipProvider>{ui}</TooltipProvider></QueryClientProvider>);
@@ -350,7 +350,7 @@ describe('SettingsDialog', () => {
     expect(useUiStore.getState().settingsOpen).toBe(true);
   });
 
-  it('drops legacy window effects while restoring the saved theme', async () => {
+  it('drops legacy window effects and the theme of an older look', async () => {
     const key = 'herdsman-ui';
     const previous = localStorage.getItem(key)!;
     try {
@@ -361,7 +361,7 @@ describe('SettingsDialog', () => {
         }));
         await useUiStore.persist.rehydrate();
       });
-      expect(useUiStore.getState().theme).toBe('dark');
+      expect(useUiStore.getState().theme).toBe('system');
       expect(useUiStore.getState()).not.toHaveProperty('windowTransparency');
       expect(useUiStore.getState()).not.toHaveProperty('backgroundBlur');
 
@@ -505,7 +505,7 @@ describe('SettingsDialog', () => {
     expect(useUiStore.getState().theme).toBe('dark');
   });
 
-  it('previews and applies both new palettes and restores independent selections', async () => {
+  it('previews and applies the themes of both galleries and restores independent selections', async () => {
     function SettingsWithTheme() {
       useThemeEffect();
       return <SettingsDialog />;
@@ -524,27 +524,29 @@ describe('SettingsDialog', () => {
       const dark = within(screen.getByRole('radiogroup', { name: 'Dark themes' }));
       const light = within(screen.getByRole('radiogroup', { name: 'Light themes' }));
       const mode = within(screen.getByRole('radiogroup', { name: 'Theme' }));
-      const frappe = dark.getByRole('radio', { name: 'Catppuccin Frappé' });
-      const oneDark = dark.getByRole('radio', { name: 'One Dark Pro' });
-      const paper = light.getByRole('radio', { name: /paper/i });
-      const frappeBackground = getBackground('catppuccin-frappe');
-      const preview = frappe.firstElementChild as HTMLElement;
-      expect(preview.style.getPropertyValue('--background')).toBe(frappeBackground);
+      const graphite = dark.getByRole('radio', { name: 'Graphite' });
+      const midnight = dark.getByRole('radio', { name: 'Midnight' });
+      const sand = light.getByRole('radio', { name: 'Sand' });
+      const graphiteBackground = getBackground('graphite');
+      const preview = graphite.firstElementChild as HTMLElement;
+      expect(preview.style.getPropertyValue('--background')).toBe(graphiteBackground);
+      // Nothing of the window behind the preview shows through.
+      expect(preview.style.getPropertyValue('--ground')).toMatch(/^#[0-9a-f]{6}$/);
       expect(preview.lastElementChild?.lastElementChild?.children).toHaveLength(4);
 
       fireEvent.click(mode.getByRole('radio', { name: 'Dark' }));
-      fireEvent.click(frappe);
-      expect(root.style.getPropertyValue('--background')).toBe(frappeBackground);
-      expect(frappe.getAttribute('aria-checked')).toBe('true');
+      fireEvent.click(graphite);
+      expect(root.style.getPropertyValue('--background')).toBe(graphiteBackground);
+      expect(graphite.getAttribute('aria-checked')).toBe('true');
 
-      act(() => frappe.focus());
-      fireEvent.keyDown(frappe, { key: 'ArrowRight' });
-      await waitFor(() => expect(oneDark.getAttribute('aria-checked')).toBe('true'));
-      expect(root.style.getPropertyValue('--background')).toBe(getBackground('one-dark-pro'));
+      act(() => graphite.focus());
+      fireEvent.keyDown(graphite, { key: 'ArrowRight' });
+      await waitFor(() => expect(midnight.getAttribute('aria-checked')).toBe('true'));
+      expect(root.style.getPropertyValue('--background')).toBe(getBackground('midnight'));
 
-      fireEvent.click(paper);
-      expect(paper.getAttribute('aria-checked')).toBe('true');
-      expect(root.style.getPropertyValue('--background')).toBe(getBackground('one-dark-pro'));
+      fireEvent.click(sand);
+      expect(sand.getAttribute('aria-checked')).toBe('true');
+      expect(root.style.getPropertyValue('--background')).toBe(getBackground('midnight'));
 
       const saved = localStorage.getItem(key)!;
       await act(async () => {
@@ -552,22 +554,11 @@ describe('SettingsDialog', () => {
         localStorage.setItem(key, saved);
         await useUiStore.persist.rehydrate();
       });
-      expect(oneDark.getAttribute('aria-checked')).toBe('true');
-      expect(paper.getAttribute('aria-checked')).toBe('true');
+      expect(midnight.getAttribute('aria-checked')).toBe('true');
+      expect(sand.getAttribute('aria-checked')).toBe('true');
       fireEvent.click(mode.getByRole('radio', { name: 'Light' }));
-      expect(root.style.getPropertyValue('--background')).toBe(getBackground('paper'));
-      const clearLight = light.getByRole('radio', { name: 'Clear Light' });
-      fireEvent.click(clearLight);
-      expect(clearLight.getAttribute('aria-checked')).toBe('true');
-      expect(useUiStore.getState().lightTheme).toBe('clear-light');
-      expect(root.style.getPropertyValue('--background')).toBe('#fdfdfc');
-      expect(root.style.getPropertyValue('--primary')).toBe('#1a56b8');
-      const minimal = light.getByRole('radio', { name: 'Minimal' });
-      fireEvent.click(minimal);
-      expect(minimal.getAttribute('aria-checked')).toBe('true');
-      expect(useUiStore.getState().lightTheme).toBe('minimal');
-      expect(root.style.getPropertyValue('--background')).toBe('#fcfcfa');
-      expect(root.style.getPropertyValue('--primary')).toBe('#1f1fd6');
+      expect(root.style.getPropertyValue('--background')).toBe('#f8f1e4');
+      expect(root.style.getPropertyValue('--primary')).toBe('#24211e');
     } finally {
       await act(async () => {
         localStorage.setItem(key, previousSettings);
@@ -601,7 +592,7 @@ describe('SettingsDialog', () => {
     act(() => useUiStore.getState().setCodeFont('menlo'));
     expect(screen.getByRole('button', { name: 'Code font' }).textContent).toContain('Menlo');
     fireEvent.click(screen.getByRole('button', { name: 'Reset code font' }));
-    expect(useUiStore.getState().codeFont).toBe('geist-mono');
+    expect(useUiStore.getState().codeFont).toBe('system-mono');
   });
 
   it('applies and restores a code font size independently of content text size', async () => {
@@ -651,7 +642,7 @@ describe('SettingsDialog', () => {
     render(<SettingsDialog />);
     fireEvent.click(screen.getByRole('button', { name: 'Interface font' }));
     expect(await screen.findByRole('option', { name: /Georgia/ })).toBeTruthy();
-    expect(screen.getByRole('option', { name: /Geist/ }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('option', { name: /^System/ }).getAttribute('aria-selected')).toBe('true');
     fireEvent.change(screen.getByRole('textbox', { name: 'Search interface font' }), { target: { value: 'geo' } });
     expect(screen.queryByRole('option', { name: /Arial/ })).toBeNull();
     fireEvent.click(screen.getByRole('option', { name: /Georgia/ }));
@@ -668,7 +659,7 @@ describe('SettingsDialog', () => {
     expect(screen.getByText('No fonts found')).toBeTruthy();
     fireEvent.change(search, { target: { value: 'menlo' } });
     fireEvent.keyDown(search, { key: 'Enter' });
-    expect(useUiStore.getState()).toMatchObject({ codeFont: 'family:Menlo', uiFont: 'geist' });
+    expect(useUiStore.getState()).toMatchObject({ codeFont: 'family:Menlo', uiFont: 'system' });
 
     const root = document.createElement('div');
     async function restoreFontStack() {
@@ -685,18 +676,18 @@ describe('SettingsDialog', () => {
 
     expect(await restoreFontStack()).toBe("'Menlo', 'Geist Mono', ui-monospace, monospace");
     fireEvent.click(screen.getByRole('button', { name: 'Reset code font' }));
-    expect(await restoreFontStack()).toBe("'Geist Mono', ui-monospace, monospace");
-    expect(root.style.getPropertyValue('--font-sans')).toBe("'Geist', system-ui, sans-serif");
+    expect(await restoreFontStack()).toBe("ui-monospace, 'Geist Mono', ui-monospace, monospace");
+    expect(root.style.getPropertyValue('--font-sans')).toBe("-apple-system, system-ui, 'Geist', system-ui, sans-serif");
   });
 
   it('lists built-in themes by brightness in the Light and Dark galleries', () => {
     render(<SettingsDialog />);
     const light = within(screen.getByRole('radiogroup', { name: 'Light themes' }));
     const dark = within(screen.getByRole('radiogroup', { name: 'Dark themes' }));
-    expect(light.getAllByRole('radio').map((radio) => radio.getAttribute('aria-label'))).toEqual(['Light', 'Paper', 'Clear Light', 'Minimal']);
-    expect(dark.getAllByRole('radio').map((radio) => radio.getAttribute('aria-label'))).toEqual(['Dark', 'Catppuccin Frappé', 'One Dark Pro']);
-    fireEvent.click(light.getByRole('radio', { name: 'Paper' }));
-    expect(useUiStore.getState().lightTheme).toBe('paper');
+    expect(light.getAllByRole('radio').map((radio) => radio.getAttribute('aria-label'))).toEqual(['Light', 'Sand']);
+    expect(dark.getAllByRole('radio').map((radio) => radio.getAttribute('aria-label'))).toEqual(['Dark', 'Graphite', 'Midnight']);
+    fireEvent.click(light.getByRole('radio', { name: 'Sand' }));
+    expect(useUiStore.getState().lightTheme).toBe('sand');
   });
 
   it('shows where custom themes go and that nothing is wrong', () => {

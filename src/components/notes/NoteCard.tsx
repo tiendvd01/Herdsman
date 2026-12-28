@@ -8,7 +8,6 @@ import { field, Label } from '@/components/ui/input';
 import { StatusDot } from '@/components/ui/status-dot';
 import { toast } from '@/components/ui/toast';
 import { Markdown } from '@/components/conversation/Markdown';
-import { onBand } from '@/components/permission/QuestionPanel';
 import { api, errMsg, type Note } from '@/lib/api';
 import { dueLabel, GRADES, isDue, reviewed } from '@/lib/noteSchedule';
 import { qk } from '@/lib/queries';
@@ -57,19 +56,18 @@ export function NoteCard({ note }: { note: Note }) {
   return (
     // A click into the text gives it the focus, so that the number keys go on working.
     <article aria-label={note.question} tabIndex={-1}
-      className={cn('overflow-clip rounded-lg bg-background outline-none', due ? 'border-[1.5px] border-edge shadow-sm' : 'border border-border')}
+      className={cn('overflow-clip rounded-2xl bg-card outline-none', due && 'ring-1 ring-attention/45')}
       onKeyDown={(event) => {
         const pressed = GRADES[Number(event.key) - 1];
         if (!due || asks || editing || !pressed || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
         event.preventDefault();
         save(reviewed(note, pressed.grade));
       }}>
-      <header className={cn('flex items-center gap-1 py-1 pr-1 pl-3 text-xs',
-        due ? 'border-b-[1.5px] border-edge bg-attention text-attention-foreground [--edge:var(--attention-foreground)]' : 'border-b border-border text-muted-foreground')}>
+      <header className="flex items-center gap-2 pt-2 pr-2 pl-4 text-xs text-muted-foreground">
         {due && <StatusDot status="blocked" label="" className="size-5" />}
-        <span className={cn('min-w-0 flex-1 px-1', due && 'text-sm font-semibold')}>{due ? 'Do you still know this?' : `Next review ${dueLabel(note.dueAt)}`}</span>
-        <Button variant="muted" size="icon-sm" className={due ? onBand : undefined} aria-label="Edit note" onClick={() => setEditing(true)}><Pencil aria-hidden="true" /></Button>
-        <Button ref={deleteButton} variant="muted" size="icon-sm" className={due ? onBand : undefined} aria-label="Delete note" onClick={() => setConfirming(true)}><Trash2 aria-hidden="true" /></Button>
+        <span className={cn('min-w-0 flex-1', due && 'text-sm font-medium text-foreground')}>{due ? 'Do you still know this?' : `Next review ${dueLabel(note.dueAt)}`}</span>
+        <Button variant="muted" size="icon-sm" aria-label="Edit note" onClick={() => setEditing(true)}><Pencil aria-hidden="true" /></Button>
+        <Button ref={deleteButton} variant="muted" size="icon-sm" aria-label="Delete note" onClick={() => setConfirming(true)}><Trash2 aria-hidden="true" /></Button>
       </header>
       {editing ? (
         <form className="flex flex-col gap-2 p-4" onSubmit={saveText}>
@@ -83,17 +81,17 @@ export function NoteCard({ note }: { note: Note }) {
           </div>
         </form>
       ) : <>
-        <div className="px-4 py-3 font-semibold"><Markdown text={note.question} /></div>
+        <div className="px-4 pt-1 pb-3 font-semibold"><Markdown text={note.question} /></div>
         {!asks && <div className="border-t border-border px-4 py-3"><Markdown text={note.answer} /></div>}
         {due && (
-          <footer className="sticky -bottom-px flex flex-wrap items-center gap-2 border-t border-border bg-background p-3">
+          <footer className="sticky -bottom-px flex flex-wrap items-center gap-2 border-t border-border px-4 py-3 backdrop-blur-xl">
             {asks ? <>
               <Button autoFocus onClick={() => setAnswerShown(true)}>Show answer</Button>
               <span className="text-xs text-muted-foreground">Answer in your head first.</span>
             </> : GRADES.map(({ grade, label }) => (
               <Button key={grade} variant={label === 'Good' ? 'default' : 'outline'} autoFocus={label === 'Good'} aria-keyshortcuts={String(grade)}
                 className="h-auto min-w-28 flex-1 flex-col gap-0 py-1.5" onClick={() => save(reviewed(note, grade))}>
-                <span className="flex items-center gap-1.5">{label}<Kbd aria-hidden="true">{grade}</Kbd></span>
+                <span className="flex items-center gap-1.5">{label}<Kbd aria-hidden="true" className="bg-current/15 text-current">{grade}</Kbd></span>
                 <span className="text-xs font-normal opacity-75">{dueLabel(reviewed(note, grade).dueAt)}</span>
               </Button>
             ))}

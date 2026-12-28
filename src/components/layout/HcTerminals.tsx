@@ -29,8 +29,8 @@ export function HcTerminals() {
   return (
     <section aria-labelledby="hc-terminals-title" className="flex min-h-0 flex-1 flex-col">
       <ModuleHeader id="hc-terminals-title" title="HC Terminals" />
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-code px-4 py-2">
-        <span role="status" className="text-xs font-semibold tabular-nums">
+      <div className="flex shrink-0 items-center justify-between gap-2 px-4 pb-2">
+        <span role="status" className="text-xs text-muted-foreground tabular-nums">
           {terminals.isSuccess && `${rows.length} open HC ${rows.length === 1 ? 'terminal' : 'terminals'}`}
         </span>
         <Button variant="outline" size="icon-sm" aria-label="Refresh HC terminals" title="Refresh HC terminals"
@@ -38,11 +38,11 @@ export function HcTerminals() {
           <RefreshCw aria-hidden="true" />
         </Button>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-2">
-        {terminals.isPending && <Spinner label="Loading HC terminals" className="text-muted-foreground" />}
-        {terminals.isError && <Alert variant="destructive" className="my-2"><AlertDescription>{errMsg(terminals.error)}</AlertDescription></Alert>}
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-1 pb-4">
+        {terminals.isPending && <Spinner label="Loading HC terminals" className="m-auto text-muted-foreground" />}
+        {terminals.isError && <Alert variant="destructive"><AlertDescription>{errMsg(terminals.error)}</AlertDescription></Alert>}
         {terminals.isSuccess && rows.length === 0 && (
-          <Empty className="my-2">
+          <Empty className="m-auto">
             <EmptyHeader>
               <EmptyMedia><Terminal aria-hidden="true" /></EmptyMedia>
               <EmptyDescription>No open HC terminals.</EmptyDescription>
@@ -50,12 +50,12 @@ export function HcTerminals() {
           </Empty>
         )}
         {rows.length > 0 && (
-          <ul aria-label="Open HC terminals" className="divide-y divide-border">
+          <ul aria-label="Open HC terminals" className="divide-y divide-border rounded-2xl bg-card">
             {rows.map((terminal) => {
               const kind = kindLabels[terminal.kind];
               const name = names[terminal.address] || terminal.name;
               return (
-                <li key={`${terminal.address}:${terminal.created_ms}`} className="flex flex-col gap-0.5 py-2">
+                <li key={`${terminal.address}:${terminal.created_ms}`} className="flex flex-col gap-0.5 px-4 py-3">
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <span className="break-all text-sm font-semibold">{name || kind}</span>
                     {name && <Badge variant="outline">{kind}</Badge>}

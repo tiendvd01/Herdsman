@@ -46,7 +46,7 @@ function AccountLimits({ provider: { id, engine, name } }: { provider: Provider 
   const { fiveHour, week } = useAccountLimits(id);
   const windows = [{ label: 'Session (5h)', view: fiveHour }, { label: 'Week', view: week }];
   return (
-    <div className="flex flex-col gap-3 py-3 first:pt-0 last:pb-0">
+    <div className="flex flex-col shrink-0 gap-3 py-3 first:pt-0 last:pb-0">
       <div className="flex items-center gap-2 font-medium"><EngineIcon engine={engine} provider={id} tooltip={false} />{name}</div>
       {windows.every(({ view }) => !view) && <span>Usage data unavailable.</span>}
       {windows.map(({ label, view }) => view && (
@@ -83,13 +83,13 @@ export function AccountUsage() {
 
   return (
     <Tooltip side="top" align="end" onOpenChange={(open) => { if (open) refresh(); }}
-      contentClassName="max-h-(--radix-tooltip-content-available-height) w-64 overflow-y-auto rounded-lg border-[1.5px] border-edge bg-popover p-3 text-sm text-popover-foreground shadow-sm"
+      contentClassName="w-64 rounded-2xl p-0 text-sm"
       content={
-        <div className="flex flex-col divide-y divide-border">
+        <div className="flex max-h-(--popup-height) flex-col divide-y divide-border overflow-y-auto p-4">
           {providers.map((provider) => <AccountLimits key={provider.id} provider={provider} />)}
         </div>
       }>
-      <Button variant="muted" size="icon-sm" className="shrink-0 hover:bg-background/60" aria-label="Usage"><Gauge aria-hidden="true" /></Button>
+      <Button variant="muted" size="icon-sm" className="shrink-0" aria-label="Usage"><Gauge aria-hidden="true" /></Button>
     </Tooltip>
   );
 }

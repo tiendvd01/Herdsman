@@ -95,9 +95,9 @@ it('keeps the new session chats of each project, newest first, with their own ch
   expect(localStorage.getItem('herdsman-ui')).not.toMatch(/newSession/);
 });
 
-it('keeps theme, fonts and the sidebar of version 5 and drops its workspaces', async () => {
+it('keeps the fonts and the sidebar of version 5 and drops its workspaces', async () => {
   const kept = {
-    projectId: 'p1', theme: 'dark', darkTheme: 'dark', uiFont: 'inter', codeFont: 'menlo', codeFontSize: 14,
+    projectId: 'p1', uiFont: 'inter', codeFont: 'menlo', codeFontSize: 14,
     sidebarWidth: 300, zoom: 1.2,
   };
   localStorage.setItem('herdsman-ui', JSON.stringify({ version: 5, state: {
@@ -111,7 +111,7 @@ it('keeps theme, fonts and the sidebar of version 5 and drops its workspaces', a
 
   ui().showSession('p1', null);
   const saved = JSON.parse(localStorage.getItem('herdsman-ui')!);
-  expect(saved).toMatchObject({ version: 8, state: { ...kept, sessionByProject: { p1: null } } });
+  expect(saved).toMatchObject({ version: 9, state: { ...kept, sessionByProject: { p1: null } } });
   expect(JSON.stringify(saved)).not.toContain('orkspaceId');
 });
 
