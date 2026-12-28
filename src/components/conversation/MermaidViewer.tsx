@@ -114,7 +114,7 @@ function Stage({ svg, onClose }: { svg: string; onClose: () => void }) {
   const px = dims.current.fit * view.scale;
   return (
     <>
-      <div className="flex items-center justify-between gap-2 px-3 py-2" onKeyDown={onKeyDown}>
+      <div className="flex items-center justify-between gap-2 py-2 pr-3 pl-6" onKeyDown={onKeyDown}>
         <D.Title className="text-lg font-bold">Mermaid diagram</D.Title>
         <div className="flex items-center gap-1">
           <Button variant="ghost" size="icon" aria-label="Zoom out" disabled={view.scale <= MIN_SCALE} onClick={() => zoom(1 / ZOOM_FACTOR)}>
@@ -138,7 +138,7 @@ function Stage({ svg, onClose }: { svg: string; onClose: () => void }) {
         ref={box}
         tabIndex={0}
         onKeyDown={onKeyDown}
-        className={`relative min-h-0 flex-1 touch-none select-none overflow-hidden bg-background focus-visible:outline-none focus-visible:after:pointer-events-none focus-visible:after:absolute focus-visible:after:inset-0 focus-visible:after:z-10 focus-visible:after:border-2 focus-visible:after:border-ring ${dragging ? 'cursor-grabbing' : 'cursor-grab'}`}
+        className={`relative min-h-0 flex-1 touch-none select-none mx-3 mb-3 overflow-hidden rounded-xl bg-code focus-visible:outline-none focus-visible:after:pointer-events-none focus-visible:after:absolute focus-visible:after:inset-0 focus-visible:after:z-10 focus-visible:after:rounded-xl focus-visible:after:border-2 focus-visible:after:border-ring ${dragging ? 'cursor-grabbing' : 'cursor-grab'}`}
         onPointerDown={(e) => {
           drag.current = { x: e.clientX, y: e.clientY };
           setDragging(true);

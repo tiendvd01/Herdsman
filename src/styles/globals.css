@@ -213,6 +213,9 @@ details.hs-opens:not([open])::details-content {
 .prose-hs > * + * {
   margin-top: 0.75em;
 }
+.prose-hs > :first-child {
+  margin-top: 0;
+}
 .prose-hs :is(h1, h2, h3, h4, h5, h6) {
   font-weight: 600;
   line-height: 1.3;
@@ -263,8 +266,8 @@ details.hs-opens:not([open])::details-content {
 }
 .prose-hs .hs-table {
   overflow-x: auto;
-  border-radius: var(--radius);
-  background: var(--card);
+  border-radius: var(--radius-xl);
+  background: var(--code);
 }
 .prose-hs table {
   width: 100%;
@@ -277,7 +280,6 @@ details.hs-opens:not([open])::details-content {
   padding: 0.4em 0.85em;
   text-align: left;
   font-weight: 600;
-  background: var(--code);
 }
 .prose-hs td {
   padding: 0.35em 0.85em;
@@ -417,7 +419,7 @@ body.reordering-navigation * {
   pointer-events: none;
 }
 
-/* The focus line of the handle would double the outline of the card, so the grip shows the focus. */
+/* The focus line of the handle would run past the round corners of the card, so the grip shows the focus. */
 .task-sheet-handle {
   top: 0;
 }

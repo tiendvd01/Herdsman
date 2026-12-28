@@ -43,9 +43,10 @@ export function WorkerStrip({ sessionId, workers }: { sessionId: string; workers
   if (!active.length) return null;
   return (
     <section aria-label="Active workers" className={`${COLUMN} pb-2 appear`}>
-      <div className="rounded-lg bg-code">
+      {/* In a thread that is not on view the system would still draw the glass. */}
+      <div className="glass in-[.invisible]:before:hidden overflow-clip rounded-2xl">
         <div className="flex h-9 items-center justify-between px-3">
-          <span className="text-sm font-bold">Workers</span>
+          <span className="text-sm font-semibold">Workers</span>
           <span className="text-xs text-muted-foreground">{active.length} / {WORKER_LIMIT} active</span>
         </div>
         <div className="max-h-56 overflow-y-auto border-t border-border"><ActiveWorkers sessionId={sessionId} workers={active} /></div>
@@ -119,7 +120,7 @@ function ActiveWorker({ sessionId, worker }: { sessionId: string; worker: Orches
 
   const row = (
     // Too narrow for the buttons beside the text, they share the line of the title and the rest goes below it.
-    <li className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md px-2 py-1.5 data-menu-open:bg-accent @[20rem]:pl-3 appear">
+    <li className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2 py-1.5 data-menu-open:bg-accent @[20rem]:pl-3 appear">
       <StatusDot status={dot[state] ?? 'working'} label="" className="size-6" />
       <div className="contents min-w-40 flex-1 @[20rem]:block">
         <div className="contents flex-wrap items-baseline gap-x-2 text-sm @[20rem]:flex">

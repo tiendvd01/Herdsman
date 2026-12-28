@@ -66,7 +66,7 @@ export function Diff({ file, lines, maxHeight = 360, bare, original, lineControl
   const tokens = highlight?.lines === lines && highlight.file === file && highlight.original === original
     ? highlight.tokens : undefined;
   return (
-    <div className={cn('overflow-hidden', !bare && 'rounded-md border border-border')} data-testid="diff">
+    <div className={cn('overflow-hidden', !bare && 'rounded-xl')} data-testid="diff">
       {file && !bare ? (
         <div className="flex items-center justify-between gap-2 border-b border-border bg-surface px-3 py-1.5 font-mono text-xs text-muted-foreground">
           <TruncatedText className="truncate">{pathLabel(file)}</TruncatedText>

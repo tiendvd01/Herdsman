@@ -68,9 +68,9 @@ export function ModePicker({ engine, mode, modes, defaultMode, onMode, children 
       </PopoverTrigger>
       <PopoverContent side="top" aria-label="Permission mode" className="flex w-72 flex-col gap-2 p-3">
         <h3 className="text-xs font-medium text-muted-foreground">Permissions</h3>
-        <div role="group" aria-label="Permission mode" className="flex gap-0.5 rounded-md bg-code p-0.5">
+        <div role="group" aria-label="Permission mode" className="flex gap-0.5 rounded-full bg-surface p-0.5">
           {modes.map((value) => (
-            <Button key={value} variant={value === mode ? 'secondary' : 'ghost'} size="xs" className="flex-1 rounded-sm" autoFocus={value === mode}
+            <Button key={value} variant={value === mode ? 'secondary' : 'ghost'} size="xs" className="flex-1" autoFocus={value === mode}
               aria-label={modeLabel(engine, value)} aria-description={modesFor(engine)[value]?.desc} aria-pressed={value === mode}
               onPointerEnter={() => setPointed(value)} onPointerLeave={() => setPointed(null)}
               onFocus={() => setPointed(value)} onBlur={() => setPointed(null)}

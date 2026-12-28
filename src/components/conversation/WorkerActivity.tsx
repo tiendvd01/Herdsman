@@ -69,8 +69,8 @@ export function WorkerRosterRow({ sessionId, worker }: { sessionId: string; work
   const open = useOpenWorker(sessionId, worker.id);
   return (
     <SidebarContextMenu label={`Options for worker ${worker.title}`} row={
-      <li className="rounded-md py-0.5 data-menu-open:bg-accent">
-        <Button type="button" variant="ghost" size="sm" className="w-full justify-start gap-2 px-2"
+      <li className="rounded-lg py-0.5 data-menu-open:bg-accent">
+        <Button type="button" variant="ghost" size="sm" className="w-full justify-start gap-2 rounded-lg px-2"
           title="Open beside" disabled={open.isPending} onClick={() => open.mutate('beside')}>
           <EngineIcon engine={worker.engine} provider={worker.provider_id} />
           <span className="min-w-0 flex-1 truncate text-left" title={worker.title}>{worker.title}</span>
@@ -103,7 +103,7 @@ export function WorkerActivity({ sessionId, worker, phase, ts }: {
   return (
     <Message>
       <MessageContent>
-        <details className="group/worker hs-opens my-1 overflow-hidden rounded-lg border border-border text-sm" open={started ? undefined : true}>
+        <details className="group/worker hs-opens my-1 overflow-hidden rounded-2xl bg-card text-sm" open={started ? undefined : true}>
           <summary className="flex h-10 cursor-pointer list-none items-center gap-2 px-3 hover:bg-accent/50">
             <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground group-open/worker:rotate-90" />
             <EngineIcon engine={worker.engine} provider={worker.provider_id} />

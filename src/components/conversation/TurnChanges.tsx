@@ -85,7 +85,7 @@ export function TurnChanges({ sessionId, transcript, workDir, start, end, disclo
   }
 
   return (
-    <details className="group/turn-changes hs-opens mt-3 overflow-hidden rounded-lg border border-border text-sm"
+    <details className="group/turn-changes hs-opens mt-3 overflow-hidden rounded-2xl bg-card text-sm"
       open={open}>
       <summary
         className="flex h-9.5 cursor-pointer list-none items-center gap-2 px-3 hover:bg-accent/50"
@@ -116,7 +116,7 @@ export function TurnChanges({ sessionId, transcript, workDir, start, end, disclo
                     <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground group-open/turn-file:rotate-180" />
                   </summary>
                   <Kept open={openedFiles.has(path)}>
-                    <div className="divide-y divide-border border-t border-border">
+                    <div className="mx-2 mb-2 divide-y divide-border overflow-hidden rounded-lg">
                       {file.patches.map((lines, index) => <Diff key={index} file={path} lines={lines} bare />)}
                     </div>
                   </Kept>

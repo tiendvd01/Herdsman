@@ -93,7 +93,7 @@ export function ActivityTrace({ row, statuses, disclosure, children }: {
         </TraceLine>
       </button>
       <div id={id} className="hs-opens" data-open={open || undefined}>
-        <Kept open={open}><ol aria-label="Activity steps" className="divide-y divide-border overflow-hidden rounded-lg border border-border">{children}</ol></Kept>
+        <Kept open={open}><ol aria-label="Activity steps" className="divide-y divide-border overflow-hidden rounded-2xl bg-card">{children}</ol></Kept>
       </div>
     </Trace>
   );

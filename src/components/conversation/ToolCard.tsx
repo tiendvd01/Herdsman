@@ -247,7 +247,7 @@ export function ToolCard({ item, disconnected = false, openFile, sessionId, ownO
       ) : null}
       {item.progress && (!item.result || open) ? <p className="break-words px-3 pb-2 text-xs text-muted-foreground">{item.progress}</p> : null}
       <div className="hs-opens" data-open={open || undefined}><Kept open={open}>
-        <div className="border-t border-border bg-code">
+        <div className="mx-2 mb-2 overflow-hidden rounded-lg bg-code">
           {sources.length > 0 && (
             <ul aria-label="Search sources" className="flex flex-wrap gap-2 px-3 py-2">
               {sources.map((url) => (

@@ -259,11 +259,11 @@ export function SearchList<T>({ label, listLabel, placeholder, value, invalid, h
         onChange={(event) => { setSearch(event.target.value); setActive(-1); onType(event.target.value); }} onKeyDown={onKeyDown} />
       {shown.length > 0 && (
         <ul id={id} role="listbox" aria-label={listLabel}
-          className="max-h-40 shrink-0 overflow-y-auto overscroll-contain rounded-md border border-border bg-code p-1">
+          className="max-h-40 shrink-0 overflow-y-auto overscroll-contain rounded-xl bg-code p-1">
           {shown.map(({ key, label, note, icon: Icon, value }, index) => (
             <li key={key} id={`${id}-${index}`} role="option" aria-selected={index === active} title={label}
               onMouseDown={(event) => event.preventDefault()} onClick={() => onPick(value)}
-              className="flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-sm hover:bg-accent aria-selected:bg-selected">
+              className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1 text-sm hover:bg-accent aria-selected:bg-selected">
               <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
               <span className="min-w-0 flex-1 truncate">{label}</span>
               {note && <span className="max-w-32 shrink-0 truncate text-xs text-muted-foreground">{note}</span>}

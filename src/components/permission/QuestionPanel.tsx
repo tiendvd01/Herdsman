@@ -10,7 +10,11 @@ import { isDialogOpen } from '@/lib/sidebarShortcuts';
 import { cn } from '@/lib/utils';
 import type { AnswersInProgress } from './useAnswers';
 
-/** For a quiet button on the yellow band of a card that waits for the user. */
+/** The glass of a card that waits for the user, with a rim and a faint light in the colour for that. It needs a radius.
+ * In a thread that is not on view the system would still draw the glass, so it goes there. */
+export const waitingGlass = 'glass in-[.invisible]:before:hidden before:bg-radial-[420px_130px_at_2rem_1.5rem] before:from-attention/15 before:to-transparent after:inset-ring after:inset-ring-attention/45';
+
+/** For a quiet button on a yellow band. */
 export const onBand = 'text-current hover:bg-current/10 hover:text-current active:bg-current/20 focus-visible:ring-current focus-visible:ring-offset-0';
 
 /** The number that a key press picks for this panel. */
@@ -66,28 +70,28 @@ export function QuestionPanel({ answers, agentName, keys = false, className, chi
   });
 
   return (
-    <section ref={panel} aria-labelledby={`${panelId}-title`} className={cn('flex min-h-0 flex-col overflow-clip bg-background appear', className)}
+    <section ref={panel} aria-labelledby={`${panelId}-title`} className={cn(waitingGlass, 'flex min-h-0 flex-col overflow-clip appear', className)}
       // A click on a button leaves the focus in the text field, so that the user can go on typing.
       onMouseDown={(event) => { if (event.target instanceof Element && event.target.closest('button')) event.preventDefault(); }}>
-      <div className={cn('flex shrink-0 items-center gap-1 bg-attention py-1 pr-1 pl-3 text-attention-foreground [--edge:var(--attention-foreground)]', open && '')}>
+      <div className="flex shrink-0 items-center gap-1 py-1.5 pr-2 pl-4">
         <h2 id={`${panelId}-title`} className="flex min-w-0 flex-1 items-center gap-2 text-sm font-semibold">
           <StatusDot status="blocked" label="" className="size-5" />
           <span className={open ? 'min-w-0 wrap-anywhere' : 'truncate'}>{agentName} asks{header && ` · ${header}`}{!open && `: ${question}`}</span>
         </h2>
-        {count > 1 && <span className="shrink-0 px-1 text-xs tabular-nums">{index + 1} of {count}</span>}
-        <Button variant="ghost" size="xs" className={onBand} disabled={sending} onClick={skip}>{count > 1 ? 'Skip all' : 'Skip'}</Button>
-        <Button variant="ghost" size="icon-sm" className={onBand} aria-expanded={open} aria-controls={`${panelId}-body`}
+        {count > 1 && <span className="shrink-0 px-1 text-xs tabular-nums text-muted-foreground">{index + 1} of {count}</span>}
+        <Button variant="muted" size="xs" disabled={sending} onClick={skip}>{count > 1 ? 'Skip all' : 'Skip'}</Button>
+        <Button variant="muted" size="icon-sm" aria-expanded={open} aria-controls={`${panelId}-body`}
           aria-label={open ? 'Fold the question' : 'Unfold the question'} onClick={() => setFolded(open ? id : undefined)}>
           <ChevronDown className={open ? undefined : 'rotate-180'} />
         </Button>
       </div>
       <div id={`${panelId}-body`} className="contents">
         {open && <>
-          <div key={id} className="max-h-[min(24rem,40dvh)] min-h-0 overflow-y-auto px-3 py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          <div key={id} className="max-h-[min(24rem,40dvh)] min-h-0 overflow-y-auto px-4 pb-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             // The arrow keys scroll it. With options, the focus gets in through them.
             {...(!options.length && { role: 'group', 'aria-label': 'Question', tabIndex: 0 })}>
             <div ref={text} tabIndex={-1} className="font-medium outline-none [&_p]:whitespace-pre-line"><Markdown text={question} /></div>
-            {options.length > 0 && <div role="group" aria-label="Options" className="-mx-1 mt-2 flex flex-col gap-0.5">
+            {options.length > 0 && <div role="group" aria-label="Options" className="-mx-2 mt-2 flex flex-col gap-0.5">
               {options.map(({ label, description, preview }, option) => {
                 const on = selected.includes(label);
                 const Mark = multiSelect ? (on ? SquareCheck : Square) : on ? CircleDot : Circle;
@@ -96,7 +100,7 @@ export function QuestionPanel({ answers, agentName, keys = false, className, chi
                   <div key={option}>
                     <button type="button" disabled={sending} aria-keyshortcuts={binding && shortcutLabel(binding, true)}
                       {...(multiSelect ? { role: 'checkbox', 'aria-checked': on } : { 'aria-pressed': on })}
-                      className={cn('flex w-full cursor-pointer items-start gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default',
+                      className={cn('flex w-full cursor-pointer items-start gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default',
                         on && 'bg-selected hover:bg-selected', sending && !on && 'opacity-50')}
                       onClick={() => pick(label)}>
                       <Mark aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
@@ -110,7 +114,7 @@ export function QuestionPanel({ answers, agentName, keys = false, className, chi
                       <div className="pt-0.5 pr-2 pb-2 pl-8">
                         {/* Claude sends drawings in plain text too, and those need every space. */}
                         {preview.includes('```') ? <Markdown text={preview} />
-                          : <pre className="m-0 overflow-x-auto rounded-md border border-border bg-code px-3 py-2 font-mono text-content-code">{preview}</pre>}
+                          : <pre className="m-0 overflow-x-auto rounded-lg bg-code px-3 py-2 font-mono text-content-code">{preview}</pre>}
                       </div>
                     )}
                   </div>

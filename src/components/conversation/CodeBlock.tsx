@@ -44,7 +44,7 @@ export function CodeBlock({ code, lang, plain, preview }: { code: string; lang?:
   }, [key, code, lang, plain]);
   const button = { variant: 'muted', size: 'xs', className: 'focus-visible:ring-inset focus-visible:ring-offset-0' } as const;
   return (
-    <div className="my-2 overflow-hidden rounded-lg border border-border bg-code">
+    <div className="my-2 overflow-hidden rounded-xl bg-code">
       <div className="flex h-8 items-center justify-between gap-2 border-b border-border pl-3 pr-0.5 text-xs text-muted-foreground">
         <span className="truncate font-mono">{lang ?? 'text'}</span>
         <div data-find-ignore="" className="flex shrink-0 items-center">
@@ -67,7 +67,7 @@ export function CodeBlock({ code, lang, plain, preview }: { code: string; lang?:
           <CopyButton what="code" copy={() => navigator.clipboard.writeText(code)} />
         </div>
       </div>
-      {previewing ? <div className="bg-background px-3 py-2">{preview}</div> : (
+      {previewing ? <div className="px-3 py-2">{preview}</div> : (
         <pre className={`m-0 overflow-x-auto p-3 font-mono text-content-code leading-[1.7] text-foreground ${wrap ? 'whitespace-pre-wrap' : ''}`}>
           {lines ? (
             <code>{lines.map((row, index) => (

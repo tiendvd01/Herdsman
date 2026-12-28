@@ -8,15 +8,16 @@ import { cn } from '@/lib/utils';
 import type { PermissionReq } from '@/stores/useSessionStore';
 import { ItemActions, ItemContent, ItemTitle } from '@/components/ui/item';
 import { Button, Kbd } from '@/components/ui/button';
-import { EarTag } from '@/components/ui/ear-tag';
 import { StatusDot } from '@/components/ui/status-dot';
 import { toast } from '@/components/ui/toast';
+import { TruncatedText } from '@/components/ui/truncated-text';
 import { CopyButton } from '@/components/conversation/CopyButton';
 import { Diff } from '@/components/conversation/Diff';
 import { readTool, ToolFields } from '@/components/conversation/ToolFields';
 import { Markdown } from '@/components/conversation/Markdown';
 import { toolDiff } from '@/components/conversation/lineDiff';
 import { COLUMN } from '@/components/conversation/MessageList';
+import { waitingGlass } from './QuestionPanel';
 import { useComposerFocusOnClose } from './useComposerFocusOnClose';
 
 function askTitle(agent: string, tool: string, name: string) {
@@ -53,6 +54,15 @@ export function PermissionCard({ sessionId, req, agentName = 'Agent', focusSessi
   const [busy, setBusy] = useState<'allow' | 'deny' | null>(null);
   const deciding = useRef(false);
   const cardRef = useComposerFocusOnClose<HTMLDivElement>(focusSessionId);
+  const end = useRef<HTMLDivElement>(null);
+  /** The card is longer than its pane, so its buttons lie over the text. */
+  const [cut, setCut] = useState(false);
+  useEffect(() => {
+    if (!end.current || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(([entry]) => setCut(!entry.isIntersecting));
+    observer.observe(end.current);
+    return () => observer.disconnect();
+  }, []);
   const diff = useMemo(() => toolDiff(req.tool, req.input), [req.tool, req.input]);
   const call = readTool(req.tool, req.input);
   const command = typeof req.input.command === 'string' ? req.input.command : null;
@@ -80,7 +90,7 @@ export function PermissionCard({ sessionId, req, agentName = 'Agent', focusSessi
         data-decision={ready ? decision : undefined} aria-keyshortcuts={ready && binding ? shortcutLabel(binding, true) : undefined}>
         {label}
         {/* Holds its place from the start, so that no button moves under the pointer. */}
-        {binding && <Kbd aria-hidden="true" className={cn(decision === 'allow' && 'bg-primary-foreground/15 text-primary-foreground', !ready && 'invisible')}>{shortcutLabel(binding)}</Kbd>}
+        {binding && <Kbd aria-hidden="true" className={cn('text-current', decision === 'allow' && 'bg-primary', !ready && 'invisible')}>{shortcutLabel(binding)}</Kbd>}
       </Button>
     );
   }
@@ -89,36 +99,36 @@ export function PermissionCard({ sessionId, req, agentName = 'Agent', focusSessi
     // Keeps a card that fills the pane off the header line. A low window needs that room for the text of the request.
     <div ref={cardRef} className={`${COLUMN} pb-3 appear [@media(min-height:30rem)]:first:pt-2`} role="alertdialog" aria-label={askTitle(agentName, req.tool, call.name)}>
       {/* Clip, not hidden: hidden would make this the scroll box of the sticky buttons. */}
-      <div data-slot="confirmation" className="overflow-clip rounded-lg bg-background shadow-sm">
-        <ItemContent className="flex-row flex-wrap items-center gap-x-2 gap-y-1 bg-attention px-3 py-1.5 text-attention-foreground [--edge:var(--attention-foreground)] [--ground:var(--attention)]">
-          <ItemTitle className="line-clamp-none flex min-w-0 flex-auto text-base font-semibold">
-            <StatusDot status="blocked" label="" className="size-6" />
-            <span className="min-w-0 break-words">{askTitle(agentName, req.tool, call.name)}</span>
-          </ItemTitle>
-          {/* A long path takes its own line under the title, so that the name of the file stays in view. */}
-          {where && <EarTag className="ml-8">{where}</EarTag>}
-        </ItemContent>
+      <div data-slot="confirmation" className={cn(waitingGlass, 'flex flex-col gap-2 overflow-clip rounded-3xl pt-3 [@media(max-height:30rem)]:gap-1 [@media(max-height:30rem)]:pt-1.5')}>
+        <div className="flex gap-2 px-4">
+          <StatusDot status="blocked" label="" className="size-6" />
+          <ItemContent className="min-w-0 gap-0">
+            <ItemTitle className="line-clamp-none block max-w-full text-base font-semibold break-words">{askTitle(agentName, req.tool, call.name)}</ItemTitle>
+            {where && <TruncatedText className="truncate font-mono text-xs text-muted-foreground">{where}</TruncatedText>}
+          </ItemContent>
+        </div>
         {/* Above a long command, which would push it out of view. */}
-        {req.reason && <p className="border-b border-border px-3 py-2 text-sm wrap-anywhere text-muted-foreground">Reason: {req.reason}</p>}
+        {req.reason && <p className="px-4 text-sm wrap-anywhere text-muted-foreground">Reason: {req.reason}</p>}
         {diff ? (
-          <div className="[--code:var(--background)]">
+          <div className="mx-3 overflow-hidden rounded-xl">
             <Diff file={diff.file} lines={diff.lines} maxHeight={280} bare />
           </div>
         ) : command ? (
-          <div className="flex flex-col gap-1.5 p-3 [@media(max-height:30rem)]:py-1.5">
-            <pre className="m-0 rounded-md border border-border bg-term-bg px-3 py-2 font-mono text-content-code leading-[1.7] whitespace-pre-wrap wrap-anywhere text-term-fg first-letter:text-term-fg/80">$ {command}</pre>
-            {typeof req.input.description === 'string' ? <p className="text-sm text-muted-foreground">{req.input.description}</p> : null}
-          </div>
-        ) : plan ? <div className="px-4 py-3"><Markdown text={plan} /></div> : (
-          <ToolFields values={call.input} />
+          <>
+            <pre className="m-0 mx-3 rounded-xl bg-term-bg px-3 py-2 font-mono text-content-code leading-[1.7] whitespace-pre-wrap wrap-anywhere text-term-fg first-letter:text-term-fg/80">$ {command}</pre>
+            {typeof req.input.description === 'string' ? <p className="px-4 text-sm text-muted-foreground">{req.input.description}</p> : null}
+          </>
+        ) : plan ? <div className="px-4"><Markdown text={plan} /></div> : (
+          <div className="mx-3 rounded-xl bg-code empty:hidden"><ToolFields values={call.input} /></div>
         )}
         {/* Keeps the answer in reach when a low window makes a worker's card scroll. At 0, rounding leaves a line of the command below it. */}
-        <ItemActions className="sticky -bottom-px flex-wrap border-t border-border bg-background p-3 [@media(max-height:30rem)]:py-1.5">
+        <ItemActions className={cn('sticky -bottom-px flex-wrap px-3 pt-1 pb-3 [@media(max-height:30rem)]:pb-1.5', cut && 'pt-3 backdrop-blur-xl')}>
           {answer('allow', plan ? 'Approve plan' : busy === 'allow' ? 'Allowing…' : 'Allow')}
           {answer('deny', plan ? 'Keep planning' : busy === 'deny' ? 'Denying…' : 'Deny')}
           {plan && <CopyButton what="plan" className="ml-auto h-9" copy={() => navigator.clipboard.writeText(plan)} />}
         </ItemActions>
       </div>
+      <div ref={end} />
     </div>
   );
 }
