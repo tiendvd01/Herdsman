@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { interfaceTransition, useReduceInterfaceMotion } from '@/lib/interfaceMotion';
 import type { Disclosure } from './ActivityTrace';
+import { t } from '@/lib/i18n';
 
 const CUT = 158;
 
@@ -23,7 +24,7 @@ export function Fold({ text, what, disclosure, children }: {
       <motion.div className={cn('overflow-hidden', !open && 'mask-b-from-70%')} initial={false} animate={{ height: open ? 'auto' : CUT }}
         transition={interfaceTransition(reduced)}>{children}</motion.div>
       <Button variant="ghost" size="xs" className="mt-1 self-end" aria-expanded={!!open} onClick={() => onOpenChange(!open)}>
-        {open ? 'Show less' : `Show full ${what}`}
+        {open ? t('Show less') : t('Show full {what}', { what })}
       </Button>
     </div>
   );

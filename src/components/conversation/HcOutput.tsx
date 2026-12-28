@@ -5,6 +5,7 @@ import { plainText } from '@/lib/ansi';
 import { api } from '@/lib/api';
 import type { HcShellItem } from '@/lib/hcShell';
 import { useSessionStore } from '@/stores/useSessionStore';
+import { t } from '@/lib/i18n';
 
 /** What the terminal of an `hc` command shows, in the card of the command. */
 export function HcOutput({ item, sessionId }: { item: HcShellItem; sessionId: string }) {
@@ -40,14 +41,15 @@ export function HcOutput({ item, sessionId }: { item: HcShellItem; sessionId: st
     : error && data ? 'Connection lost'
     : terminal?.state === 'live' ? 'Running'
     : terminal?.exit_code === 0 ? 'Succeeded'
-    : terminal?.exit_code != null ? `Failed (exit ${terminal.exit_code})`
+    : terminal?.exit_code != null ? 'Failed (exit {code})'
     : terminal ? 'Ended'
     : item.result ? (item.result.is_error ? 'Failed' : 'Succeeded')
     : finished ? 'Status unknown' : 'Running';
-  const placeholder = permission ? status
-    : (targetError || error) && finished ? 'Terminal output unavailable.'
-    : finished && !target ? 'No output recorded.'
-    : terminal && terminal.state !== 'live' ? 'No terminal output.' : 'Waiting for output…';
+  const statusText = t(status, { code: terminal?.exit_code ?? '' });
+  const placeholder = permission ? statusText
+    : (targetError || error) && finished ? t('Terminal output unavailable.')
+    : finished && !target ? t('No output recorded.')
+    : terminal && terminal.state !== 'live' ? t('No terminal output.') : t('Waiting for output…');
 
   return (
     <div className="border-t border-border">
@@ -55,15 +57,15 @@ export function HcOutput({ item, sessionId }: { item: HcShellItem; sessionId: st
         // The card says how the command went, this how the program in the terminal did.
         <div className="flex items-center justify-between gap-2 px-3 py-1.5 text-xs text-muted-foreground">
           <span className="min-w-0 truncate">{terminal.name || terminal.address}</span>
-          <Badge role="status" variant={status.startsWith('Failed') ? 'danger' : status === 'Succeeded' ? 'success' : status === 'Running' ? 'info' : 'outline'}>{status}</Badge>
+          <Badge role="status" variant={status.startsWith('Failed') ? 'danger' : status === 'Succeeded' ? 'success' : status === 'Running' ? 'info' : 'outline'}>{statusText}</Badge>
         </div>
       )}
-      {data && !data.complete && <p className="px-3 pb-1.5 text-xs text-muted-foreground">Only part of the terminal output is available.</p>}
-      {captured && item.shell?.truncated && <p className="px-3 py-1.5 text-xs text-muted-foreground">Earlier output omitted.</p>}
+      {data && !data.complete && <p className="px-3 pb-1.5 text-xs text-muted-foreground">{t('Only part of the terminal output is available.')}</p>}
+      {captured && item.shell?.truncated && <p className="px-3 py-1.5 text-xs text-muted-foreground">{t('Earlier output omitted.')}</p>}
       <pre
         ref={pre}
         tabIndex={0}
-        aria-label="Terminal output"
+        aria-label={t('Terminal output')}
         onScroll={(event) => {
           const el = event.currentTarget;
           follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;

@@ -8,14 +8,14 @@ import { effectiveShortcut, shortcutLabel, useShortcutBindings } from '@/lib/key
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { Bell, Bot, Check, ChevronDown, Folder, GitPullRequest, Info, Keyboard, Minus, Monitor, Moon, Paintbrush, Plug, Plus, NotebookPen, Search, Sun, X } from 'lucide-react';
+import { Bell, Bot, Check, ChevronDown, Folder, GitPullRequest, Info, Keyboard, Minus, Monitor, Moon, Paintbrush, Plug, Plus, NotebookPen, Search, Settings, Sun, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { api } from '@/lib/api';
 import { toast } from '@/components/ui/toast';
 import { DEFAULT_FONT, fontChoices, fontOption, fontStack, sameFont, type FontKind, type FontOption } from '@/lib/fonts';
 import { useFontFamilies } from '@/lib/queries';
 import { CODE_FONT_SIZE } from '@/lib/uiZoom';
-import { useUiStore, type Theme } from '@/stores/useUiStore';
+import { useUiStore, type Language, type Theme } from '@/stores/useUiStore';
 import { useThemeCatalog, useThemeColors } from '@/lib/theme';
 import { SYSTEM_BLUR } from '@/lib/windowGlass';
 import { useThemeFiles } from '@/theme/files';
@@ -26,12 +26,14 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
+import { Input, NativeSelect } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { AboutSettingsSection } from './AboutSettingsSection';
 import { NotesSettingsSection } from './NotesSettingsSection';
+import { LANGUAGES, rich, t, translated, type Text } from '@/lib/i18n';
 
 const SECTIONS = [
+  { id: 'general', label: 'General', Icon: Settings, Content: GeneralSection },
   { id: 'appearance', label: 'Appearance', Icon: Paintbrush, Content: AppearanceSection },
   { id: 'keyboard-shortcuts', label: 'Keyboard Shortcuts', Icon: Keyboard, Content: KeyboardShortcutsSection },
   { id: 'notifications', label: 'Notifications', Icon: Bell, Content: NotificationsSection },
@@ -79,17 +81,17 @@ export function SettingsDialog() {
 }
 
 function SettingsView() {
-  const [section, setSection] = useState<SettingsSection>(useUiStore.getState().settingsSection ?? 'appearance');
+  const [section, setSection] = useState<SettingsSection>(useUiStore.getState().settingsSection ?? 'general');
   const { label, Content } = SECTIONS.find((item) => item.id === section) ?? SECTIONS[0];
   return (
     <>
-      <nav aria-label="Settings sections" className="flex w-57 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border p-3">
+      <nav aria-label={t('Settings sections')} className="flex w-57 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border p-3">
         {SECTIONS.map(({ id, label, Icon }) => (
           <Button key={id} variant="ghost" size="sm"
             aria-current={section === id ? 'page' : undefined} onClick={() => setSection(id)}
             className="h-9 shrink-0 justify-start gap-2 rounded-lg px-2 aria-[current]:bg-selected aria-[current]:font-semibold aria-[current]:[&_svg]:text-tint">
             <Icon aria-hidden="true" />
-            {label}
+            {t(label)}
           </Button>
         ))}
       </nav>
@@ -97,10 +99,10 @@ function SettingsView() {
         {/* As high as the first section and its padding, and over the text of the groups. */}
         <header className="relative flex h-15 shrink-0 items-center px-6">
           <DialogTitle className="mx-auto flex w-full max-w-[820px] items-center gap-2 px-4 text-lg font-bold">
-            Settings <span aria-hidden="true" className="font-normal text-muted-foreground">/</span> {label}
+            {t('Settings')} <span aria-hidden="true" className="font-normal text-muted-foreground">/</span> {t(label)}
           </DialogTitle>
           <DialogClose asChild>
-            <Button variant="outline" size="icon-sm" className="absolute right-3" aria-label="Close"><X aria-hidden="true" /></Button>
+            <Button variant="outline" size="icon-sm" className="absolute right-3" aria-label={t('Close')}><X aria-hidden="true" /></Button>
           </DialogClose>
         </header>
         <div key={section} className="min-h-0 flex-1 overflow-y-auto px-4 pt-1 pb-6 [scrollbar-gutter:stable_both-edges]">
@@ -113,27 +115,42 @@ function SettingsView() {
   );
 }
 
+function GeneralSection() {
+  const language = useUiStore((s) => s.language);
+  const setLanguage = useUiStore((s) => s.setLanguage);
+  return (
+    <div className={GROUP}>
+      <Row label={t('Language')} htmlFor="language" hint={t('The texts of the app. What agents write and read stays as it is.')}>
+        <NativeSelect id="language" aria-describedby="language-hint" className="w-44" value={language}
+          onChange={(event) => setLanguage(event.target.value as Language)}>
+          {LANGUAGES.map(({ value, label }) => <option key={value} value={value} lang={value}>{label}</option>)}
+        </NativeSelect>
+      </Row>
+    </div>
+  );
+}
+
 function NotificationsSection() {
   const enabled = useUiStore((s) => s.completionNotifications);
   const sound = useUiStore((s) => s.completionSound);
   const setEnabled = useUiStore((s) => s.setCompletionNotifications);
   const setSound = useUiStore((s) => s.setCompletionSound);
-  const completionLabel = 'Agent completion notifications';
-  const soundLabel = 'Play completion sound';
+  const completionLabel = t('Agent completion notifications');
+  const soundLabel = t('Play completion sound');
 
   function setOption(setValue: (value: boolean) => void, value: boolean) {
     setValue(value);
     if (value) {
-      void api.notificationsRequestPermission().catch(() => toast('Could not request notification permission.', 'error'));
+      void api.notificationsRequestPermission().catch(() => toast(t('Could not request notification permission.'), 'error'));
     }
   }
 
   return (
     <div className={GROUP}>
-      <Row label={completionLabel} hint="Send a notification when an agent finishes a turn.">
+      <Row label={completionLabel} hint={t('Send a notification when an agent finishes a turn.')}>
         <Switch aria-label={completionLabel} checked={enabled} onCheckedChange={(value) => setOption(setEnabled, value)} />
       </Row>
-      <Row label={soundLabel} hint="Play a short chime with completion notifications.">
+      <Row label={soundLabel} hint={t('Play a short chime with completion notifications.')}>
         <Switch aria-label={soundLabel} checked={sound} onCheckedChange={(value) => setOption(setSound, value)} disabled={!enabled} />
       </Row>
     </div>
@@ -145,7 +162,7 @@ function AppearanceSection() {
   return (
     <div className="flex flex-col gap-4">
       <div className={GROUP}>
-        <Row label="Theme" hint={`System follows your macOS appearance. Shortcut ${shortcutLabel(themeKey)}.`}>
+        <Row label={t('Theme')} hint={t('System follows your macOS appearance. Shortcut {themeKey}.', { themeKey: shortcutLabel(themeKey) })}>
           <ThemePicker />
         </Row>
         <ThemePreviewGroup dark />
@@ -155,13 +172,13 @@ function AppearanceSection() {
         <BackgroundBlur />
       </div>
       <div className={GROUP}>
-        <Row label="Interface font" hint="Menus, sidebar and conversation text.">
+        <Row label={t('Interface font')} hint={t('Menus, sidebar and conversation text.')}>
           <FontPicker kind="ui" />
         </Row>
-        <Row label="Code font" hint="Code blocks, diffs, paths, commands, logs and terminals.">
+        <Row label={t('Code font')} hint={t('Code blocks, diffs, paths, commands, logs and terminals.')}>
           <FontPicker kind="code" />
         </Row>
-        <Row label="Code font size" hint="Code snippets, file editor, diffs, logs and terminals.">
+        <Row label={t('Code font size')} hint={t('Code snippets, file editor, diffs, logs and terminals.')}>
           <CodeFontSizePicker />
         </Row>
       </div>
@@ -174,14 +191,14 @@ function WindowTransparency() {
   // The last two digits of `#rrggbbaa` are the cover.
   const own = Math.round(100 - parseInt(ground.slice(7) || 'ff', 16) / 2.55);
   return (
-    <PercentRow id="window-transparency" label="Window transparency" hint="How much of the desktop shows through, in every theme."
+    <PercentRow id="window-transparency" label={t('Window transparency')} hint={t('How much of the desktop shows through, in every theme.')}
       own={own} chosen={useUiStore((s) => s.windowTransparency)} onChange={useUiStore((s) => s.setWindowTransparency)} />
   );
 }
 
 function BackgroundBlur() {
   return (
-    <PercentRow id="background-blur" label="Background blur" hint="How soft the desktop looks behind the window."
+    <PercentRow id="background-blur" label={t('Background blur')} hint={t('How soft the desktop looks behind the window.')}
       own={SYSTEM_BLUR} chosen={useUiStore((s) => s.backgroundBlur)} onChange={useUiStore((s) => s.setBackgroundBlur)} />
   );
 }
@@ -195,8 +212,8 @@ function PercentRow({ id, label, hint, own, chosen, onChange }: {
     <Row label={label} htmlFor={id} hint={hint}>
       <div className="flex items-center gap-1.5">
         {chosen !== null && (
-          <Button variant="ghost" size="sm" onClick={() => onChange(null)} aria-label={`Reset ${label.toLowerCase()}`}>
-            Reset
+          <Button variant="ghost" size="sm" onClick={() => onChange(null)} aria-label={t('Reset {label}', { label: label.toLowerCase() })}>
+            {t('Reset')}
           </Button>
         )}
         <input id={id} type="range" min={0} max={100} value={value} aria-valuetext={`${value}%`} aria-describedby={`${id}-hint`}
@@ -216,22 +233,22 @@ function CodeFontSizePicker() {
   return (
     <div className="flex items-center gap-1.5">
       {size !== null && (
-        <Button variant="ghost" size="sm" onClick={() => setSize(null)} aria-label="Reset code font size">
-          Reset
+        <Button variant="ghost" size="sm" onClick={() => setSize(null)} aria-label={t('Reset code font size')}>
+          {t('Reset')}
         </Button>
       )}
       <div
         role="group"
-        aria-label="Code font size"
+        aria-label={t('Code font size')}
         className="flex shrink-0 items-center rounded-full bg-surface p-0.5"
       >
-        <Button variant="ghost" size="icon-sm" aria-label="Decrease code font size" disabled={displayedSize <= CODE_FONT_SIZE.min} onClick={() => setSize(displayedSize - 1)}>
+        <Button variant="ghost" size="icon-sm" aria-label={t('Decrease code font size')} disabled={displayedSize <= CODE_FONT_SIZE.min} onClick={() => setSize(displayedSize - 1)}>
           <Minus />
         </Button>
-        <output aria-label="Current code font size" className="w-10 text-center font-mono text-sm font-semibold tabular-nums">
+        <output aria-label={t('Current code font size')} className="w-10 text-center font-mono text-sm font-semibold tabular-nums">
           {displayedSize}
         </output>
-        <Button variant="ghost" size="icon-sm" aria-label="Increase code font size" disabled={displayedSize >= CODE_FONT_SIZE.max} onClick={() => setSize(displayedSize + 1)}>
+        <Button variant="ghost" size="icon-sm" aria-label={t('Increase code font size')} disabled={displayedSize >= CODE_FONT_SIZE.max} onClick={() => setSize(displayedSize + 1)}>
           <Plus />
         </Button>
       </div>
@@ -239,11 +256,11 @@ function CodeFontSizePicker() {
   );
 }
 
-const THEMES: { value: Theme; label: string; Icon: typeof Sun }[] = [
+const THEMES = [
   { value: 'system', label: 'System', Icon: Monitor },
   { value: 'light', label: 'Light', Icon: Sun },
   { value: 'dark', label: 'Dark', Icon: Moon },
-];
+] satisfies { value: Theme; label: Text; Icon: typeof Sun }[];
 
 function ThemePreviewGroup({ dark }: { dark: boolean }) {
   const catalog = useThemeCatalog();
@@ -251,14 +268,14 @@ function ThemePreviewGroup({ dark }: { dark: boolean }) {
   const setTheme = useUiStore((s) => (dark ? s.setDarkTheme : s.setLightTheme));
   const options = catalog.themes.filter((t) => t.appearance === (dark ? 'dark' : 'light'));
   const value = pickTheme(catalog, stored, dark).id; // a missing or wrong-brightness choice shows the default
-  const label = dark ? 'Dark' : 'Light';
+  const label = dark ? t('Dark') : t('Light');
   // An agent that works, is done, waits or has failed.
   const fills = ['bg-info', 'bg-success', 'bg-attention', 'bg-failed'];
   return (
     <div className="flex flex-col gap-1 px-4 py-3">
       <h3 className="text-sm font-medium">{label}</h3>
       <RadioGroup
-        aria-label={`${label} themes`}
+        aria-label={t('{label} themes', { label })}
         value={value}
         onValueChange={setTheme}
         className="-mx-2 grid grid-cols-[repeat(auto-fill,minmax(min(100%,12rem),1fr))] gap-2"
@@ -308,21 +325,26 @@ function CustomThemes() {
   const problems = catalog.errors.length + catalog.warnings.length;
   return (
     <>
-      <Row label="Custom themes" hint={<>Drop a <code className="font-mono text-foreground">.json</code> file with <code className="font-mono text-foreground">background</code> and <code className="font-mono text-foreground">foreground</code> in <code className="font-mono wrap-anywhere text-foreground">{dir ? `${dir}/themes` : 'the themes folder'}</code>. Reopen Settings to reload.</>}>
-        {!problems && <span className="text-xs text-muted-foreground">No problems found</span>}
+      <Row label={t('Custom themes')} hint={rich('Drop a {json} file with {background} and {foreground} in {folder}. Reopen Settings to reload.', {
+        json: <code className="font-mono text-foreground">.json</code>,
+        background: <code className="font-mono text-foreground">background</code>,
+        foreground: <code className="font-mono text-foreground">foreground</code>,
+        folder: <code className="font-mono wrap-anywhere text-foreground">{dir ? `${dir}/themes` : t('the themes folder')}</code>,
+      })}>
+        {!problems && <span className="text-xs text-muted-foreground">{t('No problems found')}</span>}
       </Row>
       {!!problems && (
-        <ul className="flex flex-col gap-1 px-4 py-3 text-xs" aria-label="Theme problems">
+        <ul className="flex flex-col gap-1 px-4 py-3 text-xs" aria-label={t('Theme problems')}>
           {catalog.errors.map((e, i) => (
             <li key={`e${i}`} className="rounded-lg bg-failed/15 px-2 py-1 wrap-anywhere text-st-error">
               {e.file}
-              {e.field ? ` · ${e.field}` : ''} · {e.message} (skipped)
+              {e.field ? ` · ${e.field}` : ''} · {translated(e.message)} {t('(skipped)')}
             </li>
           ))}
           {catalog.warnings.map((w, i) => (
             <li key={`w${i}`} className="rounded-lg bg-secondary px-2 py-1 wrap-anywhere text-secondary-foreground">
               {w.file}
-              {w.field ? ` · ${w.field}` : ''} · {w.message}
+              {w.field ? ` · ${w.field}` : ''} · {translated(w.message)}
             </li>
           ))}
         </ul>
@@ -335,7 +357,7 @@ export function ThemePicker() {
   const theme = useUiStore((s) => s.theme);
   const setTheme = useUiStore((s) => s.setTheme);
   return (
-    <RadioGroup orientation="horizontal" value={theme} onValueChange={(value) => setTheme(value as typeof theme)} aria-label="Theme" className="inline-flex gap-0.5 rounded-full bg-surface p-0.5">
+    <RadioGroup orientation="horizontal" value={theme} onValueChange={(value) => setTheme(value as typeof theme)} aria-label={t('Theme')} className="inline-flex gap-0.5 rounded-full bg-surface p-0.5">
       {THEMES.map(({ value, label, Icon }) => (
         <RadioGroupItem
           key={value}
@@ -343,7 +365,7 @@ export function ThemePicker() {
           className="flex h-7 items-center gap-1.5 px-3 text-xs font-medium text-foreground hover:bg-accent aria-checked:font-semibold [&_svg]:size-4"
         >
           <Icon />
-          {label}
+          {t(label)}
         </RadioGroupItem>
       ))}
     </RadioGroup>
@@ -358,7 +380,7 @@ export function FontPicker({ kind }: { kind: FontKind }) {
   const [query, setQuery] = useState('');
   const listRef = useRef<HTMLDivElement>(null);
   const current = fontOption(kind, id);
-  const label = kind === 'ui' ? 'Interface font' : 'Code font';
+  const label = kind === 'ui' ? t('Interface font') : t('Code font');
   const choices = useMemo(() => (open ? fontChoices(kind, families, id) : []), [open, kind, families, id]);
   const needle = query.trim().toLowerCase();
   const shown = needle ? choices.filter((f) => f.label.toLowerCase().includes(needle)) : choices;
@@ -376,8 +398,8 @@ export function FontPicker({ kind }: { kind: FontKind }) {
   return (
     <div className="flex flex-wrap items-center justify-end gap-1.5">
       {current.id !== DEFAULT_FONT[kind] ? (
-        <Button variant="ghost" size="sm" onClick={() => set(DEFAULT_FONT[kind])} aria-label={`Reset ${label.toLowerCase()}`}>
-          Reset
+        <Button variant="ghost" size="sm" onClick={() => set(DEFAULT_FONT[kind])} aria-label={t('Reset {label}', { label: label.toLowerCase() })}>
+          {t('Reset')}
         </Button>
       ) : null}
       <Popover
@@ -403,8 +425,8 @@ export function FontPicker({ kind }: { kind: FontKind }) {
               autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search fonts"
-              aria-label={`Search ${label.toLowerCase()}`}
+              placeholder={t('Search fonts')}
+              aria-label={t('Search {label}', { label: label.toLowerCase() })}
               className="h-8 pl-8"
               onKeyDown={(e) => {
                 if (e.key === 'ArrowDown') {
@@ -418,7 +440,7 @@ export function FontPicker({ kind }: { kind: FontKind }) {
             />
           </div>
           <div ref={listRef} role="listbox" aria-label={label} className="min-h-0 max-h-72 overflow-y-auto">
-            {shown.length === 0 ? <p className="m-0 px-2 py-3 text-center text-xs text-muted-foreground">No fonts found</p> : null}
+            {shown.length === 0 ? <p className="m-0 px-2 py-3 text-center text-xs text-muted-foreground">{t('No fonts found')}</p> : null}
             {shown.map((f, i) => {
               const selected = sameFont(f, current);
               return (
@@ -439,7 +461,7 @@ export function FontPicker({ kind }: { kind: FontKind }) {
                   <TruncatedText className="min-w-0 flex-1 truncate" style={{ fontFamily: fontStack(kind, f.id) }}>
                     {f.label}
                   </TruncatedText>
-                  {f.id === DEFAULT_FONT[kind] ? <span className="text-xs text-muted-foreground">Default</span> : null}
+                  {f.id === DEFAULT_FONT[kind] ? <span className="text-xs text-muted-foreground">{t('Default')}</span> : null}
                   {selected ? <Check className="size-4 shrink-0" /> : <span className="size-4 shrink-0" />}
                 </button>
               );

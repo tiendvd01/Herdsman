@@ -11,6 +11,7 @@ import { Button, Kbd } from '@/components/ui/button';
 import { StatusDot } from '@/components/ui/status-dot';
 import { toast } from '@/components/ui/toast';
 import { TruncatedText } from '@/components/ui/truncated-text';
+import { HighlightedCode } from '@/components/conversation/CodeTokens';
 import { CopyButton } from '@/components/conversation/CopyButton';
 import { Diff } from '@/components/conversation/Diff';
 import { readTool, ToolFields } from '@/components/conversation/ToolFields';
@@ -19,20 +20,21 @@ import { toolDiff } from '@/components/conversation/lineDiff';
 import { COLUMN } from '@/components/conversation/MessageList';
 import { waitingGlass } from './QuestionPanel';
 import { useComposerFocusOnClose } from './useComposerFocusOnClose';
+import { t } from '@/lib/i18n';
 
 function askTitle(agent: string, tool: string, name: string) {
-  if (tool === 'Edit' || tool === 'MultiEdit') return `${agent} wants to edit a file`;
-  if (tool === 'Write') return `${agent} wants to write a file`;
-  if (tool === 'Bash') return `${agent} wants to run a command`;
-  if (tool === 'WebFetch' || tool === 'WebSearch') return `${agent} wants to access the web`;
-  if (tool === 'ExitPlanMode') return `${agent} proposes a plan`;
-  return `${agent} wants to use ${name}`;
+  if (tool === 'Edit' || tool === 'MultiEdit') return t('{agent} wants to edit a file', { agent });
+  if (tool === 'Write') return t('{agent} wants to write a file', { agent });
+  if (tool === 'Bash') return t('{agent} wants to run a command', { agent });
+  if (tool === 'WebFetch' || tool === 'WebSearch') return t('{agent} wants to access the web', { agent });
+  if (tool === 'ExitPlanMode') return t('{agent} proposes a plan', { agent });
+  return t('{agent} wants to use {name}', { agent, name });
 }
 
 /** A card takes no key before this (ms), so that a press that was meant for the one before cannot allow what nobody has read. */
 const UNREAD_MS = 500;
 
-export function PermissionCard({ sessionId, req, agentName = 'Agent', focusSessionId = sessionId, keys = false }: {
+export function PermissionCard({ sessionId, req, agentName = t('Agent'), focusSessionId = sessionId, keys = false }: {
   sessionId: string;
   req: PermissionReq;
   agentName?: string;
@@ -108,14 +110,14 @@ export function PermissionCard({ sessionId, req, agentName = 'Agent', focusSessi
           </ItemContent>
         </div>
         {/* Above a long command, which would push it out of view. */}
-        {req.reason && <p className="px-4 text-sm wrap-anywhere text-muted-foreground">Reason: {req.reason}</p>}
+        {req.reason && <p className="px-4 text-sm wrap-anywhere text-muted-foreground">{t('Reason: {reason}', { reason: req.reason })}</p>}
         {diff ? (
           <div className="mx-3 overflow-hidden rounded-xl">
             <Diff file={diff.file} lines={diff.lines} maxHeight={280} bare />
           </div>
         ) : command ? (
           <>
-            <pre className="m-0 mx-3 rounded-xl bg-term-bg px-3 py-2 font-mono text-content-code leading-[1.7] whitespace-pre-wrap wrap-anywhere text-term-fg first-letter:text-term-fg/80">$ {command}</pre>
+            <pre className="m-0 mx-3 rounded-xl bg-term-bg px-3 py-2 font-mono text-content-code leading-[1.7] whitespace-pre-wrap wrap-anywhere text-term-fg first-letter:text-term-fg/80">$ <HighlightedCode code={command} lang="bash" /></pre>
             {typeof req.input.description === 'string' ? <p className="px-4 text-sm text-muted-foreground">{req.input.description}</p> : null}
           </>
         ) : plan ? <div className="px-4"><Markdown text={plan} /></div> : (
@@ -123,9 +125,9 @@ export function PermissionCard({ sessionId, req, agentName = 'Agent', focusSessi
         )}
         {/* Keeps the answer in reach when a low window makes a worker's card scroll. At 0, rounding leaves a line of the command below it. */}
         <ItemActions className={cn('sticky -bottom-px flex-wrap px-3 pt-1 pb-3 [@media(max-height:30rem)]:pb-1.5', cut && 'pt-3 backdrop-blur-xl')}>
-          {answer('allow', plan ? 'Approve plan' : busy === 'allow' ? 'Allowing…' : 'Allow')}
-          {answer('deny', plan ? 'Keep planning' : busy === 'deny' ? 'Denying…' : 'Deny')}
-          {plan && <CopyButton what="plan" className="ml-auto h-9" copy={() => navigator.clipboard.writeText(plan)} />}
+          {answer('allow', plan ? t('Approve plan') : busy === 'allow' ? t('Allowing…') : t('Allow'))}
+          {answer('deny', plan ? t('Keep planning') : busy === 'deny' ? t('Denying…') : t('Deny'))}
+          {plan && <CopyButton what={t('plan')} className="ml-auto h-9" copy={() => navigator.clipboard.writeText(plan)} />}
         </ItemActions>
       </div>
       <div ref={end} />

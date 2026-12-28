@@ -9,6 +9,7 @@ import { api, type SystemUsage } from '@/lib/api';
 import { formatPct, levelOf } from '@/lib/usageFormat';
 import { cn } from '@/lib/utils';
 import { useUiStore } from '@/stores/useUiStore';
+import { t } from '@/lib/i18n';
 
 export const useSystemUsage = (refetchInterval: number) => useQuery({
   queryKey: ['system-usage'], queryFn: api.systemUsage, enabled: isTauri(), refetchInterval, retry: false,
@@ -27,9 +28,9 @@ const share = (used: number, total: number) => (total > 0 ? used / total * 100 :
 function resources(usage: SystemUsage) {
   const { used_memory_bytes: memory, total_memory_bytes: totalMemory, disk_available_bytes: free, disk_total_bytes: disk } = usage;
   return [
-    { label: 'CPU', Icon: Cpu, pct: usage.cpu_percent, detail: `${usage.logical_cpus} logical CPUs` },
-    { label: 'Memory', Icon: MemoryStick, pct: share(memory, totalMemory), detail: `${formatBytes(memory)} / ${formatBytes(totalMemory)}` },
-    { label: 'Disk', Icon: HardDrive, pct: share(disk - free, disk), detail: disk ? `${formatBytes(free)} free of ${formatBytes(disk)}` : 'Disk unavailable' },
+    { label: 'CPU', Icon: Cpu, pct: usage.cpu_percent, detail: t('{logicalcpus} logical CPUs', { logicalcpus: usage.logical_cpus }) },
+    { label: t('Memory'), Icon: MemoryStick, pct: share(memory, totalMemory), detail: `${formatBytes(memory)} / ${formatBytes(totalMemory)}` },
+    { label: t('Disk'), Icon: HardDrive, pct: share(disk - free, disk), detail: disk ? t('{free} free of {disk}', { free: formatBytes(free), disk: formatBytes(disk) }) : t('Disk unavailable') },
   ];
 }
 
@@ -62,7 +63,7 @@ export function ResourceUsage() {
     <Tooltip side="top" align="end"
       contentClassName="w-64 rounded-2xl p-0 text-sm"
       content={<ResourceMeters usage={data} className="flex max-h-(--popup-height) overflow-y-auto flex-col gap-3 p-4" />}>
-      <Button variant="ghost" size="xs" aria-label={`Resources: ${shares.map(({ label, pct }) => `${label} ${formatPct(pct)}`).join(', ')}`}
+      <Button variant="ghost" size="xs" aria-label={t('Resources: {shares}', { shares: shares.map(({ label, pct }) => `${label} ${formatPct(pct)}`).join(', ') })}
         className="shrink-0 gap-3 font-normal tabular-nums" onClick={() => setScreen('processes')}>
         {shares.map(({ label, Icon, pct }) => {
           const level = levelOf(pct);

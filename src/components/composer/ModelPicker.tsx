@@ -14,6 +14,7 @@ import type { ModelList, ModelOption, PermissionMode, Provider } from '@/lib/typ
 import { cn } from '@/lib/utils';
 import { findProvider, isOn, needsName, useProviderStore } from '@/stores/useProviderStore';
 import { ModeIcon, modeLabel } from './ModeSwitcher';
+import { t, translated } from '@/lib/i18n';
 
 /** The models of a provider that no session has to run. */
 export function useModelCatalog(projectId: string | null, { id, engine }: Provider, enabled = true) {
@@ -65,7 +66,7 @@ interface ModelPickerProps {
   onOpen?: () => void;
 }
 
-const effortLabel = (value: string) => value === 'xhigh' ? 'Extra high' : value[0].toUpperCase() + value.slice(1);
+const effortLabel = (value: string) => value === 'xhigh' ? t('Extra high') : translated(value[0].toUpperCase() + value.slice(1));
 const HEADER = 'flex h-10 shrink-0 items-center gap-2 border-b border-border px-3 text-sm';
 const HINT = 'px-2 py-1 text-xs text-muted-foreground';
 const CHOICE = 'cursor-pointer rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-selected disabled:cursor-not-allowed disabled:opacity-50';
@@ -84,11 +85,11 @@ export function ModelPicker({
   const label = modelLabel(model, models);
   const isFast = !!fast && !!current?.fast_tier;
   const level = effort ?? defaultEffort;
-  const permission = mode && `Permissions: ${modeLabel(engine, mode)}`;
+  const permission = mode && t('Permissions: {modeLabel}', { modeLabel: modeLabel(engine, mode) });
   const note = other ? other.locked ?? other.hint(other.provider.name) : locked;
-  const speedHint = fast === null ? 'Restart the agent session to use fast mode.'
-    : current && !current.fast_tier ? `${label} has no fast mode.`
-    : 'Faster replies at a higher cost.';
+  const speedHint = fast === null ? t('Restart the agent session to use fast mode.')
+    : current && !current.fast_tier ? t('{label} has no fast mode.', { label })
+    : t('Faster replies at a higher cost.');
 
   const trigger = useRef<HTMLButtonElement>(null);
   const focused = useRef<Element | null>(null);
@@ -105,9 +106,9 @@ export function ModelPicker({
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
         <Button ref={trigger} variant="ghost" size="xs" className="min-w-16 max-w-72 px-1.5" disabled={disabled} data-model-picker=""
-          aria-label={[`Model: ${label}`, level && `${effortLabel(level)} effort`, isFast && 'Fast', permission,
-            needsName(providers, provider) && `Provider: ${provider.name}`].filter(Boolean).join(', ')}
-          title={[provider.name, label, level && effortLabel(level), isFast && 'Fast', permission].filter(Boolean).join(' · ')}>
+          aria-label={[t('Model: {label}', { label }), level && t('{level} effort', { level: effortLabel(level) }), isFast && t('Fast'), permission,
+            needsName(providers, provider) && t('Provider: {name}', { name: provider.name })].filter(Boolean).join(', ')}
+          title={[provider.name, label, level && effortLabel(level), isFast && t('Fast'), permission].filter(Boolean).join(' · ')}>
           {pending ? <Spinner className="size-3.5" /> : <span aria-hidden="true" className="flex shrink-0"><EngineIcon engine={engine} provider={provider.id} tooltip={false} /></span>}
           <span className="min-w-0 truncate">{label}</span>
           {level && <span className="shrink-0 font-normal text-muted-foreground @max-[24rem]/composer:hidden">{effortLabel(level)}</span>}
@@ -117,7 +118,7 @@ export function ModelPicker({
           <ChevronDown aria-hidden="true" className="size-3.5! text-muted-foreground" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent side="top" align="start" aria-label="Model" className="flex flex-col overflow-hidden p-0"
+      <PopoverContent side="top" align="start" aria-label={t('Model')} className="flex flex-col overflow-hidden p-0"
         onCloseAutoFocus={(event) => {
           if (document.activeElement !== document.body) return;
           // Back to the control that had the focus. After the command palette or a click that is none, and the user goes on writing.
@@ -134,25 +135,25 @@ export function ModelPicker({
             <Models key={other.provider.id} provider={other.provider} list={catalog} models={offeredModels(catalog, other.provider)} model={null}
               disabled={!!pending || !!other.locked} onModel={(value) => { onOpenChange(false); other.pick(other.provider.id, value); }} />
           ) : locked ? (
-            <Models key={provider.id} provider={provider} models={[{ value: model ?? '', display_name: label, description: 'Current model' }]} model={model ?? ''}
+            <Models key={provider.id} provider={provider} models={[{ value: model ?? '', display_name: label, description: t('Current model') }]} model={model ?? ''}
               disabled onModel={onModel} />
           ) : <Models key={provider.id} provider={provider} list={list} models={models} model={model} disabled={!!pending} onModel={onModel} />}
           <div className="flex w-46 shrink-0 flex-col border-l border-border">
             <div className={HEADER}>
-              <span className="text-muted-foreground">Effort</span>
+              <span className="text-muted-foreground">{t('Effort')}</span>
               {!other && <span className="ml-auto min-w-0 truncate text-xs text-muted-foreground">{label}</span>}
             </div>
-            {other ? <p className={cn(HINT, 'p-3')}>Effort and speed can change once {other.provider.name} runs here.</p> : <div role="group" aria-label="Reasoning level" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain p-1.5">
-              {locked ? <Level selected disabled>{level ? effortLabel(level) : 'Default'}</Level> : <>
+            {other ? <p className={cn(HINT, 'p-3')}>{t('Effort and speed can change once {name} runs here.', { name: other.provider.name })}</p> : <div role="group" aria-label={t('Reasoning level')} className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain p-1.5">
+              {locked ? <Level selected disabled>{level ? effortLabel(level) : t('Default')}</Level> : <>
                 <Level selected={effort === null} disabled={!!effortLocked || pending} note={defaultEffort && effortLabel(defaultEffort)}
-                  onClick={() => onEffort(null)}>Default</Level>
+                  onClick={() => onEffort(null)}>{t('Default')}</Level>
                 {efforts?.map(({ value, description }) => (
                   <Level key={value} selected={effort === value} disabled={!!effortLocked || pending || list.isFetching} title={description}
                     onClick={() => onEffort(value)}>{effortLabel(value)}</Level>
                 ))}
                 {effortLocked ? <p className={HINT}>{effortLocked}</p>
-                  : list.isError ? <p role="status" className={HINT}>Could not load reasoning levels.</p>
-                  : efforts?.length === 0 && !list.isLoading ? <p role="status" className={HINT}>This model has no adjustable reasoning levels.</p> : null}
+                  : list.isError ? <p role="status" className={HINT}>{t('Could not load reasoning levels.')}</p>
+                  : efforts?.length === 0 && !list.isLoading ? <p role="status" className={HINT}>{t('This model has no adjustable reasoning levels.')}</p> : null}
               </>}
             </div>}
           </div>
@@ -162,12 +163,12 @@ export function ModelPicker({
         ) : (engine !== 'echo' || permissions) && (
           <div className="flex shrink-0 items-center gap-3 border-t border-border px-3 py-2">
             {engine !== 'echo' && <>
-              <div role="group" aria-label="Speed" className="flex shrink-0 rounded-full bg-surface p-0.5">
+              <div role="group" aria-label={t('Speed')} className="flex shrink-0 rounded-full bg-surface p-0.5">
                 {[false, true].map((value) => (
                   <button key={String(value)} type="button" aria-pressed={isFast === value} disabled={pending || (value && (fast === null || !current?.fast_tier))}
                     onClick={() => { if (isFast !== value) onFast(value); }} className={cn(CHOICE, 'flex h-6 items-center gap-1 rounded-full px-3 text-xs')}>
                     {value && <Zap aria-hidden="true" className="size-3 fill-current" />}
-                    {value ? 'Fast' : 'Standard'}
+                    {value ? t('Fast') : t('Standard')}
                   </button>
                 ))}
               </div>
@@ -189,11 +190,11 @@ function Providers({ own, shown, onProvider }: { own: Provider; shown: Provider 
     if (!listed.some(({ id }) => id === extra.id)) listed.push(extra);
   }
   return (
-    <div role="group" aria-label="Agent" className="flex w-12 shrink-0 flex-col gap-1 overflow-y-auto overscroll-contain border-r border-border p-1.5 [scrollbar-width:none]">
+    <div role="group" aria-label={t('Agent')} className="flex w-12 shrink-0 flex-col gap-1 overflow-y-auto overscroll-contain border-r border-border p-1.5 [scrollbar-width:none]">
       {listed.map(({ id, engine, name }) => {
         const locked = !onProvider && id !== shown.id;
         return (
-          <Tooltip key={id} side="left" content={locked ? 'A worker keeps its agent.' : name}>
+          <Tooltip key={id} side="left" content={locked ? t('A worker keeps its agent.') : name}>
             {/* aria-disabled: a disabled button gets no pointer events, and then the tooltip does not show. */}
             <button type="button" aria-label={name} aria-pressed={id === shown.id} aria-disabled={locked || undefined}
               onClick={() => { if (!locked && id !== shown.id) onProvider?.(id); }}
@@ -220,7 +221,7 @@ function Models({ provider, list, models, model, disabled, onModel }: Pick<Model
   const current = findModel(model, models);
   // The model in use is always listed, even when the list of the agent does not name it.
   const options = models && model && !current
-    ? [{ value: model, display_name: modelLabel(model), description: 'Current model' }, ...models] : models ?? [];
+    ? [{ value: model, display_name: modelLabel(model), description: t('Current model') }, ...models] : models ?? [];
   const selected = current?.value ?? model;
   const defaultValue = findModel(list?.data?.default_model, models)?.value;
   const query = search.trim().toLowerCase();
@@ -251,12 +252,12 @@ function Models({ provider, list, models, model, disabled, onModel }: Pick<Model
     <div className="flex w-72 min-w-0 flex-col">
       <div className={HEADER}>
         <Search aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-        <input role="combobox" aria-label="Search models" aria-autocomplete="list" aria-expanded={shown.length > 0} aria-controls={id}
-          aria-activedescendant={activeId} autoComplete="off" autoFocus placeholder="Search models…" value={search}
+        <input role="combobox" aria-label={t('Search models')} aria-autocomplete="list" aria-expanded={shown.length > 0} aria-controls={id}
+          aria-activedescendant={activeId} autoComplete="off" autoFocus placeholder={t('Search models…')} value={search}
           onChange={(event) => { setSearch(event.target.value); setActive(undefined); }} onKeyDown={onKeyDown}
           className="min-w-0 flex-1 bg-transparent placeholder:text-muted-foreground focus:outline-none" />
       </div>
-      <ul id={id} role="listbox" aria-label="Models" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain p-1.5">
+      <ul id={id} role="listbox" aria-label={t('Models')} className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain p-1.5">
         {shown.map((option, index) => (
           <li key={option.value} id={`${id}-${index}`} role="option" aria-selected={option.value === selected} aria-disabled={disabled || undefined} title={option.description || undefined}
             onMouseDown={(event) => event.preventDefault()} onClick={() => pick(option)}
@@ -264,22 +265,22 @@ function Models({ provider, list, models, model, disabled, onModel }: Pick<Model
               index === at && option.value !== selected && 'bg-accent')}>
             <span aria-hidden="true" className="flex shrink-0"><EngineIcon engine={provider.engine} provider={provider.id} tooltip={false} className="size-4" /></span>
             <span className="min-w-0 truncate">{option.display_name}</span>
-            {provider.models.favorites.includes(option.value) && <Star aria-label="Favorite" className="size-3 shrink-0 fill-current" />}
+            {provider.models.favorites.includes(option.value) && <Star aria-label={t('Favorite')} className="size-3 shrink-0 fill-current" />}
             {option.value === selected && <Check aria-hidden="true" className="size-3.5 shrink-0" />}
             <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-              {option.value === defaultValue && 'Default'}
-              {option.fast_tier && <Zap aria-label="Has a fast mode" className="size-3" />}
+              {option.value === defaultValue && t('Default')}
+              {option.fast_tier && <Zap aria-label={t('Has a fast mode')} className="size-3" />}
             </span>
           </li>
         ))}
       </ul>
       {list?.isError ? (
         <div className="flex items-start gap-2 p-3 text-xs text-muted-foreground">
-          <span role="alert" className="min-w-0 flex-1 break-words">Couldn't load models: {errMsg(list.error)}</span>
-          <Button variant="outline" size="xs" disabled={list.isFetching} onClick={() => void list.refetch()}>Retry</Button>
+          <span role="alert" className="min-w-0 flex-1 break-words">{t("Couldn't load models: {error}", { error: errMsg(list.error) })}</span>
+          <Button variant="outline" size="xs" disabled={list.isFetching} onClick={() => void list.refetch()}>{t('Retry')}</Button>
         </div>
       ) : shown.length === 0 && (
-        <p role="status" className="p-3 text-xs text-muted-foreground">{list?.isLoading ? 'Loading models…' : 'No models found'}</p>
+        <p role="status" className="p-3 text-xs text-muted-foreground">{list?.isLoading ? t('Loading models…') : t('No models found')}</p>
       )}
     </div>
   );

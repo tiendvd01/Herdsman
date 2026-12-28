@@ -4,6 +4,7 @@ import { ProjectIcon } from '@/components/project/ProjectsView';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription } from '@/components/ui/empty';
 import type { Project } from '@/lib/types';
+import { t } from '@/lib/i18n';
 
 interface Props {
   projects: Project[];
@@ -27,25 +28,25 @@ export function ProjectPickerSidebar({ projects, selectedId, globalId, pending, 
 
   return (
     <SidebarLayout className="mr-2 w-57 px-0">
-      <div className="flex h-panel-bar shrink-0 items-center px-4 text-sm font-semibold">Projects</div>
-      <nav aria-label="Select project" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-2">
+      <div className="flex h-panel-bar shrink-0 items-center px-4 text-sm font-semibold">{t('Projects')}</div>
+      <nav aria-label={t('Select project')} className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-2">
         {globalId !== undefined && (
           <Button size="sm" variant="ghost"
             aria-current={selectedId === globalId ? 'true' : undefined}
             className={row} onClick={() => onSelect(globalId)}>
             <span className="grid size-5 shrink-0 place-items-center"><Globe aria-hidden="true" /></span>
-            Global
+            {t('Global')}
           </Button>
         )}
-        {pending && <p role="status" className="px-2 py-6 text-center text-xs text-muted-foreground">Loading projects…</p>}
+        {pending && <p role="status" className="px-2 py-6 text-center text-xs text-muted-foreground">{t('Loading projects…')}</p>}
         {onRetry && (
           <div className="flex shrink-0 flex-col items-center gap-2 px-2 py-6">
-            <p role="alert" className="text-xs">Could not load projects.</p>
-            <Button variant="outline" size="xs" onClick={onRetry}>Retry</Button>
+            <p role="alert" className="text-xs">{t('Could not load projects.')}</p>
+            <Button variant="outline" size="xs" onClick={onRetry}>{t('Retry')}</Button>
           </div>
         )}
         {!pending && !onRetry && projects.length === 0 && (
-          <Empty><EmptyDescription>No projects yet.</EmptyDescription></Empty>
+          <Empty><EmptyDescription>{t('No projects yet.')}</EmptyDescription></Empty>
         )}
         {projects.map((project) => (
           <Button key={project.id} size="sm" variant="ghost"

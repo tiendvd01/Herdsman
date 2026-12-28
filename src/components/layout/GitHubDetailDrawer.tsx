@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import { useDrawerWidth } from './useDrawerWidth';
+import { t } from '@/lib/i18n';
 
 interface GitHubDetailDrawerProps {
   kind: 'Pull request' | 'Issue';
@@ -21,7 +22,7 @@ export function GitHubDetailDrawer({ kind, itemKey, headingRef, triggerRef, fall
   const [closingContent, setClosingContent] = useState<ReactNode>(null);
   const displayed = itemKey ? children : closingContent;
   const visible = displayed != null;
-  const { area, width, covers, expanded, setExpanded, resizeHandle, expandButton } = useDrawerWidth(`${kind.toLowerCase()} details`, visible);
+  const { area, width, covers, expanded, setExpanded, resizeHandle, expandButton } = useDrawerWidth(t('{kind} details', { kind: kind.toLowerCase() }), visible);
 
   useLayoutEffect(() => {
     if (!itemKey) return;
@@ -73,10 +74,10 @@ export function GitHubDetailDrawer({ kind, itemKey, headingRef, triggerRef, fall
             }}>
             {itemKey && resizeHandle}
             <div className="flex h-panel-bar shrink-0 items-center justify-between gap-2 px-4 sm:px-6">
-              <DialogTitle className="sr-only">{kind} details</DialogTitle>
+              <DialogTitle className="sr-only">{t('{kind} details', { kind })}</DialogTitle>
               <DialogClose asChild>
                 <Button variant="ghost" size="sm" className="-ml-3">
-                  <ArrowLeft aria-hidden="true" data-icon="inline-start" />Back to list
+                  <ArrowLeft aria-hidden="true" data-icon="inline-start" />{t('Back to list')}
                 </Button>
               </DialogClose>
               {expandButton}

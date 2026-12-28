@@ -7,6 +7,7 @@ import { errMsg } from '@/lib/api';
 import { IS_MAC } from '@/lib/platform';
 import { reviewFiles } from './usePanelStore';
 import { useUiStore } from './useUiStore';
+import { t } from '@/lib/i18n';
 
 interface UpdateState {
   /** `latest` once a check found nothing newer. */
@@ -39,7 +40,7 @@ export async function checkForUpdate() {
   // The user already knows of this version, and its download may have failed.
   if (!update || update.version === known?.version) return;
   if (useUiStore.getState().autoUpdate) await downloadUpdate();
-  else toast(`Herdsman v${update.version} is available.`, 'info', { label: 'Update', run: () => void downloadUpdate() });
+  else toast(t('Herdsman v{version} is available.', { version: update.version }), 'info', { label: t('Update'), run: () => void downloadUpdate() });
 }
 
 export async function downloadUpdate() {
@@ -49,10 +50,10 @@ export async function downloadUpdate() {
   try {
     await update.download(undefined, { timeout: 10 * 60_000 });
     set({ step: 'ready' });
-    toast(`Herdsman v${update.version} is ready to install.`, 'info', { label: 'Restart to Update', run: restartToUpdate });
+    toast(t('Herdsman v{version} is ready to install.', { version: update.version }), 'info', { label: t('Restart to Update'), run: restartToUpdate });
   } catch (error) {
     set({ step: 'available', error: errMsg(error) });
-    toast(`Could not download Herdsman v${update.version}: ${errMsg(error)}`, 'error');
+    toast(t('Could not download Herdsman v{version}: {error}', { version: update.version, error: errMsg(error) }), 'error');
   }
 }
 

@@ -2,6 +2,7 @@ import { Prec } from '@codemirror/state';
 import { closeHoverTooltips, EditorView, hoverTooltip, keymap, tooltips } from '@codemirror/view';
 import { api, errMsg } from '@/lib/api';
 import type { FolderRef } from '@/lib/types';
+import { t } from '@/lib/i18n';
 
 export function editorHover(folder: FolderRef, path: string, text: string,
   setStatus: (status: string | null) => void) {
@@ -9,7 +10,7 @@ export function editorHover(folder: FolderRef, path: string, text: string,
   let disposed = false;
   let revision = 0;
   let available = false;
-  setStatus('Starting type hover…');
+  setStatus(t('Starting type hover…'));
   const opening = Promise.resolve().then(() => api.editorLspOpen(session, folder, path, text)).then(() => {
     available = true;
     if (!disposed) setStatus(null);

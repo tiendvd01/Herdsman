@@ -3,6 +3,7 @@ import { useProjectActions } from '@/lib/queries';
 import type { Folder } from '@/lib/types';
 import { usePanelStore } from '@/stores/usePanelStore';
 import { DetailsBlock, DetailsRow, leaveDetails } from './DetailsBlock';
+import { t } from '@/lib/i18n';
 
 /** The terminals of the folder that belong to none of the actions of the project. */
 export function DetailsTerminals({ projectId, folder }: { projectId: string; folder: Folder }) {
@@ -11,7 +12,7 @@ export function DetailsTerminals({ projectId, folder }: { projectId: string; fol
   const others = terminals.filter(({ labels }) => !actions?.some(({ id }) => id === labels?.['herdsman.action']));
   if (!actions || !others.length) return null;
   return (
-    <DetailsBlock title="Terminals">
+    <DetailsBlock title={t('Terminals')}>
       <ul>
         {others.map((terminal) => {
           const state = actionState(terminal);
@@ -21,7 +22,7 @@ export function DetailsTerminals({ projectId, folder }: { projectId: string; fol
                 <ActionState terminals={[terminal]} />
                 <span className="min-w-0 flex-1 truncate text-left">{terminal.name}</span>
                 {/* The robot already says it to screen readers. */}
-                {state && <span aria-hidden="true" className="text-xs text-muted-foreground">{state === 'error' ? 'Failed' : 'Running'}</span>}
+                {state && <span aria-hidden="true" className="text-xs text-muted-foreground">{state === 'error' ? t('Failed') : t('Running')}</span>}
               </DetailsRow>
             </li>
           );

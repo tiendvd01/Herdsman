@@ -10,6 +10,7 @@ import { readCitations, withCitations, type Citation } from '@/lib/citations';
 import type { ImageSelection } from '@/components/conversation/ImagePreview';
 import type { PromptQueueAction } from '@/lib/api';
 import type { PromptQueue as Queue } from '@/lib/types';
+import { t, translated } from '@/lib/i18n';
 
 export function PromptQueue({ queue, shown, sessionId, blocked, updating, ended, updateQueue, onSelect }: {
   queue: Queue;
@@ -31,12 +32,12 @@ export function PromptQueue({ queue, shown, sessionId, blocked, updating, ended,
   const unconfirmed = head?.state === 'uncertain';
 
   return (
-    <Trace role="region" aria-label="Message queue" className="glass rounded-3xl px-4 py-2">
+    <Trace role="region" aria-label={t('Message queue')} className="glass rounded-3xl px-4 py-2">
       <details className="group/queue hs-opens" data-slot="trace-collapsible">
         <summary className="w-fit cursor-pointer list-none rounded-md focus-visible:ring-2 focus-visible:ring-ring">
           <TraceLine>
             <TraceIcon><ListTodo /></TraceIcon>
-            <TraceTitle role="status">{entries.length} queued{unconfirmed ? ' · Delivery unconfirmed' : queue.reason ? ' · Paused' : ''}</TraceTitle>
+            <TraceTitle role="status">{t('{count} queued', { count: entries.length })}{unconfirmed ? t(' · Delivery unconfirmed') : queue.reason ? t(' · Paused') : ''}</TraceTitle>
             <TraceIcon><ChevronDown className="group-open/queue:rotate-180" /></TraceIcon>
           </TraceLine>
         </summary>
@@ -45,10 +46,10 @@ export function PromptQueue({ queue, shown, sessionId, blocked, updating, ended,
             <Button size="sm" variant="outline" className="self-start"
               disabled={blocked || head?.state !== 'waiting'}
               onClick={() => void updateQueue({ kind: 'resume' })}>
-              Resume queue
+              {t('Resume queue')}
             </Button>
           )}
-          {queue.reason && <p className="mt-1 text-xs text-muted-foreground">{queue.reason}</p>}
+          {queue.reason && <p className="mt-1 text-xs text-muted-foreground">{translated(queue.reason)}</p>}
           <ol className="mt-1 flex max-h-40 flex-col gap-1 overflow-y-auto">
             {entries.map((entry, index) => {
               const editable = entry.state === 'waiting';
@@ -65,16 +66,16 @@ export function PromptQueue({ queue, shown, sessionId, blocked, updating, ended,
                   <div className="flex items-center gap-2">
                     <span className="min-w-0 flex-1 truncate text-sm text-content" title={message.text}>
                       {message.text}
-                      {cited > 0 && <span className="text-muted-foreground">{message.text && ' · '}{cited} citation{cited === 1 ? '' : 's'}</span>}
+                      {cited > 0 && <span className="text-muted-foreground">{message.text && ' · '}{cited === 1 ? t('1 citation') : t('{count} citations', { count: cited })}</span>}
                     </span>
                     {entry.state !== 'waiting' && (
                       <span className="text-xs text-muted-foreground">
-                        {entry.state === 'dispatching' ? 'Sending…' : 'Delivery unconfirmed'}
+                        {entry.state === 'dispatching' ? t('Sending…') : t('Delivery unconfirmed')}
                       </span>
                     )}
                     {index === 0 && unconfirmed && (
                       <Button size="sm" variant="outline" disabled={blocked} onClick={() => setRetryId(entry.id)}>
-                        Retry
+                        {t('Retry')}
                       </Button>
                     )}
                     {editable && (
@@ -82,25 +83,25 @@ export function PromptQueue({ queue, shown, sessionId, blocked, updating, ended,
                         {/* Herdsman takes its own messages back by ID, which would remove what the user wrote. */}
                         {entry.source !== 'worker' && (
                           <Button size="icon-sm" type="button" variant="muted" disabled={updating || !!editing}
-                            aria-label={`Edit queued message ${index + 1}`} onClick={() => setEdit({ id: entry.id, original: entry.text, ...message })}>
+                            aria-label={t('Edit queued message {index}', { index: index + 1 })} onClick={() => setEdit({ id: entry.id, original: entry.text, ...message })}>
                             <Pencil aria-hidden="true" />
                           </Button>
                         )}
                         <Button size="icon-sm" type="button" variant="muted" disabled={updating || previous?.state !== 'waiting'}
-                          aria-label={`Move queued message ${index + 1} up`}
+                          aria-label={t('Move queued message {index} up', { index: index + 1 })}
                           onClick={() => void updateQueue({ kind: 'move', message_id: entry.id, before_id: previous.id })}>
                           <ArrowUp aria-hidden="true" />
                         </Button>
                         <Button size="icon-sm" type="button" variant="muted" disabled={updating || next?.state !== 'waiting'}
-                          aria-label={`Move queued message ${index + 1} down`}
+                          aria-label={t('Move queued message {index} down', { index: index + 1 })}
                           onClick={() => void updateQueue({ kind: 'move', message_id: entry.id, before_id: entries[index + 2]?.id ?? null })}>
                           <ArrowDown aria-hidden="true" />
                         </Button>
                       </>
                     )}
                     <Button size="icon-sm" variant="muted" disabled={entry.state === 'dispatching' || updating || sentOnResume}
-                      aria-label={`Remove queued message ${index + 1}`}
-                      title={sentOnResume ? 'Herdsman sends this message when the thread is resumed.' : undefined}
+                      aria-label={t('Remove queued message {index}', { index: index + 1 })}
+                      title={sentOnResume ? t('Herdsman sends this message when the thread is resumed.') : undefined}
                       onClick={() => void updateQueue({ kind: 'cancel', message_id: entry.id })}>
                       <X aria-hidden="true" />
                     </Button>
@@ -113,7 +114,7 @@ export function PromptQueue({ queue, shown, sessionId, blocked, updating, ended,
                           {citation.comment && <span className="whitespace-pre-wrap">{citation.comment}</span>}
                         </div>
                       ))}
-                      <textarea aria-label="Queued message text" autoFocus rows={3} value={editing.text}
+                      <textarea aria-label={t('Queued message text')} autoFocus rows={3} value={editing.text}
                         className="w-full rounded-lg bg-code px-2 py-1 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
                         onChange={(event) => setEdit({ ...editing, text: event.target.value })}
                         onKeyDown={(event) => {
@@ -123,14 +124,14 @@ export function PromptQueue({ queue, shown, sessionId, blocked, updating, ended,
                           }
                         }} />
                       <div className="flex justify-end gap-1">
-                        <Button size="sm" type="button" variant="ghost" onClick={() => setEdit(null)}>Cancel</Button>
+                        <Button size="sm" type="button" variant="ghost" onClick={() => setEdit(null)}>{t('Cancel')}</Button>
                         <Button size="sm" type="button" disabled={updating || !edited || edited === editing.original}
                           onClick={async () => {
                             if (edited && await updateQueue({ kind: 'edit', message_id: entry.id, text: edited, expected_text: editing.original })) {
                               setEdit((current) => current?.id === entry.id ? null : current);
                             }
                           }}>
-                          Save
+                          {t('Save')}
                         </Button>
                       </div>
                     </div>
@@ -139,7 +140,7 @@ export function PromptQueue({ queue, shown, sessionId, blocked, updating, ended,
                     <div className="flex flex-wrap gap-1">
                       {entry.attachments.map((image, imageIndex) => (
                         <HistoryAttachment key={image.attachment_id} sessionId={sessionId} image={image}
-                          label={`Queued message ${index + 1} image ${imageIndex + 1}`} onSelect={onSelect} />
+                          label={t('Queued message {index} image {imageIndex}', { index: index + 1, imageIndex: imageIndex + 1 })} onSelect={onSelect} />
                       ))}
                     </div>
                   )}
@@ -152,9 +153,9 @@ export function PromptQueue({ queue, shown, sessionId, blocked, updating, ended,
       <ConfirmDialog
         open={unconfirmed && retryId === head.id}
         onOpenChange={(open) => { if (!open) setRetryId(null); }}
-        title="Retry this message?"
-        description="The agent may have received this message already. Retrying may repeat tool actions, including file changes or commands."
-        confirmLabel="Retry message"
+        title={t('Retry this message?')}
+        description={t('The agent may have received this message already. Retrying may repeat tool actions, including file changes or commands.')}
+        confirmLabel={t('Retry message')}
         busy={blocked}
         onConfirm={() => {
           if (retryId === null) return;

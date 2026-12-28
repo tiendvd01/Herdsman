@@ -38,6 +38,7 @@ import { useUiStore } from '@/stores/useUiStore';
 import { useDueNotes } from '@/components/notes/NoteCard';
 import { NotesView } from '@/components/notes/NotesView';
 import { DashboardView } from '@/components/dashboard/DashboardView';
+import { t } from '@/lib/i18n';
 
 /** The choice on the Memory screen that is no project. */
 const GLOBAL = 'global';
@@ -142,13 +143,13 @@ export function AppShell() {
               {screen === 'processes' && <ProcessManager />}
               {skillsVisible && (
                 <section aria-labelledby="skills-title" className="flex min-h-0 flex-1 flex-col">
-                  <ModuleHeader id="skills-title" title="Skills" />
+                  <ModuleHeader id="skills-title" title={t('Skills')} />
                   <div className="relative flex min-h-0 flex-1 flex-col">
                     <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-2 pb-4">
                       {skillsProjectId ? (
                         <ProjectSkillsSection key={skillsProjectId} projectId={skillsProjectId} />
                       ) : !projectQuery.isPending && !projectQuery.isError && (
-                        <p className="text-sm text-muted-foreground">Add a project in Projects to manage its skills.</p>
+                        <p className="text-sm text-muted-foreground">{t('Add a project in Projects to manage its skills.')}</p>
                       )}
                     </div>
                     {skillsProjectId && <SkillEditor key={skillsProjectId} projectId={skillsProjectId} />}
@@ -157,7 +158,7 @@ export function AppShell() {
               )}
               {memoryVisible && (
                 <section aria-labelledby="memory-title" className="flex min-h-0 flex-1 flex-col">
-                  <ModuleHeader id="memory-title" title="Memory" />
+                  <ModuleHeader id="memory-title" title={t('Memory')} />
                   {!projectQuery.isPending && <MemorySection key={memoryProjectId ?? GLOBAL} projectId={memoryProjectId} />}
                 </section>
               )}
@@ -168,7 +169,7 @@ export function AppShell() {
                     {skillsProjectId ? (
                       <ProjectMcpSection key={skillsProjectId} projectId={skillsProjectId} />
                     ) : !projectQuery.isPending && !projectQuery.isError && (
-                      <p className="text-sm text-muted-foreground">Add a project in Projects to manage its MCP servers.</p>
+                      <p className="text-sm text-muted-foreground">{t('Add a project in Projects to manage its MCP servers.')}</p>
                     )}
                   </div>
                 </section>

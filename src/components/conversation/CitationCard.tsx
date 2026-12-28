@@ -1,6 +1,7 @@
 import { MessagesSquare, Quote } from 'lucide-react';
 import { SIDE_CHAT, type Citation } from '@/lib/citations';
 import { cn } from '@/lib/utils';
+import { t } from '@/lib/i18n';
 
 export const citationIcon = ({ author }: Citation) => author === SIDE_CHAT ? MessagesSquare : Quote;
 
@@ -22,7 +23,7 @@ export function CitationCard({ citation, onJump, className }: { citation: Citati
   );
   const box = cn('flex w-full min-w-0 flex-col gap-0.5 rounded-lg bg-foreground/5 px-2 py-1.5 text-left text-sm whitespace-normal', className);
   return onJump ? (
-    <button type="button" data-find-ignore="" title="Go to the passage" onClick={onJump}
+    <button type="button" data-find-ignore="" title={t('Go to the passage')} onClick={onJump}
       className={cn(box, 'cursor-pointer hover:bg-foreground/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring')}>
       {body}
     </button>

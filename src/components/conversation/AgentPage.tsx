@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils';
 import { useUiStore } from '@/stores/useUiStore';
 import { cssVars } from '@/theme/resolve';
 import { openWeb } from './WebLink';
+import { t } from '@/lib/i18n';
 
 /** Heights that pages had, so that the conversation does not jump when one comes back into view. */
 const heights = new Map<string, number>();
@@ -58,11 +59,11 @@ function PageFrame({ title, page, height, className, onHeight, onEscape }: {
   if (held) {
     return (
       <div data-find-ignore="" className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm text-muted-foreground">
-        <span className="flex-1">This page did not finish loading the last time.</span>
+        <span className="flex-1">{t('This page did not finish loading the last time.')}</span>
         <Button variant="outline" size="xs" onClick={() => {
           unfinished.delete(loading);
           setHeld(false);
-        }}>Load page</Button>
+        }}>{t('Load page')}</Button>
       </div>
     );
   }
@@ -86,7 +87,7 @@ export function AgentPage({ title, page }: { title: string; page: string }) {
         <span className="min-w-0 truncate">{title}</span>
         <Dialog open={full} onOpenChange={setFull}>
           <DialogTrigger asChild>
-            <Button variant="muted" size="icon-sm" aria-label="Open full screen" title="Open full screen"><Maximize2 /></Button>
+            <Button variant="muted" size="icon-sm" aria-label={t('Open full screen')} title={t('Open full screen')}><Maximize2 /></Button>
           </DialogTrigger>
           <DialogContent className="h-full w-[min(1400px,calc(100%-32px))]" bodyClassName="flex-1 gap-3 p-4">
             <DialogHeader title={title} />

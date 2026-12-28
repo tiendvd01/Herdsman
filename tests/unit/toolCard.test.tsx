@@ -84,6 +84,16 @@ it.each([
   expect(screen.getByLabelText('Shell command').textContent).toBe(input.command);
 });
 
+it('colours a command by its syntax in the row and in the details, and keeps its text', async () => {
+  const command = 'cd /work/app; rg -n "foo" src |\n  head -5';
+  openTool('Bash', { command });
+  const details = screen.getByLabelText('Shell command');
+  const quoted = await screen.findAllByText('"foo"');
+  expect(quoted.map((token) => token.style.color)).toEqual(['var(--syntax-string)', 'var(--syntax-string)']);
+  expect(details.contains(quoted[0])).toBe(false);
+  expect(details.textContent).toBe(command);
+});
+
 it('shows what goes into a tool and what comes out in the code size of the settings', () => {
   render(<ToolCard item={{
     kind: 'tool', key: '1', tool_use_id: 'one', tool: 'Grep', input: { pattern: 'x' }, steps: 0, ts: 1,

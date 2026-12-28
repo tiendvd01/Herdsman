@@ -1,4 +1,5 @@
-// To Markdown, <details> is raw HTML, which the app never shows. This turns it into a block that holds the Markdown between its tags.
+
+import { t } from '@/lib/i18n';// To Markdown, <details> is raw HTML, which the app never shows. This turns it into a block that holds the Markdown between its tags.
 type Node = { type: string; value?: string; children?: Node[]; data?: { hName: string; hProperties?: { open: boolean } } };
 
 const TAG = /<details\b([^>]*)>|<summary\b[^>]*>([\s\S]*?)<\/summary>|<\/details>/gi;
@@ -33,7 +34,7 @@ export function remarkDetails() {
         addWords(index);
         from = index + tag.length;
         if (attributes !== undefined) {
-          const children: Node[] = [{ type: 'summary', data: { hName: 'summary' }, children: [{ type: 'text', value: 'Details' }] }];
+          const children: Node[] = [{ type: 'summary', data: { hName: 'summary' }, children: [{ type: 'text', value: t('Details') }] }];
           add({ type: 'details', data: { hName: 'details', hProperties: { open: /\bopen\b/i.test(attributes) } }, children });
           open.push(children);
         } else if (open.length > 1) {

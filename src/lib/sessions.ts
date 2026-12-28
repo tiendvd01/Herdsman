@@ -6,15 +6,16 @@ import { newSessionChats, newSessionKey, useUiStore } from '@/stores/useUiStore'
 import { api } from './api';
 import { qk, useProjects, useSessionList, useSideChats } from './queries';
 import type { Folder, Session, SessionStatus, Worktree } from './types';
+import { t } from '@/lib/i18n';
 
 /** A session has no title before its first message. */
-export const sessionTitle = ({ title }: Session) => title ?? 'New thread';
+export const sessionTitle = ({ title }: Session) => title ?? t('New thread');
 
 export const folderName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 
 /** Where a session works, as rows and the title line say it: the branch that Git has checked out there now. */
 export function sessionPlace({ work_dir, worktree, branch }: Session, worktrees: Worktree[] = []) {
-  if (!worktree) return 'Project folder';
+  if (!worktree) return t('Project folder');
   const tree = worktrees.find(({ path }) => path === work_dir);
   return (tree ? tree.branch : branch) ?? folderName(work_dir);
 }

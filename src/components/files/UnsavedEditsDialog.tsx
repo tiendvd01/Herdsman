@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader } from '@/components/
 import { errMsg } from '@/lib/api';
 import { refreshSaved } from '@/lib/queries';
 import { isDirty, usePanelStore, type FileTab } from '@/stores/usePanelStore';
+import { t } from '@/lib/i18n';
 
 export function UnsavedEditsDialog() {
   const question = usePanelStore((s) => s.question);
@@ -32,7 +33,7 @@ function Question({ file, view, then }: { file: FileTab; view: string; then: () 
     try {
       await usePanelStore.getState().save(view, file.id);
       refreshSaved(qc, file);
-      if (isDirty(usePanelStore.getState().panels[view]?.tabs.find(({ id }) => id === file.id))) throw new Error(`Save the latest edits to ${file.name} before closing.`);
+      if (isDirty(usePanelStore.getState().panels[view]?.tabs.find(({ id }) => id === file.id))) throw new Error(t('Save the latest edits to {name} before closing.', { name: file.name }));
       goOn();
     } catch (failure) {
       setError(errMsg(failure));
@@ -46,15 +47,15 @@ function Question({ file, view, then }: { file: FileTab; view: string; then: () 
         event.preventDefault();
         if (document.activeElement === document.body && invoker.current instanceof HTMLElement) invoker.current.focus();
       }}>
-        <DialogHeader title={`Save changes to ${file.name}?`} description="Save your changes before closing, or discard them." />
+        <DialogHeader title={t('Save changes to {name}?', { name: file.name })} description={t('Save your changes before closing, or discard them.')} />
         {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : null}
         <DialogFooter>
-          <Button variant="outline" disabled={busy} onClick={cancel}>Cancel</Button>
+          <Button variant="outline" disabled={busy} onClick={cancel}>{t('Cancel')}</Button>
           <Button variant="outline" disabled={busy} onClick={() => {
             usePanelStore.getState().edit(view, file.id, file.document!.text);
             goOn();
-          }}>Discard</Button>
-          <Button disabled={busy} onClick={() => void save()}>{busy ? 'Saving…' : 'Save'}</Button>
+          }}>{t('Discard')}</Button>
+          <Button disabled={busy} onClick={() => void save()}>{busy ? t('Saving…') : t('Save')}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

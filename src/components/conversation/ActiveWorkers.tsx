@@ -24,6 +24,7 @@ import { tabOnView, usePanelStore } from '@/stores/usePanelStore';
 import { useProvider } from '@/stores/useProviderStore';
 import { AttentionChip } from './WaitingSideChats';
 import { OpenWorkerItems, useOpenWorker, workerStatusLabel } from './WorkerActivity';
+import { t } from '@/lib/i18n';
 
 const dot: Partial<Record<OrchestrationWorker['state'], SessionStatus>> = {
   blocked: 'blocked', disconnected: 'error', awaiting_report: 'idle',
@@ -39,7 +40,7 @@ function Elapsed({ since }: { since: number }) {
 /** `workers`: only those that have not ended. */
 export function ActiveWorkers({ sessionId, workers }: { sessionId: string; workers: OrchestrationWorker[] }) {
   return (
-    <ul aria-label="Active workers" className="divide-y divide-border">
+    <ul aria-label={t('Active workers')} className="divide-y divide-border">
       {workers.map((worker) => <ActiveWorker key={worker.id} sessionId={sessionId} worker={worker} />)}
     </ul>
   );
@@ -87,7 +88,7 @@ function ActiveWorker({ sessionId, worker }: { sessionId: string; worker: Orches
     onSuccess: (_, sent) => {
       // The list can have moved while this was sent, and the user can write the next one there.
       if (useFollowUps.getState()[id]?.id === sent.id) closeDraft();
-      toast(`Message sent to “${title}”.`);
+      toast(t('Message sent to “{title}”.', { title }));
     },
   });
   const stop = useMutation({
@@ -103,36 +104,36 @@ function ActiveWorker({ sessionId, worker }: { sessionId: string; worker: Orches
     <li className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2 py-1.5 data-menu-open:bg-accent appear">
       <StatusDot status={dot[state] ?? 'working'} label="" className="size-5" />
       {workerSession ? (
-        <button type="button" title={`${title}\nOpen beside`} disabled={open.isPending} onClick={() => open.mutate('beside')}
+        <button type="button" title={t('{title}\nOpen beside', { title })} disabled={open.isPending} onClick={() => open.mutate('beside')}
           className="order-1 flex-1 cursor-pointer truncate rounded-sm text-left text-sm font-semibold hover:underline hover:underline-offset-2 focus-visible:outline-offset-1">
           {title}
         </button>
       ) : <span className="order-1 flex-1 truncate text-sm font-semibold" title={title}>{title}</span>}
       <span className="order-3 basis-full pl-7 text-xs text-muted-foreground">
         {name}{worker.model && ` · ${formatModel(worker.model)}`}{' · '}
-        <span className={cn('whitespace-nowrap', state === 'blocked' && 'font-semibold text-st-blocked', state === 'disconnected' && 'font-semibold text-st-error')}>{workerStatusLabel[state]}</span>
+        <span className={cn('whitespace-nowrap', state === 'blocked' && 'font-semibold text-st-blocked', state === 'disconnected' && 'font-semibold text-st-error')}>{t(workerStatusLabel[state])}</span>
         {worker.started_at !== null && <Elapsed since={worker.started_at} />}
       </span>
       {worker.note && <p className="order-4 basis-full truncate pl-7 text-xs text-muted-foreground" title={worker.note}>{worker.note}</p>}
       <div className="order-2 -mr-1 flex shrink-0 gap-1 [&>button]:px-1">
         {started && workerSession && (
-          <Tooltip content="Send a follow-up">
-            <Button ref={messageButton} size="xs" variant="ghost" aria-expanded={writing} aria-label={`Message ${title}`}
+          <Tooltip content={t('Send a follow-up')}>
+            <Button ref={messageButton} size="xs" variant="ghost" aria-expanded={writing} aria-label={t('Message {title}', { title })}
               onClick={draft ? closeDraft : writeDraft}>
               <MessageSquare aria-hidden="true" />
             </Button>
           </Tooltip>
         )}
         {workerSession && (
-          <Tooltip content="Open as thread">
-            <Button size="xs" variant="ghost" aria-label={`Open ${title}`} disabled={open.isPending} onClick={() => open.mutate('thread')}>
+          <Tooltip content={t('Open as thread')}>
+            <Button size="xs" variant="ghost" aria-label={t('Open {title}', { title })} disabled={open.isPending} onClick={() => open.mutate('thread')}>
               <ArrowUpRight aria-hidden="true" />
             </Button>
           </Tooltip>
         )}
         {started && (
-          <Tooltip content="Stop worker">
-            <Button size="xs" variant="ghost" aria-label={`Stop ${title}`}
+          <Tooltip content={t('Stop worker')}>
+            <Button size="xs" variant="ghost" aria-label={t('Stop {title}', { title })}
               disabled={stop.isPending} onClick={() => setConfirming(true)}>
               <Square aria-hidden="true" />
             </Button>
@@ -149,29 +150,29 @@ function ActiveWorker({ sessionId, worker }: { sessionId: string; worker: Orches
           closeDraft();
         }}>
           {/* Sending unchanged text again keeps its ID, so the worker cannot receive it twice. */}
-          <Input ref={input} className="h-8 min-w-40 flex-1" aria-label={`Message to ${title}`} placeholder="Send a follow-up…"
+          <Input ref={input} className="h-8 min-w-40 flex-1" aria-label={t('Message to {title}', { title })} placeholder={t('Send a follow-up…')}
             value={draft.text} readOnly={send.isPending}
             onChange={(event) => setDraft({ id: crypto.randomUUID(), text: event.target.value })} />
-          <Button type="submit" size="sm" disabled={!draft.text.trim() || send.isPending}>{send.isPending ? 'Sending…' : 'Send'}</Button>
-          <Button size="sm" variant="ghost" onClick={closeDraft}>Cancel</Button>
+          <Button type="submit" size="sm" disabled={!draft.text.trim() || send.isPending}>{send.isPending ? t('Sending…') : t('Send')}</Button>
+          <Button size="sm" variant="ghost" onClick={closeDraft}>{t('Cancel')}</Button>
           {send.error && <p role="alert" className="basis-full text-xs text-destructive">{errMsg(send.error)}</p>}
         </form>
       )}
       <ConfirmDialog open={confirming} onOpenChange={(next) => { if (!stop.isPending) setConfirming(next); }}
-        title={`Stop “${title}”?`}
-        description="This ends the worker and the background tasks it started. Its worktree, branch and files are kept."
-        destructive confirmLabel="Stop worker" busy={stop.isPending} onConfirm={() => stop.mutate()} />
+        title={t('Stop “{title}”?', { title })}
+        description={t('This ends the worker and the background tasks it started. Its worktree, branch and files are kept.')}
+        destructive confirmLabel={t('Stop worker')} busy={stop.isPending} onConfirm={() => stop.mutate()} />
     </li>
   );
   if (!workerSession || !started) return row;
   return (
-    <SidebarContextMenu label={`Options for worker ${title}`} row={row} onClosed={onMenuClosed}>
+    <SidebarContextMenu label={t('Options for worker {title}', { title })} row={row} onClosed={onMenuClosed}>
       <DropdownMenuGroup>
-        <DropdownMenuItem onSelect={() => { followUpChosen.current = true; }}>Send a follow-up</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => { followUpChosen.current = true; }}>{t('Send a follow-up')}</DropdownMenuItem>
         <OpenWorkerItems open={open} />
       </DropdownMenuGroup>
       <DropdownMenuSeparator />
-      <DropdownMenuItem destructive disabled={stop.isPending} onSelect={() => setConfirming(true)}>Stop worker</DropdownMenuItem>
+      <DropdownMenuItem destructive disabled={stop.isPending} onSelect={() => setConfirming(true)}>{t('Stop worker')}</DropdownMenuItem>
     </SidebarContextMenu>
   );
 }
@@ -187,7 +188,7 @@ export function StuckWorkers({ sessionId, workers }: { sessionId: string; worker
   const [{ state }] = stuck;
   return (
     <AttentionChip status={dot[state]!} onClick={() => open.mutate('beside')}>
-      {stuck.length > 1 ? `${stuck.length} workers need you` : state === 'disconnected' ? 'A worker is disconnected' : 'A worker stopped without a report'}
+      {stuck.length > 1 ? t('{count} workers need you', { count: stuck.length }) : state === 'disconnected' ? t('A worker is disconnected') : t('A worker stopped without a report')}
     </AttentionChip>
   );
 }
@@ -212,8 +213,8 @@ export function CoordinatorCrumb({ sessionId }: { sessionId: string }) {
   if (!data) return null;
   const title = sessionTitle(data);
   return (
-    <nav aria-label="Breadcrumb" className="flex min-w-16 max-w-[40%] shrink-[4] items-center gap-1 text-muted-foreground">
-      <button type="button" title={`Back to “${title}”`} disabled={back.isPending} onClick={() => back.mutate()}
+    <nav aria-label={t('Breadcrumb')} className="flex min-w-16 max-w-[40%] shrink-[4] items-center gap-1 text-muted-foreground">
+      <button type="button" title={t('Back to “{title}”', { title })} disabled={back.isPending} onClick={() => back.mutate()}
         className="min-w-0 cursor-pointer truncate rounded-sm text-sm font-medium hover:text-foreground hover:underline hover:underline-offset-4 focus-visible:outline-offset-1">
         {title}
       </button>

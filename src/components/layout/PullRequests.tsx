@@ -22,6 +22,7 @@ import { PullRequestStatusChip, pullRequestDetailKey, type TimelineStart } from 
 import { PullRequestAuthor, PullRequestDetails, pullRequestProgress, type PullRequest } from './PullRequestDetails';
 import { PULL_COLOR } from './pullState';
 import { useInbox, useInboxRead } from './useInbox';
+import { t, translated } from '@/lib/i18n';
 
 /** A repository as one account reads it. */
 function sourceKey({ account, repository }: { account?: string; repository?: string }) {
@@ -77,7 +78,7 @@ export async function openOriginal(repository: string, number: number) {
 
 const inboxName = 'pull-request-inbox';
 const notifyUpdate = ({ reason, repository, number, title, threadId }: PullRequestUpdate) =>
-  api.notify(`Pull request · ${reasons[reason].label}`, `${repository} #${number} · ${title}`, false, undefined, { pullThread: threadId });
+  api.notify(t('Pull request · {label}', { label: t(reasons[reason].label) }), `${repository} #${number} · ${title}`, false, undefined, { pullThread: threadId });
 
 /** What the Timeline of a pull request starts at. An assignment and a mention in the description are not in it. */
 function startOf({ reason, commentId, unread, lastReadAt, actedAt }: PullRequestUpdate, isUnread: boolean): TimelineStart | undefined {
@@ -171,7 +172,7 @@ export function usePullRequests() {
       setProjectFilter(allProjects);
       setView('overview');
       const project = projectOf(pullToOpen.repository);
-      if (project) openDetail(project.id, { ...pullToOpen, title: `Pull request #${pullToOpen.number}` }, 'overview');
+      if (project) openDetail(project.id, { ...pullToOpen, title: t('Pull request #{number}', { number: pullToOpen.number }) }, 'overview');
       return;
     }
     if (!inbox.data) return;
@@ -211,17 +212,15 @@ export function usePullRequests() {
 type Tracker = ReturnType<typeof usePullRequests>;
 
 const empty = {
-  overview: 'No open pull requests to track.',
-  authored: 'No open pull requests authored by you.',
-  requested: 'No pull requests awaiting your review.',
-  inbox: 'No news in your pull requests in the last 30 days.',
-};
+  overview: { Open: 'No open pull requests to track.', Merged: 'No merged pull requests to track.', Closed: 'No closed pull requests to track.' },
+  authored: { Open: 'No open pull requests authored by you.', Merged: 'No merged pull requests authored by you.', Closed: 'No closed pull requests authored by you.' },
+} as const;
 
 const pullStates = ['Open', 'Merged', 'Closed'] as const;
 type PullState = typeof pullStates[number];
 
 function messageFor(error: string, stale?: boolean) {
-  return stale ? `Showing last known data. ${error}` : error;
+  return stale ? t('Showing last known data. {error}', { error }) : error;
 }
 
 interface Row {
@@ -333,18 +332,18 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
 
   return (
     <TooltipProvider delayDuration={300}>
-      <GitHubListLayout kind="Pull request" titleId="pull-requests-title" title="Pull Requests"
+      <GitHubListLayout kind="Pull request" titleId="pull-requests-title" title={t('Pull Requests')}
         views={views.map((item) => ({ ...item, count: counts[item.key], attention: item.key === 'requested' }))}
         view={view} onViewChange={tracker.selectView} scrollRef={scroll}
         toolbar={<>
           {projectOptions.length > 0 && (
             <Select value={projectId} onValueChange={tracker.selectProject}>
-              <SelectTrigger aria-label="Filter by project" className="glass w-46 min-w-0 bg-transparent hover:bg-accent">
-                <span className="truncate"><SelectValue>{projectsById.get(projectId)?.name ?? 'All projects'}</SelectValue></span>
+              <SelectTrigger aria-label={t('Filter by project')} className="glass w-46 min-w-0 bg-transparent hover:bg-accent">
+                <span className="truncate"><SelectValue>{projectsById.get(projectId)?.name ?? t('All projects')}</SelectValue></span>
               </SelectTrigger>
               <SelectContent>
                 <SelectGroup>
-                  <SelectItem value={allProjects}>All projects</SelectItem>
+                  <SelectItem value={allProjects}>{t('All projects')}</SelectItem>
                   {projectOptions.map(({ id, name, path }) => (
                     <SelectItem key={id} value={id} title={path} className="h-auto min-h-7 py-1">
                       <span className="min-w-0 wrap-anywhere">
@@ -357,7 +356,7 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
               </SelectContent>
             </Select>
           )}
-          {desktop && <ListSearch ref={searchInput} aria-label="Search pull requests" placeholder="Search pull requests…" value={search} onChange={(event) => setSearch(event.target.value)} />}
+          {desktop && <ListSearch ref={searchInput} aria-label={t('Search pull requests')} placeholder={t('Search pull requests…')} value={search} onChange={(event) => setSearch(event.target.value)} />}
           <RefreshButton busy={tracker.loading} disabled={!desktop} onClick={tracker.refresh} />
         </>}
         drawer={
@@ -386,18 +385,18 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
           {canShowSnapshot && projectLists.length > 0 && (
             <div className="flex min-h-8 flex-wrap items-center gap-2">
               {inbox && <>
-                <ReadFilterButtons label="Read status" value={readFilter} onChange={setReadFilter} />
-                <FilterButtons label="Activity" filters={activities} value={activity} onChange={setActivity} />
+                <ReadFilterButtons label={t('Read status')} value={readFilter} onChange={setReadFilter} />
+                <FilterButtons label={t('Activity')} filters={activities} value={activity} onChange={setActivity} />
               </>}
               {/* Keeps the line, so that the rows do not move when the actions for the selection come. */}
-              {view === 'requested' && <p className="text-xs text-muted-foreground">Open pull requests that wait for your review.</p>}
-              {!inbox && view !== 'requested' && <FilterButtons label="Pull request state" filters={pullStates} value={pullState} onChange={setPullState} />}
-              {!inbox && state !== 'Open' && (rows.length > 0 || term) && <p className="text-xs text-muted-foreground">Only the latest {state.toLowerCase()} pull requests, not all of them.</p>}
+              {view === 'requested' && <p className="text-xs text-muted-foreground">{t('Open pull requests that wait for your review.')}</p>}
+              {!inbox && view !== 'requested' && <FilterButtons label={t('Pull request state')} filters={pullStates} value={pullState} onChange={setPullState} />}
+              {!inbox && state !== 'Open' && (rows.length > 0 || term) && <p className="text-xs text-muted-foreground">{t('Only the latest {state} pull requests, not all of them.', { state: t(state).toLowerCase() })}</p>}
               {chosen.length > 0 && (
-                <div role="group" aria-label="Selected pull request actions" className="ml-auto flex flex-wrap items-center gap-2">
+                <div role="group" aria-label={t('Selected pull request actions')} className="ml-auto flex flex-wrap items-center gap-2">
                   <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold tabular-nums">
-                    <SelectBox label="Select all pull requests" keys={rows.map(({ key }) => key)} selection={selecting} />
-                    {chosen.length} selected
+                    <SelectBox label={t('Select all pull requests')} keys={rows.map(({ key }) => key)} selection={selecting} />
+                    {t('{count} selected', { count: chosen.length })}
                   </label>
                   <Button variant="outline" size="xs" onClick={() => {
                     if (chosenUnread) void read.markRead(chosen);
@@ -405,11 +404,11 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
                     setSelection(new Set());
                   }}>
                     {chosenUnread ? <MailOpen aria-hidden="true" data-icon="inline-start" /> : <Mail aria-hidden="true" data-icon="inline-start" />}
-                    {chosenUnread ? 'Mark as read' : 'Mark as unread'}
+                    {chosenUnread ? t('Mark as read') : t('Mark as unread')}
                   </Button>
                   <AddToChatDialog quiet repository={chosen[0].repository} link={() => chosenLinks.join('\n')} />
                   <Button variant="outline" size="xs" onClick={() => void copyLinks(...chosenLinks)}>
-                    <Copy aria-hidden="true" data-icon="inline-start" />{chosenLinks.length > 1 ? 'Copy links' : 'Copy link'}
+                    <Copy aria-hidden="true" data-icon="inline-start" />{chosenLinks.length > 1 ? t('Copy links') : t('Copy link')}
                   </Button>
                 </div>
               )}
@@ -418,7 +417,7 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
           {tracker.error && <ListError listed={tracker.stale}>{messageFor(tracker.error, tracker.stale)}</ListError>}
           {tracker.projectQuery.isError && (
             <ListError listed={projects.length > 0}>
-              Could not load projects. <Button variant="outline" size="xs" onClick={() => void tracker.projectQuery.refetch()}>Retry</Button>
+              {t('Could not load projects.')} <Button variant="outline" size="xs" onClick={() => void tracker.projectQuery.refetch()}>{t('Retry')}</Button>
             </ListError>
           )}
           {canShowSnapshot && projectLists.map(({ id, name, current }) => current?.error && (
@@ -427,13 +426,14 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
             </Alert>
           ))}
           {inbox && tracker.inbox.isError && <ListError listed={!!tracker.inbox.data}>{errMsg(tracker.inbox.error)}</ListError>}
-          {(waiting || (inbox && tracker.inbox.isLoading)) && <ListLoading listed={rows.length > 0}>Loading pull requests…</ListLoading>}
+          {(waiting || (inbox && tracker.inbox.isLoading)) && <ListLoading listed={rows.length > 0}>{t('Loading pull requests…')}</ListLoading>}
           {(!desktop || (rows.length === 0 && !waiting && !tracker.projectQuery.isError && (projectLists.length === 0 || (loaded && (!inbox || tracker.inbox.data))))) && (
             <ListMessage Icon={GitPullRequest}>
-              {!desktop ? 'Pull requests are available in the desktop app.' :
-                projectLists.length === 0 ? 'Add a project with a GitHub origin to see its pull requests.' :
-                  term || (inbox && (readFilter !== 'All' || activity !== 'Any activity')) ? 'No pull requests match your filters.' :
-                    empty[view].replace('open', state.toLowerCase())}
+              {!desktop ? t('Pull requests are available in the desktop app.') :
+                projectLists.length === 0 ? t('Add a project with a GitHub origin to see its pull requests.') :
+                  term || (inbox && (readFilter !== 'All' || activity !== 'Any activity')) ? t('No pull requests match your filters.') :
+                    view === 'requested' ? t('No pull requests awaiting your review.') : view === 'inbox' ? t('No news in your pull requests in the last 30 days.')
+                      : t(empty[view][state])}
             </ListMessage>
           )}
           {[...cards].map(([card, items]) => (
@@ -446,34 +446,34 @@ export function PullRequestsView({ tracker }: { tracker: Tracker }) {
                 const StateIcon = status?.icon ?? GitPullRequest;
                 const type = inbox && update ? reasons[update.reason] : undefined;
                 return (
-                  <GitHubRow key={key} rowKey={key} name={name} label={`${title} · ${name} · View pull request details`} title={title} unread={unread} selection={selecting}
+                  <GitHubRow key={key} rowKey={key} name={name} label={t('{title} · {name} · View pull request details', { title, name })} title={title} unread={unread} selection={selecting}
                     open={isDetail(row, number) && detail!.projectId === row.projectId}
-                    icon={<StateIcon role="img" aria-label={status?.value ?? 'State not known'} className={cn('size-4 shrink-0', status ? PULL_COLOR[status.value] : 'text-muted-foreground')} />}
+                    icon={<StateIcon role="img" aria-label={translated(status?.value ?? 'State not known')} className={cn('size-4 shrink-0', status ? PULL_COLOR[status.value] : 'text-muted-foreground')} />}
                     onOpen={(trigger) => {
                       detailTrigger.current = trigger;
                       tracker.openDetail(row.projectId, row);
                     }}
                     titleNote={inbox && <span className="font-mono text-xs text-muted-foreground">#{number}</span>}
                     metadata={update && type ? <>
-                      <Badge variant={unread ? type.variant : 'outline'}><type.Icon aria-hidden="true" />{type.label}</Badge>
+                      <Badge variant={unread ? type.variant : 'outline'}><type.Icon aria-hidden="true" />{t(type.label)}</Badge>
                       {update.actor && <span className="flex min-w-0 font-medium text-foreground"><PullRequestAuthor author={update.actor} /></span>}
                       <Ago at={update.actedAt} />
                     </> : pull && <>
                       <span className="font-mono">#{number}</span>
                       {dot}
                       {view !== 'authored' && pull.author && <span className="flex min-w-0 font-medium text-foreground"><PullRequestAuthor author={pull.author} /></span>}
-                      {pull.updatedAt && <span className="mr-1">updated <Ago at={pull.updatedAt} /></span>}
+                      {pull.updatedAt && <span className="mr-1">{t('updated')} <Ago at={pull.updatedAt} /></span>}
                       {progress.map(({ label, ...status }) => {
                         if (status.value === 'No update reported' || status.value === 'Unknown') return null;
-                        return <PullRequestStatusChip key={label} {...status} value={label === 'CI' ? `CI ${status.value.toLowerCase()}` : status.value} />;
+                        return <PullRequestStatusChip key={label} {...status} value={label === 'CI' ? `CI ${translated(status.value).toLowerCase()}` : status.value} />;
                       })}
                     </>}
                     actions={<>
                       <ReadButton unread={unread} name={name} onClick={() => read.toggle(row)} />
-                      <AddToChatDialog repository={row.repository} link={() => linkOf(row)} label={`Add ${name} to chat`} />
+                      <AddToChatDialog repository={row.repository} link={() => linkOf(row)} label={t('Add {name} to chat', { name })} />
                       <CopyGitHubLinkButton url={linkOf(row)} label={name} />
-                      <Tooltip content="Open on GitHub">
-                        <Button variant="muted" size="icon-sm" aria-label={`Open ${name} on GitHub`} onClick={async () => {
+                      <Tooltip content={t('Open on GitHub')}>
+                        <Button variant="muted" size="icon-sm" aria-label={t('Open {name} on GitHub', { name })} onClick={async () => {
                           if (await openOriginal(row.repository, number)) void read.markRead([row]);
                         }}>
                           <ExternalLink aria-hidden="true" />

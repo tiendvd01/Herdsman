@@ -15,6 +15,7 @@ import { qk } from '@/lib/queries';
 import type { Folder } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { usePanelStore } from '@/stores/usePanelStore';
+import { t } from '@/lib/i18n';
 
 interface Row extends ProjectFileEntry {
   depth: number;
@@ -190,7 +191,7 @@ export function FileTree({ folder, view }: { folder: Folder; view: string }) {
   return (
     <>
       <div className="mb-2 flex shrink-0 items-center gap-1">
-        <Input ref={searchInput} className="min-w-0" aria-label="Search files" placeholder="Search files…" value={searchText}
+        <Input ref={searchInput} className="min-w-0" aria-label={t('Search files')} placeholder={t('Search files…')} value={searchText}
           onChange={(event) => {
             setSearchText(event.target.value);
             setSearchFocused('');
@@ -208,7 +209,7 @@ export function FileTree({ folder, view }: { folder: Folder; view: string }) {
               select(rows[0]);
             }
           }} />
-        {searchText && <Button type="button" variant="ghost" size="icon-sm" aria-label="Clear file search" onClick={clearSearch}>
+        {searchText && <Button type="button" variant="ghost" size="icon-sm" aria-label={t('Clear file search')} onClick={clearSearch}>
           <X data-icon="inline-start" />
         </Button>}
       </div>
@@ -216,29 +217,29 @@ export function FileTree({ folder, view }: { folder: Folder; view: string }) {
         <>
           {!searchReady || search.isPending || (search.isError && search.isFetching) ? (
             <p role="status" className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground">
-              <Spinner label="Searching" />Searching files…
+              <Spinner label={t('Searching')} />{t('Searching files…')}
             </p>
           ) : search.isError ? (
             <Alert variant="destructive">
               <AlertCircle />
               <AlertDescription className="flex flex-col items-start gap-2">
                 {errMsg(search.error)}
-                <Button type="button" size="sm" variant="outline" onClick={() => void search.refetch()}>Retry search</Button>
+                <Button type="button" size="sm" variant="outline" onClick={() => void search.refetch()}>{t('Retry search')}</Button>
               </AlertDescription>
             </Alert>
           ) : rows.length === 0 ? (
-            <Empty role="status"><EmptyHeader><EmptyMedia><Search /></EmptyMedia><EmptyDescription>No matching files.</EmptyDescription></EmptyHeader></Empty>
+            <Empty role="status"><EmptyHeader><EmptyMedia><Search /></EmptyMedia><EmptyDescription>{t('No matching files.')}</EmptyDescription></EmptyHeader></Empty>
           ) : null}
         </>
       ) : (
         <>
-          {root.isPending ? <p role="status" className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground"><Spinner className="text-muted-foreground" label="Loading" />Loading files…</p> : null}
+          {root.isPending ? <p role="status" className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground"><Spinner className="text-muted-foreground" label={t('Loading')} />{t('Loading files…')}</p> : null}
           {root.error ? <Alert variant="destructive"><AlertCircle /><AlertDescription>{errMsg(root.error)}</AlertDescription></Alert> : null}
-          {root.data?.length === 0 ? <Empty><EmptyHeader><EmptyMedia><FolderIcon /></EmptyMedia><EmptyDescription>This project has no files.</EmptyDescription></EmptyHeader></Empty> : null}
+          {root.data?.length === 0 ? <Empty><EmptyHeader><EmptyMedia><FolderIcon /></EmptyMedia><EmptyDescription>{t('This project has no files.')}</EmptyDescription></EmptyHeader></Empty> : null}
         </>
       )}
       {rows.length > 0 ? (
-        <div ref={host} role="tree" aria-label={searching ? 'File search results' : 'Project files'} aria-activedescendant={`file-tree-${focusIndex}`}
+        <div ref={host} role="tree" aria-label={searching ? t('File search results') : t('Project files')} aria-activedescendant={`file-tree-${focusIndex}`}
           tabIndex={0} onKeyDown={onKeyDown} className="group/tree min-h-0 flex-1 overflow-auto rounded-lg outline-none">
           <div style={{ height: list.getTotalSize() }} className="relative">
             {list.getVirtualItems().map(({ index, start, size }) => {
@@ -255,7 +256,7 @@ export function FileTree({ folder, view }: { folder: Folder; view: string }) {
                 <Button variant="ghost" size="xs" tabIndex={-1} key={row.path} id={`file-tree-${index}`} role="treeitem"
                   aria-level={row.depth + 1} aria-expanded={row.directory ? open : undefined}
                   aria-selected={row.directory ? undefined : selected}
-                  aria-label={ignored ? `${rowLabel}, Git ignored` : change ? `${rowLabel}, Git status: ${change.label}` : searching ? rowLabel : undefined}
+                  aria-label={ignored ? t('{rowLabel}, Git ignored', { rowLabel }) : change ? t('{rowLabel}, Git status: {label}', { rowLabel, label: change.label }) : searching ? rowLabel : undefined}
                   onClick={() => { host.current?.focus({ preventScroll: true }); select(row); }}
                   style={{ top: start, height: size - 2, paddingLeft: 8 + row.depth * 14 }}
                   className={cn('absolute inset-x-0', fileRow,
@@ -266,7 +267,7 @@ export function FileTree({ folder, view }: { folder: Folder; view: string }) {
                   <span className={cn('min-w-0 truncate text-left', directoryPath ? 'max-w-[55%]' : 'flex-1', ignored && 'text-git-ignored-fg')}>{row.name}</span>
                   {directoryPath && <span className="min-w-0 flex-1 truncate text-left font-normal text-muted-foreground">{directoryPath}</span>}
                   {change ? <span aria-hidden="true" className={cn(gitStatusMarker, change.className)}>{change.marker}</span> : null}
-                  {query?.isPending ? <Spinner label="Loading folder" className="text-muted-foreground" /> : null}
+                  {query?.isPending ? <Spinner label={t('Loading folder')} className="text-muted-foreground" /> : null}
                   {query?.error ? <span role="img" aria-label={errMsg(query.error)} className="text-destructive">!</span> : null}
                 </Button>
               );

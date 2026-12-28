@@ -13,6 +13,7 @@ import { useUiStore } from '@/stores/useUiStore';
 import { PanelReveal } from './PanelReveal';
 import { ResizeHandle } from './ResizeHandle';
 import { SidebarLayout } from './SidebarLayout';
+import { t } from '@/lib/i18n';
 
 export function Sidebar({ pullRequestsByProject }: { pullRequestsByProject?: Record<string, ProjectPulls> }) {
   const paletteKey = effectiveShortcut('palette', useShortcutBindings());
@@ -28,7 +29,7 @@ export function Sidebar({ pullRequestsByProject }: { pullRequestsByProject?: Rec
       <ResizeHandle
         side="left"
         className="right-0"
-        label="Resize sidebar"
+        label={t('Resize sidebar')}
         value={width}
         min={LEFT.min}
         max={leftMax}
@@ -36,7 +37,7 @@ export function Sidebar({ pullRequestsByProject }: { pullRequestsByProject?: Rec
         onReset={() => ui().setSidebarWidth(LEFT.def)}
       />
     }>
-      <SidebarLayout aria-label="Sidebar" className="w-full gap-2 pt-2" onKeyDown={(event) => navigateRows(event, event.currentTarget, '[data-row]')}>
+      <SidebarLayout aria-label={t('Sidebar')} className="w-full gap-2 pt-2" onKeyDown={(event) => navigateRows(event, event.currentTarget, '[data-row]')}>
         <button
           type="button"
           onClick={() => ui().setCmdOpen(true)}
@@ -44,7 +45,7 @@ export function Sidebar({ pullRequestsByProject }: { pullRequestsByProject?: Rec
           className="flex h-8.5 items-center gap-2 shrink-0 rounded-full bg-surface pr-2 pl-3 text-left text-muted-foreground hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Search className="size-4 shrink-0" />
-          <TruncatedText className="flex-1 truncate text-xs">Search conversations, commands…</TruncatedText>
+          <TruncatedText className="flex-1 truncate text-xs">{t('Search conversations, commands…')}</TruncatedText>
           <Kbd>{shortcutLabel(paletteKey)}</Kbd>
         </button>
         {/* PanelReveal does not animate what it starts with, which would also hold for each row that comes later. */}

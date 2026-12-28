@@ -9,6 +9,7 @@ import { pullRequestsQuery } from '@/lib/queries';
 import { cn } from '@/lib/utils';
 import { useUiStore } from '@/stores/useUiStore';
 import { openWeb, WebLink } from './WebLink';
+import { t } from '@/lib/i18n';
 
 /** A link to a comment, a commit or a file of a pull request is not one: only GitHub can go there. */
 const ITEM = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(pull|issues)\/(\d+)\/?$/i;
@@ -48,19 +49,19 @@ function GitHubLink({ url, repository, pull, number, children }: {
   }
 
   return (
-    <SidebarContextMenu label="Link actions" row={(
+    <SidebarContextMenu label={t('Link actions')} row={(
       <span>
         {/* The icon lies in the padding, so that a line cannot end between it and the words. */}
         <WebLink href={url} onOpen={project && open} className="relative rounded-sm bg-secondary py-0.5 pl-6 pr-1 font-medium text-secondary-foreground">
           <Icon aria-hidden="true" className={cn('absolute left-1.5 top-1 size-3.5', state && PULL_COLOR[state.label])} />
           {children}
-          {state && <>{' '}<span data-find-ignore="">· {state.label}</span></>}
+          {state && <>{' '}<span data-find-ignore="">· {t(state.label)}</span></>}
         </WebLink>
       </span>
     )}>
-      {project && <DropdownMenuItem onSelect={open}>Open in Herdsman</DropdownMenuItem>}
-      <DropdownMenuItem onSelect={() => openWeb(url)}>Open on GitHub</DropdownMenuItem>
-      <DropdownMenuItem onSelect={() => void copyLinks(url)}>Copy link</DropdownMenuItem>
+      {project && <DropdownMenuItem onSelect={open}>{t('Open in Herdsman')}</DropdownMenuItem>}
+      <DropdownMenuItem onSelect={() => openWeb(url)}>{t('Open on GitHub')}</DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => void copyLinks(url)}>{t('Copy link')}</DropdownMenuItem>
     </SidebarContextMenu>
   );
 }

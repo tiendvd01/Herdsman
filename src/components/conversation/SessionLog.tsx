@@ -7,6 +7,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { toast } from '@/components/ui/toast';
 import { plainText } from '@/lib/ansi';
 import { api, errMsg } from '@/lib/api';
+import { t } from '@/lib/i18n';
 
 export function SessionLog({ sessionId, terminal }: { sessionId: string; terminal: string | null }) {
   const [exporting, setExporting] = useState(false);
@@ -14,7 +15,7 @@ export function SessionLog({ sessionId, terminal }: { sessionId: string; termina
   async function exportDiagnostics() {
     setExporting(true);
     try {
-      if (await api.sessionExportDiagnostics(sessionId)) toast('Thread diagnostics exported');
+      if (await api.sessionExportDiagnostics(sessionId)) toast(t('Thread diagnostics exported'));
     } catch (e) {
       toast(errMsg(e), 'error');
     } finally {
@@ -25,17 +26,17 @@ export function SessionLog({ sessionId, terminal }: { sessionId: string; termina
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 p-4">
       <Button className="self-end" size="xs" variant="ghost" onClick={exportDiagnostics} disabled={exporting}>
-        <Download /> Export diagnostics
+        <Download /> {t('Export diagnostics')}
       </Button>
       {terminal ? (
         <>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs text-muted-foreground">Terminal in hc, for debugging only</span>
-            <code className="rounded-sm bg-secondary px-2 font-mono text-xs leading-5">hc attach {terminal}</code>
+            <span className="text-xs text-muted-foreground">{t('Terminal in hc, for debugging only')}</span>
+            <code className="rounded-sm bg-secondary px-2 font-mono text-xs leading-5">{t('hc attach {terminal}', { terminal })}</code>
           </div>
           <TerminalView key={terminal} terminal={terminal} />
         </>
-      ) : <p className="text-sm text-muted-foreground">This thread has no terminal in hc yet.</p>}
+      ) : <p className="text-sm text-muted-foreground">{t('This thread has no terminal in hc yet.')}</p>}
     </div>
   );
 }
@@ -47,9 +48,9 @@ function TerminalView({ terminal }: { terminal: string }) {
     const el = ref.current;
     if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 60) el.scrollTop = el.scrollHeight;
   }, [data]);
-  if (data === undefined && isLoading) return <Spinner label="Loading log" />;
+  if (data === undefined && isLoading) return <Spinner label={t('Loading log')} />;
   if (data === undefined && error) return <Alert variant="destructive"><AlertDescription>{errMsg(error)}</AlertDescription></Alert>;
-  if (!data) return <p className="text-sm text-muted-foreground">No terminal output yet.</p>;
+  if (!data) return <p className="text-sm text-muted-foreground">{t('No terminal output yet.')}</p>;
   return (
     <pre
       ref={ref}

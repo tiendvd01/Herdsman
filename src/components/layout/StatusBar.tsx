@@ -11,6 +11,7 @@ import { AccountUsage } from './AccountUsage';
 import { ResourceUsage } from './ResourceUsage';
 import { UpdateButton } from './UpdateButton';
 import { version } from '../../../src-tauri/tauri.conf.json';
+import { t } from '@/lib/i18n';
 
 const divider = <span aria-hidden="true" className="mx-1 h-3.5 w-px shrink-0 bg-border first:hidden" />;
 
@@ -37,20 +38,20 @@ export function StatusBar({ folder }: { folder: Parameters<typeof openInRex>[0] 
   const running = Object.values(statuses).filter(({ state }) => state === 'working').length - inBackground;
   const waiting = Object.values(statuses).filter(({ state }) => state === 'blocked').length;
   const connected = data?.hc_connected;
-  const label = isError ? 'hc status unavailable'
-    : !data ? 'Checking hc…'
-    : connected ? 'hc connected'
-    : data.hc_path ? 'hc not connected'
-    : 'hc not installed';
+  const label = isError ? t('hc status unavailable')
+    : !data ? t('Checking hc…')
+    : connected ? t('hc connected')
+    : data.hc_path ? t('hc not connected')
+    : t('hc not installed');
 
   return (
-    <footer aria-label="App status" className="shrink-0 text-xs text-foreground">
+    <footer aria-label={t('App status')} className="shrink-0 text-xs text-foreground">
       <div className="flex h-9 items-center justify-between gap-3 px-4">
         <div className="flex shrink-0 items-center gap-4">
           <Tooltip side="top" align="start" content={
             <span className="flex flex-col gap-0.5">
               <span className="font-semibold">{label}</span>
-              {data?.hc_version && <span>Version {data.hc_version.replace(/^hc\s+/, '')}</span>}
+              {data?.hc_version && <span>{t('Version {replace}', { replace: data.hc_version.replace(/^hc\s+/, '') })}</span>}
               {data?.hc_path && <span className="break-all">{data.hc_path}</span>}
             </span>
           }>
@@ -63,12 +64,12 @@ export function StatusBar({ folder }: { folder: Parameters<typeof openInRex>[0] 
               <span className="sr-only">{label}</span>
             </span>
           </Tooltip>
-          {connected && !isError && running > 0 && <SessionCount status="working" count={running} text={`${running} running`} />}
-          {connected && !isError && inBackground > 0 && <SessionCount status="waiting" count={inBackground} text={`${inBackground} waiting for a background task`} />}
-          {connected && !isError && waiting > 0 && <SessionCount status="blocked" count={waiting} text={`${waiting} waiting for you`} />}
+          {connected && !isError && running > 0 && <SessionCount status="working" count={running} text={t('{running} running', { running })} />}
+          {connected && !isError && inBackground > 0 && <SessionCount status="waiting" count={inBackground} text={t('{inBackground} waiting for a background task', { inBackground })} />}
+          {connected && !isError && waiting > 0 && <SessionCount status="blocked" count={waiting} text={t('{waiting} waiting for you', { waiting })} />}
           {data && !data.node_path && (
-            <Tooltip content="Node.js not found — agents cannot run">
-              <AlertTriangle className="size-3.5 text-destructive" aria-label="Node.js not found" />
+            <Tooltip content={t('Node.js not found — agents cannot run')}>
+              <AlertTriangle className="size-3.5 text-destructive" aria-label={t('Node.js not found')} />
             </Tooltip>
           )}
         </div>
@@ -76,15 +77,15 @@ export function StatusBar({ folder }: { folder: Parameters<typeof openInRex>[0] 
           <ResourceUsage />
           {divider}
           <AccountUsage />
-          <Tooltip side="top" content="Terminal">
-            <Button variant="muted" size="icon-sm" className="shrink-0" aria-label="Terminal" onClick={() => openInRex(folder)}>
+          <Tooltip side="top" content={t('Terminal')}>
+            <Button variant="muted" size="icon-sm" className="shrink-0" aria-label={t('Terminal')} onClick={() => openInRex(folder)}>
               <SquareTerminal aria-hidden="true" />
             </Button>
           </Tooltip>
           {divider}
           <span className="shrink-0 tabular-nums text-muted-foreground">v{version}</span>
           {update && (
-            <Tooltip content={`Herdsman v${update.version} is ${step === 'ready' ? 'ready to install' : 'available'}`}>
+            <Tooltip content={step === 'ready' ? t('Herdsman v{version} is ready to install.', { version: update.version }) : t('Herdsman v{version} is available.', { version: update.version })}>
               <UpdateButton variant="ghost" size="xs" className="shrink-0" />
             </Tooltip>
           )}

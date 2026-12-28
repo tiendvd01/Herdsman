@@ -3,6 +3,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader } from '@/components/
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { errMsg } from '@/lib/api';
+import { t } from '@/lib/i18n';
 
 export function RenameDialog({
   open,
@@ -40,14 +41,14 @@ export function RenameDialog({
             }
           }}
         >
-          <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} aria-label="Name" />
+          <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} aria-label={t('Name')} />
           {err ? <p className="mt-2 text-xs text-destructive">{err}</p> : null}
           <DialogFooter className="mt-4">
             <Button variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
+              {t('Cancel')}
             </Button>
             <Button type="submit" disabled={!name.trim()}>
-              Save
+              {t('Save')}
             </Button>
           </DialogFooter>
         </form>

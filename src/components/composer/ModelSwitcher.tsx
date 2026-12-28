@@ -13,6 +13,7 @@ import { useUiStore } from '@/stores/useUiStore';
 import { toast } from '@/components/ui/toast';
 import { ModelPicker, offeredModels, useModelCatalog } from './ModelPicker';
 import { ModeSwitcher } from './ModeSwitcher';
+import { t } from '@/lib/i18n';
 
 export const modelsKey = (sessionId: string) => ['models', sessionId] as const;
 
@@ -106,7 +107,7 @@ export function ModelSwitcher({ session, mode, disabled, busy, ended, onSwitched
       void qc.invalidateQueries({ queryKey: qk.allSessions });
       if (session.engine === 'claude') void qc.invalidateQueries({ queryKey: modelsKey(session.id) });
       refreshChoices(qc);
-      if (automatic) toast('Reasoning level reset to Default because the current model does not support the previous level.');
+      if (automatic) toast(t('Reasoning level reset to Default because the current model does not support the previous level.'));
     },
     onError: (error) => toast(errMsg(error), 'error'),
   });
@@ -128,16 +129,16 @@ export function ModelSwitcher({ session, mode, disabled, busy, ended, onSwitched
   return (
     <ModelPicker provider={provider} list={list} disabled={disabled}
       onOpen={asleep ? () => setOpened(true) : undefined}
-      locked={!ended ? undefined : provider.removed ? `${provider.name} was removed.` : 'Resume the thread to change its model.'}
+      locked={!ended ? undefined : provider.removed ? t('{name} was removed.', { name: provider.name }) : t('Resume the thread to change its model.')}
       pending={changeModel.isPending || changeSpeed.isPending || changingEffort || switchAgent.isPending}
       onSwitch={session.side_of || (session.coordinator_id && !(ended && provider.removed)) ? undefined : {
         projectId: session.project_id, pick: (to, model) => switchAgent.mutate({ to, model, reopen: onSwitched }),
-        hint: (name) => hasMessages ? `${name} gets the conversation so far.` : `Pick a model to go on with ${name}.`,
-        locked: busy ? 'The agent can change after this turn.' : undefined,
+        hint: (name) => hasMessages ? t('{name} gets the conversation so far.', { name }) : t('Pick a model to go on with {name}.', { name }),
+        locked: busy ? t('The agent can change after this turn.') : undefined,
       }}
       model={inUse} onModel={changeModel.mutate}
       efforts={efforts} effort={effort} defaultEffort={defaultEffort} onEffort={(value) => { if (value !== effort) changeEffort({ effort: value }); }}
-      effortLocked={busy ? 'The level can change after this turn.' : undefined}
+      effortLocked={busy ? t('The level can change after this turn.') : undefined}
       fast={list.data?.fast_mode ?? null} onFast={changeSpeed.mutate}
       mode={mode} permissions={<ModeSwitcher session={session} mode={mode} onWake={onWake} />} />
   );

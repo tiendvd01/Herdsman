@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils';
 import { GitHubDetailLink, GitHubDetailMarkdown } from './GitHubDetailMarkdown';
 import { textarea, useCommentDraft, useCommentDrafts, type Control } from './GitHubItem';
 import { Disclosure, Metadata, type PullRequestActivity, type Thread } from './PullRequestActivity';
+import { t } from '@/lib/i18n';
 
 const statusCodes: Record<string, string> = { added: 'A', removed: 'D', renamed: 'R', copied: 'C' };
 
@@ -59,8 +60,8 @@ function CommentEditor({ label, name, action, onClose }: {
     }}>
       <textarea ref={editor} aria-label={label} rows={4} className={textarea} {...field} />
       <div className="flex justify-end gap-1">
-        <Button size="xs" variant="ghost" onClick={onClose}>Cancel</Button>
-        <Button type="submit" size="xs" variant="outline" disabled={!item || busy || !draft.trim()}>Comment</Button>
+        <Button size="xs" variant="ghost" onClick={onClose}>{t('Cancel')}</Button>
+        <Button type="submit" size="xs" variant="outline" disabled={!item || busy || !draft.trim()}>{t('Comment')}</Button>
       </div>
     </form>
   );
@@ -72,8 +73,8 @@ function LineThread({ thread, replying, onReply, onClose }: { thread: Thread; re
       if (!event.currentTarget.open && replying) onClose();
     }} summary={
       <>
-        <Badge variant={thread.isResolved ? 'success' : 'warn'}>{thread.isResolved ? 'Resolved' : 'Unresolved'}</Badge>
-        <span className="text-muted-foreground">{thread.comments.length} {thread.comments.length === 1 ? 'comment' : 'comments'}</span>
+        <Badge variant={thread.isResolved ? 'success' : 'warn'}>{thread.isResolved ? t('Resolved') : t('Unresolved')}</Badge>
+        <span className="text-muted-foreground">{thread.comments.length === 1 ? t('1 comment') : t('{count} comments', { count: thread.comments.length })}</span>
       </>
     }>
       {thread.comments.map((comment) => (
@@ -82,8 +83,8 @@ function LineThread({ thread, replying, onReply, onClose }: { thread: Thread; re
           <GitHubDetailMarkdown body={comment.body} />
         </article>
       ))}
-      <Button size="xs" variant="outline" className="self-start" hidden={replying} onClick={onReply}>Reply</Button>
-      {replying && <CommentEditor label="Reply" name={thread.id} action={(body) => ({ type: 'reply', thread: thread.id, body })} onClose={onClose} />}
+      <Button size="xs" variant="outline" className="self-start" hidden={replying} onClick={onReply}>{t('Reply')}</Button>
+      {replying && <CommentEditor label={t('Reply')} name={thread.id} action={(body) => ({ type: 'reply', thread: thread.id, body })} onClose={onClose} />}
     </Disclosure>
   );
 }
@@ -106,7 +107,7 @@ const ChangedFile = memo(function ChangedFile({ file, head, startsOpen, threads,
   const lineControl = useCallback((index: number) => {
     const place = placeOf(filename, lines[index]);
     if (!place) return <span aria-hidden="true" className="mr-2 inline-block w-[7ch]" />;
-    const label = `Comment on line ${place.line}`;
+    const label = t('Comment on line {line}', { line: place.line });
     return (
       <button type="button" aria-label={label} title={label} onClick={() => edit(place.name)}
         className="mr-2 inline-flex w-[7ch] cursor-pointer items-baseline justify-between text-muted-foreground select-none hover:text-foreground focus-visible:outline-ring">
@@ -124,7 +125,7 @@ const ChangedFile = memo(function ChangedFile({ file, head, startsOpen, threads,
     return (
       <div className="flex min-w-0 flex-col gap-2 [&>details]:bg-card">
         {editing === name && (
-          <CommentEditor label={`Comment on line ${line}`} name={name} onClose={close}
+          <CommentEditor label={t('Comment on line {line}', { line })} name={name} onClose={close}
             action={(body) => ({ type: 'lineComment', head, path: filename, line, side, body })} />
         )}
         {here.map((thread) => (
@@ -148,7 +149,7 @@ const ChangedFile = memo(function ChangedFile({ file, head, startsOpen, threads,
       <Kept open={open}>
         {patch ? (
           <Diff file={filename} original={original ?? undefined} lines={lines} maxHeight={100000} bare lineControl={lineControl} belowLine={belowLine} />
-        ) : <p className="px-3 pb-3 text-xs text-muted-foreground">GitHub has no text diff for this file.</p>}
+        ) : <p className="px-3 pb-3 text-xs text-muted-foreground">{t('GitHub has no text diff for this file.')}</p>}
       </Kept>
     </details>
   );
@@ -164,27 +165,27 @@ function UnsentComments({ pull, places, threads }: { pull: string; places: Set<s
     const [, path, line] = /^(.+):(?:LEFT|RIGHT):(\d+)$/.exec(name) ?? [];
     if (path) return `${path}:${line}`;
     const thread = threads?.find(({ id }) => id === name);
-    return `Reply to ${thread?.path ? [thread.path, thread.line ?? thread.originalLine].filter(Boolean).join(':') : 'a review thread'}`;
+    return t('Reply to {place}', { place: thread?.path ? [thread.path, thread.line ?? thread.originalLine].filter(Boolean).join(':') : t('a review thread') });
   }
   async function copy(text: string) {
     try {
       await navigator.clipboard.writeText(text);
-      toast('Comment copied.');
+      toast(t('Comment copied.'));
     } catch {
-      toast('Could not copy comment. Try again.', 'error');
+      toast(t('Could not copy comment. Try again.'), 'error');
     }
   }
   return (
-    <section aria-label="Unsent comments" className="flex min-w-0 flex-col gap-3 rounded-xl bg-muted p-3">
-      <p className="text-xs text-muted-foreground">These comments are not sent, and their place is not in the changes below.</p>
+    <section aria-label={t('Unsent comments')} className="flex min-w-0 flex-col gap-3 rounded-xl bg-muted p-3">
+      <p className="text-xs text-muted-foreground">{t('These comments are not sent, and their place is not in the changes below.')}</p>
       <ul className="flex min-w-0 flex-col gap-2">
         {unsent.map(([key, text]) => (
           <li key={key} className="flex min-w-0 flex-col gap-1 border-t border-border pt-2">
             <span className="font-mono text-xs wrap-anywhere">{origin(key.slice(prefix.length))}</span>
             <p className="text-sm whitespace-pre-wrap wrap-anywhere">{text}</p>
             <div className="flex gap-1">
-              <Button size="xs" variant="outline" onClick={() => void copy(text)}>Copy</Button>
-              <Button size="xs" variant="ghost" onClick={() => useCommentDrafts.setState({ [key]: '' })}>Discard</Button>
+              <Button size="xs" variant="outline" onClick={() => void copy(text)}>{t('Copy')}</Button>
+              <Button size="xs" variant="ghost" onClick={() => useCommentDrafts.setState({ [key]: '' })}>{t('Discard')}</Button>
             </div>
           </li>
         ))}
@@ -231,18 +232,18 @@ export function PullRequestCode({ control, activity }: { control: Control<PullIt
     return (
       <Alert variant="destructive">
         <AlertDescription className="flex flex-wrap items-center gap-2">
-          {errMsg(error)}<Button variant="outline" size="xs" onClick={() => void refetch()}>Try again</Button>
+          {errMsg(error)}<Button variant="outline" size="xs" onClick={() => void refetch()}>{t('Try again')}</Button>
         </AlertDescription>
       </Alert>
     );
   }
-  if (!data) return <p role="status" className="text-sm text-muted-foreground">Loading changes…</p>;
+  if (!data) return <p role="status" className="text-sm text-muted-foreground">{t('Loading changes…')}</p>;
   const { files } = data;
   return (
-    <section aria-label="Changes" className="flex min-w-0 flex-col gap-2">
-      {editor && latest !== editor.head && <p role="status" className="text-xs text-muted-foreground">There is a newer commit. Its changes show when the comment is sent or closed.</p>}
+    <section aria-label={t('Changes')} className="flex min-w-0 flex-col gap-2">
+      {editor && latest !== editor.head && <p role="status" className="text-xs text-muted-foreground">{t('There is a newer commit. Its changes show when the comment is sent or closed.')}</p>}
       <UnsentComments pull={`${repository}#${number}`} places={places} threads={activity?.threads.data} />
-      {files.length === 0 && <p className="text-sm text-muted-foreground">This pull request changes no files.</p>}
+      {files.length === 0 && <p className="text-sm text-muted-foreground">{t('This pull request changes no files.')}</p>}
       {/* A long diff, or many of them, would hold up the window. */}
       <PullControl.Provider value={control}>
         {files.map((file, index) => (
@@ -252,7 +253,7 @@ export function PullRequestCode({ control, activity }: { control: Control<PullIt
       </PullControl.Provider>
       {total !== undefined && total > files.length && (
         <p className="text-xs text-muted-foreground">
-          Showing {files.length} of {total} files. <GitHubDetailLink url={`https://github.com/${repository}/pull/${number}/files`}>See all on GitHub</GitHubDetailLink>
+          {t('Showing {count} of {total} files.', { count: files.length, total })} <GitHubDetailLink url={`https://github.com/${repository}/pull/${number}/files`}>{t('See all on GitHub')}</GitHubDetailLink>
         </p>
       )}
     </section>

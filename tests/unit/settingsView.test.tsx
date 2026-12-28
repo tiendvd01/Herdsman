@@ -61,7 +61,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   useThemeFiles.setState({ files: [] });
-  useUiStore.setState({ theme: 'system', lightTheme: 'light', darkTheme: 'dark', uiFont: 'system', codeFont: 'system-mono', settingsOpen: true });
+  useUiStore.setState({ theme: 'system', lightTheme: 'light', darkTheme: 'dark', uiFont: 'system', codeFont: 'system-mono', settingsOpen: true, settingsSection: 'appearance' });
 });
 
 const render = (ui: React.ReactElement, client = new QueryClient()) => rtlRender(<QueryClientProvider client={client}><TooltipProvider>{ui}</TooltipProvider></QueryClientProvider>);
@@ -309,13 +309,13 @@ describe('SettingsDialog', () => {
     expect(screen.getByRole('button', { name: 'Add action' })).toBeTruthy();
   });
 
-  it('closes with Esc, gives the focus back and opens at Appearance again', async () => {
+  it('closes with Esc, gives the focus back and opens at General again', async () => {
     useUiStore.setState({ settingsOpen: false });
     render(<><button onClick={() => useUiStore.getState().setSettingsOpen(true)}>Open</button><SettingsDialog /></>);
     const opener = screen.getByRole('button', { name: 'Open' });
     opener.focus();
     fireEvent.click(opener);
-    expect(screen.getByRole('dialog', { name: 'Settings Appearance' })).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Settings General' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Skills' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Notes' }));
     expect(screen.getByRole('dialog', { name: 'Settings Notes' })).toBeTruthy();
@@ -326,10 +326,10 @@ describe('SettingsDialog', () => {
     await waitFor(() => expect(document.activeElement).toBe(opener));
 
     fireEvent.click(opener);
-    expect(screen.getByRole('button', { name: 'Appearance' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('button', { name: 'General' }).getAttribute('aria-current')).toBe('page');
   });
 
-  it('opens at the list of shortcuts when that is asked for, and at Appearance after that', () => {
+  it('opens at the list of shortcuts when that is asked for, and at General after that', () => {
     useUiStore.setState({ settingsOpen: false });
     render(<SettingsDialog />);
     const section = () => screen.getByRole('button', { current: 'page' }).textContent;
@@ -338,7 +338,16 @@ describe('SettingsDialog', () => {
     expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Search shortcuts' }));
     act(() => useUiStore.getState().setSettingsOpen(false));
     act(() => useUiStore.getState().setSettingsOpen(true));
-    expect(section()).toBe('Appearance');
+    expect(section()).toBe('General');
+  });
+
+  it('changes the language of the app', () => {
+    onTestFinished(() => { useUiStore.setState({ language: 'en' }); });
+    render(<SettingsDialog />);
+    fireEvent.click(screen.getByRole('button', { name: 'General' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Language' }), { target: { value: 'vi' } });
+    expect(useUiStore.getState().language).toBe('vi');
+    expect(screen.getByRole('combobox', { name: 'Ngôn ngữ' })).toBeTruthy();
   });
 
   it('stays open when Esc ends the recording of a shortcut', () => {

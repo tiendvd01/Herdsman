@@ -13,13 +13,14 @@ import { sessionTitle } from '@/lib/sessions';
 import type { Session } from '@/lib/types';
 import { usePanelStore } from '@/stores/usePanelStore';
 import { useUiStore } from '@/stores/useUiStore';
+import { t } from '@/lib/i18n';
 
 export function SessionMenu({ session, onView, row }: { session: Session; onView: boolean; row?: ReactElement }) {
   const qc = useQueryClient();
   const [renaming, setRenaming] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const logChosen = useRef(false);
-  const label = `Options for thread ${sessionTitle(session)}`;
+  const label = t('Options for thread {session}', { session: sessionTitle(session) });
 
   /** The log takes the focus, so it opens after the menu has given the focus back. */
   function onClosed() {
@@ -31,12 +32,12 @@ export function SessionMenu({ session, onView, row }: { session: Session; onView
   const items = (
     <>
       <DropdownMenuGroup>
-        <DropdownMenuItem onSelect={() => { logChosen.current = true; }}>View log</DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => setRenaming(true)}>Rename</DropdownMenuItem>
-        {session.listed && <DropdownMenuItem onSelect={() => requestClose(qc, session)}>Settle thread</DropdownMenuItem>}
+        <DropdownMenuItem onSelect={() => { logChosen.current = true; }}>{t('View log')}</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => setRenaming(true)}>{t('Rename')}</DropdownMenuItem>
+        {session.listed && <DropdownMenuItem onSelect={() => requestClose(qc, session)}>{t('Settle thread')}</DropdownMenuItem>}
       </DropdownMenuGroup>
       <DropdownMenuSeparator />
-      <DropdownMenuItem destructive onSelect={() => requestDelete(session)}>Delete thread</DropdownMenuItem>
+      <DropdownMenuItem destructive onSelect={() => requestDelete(session)}>{t('Delete thread')}</DropdownMenuItem>
     </>
   );
 
@@ -45,7 +46,7 @@ export function SessionMenu({ session, onView, row }: { session: Session; onView
       {row ? <SidebarContextMenu row={row} label={label} onClosed={onClosed}>{items}</SidebarContextMenu> : (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button ref={trigger} variant="glass" size="icon" className="shrink-0" aria-label={label} title="Thread menu"><MoreHorizontal /></Button>
+            <Button ref={trigger} variant="glass" size="icon" className="shrink-0" aria-label={label} title={t('Thread menu')}><MoreHorizontal /></Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" onCloseAutoFocus={(event) => {
             event.preventDefault();
@@ -54,7 +55,7 @@ export function SessionMenu({ session, onView, row }: { session: Session; onView
           }}>{items}</DropdownMenuContent>
         </DropdownMenu>
       )}
-      <RenameDialog open={renaming} onOpenChange={setRenaming} title="Rename thread" initial={session.title ?? ''}
+      <RenameDialog open={renaming} onOpenChange={setRenaming} title={t('Rename thread')} initial={session.title ?? ''}
         onSave={async (title) => {
           await api.sessionRename(session.id, title);
           void qc.invalidateQueries({ queryKey: qk.allSessions });

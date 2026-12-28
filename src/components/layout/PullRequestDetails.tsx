@@ -9,9 +9,10 @@ import { CopyGitHubLinkButton } from './CopyGitHubLinkButton';
 import { GitHubAvatar } from './GitHubAvatar';
 import { GitHubDetail } from './GitHubDetail';
 import { ItemFooter, PullRequestActions, PullRequestFields, useGitHubItem } from './GitHubItem';
-import { Ago } from './GitHubTimeline';
+import { Ago, dateFormat } from './GitHubTimeline';
 import { PullRequestCode } from './PullRequestCode';
 import { PullRequestActivityFeedback, PullRequestCi, PullRequestDescription, PullRequestStatusChip, PullRequestTimeline, usePullRequestActivity, type TimelineStart } from './PullRequestActivity';
+import { rich, t, translated, type Text } from '@/lib/i18n';
 
 export interface PullRequest {
   number: number;
@@ -30,10 +31,11 @@ export interface PullRequest {
 }
 
 type Status = ComponentProps<typeof PullRequestStatusChip>;
+type KnownStatus = Status & { value: Text };
 
-const unknown: Status = { value: 'Unknown', variant: 'muted', icon: CircleHelp };
-const failed: Status = { value: 'Failed', variant: 'danger', icon: X };
-const ciStatus: Record<string, Status> = {
+const unknown: KnownStatus = { value: 'Unknown', variant: 'muted', icon: CircleHelp };
+const failed: KnownStatus = { value: 'Failed', variant: 'danger', icon: X };
+const ciStatus: Record<string, KnownStatus> = {
   SUCCESS: { value: 'Passed', variant: 'success', icon: Check },
   FAILURE: failed,
   ERROR: failed,
@@ -41,7 +43,7 @@ const ciStatus: Record<string, Status> = {
   EXPECTED: { value: 'Pending', variant: 'info', icon: Clock },
 };
 
-const reviewStatus: Record<string, Status> = {
+const reviewStatus: Record<string, KnownStatus> = {
   APPROVED: { value: 'Approved', variant: 'success', icon: Check },
   CHANGES_REQUESTED: { value: 'Changes requested', variant: 'warn', icon: MessageSquareWarning },
   REVIEW_REQUIRED: { value: 'Review required', variant: 'muted', icon: Eye },
@@ -50,32 +52,30 @@ const reviewStatus: Record<string, Status> = {
 /** The review and the base branch are left out when there is nothing to tell. Yellow only for what the user can act on, such as a requested review or the own branch that is behind. Blue only for what runs. */
 export function pullRequestProgress(pr: Omit<PullRequest, 'role'> & { role?: PullRequest['role'] }) {
   const status = pr.state?.toLowerCase();
-  const state: Status = status === 'merged' ? { value: 'Merged', variant: 'merged', icon: GitMerge }
+  const state: KnownStatus = status === 'merged' ? { value: 'Merged', variant: 'merged', icon: GitMerge }
     : status === 'closed' ? { value: 'Closed', variant: 'danger', icon: GitPullRequestClosed }
     : pr.isDraft ? { value: 'Draft', variant: 'muted', icon: GitPullRequestDraft }
     : { value: 'Open', variant: 'success', icon: GitPullRequest };
   const review = reviewStatus[pr.reviewDecision ?? ''];
   const over = status === 'merged' || status === 'closed';
   const base: Status | undefined = over || pr.mergeStateStatus === 'UNKNOWN' ? undefined
-    : pr.mergeStateStatus === 'BEHIND' ? { value: `Update from ${pr.baseRefName || 'base branch'}`, variant: pr.role === 'authored' ? 'warn' : 'muted', icon: ArrowDownToLine }
+    : pr.mergeStateStatus === 'BEHIND' ? { value: t('Update from {base}', { base: pr.baseRefName || t('the base branch') }), variant: pr.role === 'authored' ? 'warn' : 'muted', icon: ArrowDownToLine }
     : pr.mergeStateStatus === 'DIRTY' ? { value: 'Merge conflict', variant: 'danger', icon: GitMergeConflict }
     : { value: 'No update reported', variant: 'muted', icon: Check };
   return [
-    { label: 'Status', ...state },
+    { label: t('Status'), ...state },
     { label: 'CI', ...(ciStatus[pr.ci ?? ''] ?? unknown) },
-    ...(review ? [{ label: 'Review', ...review,
+    ...(review ? [{ label: t('Review'), ...review,
       ...(pr.role === 'requested' && pr.reviewDecision === 'REVIEW_REQUIRED' && { variant: 'warn' as const }) }] : []),
-    ...(base ? [{ label: 'Base branch', ...base }] : []),
+    ...(base ? [{ label: t('Base branch'), ...base }] : []),
   ];
 }
-
-const updatedFormatter = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' });
 
 export function PullRequestUpdated({ updatedAt }: { updatedAt?: string | null }) {
   if (!updatedAt) return null;
   const date = new Date(updatedAt);
   if (!Number.isFinite(date.getTime())) return null;
-  return <time dateTime={updatedAt}>Updated {updatedFormatter.format(date)}</time>;
+  return <time dateTime={updatedAt}>{t('Updated {date}', { date: dateFormat().format(date) })}</time>;
 }
 
 export function PullRequestAuthor({ author }: { author: PullRequest['author'] }) {
@@ -122,14 +122,14 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
     mergeStateStatus: pull?.mergeStateStatus ?? 'UNKNOWN', baseRefName: summary.baseRefName ?? '',
   };
   const [state, checks, ...progress] = summaryWithProgress ? pullRequestProgress(summaryWithProgress) : [];
-  const refreshLabel = activity.isFetching ? 'Refreshing details…' : 'Refresh details';
+  const refreshLabel = activity.isFetching ? t('Refreshing details…') : t('Refresh details');
   return (
     <>
       <GitHubDetail
         account={account}
         repository={repository}
         number={number}
-        title={summary?.title ?? notificationTitle ?? `Pull request #${number}`}
+        title={summary?.title ?? notificationTitle ?? t('Pull request #{number}', { number })}
         headingRef={ref}
         onOpen={onOpen}
         status={state && <PullRequestStatusChip {...state} />}
@@ -137,24 +137,24 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
           <PullRequestAuthor author={pull?.author} />
           {item?.mergedAt ? (
             <span className="inline-flex min-w-0 items-center gap-1.5">
-              Merged {item.mergedBy && <>by <PullRequestAuthor author={item.mergedBy} /></>}<Ago at={item.mergedAt} />
+              {item.mergedBy ? rich('Merged by {person}', { person: <PullRequestAuthor author={item.mergedBy} /> }) : t('Merged')} <Ago at={item.mergedAt} />
             </span>
           ) : <PullRequestUpdated updatedAt={summary.updatedAt} />}
           {Boolean(summary.headRefName || summary.baseRefName) && (
-            <EarTag>{`${summary.headRefName || 'Unknown'} → ${summary.baseRefName || 'Unknown'}`}</EarTag>
+            <EarTag>{`${summary.headRefName || t('Unknown')} → ${summary.baseRefName || t('Unknown')}`}</EarTag>
           )}
         </>}
         actions={<>
           <AddToChatDialog repository={repository} link={() => url} />
           {open && (
-            <PullRequestActions control={control} title={summary.title} base={summary.baseRefName || 'the base branch'} ci={ci}
+            <PullRequestActions control={control} title={summary.title} base={summary.baseRefName || t('the base branch')} ci={ci}
               reviewDecision={reviewDecision} isDraft={summary.isDraft} own={pull?.role === 'authored'} />
           )}
           {readButton}
           <CopyGitHubLinkButton url={url} label={`${repository} #${number}`} />
         </>}
         tabAccessory={<div className="ml-auto flex min-w-0 items-center gap-1.5">
-          {checks && <PullRequestStatusChip {...checks} value={`CI ${checks.value.toLowerCase()}`} />}
+          {checks && <PullRequestStatusChip {...checks} value={`CI ${translated(checks.value).toLowerCase()}`} />}
           <Button variant="ghost" size="icon-sm" aria-label={refreshLabel} title={refreshLabel}
             onClick={() => void activity.refetch()} disabled={activity.isFetching}>
             <RefreshCw aria-hidden="true" className={activity.isFetching ? 'motion-safe:animate-spin' : undefined} />
@@ -164,13 +164,13 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
           {snapshotWarning && <Alert><AlertDescription>{snapshotWarning}</AlertDescription></Alert>}
           <PullRequestActivityFeedback query={activity} />
           {open && item?.mergeable === 'CONFLICTING' && (
-            <Alert><AlertDescription>This branch conflicts with {summary.baseRefName || 'the base branch'}. Resolve the conflicts, then merge.</AlertDescription></Alert>
+            <Alert><AlertDescription>{t('This branch conflicts with {base}. Resolve the conflicts, then merge.', { base: summary.baseRefName || t('the base branch') })}</AlertDescription></Alert>
           )}
         </>}
         tabs={[
-          { id: 'summary', label: 'Summary', content: <>
+          { id: 'summary', label: t('Summary'), content: <>
             {progress.length > 0 && (
-              <dl aria-label="Pull request progress" className="flex min-w-0 flex-wrap gap-x-4 gap-y-2 rounded-xl bg-muted px-3 py-2">
+              <dl aria-label={t('Pull request progress')} className="flex min-w-0 flex-wrap gap-x-4 gap-y-2 rounded-xl bg-muted px-3 py-2">
                 {progress.map(({ label, ...status }) => (
                   <div key={label} className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
                     <dt className="text-muted-foreground">{label}</dt>
@@ -181,17 +181,17 @@ export const PullRequestDetails = forwardRef<HTMLHeadingElement, {
             )}
             <PullRequestFields control={control} />
             <PullRequestDescription query={activity} body={body} />
-            {activity.isPending && body !== undefined && <p role="status" className="text-sm text-muted-foreground">Loading details…</p>}
+            {activity.isPending && body !== undefined && <p role="status" className="text-sm text-muted-foreground">{t('Loading details…')}</p>}
           </> },
-          { id: 'timeline', label: 'Timeline', content: (
+          { id: 'timeline', label: t('Timeline'), content: (
             <PullRequestTimeline query={activity} account={account} repository={repository} number={number} comments={item?.comments.nodes ?? []} start={start} />
           ) },
-          { id: 'code', label: 'Code', content: (
+          { id: 'code', label: t('Code'), content: (
             <PullRequestCode control={control} activity={current} />
           ) },
-          { id: 'checks', label: 'Checks', content: (
+          { id: 'checks', label: t('Checks'), content: (
             <section aria-labelledby="pr-checks-title" className="flex min-w-0 flex-col gap-3">
-              <h3 id="pr-checks-title" className="flex items-center gap-2 text-sm font-semibold"><Activity aria-hidden="true" className="size-4" />CI checks</h3>
+              <h3 id="pr-checks-title" className="flex items-center gap-2 text-sm font-semibold"><Activity aria-hidden="true" className="size-4" />{t('CI checks')}</h3>
               <PullRequestCi query={activity} previousCommit={previousCommit} />
             </section>
           ) },

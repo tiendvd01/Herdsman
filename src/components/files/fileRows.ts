@@ -1,3 +1,6 @@
+
+import { t } from '@/lib/i18n';
+
 export const fileRow = 'justify-start gap-1.5 rounded-lg';
 export const selectedFileRow = 'bg-selected font-semibold hover:bg-selected';
 export const fileIcon = 'size-4 shrink-0';
@@ -19,15 +22,15 @@ const gitStatusKinds = [
 
 export function gitStatusPresentation(status: string) {
   if (status === '??') {
-    return { marker: 'U', label: 'Untracked', className: added };
+    return { marker: 'U', label: t('Untracked'), className: added };
   }
   if (conflictStatuses.has(status)) {
-    return { marker: status, label: 'Conflict', className: deleted };
+    return { marker: status, label: t('Conflict'), className: deleted };
   }
   const kinds = gitStatusKinds.filter(([code]) => status.includes(code));
   return {
     marker: status,
-    label: kinds.map(([, label]) => label).join(', ') || 'Unknown status',
+    label: kinds.map(([, label]) => t(label)).join(', ') || t('Unknown status'),
     className: kinds[0]?.[2] ?? changed,
   };
 }

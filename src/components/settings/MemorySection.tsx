@@ -14,6 +14,7 @@ import { usePathLabel } from '@/lib/homePath';
 import { cn } from '@/lib/utils';
 import { memoryView, usePanelStore } from '@/stores/usePanelStore';
 import { FileDrawer } from './FileDrawer';
+import { t } from '@/lib/i18n';
 
 /** Without a project it shows the memory that all projects share. */
 export function MemorySection({ projectId }: { projectId?: string }) {
@@ -41,10 +42,10 @@ export function MemorySection({ projectId }: { projectId?: string }) {
   const term = search.trim().toLowerCase();
   const found = memories.data?.filter(({ name, description }) => `${name}\n${description}`.toLowerCase().includes(term));
   const groups = [
-    { title: 'Instructions', auto: false, about: projectId
-      ? 'Read at the start of each thread in this project. Codex reads only AGENTS.md.'
-      : 'Read at the start of each thread in every project. Codex reads only its own AGENTS.md.' },
-    { title: 'Auto memory', auto: true, about: 'What Claude noted about this project. It opens a note when it needs it.' },
+    { title: t('Instructions'), auto: false, about: projectId
+      ? t('Read at the start of each thread in this project. Codex reads only AGENTS.md.')
+      : t('Read at the start of each thread in every project. Codex reads only its own AGENTS.md.') },
+    { title: t('Auto memory'), auto: true, about: t('What Claude noted about this project. It opens a note when it needs it.') },
   ].map((group) => ({ ...group, rows: found?.filter(({ auto }) => auto === group.auto) ?? [] })).filter(({ rows }) => rows.length > 0);
 
   return (
@@ -52,15 +53,15 @@ export function MemorySection({ projectId }: { projectId?: string }) {
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-2 pb-4">
         <div className="mx-auto flex w-full max-w-[1320px] flex-col gap-3">
           <div className="flex flex-wrap gap-2">
-            <Input className="min-w-44 flex-1 rounded-full px-4" aria-label="Search memory" placeholder="Search memory" value={search} onChange={(event) => setSearch(event.target.value)} />
+            <Input className="min-w-44 flex-1 rounded-full px-4" aria-label={t('Search memory')} placeholder={t('Search memory')} value={search} onChange={(event) => setSearch(event.target.value)} />
             <Button variant="outline" disabled={memories.isFetching} onClick={() => void memories.refetch()}>
-              <RefreshCw data-icon="inline-start" /> Refresh
+              <RefreshCw data-icon="inline-start" /> {t('Refresh')}
             </Button>
-            <Button onClick={() => setAdding(true)}><Plus data-icon="inline-start" /> Add memory</Button>
+            <Button onClick={() => setAdding(true)}><Plus data-icon="inline-start" /> {t('Add memory')}</Button>
           </div>
-          {memories.isPending && <p role="status" className="py-8 text-center text-sm text-muted-foreground">Loading memory…</p>}
-          {memories.isError && <Alert variant="destructive"><AlertDescription>Could not load the memory. {errMsg(memories.error)}</AlertDescription></Alert>}
-          {found?.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">{term ? 'No matching memory.' : 'Nothing remembered yet.'}</p>}
+          {memories.isPending && <p role="status" className="py-8 text-center text-sm text-muted-foreground">{t('Loading memory…')}</p>}
+          {memories.isError && <Alert variant="destructive"><AlertDescription>{t('Could not load the memory. {error}', { error: errMsg(memories.error) })}</AlertDescription></Alert>}
+          {found?.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">{term ? t('No matching memory.') : t('Nothing remembered yet.')}</p>}
           {groups.map(({ title, about, rows }) => (
             <section key={title} aria-label={title} className="flex flex-col gap-2">
               <div className="px-4">
@@ -74,7 +75,7 @@ export function MemorySection({ projectId }: { projectId?: string }) {
                     <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                       <span className="flex items-center gap-1.5 text-sm font-semibold">
                         {/* Its button takes the presses of the whole row. */}
-                        <button type="button" data-memory={memory.path} aria-label={`Edit ${memory.name}`} aria-current={memory.path === edited || undefined}
+                        <button type="button" data-memory={memory.path} aria-label={t('Edit {name}', { name: memory.name })} aria-current={memory.path === edited || undefined}
                           className="min-w-0 break-words text-left outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring"
                           onClick={() => usePanelStore.getState().openMemory(projectId, memory.path)}>
                           {memory.name}
@@ -84,8 +85,8 @@ export function MemorySection({ projectId }: { projectId?: string }) {
                       {memory.description && <span className="line-clamp-2 text-xs wrap-anywhere text-muted-foreground">{memory.description}</span>}
                       <span className="font-mono text-xs break-all text-muted-foreground">{pathLabel(memory.path)}</span>
                     </div>
-                    <Tooltip content="Delete">
-                      <Button variant="ghost" size="icon-sm" className="relative" aria-label={`Delete ${memory.name}`} onClick={() => setDeleting(memory)}>
+                    <Tooltip content={t('Delete')}>
+                      <Button variant="ghost" size="icon-sm" className="relative" aria-label={t('Delete {name}', { name: memory.name })} onClick={() => setDeleting(memory)}>
                         <Trash2 aria-hidden="true" />
                       </Button>
                     </Tooltip>
@@ -96,16 +97,16 @@ export function MemorySection({ projectId }: { projectId?: string }) {
           ))}
         </div>
       </div>
-      <FileDrawer view={view} name="Memory editor" row={edited && `[data-memory="${CSS.escape(edited)}"]`} />
+      <FileDrawer view={view} name={t('Memory editor')} row={edited && `[data-memory="${CSS.escape(edited)}"]`} />
       <Dialog open={adding} onOpenChange={setAdding}>
         {adding && <AddMemory projectId={projectId} onAdded={() => { setAdding(false); void refresh(); }} />}
       </Dialog>
       <ConfirmDialog
         open={!!deleting}
         onOpenChange={(open) => { if (!open) setDeleting(undefined); }}
-        title={`Delete ${deleting?.name}?`}
-        description={`This moves ${pathLabel(deleting?.path ?? '')} to the Trash. New threads no longer know what is in it.`}
-        confirmLabel="Delete"
+        title={t('Delete {name}?', { name: deleting?.name ?? '' })}
+        description={t('This moves {pathLabel} to the Trash. New threads no longer know what is in it.', { pathLabel: pathLabel(deleting?.path ?? '') })}
+        confirmLabel={t('Delete')}
         destructive
         busy={remove.isPending}
         onConfirm={() => { if (deleting) remove.mutate(deleting); }}
@@ -120,22 +121,22 @@ function AddMemory({ projectId, onAdded }: { projectId?: string; onAdded: () => 
   const add = useMutation({ mutationFn: () => api.memoryAdd(projectId, title, text), onSuccess: onAdded });
   return (
     <DialogContent className="max-w-lg" onInteractOutside={(event) => { if (title.trim() || text.trim()) event.preventDefault(); }}>
-      <DialogHeader title={projectId ? 'Add memory' : 'Add global memory'}
-        description={projectId ? 'Claude keeps it with its notes about this project, and opens it when the title fits the task.' : 'Claude reads it at the start of each new thread in every project.'} />
+      <DialogHeader title={projectId ? t('Add memory') : t('Add global memory')}
+        description={projectId ? t('Claude keeps it with its notes about this project, and opens it when the title fits the task.') : t('Claude reads it at the start of each new thread in every project.')} />
       <form className="flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); add.mutate(); }}>
         <div className="flex flex-col gap-2">
-          <Label htmlFor="new-memory-title">Title</Label>
-          <Input id="new-memory-title" autoFocus value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Run only the related tests" />
+          <Label htmlFor="new-memory-title">{t('Title')}</Label>
+          <Input id="new-memory-title" autoFocus value={title} onChange={(event) => setTitle(event.target.value)} placeholder={t('Run only the related tests')} />
         </div>
         <div className="flex flex-col gap-2">
-          <Label htmlFor="new-memory-text">What to remember</Label>
+          <Label htmlFor="new-memory-text">{t('What to remember')}</Label>
           <textarea id="new-memory-text" rows={6} value={text} onChange={(event) => setText(event.target.value)}
-            placeholder="Name the test files. Run the full suite only when I ask." className={cn(field, 'py-2 text-sm')} />
+            placeholder={t('Name the test files. Run the full suite only when I ask.')} className={cn(field, 'py-2 text-sm')} />
         </div>
         {add.isError && <Alert variant="destructive"><AlertDescription>{errMsg(add.error)}</AlertDescription></Alert>}
         <DialogFooter>
-          <DialogClose asChild><Button type="button" variant="outline">Cancel</Button></DialogClose>
-          <Button type="submit" disabled={!title.trim() || !text.trim() || add.isPending}>{add.isPending ? 'Adding…' : 'Add memory'}</Button>
+          <DialogClose asChild><Button type="button" variant="outline">{t('Cancel')}</Button></DialogClose>
+          <Button type="submit" disabled={!title.trim() || !text.trim() || add.isPending}>{add.isPending ? t('Adding…') : t('Add memory')}</Button>
         </DialogFooter>
       </form>
     </DialogContent>

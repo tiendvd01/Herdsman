@@ -9,6 +9,7 @@ import { stepStatus, type Disclosure } from './ActivityTrace';
 import { Diff, DiffStat, diffStats } from './Diff';
 import { toolDiff, type DiffLine } from './lineDiff';
 import type { ConversationTranscript } from './MessageList';
+import { t } from '@/lib/i18n';
 
 type EditTool = Extract<Item, { kind: 'tool' }>;
 const editTools = new Set(['Edit', 'Write', 'MultiEdit', 'Turn diff']);
@@ -94,12 +95,12 @@ export function TurnChanges({ sessionId, transcript, workDir, start, end, disclo
           disclosure.onOpenChange(!open);
         }}>
         <Files aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-        <span className="flex-1 font-semibold">{files.size} {files.size === 1 ? 'file' : 'files'} changed</span>
+        <span className="flex-1 font-semibold">{files.size === 1 ? t('1 file changed') : t('{count} files changed', { count: files.size })}</span>
         <DiffStat add={add} del={del} />
         <ChevronDown aria-hidden="true" className="size-3.5 text-muted-foreground group-open/turn-changes:rotate-180" />
       </summary>
       <Kept open={open}>
-        <ul aria-label="Files changed in this turn" className="divide-y divide-border border-t border-border">
+        <ul aria-label={t('Files changed in this turn')} className="divide-y divide-border border-t border-border">
           {Array.from(files, ([path, file]) => (
             <li key={path}>
               {file.patches.length ? (

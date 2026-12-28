@@ -29,6 +29,7 @@ import { useSessionStore, type SessionView } from '@/stores/useSessionStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { ChangedDirectoryRows, changedFileRow, groupChangedFiles, inTreeOrder } from './ChangedDirectoryRows';
 import { GitRemoteControls, useGitRemoteStatus, type WorktreePullsByProject } from './GitRemoteControls';
+import { t, translated } from '@/lib/i18n';
 
 const AREAS = ['conflicts', 'staged', 'unstaged'] as const;
 const UNCOMMITTED: DiffScope = { kind: 'uncommitted' };
@@ -56,9 +57,11 @@ function noteKey({ path, place, side, line, excerpt }: NoteTarget) {
   return JSON.stringify([path, place, side, line, excerpt]);
 }
 
-function noteLocation({ path, place, side, line }: NoteTarget) {
-  return `${path}:${line} (${place}, ${side} line)`;
-}
+/** In English, for the agent. */
+const noteLocation = ({ path, place, side, line }: NoteTarget) => `${path}:${line} (${place}, ${side} line)`;
+/** The same for the user. */
+const noteLabel = ({ path, place, side, line }: NoteTarget) =>
+  t('{path}:{line} ({place}, {side})', { path, line, place: translated(place), side: side === 'old' ? t('old line') : t('new line') });
 
 // The notes of each session, and of the new session chats of a project, stay in memory until sent, also while their tab is closed.
 const emptyNotes = new Map<string, ReviewNote>();
@@ -98,7 +101,7 @@ function useChanges(folder: Folder, scope: DiffScope, base: string | undefined, 
 }
 
 const count = (changes: Change[]) => new Set(changes.map(({ path }) => path)).size;
-export const files = (count: number) => `${count} ${count === 1 ? 'file' : 'files'}`;
+export const files = (count: number) => count === 1 ? t('1 file') : t('{count} files', { count });
 const total = (changes: Change[], side: 'added' | 'deleted') => changes.reduce((sum, change) => sum + (change[side] ?? 0), 0);
 
 /** What is not committed, counted as the Diff tab does: null outside of a repository, undefined while it loads. */
@@ -150,7 +153,7 @@ export function DiffPanel({ view, tab: { scope, target }, folder, session, visib
           </span>
         )}
         <span className="flex-1" />
-        <Button variant="muted" size="icon-sm" className="shrink-0" aria-label="Refresh changes" title="Refresh changes" disabled={isFetching}
+        <Button variant="muted" size="icon-sm" className="shrink-0" aria-label={t('Refresh changes')} title={t('Refresh changes')} disabled={isFetching}
           onClick={() => {
             for (const queryKey of [qk.gitDiff(folder.path), qk.gitHistory(folder.path), qk.branches(folder.projectId), ['git-remote-status', folder.path]]) {
               void qc.invalidateQueries({ queryKey });
@@ -158,31 +161,31 @@ export function DiffPanel({ view, tab: { scope, target }, folder, session, visib
           }}>
           <RefreshCw aria-hidden="true" className={cn(isFetching && 'animate-spin')} />
         </Button>
-        <Button variant={treeOpen ? 'secondary' : 'muted'} size="icon-sm" className="hidden shrink-0 @lg:inline-flex" aria-label="Changed files"
-          aria-pressed={treeOpen} title={treeOpen ? 'Hide changed files' : 'Show changed files'} onClick={() => useUiStore.getState().toggleDiffTree()}>
+        <Button variant={treeOpen ? 'secondary' : 'muted'} size="icon-sm" className="hidden shrink-0 @lg:inline-flex" aria-label={t('Changed files')}
+          aria-pressed={treeOpen} title={treeOpen ? t('Hide changed files') : t('Show changed files')} onClick={() => useUiStore.getState().toggleDiffTree()}>
           <FolderTree aria-hidden="true" />
         </Button>
       </header>
       <div className="flex min-h-0 flex-1">
         {/* The list keeps the place of the reader itself, see ChangedFile. */}
         <div key={JSON.stringify([scope, base])} ref={list} data-page-keys="" className="relative min-h-0 min-w-0 flex-1 space-y-2 overflow-auto px-2 pb-2 [overflow-anchor:none]">
-          {noBase ? <Nothing>This repository has no branch to compare with.</Nothing>
+          {noBase ? <Nothing>{t('This repository has no branch to compare with.')}</Nothing>
             : error ? <Alert variant="destructive"><AlertDescription>{errMsg(error)}</AlertDescription></Alert>
-            : changes === undefined ? <p role="status" className="flex items-center gap-2 p-1 text-xs text-muted-foreground"><Spinner />Loading changes…</p>
-            : changes === null ? <Nothing>This folder is not in a Git repository.</Nothing>
+            : changes === undefined ? <p role="status" className="flex items-center gap-2 p-1 text-xs text-muted-foreground"><Spinner />{t('Loading changes…')}</p>
+            : changes === null ? <Nothing>{t('This folder is not in a Git repository.')}</Nothing>
             : changes.length ? changes.map((change) => (
               <ChangedFile key={changeKey(change)} view={view} folder={folder} scope={scope} base={base} change={change} list={list} />
             ))
             : scope.kind === 'uncommitted' ? (
               <Nothing>
-                Everything is committed.
-                {base && <Button variant="outline" size="xs" onClick={() => setScope({ kind: 'branch', base: '' })}>Compare with {base}</Button>}
+                {t('Everything is committed.')}
+                {base && <Button variant="outline" size="xs" onClick={() => setScope({ kind: 'branch', base: '' })}>{t('Compare with {base}', { base })}</Button>}
               </Nothing>
             )
-            : <Nothing>{scope.kind === 'branch' ? `Nothing changed since ${base}.` : 'This commit changed no files.'}</Nothing>}
+            : <Nothing>{scope.kind === 'branch' ? t('Nothing changed since {base}.', { base: base ?? '' }) : t('This commit changed no files.')}</Nothing>}
         </div>
         {treeOpen && !error && changes && changes.length > 0 && (
-          <section aria-label="Changed files" className="hidden w-52 shrink-0 overflow-auto pr-2 pb-2 @lg:block">
+          <section aria-label={t('Changed files')} className="hidden w-52 shrink-0 overflow-auto pr-2 pb-2 @lg:block">
             <ChangedTree changes={changes} onPick={setJump} />
           </section>
         )}
@@ -214,21 +217,21 @@ function ScopePicker({ folder, scope, base, onPick }: { folder: Folder; scope: D
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
         <Button variant="outline" size="xs" className="min-w-0 shrink">
-          <span className="sr-only">Changes: </span>
-          {scope.kind === 'commit' ? <CommitName {...scope} /> : <span className="truncate">{scope.kind === 'branch' ? 'Branch' : 'Uncommitted'}</span>}
+          <span className="sr-only">{t('Changes:')} </span>
+          {scope.kind === 'commit' ? <CommitName {...scope} /> : <span className="truncate">{scope.kind === 'branch' ? t('Branch') : t('Uncommitted')}</span>}
           <ChevronDown aria-hidden="true" className="size-3.5!" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent className="w-80">
         <DropdownMenuRadioGroup value={shown}>
-          {item('uncommitted', FileDiff, 'Uncommitted', uncommitted && files(count(uncommitted)), UNCOMMITTED)}
-          {base && item('branch', GitBranch, 'Branch', `vs ${base}`, { kind: 'branch', base: '' })}
+          {item('uncommitted', FileDiff, t('Uncommitted'), uncommitted && files(count(uncommitted)), UNCOMMITTED)}
+          {base && item('branch', GitBranch, t('Branch'), t('vs {base}', { base }), { kind: 'branch', base: '' })}
           <DropdownMenuSeparator />
           <p className="px-2 pt-1 pb-0.5 text-xs font-medium text-muted-foreground">
-            {history?.truncated ? `Latest ${history.commits.length} commits` : 'Commits'}
+            {history?.truncated ? t('Latest {count} commits', { count: history.commits.length }) : t('Commits')}
           </p>
           {isPending || error || !history?.commits.length ? (
-            <DropdownMenuItem disabled>{isPending ? 'Loading commits…' : error ? errMsg(error) : 'No commits yet'}</DropdownMenuItem>
+            <DropdownMenuItem disabled>{isPending ? t('Loading commits…') : error ? errMsg(error) : t('No commits yet')}</DropdownMenuItem>
           ) : history.commits.map(({ id, short_id: shortId, subject, time }) =>
             item(id, GitCommitHorizontal, <CommitName shortId={shortId} subject={subject} />, <time dateTime={new Date(time).toISOString()} title={timeAgo(time)}>{timeShort(time)}</time>,
               { kind: 'commit', id, shortId, subject }))}
@@ -239,7 +242,7 @@ function ScopePicker({ folder, scope, base, onPick }: { folder: Folder; scope: D
 }
 
 function CommitName({ shortId, subject }: { shortId: string; subject: string }) {
-  return <span className="truncate" title={subject}><code className="mr-2 text-muted-foreground">{shortId}</code>{subject || '(No subject)'}</span>;
+  return <span className="truncate" title={subject}><code className="mr-2 text-muted-foreground">{shortId}</code>{subject || t('(No subject)')}</span>;
 }
 
 /** The branch that the current one is compared with. */
@@ -258,16 +261,16 @@ function BasePicker({ folder, branches, base, onPick }: { folder: Folder; branch
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button variant="outline" size="xs" className="min-w-0 shrink" title="Compare with another branch">
-          <span className="truncate">vs {base}</span>
+        <Button variant="outline" size="xs" className="min-w-0 shrink" title={t('Compare with another branch')}>
+          <span className="truncate">{t('vs {base}', { base })}</span>
           <ChevronDown aria-hidden="true" className="size-3.5!" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" aria-label="Compare with another branch" className="flex w-80 flex-col gap-2 p-3">
-        <SearchList label="Compare with" listLabel="Branches" placeholder="Search branches" value=""
-          hint={isError ? 'Could not load remote branches.' : 'Shows what this branch changed since it left that one.'}
+      <PopoverContent align="start" aria-label={t('Compare with another branch')} className="flex w-80 flex-col gap-2 p-3">
+        <SearchList label={t('Compare with')} listLabel={t('Branches')} placeholder={t('Search branches')} value=""
+          hint={isError ? t('Could not load remote branches.') : t('Shows what this branch changed since it left that one.')}
           options={names.map((name) => ({
-            key: name, label: name, icon: GitBranch, value: name, note: name === branches?.default_base ? 'Default' : local.includes(name) ? 'Local' : 'Remote',
+            key: name, label: name, icon: GitBranch, value: name, note: name === branches?.default_base ? t('Default') : local.includes(name) ? t('Local') : t('Remote'),
           }))}
           onType={(text) => setTyped(text.trim().toLowerCase())} onPick={pick}
           onEnter={() => { const found = names.find((name) => name.toLowerCase().includes(typed)); if (found) pick(found); }} />
@@ -283,7 +286,7 @@ function ChangedTree({ changes, onPick }: { changes: Change[]; onPick: (key: str
     const { marker, label, className } = gitStatusPresentation(status);
     return (
       <li key={'file:' + path} className="h-[32px]">
-        <Button variant="ghost" size="xs" title={path} aria-label={`Changes for ${path}, Git status ${status}: ${label}`}
+        <Button variant="ghost" size="xs" title={path} aria-label={t('Changes for {path}, Git status {status}: {label}', { path, status, label })}
           onClick={() => onPick(changeKey(change))} className={cn(changedFileRow, fileRow)}>
           <img src={materialFileIcon(name, false)} alt="" className={fileIcon} />
           <TruncatedText className="min-w-0 flex-1 truncate text-left">{name}</TruncatedText>
@@ -294,11 +297,11 @@ function ChangedTree({ changes, onPick }: { changes: Change[]; onPick: (key: str
   };
   return [undefined, ...AREAS].map((area) => {
     const files = changes.filter((change) => change.area === area);
-    const title = area && `${gitIndexAreaLabel[area]} (${files.length})`;
+    const title = area && `${t(gitIndexAreaLabel[area])} (${files.length})`;
     return files.length > 0 && (
       <div key={title ?? 'all'}>
         {title && <h3 className="flex min-h-7 items-center px-2 text-xs font-medium text-muted-foreground">{title}</h3>}
-        <ul aria-label={title ?? 'Files'} onKeyDown={(event) => navigateRows(event, event.currentTarget)}>
+        <ul aria-label={title ?? t('Files')} onKeyDown={(event) => navigateRows(event, event.currentTarget)}>
           <ChangedDirectoryRows directory={groupChangedFiles(files)} renderFile={renderFile} />
         </ul>
       </div>
@@ -332,20 +335,20 @@ function ReviewNotes({ view, projectId, session }: { view: string; projectId: st
   if (!notes.size) return null;
   return (
     <footer className="flex shrink-0 flex-wrap items-end justify-end gap-2 p-2">
-      <ul aria-label="Review notes" className="max-h-32 min-w-60 flex-1 space-y-2 overflow-auto text-xs">
+      <ul aria-label={t('Review notes')} className="max-h-32 min-w-60 flex-1 space-y-2 overflow-auto text-xs">
         {Array.from(notes, ([key, note]) => (
           <li key={key} className="flex min-w-0 items-start gap-2 rounded-lg bg-surface p-2">
             <div className="min-w-0 flex-1 break-words">
-              <span className="font-mono text-muted-foreground">{noteLocation(note)}</span>
+              <span className="font-mono text-muted-foreground">{noteLabel(note)}</span>
               <p className="whitespace-pre-wrap">{note.comment}</p>
             </div>
-            <Button size="xs" variant="ghost" aria-label={`Remove note for ${noteLocation(note)}`}
-              onClick={() => updateNotes(view, (notes) => notes.delete(key))}>Remove</Button>
+            <Button size="xs" variant="ghost" aria-label={t('Remove note for {note}', { note: noteLabel(note) })}
+              onClick={() => updateNotes(view, (notes) => notes.delete(key))}>{t('Remove')}</Button>
           </li>
         ))}
       </ul>
-      {!canDraft && <p className="text-xs text-muted-foreground">This thread cannot take the notes now.</p>}
-      <Button disabled={!canDraft} onClick={addToDraft}>Add notes to agent draft</Button>
+      {!canDraft && <p className="text-xs text-muted-foreground">{t('This thread cannot take the notes now.')}</p>}
+      <Button disabled={!canDraft} onClick={addToDraft}>{t('Add notes to agent draft')}</Button>
     </footer>
   );
 }
@@ -419,7 +422,7 @@ const ChangedFile = memo(function ChangedFile({ view, folder, scope, base, chang
     const anchor = targetOf(lines[index], path, place);
     if (!anchor) return <span className="inline-block w-[7ch]" aria-hidden="true" />;
     const key = noteKey(anchor);
-    const label = `${noted.split('\n').includes(key) ? 'Edit' : 'Add'} note for ${noteLocation(anchor)}`;
+    const label = noted.split('\n').includes(key) ? t('Edit note for {place}', { place: noteLabel(anchor) }) : t('Add note for {place}', { place: noteLabel(anchor) });
     return (
       <button type="button" className="mr-1 inline-flex w-[6ch] items-center justify-end gap-0.5 text-muted-foreground hover:text-foreground focus-visible:outline-ring"
         title={label} aria-label={label} onClick={() => {
@@ -439,11 +442,11 @@ const ChangedFile = memo(function ChangedFile({ view, folder, scope, base, chang
       setTarget(undefined);
     }}>
       <textarea ref={editor} value={comment} onChange={(event) => setComment(event.target.value)}
-        aria-label={`Review note for ${noteLocation(target)}`} placeholder="Review note"
+        aria-label={t('Review note for {target}', { target: noteLabel(target) })} placeholder={t('Review note')}
         className="min-h-14 w-full rounded-lg bg-surface p-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
       <div className="flex justify-end gap-1">
-        <Button type="button" size="xs" variant="ghost" onClick={() => setTarget(undefined)}>Cancel</Button>
-        <Button type="submit" size="xs" disabled={!comment.trim()}>Save note</Button>
+        <Button type="button" size="xs" variant="ghost" onClick={() => setTarget(undefined)}>{t('Cancel')}</Button>
+        <Button type="submit" size="xs" disabled={!comment.trim()}>{t('Save note')}</Button>
       </div>
     </form>
   );
@@ -456,8 +459,8 @@ const ChangedFile = memo(function ChangedFile({ view, folder, scope, base, chang
         <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground group-open/file:rotate-90" />
         <img src={materialFileIcon(path.slice(path.lastIndexOf('/') + 1), false)} alt="" className={fileIcon} />
         <FilePath path={path} />
-        {original && <span className="min-w-0 truncate text-muted-foreground">from {original}</span>}
-        {area && <span className="shrink-0 text-muted-foreground">{place}</span>}
+        {original && <span className="min-w-0 truncate text-muted-foreground">{t('from {original}', { original })}</span>}
+        {area && <span className="shrink-0 text-muted-foreground">{translated(place)}</span>}
         <span className="flex-1" />
         {added !== null && deleted !== null && <DiffStat add={added} del={deleted} />}
       </summary>
@@ -465,10 +468,10 @@ const ChangedFile = memo(function ChangedFile({ view, folder, scope, base, chang
         <div className="bg-code [&_pre]:bg-transparent">
           {error ? <Alert variant="destructive"><AlertDescription>{errMsg(error)}</AlertDescription></Alert>
             // About as high as the changes, so that the list moves little when they come.
-            : isPending ? <div role="status" className="p-2 text-content-code" style={{ minHeight: `${((added ?? 0) + (deleted ?? 0)) * 1.7}em` }}><Spinner label="Loading changes" /></div>
+            : isPending ? <div role="status" className="p-2 text-content-code" style={{ minHeight: `${((added ?? 0) + (deleted ?? 0)) * 1.7}em` }}><Spinner label={t('Loading changes')} /></div>
             : lines.length ? <Diff file={path} original={original ?? undefined} lines={lines} maxHeight={100000} bare lineControl={lineControl}
               belowLine={(index) => index === at ? form : undefined} />
-            : <p className="p-3 text-xs text-muted-foreground">No changes to display.</p>}
+            : <p className="p-3 text-xs text-muted-foreground">{t('No changes to display.')}</p>}
           {/* The line can go while the user writes about it. */}
           {at < 0 && form && <div className="p-2">{form}</div>}
         </div>

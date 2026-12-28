@@ -2,22 +2,22 @@ import { Copy } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { toast } from '@/components/ui/toast';
 import { Tooltip } from '@/components/ui/tooltip';
+import { t } from '@/lib/i18n';
 
 export async function copyLinks(...urls: string[]) {
-  const noun = urls.length > 1 ? 'Links' : 'Link';
   try {
     await navigator.clipboard.writeText(urls.join('\n'));
-    toast(`${noun} copied`);
+    toast(urls.length > 1 ? t('Links copied') : t('Link copied'));
   } catch {
-    toast(`Could not copy ${noun.toLowerCase()}. Try again.`, 'error');
+    toast(urls.length > 1 ? t('Could not copy the links. Try again.') : t('Could not copy the link. Try again.'), 'error');
   }
 }
 
 export function CopyGitHubLinkButton({ url, label, className }: { url: string; label: string; className?: string }) {
   return (
-    <Tooltip content="Copy link">
+    <Tooltip content={t('Copy link')}>
       <Button type="button" variant="muted" size="icon-sm" className={className}
-        aria-label={`Copy link for ${label}`} onClick={() => void copyLinks(url)}>
+        aria-label={t('Copy link for {label}', { label })} onClick={() => void copyLinks(url)}>
         <Copy aria-hidden="true" />
       </Button>
     </Tooltip>

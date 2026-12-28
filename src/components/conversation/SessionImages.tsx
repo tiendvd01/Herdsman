@@ -9,6 +9,7 @@ import type { Item } from '@/stores/useSessionStore';
 import { useFileLinkTarget } from './fileLinks';
 import { ImageThumbnail, UnavailableImage, type ImageSelection } from './ImagePreview';
 import { IMAGE_TYPES, readParts } from './ToolResultContent';
+import { t } from '@/lib/i18n';
 
 type ToolItem = Extract<Item, { kind: 'tool' }>;
 
@@ -31,7 +32,7 @@ export function FileImage({ sessionId, path, alt, thumbnail }: { sessionId: stri
   });
   const src = useObjectUrl(data);
   if (isError) return <UnavailableImage label={label} />;
-  if (!src) return <span role="status" className="inline-block h-24 text-xs text-muted-foreground">Loading {label}…</span>;
+  if (!src) return <span role="status" className="inline-block h-24 text-xs text-muted-foreground">{t('Loading {label}…', { label })}</span>;
   return <ImageThumbnail src={src} label={label} imageClassName={thumbnail ? THUMBNAIL : 'h-auto max-h-96 w-auto max-w-full'} className="max-w-full" onSelect={select} />;
 }
 
@@ -56,7 +57,7 @@ export function ToolImages({ sessionId, item }: { sessionId: string; item: ToolI
   });
   // Codex names the file and does not repeat the picture.
   if (tool === 'View image') return <FileImage sessionId={sessionId} path={input.path as string} thumbnail />;
-  const label = typeof input.file_path === 'string' ? folderName(input.file_path) : `Image of ${tool}`;
+  const label = typeof input.file_path === 'string' ? folderName(input.file_path) : t('Image of {tool}', { tool });
   return (result?.parts ?? data ?? []).map((part, index) => part.kind === 'image' && isPicture(part) && (
     <ImageThumbnail key={index} src={`data:${part.media_type};base64,${part.data_b64}`} label={label} imageClassName={THUMBNAIL} onSelect={select} />
   ));

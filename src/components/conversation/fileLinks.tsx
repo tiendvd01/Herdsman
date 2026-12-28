@@ -9,6 +9,7 @@ import { IS_MAC } from '@/lib/platform';
 import type { Folder } from '@/lib/types';
 import { usePanelStore, type FilePosition } from '@/stores/usePanelStore';
 import { useUiStore } from '@/stores/useUiStore';
+import { t } from '@/lib/i18n';
 
 export type OpenFile = (path: string, position?: FilePosition) => void;
 
@@ -81,7 +82,7 @@ export function FileLinkButton({ sessionId, path, position, open, className, chi
         // The changes of a worker beside its session are in the panel of the worker.
         useUiStore.getState().showSession(folder.projectId, folder.sessionId);
       }
-      else toast('This file has no uncommitted changes.');
+      else toast(t('This file has no uncommitted changes.'));
     } catch (error) {
       toast(errMsg(error), 'error');
     }
@@ -92,20 +93,20 @@ export function FileLinkButton({ sessionId, path, position, open, className, chi
     </button>
   );
   return (
-    <SidebarContextMenu row={link} label="File actions">
+    <SidebarContextMenu row={link} label={t('File actions')}>
       {IS_MAC && sessionId && (
         <DropdownMenuItem onSelect={() => {
-          void api.sessionFileReveal(sessionId, path).catch((error) => toast(`Could not reveal file: ${errMsg(error)}`, 'error'));
+          void api.sessionFileReveal(sessionId, path).catch((error) => toast(t('Could not reveal file: {error}', { error: errMsg(error) }), 'error'));
         }}>
-          Reveal in Finder
+          {t('Reveal in Finder')}
         </DropdownMenuItem>
       )}
-      <DropdownMenuItem onSelect={openInHerdsman}>Open in Herdsman</DropdownMenuItem>
-      {inFolder && <DropdownMenuItem onSelect={() => void openChanges()}>Open changes</DropdownMenuItem>}
+      <DropdownMenuItem onSelect={openInHerdsman}>{t('Open in Herdsman')}</DropdownMenuItem>
+      {inFolder && <DropdownMenuItem onSelect={() => void openChanges()}>{t('Open changes')}</DropdownMenuItem>}
       <DropdownMenuItem onSelect={() => {
-        navigator.clipboard.writeText(full).then(() => toast('Path copied'), () => toast('Could not copy path. Try again.', 'error'));
+        navigator.clipboard.writeText(full).then(() => toast(t('Path copied')), () => toast(t('Could not copy path. Try again.'), 'error'));
       }}>
-        Copy path
+        {t('Copy path')}
       </DropdownMenuItem>
     </SidebarContextMenu>
   );

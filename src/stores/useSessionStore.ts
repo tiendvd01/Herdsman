@@ -7,6 +7,7 @@ import { modelLabel } from '@/lib/model';
 
 /** An agent and the ID of its provider. */
 import type { NewSession } from './useUiStore';
+import { t, translated } from '@/lib/i18n';
 
 type Agent = { engine: Engine; provider: string };
 
@@ -224,7 +225,7 @@ export function applyEvent(v: SessionView, ev: AgentEvent) {
           }
         }
       }
-      if (ev.resumed && !v.asleep && v.items.length && (v.switchSeq == null || v.switchSeq !== v.lastSeq)) v.items.push({ kind: 'notice', key, tone: 'info', text: 'Agent resumed — the conversation continues.', ts: ev.ts });
+      if (ev.resumed && !v.asleep && v.items.length && (v.switchSeq == null || v.switchSeq !== v.lastSeq)) v.items.push({ kind: 'notice', key, tone: 'info', text: t('Agent resumed — the conversation continues.'), ts: ev.ts });
       break;
     case 'agent_switched': {
       const to = agentOf(ev.to, ev.to_provider_id);
@@ -260,7 +261,7 @@ export function applyEvent(v: SessionView, ev: AgentEvent) {
       v.model = ev.model;
       if (v.contextTokens) v.contextTokens = { used: v.contextTokens.used, max: null };
       v.ctxPct = null;
-      v.items.push({ kind: 'notice', key, tone: 'info', text: `Switched model to ${modelLabel(ev.model)}`, ts: ev.ts });
+      v.items.push({ kind: 'notice', key, tone: 'info', text: t('Switched model to {model}', { model: modelLabel(ev.model) }), ts: ev.ts });
       break;
     case 'history_rewind': {
       delete v.activeTurnId;
@@ -347,7 +348,7 @@ export function applyEvent(v: SessionView, ev: AgentEvent) {
       const index = (v.activityIndex ??= {});
       if (index[id] == null) {
         index[id] = v.items.length;
-        v.items.push({ kind: 'activity_status', key, activityId: ev.activity_id, label: ev.label ?? 'Background task', status: ev.status ?? 'running', ts: ev.ts });
+        v.items.push({ kind: 'activity_status', key, activityId: ev.activity_id, label: ev.label ?? t('Background task'), status: ev.status ?? 'running', ts: ev.ts });
       }
       const item = v.items[index[id]];
       if (item.kind !== 'activity_status') break;
@@ -536,7 +537,7 @@ export function applyEvent(v: SessionView, ev: AgentEvent) {
           v.usageLimit = { text: ev.message, blocked: true };
         }
       } else {
-        v.items.push({ kind: 'notice', key, tone: ev.tone ?? 'info', text: ev.message, ts: ev.ts });
+        v.items.push({ kind: 'notice', key, tone: ev.tone ?? 'info', text: translated(ev.message), ts: ev.ts });
       }
       break;
     }
@@ -544,10 +545,10 @@ export function applyEvent(v: SessionView, ev: AgentEvent) {
       v.suggestion = ev.text;
       break;
     case 'project_skills_warning':
-      v.items.push({ kind: 'notice', key, tone: 'info', text: `Project skills skipped: ${ev.message}`, ts: ev.ts });
+      v.items.push({ kind: 'notice', key, tone: 'info', text: t('Project skills skipped: {message}', { message: ev.message }), ts: ev.ts });
       break;
     case 'error':
-      v.items.push({ kind: 'notice', key, tone: 'error', text: ev.message, ts: ev.ts });
+      v.items.push({ kind: 'notice', key, tone: 'error', text: translated(ev.message), ts: ev.ts });
       break;
   }
   if (ev.seq != null) v.lastSeq = ev.seq;

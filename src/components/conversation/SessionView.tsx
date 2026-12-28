@@ -36,6 +36,7 @@ import { addComposerCitation, Composer } from '@/components/composer/Composer';
 import { isForMessageBox, useOpenQuestions } from '@/components/permission/openQuestion';
 import { QuestionCard } from '@/components/permission/QuestionCard';
 import { PermissionCard } from '@/components/permission/PermissionCard';
+import { t, translated } from '@/lib/i18n';
 
 function RequestCard({ req, keys, ...props }: { sessionId: string; req: PermissionReq; agentName: string; focusSessionId?: string; keys: boolean }) {
   return req.tool === 'UserQuestion'
@@ -80,9 +81,9 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
   const [sendCount, setSendCount] = useState(0);
   const [edited, setEdited] = useState<{ seq: number; text: string; citations: Citation[]; id: string }>();
   const [resending, setResending] = useState(false);
-  const agentName = ENGINE_LABEL[session.engine] ?? 'Agent';
+  const agentName = ENGINE_LABEL[session.engine] ?? t('Agent');
   const provider = useProvider(session.provider_id, session.engine);
-  const pickProvider = useProviderStore((s) => s.providers.some(isOn)) ? 'Pick a model of another provider to continue the conversation.' : TURN_ON;
+  const pickProvider = useProviderStore((s) => s.providers.some(isOn)) ? t('Pick a model of another provider to continue the conversation.') : t(TURN_ON);
   const folderGone = session.folder_missing;
   const projectGone = useProjects().data?.find(({ id }) => id === session.project_id)?.missing;
   const cannotContinue = folderGone && !!projectGone;
@@ -140,17 +141,17 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
   const moves = !opening && !view?.closed && folderGone && !busy;
   const needsResume = (stopped || moves) && !cannotContinue && !orphaned;
   const notice = view?.error ? {
-    title: session.listed ? 'Could not connect to the agent' : 'Could not load the whole conversation', text: view.error, failed: true,
-  } : orphaned ? { title: `${provider.name} was removed`, text: pickProvider } : folderGone && restores.data ? {
-    title: 'The worktree of this thread was deleted', text: `It is made again from ${restores.data} when you continue.`,
+    title: session.listed ? t('Could not connect to the agent') : t('Could not load the whole conversation'), text: translated(view.error), failed: true,
+  } : orphaned ? { title: t('{name} was removed', { name: provider.name }), text: pickProvider } : folderGone && restores.data ? {
+    title: t('The worktree of this thread was deleted'), text: t('It is made again from {data} when you continue.', { data: restores.data }),
   } : folderGone ? {
-    title: 'The folder of this thread no longer exists',
-    text: cannotContinue ? 'The thread cannot continue without the project folder.'
-      : restores.isLoading ? 'Checking where the thread can continue…' : 'The thread continues in the project folder.',
+    title: t('The folder of this thread no longer exists'),
+    text: cannotContinue ? t('The thread cannot continue without the project folder.')
+      : restores.isLoading ? t('Checking where the thread can continue…') : t('The thread continues in the project folder.'),
   } : stopped && !quiet ? {
-    title: stoppedByRestart ? 'The agent stopped when hc restarted'
-      : status === 'error' ? 'The agent stopped unexpectedly' : 'The agent is stopped',
-    text: 'Resume to continue the conversation.', failed: status === 'error' && !stoppedByRestart,
+    title: stoppedByRestart ? t('The agent stopped when hc restarted')
+      : status === 'error' ? t('The agent stopped unexpectedly') : t('The agent is stopped'),
+    text: t('Resume to continue the conversation.'), failed: status === 'error' && !stoppedByRestart,
   } : undefined;
 
   /** For an agent that starts while the view is closed. A session that was not listed opens again when it is. */
@@ -198,7 +199,7 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
   const awake = working || (!resuming && !sending && !!view && !view.closed);
   useEffect(() => { if (awake) setWakeLabel(undefined); }, [awake]);
   const steps = sending && 'steps' in sending ? sending.steps : undefined;
-  const label = wakeLabel ?? (steps && !view?.hasItems ? STARTING : undefined);
+  const label = wakeLabel ?? (steps && !view?.hasItems ? t(STARTING) : undefined);
   // A message that waits for a compaction is not in the conversation yet, but its agent starts too.
   const starts = useMemo(() => label && (sending || (resuming && wakeLabel)) ? { label, steps } : undefined, [sending, resuming, wakeLabel, label, steps]);
   // The status of the agent follows its message a moment later, and the line must not go in between.
@@ -234,7 +235,7 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
     useUiStore.getState().setPanelMaximized(false);
   }, [sideOf]);
   const jumpToCitation = useCallback(({ source, text }: Citation) => {
-    if (!source || !jumpToCitationRef.current?.(source, text)) toast('The cited message is no longer in this conversation.', 'error');
+    if (!source || !jumpToCitationRef.current?.(source, text)) toast(t('The cited message is no longer in this conversation.'), 'error');
   }, []);
   const folder = useMemo<Folder>(() => ({ projectId: session.project_id, sessionId: beside ? session.id : panelView, path: session.work_dir }),
     [beside, session.id, panelView, session.project_id, session.work_dir]);
@@ -297,7 +298,7 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
       {!view?.loaded && !view?.error && !sending ? (
         <div className="flex min-h-0 flex-1 items-center justify-center text-xs text-muted-foreground">
           {/* Most conversations are there sooner, and then no text flashes up. */}
-          <span className="appear [animation-delay:400ms]">{quiet ? 'Loading conversation…' : 'Connecting to agent…'}</span>
+          <span className="appear [animation-delay:400ms]">{quiet ? t('Loading conversation…') : t('Connecting to agent…')}</span>
         </div>
       ) : isEmpty && !working && !sending ? (
         <EmptySession sideChat={!!sideOf} />
@@ -316,7 +317,7 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
         {view?.syncError && !view.error ? (
           <div className={`${COLUMN} pb-2`}>
             <div role="status" className="glass rounded-2xl px-4 py-2 text-xs break-words text-muted-foreground">
-              Conversation synchronization is incomplete. {view.syncError}
+              {t('Conversation synchronization is incomplete. {syncError}', { syncError: translated(view.syncError) })}
             </div>
           </div>
         ) : null}
@@ -331,7 +332,7 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
                 </div>
                 {(view?.error || (needsResume && !quiet)) && !orphaned && (
                   <Button size="sm" variant="outline" onClick={() => resume().catch((e) => toast(errMsg(e), 'error'))} disabled={resuming || switching}>
-                    <RotateCcw /> {resuming ? 'Resuming…' : 'Resume'}
+                    <RotateCcw /> {resuming ? t('Resuming…') : t('Resume')}
                   </Button>
                 )}
               </div>
@@ -352,7 +353,7 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
         {!!workers?.length && (
           <div className="min-h-0 shrink overflow-y-auto">
             {workers.flatMap(({ title, worker_session_id: workerSession, pending }) => workerSession ? pending.map((p) =>
-              <RequestCard key={`${workerSession}:${p.id}`} sessionId={workerSession} req={p} agentName={`Worker “${title}”`}
+              <RequestCard key={`${workerSession}:${p.id}`} sessionId={workerSession} req={p} agentName={t('Worker “{title}”', { title })}
                 focusSessionId={session.id} keys={visible && p === topRequest} />) : [])}
           </div>
         )}
@@ -368,7 +369,7 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
           status={status}
           mode={view?.mode ?? session.permission_mode}
           disabled={!canCompose}
-          unavailable={cannotContinue ? 'The project folder no longer exists.' : switching ? 'Changing the agent…' : orphaned ? pickProvider : undefined}
+          unavailable={cannotContinue ? t('The project folder no longer exists.') : switching ? t('Changing the agent…') : orphaned ? pickProvider : undefined}
           onNeedResume={needsResume ? resume : undefined}
           // Until the conversation is loaded, only the status tells that the agent does not run.
           ended={leaves || ((stopped || (over && !view?.loaded)) && !asleep)}
@@ -383,13 +384,13 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
       </OverMessages>
       <Dialog open={visible && !!edited && !resending} onOpenChange={(open) => { if (!open) setEdited(undefined); }}>
         <DialogContent>
-          <DialogHeader title="Edit message" description="Sending again replaces this message and the conversation that follows it. File changes are kept." />
+          <DialogHeader title={t('Edit message')} description={t('Sending again replaces this message and the conversation that follows it. File changes are kept.')} />
           <form className="flex flex-col gap-4" onSubmit={(event) => {
             event.preventDefault();
             void resend();
           }}>
             {!!edited?.citations.length && (
-              <ul aria-label="Citations" className="flex flex-col gap-1.5">
+              <ul aria-label={t('Citations')} className="flex flex-col gap-1.5">
                 {edited.citations.map((citation) => (
                   <li key={citation.id} className="flex flex-col gap-0.5 text-sm">
                     <CitationCard citation={citation} />
@@ -399,14 +400,14 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
               </ul>
             )}
             <textarea
-              aria-label="Message"
+              aria-label={t('Message')}
               className="min-h-24 resize-y rounded-xl bg-code p-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               value={edited?.text ?? ''}
               onChange={(event) => setEdited((current) => current && { ...current, text: event.target.value })}
             />
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setEdited(undefined)}>Cancel</Button>
-              <Button type="submit" disabled={!canEdit || !editedMessage}>Resend</Button>
+              <Button type="button" variant="outline" onClick={() => setEdited(undefined)}>{t('Cancel')}</Button>
+              <Button type="submit" disabled={!canEdit || !editedMessage}>{t('Resend')}</Button>
             </DialogFooter>
           </form>
         </DialogContent>

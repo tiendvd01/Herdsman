@@ -15,6 +15,7 @@ import { sessionGroups, sessionPlace, sessionTitle } from '@/lib/sessions';
 import type { Project, Session } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { newSessionChats, useUiStore } from '@/stores/useUiStore';
+import { t } from '@/lib/i18n';
 
 type Link = () => string | Promise<string>;
 /** The search also finds an option by `also`, which shows only as its tooltip. */
@@ -28,15 +29,15 @@ export function AddToChatDialog({ repository, link, label, quiet }: { repository
       {label ? (
         <Button variant="muted" size="icon-sm" aria-label={label}><MessageSquarePlus aria-hidden="true" /></Button>
       ) : (
-        <Button size={quiet ? 'xs' : 'sm'} variant={quiet ? 'outline' : 'default'}><MessageSquarePlus aria-hidden="true" data-icon="inline-start" />Add to chat</Button>
+        <Button size={quiet ? 'xs' : 'sm'} variant={quiet ? 'outline' : 'default'}><MessageSquarePlus aria-hidden="true" data-icon="inline-start" />{t('Add to chat')}</Button>
       )}
     </DialogTrigger>
   );
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      {label ? <Tooltip content="Add to chat">{trigger}</Tooltip> : trigger}
+      {label ? <Tooltip content={t('Add to chat')}>{trigger}</Tooltip> : trigger}
       <DialogContent>
-        <DialogHeader title="Add to chat" description="The link goes to the end of the message box of the chat you pick. Nothing is sent." />
+        <DialogHeader title={t('Add to chat')} description={t('The link goes to the end of the message box of the chat you pick. Nothing is sent.')} />
         <ChatForm repository={repository} link={link} close={() => setOpen(false)} />
       </DialogContent>
     </Dialog>
@@ -73,26 +74,26 @@ function ChatForm({ repository, link, close }: { repository: string; link: Link;
     Number(ofRepository(b.id)) - Number(ofRepository(a.id)) || Number(!!a.closed) - Number(!!b.closed));
   const project = sorted.find((item) => item.id === chosenProject) ?? sorted[0];
 
-  if (projects.isPending) return <p role="status" className="text-sm text-muted-foreground">Loading projects…</p>;
-  if (projects.isError && !project) return <p role="alert" className="text-sm text-destructive">Could not load projects.</p>;
-  if (!project) return <p className="text-sm text-muted-foreground">Add a project to add this to its chat.</p>;
+  if (projects.isPending) return <p role="status" className="text-sm text-muted-foreground">{t('Loading projects…')}</p>;
+  if (projects.isError && !project) return <p role="alert" className="text-sm text-destructive">{t('Could not load projects.')}</p>;
+  if (!project) return <p className="text-sm text-muted-foreground">{t('Add a project to add this to its chat.')}</p>;
 
   const ofProject = sessionGroups(sessions.filter(({ project_id }) => project_id === project.id)).map(({ session }) => session);
   return (
     <>
       <div className="flex flex-col gap-2">
-        <SearchSelect label="Project" listLabel="Projects" noun="project" chosen={project.id} onPick={setChosenProject}
-          options={sorted.map(({ id, name, path, closed }) => ({ key: id, label: name, note: closed ? 'Closed' : undefined, also: path }))} />
+        <SearchSelect label={t('Project')} listLabel={t('Projects')} noun={t('project')} chosen={project.id} onPick={setChosenProject}
+          options={sorted.map(({ id, name, path, closed }) => ({ key: id, label: name, note: closed ? t('Closed') : undefined, also: path }))} />
         {/* Until the user picks, and after a session of another project: a new session. */}
-        <SearchSelect label="Chat" listLabel="Chats" noun="thread" chosen={chosen} onPick={setChosen}
+        <SearchSelect label={t('Chat')} listLabel={t('Chats')} noun={t('thread')} chosen={chosen} onPick={setChosen}
           options={[
-            { key: 'new', label: 'New thread', Icon: Plus },
+            { key: 'new', label: t('New thread'), Icon: Plus },
             ...ofProject.map((session) => ({ key: session.id, label: sessionTitle(session), note: sessionPlace(session) })),
           ]} />
       </div>
       <DialogFooter>
-        <Button variant="outline" onClick={close}>Cancel</Button>
-        <Button onClick={() => { close(); void add(project, ofProject.find(({ id }) => id === chosen)); }}>Add to chat</Button>
+        <Button variant="outline" onClick={close}>{t('Cancel')}</Button>
+        <Button onClick={() => { close(); void add(project, ofProject.find(({ id }) => id === chosen)); }}>{t('Add to chat')}</Button>
       </DialogFooter>
     </>
   );
@@ -157,9 +158,9 @@ function SearchSelect({ label, listLabel, noun, options, chosen, onPick }: {
           </button>
         </PopoverTrigger>
         <PopoverContent align="start" className="flex w-(--popup-anchor-width) flex-col gap-2 p-2">
-          <Input role="combobox" aria-label={`Search ${noun}s`} aria-autocomplete="list" aria-expanded={shown.length > 0}
+          <Input role="combobox" aria-label={t('Search {noun}s', { noun })} aria-autocomplete="list" aria-expanded={shown.length > 0}
             aria-controls={shown.length > 0 ? id : undefined} aria-activedescendant={activeId} autoComplete="off" autoFocus
-            placeholder={`Search ${noun}s…`} value={search}
+            placeholder={t('Search {noun}s…', { noun })} value={search}
             onChange={(event) => { setSearch(event.target.value); setActive(0); }} onKeyDown={onKeyDown} />
           {shown.length > 0 ? (
             <div id={id} role="listbox" aria-label={listLabel} className="flex max-h-80 flex-col overflow-y-auto overscroll-contain">
@@ -173,7 +174,7 @@ function SearchSelect({ label, listLabel, noun, options, chosen, onPick }: {
                 </div>
               ))}
             </div>
-          ) : <p role="status" className="px-2 py-1 text-sm text-muted-foreground">No {noun} matches.</p>}
+          ) : <p role="status" className="px-2 py-1 text-sm text-muted-foreground">{t('No {noun} matches.', { noun })}</p>}
         </PopoverContent>
       </Popover>
     </>

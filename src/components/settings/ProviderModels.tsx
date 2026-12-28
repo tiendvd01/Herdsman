@@ -12,6 +12,7 @@ import type { ModelPreferences, Provider } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { useProviderChange } from './providerSettings';
 import { GROUP } from './Row';
+import { t } from '@/lib/i18n';
 
 /** The models of a provider in the order of the picker. `installed` is false when asking for them would download the CLI,
  *  and undefined while that is not known. */
@@ -49,7 +50,8 @@ export function ProviderModels({ provider, installed }: { provider: Provider; in
   function add() {
     const value = added.trim();
     const listed = findModel(value, all);
-    if (listed) return setRefused(`${value} is in the list already${listed.display_name === value ? '' : ` as ${listed.display_name}`}.`);
+    if (listed) return setRefused(listed.display_name === value ? t('{value} is in the list already.', { value })
+      : t('{value} is in the list already as {name}.', { value, name: listed.display_name }));
     change((models) => ({ custom: [...without(models.custom, value), value] }));
     setAdded('');
   }
@@ -57,25 +59,25 @@ export function ProviderModels({ provider, installed }: { provider: Provider; in
   return (
     <section aria-labelledby={`${id}-title`} className="flex flex-col gap-3">
       <div className="flex flex-col gap-0.5 px-4">
-        <h4 id={`${id}-title`} className="text-sm font-semibold">Models</h4>
+        <h4 id={`${id}-title`} className="text-sm font-semibold">{t('Models')}</h4>
         <p className="text-xs text-muted-foreground">
-          The model picker lists them in this order, with the favorites first. A hidden model stays there while a thread uses it or new threads start with it.
+          {t('The model picker lists them in this order, with the favorites first. A hidden model stays there while a thread uses it or new threads start with it.')}
         </p>
       </div>
-      <Input aria-label="Search models" placeholder="Search models…" value={search} onChange={(event) => setSearch(event.target.value)} />
+      <Input aria-label={t('Search models')} placeholder={t('Search models…')} value={search} onChange={(event) => setSearch(event.target.value)} />
       {catalog.isError && (
         <Alert variant="destructive">
           <AlertDescription className="flex items-start justify-between gap-2">
-            <span className="min-w-0 wrap-anywhere">Could not load the models. {errMsg(catalog.error)}</span>
-            <Button variant="outline" size="xs" disabled={catalog.isFetching} onClick={() => void catalog.refetch()}>Retry</Button>
+            <span className="min-w-0 wrap-anywhere">{t('Could not load the models. {error}', { error: errMsg(catalog.error) })}</span>
+            <Button variant="outline" size="xs" disabled={catalog.isFetching} onClick={() => void catalog.refetch()}>{t('Retry')}</Button>
           </AlertDescription>
         </Alert>
       )}
-      {installed === false ? <p className="text-xs text-muted-foreground">The CLI lists its models once it is installed.</p>
-        : catalog.isPending ? <p role="status" className="text-xs text-muted-foreground">Loading models…</p>
-        : query && !shown.length && <p role="status" className="text-xs text-muted-foreground">No models match your search.</p>}
+      {installed === false ? <p className="text-xs text-muted-foreground">{t('The CLI lists its models once it is installed.')}</p>
+        : catalog.isPending ? <p role="status" className="text-xs text-muted-foreground">{t('Loading models…')}</p>
+        : query && !shown.length && <p role="status" className="text-xs text-muted-foreground">{t('No models match your search.')}</p>}
       {!!shown.length && (
-        <ul aria-label="Models" className={GROUP}>
+        <ul aria-label={t('Models')} className={GROUP}>
           {shown.map(({ value, display_name: name }, index) => {
             const favorite = favorites.includes(value);
             // Up and down stay within the favorites or within the others.
@@ -85,10 +87,10 @@ export function ProviderModels({ provider, installed }: { provider: Provider; in
                 <div className={cn('flex min-w-0 flex-1 flex-wrap items-center gap-x-2 text-sm', hidden.includes(value) && 'text-muted-foreground')}>
                   <span className="wrap-anywhere">{name}</span>
                   {name !== value && <span className="font-mono text-xs wrap-anywhere text-muted-foreground">{value}</span>}
-                  {value === byDefault?.value && <Badge>Default</Badge>}
+                  {value === byDefault?.value && <Badge>{t('Default')}</Badge>}
                 </div>
                 {custom.includes(value) && (
-                  <Button variant="muted" size="icon-sm" aria-label={`Remove ${name}`} title="Remove"
+                  <Button variant="muted" size="icon-sm" aria-label={t('Remove {name}', { name })} title={t('Remove')}
                     onClick={(event) => {
                       const row = event.currentTarget.closest('li');
                       change((models) => ({
@@ -99,13 +101,13 @@ export function ProviderModels({ provider, installed }: { provider: Provider; in
                       requestAnimationFrame(() => (row?.isConnected ? row.querySelector('button') : modelInput.current)?.focus());
                     }}><X aria-hidden="true" /></Button>
                 )}
-                <Button variant={favorite ? 'secondary' : 'muted'} size="icon-sm" aria-label={`Favorite ${name}`} aria-pressed={favorite} title="Favorite"
+                <Button variant={favorite ? 'secondary' : 'muted'} size="icon-sm" aria-label={t('Favorite {name}', { name })} aria-pressed={favorite} title={t('Favorite')}
                   onClick={() => mark('favorites', value, !favorite)}><Star aria-hidden="true" className={cn(favorite && 'fill-current')} /></Button>
-                <Button variant="muted" size="icon-sm" aria-label={`Move ${name} up`} title="Move up" disabled={!above}
+                <Button variant="muted" size="icon-sm" aria-label={t('Move {name} up', { name })} title={t('Move up')} disabled={!above}
                   onClick={(event) => above && move(event.currentTarget, value, above, false)}><ArrowUp aria-hidden="true" /></Button>
-                <Button variant="muted" size="icon-sm" aria-label={`Move ${name} down`} title="Move down" disabled={!below}
+                <Button variant="muted" size="icon-sm" aria-label={t('Move {name} down', { name })} title={t('Move down')} disabled={!below}
                   onClick={(event) => below && move(event.currentTarget, value, below, true)}><ArrowDown aria-hidden="true" /></Button>
-                <Switch className="ml-1" aria-label={`Show ${name}`} checked={!hidden.includes(value)} onCheckedChange={(on) => mark('hidden', value, !on)} />
+                <Switch className="ml-1" aria-label={t('Show {name}', { name })} checked={!hidden.includes(value)} onCheckedChange={(on) => mark('hidden', value, !on)} />
               </li>
             );
           })}
@@ -116,9 +118,9 @@ export function ProviderModels({ provider, installed }: { provider: Provider; in
         if (added.trim()) add();
       }}>
         <div className="flex flex-wrap gap-2">
-          <Input ref={modelInput} className="min-w-44 flex-1 font-mono" aria-label="Model ID" aria-describedby={refused ? `${id}-added` : undefined} placeholder="ID of a model that is not listed" value={added}
+          <Input ref={modelInput} className="min-w-44 flex-1 font-mono" aria-label={t('Model ID')} aria-describedby={refused ? `${id}-added` : undefined} placeholder={t('ID of a model that is not listed')} value={added}
             onChange={(event) => { setAdded(event.target.value); setRefused(''); }} />
-          <Button type="submit" variant="outline" disabled={!added.trim()}>Add model</Button>
+          <Button type="submit" variant="outline" disabled={!added.trim()}>{t('Add model')}</Button>
         </div>
         {refused && <p id={`${id}-added`} role="alert" className="text-xs text-destructive">{refused}</p>}
       </form>

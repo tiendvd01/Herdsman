@@ -14,6 +14,7 @@ import { api, errMsg } from '@/lib/api';
 import { codeHighlightStyle, languageForFile } from '@/lib/highlightCode';
 import { qk } from '@/lib/queries';
 import type { ProjectAction } from '@/lib/types';
+import { t } from '@/lib/i18n';
 
 const shellEditorLanguage = new Compartment();
 const shellEditorReadOnly = new Compartment();
@@ -81,10 +82,10 @@ function ShellCommandEditor({ initialCommand, editor, disabled, onChange }: {
 
   return (
     <div className="flex flex-col gap-1.5 text-sm">
-      <span id={`${fieldId}-label`} className="font-medium">Shell command</span>
+      <span id={`${fieldId}-label`} className="font-medium">{t('Shell command')}</span>
       <div ref={host} className="min-w-0 overflow-hidden rounded-lg focus-within:ring-2 focus-within:ring-ring" />
       <span id={`${fieldId}-help`} className="text-xs text-muted-foreground">
-        Runs in a terminal of the folder on view. <code>$HERDSMAN_PROJECT_ROOT</code> is the project folder.
+        {t('Runs in a terminal of the folder on view.')} <code>$HERDSMAN_PROJECT_ROOT</code> {t('is the project folder.')}
       </span>
     </div>
   );
@@ -106,7 +107,7 @@ export function ActionDialog({ projectId, action, onClose }: { projectId: string
     onSuccess: (_, action) => {
       void refresh();
       onClose();
-      toast(`Deleted “${action.name}”.`, 'info', { label: 'Undo', run: () =>
+      toast(t('Deleted “{name}”.', { name: action.name }), 'info', { label: t('Undo'), run: () =>
         void api.projectActionSave(projectId, action).then(refresh).catch((error) => toast(errMsg(error), 'error')) });
     },
   });
@@ -117,26 +118,26 @@ export function ActionDialog({ projectId, action, onClose }: { projectId: string
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
       <DialogContent>
-        <DialogHeader title={action ? 'Edit action' : 'Add action'} />
+        <DialogHeader title={action ? t('Edit action') : t('Add action')} />
         <form className="flex flex-col gap-3" onSubmit={(event) => {
           event.preventDefault();
           if (complete && !busy) save.mutate();
         }}>
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${id}-name`}>Name</Label>
-            <Input id={`${id}-name`} autoFocus autoComplete="off" value={draft.name} disabled={busy} placeholder="Dev server"
+            <Label htmlFor={`${id}-name`}>{t('Name')}</Label>
+            <Input id={`${id}-name`} autoFocus autoComplete="off" value={draft.name} disabled={busy} placeholder={t('Dev server')}
               onChange={(event) => change({ name: event.target.value })} />
           </div>
           <ShellCommandEditor initialCommand={draft.command} editor={editor} disabled={busy} onChange={(command) => change({ command })} />
           <label className="flex items-center gap-2 text-sm">
             <Checkbox checked={draft.on_worktree_create} disabled={busy} onChange={(event) => change({ on_worktree_create: event.target.checked })} />
-            Run automatically in new worktrees
+            {t('Run automatically in new worktrees')}
           </label>
           {error && <p role="alert" className="text-sm wrap-anywhere text-destructive">{errMsg(error)}</p>}
           <DialogFooter>
-            {action && <Button variant="outline" className="mr-auto text-destructive" disabled={busy} onClick={() => remove.mutate(action)}>Delete</Button>}
-            <Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
-            <Button type="submit" disabled={!complete || busy}>Save</Button>
+            {action && <Button variant="outline" className="mr-auto text-destructive" disabled={busy} onClick={() => remove.mutate(action)}>{t('Delete')}</Button>}
+            <Button variant="outline" disabled={busy} onClick={onClose}>{t('Cancel')}</Button>
+            <Button type="submit" disabled={!complete || busy}>{t('Save')}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

@@ -51,13 +51,15 @@ import { StartSteps, type Starting } from '@/components/session/StartSteps';
 import { Kept } from '@/components/ui/kept';
 import { TurnChanges } from './TurnChanges';
 import { AgentStatus, hcSubagentStatus, SubagentTrace } from '@/components/panels/SubagentTrace';
+import { language, t } from '@/lib/i18n';
 
 export const COLUMN = 'mx-auto w-full max-w-[1368px] px-6';
 /** COLUMN less the scrollbar gutters of the viewport, so that messages line up with the cards below them. */
 const ROW_COLUMN = 'mx-auto w-full max-w-[1352px] px-4';
 function attachmentCountLabel(attachments: ChatAttachment[]) {
-  const name = attachments.some(({ kind }) => kind === 'file') ? 'attachment' : 'image';
-  return `${attachments.length} ${name}${attachments.length === 1 ? '' : 's'}`;
+  const count = attachments.length;
+  if (attachments.some(({ kind }) => kind === 'file')) return count === 1 ? t('1 attachment') : t('{count} attachments', { count });
+  return count === 1 ? t('1 image') : t('{count} images', { count });
 }
 
 export type ConversationTranscript = Pick<SessionView, 'items' | 'streaming'>;
@@ -89,7 +91,7 @@ type SelectionAction = { citation: Omit<Citation, 'id'>; message: HTMLElement; l
 
 function switchLine({ from, to }: Extract<Item, { kind: 'switch' }>, providers: Provider[]) {
   const name = ({ engine, provider }: typeof from) => findProvider(providers, provider, engine).name;
-  return `Switched from ${name(from)} to ${name(to)}`;
+  return t('Switched from {from} to {to}', { from: name(from), to: name(to) });
 }
 
 const estimatedRowHeight = 120;
@@ -194,7 +196,7 @@ export function MessageList({ sessionId, panelView = sessionId, visible = true, 
     const request = ++fileRequest.current;
     const isCurrent = () => request === fileRequest.current;
     void usePanelStore.getState().openSessionFile(sessionId, path, isCurrent, position, panelView).catch((error) => {
-      if (isCurrent()) toast(`Could not open file: ${errMsg(error)}`, 'error');
+      if (isCurrent()) toast(t('Could not open file: {error}', { error: errMsg(error) }), 'error');
     });
   }, [panelView, sessionId]);
   const previewScrollTop = useRef<number | null>(null);
@@ -365,7 +367,7 @@ export function MessageList({ sessionId, panelView = sessionId, visible = true, 
   });
   useImperativeHandle(jumpToCitationRef, () => (source, text) => jump.current(source, text), []);
   const jumpFromCard = useCallback<JumpToCitation>((source, text) => {
-    if (!jump.current(source, text)) toast('The cited message is no longer in this conversation.', 'error');
+    if (!jump.current(source, text)) toast(t('The cited message is no longer in this conversation.'), 'error');
   }, []);
 
   const [selectionAction, setSelectionAction] = useState<SelectionAction>();
@@ -559,8 +561,8 @@ export function MessageList({ sessionId, panelView = sessionId, visible = true, 
     <MessageScroller ref={findScope} data-find-in-view="">
       {finding && (
         <div className="glass z-10 mx-6 shrink-0 rounded-3xl *:border-0">
-          <FindBar input={findInput} label="Find in conversation" query={query}
-            status={matches.length ? `${currentMatch + 1} of ${matches.length} matches` : query.trim() ? 'No matches' : ''}
+          <FindBar input={findInput} label={t('Find in conversation')} query={query}
+            status={matches.length ? t('{currentMatch} of {count} matches', { currentMatch: currentMatch + 1, count: matches.length }) : query.trim() ? t('No matches') : ''}
             canNavigate={matches.length > 0}
             onChange={(value) => { setQuery(value); setMatchIndex(0); }}
             onMove={(direction) => setMatchIndex((currentMatch + direction + matches.length) % matches.length)}
@@ -570,7 +572,7 @@ export function MessageList({ sessionId, panelView = sessionId, visible = true, 
       <MessageScrollerViewport
         ref={parentRef}
         besideDetails={besideDetails}
-        aria-label={transcript ? 'Subagent conversation' : 'Conversation'}
+        aria-label={transcript ? t('Subagent conversation') : t('Conversation')}
         onWheel={releaseReadingAnchor}
         onPointerDown={releaseReadingAnchor}
         onKeyDown={releaseReadingAnchor}
@@ -646,23 +648,23 @@ export function MessageList({ sessionId, panelView = sessionId, visible = true, 
       </MessageScrollerViewport>
       {/* While the message box holds an answer, a passage can still go to a side chat or become a note. */}
       {(onCite || onAsk || onNote) && selectionAction && (
-        <div role="group" aria-label="Selected passage"
+        <div role="group" aria-label={t('Selected passage')}
           className="glass absolute z-20 flex rounded-full"
           style={{ top: selectionAction.top, left: selectionAction.left }} onMouseDown={(event) => event.preventDefault()}>
           {(onCite || tooLong) && (
             <Button variant="ghost" size="sm" disabled={tooLong}
               onClick={() => takeSelection((citation) => onCite?.(citation, { comment: true }))}>
-              <Quote aria-hidden="true" /> {tooLong ? 'Selection is too long to cite' : 'Cite'}
+              <Quote aria-hidden="true" /> {tooLong ? t('Selection is too long to cite') : t('Cite')}
             </Button>
           )}
           {canAsk && (
             <Button variant="ghost" size="sm" onClick={() => takeSelection(onAsk)}>
-              <MessagesSquare aria-hidden="true" /> Side chat
+              <MessagesSquare aria-hidden="true" /> {t('Side chat')}
             </Button>
           )}
           {onNote && (
             <Button variant="ghost" size="sm" onClick={() => takeSelection(({ text }) => onNote(text, selectionAction.message.innerText))}>
-              <NotebookPen aria-hidden="true" /> Note
+              <NotebookPen aria-hidden="true" /> {t('Note')}
             </Button>
           )}
         </div>
@@ -686,16 +688,17 @@ function TurnSummary({ end, collapsible, open, onToggle }: {
   open: boolean;
   onToggle: () => void;
 }) {
-  const status = end.interrupted ? 'Stopped' : end.failed ? 'Failed' : undefined;
+  const status = end.interrupted ? t('Stopped') : end.failed ? t('Failed') : undefined;
+  const failed = !end.interrupted && end.failed;
   if (!collapsible) {
-    return <p className={cn('pt-3 text-sm', status === 'Failed' ? 'text-destructive' : 'text-muted-foreground')}>{status}</p>;
+    return <p className={cn('pt-3 text-sm', failed ? 'text-destructive' : 'text-muted-foreground')}>{status}</p>;
   }
-  const duration = end.durationMs == null ? undefined : `Worked for ${formatElapsed(Math.round(end.durationMs / 1000))}`;
+  const duration = end.durationMs == null ? undefined : t('Worked for {round}', { round: formatElapsed(Math.round(end.durationMs / 1000)) });
   return (
     <button type="button" aria-expanded={open} onClick={onToggle}
       className={cn('mt-3 inline-flex cursor-pointer items-center gap-1 rounded py-1 text-sm text-muted-foreground tabular-nums hover:text-foreground focus-visible:outline-offset-2',
-        status === 'Failed' && 'text-destructive')}>
-      {duration ?? 'Activity'}{status && ` · ${status.toLowerCase()}`}
+        failed && 'text-destructive')}>
+      {duration ?? t('Activity')}{status && ` · ${status.toLowerCase()}`}
       <ChevronRight aria-hidden="true" className={`size-4 transition-transform motion-reduce:transition-none ${open ? 'rotate-90' : ''}`} />
     </button>
   );
@@ -732,7 +735,7 @@ const Row = memo(function Row({ transcript, sessionId, index, blockStart, blockE
   const text = item.kind === 'user' ? item.text : item.kind === 'assistant'
     ? item.blocks.slice(blockStart, blockEnd).filter((block) => block.kind === 'text').map((block) => block.text).join('\n\n')
     : shown ?? '';
-  const author = item.kind !== 'user' ? (item.kind === 'assistant' && item.engine ? ENGINE_LABEL[item.engine] : agentName) : item.source === 'worker' ? 'Herdsman' : 'You';
+  const author = item.kind !== 'user' ? (item.kind === 'assistant' && item.engine ? ENGINE_LABEL[item.engine] : agentName) : item.source === 'worker' ? 'Herdsman' : t('You');
   const message = item.kind === 'user' ? readCitations(text) : undefined;
   const excerpt = !citable ? '' : quoteExcerpt(message && item.kind === 'user' ? withoutImageMarks(message.text, messageImages(item).length) : text) || (item.kind === 'user' && item.images.length
     ? attachmentCountLabel(item.images) : '');
@@ -786,40 +789,40 @@ function MessageActions({ text, ts, onEdit, onFork, onReply, onAddToChat, onNote
       await navigator.clipboard.writeText(text);
       setCopied(true);
     } catch {
-      toast('Could not copy message. Try again.', 'error');
+      toast(t('Could not copy message. Try again.'), 'error');
     }
   }
 
   return (
     <TooltipProvider delayDuration={300}>
       <MessageFooter className="-mt-1 gap-0.5 px-0 group-data-[align=start]/message:-ml-1.5">
-        {text.trim() && <Tooltip content={copied ? 'Copied' : 'Copy message'}>
-          <Button type="button" variant="muted" size="icon-sm" aria-label={copied ? 'Copied' : 'Copy message'} onClick={copy}>
+        {text.trim() && <Tooltip content={copied ? t('Copied') : t('Copy message')}>
+          <Button type="button" variant="muted" size="icon-sm" aria-label={copied ? t('Copied') : t('Copy message')} onClick={copy}>
             {copied ? <Check /> : <Copy />}
           </Button>
         </Tooltip>}
         {onReply && (
-          <Tooltip content="Reply">
-            <Button type="button" variant="muted" size="icon-sm" aria-label="Reply to message" onClick={onReply}>
+          <Tooltip content={t('Reply')}>
+            <Button type="button" variant="muted" size="icon-sm" aria-label={t('Reply to message')} onClick={onReply}>
               <Reply />
             </Button>
           </Tooltip>
         )}
         {onNote && (
-          <Tooltip content="Save as note">
-            <Button type="button" variant="muted" size="icon-sm" aria-label="Save message as note" onClick={onNote}>
+          <Tooltip content={t('Save as note')}>
+            <Button type="button" variant="muted" size="icon-sm" aria-label={t('Save message as note')} onClick={onNote}>
               <NotebookPen />
             </Button>
           </Tooltip>
         )}
         {onAddToChat && (
           <Button type="button" variant="outline" size="xs" className="mx-1" onClick={onAddToChat}>
-            <MessageSquarePlus aria-hidden="true" /> Add to chat
+            <MessageSquarePlus aria-hidden="true" /> {t('Add to chat')}
           </Button>
         )}
         {onFork && (
-          <Tooltip content="Fork conversation">
-            <Button type="button" variant="muted" size="icon-sm" aria-label="Fork conversation" disabled={forking} onClick={async () => {
+          <Tooltip content={t('Fork conversation')}>
+            <Button type="button" variant="muted" size="icon-sm" aria-label={t('Fork conversation')} disabled={forking} onClick={async () => {
               setForking(true);
               try {
                 await onFork();
@@ -832,14 +835,14 @@ function MessageActions({ text, ts, onEdit, onFork, onReply, onAddToChat, onNote
           </Tooltip>
         )}
         {onEdit && (
-          <Tooltip content="Edit and resend">
-            <Button type="button" variant="muted" size="icon-sm" aria-label="Edit message" onClick={onEdit}>
+          <Tooltip content={t('Edit and resend')}>
+            <Button type="button" variant="muted" size="icon-sm" aria-label={t('Edit message')} onClick={onEdit}>
               <Pencil />
             </Button>
           </Tooltip>
         )}
         {hasTimestamp && (
-          <time className="pl-1 tabular-nums" dateTime={sent.toISOString()} title={sent.toLocaleString()}>
+          <time className="pl-1 tabular-nums" dateTime={sent.toISOString()} title={sent.toLocaleString(language())}>
             {clockTime(ts)}
           </time>
         )}
@@ -882,7 +885,7 @@ function ActivityGroup({ transcript, row, sessionId, startsReply, working, discl
           })}
         </ActivityTrace>
         {pictures.length > 0 && (
-          <div role="group" aria-label="Images the agent looked at" className="flex flex-wrap items-start gap-2">
+          <div role="group" aria-label={t('Images the agent looked at')} className="flex flex-wrap items-start gap-2">
             {pictures.map((item) => <ToolImages key={item.key} sessionId={sessionId} item={item} />)}
           </div>
         )}
@@ -972,7 +975,7 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
       const body = splitImageMarks(text).map((part, index) => {
         if (index % 2 === 0) return <Fragment key={index}>{renderText(part)}</Fragment>;
         const image = images[Number(part) - 1];
-        return image ? <span key={index} data-find-ignore className={IMAGE_NAME}>{image.name ?? `Image ${part}`}</span> : imageMark(Number(part));
+        return image ? <span key={index} data-find-ignore className={IMAGE_NAME}>{image.name ?? t('Image {part}', { part })}</span> : imageMark(Number(part));
       });
       return (
         <Bubble align="end" className="items-end gap-2 pt-4">
@@ -988,7 +991,7 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
                   key={image.attachment_id ?? index}
                   sessionId={sessionId}
                   image={image}
-                  label={`Image ${index + 1}`}
+                  label={t('Image {index}', { index: index + 1 })}
                   onSelect={onSelect}
                 />
               ))}
@@ -997,20 +1000,20 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
           <BubbleContent className={cn('text-content whitespace-pre-wrap', sending && (waits || item.source === 'steer') && 'bg-transparent text-muted-foreground ring-1 ring-muted-foreground/50 ring-inset')}>
             {item.source === 'hc_send' ? (
               <div className="mb-1 flex items-center gap-1 text-xs text-muted-foreground">
-                <Terminal className="size-3" /> via hc send
+                <Terminal className="size-3" /> {t('via hc send')}
               </div>
             ) : item.source === 'worker' ? (
               <div className="mb-1 flex items-center gap-1 text-xs text-muted-foreground">
-                <Bot className="size-3" /> From Herdsman
+                <Bot className="size-3" /> {t('From Herdsman')}
               </div>
             ) : item.source === 'steer' ? (
               <div role={sending ? 'status' : undefined} className="mb-1 flex items-center gap-1 text-xs text-muted-foreground">
                 {sending ? <span aria-hidden="true"><Spinner /></span> : <CornerDownRight aria-hidden="true" className="size-3" />}
-                {sending ? 'Steering…' : 'Steered'}
+                {sending ? t('Steering…') : t('Steered')}
               </div>
             ) : null}
             {citations.length > 0 && (
-              <ul aria-label="Citations" className={cn('flex flex-col gap-1.5', text && 'mb-2')}>
+              <ul aria-label={t('Citations')} className={cn('flex flex-col gap-1.5', text && 'mb-2')}>
                 {citations.map((citation) => (
                   <li key={citation.id} className="flex flex-col gap-0.5">
                     <CitationCard citation={citation} onJump={citation.source && onJumpToCitation
@@ -1020,19 +1023,19 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
                 ))}
               </ul>
             )}
-            <Fold text={text} what="message" disclosure={disclosure}>{body}</Fold>
+            <Fold text={text} what={t('message')} disclosure={disclosure}>{body}</Fold>
           </BubbleContent>
           {sending && (
             // As high as the buttons that follow, so that nothing moves once the message has arrived.
             <div className="-mt-1 flex h-7 items-center gap-1.5 text-xs text-muted-foreground">
               {item.source !== 'steer' && (
                 <span role="status" className="flex items-center gap-1.5">
-                  {waits ? <><Clock aria-hidden="true" className="size-3" /> Waits until Claude has compacted</>
-                    : <><span aria-hidden="true"><Spinner /></span> Sending…</>}
+                  {waits ? <><Clock aria-hidden="true" className="size-3" /> {t('Waits until Claude has compacted')}</>
+                    : <><span aria-hidden="true"><Spinner /></span> {t('Sending…')}</>}
                 </span>
               )}
               {onCancel && (
-                <Button type="button" variant="muted" size="icon-sm" aria-label="Cancel message" title="Cancel message" onClick={onCancel}>
+                <Button type="button" variant="muted" size="icon-sm" aria-label={t('Cancel message')} title={t('Cancel message')} onClick={onCancel}>
                   <X />
                 </Button>
               )}
@@ -1046,7 +1049,7 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
         <div className={cn('flex flex-col gap-4', !status && 'pt-2')}>
           {item.blocks.slice(blockStart, blockEnd).map((b, i) =>
             b.kind === 'thinking' ? (
-              <Reasoning key={i} title="Thinking" defaultOpen disclosure={disclosure} status={status}>
+              <Reasoning key={i} title={t('Thinking')} defaultOpen disclosure={disclosure} status={status}>
                 <p className="whitespace-pre-wrap text-xs text-muted-foreground">{b.text}</p>
               </Reasoning>
             ) : (
@@ -1061,15 +1064,15 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
         if (!text && !item.steps?.length) return null;
         const count = item.steps?.length ? ` · ${item.steps.filter((step) => step.status === 'completed').length}/${item.steps.length}` : '';
         return (
-          <Reasoning title={`Plan progress${count}`} disclosure={disclosure} status={count && status === 'unknown' ? undefined : status}>
-            <section aria-label="Plan progress" className="text-content">
+          <Reasoning title={t('Plan progress{count}', { count })} disclosure={disclosure} status={count && status === 'unknown' ? undefined : status}>
+            <section aria-label={t('Plan progress')} className="text-content">
               {text && <div className="mb-2"><Markdown sessionId={sessionId} text={text} openFile={openFile} /></div>}
               <ul className="flex flex-col gap-1">
                 {item.steps?.map(({ step, status }, index) => (
                   <li key={index} className="flex flex-wrap items-baseline justify-between gap-x-3">
                     <span>{step}</span>
                     <span className="text-xs text-muted-foreground">
-                      {status === 'completed' ? 'Done' : status === 'inProgress' ? 'In progress' : 'Pending'}
+                      {status === 'completed' ? t('Done') : status === 'inProgress' ? t('In progress') : t('Pending')}
                     </span>
                   </li>
                 ))}
@@ -1080,7 +1083,7 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
       }
       if (item.activity === 'plan') return <Plan sessionId={sessionId} text={text} openFile={openFile} disclosure={disclosure} />;
       return (
-        <Reasoning title="Thinking" defaultOpen disclosure={disclosure} status={status}>
+        <Reasoning title={t('Thinking')} defaultOpen disclosure={disclosure} status={status}>
           <Markdown sessionId={sessionId} text={text} openFile={openFile} />
         </Reasoning>
       );
@@ -1093,7 +1096,7 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
           <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
           <span className={cn('min-w-0 flex-1 break-words font-semibold', item.background && 'line-clamp-2')}>{item.background ? commandTitle(item.label) : item.label}</span>{' '}
           <AgentStatus status={status ?? item.status}>
-            {item.background && 'Background · '}{activityStatusLabel[status ?? item.status]}
+            {item.background && t('Background · ')}{t(activityStatusLabel[status ?? item.status])}
           </AgentStatus>
           <ChevronDown aria-hidden="true" className={cn('size-3.5 shrink-0 text-muted-foreground group-open/status:rotate-180', !item.detail && 'invisible')} />
         </>
@@ -1128,7 +1131,7 @@ function ItemView({ item, sessionId, onSelect, openFile, blockStart, blockEnd, d
       );
     }
     case 'question': {
-      const unanswered = item.decision === 'allow' ? 'The answer is hidden' : item.decision === 'deny' ? 'Skipped' : 'Not answered';
+      const unanswered = item.decision === 'allow' ? t('The answer is hidden') : item.decision === 'deny' ? t('Skipped') : t('Not answered');
       return (
         <div className="pt-2">
           <div className="flex gap-2 rounded-2xl bg-card px-4 py-3">
@@ -1160,20 +1163,20 @@ function Plan({ sessionId, text, openFile, disclosure }: { sessionId: string; te
   const asked = useSessionStore((s) => s.sessions[sessionId]?.pending.some(({ tool, input }) => tool === 'ExitPlanMode' && input.plan === text));
   if (asked) return null;
   return (
-    <section aria-label="Plan" className="mt-2 rounded-2xl bg-card px-4 py-3">
+    <section aria-label={t('Plan')} className="mt-2 rounded-2xl bg-card px-4 py-3">
       <div data-find-ignore="" className="flex items-center gap-2 text-sm font-semibold">
         <ListTodo aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-        <span className="flex-1">Plan</span>
-        <CopyButton what="plan" copy={() => navigator.clipboard.writeText(text)} />
+        <span className="flex-1">{t('Plan')}</span>
+        <CopyButton what={t('plan')} copy={() => navigator.clipboard.writeText(text)} />
       </div>
-      <Fold text={text} what="plan" disclosure={disclosure}><Markdown sessionId={sessionId} text={text} openFile={openFile} /></Fold>
+      <Fold text={text} what={t('plan')} disclosure={disclosure}><Markdown sessionId={sessionId} text={text} openFile={openFile} /></Fold>
     </section>
   );
 }
 
 /** A line across the conversation, below which the agent only knows the summary of what is above. */
 function CompactionLine({ status }: { status: ActivityStatus }) {
-  const label = { running: 'Compacting context…', completed: 'Context compaction', failed: 'Context compaction failed' }[status as string] ?? 'Context compaction stopped';
+  const label = { running: t('Compacting context…'), completed: t('Context compaction'), failed: t('Context compaction failed') }[status as string] ?? t('Context compaction stopped');
   return (
     <div className="flex items-center gap-3 pt-4 text-sm text-muted-foreground before:h-px before:flex-1 before:bg-muted-foreground/40 after:h-px after:flex-1 after:bg-muted-foreground/40">
       <span role="status" className="flex items-center gap-2">
@@ -1209,7 +1212,7 @@ function Notice({ tone, children }: { tone: Extract<Item, { kind: 'notice' }>['t
 
 function WorkingDetails({ startedAt, workedMs, outputTokens }: { startedAt: number | null; workedMs: number; outputTokens?: number }) {
   const elapsed = useElapsed(startedAt, workedMs);
-  const tokens = outputTokens == null ? '' : ` · ↓ ${outputTokens.toLocaleString()} tokens`;
+  const tokens = outputTokens == null ? '' : t(' · ↓ {outputTokens} tokens', { outputTokens: outputTokens.toLocaleString() });
   return ` (${formatElapsed(elapsed)}${tokens})`;
 }
 
@@ -1263,14 +1266,14 @@ function StreamRow({ transcript, sessionId, visible, show, working, starting, ba
             transition={interfaceTransition(!animateReply)}
           >
             <Markdown sessionId={sessionId} text={text} streaming openFile={openFile} />
-            <span className="hs-caret text-foreground" aria-label={`${agentName} is replying`} />
+            <span className="hs-caret text-foreground" aria-label={t('{agentName} is replying', { agentName })} />
           </motion.div>
         )}
         {(working || starting) && (
           <StatusLine starting={!!starting}>
             <StatusDot status={blocked ? 'blocked' : waiting ? 'waiting' : 'working'} label="" className="size-5" />
             <span key={`${blocked} ${waiting}`} className={blocked || waiting ? 'appear' : undefined}>
-              {blocked ? 'Waiting for input' : waiting ? 'Waiting' : working ? 'Working' : starting?.label}
+              {blocked ? t('Waiting for input') : waiting ? t('Waiting') : working ? t('Working') : starting?.label}
               {working && (startedAt != null || workedMs != null) && (
                 <WorkingDetails key={`${sessionId}:${startedAt}`} startedAt={startedAt ?? null} workedMs={workedMs ?? 0} outputTokens={outputTokens} />
               )}
@@ -1315,7 +1318,7 @@ function HistoryFile({ sessionId, file }: { sessionId: string; file: ChatAttachm
       <AttachmentMedia variant="icon"><FileIcon aria-hidden="true" /></AttachmentMedia>
       <AttachmentContent>
         <AttachmentTitle>{file.name}</AttachmentTitle>
-        {unavailable && <AttachmentDescription>File unavailable</AttachmentDescription>}
+        {unavailable && <AttachmentDescription>{t('File unavailable')}</AttachmentDescription>}
       </AttachmentContent>
     </Attachment>
   );
@@ -1337,7 +1340,7 @@ export function HistoryImage({ sessionId, image, label, onSelect }: {
     gcTime: 0,
   });
   if (!id || !supported || query.isError) return <UnavailableImage label={label} />;
-  if (query.isPending) return <span role="status" className="text-xs text-muted-foreground">Loading {label}…</span>;
+  if (query.isPending) return <span role="status" className="text-xs text-muted-foreground">{t('Loading {label}…', { label })}</span>;
   if (!query.data) return <UnavailableImage label={label} />;
   return (
     <div className="flex max-w-32 flex-col items-start gap-1">

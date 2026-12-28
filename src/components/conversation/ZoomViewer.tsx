@@ -5,6 +5,7 @@ import { Minus, Plus, RotateCcw, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { MAX_SCALE, MIN_SCALE, ZOOM_FACTOR, centerOffset, fitScale, zoomAt, type View } from './mermaidZoom';
+import { t } from '@/lib/i18n';
 
 type StageProps = {
   title: ReactNode;
@@ -115,19 +116,19 @@ function Stage({ title, realSize, children, onClose }: StageProps & { onClose: (
       <div className="flex items-center justify-between gap-2 py-2 pr-3 pl-6" onKeyDown={onKeyDown}>
         <D.Title className="min-w-0 truncate text-lg font-bold">{title}</D.Title>
         <div className="flex shrink-0 items-center gap-1">
-          <Button variant="ghost" size="icon" aria-label="Zoom out" disabled={view.scale <= MIN_SCALE} onClick={() => zoom(1 / ZOOM_FACTOR)}>
+          <Button variant="ghost" size="icon" aria-label={t('Zoom out')} disabled={view.scale <= MIN_SCALE} onClick={() => zoom(1 / ZOOM_FACTOR)}>
             <Minus />
           </Button>
           <span className="w-12 text-center text-xs tabular-nums text-muted-foreground" data-testid="zoom-level">
             {Math.round((realSize ? px : view.scale) * 100)}%
           </span>
-          <Button variant="ghost" size="icon" aria-label="Zoom in" disabled={view.scale >= dims.current.max} onClick={() => zoom(ZOOM_FACTOR)}>
+          <Button variant="ghost" size="icon" aria-label={t('Zoom in')} disabled={view.scale >= dims.current.max} onClick={() => zoom(ZOOM_FACTOR)}>
             <Plus />
           </Button>
-          <Button variant="ghost" size="icon" aria-label="Reset zoom" onClick={reset}>
+          <Button variant="ghost" size="icon" aria-label={t('Reset zoom')} onClick={reset}>
             <RotateCcw />
           </Button>
-          <Button variant="ghost" size="icon" aria-label="Close" onClick={onClose}>
+          <Button variant="ghost" size="icon" aria-label={t('Close')} onClick={onClose}>
             <X />
           </Button>
         </div>

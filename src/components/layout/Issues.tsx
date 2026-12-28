@@ -21,10 +21,11 @@ import { keepWhileOffline } from './PullRequestActivity';
 import { PullRequestAuthor } from './PullRequestDetails';
 import { PULL_COLOR } from './pullState';
 import { itemKey, useInbox, useInboxRead } from './useInbox';
+import { t, type Text } from '@/lib/i18n';
 
 const inboxName = 'issue-mentions';
 const notifyMention = ({ reason, repository, number, title, threadId }: IssueMention) =>
-  api.notify(reason === 'assign' ? 'GitHub issue assignment' : 'GitHub issue mention', `${repository} #${number} · ${title}`, false, undefined, { issueThread: threadId });
+  api.notify(reason === 'assign' ? t('GitHub issue assignment') : t('GitHub issue mention'), `${repository} #${number} · ${title}`, false, undefined, { issueThread: threadId });
 
 export function useIssueMentions(notify = false) {
   return useInbox(inboxName, api.issueMentions, notify ? notifyMention : undefined);
@@ -53,10 +54,10 @@ function useIssueLists(closed: boolean, shown = true) {
 }
 
 const views = [
-  { key: 'overview', label: 'Overview', Icon: LayoutGrid, empty: 'No open issues in your projects.' },
-  { key: 'assigned', label: 'Assigned to Me', Icon: UserRoundCheck, empty: 'No open issues assigned to you.' },
-  { key: 'created', label: 'Created by Me', Icon: PenLine, empty: 'No open issues created by you.' },
-  { key: 'inbox', label: 'Inbox', Icon: Inbox, empty: 'No issue mentions or assignments in the last 30 days.' },
+  { key: 'overview', label: 'Overview', Icon: LayoutGrid, empty: 'No open issues in your projects.', emptyClosed: 'No closed issues in your projects.' },
+  { key: 'assigned', label: 'Assigned to Me', Icon: UserRoundCheck, empty: 'No open issues assigned to you.', emptyClosed: 'No closed issues assigned to you.' },
+  { key: 'created', label: 'Created by Me', Icon: PenLine, empty: 'No open issues created by you.', emptyClosed: 'No closed issues created by you.' },
+  { key: 'inbox', label: 'Inbox', Icon: Inbox, empty: 'No issue mentions or assignments in the last 30 days.', emptyClosed: 'No issue mentions or assignments in the last 30 days.' },
 ] as const;
 type View = typeof views[number]['key'];
 
@@ -69,7 +70,7 @@ const activities = ['Any activity', 'Mentioned', 'Assigned'] as const;
 const issueStates = ['Open', 'Closed'] as const;
 
 /** Why an issue was closed, when it was not completed. */
-const closedReasons: Record<string, string> = { NOT_PLANNED: 'Not planned', DUPLICATE: 'Duplicate' };
+const closedReasons: Record<string, Text | undefined> = { NOT_PLANNED: 'Not planned', DUPLICATE: 'Duplicate' };
 
 const isPerson = (person: GitHubActor | null, login: string) => person?.login.toLowerCase() === login.toLowerCase();
 
@@ -77,7 +78,7 @@ const isPerson = (person: GitHubActor | null, login: string) => person?.login.to
 function IssueStateIcon({ open }: { open?: boolean }) {
   const Icon = open === false ? CircleCheck : CircleDot;
   return (
-    <Icon role="img" aria-label={open === undefined ? 'State not known' : open ? 'Open' : 'Closed'}
+    <Icon role="img" aria-label={open === undefined ? t('State not known') : open ? t('Open') : t('Closed')}
       className={cn('size-4 shrink-0', open === undefined ? 'text-muted-foreground' : PULL_COLOR[open ? 'Open' : 'Merged'])} />
   );
 }
@@ -118,7 +119,7 @@ export function IssuesView() {
   const closedLists = useIssueLists(true, closed);
   const lists = closed ? closedLists : openLists;
   const query = inbox ? mentions : lists;
-  const noun = closed ? 'closed issues' : 'issues';
+  const noun = closed ? t('closed issues') : t('issues');
   const read = useInboxRead(inboxName, mentions.data);
   useEffect(() => setSelected(undefined), [githubAccount]);
 
@@ -135,7 +136,7 @@ export function IssuesView() {
     if (!issueToOpen) return;
     if (typeof issueToOpen !== 'string') {
       setIssueToOpen(null);
-      openDetails(flagged({ ...issueToOpen, title: `Issue #${issueToOpen.number}`, updatedAt: '' }), view);
+      openDetails(flagged({ ...issueToOpen, title: t('Issue #{number}', { number: issueToOpen.number }), updatedAt: '' }), view);
       return;
     }
     if (!mentions.data) return;
@@ -192,7 +193,7 @@ export function IssuesView() {
 
   return (
     <TooltipProvider delayDuration={300}>
-    <GitHubListLayout kind="Issue" titleId="issues-title" title="Issues"
+    <GitHubListLayout kind="Issue" titleId="issues-title" title={t('Issues')}
       views={views.map((item) => ({ ...item, count: countOf(item.key) }))}
       view={view} scrollRef={scroll}
       onViewChange={(next) => {
@@ -200,7 +201,7 @@ export function IssuesView() {
         setSelected(undefined);
       }}
       toolbar={desktop && <>
-        <ListSearch ref={searchInput} aria-label="Search issues" placeholder="Search issues…" value={search} onChange={(event) => setSearch(event.target.value)} />
+        <ListSearch ref={searchInput} aria-label={t('Search issues')} placeholder={t('Search issues…')} value={search} onChange={(event) => setSearch(event.target.value)} />
         <RefreshButton busy={query.isFetching} onClick={() => void query.refetch()} />
       </>}
       drawer={
@@ -222,15 +223,15 @@ export function IssuesView() {
         {desktop && (
           <div className="flex flex-wrap items-center gap-2">
             {inbox ? <>
-              <ReadFilterButtons label="Read status" value={readFilter} onChange={setReadFilter} />
-              <FilterButtons label="Activity" filters={activities} value={activity} onChange={setActivity} />
-            </> : <FilterButtons label="Issue state" filters={issueStates} value={issueState} onChange={setIssueState} />}
-            {closed && (issues.length > 0 || term) && <p className="text-xs text-muted-foreground">Only the latest closed issues, not all of them.</p>}
+              <ReadFilterButtons label={t('Read status')} value={readFilter} onChange={setReadFilter} />
+              <FilterButtons label={t('Activity')} filters={activities} value={activity} onChange={setActivity} />
+            </> : <FilterButtons label={t('Issue state')} filters={issueStates} value={issueState} onChange={setIssueState} />}
+            {closed && (issues.length > 0 || term) && <p className="text-xs text-muted-foreground">{t('Only the latest closed issues, not all of them.')}</p>}
             {chosen.length > 0 && (
-              <div role="group" aria-label="Selected issue actions" className="ml-auto flex flex-wrap items-center gap-2">
+              <div role="group" aria-label={t('Selected issue actions')} className="ml-auto flex flex-wrap items-center gap-2">
                 <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold tabular-nums">
-                  <SelectBox label="Select all issues" keys={issues.map(itemKey)} selection={selecting} />
-                  {chosen.length} selected
+                  <SelectBox label={t('Select all issues')} keys={issues.map(itemKey)} selection={selecting} />
+                  {t('{count} selected', { count: chosen.length })}
                 </label>
                 <Button variant="outline" size="xs" onClick={() => {
                   if (chosenUnread) void read.markRead(chosen);
@@ -238,11 +239,11 @@ export function IssuesView() {
                   setSelection(new Set());
                 }}>
                   {chosenUnread ? <MailOpen aria-hidden="true" data-icon="inline-start" /> : <Mail aria-hidden="true" data-icon="inline-start" />}
-                  {chosenUnread ? 'Mark as read' : 'Mark as unread'}
+                  {chosenUnread ? t('Mark as read') : t('Mark as unread')}
                 </Button>
                 <AddToChatDialog quiet repository={chosen[0].repository} link={() => chosen.map(linkOf).join('\n')} />
                 <Button variant="outline" size="xs" onClick={() => void copyLinks(...chosen.map(linkOf))}>
-                  <Copy aria-hidden="true" data-icon="inline-start" />{chosen.length > 1 ? 'Copy links' : 'Copy link'}
+                  <Copy aria-hidden="true" data-icon="inline-start" />{chosen.length > 1 ? t('Copy links') : t('Copy link')}
                 </Button>
               </div>
             )}
@@ -251,15 +252,15 @@ export function IssuesView() {
         {query.isError && <ListError listed={!!query.data}>{errMsg(query.error)}</ListError>}
         {failures.map(({ repository, issues }) => (
           <Alert key={repository} variant={issues.data ? 'default' : 'destructive'}>
-            <AlertDescription>{repository} · {issues.data && 'Showing last known data. '}{issues.error?.message}</AlertDescription>
+            <AlertDescription>{repository} · {issues.data && t('Showing last known data. ')}{issues.error?.message}</AlertDescription>
           </Alert>
         ))}
-        {desktop && query.isPending && <ListLoading listed={false}>Loading {noun}…</ListLoading>}
+        {desktop && query.isPending && <ListLoading listed={false}>{t('Loading {noun}…', { noun })}</ListLoading>}
         {(!desktop || (query.data && issues.length === 0)) && (
           <ListMessage Icon={CircleDot}>
-            {!desktop ? 'Issues are available in the desktop app.' :
-              term || (inbox && (readFilter !== 'All' || activity !== 'Any activity')) ? `No ${noun} match your filters.` :
-                views.find(({ key }) => key === view)?.empty.replace('open', closed ? 'closed' : 'open')}
+            {!desktop ? t('Issues are available in the desktop app.') :
+              term || (inbox && (readFilter !== 'All' || activity !== 'Any activity')) ? t('No {noun} match your filters.', { noun }) :
+                t(views.find(({ key }) => key === view)![closed ? 'emptyClosed' : 'empty'])}
           </ListMessage>
         )}
         {[...issues.reduce((groups, issue) => groups.set(issue.repository, [...(groups.get(issue.repository) ?? []), issue]), new Map<string, ListedIssue[]>())].map(([repository, items]) => (
@@ -272,7 +273,7 @@ export function IssuesView() {
               const activity = reason && reasons[reason];
               const assignees = issue.assignees?.nodes.filter((person) => view !== 'assigned' || !isPerson(person, account)) ?? [];
               return (
-                <GitHubRow key={key} rowKey={key} name={name} label={`${title} · ${name} · View issue details`}
+                <GitHubRow key={key} rowKey={key} name={name} label={t('{title} · {name} · View issue details', { title, name })}
                   icon={<IssueStateIcon open={isOpen(issue)} />} title={title} unread={!!unread} open={activeKey === key} selection={selecting}
                   onOpen={(trigger) => {
                     detailTrigger.current = trigger;
@@ -280,26 +281,26 @@ export function IssuesView() {
                   }}
                   titleNote={<>
                     {inbox && <span className="font-mono text-xs text-muted-foreground">#{number}</span>}
-                    {closedReason && <Badge>{closedReason}</Badge>}
+                    {closedReason && <Badge>{t(closedReason)}</Badge>}
                   </>}
                   metadata={inbox && activity ? <>
-                    <Badge variant={unread ? 'warn' : 'outline'}><activity.Icon aria-hidden="true" />{activity.label}</Badge>
+                    <Badge variant={unread ? 'warn' : 'outline'}><activity.Icon aria-hidden="true" />{t(activity.label)}</Badge>
                     {actor && <span className="flex min-w-0 font-medium text-foreground"><PullRequestAuthor author={actor} /></span>}
                     <Ago at={actedAt} />
                   </> : <>
                     <span className="font-mono">#{number}</span>
                     {dot}
                     {view !== 'created' && author && <span className="flex min-w-0 font-medium text-foreground"><PullRequestAuthor author={author} /></span>}
-                    <span>opened <Ago at={createdAt} /></span>
+                    <span>{t('opened')} <Ago at={createdAt} /></span>
                     {dot}
-                    <span>updated <Ago at={updatedAt} /></span>
+                    <span>{t('updated')} <Ago at={updatedAt} /></span>
                   </>}
                   summary={!inbox && <>
                     {!!comments?.totalCount && (
-                      <span className="inline-flex items-center gap-1 tabular-nums" title="Comments"><MessageSquare aria-hidden="true" className="size-3.5" />{comments.totalCount}</span>
+                      <span className="inline-flex items-center gap-1 tabular-nums" title={t('Comments')}><MessageSquare aria-hidden="true" className="size-3.5" />{comments.totalCount}</span>
                     )}
                     {assignees.length > 0 && (
-                      <span role="img" aria-label={`Assigned to ${assignees.map(({ login }) => login).join(', ')}`} className="flex items-center gap-0.5">
+                      <span role="img" aria-label={t('Assigned to {people}', { people: assignees.map(({ login }) => login).join(', ') })} className="flex items-center gap-0.5">
                         {assignees.slice(0, 3).map(({ login, avatarUrl }) => <GitHubAvatar key={login} avatarUrl={avatarUrl} className="size-5" />)}
                         {assignees.length > 3 && `+${assignees.length - 3}`}
                       </span>
@@ -307,10 +308,10 @@ export function IssuesView() {
                   </>}
                   actions={<>
                     <ReadButton unread={!!issue.unread} name={name} onClick={() => read.toggle(issue)} />
-                    <AddToChatDialog repository={repository} link={() => linkOf(issue)} label={`Add ${name} to chat`} />
+                    <AddToChatDialog repository={repository} link={() => linkOf(issue)} label={t('Add {name} to chat', { name })} />
                     <CopyGitHubLinkButton url={linkOf(issue)} label={name} />
-                    <Tooltip content="Open on GitHub">
-                      <Button variant="muted" size="icon-sm" aria-label={`Open ${name} on GitHub`} onClick={() => void openOnGitHub(issue)}>
+                    <Tooltip content={t('Open on GitHub')}>
+                      <Button variant="muted" size="icon-sm" aria-label={t('Open {name} on GitHub', { name })} onClick={() => void openOnGitHub(issue)}>
                         <ExternalLink aria-hidden="true" />
                       </Button>
                     </Tooltip>

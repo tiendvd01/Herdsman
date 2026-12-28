@@ -8,6 +8,7 @@ import { folderName } from '@/lib/sessions';
 import type { Folder, FolderRef } from '@/lib/types';
 import type { Task } from '@/components/conversation/SessionTasks';
 import { newSessionKey, panelShows, useUiStore } from './useUiStore';
+import { t } from '@/lib/i18n';
 
 export type FilePosition = { line: number; column?: number };
 
@@ -224,7 +225,7 @@ export const usePanelStore = create<PanelState>()(persist((set, get) => {
     leave: (view, then, id) => {
       const file = fileOf(view, (tab) => (!id || tab.id === id) && isUnsaved(tab));
       if (!file) then();
-      else if (file.saving) toast(`Wait until ${file.name} is saved.`, 'error');
+      else if (file.saving) toast(t('Wait until {name} is saved.', { name: file.name }), 'error');
       // Another file with edits comes after this one.
       else set({ question: { view, id: file.id, then: () => get().leave(view, then, id) } });
     },

@@ -16,8 +16,9 @@ import type { ActivityStatus, OrchestrationWorker } from '@/lib/types';
 import { clockTime } from '@/lib/utils';
 import { usePanelStore } from '@/stores/usePanelStore';
 import { activityRobot } from './ActivityTrace';
+import { t, type Text } from '@/lib/i18n';
 
-export const workerStatusLabel: Record<OrchestrationWorker['state'], string> = {
+export const workerStatusLabel: Record<OrchestrationWorker['state'], Text> = {
   starting: 'Setting up',
   delivering: 'Sending task',
   running: 'Running',
@@ -54,9 +55,9 @@ export function useOpenWorker(sessionId: string, dispatchId: string) {
 export function OpenWorkerItems({ open }: { open: ReturnType<typeof useOpenWorker> }) {
   return (
     <>
-      <DropdownMenuItem onSelect={() => open.mutate('beside')}>Open beside</DropdownMenuItem>
-      <DropdownMenuItem onSelect={() => open.mutate('thread')}>Open as thread</DropdownMenuItem>
-      <DropdownMenuItem onSelect={() => open.mutate('changes')}>View changes</DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => open.mutate('beside')}>{t('Open beside')}</DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => open.mutate('thread')}>{t('Open as thread')}</DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => open.mutate('changes')}>{t('View changes')}</DropdownMenuItem>
     </>
   );
 }
@@ -69,9 +70,9 @@ export function WorkerRosterRow({ sessionId, worker }: { sessionId: string; work
   const open = useOpenWorker(sessionId, worker.id);
   const status = endedStatus[worker.state] ?? 'stopped';
   return (
-    <SidebarContextMenu label={`Options for worker ${worker.title}`} row={
+    <SidebarContextMenu label={t('Options for worker {title}', { title: worker.title })} row={
       <li className="rounded-lg py-0.5 data-menu-open:bg-accent">
-        <DetailsRow title="Open beside" disabled={open.isPending} onClick={() => open.mutate('beside')}>
+        <DetailsRow title={t('Open beside')} disabled={open.isPending} onClick={() => open.mutate('beside')}>
           <StatusDot status={activityRobot[status] ?? 'idle'} label="" className="size-5!" />
           <span className="min-w-0 flex-1 truncate text-left" title={worker.title}>{worker.title}</span>
           {' '}<AgentStatus status={status} />
@@ -83,7 +84,7 @@ export function WorkerRosterRow({ sessionId, worker }: { sessionId: string; work
     }>
       <DropdownMenuGroup><OpenWorkerItems open={open} /></DropdownMenuGroup>
       <DropdownMenuSeparator />
-      <DropdownMenuItem destructive onSelect={() => open.mutate('delete')}>Delete worker</DropdownMenuItem>
+      <DropdownMenuItem destructive onSelect={() => open.mutate('delete')}>{t('Delete worker')}</DropdownMenuItem>
     </SidebarContextMenu>
   );
 }
@@ -96,8 +97,8 @@ export function WorkerActivity({ sessionId, worker, phase, ts }: {
 }) {
   const open = useOpenWorker(sessionId, worker.id);
   const started = phase === 'started';
-  const heading = started ? 'Started worker' : worker.state === 'failed' ? 'Worker failed'
-    : worker.state === 'stopped' ? 'Worker stopped' : 'Update from worker';
+  const heading = started ? t('Started worker') : worker.state === 'failed' ? t('Worker failed')
+    : worker.state === 'stopped' ? t('Worker stopped') : t('Update from worker');
   return (
     <Message>
       <MessageContent>
@@ -114,10 +115,10 @@ export function WorkerActivity({ sessionId, worker, phase, ts }: {
             {worker.worker_session_id && (
               <div className="flex flex-wrap gap-2">
                 <Button variant="outline" size="xs" disabled={open.isPending} onClick={() => open.mutate('beside')}>
-                  <PanelRight data-icon="inline-start" aria-hidden="true" /> Open worker
+                  <PanelRight data-icon="inline-start" aria-hidden="true" /> {t('Open worker')}
                 </Button>
                 {!started && <Button variant="ghost" size="xs" disabled={open.isPending} onClick={() => open.mutate('changes')}>
-                  <FileDiff data-icon="inline-start" aria-hidden="true" /> Open diff
+                  <FileDiff data-icon="inline-start" aria-hidden="true" /> {t('Open diff')}
                 </Button>}
               </div>
             )}

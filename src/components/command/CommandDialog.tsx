@@ -33,13 +33,14 @@ import { Button, Kbd } from '@/components/ui/button';
 import { EngineIcon } from '@/components/ui/engine-icon';
 import { NativeSelect } from '@/components/ui/input';
 import { StatusDot } from '@/components/ui/status-dot';
+import { t, type Text } from '@/lib/i18n';
 
 const CATEGORIES = ['All', 'Threads', 'Projects', 'Actions', 'Settings'] as const;
 type Category = (typeof CATEGORIES)[number];
-type Entry = { key: string; group: string; run: () => void; node: React.ReactNode; kbd?: string };
+type Entry = { key: string; group: Text; run: () => void; node: React.ReactNode; kbd?: string };
 /** As many as the search of Claude conversations gives. */
 const CONVERSATIONS = 50;
-const codexTitle = ({ id, name, preview }: CodexHistoryEntry) => name.trim() || preview.trim() || `Codex session ${id.slice(0, 8)}`;
+const codexTitle = ({ id, name, preview }: CodexHistoryEntry) => name.trim() || preview.trim() || t('Codex session {id}', { id: id.slice(0, 8) });
 // As wide as the robot of a session.
 const icon = 'mx-1 size-4.5 shrink-0 text-muted-foreground';
 
@@ -222,7 +223,7 @@ export function CommandDialog() {
           }}
           className="command-palette glass fixed inset-x-0 top-[min(12%,120px)] z-50 mx-auto flex max-h-[82%] w-[min(600px,calc(100%-32px))] flex-col overflow-hidden rounded-3xl focus:outline-none"
         >
-          <D.Title className="sr-only">{fileMode ? 'Quick Open File' : 'Command menu'}</D.Title>
+          <D.Title className="sr-only">{fileMode ? t('Quick Open File') : t('Command menu')}</D.Title>
           {fileMode
             ? <QuickOpenFiles close={() => setOpen(false)} />
             : <CommandBody close={() => setOpen(false)} openFiles={() => { changeMode(true); setOpen(true); }} />}
@@ -315,7 +316,7 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
     try {
       const session = await api.codexHistoryOpen(entry.id, entry.cwd, codexTitle(entry), provider.id);
       await openSession(qc, session);
-      if (session.work_dir !== entry.cwd) toast('The folder of this conversation no longer exists. It continues in the project folder.');
+      if (session.work_dir !== entry.cwd) toast(t('The folder of this conversation no longer exists. It continues in the project folder.'));
     } catch (error) {
       toast(errMsg(error), 'error');
     }
@@ -353,7 +354,7 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
         group: 'Threads',
         run: () => void openFoundSession(hit.session_id),
         node: <><History aria-hidden="true" className={icon} />
-          <ResultText title={hit.session_title ?? 'New thread'} detail={[hit.project_name, hit.side_chat && 'Side chat', hit.snippet].filter(Boolean).join(' · ')} /></>,
+          <ResultText title={hit.session_title ?? t('New thread')} detail={[hit.project_name, hit.side_chat && t('Side chat'), hit.snippet].filter(Boolean).join(' · ')} /></>,
       });
     }
   }
@@ -384,7 +385,7 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
       group: 'Claude conversations',
       run: () => void (sessionId ? openFoundSession(sessionId) : openClaudeConversation(qc, hit)),
       node: <><History aria-hidden="true" className={icon} />
-        <ResultText title={hit.title ?? 'Conversation'}
+        <ResultText title={hit.title ?? t('Conversation')}
           mark={named && <span aria-hidden="true" className="flex shrink-0"><EngineIcon engine={provider.engine} provider={provider.id} tooltip={false} /></span>}
           detail={[named && provider.name, hit.project_name ?? pathLabel(hit.cwd ?? ''), hit.snippet].filter(Boolean).join(' · ')} /></>,
     });
@@ -412,40 +413,40 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
   });
   const unreadCodex = showsSessions ? codexProviders.flatMap((provider, index) => {
     const { error } = codex[index] ?? {};
-    return error ? [`Could not read the Codex conversations of ${provider.name}. ${errMsg(error)}`] : [];
+    return error ? [t('Could not read the Codex conversations of {name}. {error}', { name: provider.name, error: errMsg(error) })] : [];
   }) : [];
 
   const commands: { label: string; category?: Category; kbd?: string; Icon: typeof Plus; run: () => void; show?: boolean; keywords?: string }[] = [
-    { label: `New thread in ${project?.name}`, kbd: hotkey('new-session'), Icon: Plus, run: () => { if (project) showNewSession(project.id); }, show: !!project && !project.closed },
-    { label: 'Settle thread', kbd: hotkey('close-tab'), Icon: X, run: () => { if (onView) requestClose(qc, onView); }, show: !!onView },
-    { label: 'Next thread waiting for you', kbd: hotkey('waiting'), Icon: BellDot, keywords: 'blocked approve request', run: () => runOnView('waiting', qc, view) },
-    { label: 'Choose model and permissions', kbd: hotkey('model'), Icon: SlidersHorizontal, keywords: 'effort mode', run: () => runOnView('model', qc, view), show: onProject },
-    { label: 'Quick Open File', kbd: hotkey('quick-open'), Icon: Search, run: openFiles },
-    { label: 'Open files', kbd: hotkey('files'), Icon: FolderTree, run: () => runOnView('files', qc, view), show: onProject },
-    { label: 'Open diff', kbd: hotkey('diff'), Icon: FileDiff, keywords: 'changes git review', run: () => runOnView('diff', qc, view), show: onProject },
-    { label: 'New terminal', kbd: hotkey('new-terminal'), Icon: SquareTerminal, keywords: 'shell', run: () => runOnView('new-terminal', qc, view), show: onProject && !onView?.folder_missing },
-    { label: 'Add project', kbd: hotkey('add-project'), Icon: FolderPlus, run: () => { ui.setScreen('projects'); ui.setAddProjectOpen(true); } },
-    { label: sidebarOpen ? 'Hide sidebar' : 'Show sidebar', kbd: hotkey('sidebar'), Icon: PanelLeft, run: () => toggleSidebar('left') },
-    { label: rightOpen ? 'Hide side panel' : 'Show side panel', kbd: hotkey('side-panel'), Icon: PanelRight, run: () => toggleSidebar('right') },
-    { label: detailsBeside ? 'Hide thread details' : 'Show thread details', kbd: hotkey('session-details'), Icon: SquareMenu, keywords: 'actions git plan agents usage',
+    { label: t('New thread in {name}', { name: project?.name ?? '' }), kbd: hotkey('new-session'), Icon: Plus, run: () => { if (project) showNewSession(project.id); }, show: !!project && !project.closed },
+    { label: t('Settle thread'), kbd: hotkey('close-tab'), Icon: X, run: () => { if (onView) requestClose(qc, onView); }, show: !!onView },
+    { label: t('Next thread waiting for you'), kbd: hotkey('waiting'), Icon: BellDot, keywords: 'blocked approve request', run: () => runOnView('waiting', qc, view) },
+    { label: t('Choose model and permissions'), kbd: hotkey('model'), Icon: SlidersHorizontal, keywords: 'effort mode', run: () => runOnView('model', qc, view), show: onProject },
+    { label: t('Quick Open File'), kbd: hotkey('quick-open'), Icon: Search, run: openFiles },
+    { label: t('Open files'), kbd: hotkey('files'), Icon: FolderTree, run: () => runOnView('files', qc, view), show: onProject },
+    { label: t('Open diff'), kbd: hotkey('diff'), Icon: FileDiff, keywords: 'changes git review', run: () => runOnView('diff', qc, view), show: onProject },
+    { label: t('New terminal'), kbd: hotkey('new-terminal'), Icon: SquareTerminal, keywords: 'shell', run: () => runOnView('new-terminal', qc, view), show: onProject && !onView?.folder_missing },
+    { label: t('Add project'), kbd: hotkey('add-project'), Icon: FolderPlus, run: () => { ui.setScreen('projects'); ui.setAddProjectOpen(true); } },
+    { label: sidebarOpen ? t('Hide sidebar') : t('Show sidebar'), kbd: hotkey('sidebar'), Icon: PanelLeft, run: () => toggleSidebar('left') },
+    { label: rightOpen ? t('Hide side panel') : t('Show side panel'), kbd: hotkey('side-panel'), Icon: PanelRight, run: () => toggleSidebar('right') },
+    { label: detailsBeside ? t('Hide thread details') : t('Show thread details'), kbd: hotkey('session-details'), Icon: SquareMenu, keywords: 'actions git plan agents usage',
       run: toggleDetails, show: onProject && !maximized },
-    { label: maximized ? 'Restore side panel' : 'Maximize side panel', kbd: hotkey('maximize-panel'), Icon: Maximize2, run: () => runOnView('maximize-panel', qc, view), show: onProject },
-    { label: 'New note', kbd: hotkey('new-note'), Icon: NotebookPen, keywords: 'notes concept learn remember ai write', run: () => ui.setNoteDialog({}) },
-    { label: 'Open notes', Icon: NotebookPen, keywords: 'notes concepts learned review spaced repetition', run: () => ui.setScreen('notes') },
+    { label: maximized ? t('Restore side panel') : t('Maximize side panel'), kbd: hotkey('maximize-panel'), Icon: Maximize2, run: () => runOnView('maximize-panel', qc, view), show: onProject },
+    { label: t('New note'), kbd: hotkey('new-note'), Icon: NotebookPen, keywords: 'notes concept learn remember ai write', run: () => ui.setNoteDialog({}) },
+    { label: t('Open notes'), Icon: NotebookPen, keywords: 'notes concepts learned review spaced repetition', run: () => ui.setScreen('notes') },
     // Notes already have their own Open command.
     ...RAIL_SCREENS.filter(({ id }) => id !== 'notes')
-      .map(({ id, name, Icon }) => ({ label: `Open ${name}`, Icon, run: () => ui.setScreen(id) })),
-    { label: 'Toggle theme', kbd: hotkey('theme'), Icon: Moon, run: cycleTheme },
+      .map(({ id, name, Icon }) => ({ label: t('Open {name}', { name: t(name) }), Icon, run: () => ui.setScreen(id) })),
+    { label: t('Toggle theme'), kbd: hotkey('theme'), Icon: Moon, run: cycleTheme },
     // zoom and content text size
-    { label: `Zoom in (${formatZoom(zoom)})`, kbd: hotkey('in'), Icon: ZoomIn, run: ui.zoomIn, keywords: 'zoom bigger larger' },
-    { label: `Zoom out (${formatZoom(zoom)})`, kbd: hotkey('out'), Icon: ZoomOut, run: ui.zoomOut, keywords: 'zoom smaller' },
-    { label: 'Reset zoom', kbd: hotkey('reset'), Icon: ZoomIn, run: ui.zoomReset, keywords: 'zoom actual size 100%' },
-    { label: `Increase text size (${contentPx(contentStep)}px)`, kbd: hotkey('text-in'), Icon: ALargeSmall, run: ui.contentBigger, keywords: 'font text size bigger' },
-    { label: `Decrease text size (${contentPx(contentStep)}px)`, kbd: hotkey('text-out'), Icon: ALargeSmall, run: ui.contentSmaller, keywords: 'font text size smaller' },
-    { label: 'Reset text size', kbd: hotkey('text-reset'), Icon: ALargeSmall, run: ui.contentReset, keywords: 'font text size default' },
-    { label: 'Open settings', category: 'Settings', kbd: hotkey('settings'), Icon: Settings, run: () => ui.setSettingsOpen(true) },
-    { label: 'Keyboard shortcuts', category: 'Settings', kbd: hotkey('shortcuts'), Icon: Keyboard, keywords: 'keys hotkeys', run: () => runOnView('shortcuts', qc, view) },
-    { label: 'Appearance', category: 'Settings', Icon: Paintbrush, keywords: 'settings theme font', run: () => ui.setSettingsOpen(true) },
+    { label: t('Zoom in ({zoom})', { zoom: formatZoom(zoom) }), kbd: hotkey('in'), Icon: ZoomIn, run: ui.zoomIn, keywords: 'zoom bigger larger' },
+    { label: t('Zoom out ({zoom})', { zoom: formatZoom(zoom) }), kbd: hotkey('out'), Icon: ZoomOut, run: ui.zoomOut, keywords: 'zoom smaller' },
+    { label: t('Reset zoom'), kbd: hotkey('reset'), Icon: ZoomIn, run: ui.zoomReset, keywords: 'zoom actual size 100%' },
+    { label: t('Increase text size ({size}px)', { size: contentPx(contentStep) }), kbd: hotkey('text-in'), Icon: ALargeSmall, run: ui.contentBigger, keywords: 'font text size bigger' },
+    { label: t('Decrease text size ({size}px)', { size: contentPx(contentStep) }), kbd: hotkey('text-out'), Icon: ALargeSmall, run: ui.contentSmaller, keywords: 'font text size smaller' },
+    { label: t('Reset text size'), kbd: hotkey('text-reset'), Icon: ALargeSmall, run: ui.contentReset, keywords: 'font text size default' },
+    { label: t('Open settings'), category: 'Settings', kbd: hotkey('settings'), Icon: Settings, run: () => ui.setSettingsOpen(true) },
+    { label: t('Keyboard shortcuts'), category: 'Settings', kbd: hotkey('shortcuts'), Icon: Keyboard, keywords: 'keys hotkeys', run: () => runOnView('shortcuts', qc, view) },
+    { label: t('Appearance'), category: 'Settings', Icon: Paintbrush, keywords: 'settings theme font', run: () => ui.setSettingsOpen(true, 'appearance') },
   ];
   for (const c of commands) {
     const group = c.category ?? 'Actions';
@@ -491,7 +492,7 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
           aria-expanded={entries.length > 0}
           aria-controls={resultsId}
           aria-activedescendant={selectedEntry ? optionId(selectedEntry.key) : undefined}
-          aria-label="Search threads, projects or commands"
+          aria-label={t('Search threads, projects or commands')}
           value={q}
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => {
@@ -507,43 +508,43 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
               pick(selectedEntry);
             }
           }}
-          placeholder="Type a command or search…"
+          placeholder={t('Type a command or search…')}
           className="h-full min-w-0 flex-1 bg-transparent text-lg text-foreground placeholder:text-muted-foreground focus:outline-none"
         />
         <Button variant="ghost" size="xs" className="shrink-0 px-1.5" onClick={close}><Kbd>Esc</Kbd></Button>
       </div>
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-3 pb-3">
-        <div role="group" aria-label="Result category" className="flex max-w-full gap-0.5 overflow-x-auto p-0.5">
+        <div role="group" aria-label={t('Result category')} className="flex max-w-full gap-0.5 overflow-x-auto p-0.5">
           {CATEGORIES.map((item) => (
             <Button key={item} variant={category === item ? 'secondary' : 'ghost'} size="xs" aria-pressed={category === item}
               onClick={() => { setCategory(item); setActiveKey(undefined); }}
               className={cn('focus-visible:ring-inset', category !== item && 'text-muted-foreground')}>
-              {item}
+              {t(item)}
             </Button>
           ))}
         </div>
         {showsSessions && (
           <label className="flex max-w-full">
-            <span className="sr-only">Thread scope</span>
+            <span className="sr-only">{t('Thread scope')}</span>
             <NativeSelect value={scoped ? 'project' : 'all'} onChange={(e) => setEverywhere(e.target.value === 'all')}
               className="h-7 w-auto max-w-full text-xs font-medium [&>select]:rounded-full">
-              <option value="all">All threads</option>
-              <option value="project" disabled={!project}>{project ? `Current project — ${project.name}` : 'Current project — none selected'}</option>
+              <option value="all">{t('All threads')}</option>
+              <option value="project" disabled={!project}>{project ? t('Current project — {name}', { name: project.name }) : t('Current project — none selected')}</option>
             </NativeSelect>
           </label>
         )}
       </div>
       {/* A margin and not a padding: scrollIntoView moves the active row to the very edge of the scroll area. */}
-      <div ref={listRef} id={resultsId} role="listbox" aria-label="Results" className="mb-2 flex min-h-0 max-h-[510px] flex-col overflow-y-auto px-2 pt-1">
+      <div ref={listRef} id={resultsId} role="listbox" aria-label={t('Results')} className="mb-2 flex min-h-0 max-h-[510px] flex-col overflow-y-auto px-2 pt-1">
         {/* The footer offer announces an empty scoped search; a second live region here would be read twice. */}
         {entries.length === 0 && !searching && !searchError && !browseError && !browsePending
-          ? <p role={offerAllSessions ? undefined : 'status'} className="px-2 py-8 text-center text-sm text-muted-foreground">No results</p> : null}
+          ? <p role={offerAllSessions ? undefined : 'status'} className="px-2 py-8 text-center text-sm text-muted-foreground">{t('No results')}</p> : null}
         {entries.map((e, i) => {
           const header = e.group !== lastGroup;
           lastGroup = e.group;
           return (
             <div key={e.key} role="presentation" className="flex flex-col">
-              {header ? <span aria-hidden="true" className="px-2 pt-3 pb-1 text-xs font-medium text-muted-foreground">{e.group}</span> : null}
+              {header ? <span aria-hidden="true" className="px-2 pt-3 pb-1 text-xs font-medium text-muted-foreground">{t(e.group)}</span> : null}
               <button
                 type="button"
                 role="option"
@@ -563,14 +564,14 @@ function CommandBody({ close, openFiles }: { close: () => void; openFiles: () =>
           );
         })}
       </div>
-      {searching && <p role="status" className="border-t border-border px-4 py-2 text-xs text-muted-foreground">Searching threads…</p>}
-      {(searchError || browseError) && <p role="alert" className="border-t border-border bg-failed/15 px-4 py-2 text-xs text-st-error">Some results could not be loaded.</p>}
+      {searching && <p role="status" className="border-t border-border px-4 py-2 text-xs text-muted-foreground">{t('Searching threads…')}</p>}
+      {(searchError || browseError) && <p role="alert" className="border-t border-border bg-failed/15 px-4 py-2 text-xs text-st-error">{t('Some results could not be loaded.')}</p>}
       {unreadCodex.map((text) => <p key={text} role="alert" className="border-t border-border px-4 py-2 text-xs text-st-error">{text}</p>)}
       {offerAllSessions && (
         <div className="flex shrink-0 items-center gap-2 border-t border-border px-4 py-1.5 text-xs">
-          <p role="status" className="min-w-0 flex-1">No threads in this project.</p>
+          <p role="status" className="min-w-0 flex-1">{t('No threads in this project.')}</p>
           <Button variant="outline" size="xs" onClick={() => { setEverywhere(true); inputRef.current?.focus(); }}>
-            Search all threads
+            {t('Search all threads')}
           </Button>
         </div>
       )}

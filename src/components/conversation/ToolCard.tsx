@@ -8,6 +8,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'reac
 import { Bot, Check, ChevronDown, Clock, FileText, Globe, GraduationCap, Pencil, Plug, Search, SquareTerminal, Wrench, X } from 'lucide-react';
 import type { Item } from '@/stores/useSessionStore';
 import { cn } from '@/lib/utils';
+import { HighlightedCode } from './CodeTokens';
 import { Diff, DiffStat, diffStats } from './Diff';
 import { toolDiff } from './lineDiff';
 import { Badge } from '@/components/ui/badge';
@@ -18,6 +19,7 @@ import { ToolResultContent, ToolText } from './ToolResultContent';
 import { readTool, ToolFields } from './ToolFields';
 import { plainText } from '@/lib/ansi';
 import { formatElapsed } from '@/lib/elapsed';
+import { t, translated } from '@/lib/i18n';
 
 type ToolItem = Extract<Item, { kind: 'tool' }>;
 
@@ -64,7 +66,7 @@ export function toolSummary(tool: string, input: Record<string, unknown>, pathLa
     case 'Agent':
       return s('description') || s('prompt');
     case 'ExitPlanMode':
-      return 'Plan review';
+      return t('Plan review');
     case 'Wait':
       return typeof input.duration_ms === 'number' ? formatElapsed(Math.round(input.duration_ms / 1000)) : '';
     default:
@@ -133,7 +135,7 @@ export function ToolCard({ item, disconnected = false, openFile, sessionId, ownO
   const permission = shell?.permission;
   const endedStatus = shellStatus && shellStatus !== 'running' && shellStatus !== 'unknown';
   const label = endedStatus
-    ? (shellStatus === 'failed' && shell?.exit_code != null ? `Exited (${shell.exit_code})` : SHELL_LABELS[shellStatus])
+    ? (shellStatus === 'failed' && shell?.exit_code != null ? t('Exited ({exitcode})', { exitcode: shell.exit_code }) : SHELL_LABELS[shellStatus])
     : permission === 'waiting' ? 'Awaiting approval'
     : permission === 'denied' ? 'Denied'
     : permission === 'cancelled' ? 'Cancelled'
@@ -153,9 +155,9 @@ export function ToolCard({ item, disconnected = false, openFile, sessionId, ownO
     : shellOutput && !finalOutput?.includes(shellOutput.trimEnd()) ? shellOutput : undefined;
   const ended = !!finalOutput || (!pending && !!item.result) ||
     shellStatus === 'success' || shellStatus === 'failed' || shellStatus === 'interrupted';
-  const emptyOutput = label === 'Denied' || label === 'Cancelled' ? 'Command did not run.'
-    : ended ? '(no output)'
-    : shellStatus === 'unknown' ? 'No output recorded.' : 'Waiting for output…';
+  const emptyOutput = label === 'Denied' || label === 'Cancelled' ? t('Command did not run.')
+    : ended ? t('(no output)')
+    : shellStatus === 'unknown' ? t('No output recorded.') : t('Waiting for output…');
   const summary = toolSummary(item.tool, call.input, pathLabel);
   const command = item.tool === 'Bash' ? summary : '';
   const description = command && typeof item.input.description === 'string' ? item.input.description.trim() : '';
@@ -176,8 +178,8 @@ export function ToolCard({ item, disconnected = false, openFile, sessionId, ownO
     ? (finalOutput ?? shellOutput).split('\n', 3).join('\n').trimEnd() : '';
   const showFullShellOutput = (!!disclosure || liveDetails) && item.tool === 'Bash';
   const resultText = output.length > 8000 && !showFullShellOutput
-    ? output.slice(0, 8000) + (item.tool === 'Bash' ? '\n… (output truncated)' : '\n…')
-    : output || '(no output)';
+    ? output.slice(0, 8000) + (item.tool === 'Bash' ? `\n${t('… (output truncated)')}` : '\n…')
+    : output || t('(no output)');
   const linkedOutput = (text: string) => sessionId && openFile
     ? <ToolOutputLinks text={text} tool={item.tool} sessionId={sessionId} open={openFile} />
     : text;
@@ -215,7 +217,7 @@ export function ToolCard({ item, disconnected = false, openFile, sessionId, ownO
           className={cn('flex min-h-9.5 min-w-0 items-center gap-2 px-3 py-1.5 text-left', linkPath ? 'shrink-0' : 'flex-1')}
           onClick={hasDetails ? () => (disclosure?.onOpenChange ?? setExpanded)(!open) : undefined}
           aria-expanded={hasDetails ? open : undefined}
-          aria-label={linkPath ? `${open ? 'Collapse' : 'Expand'} ${item.tool} details` : undefined}
+          aria-label={linkPath ? open ? t('Collapse {name} details', { name: item.tool }) : t('Expand {name} details', { name: item.tool }) : undefined}
         >
           <TraceLine className="w-full" status={pending ? 'running' : undefined}>
             {linkPath ? null : (
@@ -224,7 +226,8 @@ export function ToolCard({ item, disconnected = false, openFile, sessionId, ownO
                 {item.tool === 'Bash' ? (
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-xs @2xl/row:flex-row @2xl/row:items-baseline @2xl/row:gap-3">
                     {description && <span className="truncate text-foreground @2xl/row:max-w-2/3 @2xl/row:shrink-0">{description}</span>}
-                    <span className="truncate font-mono text-muted-foreground">{commandTitle(command)}</span>
+                    {/* One line shows no more than this, and a script of many lines would fill the closed row with tokens. */}
+                    <span className="truncate font-mono text-muted-foreground"><HighlightedCode code={commandTitle(command).slice(0, 500)} lang="bash" /></span>
                   </span>
                 ) : (
                   <TruncatedText className={cn('min-w-0 flex-1 truncate text-xs text-muted-foreground', MONO.has(item.tool) && 'font-mono')}>{summary}</TruncatedText>
@@ -232,11 +235,11 @@ export function ToolCard({ item, disconnected = false, openFile, sessionId, ownO
               </>
             )}
             {diff ? <DiffStat {...diffStats(diff.lines)} /> : null}
-            {item.steps ? <span className="shrink-0 font-mono text-xs text-muted-foreground">{item.steps} steps</span> : null}
+            {item.steps ? <span className="shrink-0 font-mono text-xs text-muted-foreground">{t('{steps} steps', { steps: item.steps })}</span> : null}
             <Badge variant={waits ? 'warn' : bad ? 'danger' : shown === 'Succeeded' ? 'success' : runs ? 'info' : 'outline'}>
               {waits ? <Clock aria-hidden="true" /> : bad ? <X aria-hidden="true" /> : shown === 'Succeeded' ? <Check aria-hidden="true" />
                 : runs ? <span aria-hidden="true"><Spinner className="text-current" /></span> : null}
-              {shown}
+              {translated(shown)}
             </Badge>
             {hasDetails && <ChevronDown aria-hidden="true" className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform duration-150', open && 'rotate-180')} />}
           </TraceLine>
@@ -249,7 +252,7 @@ export function ToolCard({ item, disconnected = false, openFile, sessionId, ownO
       <div className="hs-opens" data-open={open || undefined}><Kept open={open}>
         <div className="mx-2 mb-2 overflow-hidden rounded-lg bg-code">
           {sources.length > 0 && (
-            <ul aria-label="Search sources" className="flex flex-wrap gap-2 px-3 py-2">
+            <ul aria-label={t('Search sources')} className="flex flex-wrap gap-2 px-3 py-2">
               {sources.map((url) => (
                 <li key={url.href}><WebLink href={url.href}><Badge variant="muted">{url.hostname}</Badge></WebLink></li>
               ))}
@@ -269,33 +272,33 @@ export function ToolCard({ item, disconnected = false, openFile, sessionId, ownO
               <Diff file={diff.file} lines={diff.lines} bare />
             </>
           ) : command ? (
-            <pre tabIndex={0} aria-label="Shell command"
+            <pre tabIndex={0} aria-label={t('Shell command')}
               className="m-0 max-h-48 overflow-auto whitespace-pre-wrap break-words px-3 py-2 font-mono text-content-code text-foreground">
-              {command}
+              <HighlightedCode code={command} lang="bash" />
             </pre>
           ) : <ToolFields values={call.input} />}
           {item.previewOutput && (typeof item.input.cwd === 'string' || shell?.duration_ms != null || shell?.exit_code != null) ? (
             <div className="flex flex-wrap gap-x-3 break-all px-3 py-2 font-mono text-xs text-muted-foreground">
               {typeof item.input.cwd === 'string' ? <span>{pathLabel(item.input.cwd)}</span> : null}
-              {shell?.exit_code != null ? <span>Exit code {shell.exit_code}</span> : null}
-              {shell?.duration_ms != null ? <span>{shell.duration_ms} ms</span> : null}
+              {shell?.exit_code != null ? <span>{t('Exit code {exitcode}', { exitcode: shell.exit_code })}</span> : null}
+              {shell?.duration_ms != null ? <span>{t('{durationms} ms', { durationms: shell.duration_ms })}</span> : null}
             </div>
           ) : null}
           {ownOutput}
           {ownOutput ? null : shell ? (
             <div className="border-t border-border">
-              {shell.unavailable && !finalOutput ? <p className="px-3 pt-2 text-xs text-muted-foreground">Live output unavailable.</p> : null}
+              {shell.unavailable && !finalOutput ? <p className="px-3 pt-2 text-xs text-muted-foreground">{t('Live output unavailable.')}</p> : null}
               {shell.truncated && (liveOutput || (item.previewOutput && finalOutput)) ? (
-                <p className="px-3 pt-2 text-xs text-muted-foreground">{item.previewOutput ? 'Additional output omitted.' : 'Earlier output omitted.'}</p>
+                <p className="px-3 pt-2 text-xs text-muted-foreground">{item.previewOutput ? t('Additional output omitted.') : t('Earlier output omitted.')}</p>
               ) : null}
               {liveOutput ? <pre ref={liveDetails ? log : undefined} onScroll={liveDetails ? (event) => {
                 const el = event.currentTarget;
                 follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-              } : undefined} tabIndex={0} aria-label="Live shell output" className="m-0 max-h-64 overflow-auto whitespace-pre-wrap break-words px-3 py-2 font-mono text-content-code">{liveOutput}</pre> : null}
+              } : undefined} tabIndex={0} aria-label={t('Live shell output')} className="m-0 max-h-64 overflow-auto whitespace-pre-wrap break-words px-3 py-2 font-mono text-content-code">{liveOutput}</pre> : null}
               {!typedResult && (finalOutput || !liveOutput) ? (
                 <pre
                   tabIndex={0}
-                  aria-label="Shell output"
+                  aria-label={t('Shell output')}
                   className={cn('m-0 max-h-64 overflow-auto whitespace-pre-wrap break-words px-3 py-2 font-mono text-content-code', error && 'bg-danger-bg')}
                 >
                   {error && finalOutput ? linkedOutput(finalOutput) : finalOutput || emptyOutput}

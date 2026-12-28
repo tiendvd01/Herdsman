@@ -94,6 +94,8 @@ When you start a thread, the React frontend sends a Tauri command to the Rust ba
 | **Dashboard** | The tokens that your threads used, by model and project, and the limits of your accounts. |
 | **HC Terminals**, **Resources** | The open terminals of `hc`, and the agent sessions with the processor time and the memory that they use, where you can stop them. |
 
+**Settings → General** has the language of the app: English or Vietnamese. What agents write and read stays as it is.
+
 **Settings → Appearance** has the theme, the fonts, and how much of the desktop shows through the window. The themes are Light, Dark, Graphite, Midnight, and Sand, and you can add your own as a JSON file.
 
 ### Without the mouse

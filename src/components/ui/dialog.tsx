@@ -2,6 +2,7 @@ import * as React from 'react';
 import * as D from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { t } from '@/lib/i18n';
 
 export const Dialog = D.Root;
 export const DialogTrigger = D.Trigger;
@@ -23,7 +24,7 @@ export function DialogContent({ className, bodyClassName, overlayClassName, chil
           {children}
         </div>
         {hideClose ? null : (
-          <D.Close className="absolute right-3 top-3 flex size-7 items-center justify-center rounded-full bg-secondary text-muted-foreground hover:bg-accent hover:text-accent-foreground" aria-label="Close">
+          <D.Close className="absolute right-3 top-3 flex size-7 items-center justify-center rounded-full bg-secondary text-muted-foreground hover:bg-accent hover:text-accent-foreground" aria-label={t('Close')}>
             <X className="size-4" />
           </D.Close>
         )}

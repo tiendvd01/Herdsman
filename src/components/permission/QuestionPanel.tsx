@@ -9,6 +9,7 @@ import { IS_MAC } from '@/lib/platform';
 import { isDialogOpen } from '@/lib/sidebarShortcuts';
 import { cn } from '@/lib/utils';
 import type { AnswersInProgress } from './useAnswers';
+import { t } from '@/lib/i18n';
 
 /** The glass of a card that waits for the user, with a faint light in the colour for that. It needs a radius.
  * In a thread that is not on view the system would still draw the glass, so it goes there. */
@@ -73,12 +74,12 @@ export function QuestionPanel({ answers, agentName, keys = false, className, chi
       <div className="flex shrink-0 items-center gap-1 py-1.5 pr-2 pl-4">
         <h2 id={`${panelId}-title`} className="flex min-w-0 flex-1 items-center gap-2 text-sm font-semibold">
           <StatusDot status="blocked" label="" className="size-5" />
-          <span className={open ? 'min-w-0 wrap-anywhere' : 'truncate'}>{agentName} asks{header && ` · ${header}`}{!open && `: ${question}`}</span>
+          <span className={open ? 'min-w-0 wrap-anywhere' : 'truncate'}>{t('{agentName} asks', { agentName })}{header && ` · ${header}`}{!open && `: ${question}`}</span>
         </h2>
-        {count > 1 && <span className="shrink-0 px-1 text-xs tabular-nums text-muted-foreground">{index + 1} of {count}</span>}
-        <Button variant="muted" size="xs" disabled={sending} onClick={skip}>{count > 1 ? 'Skip all' : 'Skip'}</Button>
+        {count > 1 && <span className="shrink-0 px-1 text-xs tabular-nums text-muted-foreground">{t('{index} of {count}', { index: index + 1, count })}</span>}
+        <Button variant="muted" size="xs" disabled={sending} onClick={skip}>{count > 1 ? t('Skip all') : t('Skip')}</Button>
         <Button variant="muted" size="icon-sm" aria-expanded={open} aria-controls={`${panelId}-body`}
-          aria-label={open ? 'Fold the question' : 'Unfold the question'} onClick={() => setFolded(open ? id : undefined)}>
+          aria-label={open ? t('Fold the question') : t('Unfold the question')} onClick={() => setFolded(open ? id : undefined)}>
           <ChevronDown className={open ? undefined : 'rotate-180'} />
         </Button>
       </div>
@@ -86,9 +87,9 @@ export function QuestionPanel({ answers, agentName, keys = false, className, chi
         {open && <>
           <div key={id} className="max-h-[min(24rem,40dvh)] min-h-0 overflow-y-auto px-4 pb-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             // The arrow keys scroll it. With options, the focus gets in through them.
-            {...(!options.length && { role: 'group', 'aria-label': 'Question', tabIndex: 0 })}>
+            {...(!options.length && { role: 'group', 'aria-label': t('Question'), tabIndex: 0 })}>
             <div ref={text} tabIndex={-1} className="font-medium outline-none [&_p]:whitespace-pre-line"><Markdown text={question} /></div>
-            {options.length > 0 && <div role="group" aria-label="Options" className="-mx-2 mt-2 flex flex-col gap-0.5">
+            {options.length > 0 && <div role="group" aria-label={t('Options')} className="-mx-2 mt-2 flex flex-col gap-0.5">
               {options.map(({ label, description, preview }, option) => {
                 const on = selected.includes(label);
                 const Mark = multiSelect ? (on ? SquareCheck : Square) : on ? CircleDot : Circle;

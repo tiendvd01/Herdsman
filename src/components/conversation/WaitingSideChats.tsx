@@ -7,6 +7,7 @@ import type { SessionStatus } from '@/lib/types';
 import { usePanelShows } from '@/lib/useLayoutWidths';
 import { tabOnView, usePanelStore } from '@/stores/usePanelStore';
 import { COLUMN } from './MessageList';
+import { t } from '@/lib/i18n';
 
 /** Above the message box: something needs the user that nothing else on view tells. */
 export function AttentionChip({ status, onClick, children }: { status: SessionStatus; onClick: () => void; children: ReactNode }) {
@@ -31,7 +32,8 @@ export function WaitingSideChats({ sessionId }: { sessionId: string }) {
   const count = chats.filter(({ side_of }) => side_of === sessionId).length;
   return (
     <AttentionChip status="blocked" onClick={() => usePanelStore.getState().openSideChat(sessionId, { kind: 'side', id: next.id })}>
-      {count === 1 ? 'A side chat waits for you' : `${count} side chats · ${waiting.length} ${waiting.length === 1 ? 'waits' : 'wait'} for you`}
+      {count === 1 ? t('A side chat waits for you') : waiting.length === 1 ? t('{count} side chats · 1 waits for you', { count })
+        : t('{count} side chats · {waiting} wait for you', { count, waiting: waiting.length })}
     </AttentionChip>
   );
 }

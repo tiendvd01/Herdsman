@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { IS_MAC } from './platform';
+import { t } from './i18n';
 import { nextOf } from './utils';
 
 const mod = IS_MAC ? 'Meta' : 'Control';
@@ -64,7 +65,7 @@ const punctuation: Record<string, string> = {
 const supportedKey = /^(?:Key[A-Z]|Digit[0-9]|F(?:[1-9]|1[0-9]|2[0-4])|Arrow(?:Up|Down|Left|Right)|Backspace|Delete|End|Home|PageUp|PageDown|Space|Enter)$/;
 
 export function shortcutLabel(binding: string, aria = false) {
-  if (!binding) return aria ? '' : 'Unassigned';
+  if (!binding) return aria ? '' : t('Unassigned');
   const names: Record<string, string> = aria ? {} : IS_MAC
     ? { Meta: '⌘', Control: '⌃', Shift: '⇧', Alt: '⌥' }
     : { Control: 'Ctrl' };
@@ -104,15 +105,15 @@ function shortcutAliases(id: ShortcutId, binding: string, defaultKey: string) {
 }
 
 function validate(bindings: Bindings) {
-  const seen = new Map<string, string>();
+  const seen = new Map<string, (typeof shortcuts)[number]['label']>();
   for (const { id, label, defaultKey } of shortcuts) {
     const binding = effectiveShortcut(id, bindings);
     if (!binding && newDefaults.has(id)) continue;
-    if (!validBinding(binding)) throw new Error('Press a supported key with Command, Ctrl, or Alt.');
-    if (reserved(binding)) throw new Error('This shortcut is reserved.');
+    if (!validBinding(binding)) throw new Error(t('Press a supported key with Command, Ctrl, or Alt.'));
+    if (reserved(binding)) throw new Error(t('This shortcut is reserved.'));
     for (const combination of [binding, ...shortcutAliases(id, binding, defaultKey)]) {
       const conflict = seen.get(combination);
-      if (conflict) throw new Error(`Shortcut conflict: ${conflict} and ${label} both use ${shortcutLabel(combination)}.`);
+      if (conflict) throw new Error(t('Shortcut conflict: {one} and {other} both use {keys}.', { one: t(conflict), other: t(label), keys: shortcutLabel(combination) }));
       seen.set(combination, label);
     }
   }

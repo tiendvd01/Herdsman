@@ -6,6 +6,7 @@ import type { UserQuestion } from '@/lib/types';
 import { QuestionPanel } from './QuestionPanel';
 import { respondTo, useAnswers } from './useAnswers';
 import { useComposerFocusOnClose } from './useComposerFocusOnClose';
+import { t } from '@/lib/i18n';
 
 export function QuestionCard({ sessionId, requestId, questions, agentName, focusSessionId = sessionId }: {
   sessionId: string;
@@ -29,12 +30,12 @@ export function QuestionCard({ sessionId, requestId, questions, agentName, focus
           answers.next();
         }}>
           <label className="flex flex-col gap-1 text-sm">
-            {options.length ? 'Custom answer' : 'Your answer'}
+            {options.length ? t('Custom answer') : t('Your answer')}
             <Input key={id} type={isSecret ? 'password' : 'text'} autoComplete="off" disabled={sending}
               value={text} onChange={(event) => answers.type(event.target.value)} />
           </label>
           <div className="flex flex-wrap gap-2">
-            {index > 0 && <Button variant="outline" disabled={sending} onClick={answers.back}>Back</Button>}
+            {index > 0 && <Button variant="outline" disabled={sending} onClick={answers.back}>{t('Back')}</Button>}
             <Button type="submit" disabled={!ready || sending}>{answers.action}</Button>
           </div>
         </form>

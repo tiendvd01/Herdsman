@@ -3,6 +3,7 @@ import { GripHorizontal, Minus, Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import TerminalView from './TerminalView';
+import { t } from '@/lib/i18n';
 
 export interface PanelPosition {
   left: number;
@@ -53,7 +54,7 @@ export function FloatingTerminalPanel({ terminal, terminals, position, onMove, o
   }
 
   return (
-    <section ref={panel} aria-label="Floating terminal" id="floating-terminal-panel"
+    <section ref={panel} aria-label={t('Floating terminal')} id="floating-terminal-panel"
       className="glass fixed z-40 flex h-[min(28rem,calc(100dvh-6rem))] w-[min(48rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl text-foreground"
       style={position ? {
         left: `clamp(0px, ${position.left}px, max(0px, calc(100vw - min(48rem, 100vw - 2rem))))`,
@@ -61,7 +62,7 @@ export function FloatingTerminalPanel({ terminal, terminals, position, onMove, o
       } : { right: '1rem', bottom: '3rem' }}>
       <header className="flex min-w-0 shrink-0 items-center gap-1 pr-2">
         <div className="flex h-9 shrink-0 cursor-grab touch-none select-none items-center px-3 active:cursor-grabbing"
-          title="Drag terminal panel"
+          title={t('Drag terminal panel')}
           onPointerDown={startDrag}
           onPointerMove={(event) => {
             if (drag.current?.id === event.pointerId) {
@@ -71,23 +72,23 @@ export function FloatingTerminalPanel({ terminal, terminals, position, onMove, o
           onLostPointerCapture={() => { drag.current = undefined; }}>
           <GripHorizontal aria-hidden="true" className="size-4 text-muted-foreground" />
         </div>
-        <div role="group" aria-label="Terminal tabs" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-0.5">
+        <div role="group" aria-label={t('Terminal tabs')} className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-0.5">
           {terminals.map((address, index) => (
             <div key={address} className={cn('flex shrink-0 items-center rounded-full pr-0.5', address === terminal && 'bg-selected')}>
               <Button size="xs" className="focus-visible:ring-inset" variant={address === terminal ? 'ghost' : 'muted'}
                 aria-pressed={address === terminal} onClick={() => onSelect(address)}>
-                Terminal {index + 1}
+                {t('Terminal {index}', { index: index + 1 })}
               </Button>
               <Button size="xs" variant="muted" className="size-6 px-0 focus-visible:ring-inset" disabled={closing}
-                aria-label={`Close Terminal ${index + 1}`} onClick={() => onClose(address)}>
+                aria-label={t('Close Terminal {index}', { index: index + 1 })} onClick={() => onClose(address)}>
                 <X aria-hidden="true" />
               </Button>
             </div>
           ))}
         </div>
-        <Button size="icon-sm" variant="muted" aria-label="New terminal" title="New terminal"
+        <Button size="icon-sm" variant="muted" aria-label={t('New terminal')} title={t('New terminal')}
           disabled={creating} onClick={onCreate}><Plus aria-hidden="true" /></Button>
-        <Button size="icon-sm" variant="muted" aria-label="Minimize Terminal" aria-keyshortcuts="Escape" title="Minimize Terminal (Esc)" onClick={onHide}><Minus aria-hidden="true" /></Button>
+        <Button size="icon-sm" variant="muted" aria-label={t('Minimize Terminal')} aria-keyshortcuts="Escape" title={t('Minimize Terminal (Esc)')} onClick={onHide}><Minus aria-hidden="true" /></Button>
       </header>
       {error && <p role="status" className="p-2 text-destructive">{error}</p>}
       {terminal ? (
@@ -95,7 +96,7 @@ export function FloatingTerminalPanel({ terminal, terminals, position, onMove, o
           <TerminalView key={terminal} address={terminal} live />
         </div>
       ) : (
-        <p className="p-3 text-muted-foreground">{loading ? 'Loading terminals…' : 'Select + to start a shell.'}</p>
+        <p className="p-3 text-muted-foreground">{loading ? t('Loading terminals…') : t('Select + to start a shell.')}</p>
       )}
     </section>
   );

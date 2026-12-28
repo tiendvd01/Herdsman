@@ -305,7 +305,7 @@ it('opens Settings over the session on view and keeps module headings in main', 
   render(<QueryClientProvider client={new QueryClient()}><TooltipProvider><AppShell /></TooltipProvider></QueryClientProvider>);
 
   fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
-  const settings = screen.getByRole('dialog', { name: 'Settings Appearance' });
+  const settings = screen.getByRole('dialog', { name: 'Settings General' });
   expect(useUiStore.getState()).toMatchObject({ screen: 'projects', sessionByProject: { a: 'session-a' } });
   fireEvent.keyDown(settings, { key: 'Escape' });
   expect(screen.queryByRole('dialog')).toBeNull();

@@ -19,6 +19,7 @@ import { ConversationLink } from './ConversationLink';
 import { WebLink } from './WebLink';
 import { FileLink, fileReference, type OpenFile, markdownFilePath, rehypeFileLinks } from './fileLinks';
 import { insightDetails, openedDetails, remarkDetails } from './markdownDetails';
+import { t } from '@/lib/i18n';
 
 const schema = {
   ...defaultSchema,
@@ -52,7 +53,7 @@ function Table({ start, end, children }: { start?: number; end?: number; childre
         <table ref={table}>{children}</table>
       </div>
       <div data-find-ignore="" className="absolute right-1 top-1 rounded-full bg-secondary opacity-0 backdrop-blur-xl transition-opacity motion-reduce:transition-none focus-within:opacity-100 group-hover/table:opacity-100">
-        <CopyButton what="table" text="Copy table" copy={copy} />
+        <CopyButton what={t('table')} text={t('Copy table')} copy={copy} />
       </div>
     </div>
   );

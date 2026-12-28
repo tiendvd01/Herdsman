@@ -15,6 +15,7 @@ import { useSessionStore } from '@/stores/useSessionStore';
 import { NEW_SESSION, newSessionChats, newSessionKey, panelShows, useUiStore, waitingSessions, type NewSession, type Theme } from '@/stores/useUiStore';
 import { addComposerCitation, clearComposerDraft, giveComposerDraft, moveComposerDraft, useDrafts, type Draft } from '@/components/composer/Composer';
 import { toast } from '@/components/ui/toast';
+import { t, translated } from '@/lib/i18n';
 
 const showError = (error: unknown) => toast(errMsg(error), 'error');
 
@@ -28,12 +29,12 @@ export async function writeNotes(qc: QueryClient, material: string, model: strin
 /** Writes notes about a passage while the user goes on. `message` is the one that the passage is from. */
 export async function noteDown(qc: QueryClient, passage: string, message = passage) {
   const ui = useUiStore.getState();
-  toast('Claude is writing a note…');
+  toast(t('Claude is writing a note…'));
   try {
     const notes = await writeNotes(qc, message === passage ? passage : `# Message\n${message}\n\n# Passage\n${passage}`, ui.notesModel);
-    if (!notes.length) toast('Claude found nothing to remember in this text.');
-    else toast(`${notes.length === 1 ? 'Saved a note.' : `Saved ${notes.length} notes.`} The first review is tomorrow.`, 'info',
-      { label: 'View', run: () => ui.setNoteDialog({ written: notes.map(({ id }) => id) }) });
+    if (!notes.length) toast(t('Claude found nothing to remember in this text.'));
+    else toast(notes.length === 1 ? t('Saved a note. The first review is tomorrow.') : t('Saved {count} notes. The first review is tomorrow.', { count: notes.length }), 'info',
+      { label: t('View'), run: () => ui.setNoteDialog({ written: notes.map(({ id }) => id) }) });
   } catch (error) {
     showError(error);
   }
@@ -41,7 +42,7 @@ export async function noteDown(qc: QueryClient, passage: string, message = passa
 
 export function openInRex(folder: FolderRef | null) {
   if (isTauri()) void api.openInRex(folder).catch(showError);
-  else toast('Rex is available in the desktop app.', 'error');
+  else toast(t('Rex is available in the desktop app.'), 'error');
 }
 
 export const openInZed = (folder: FolderRef) => void api.openInZed(folder).catch(showError);
@@ -132,7 +133,7 @@ export function discardDraft(projectId: string, chat: string) {
   setTimeout(focusNewSession);
   // shortcut: the message stays in memory for Undo, drop it with the draft if large attachments pile up.
   if (useDrafts.getState().has(chat)) {
-    toast('The draft was discarded.', 'info', { label: 'Undo', run: () => {
+    toast(t('The draft was discarded.'), 'info', { label: t('Undo'), run: () => {
       ui.setNewSession(chat, chosen);
       showNewSession(projectId, chat);
     } });
@@ -186,7 +187,7 @@ export async function startSession(qc: QueryClient, projectId: string, chat: str
     clearComposerDraft(chat);
   } catch (error) {
     moveComposerDraft(chat, id, prompt.message_id);
-    toast(`The thread has started, but its first message was not sent. ${errMsg(error)}`, 'error');
+    toast(t('The thread has started, but its first message was not sent. {error}', { error: errMsg(error) }), 'error');
   }
   const now = useUiStore.getState();
   const onView = now.sessionByProject[projectId] === null && newSessionChats(now, projectId).current === chat;
@@ -263,7 +264,7 @@ export async function showWaitingSession(qc: QueryClient, onView: Session | null
   const at = waiting.reduce((last, session, index) => isOnView(session) ? index : last, -1);
   const next = [...waiting.slice(at + 1), ...waiting].find((session) => !isOnView(session));
   if (!next) {
-    toast('No other thread is waiting for you.');
+    toast(t('No other thread is waiting for you.'));
     return;
   }
   try {
@@ -328,7 +329,8 @@ export async function closeSession(qc: QueryClient, session: Session, options?: 
       if (session.coordinator_id) usePanelStore.getState().close(session.coordinator_id, id);
     }
     qc.setQueryData<Session[]>(qk.sessionList, (sessions) => sessions?.filter((other) => other.id !== id));
-    if (kept) toast(`The thread is ${options?.delete_session ? 'deleted' : 'settled'}, but its ${options?.delete_branch ? 'worktree or branch' : 'worktree'} could not be deleted. ${kept}`, 'error');
+    if (kept) toast(`${options?.delete_session ? options.delete_branch ? t('The thread is deleted, but its worktree or branch could not be deleted.') : t('The thread is deleted, but its worktree could not be deleted.')
+      : options?.delete_branch ? t('The thread is settled, but its worktree or branch could not be deleted.') : t('The thread is settled, but its worktree could not be deleted.')} ${translated(kept)}`, 'error');
     // Without the session above them, they would show up in the list as threads of their own.
     for (const worker of workers) void closeSession(qc, worker).catch(showError);
     // The query cache removes the row in a timer of its own, which was set before this one.
@@ -397,7 +399,7 @@ export async function closeSideChat(qc: QueryClient, session: Session, chat: Ses
   const draft = useDrafts.getState().get(chat.id);
   usePanelStore.getState().close(session.id, chat.id);
   if (chat.title || draft) {
-    toast(chat.title ? `Closed the side chat “${chat.title}”.` : 'Closed the side chat.', 'info', { label: 'Undo', run: () => {
+    toast(chat.title ? t('Closed the side chat “{title}”.', { title: chat.title }) : t('Closed the side chat.'), 'info', { label: t('Undo'), run: () => {
       if (chat.title) usePanelStore.getState().openSideChat(session.id, { kind: 'side', id: chat.id });
       else void openSideChat(qc, session, draft);
     } });
@@ -431,7 +433,7 @@ export async function projectAgentCount(qc: QueryClient, projectId: string) {
 
 export function agentsWillStop(count: number) {
   if (!count) return '';
-  return count === 1 ? ' 1 agent still runs and will be stopped.' : ` ${count} agents still run and will be stopped.`;
+  return count === 1 ? t(' 1 agent still runs and will be stopped.') : t(' {count} agents still run and will be stopped.', { count });
 }
 
 export async function openClaudeConversation(qc: QueryClient, hit: ClaudeHit) {

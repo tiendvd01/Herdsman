@@ -11,6 +11,7 @@ import { useProjectActions } from '@/lib/queries';
 import type { Folder, ProjectAction } from '@/lib/types';
 import { useUiStore } from '@/stores/useUiStore';
 import { ActionDialog } from './ActionDialog';
+import { t } from '@/lib/i18n';
 
 export const actionIcon = (action: ProjectAction) => action.on_worktree_create ? Wrench : Play;
 
@@ -43,15 +44,15 @@ export function ProjectActions({ projectId, folder }: { projectId: string; folde
   const MainIcon = actionIcon(main);
   return (
     <>
-      <div role="group" aria-label="Actions" className="flex shrink-0">
+      <div role="group" aria-label={t('Actions')} className="flex shrink-0">
         <Button variant="outline" size="xs" className="max-w-40 rounded-r-none focus-visible:z-10 @max-md/title:w-7 @max-md/title:px-0"
-          aria-label={`Run ${main.name}`} title={`Run ${main.name}`} disabled={!folder || pending} onClick={() => run(main)}>
+          aria-label={t('Run {name}', { name: main.name })} title={t('Run {name}', { name: main.name })} disabled={!folder || pending} onClick={() => run(main)}>
           <MainIcon aria-hidden="true" className="size-3.5!" />
           <span className="truncate @max-md/title:hidden">{main.name}</span>
         </Button>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="xs" className="rounded-l-none px-1 focus-visible:z-10" aria-label="All actions" title="All actions">
+            <Button variant="outline" size="xs" className="rounded-l-none px-1 focus-visible:z-10" aria-label={t('All actions')} title={t('All actions')}>
               <ChevronDown aria-hidden="true" className="size-3.5!" />
             </Button>
           </DropdownMenuTrigger>
@@ -65,7 +66,7 @@ export function ProjectActions({ projectId, folder }: { projectId: string; folde
                       <Icon aria-hidden="true" className="shrink-0" />
                       <span className="truncate">{action.name}</span>
                     </DropdownMenuItem>
-                    <DropdownMenuItem className="w-8 shrink-0 justify-center px-0 text-muted-foreground" aria-label={`Edit ${action.name}`} title={`Edit ${action.name}`}
+                    <DropdownMenuItem className="w-8 shrink-0 justify-center px-0 text-muted-foreground" aria-label={t('Edit {name}', { name: action.name })} title={t('Edit {name}', { name: action.name })}
                       onSelect={() => setEditing(action)}>
                       <Pencil aria-hidden="true" className="size-3.5!" />
                     </DropdownMenuItem>
@@ -75,7 +76,7 @@ export function ProjectActions({ projectId, folder }: { projectId: string; folde
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
-              <DropdownMenuItem onSelect={() => setEditing('new')}><Plus aria-hidden="true" /> Add action</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setEditing('new')}><Plus aria-hidden="true" /> {t('Add action')}</DropdownMenuItem>
             </DropdownMenuGroup>
           </DropdownMenuContent>
         </DropdownMenu>
