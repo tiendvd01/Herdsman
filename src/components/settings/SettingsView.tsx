@@ -17,6 +17,7 @@ import { useFontFamilies } from '@/lib/queries';
 import { CODE_FONT_SIZE } from '@/lib/uiZoom';
 import { useUiStore, type Theme } from '@/stores/useUiStore';
 import { useThemeCatalog, useThemeColors } from '@/lib/theme';
+import { SYSTEM_BLUR } from '@/lib/windowGlass';
 import { useThemeFiles } from '@/theme/files';
 import { useAppInfo } from '@/lib/queries';
 import { pickTheme } from '@/theme/catalog';
@@ -151,6 +152,7 @@ function AppearanceSection() {
         <ThemePreviewGroup dark={false} />
         <CustomThemes />
         <WindowTransparency />
+        <BackgroundBlur />
       </div>
       <div className={GROUP}>
         <Row label="Interface font" hint="Menus, sidebar and conversation text.">
@@ -168,21 +170,37 @@ function AppearanceSection() {
 }
 
 function WindowTransparency() {
-  const chosen = useUiStore((s) => s.windowTransparency);
-  const set = useUiStore((s) => s.setWindowTransparency);
   const { ground } = useThemeColors().colors;
   // The last two digits of `#rrggbbaa` are the cover.
-  const value = chosen ?? Math.round(100 - parseInt(ground.slice(7) || 'ff', 16) / 2.55);
+  const own = Math.round(100 - parseInt(ground.slice(7) || 'ff', 16) / 2.55);
   return (
-    <Row label="Window transparency" htmlFor="window-transparency" hint="How much of the desktop shows through, in every theme.">
+    <PercentRow id="window-transparency" label="Window transparency" hint="How much of the desktop shows through, in every theme."
+      own={own} chosen={useUiStore((s) => s.windowTransparency)} onChange={useUiStore((s) => s.setWindowTransparency)} />
+  );
+}
+
+function BackgroundBlur() {
+  return (
+    <PercentRow id="background-blur" label="Background blur" hint="How soft the desktop looks behind the window."
+      own={SYSTEM_BLUR} chosen={useUiStore((s) => s.backgroundBlur)} onChange={useUiStore((s) => s.setBackgroundBlur)} />
+  );
+}
+
+/** Shows its own value until the user chooses one. */
+function PercentRow({ id, label, hint, own, chosen, onChange }: {
+  id: string; label: string; hint: string; own: number; chosen: number | null; onChange: (percent: number | null) => void;
+}) {
+  const value = chosen ?? own;
+  return (
+    <Row label={label} htmlFor={id} hint={hint}>
       <div className="flex items-center gap-1.5">
         {chosen !== null && (
-          <Button variant="ghost" size="sm" onClick={() => set(null)} aria-label="Reset window transparency">
+          <Button variant="ghost" size="sm" onClick={() => onChange(null)} aria-label={`Reset ${label.toLowerCase()}`}>
             Reset
           </Button>
         )}
-        <input id="window-transparency" type="range" min={0} max={100} value={value} aria-valuetext={`${value}%`} aria-describedby="window-transparency-hint"
-          onChange={(event) => set(event.currentTarget.valueAsNumber)}
+        <input id={id} type="range" min={0} max={100} value={value} aria-valuetext={`${value}%`} aria-describedby={`${id}-hint`}
+          onChange={(event) => onChange(event.currentTarget.valueAsNumber)}
           className="h-7 w-40 accent-primary focus-visible:outline-2 focus-visible:outline-ring" />
         <span aria-hidden="true" className="w-10 text-right text-sm tabular-nums">{value}%</span>
       </div>

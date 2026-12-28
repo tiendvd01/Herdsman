@@ -433,6 +433,7 @@ fn allows_webview_command(label: &str, command: &str) -> bool {
                     | "folder_terminal_input"
                     | "folder_terminal_resize"
                     | "terminal_font_data"
+                    | "window_blur"
             ))
 }
 
@@ -477,6 +478,7 @@ fn terminal_webviews_only_have_terminal_commands() {
         "folder_terminal_input",
         "folder_terminal_resize",
         "terminal_font_data",
+        "window_blur",
     ] {
         assert!(allows_webview_command("terminal-window", command));
         assert!(!allows_webview_command("unregistered", command));
@@ -762,6 +764,8 @@ pub fn run() {
             exit_after_file_review,
             set_shortcut_accelerators,
             secure_input::secure_input,
+            #[cfg(target_os = "macos")]
+            glass::window_blur,
         ]))
         // The page that turned it on is gone.
         .on_page_load(|webview, page| {

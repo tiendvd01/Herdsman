@@ -671,4 +671,6 @@ export const api = {
   editorLspClose: (session: string) => invoke<void>('editor_lsp_close', { session }),
   /** Whether keys go past the programs that compose letters. */
   secureInput: (on: boolean) => invoke<void>('secure_input', { on }),
+  /** The blur of the desktop behind this window; null gives it back to macOS. */
+  windowBlur: (radius: number | null) => invoke<void>('window_blur', { radius }),
 };
