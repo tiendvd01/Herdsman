@@ -55,6 +55,10 @@
   [data-window='clear'] body {
     background: transparent;
   }
+  /* The start screen is see-through too. */
+  #start-screen:not([data-leaves]) ~ #root {
+    opacity: 0;
+  }
   button {
     cursor: pointer;
   }
