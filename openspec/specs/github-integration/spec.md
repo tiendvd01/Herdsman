@@ -7,7 +7,7 @@ Defines how the user finds and handles GitHub pull requests and issues in the ap
 ## Requirements
 
 ### Requirement: Add to chat adds only the link
-The details of a pull request or an issue, and each row of the Issues screen, SHALL offer "Add to chat". It SHALL let the user pick an open project, the projects of the item's repository first, then search for and pick one of its sessions or a new session. It SHALL add only the link of the item to the end of the message box of the picked chat and show that chat. It SHALL NOT start a session or send anything.
+The details of a pull request or an issue, and each row of the Issues screen, SHALL offer "Add to chat". It SHALL let the user search for and pick any saved project, also a closed one, then search for and pick one of its sessions or a new session. The projects of the item's repository SHALL come first, and then the open ones before the closed ones; the first project is chosen until the user picks another one. Adding to a closed project SHALL open it again. It SHALL add only the link of the item to the end of the message box of the picked chat and show that chat. It SHALL NOT start a session or send anything.
 
 #### Scenario: Session
 - **WHEN** the user adds pull request acme/api #4 to the session "Fix the save"
@@ -21,8 +21,16 @@ The details of a pull request or an issue, and each row of the Issues screen, SH
 - **WHEN** two projects are open and only the second one has the repository of the item
 - **THEN** the second project is listed first and is chosen
 
+#### Scenario: Closed project of the repository
+- **WHEN** the only project with the repository of the item is closed
+- **THEN** it is chosen and marked as closed, and adding the link opens it again and shows the picked chat
+
+#### Scenario: Search for a project
+- **WHEN** the user types in the search of the project select
+- **THEN** the open and closed projects whose name or path contains that text, whatever the case, are listed, and Enter picks the first one
+
 #### Scenario: New session by default
-- **WHEN** the user opens "Add to chat" on an item whose repository is that of an open project
+- **WHEN** the user opens "Add to chat" on an item whose repository is that of a saved project
 - **THEN** a new session of that project is the chosen chat until the user picks another one
 
 #### Scenario: Another project
@@ -41,9 +49,9 @@ The details of a pull request or an issue, and each row of the Issues screen, SH
 - **WHEN** the user adds a notification about their assignment to issue acme/api #42
 - **THEN** only https://github.com/acme/api/issues/42 is added
 
-#### Scenario: No open project
-- **WHEN** no project is open
-- **THEN** "Add to chat" says to open one, and nothing is added
+#### Scenario: No project
+- **WHEN** no project is saved
+- **THEN** "Add to chat" says to add one, and nothing is added
 
 ### Requirement: The Inbox of pull requests follows GitHub
 The Inbox of the Pull Requests screen SHALL list each pull request that GitHub notified the user about in the last 30 days once, with what somebody else did last: requested a review, approved, requested changes, mentioned the user, commented or assigned them. The app SHALL NOT keep events of its own, and SHALL NOT report failed checks or a base branch that moved on. Reading a pull request SHALL mark its notification as read on GitHub. A pull request that is marked as unread SHALL be so in the app only, because GitHub has no such action.
