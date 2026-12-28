@@ -175,21 +175,19 @@ details.hs-opens:not([open])::details-content {
 .hs-pulse {
   animation: hs-pulse 1.6s ease-in-out infinite;
 }
-/* Two blinks after a pause. In `transform`, because `scale` opens and shuts the eyes between two states. */
+/* One slow blink after a pause. In `transform`, because `scale` opens and shuts the eyes between two states. */
 @keyframes hs-eyes {
   0%,
   84%,
-  92%,
   100% {
     transform: none;
   }
-  88%,
-  96% {
+  92% {
     transform: scaleY(0.15);
   }
 }
 .hs-eyes {
-  animation: hs-eyes 3.2s ease-in-out infinite;
+  animation: hs-eyes 4.8s ease-in-out infinite;
 }
 @keyframes hs-blink {
   0%,
