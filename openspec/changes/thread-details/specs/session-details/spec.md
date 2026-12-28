@@ -79,7 +79,7 @@ Without this room the card SHALL be closed until the user opens it, and SHALL th
 - **THEN** the side panel shows the terminal, and the card is closed
 
 ### Requirement: Beside the session the details take the place of what they show
-While the card lies beside the session, the action button of the title line, and the worktree setup and the waiting side chats above the message box SHALL be in the card only. In every other case they SHALL be in their own places. The active workers SHALL be listed in the card only, also while it is hidden, and never above the message box. Requests that wait for an answer SHALL always stay above the message box.
+While the card lies beside the session, the action button of the title line, and the worktree setup and the waiting side chats above the message box SHALL be in the card only. In every other case they SHALL be in their own places. The active workers SHALL be listed in the card only, also while it is hidden, and never above the message box. While the card does not lie beside the session, the app SHALL say above the message box that a worker is stuck, because it ended its turn without a report or lost its connection, unless that worker is on view in the side panel. Choosing this SHALL show the worker in the side panel. Requests that wait for an answer SHALL always stay above the message box.
 
 #### Scenario: Workers and a request
 - **WHEN** the card lies beside a session with two active workers, one of which asks to run a command
@@ -94,6 +94,10 @@ While the card lies beside the session, the action button of the title line, and
 #### Scenario: Details over the conversation
 - **WHEN** the card is open over the conversation of a session with an active worker
 - **THEN** the worker is in the card and not above the message box
+
+#### Scenario: Stuck worker while the details are hidden
+- **WHEN** the card is hidden and a worker ends its turn without reporting an outcome
+- **THEN** a button above the message box says that a worker stopped without a report, and choosing it shows the worker in the side panel
 
 ### Requirement: The details run the actions of the project
 The card SHALL list the actions of the project in a place that does not depend on what the agent does. Choosing one SHALL run it in the folder on view, or show its terminal while it runs there. An action that runs or has failed SHALL say so, and choosing this state SHALL show its terminal. The user SHALL be able to edit each action and to add one.
@@ -201,7 +205,11 @@ The card SHALL show the steps of the list that the agent wrote last, how many ar
 - **THEN** the card has no plan
 
 ### Requirement: The details list the agents of the session
-The card SHALL list the active workers with all that the session shows of them and the ways to message, open and stop them. It SHALL also list the workers that have ended and still have their thread, the subagents that run or are of the last turn, and the side chats, each with its state. Workers, subagents and side chats SHALL each stand under the name of their kind, and a kind without entries SHALL NOT be named. What waits for the user SHALL say so, in text as well as in color.
+The card SHALL list the active workers with all that the session shows of them and the ways to message, open and stop them. It SHALL also list the workers that have ended and still have their thread, the subagents that run or are of the last turn, and the side chats, each with its state. Workers, subagents and side chats SHALL each stand under the name of their kind, and a kind without entries SHALL NOT be named. What waits for the user SHALL say so, in text as well as in color. All three kinds SHALL tell the same state with the same words and the same robot. The user SHALL be able to stop a subagent that runs from its entry, after a question.
+
+#### Scenario: Stop a subagent
+- **WHEN** the user stops a running subagent in the card and confirms the question
+- **THEN** the subagent is asked to stop, and the agent of the session and its other subagents go on
 
 #### Scenario: Active worker
 - **WHEN** a worker runs

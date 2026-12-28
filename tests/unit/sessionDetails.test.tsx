@@ -10,8 +10,10 @@ import { SessionView } from '@/components/conversation/SessionView';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { leaveDetails } from '@/components/session/details/DetailsBlock';
 import type { OrchestrationWorker, Project, Session } from '@/lib/types';
+import { usePanelStore } from '@/stores/usePanelStore';
 import { useSessionStore } from '@/stores/useSessionStore';
 import { useUiStore } from '@/stores/useUiStore';
+import { resetPanels } from './testPanel';
 import { testSession } from './testSession';
 
 vi.mock('@/components/session/NewSessionChat', () => ({ NewSessionChat: () => <div>New session chat</div> }));
@@ -27,6 +29,9 @@ const WORKER = {
   note: null, result: null, created_at: 1, started_at: 1, finished_at: null,
 } satisfies OrchestrationWorker;
 
+const awaited = { ...WORKER, state: 'awaiting_report', pending: [] } satisfies OrchestrationWorker;
+
+let workers: OrchestrationWorker[];
 let sessions: Session[];
 let sideChats: Session[];
 
@@ -54,6 +59,7 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(120);
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800);
   HTMLElement.prototype.scrollIntoView ??= () => {};
+  workers = [WORKER];
   sessions = [
     testSession({ id: 's1', project_id: 'p1', title: 'First', work_dir: WORKTREE, worktree: true, branch: 'login' }),
     testSession({ id: 's2', project_id: 'p1', title: 'Second' }),
@@ -69,7 +75,8 @@ beforeEach(() => {
     if (command === 'folder_terminal_list') {
       return args.sessionId === 's1' ? [{ address: 't1', state: 'live', labels: { 'herdsman.action': 'setup', 'herdsman.action_name': 'Install', 'herdsman.setup': '1', 'herdsman.exit': '7' } }] : [];
     }
-    if (command === 'orchestration_workers') return args.sessionId === 's1' || args.parentSessionId === 's1' || args.id === 's1' ? [WORKER] : [];
+    if (command === 'orchestration_workers') return args.sessionId === 's1' || args.parentSessionId === 's1' || args.id === 's1' ? workers : [];
+    if (command === 'orchestration_open_worker') return testSession({ id: 'ws1', project_id: 'p1', coordinator_id: 's1' });
     if (command === 'session_open') {
       const id = args.id as string;
       queueMicrotask(() => act(() => {
@@ -80,6 +87,7 @@ beforeEach(() => {
     }
     return command.endsWith('_list') ? [] : null;
   });
+  resetPanels();
   useUiStore.setState({
     projectId: 'p1', sessionByProject: { p1: 's1' }, screen: 'projects', statuses: {}, viewedCompletions: {}, newSessions: {}, newSessionChats: {},
     rightOpen: false, panelMaximized: false, sidebarOpen: true, railOpen: true, detailsOpen: true, detailsOver: false, cmdOpen: false,
@@ -211,6 +219,31 @@ it('takes the place of the strips and of the action button beside the session, b
   press();
   expect(popover()).toBeTruthy();
   expect(document.querySelector('section[aria-label="Worktree setup"]')).toBeTruthy();
+});
+
+it('says above the message box that a worker is stuck, while the details are hidden, and opens it beside the session', async () => {
+  workers = [awaited];
+  renderApp();
+  await screen.findByText('Agents of s1');
+  expect(screen.queryByRole('button', { name: /A worker/ })).toBeNull();
+  press();
+  fireEvent.click(await button('A worker stopped without a report'));
+  await waitFor(() => expect(usePanelStore.getState().panels.s1).toMatchObject({ active: 'ws1', tabs: [{ kind: 'worker', id: 'ws1' }] }));
+  // It is on view now.
+  await waitFor(() => expect(screen.queryByRole('button', { name: /A worker/ })).toBeNull());
+});
+
+it.each([
+  ['A worker is disconnected', [{ ...awaited, state: 'disconnected' }]],
+  ['2 workers need you', [awaited, { ...awaited, id: 'w2', worker_session_id: 'ws2', state: 'disconnected' }]],
+  [undefined, [{ ...awaited, state: 'running' }, { ...awaited, id: 'w2', state: 'succeeded', finished_at: 2 }]],
+] as [string | undefined, OrchestrationWorker[]][])('names what is stuck: %s', async (name, list) => {
+  workers = list;
+  useUiStore.setState({ detailsOpen: false });
+  renderApp();
+  await button('A side chat waits for you');
+  if (name) await button(name);
+  else expect(screen.queryByRole('button', { name: /^A worker|workers need/ })).toBeNull();
 });
 
 it('names the background commands of a side chat in its own conversation', async () => {

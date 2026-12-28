@@ -119,7 +119,7 @@ it('counts the elapsed time, and leaves out what is not known yet', () => {
   expect(setup.getByText('Setting up').parentElement!.textContent).toBe('Codex · Setting up');
   expect(setup.queryByRole('button')).toBeNull();
 
-  for (const [state, label] of [['blocked', 'Needs attention'], ['disconnected', 'Disconnected'], ['awaiting_report', 'Awaiting report']] as const) {
+  for (const [state, label] of [['blocked', 'Waits for you'], ['disconnected', 'Disconnected'], ['awaiting_report', 'Awaiting report']] as const) {
     update([{ ...first, state }]);
     expect(row('Fix validation').getByText(label)).toBeTruthy();
   }

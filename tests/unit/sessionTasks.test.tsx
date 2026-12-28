@@ -64,7 +64,7 @@ it('names each command in the background until it ends, and opens its output in 
   expect(screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['Background command pnpm test', 'Background command pnpm dev']);
 
   fireEvent.click(screen.getByRole('button', { name: 'Background command pnpm test' }));
-  expect(tab().getByText('In progress')).toBeTruthy();
+  expect(tab().getByText('Running')).toBeTruthy();
   expect(tab().getByLabelText('Shell output').textContent).toContain('Waiting for output');
   say({ type: 'shell_update', tool_use_id: 'test', output: 'started\n' });
   say({ type: 'shell_update', tool_use_id: 'test', output_delta: 'test passed' });
@@ -90,7 +90,7 @@ it('has a line of its own for the commands that outlive the turn of Codex, and k
   show(testSession({ engine: 'codex' }), true);
   fireEvent.click(await screen.findByRole('button', { name: 'Background command pnpm test' }));
   expect(screen.getByRole('main').textContent).toBe('In background pnpm test');
-  expect(tab().getByText('In progress')).toBeTruthy();
+  expect(tab().getByText('Running')).toBeTruthy();
 
   act(() => client.setQueryData(['background-tasks', 's1'], []));
   await waitFor(() => expect(screen.getByRole('main').textContent).toBe(''));
@@ -126,14 +126,14 @@ it('shows the conversation of a subagent in the side panel, and its state once t
     { type: 'assistant_message', parent_tool_use_id: 'one', message_id: 'reply', blocks: [{ kind: 'text', text: '**Tests passed**' }] },
     { type: 'delta', seq: null, parent_tool_use_id: 'one', message_id: 'live', text: 'Checking coverage' });
   show();
-  fireEvent.click(screen.getByRole('button', { name: 'Check In progress' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Check Running' }));
   expect(tab().getByText(/^Explore · Haiku 5\.5/)).toBeTruthy();
   const conversation = within(tab().getByRole('region', { name: 'Subagent conversation' }));
   expect(conversation.getByText('Check the tests')).toBeTruthy();
   expect(conversation.getByText('Tests passed').tagName).toBe('STRONG');
   expect(conversation.getByText('Checking coverage')).toBeTruthy();
 
-  fireEvent.click(screen.getByRole('button', { name: 'Find In progress' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Find Running' }));
   expect(tab().getByText('Find the tests')).toBeTruthy();
   expect(usePanelStore.getState().panels).toMatchObject({ s1: { active: 'claude-task:two:1', tabs: [{ kind: 'task' }, { kind: 'task' }] } });
 

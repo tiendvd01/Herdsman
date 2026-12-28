@@ -3,7 +3,7 @@ import { PanelRight } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { StatusDot } from '@/components/ui/status-dot';
 import { Trace, TraceIcon, TraceLine, TraceTitle } from '@/components/ui/trace';
-import { activityRobot, activityStatusLabel, waitingCalls } from '@/components/conversation/ActivityTrace';
+import { activityRobot, agentStatusLabel, waitingCalls } from '@/components/conversation/ActivityTrace';
 import { taskOf, terminalTask } from '@/components/conversation/SessionTasks';
 import { useSessionStore, type Item } from '@/stores/useSessionStore';
 import type { ActivityStatus } from '@/lib/types';
@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils';
 import { usePanelStore } from '@/stores/usePanelStore';
 
 /** The state of an agent in words. Only one that waits for the user or has failed stands out. */
-export function AgentStatus({ status, children = activityStatusLabel[status], className }: { status: ActivityStatus; children?: ReactNode; className?: string }) {
+export function AgentStatus({ status, children = agentStatusLabel[status], className }: { status: ActivityStatus; children?: ReactNode; className?: string }) {
   const variant = status === 'blocked' ? 'warn' : status === 'failed' ? 'danger' : undefined;
   return variant ? <Badge variant={variant} className={className}>{children}</Badge>
     : <span className={cn('shrink-0 text-xs font-normal text-muted-foreground', className)}>{children}</span>;
@@ -47,7 +47,7 @@ export function SubagentTrace({ sessionId, agent, terminal }: {
   const running = status === 'running';
   return (
     <Trace className="gap-0">
-      <button type="button" className="py-1.5" aria-label={`${agent.label} ${activityStatusLabel[status]}`} title="Open in the side panel"
+      <button type="button" className="py-1.5" aria-label={`${agent.label} ${agentStatusLabel[status]}`} title="Open in the side panel"
         onClick={open}>
         <TraceLine status={running ? 'running' : undefined}>
           <StatusDot status={activityRobot[status] ?? 'idle'} label="" className="size-6" />

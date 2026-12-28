@@ -20,6 +20,9 @@ export const activityStatusLabel: Record<ActivityStatus, string> = {
   unknown: 'Status unknown',
 };
 
+/** The same for an agent, in the words that the workers and the side chats have too. */
+export const agentStatusLabel: Record<ActivityStatus, string> = { ...activityStatusLabel, running: 'Running', blocked: 'Waits for you' };
+
 /** The robot of an agent in each state; the idle one where there is none. */
 export const activityRobot: Partial<Record<ActivityStatus, SessionStatus>> = { running: 'working', blocked: 'blocked', completed: 'done', failed: 'error' };
 

@@ -1,26 +1,27 @@
-import type { ComponentProps } from 'react';
 import { ChevronRight, FileDiff, PanelRight } from 'lucide-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { SidebarContextMenu } from '@/components/layout/SidebarContextMenu';
 import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 import { EngineIcon } from '@/components/ui/engine-icon';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Message, MessageContent } from '@/components/ui/message';
+import { StatusDot } from '@/components/ui/status-dot';
 import { toast } from '@/components/ui/toast';
-import { leaveDetails } from '@/components/session/details/DetailsBlock';
+import { AgentStatus } from '@/components/panels/SubagentTrace';
+import { DetailsRow, leaveDetails } from '@/components/session/details/DetailsBlock';
 import { openSession, openWorkerThread, requestDelete } from '@/lib/actions';
 import { api, errMsg } from '@/lib/api';
 import { qk } from '@/lib/queries';
-import type { OrchestrationWorker } from '@/lib/types';
+import type { ActivityStatus, OrchestrationWorker } from '@/lib/types';
 import { clockTime } from '@/lib/utils';
 import { usePanelStore } from '@/stores/usePanelStore';
+import { activityRobot } from './ActivityTrace';
 
 export const workerStatusLabel: Record<OrchestrationWorker['state'], string> = {
   starting: 'Setting up',
   delivering: 'Sending task',
   running: 'Running',
-  blocked: 'Needs attention',
+  blocked: 'Waits for you',
   awaiting_report: 'Awaiting report',
   disconnected: 'Disconnected',
   succeeded: 'Completed',
@@ -28,9 +29,8 @@ export const workerStatusLabel: Record<OrchestrationWorker['state'], string> = {
   stopped: 'Stopped',
 };
 
-const BADGE: Partial<Record<OrchestrationWorker['state'], ComponentProps<typeof Badge>['variant']>> = {
-  starting: 'info', delivering: 'info', running: 'info', blocked: 'warn', disconnected: 'danger', succeeded: 'success', failed: 'danger',
-};
+/** The state of a worker that has ended, as that of a subagent. */
+const endedStatus: Partial<Record<OrchestrationWorker['state'], ActivityStatus>> = { succeeded: 'completed', failed: 'failed' };
 
 export function useOpenWorker(sessionId: string, dispatchId: string) {
   const client = useQueryClient();
@@ -67,18 +67,16 @@ export const isEndedWorker = ({ finished_at, worker_session_id }: OrchestrationW
 /** `worker`: one that has ended. */
 export function WorkerRosterRow({ sessionId, worker }: { sessionId: string; worker: OrchestrationWorker }) {
   const open = useOpenWorker(sessionId, worker.id);
+  const status = endedStatus[worker.state] ?? 'stopped';
   return (
     <SidebarContextMenu label={`Options for worker ${worker.title}`} row={
       <li className="rounded-lg py-0.5 data-menu-open:bg-accent">
-        <Button type="button" variant="ghost" size="sm" className="w-full justify-start gap-2 rounded-lg px-2"
-          title="Open beside" disabled={open.isPending} onClick={() => open.mutate('beside')}>
-          <EngineIcon engine={worker.engine} provider={worker.provider_id} />
+        <DetailsRow title="Open beside" disabled={open.isPending} onClick={() => open.mutate('beside')}>
+          <StatusDot status={activityRobot[status] ?? 'idle'} label="" className="size-5!" />
           <span className="min-w-0 flex-1 truncate text-left" title={worker.title}>{worker.title}</span>
-          <Badge variant={BADGE[worker.state]}>
-            {workerStatusLabel[worker.state]}
-          </Badge>
-        </Button>
-        <p className="break-words px-2 pb-1 pl-8 text-xs text-muted-foreground">
+          {' '}<AgentStatus status={status} />
+        </DetailsRow>
+        <p className="break-words px-2 pb-1 pl-9 text-xs text-muted-foreground">
           {worker.branch}{worker.note && <> · {worker.note}</>}
         </p>
       </li>
