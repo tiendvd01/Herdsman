@@ -51,6 +51,8 @@
   .tile {
     border-radius: 18px;
     overflow: clip;
+    /* Narrow, because the column that opens and shuts cuts it off at its edge. */
+    box-shadow: 0 12px 20px -14px rgb(0 0 0 / 0.4);
   }
   /* The system fills the whole layer of an element with glass, its shadow included, so the glass has a layer of its own. */
   :is(.glass, .tile)::before,

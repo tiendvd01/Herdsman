@@ -1,96 +1,92 @@
 ---
 name: Herdsman
 colors:
-  background: '#e5e5e4'
-  on-background: '#1c1c1a'
-  surface: '#fefefd'
-  surface-dim: '#e1e1e0'
+  background: '#f9f9fb'
+  on-background: '#1d1d1f'
+  surface: '#f9f9fb'
+  surface-dim: '#e3e3e5'
   surface-bright: '#ffffff'
   surface-container-lowest: '#ffffff'
-  surface-container-low: '#fefefd'
-  surface-container: '#f4f4f3'
-  surface-container-high: '#efefee'
-  surface-container-highest: '#e1e1e0'
-  surface-variant: '#efefee'
-  on-surface: '#1c1c1a'
-  on-surface-variant: '#5b5b57'
-  inverse-surface: '#161617'
-  inverse-on-surface: '#ececea'
-  outline: '#1c1c1a'
-  outline-variant: '#dbdbda'
-  surface-tint: '#1c1c1a'
-  primary: '#1c1c1a'
+  surface-container-low: '#eeeef0'
+  surface-container: '#eaeaec'
+  surface-container-high: '#e3e3e5'
+  surface-container-highest: '#dfdfe1'
+  surface-variant: '#eeeef0'
+  on-surface: '#1d1d1f'
+  on-surface-variant: '#565658'
+  inverse-surface: '#1c1c1e'
+  inverse-on-surface: '#eeeeef'
+  outline: '#e3e3e5'
+  outline-variant: '#e3e3e5'
+  surface-tint: '#0061d3'
+  primary: '#0061d3'
   on-primary: '#ffffff'
-  primary-container: '#e1e1e0'
-  on-primary-container: '#1c1c1a'
-  inverse-primary: '#f2f2ef'
-  secondary: '#5b5b57'
+  primary-container: '#1f86f5'
+  on-primary-container: '#ffffff'
+  inverse-primary: '#6bbcff'
+  secondary: '#565658'
   on-secondary: '#ffffff'
-  secondary-container: '#e1e1e0'
-  on-secondary-container: '#1c1c1a'
-  tertiary: '#ffe08a'
-  on-tertiary: '#1c1c1a'
-  tertiary-container: '#ffe08a'
-  on-tertiary-container: '#1c1c1a'
-  error: '#a42e26'
+  secondary-container: '#e3e3e5'
+  on-secondary-container: '#1d1d1f'
+  tertiary: '#ffcc00'
+  on-tertiary: '#1d1d1f'
+  tertiary-container: '#ffcc00'
+  on-tertiary-container: '#1d1d1f'
+  error: '#b01016'
   on-error: '#ffffff'
-  error-container: '#f8bab3'
-  on-error-container: '#1c1c1a'
-  success: '#22683a'
-  success-container: '#abe3b5'
-  info: '#254d9e'
-  info-container: '#b3d1fe'
-  warning: '#1c1c1a'
-  warning-container: '#ffe08a'
+  error-container: '#ff383c'
+  on-error-container: '#ffffff'
+  success: '#0f6428'
+  success-container: '#34c759'
+  info: '#0060c2'
+  info-container: '#0088ff'
+  warning: '#7a5600'
+  warning-container: '#ffcc00'
 typography:
   headline-lg:
-    fontFamily: Barlow
-    fontSize: 17px
-    fontWeight: '800'
-    lineHeight: 25.5px
+    fontFamily: SF Pro
+    fontSize: 16px
+    fontWeight: '700'
+    lineHeight: 24px
     letterSpacing: '0'
   headline-md:
-    fontFamily: Barlow
-    fontSize: 15px
-    fontWeight: '800'
-    lineHeight: 22.5px
-    letterSpacing: '0'
-  headline-sm:
-    fontFamily: Geist
+    fontFamily: SF Pro
     fontSize: 13px
     fontWeight: '600'
     lineHeight: 19.5px
     letterSpacing: '0'
   body-md:
-    fontFamily: Geist
+    fontFamily: SF Pro
     fontSize: 13px
     fontWeight: '400'
     lineHeight: 19.5px
     letterSpacing: '0'
   body-sm:
-    fontFamily: Geist
+    fontFamily: SF Pro
     fontSize: 12px
     fontWeight: '400'
     lineHeight: 17.4px
     letterSpacing: '0'
   label-md:
-    fontFamily: Geist
+    fontFamily: SF Pro
     fontSize: 13px
     fontWeight: '500'
     lineHeight: 19.5px
     letterSpacing: '0'
   code-md:
-    fontFamily: Geist Mono
+    fontFamily: SF Mono
     fontSize: 12px
     fontWeight: '400'
     lineHeight: 17.4px
     letterSpacing: '0'
 rounded:
-  sm: 6px
-  DEFAULT: 8px
-  md: 8px
-  lg: 10px
-  xl: 14px
+  sm: 6.6px
+  DEFAULT: 11px
+  md: 8.8px
+  lg: 11px
+  xl: 15px
+  2xl: 18px
+  3xl: 24px
   full: 9999px
 spacing:
   unit: 3.6px
@@ -107,182 +103,144 @@ spacing:
 
 ## 1. Visual Theme & Atmosphere
 
-Herdsman is a dense desktop workbench for running and supervising AI coding
-agents across projects and git worktrees. Its look is a soft neobrutalism on
-neutral colors: white panels with a dark 1.5px outline float on a light grey
-ground, and the gaps between them divide the window. Corners are round and the
-one hard shadow is only 2px. Everything is grey, black or white, so that the few
-spots of color lead the eye to the state of things.
+Herdsman is a dense desktop workbench for running and supervising AI coding agents across projects and git worktrees.
+Its look is Liquid Glass, as in macOS 26. The window lets the desktop through, blurred and tinted. The content lies on it, and what controls the content floats above as glass, which bends the light at its rim and takes on the colours behind it.
 
-Three rules carry the look:
+Four rules carry the look:
 
-1. **An outline** marks a panel or something to use. Text, status chips and quiet rows have none.
-2. **The hard shadow** (2px right, 2px down, no blur) marks what to press first (New thread, Allow, Send), the card that waits for an answer, and what floats (menus, dialogs, the palette, toasts). Nothing else has a shadow.
-3. **Color** tells a state: blue works, yellow waits for the user, green is done, passed or connected, soft red has failed, and purple is merged. A state always has its color. It also tells apart what is hard to read by shape alone: the logos of agents, file types, the added and deleted lines of git, code, charts and the colors that the user chose for a project or a provider. All else is grey: what is selected, the icons of screens and buttons, and chips without a state.
+1. **Two layers.** The conversation, lists, cards and code are content and lie on the window. Side panels, tabs, toolbar buttons, the message box, cards that wait for an answer, menus, dialogs and drawers control it and are glass. Content scrolls below the glass.
+2. **Never glass on glass.** On a panel of glass, controls and rows are fills: see-through ink, from quiet to strong.
+3. **No outlines.** Space, fills and concentric corners part things. A hairline only parts the rows of a list.
+4. **Color tells a state**: blue works, yellow waits for the user, green is done, passed or connected, red has failed, purple is merged. A state always has its color, the same in every theme. Color also tells apart what is hard to read by shape alone: the logos of agents, file types, the lines of git, code, charts, and the colors that the user chose for a project or a provider. The main action and the icon of the current place have the accent of the theme. All else is neutral.
 
-Spacing follows a compact 3.6px step and type sits at 12 to 13px, so a lot of
-information fits on screen. Light and dark themes are both first-class (plus
-five more bundled themes); this document describes the default Light theme.
-In Dark the outlines are light grey.
+Spacing follows a compact 3.6px step and type sits at 12 to 13px, so a lot of information fits on screen.
 
-## 2. Color Palette & Roles
+## 2. Themes, Colors & Roles
 
-### Foundation
-- **Ground** (#e5e5e4): the window behind the panels, with the title bar and the status bar.
-- **Paper** (#fefefd): panels. **White** (#ffffff): cards, controls and floating layers on them.
-- **Tint** (#efefee): hovered rows. **Fill** (#e1e1e0): chips without a state, key hints.
-- **Here Grey** (#e3e3e2, with an ink outline): where the user is, that is the active screen, the selected row and tab, and the user's own messages. Only the tab of a project is Paper, as the panels below belong to it.
-- **Well** (#f4f4f3): code blocks and the tracks of meters.
-- **Terminal Black** (#161617) with **Terminal Text** (#ececea): the log regions, dark in every theme but Minimal and Clear Light.
+There are five built-in themes, and the user can add files of their own. A theme is a tint of the window (`ground`), a tint of the glass (`pane`) and an accent (`primary`, `primary_top`, `tint`). The states never change with it.
 
-### Lines
-- **Ink Outline** (#1c1c1a): 1.5px around panels, controls and the selected row, and under panel headers.
-- **Hairline** (#dbdbda): 1px between rows and around quiet cards.
+| Theme | Look |
+| --- | --- |
+| **Dark** (default for dark) | neutral, blue accent |
+| **Graphite** | nearly black, white main action |
+| **Midnight** | indigo window and accent |
+| **Light** (default for light) | neutral, blue accent |
+| **Sand** | cream window, black main action |
+
+The colors are the system colors of macOS 26, read with `NSColor`:
+
+| State | Fill, dark / light | Text, dark / light |
+| --- | --- | --- |
+| Works | #0091ff / #0088ff | #6bbcff / #0060c2 |
+| Waits for the user | #ffd600 / #ffcc00 | #ffd600 / #7a5600 |
+| Done, passed, connected | #30d158 / #34c759 | #4fdc72 / #0f6428 |
+| Failed, deletes | #ff4245 / #ff383c | #ff8587 / #b01016 |
+| Merged | purple | #e26bf5 / #9b1fb8 |
+
+### Fills
+From quiet to strong: `muted`, `accent` (a hovered row), `surface` (a control or a field), `secondary` (a chip without a state, a key hint), `selected` (where the user is: the active screen, the selected row and tab). On the window, `card` holds what the agent did and `bubble` what the user wrote. `code` and `term_bg` are recesses for code and logs. All of them are see-through, so they are not stacked without need, and what sticks over scrolling content blurs what is below it.
 
 ### Text
-- **Ink** (#1c1c1a): text, titles, icons, the fill of the main action, focus rings.
-- **Quiet Ink** (#5b5b57): descriptions, hints, times, inactive tabs.
-
-### Functional States
-All four are fills with Ink text, for robots, chips and meters.
-
-- **Working Blue** (#b3d1fe): an agent, a tool or a check runs. The spinner of a step or a task that runs is #254d9e; one that only loads something has the color of the text around it.
-- **Waiting Yellow** (#ffe08a): an agent or somebody else waits for the user, such as a permission, a requested review or an unread mention.
-- **Done Green** (#abe3b5): done, passed, approved or connected, and a meter below 80%. The robot of a thread loses it once the user has seen the result.
-- **Failed Red** (#f8bab3): something failed, or the button deletes. Error text is #a42e26.
-- An idle agent is hollow and dimmed. A sleeping one is the same with closed eyes.
-- **Git**: added #22683a on #e6f3e8, deleted #a42e26 on #fbe7e5, changed #223e76 on #d9e8fe.
+`foreground` for text and icons, `muted_foreground` for descriptions, hints, times and inactive tabs. Every pair of text and ground has at least 4.5:1, measured in a picture of the window over the wallpaper, not only on paper.
 
 ### Identity
-- **Projects**: the letter tile is Fill with an outline. The user can give it teal #74e0d9, orange #fbbb87, pink #fdb0d4, lime #bfd58b, sky #8ed5fe or violet #d3bdfe, with an Ink letter. The colors are the same in every theme. The favicon or logo of a project takes the place of its letter everywhere, also when the project is closed. In the settings of the project the user can choose another picture, or one of the six colors, which shows the letter.
-- **Providers**: the mark of an account is the logo of its agent with a dot at its lower right in one of the six project colors and an Ink outline. A provider without a color shows the plain logo, and its name is in the tooltip.
-- Engine logos and file icons have their own colors.
+- **Projects**: the letter tile is neutral. The user can give it teal, orange, pink, lime, sky or violet, with a dark letter, the same in every theme. The favicon or logo of a project takes the place of its letter everywhere, also when the project is closed. In the settings of the project the user can choose another picture, or one of the six colors, which shows the letter.
+- **Providers**: the mark of an account is the logo of its agent with a dot at its lower right in one of the six project colors. A provider without a color shows the plain logo, and its name is in the tooltip.
+- Engine logos and file icons have their own colors. Code has the colors of Xcode.
 - Pull requests: open is green, a draft grey, merged purple and closed red, in lists, thread rows and details. An open issue is green and a closed one purple.
 
 ## 3. Typography Rules
 
-### Hierarchy & Weights
-- **Barlow** 800 for the titles of screens, threads and panel sections. It has no other weight in the app.
-- **Geist** for all other UI text, counts included (semibold 600), and **Geist Mono** for code, paths, branches, the terminal and key hints. All are bundled.
-- Titles of screens and threads: 17px. Sections of a panel: 15px.
+- The font of the system, **SF Pro**, for all UI text, and **SF Mono** for code, paths, branches and the terminal. Geist is bundled as a choice.
+- Titles of screens and threads: 16px bold. Sections of a panel: 13px semibold.
 - Conversation text: 14px. Body and controls: 13px, regular for text and medium 500 for controls. Secondary text, chips and the status bar: 12px.
-
-### Spacing Principles
-Text sizes jump in small steps (12 / 13 / 14 / 16 / 18px). Line height is a
-consistent 1.45 to 1.5, and titles that wrap in dialogs sit at 1.25.
+- Text sizes jump in small steps (12 / 13 / 14 / 16 / 18px). Line height is 1.45 to 1.5, and titles that wrap in dialogs sit at 1.25.
 
 ## 4. Component Stylings
 
-### Buttons
-- Main action: Ink fill, white label, outline and hard shadow. A press moves it onto its shadow. One per view.
-- New thread: the same with a white fill.
-- Others: white with an outline. Quiet ones have neither and get a tint on hover. A pressed toggle is Here Grey with an outline.
-- Delete: Failed Red with an outline and the shadow. Permission bypass: Waiting Yellow in its menu, and a yellow icon in the message box.
-- Radius 8px, 25 to 32px tall, 16px Lucide icons. Focus shows a 2px Ink ring. Reduced motion is respected.
+### Glass
+- The class `glass` with a radius, or `tile` for a panel of the window. From macOS 26 it is the material of the system, which bends, blurs and darkens by itself (`-apple-visual-effect`). On an older macOS and in a browser WebKit blurs below a denser tint. With "Reduce transparency" it is solid.
+- A soft shadow lifts it, and its upper rim catches the light.
+- Radii: panels of the window 18px, dialogs, waiting cards and the message box 24px, popups and cards 18px, code 15px, rows 11px. Buttons, tabs, chips and search fields are capsules. Inner corners are concentric with outer ones.
 
-### Cards & Panels
-- A panel is Paper with an ink outline and a 14px radius. Panels lie next to each other on the Ground with 7px gaps, never inside each other. The gap is also the handle to resize them.
-- A header is 43px tall and ends in an ink line.
-- A quiet card has a 1px hairline and a 10px radius.
-- The card that waits for an answer has a Waiting Yellow band with the title, a white body, an ink outline and the hard shadow.
-- A question of the thread's own agent is not a card. It has the same band and body, but it sits on the top edge of the message box, 11px narrower on each side and without a shadow, because the box takes the answer. The options are quiet rows with a key hint, and the picked ones are Here Grey with an outline.
-- A note that is due for review is a card that waits for an answer: the question is on the white body, the answer comes below it when the user asks for it, and then the main action is Good. A note that is not due is a quiet card that says when it comes back.
+### Buttons
+- Main action: a capsule in the accent, lit from above, with a soft glow. One per view.
+- On glass, the others are a fill (`outline`, `raised`) or nothing until the pointer comes (`ghost`, `muted`). A pressed toggle is a stronger fill.
+- Over content a button is glass itself and mostly round. A toggle that is on has its icon in the accent.
+- Delete: red. Permission bypass: yellow in its menu, and a yellow icon in the message box.
+- 25 to 32px tall, 16px Lucide icons. A press shrinks the button a little. Focus shows a 2px ring in the accent.
+
+### Cards
+- What the agent did, such as a tool call, a repository or a tile of the Dashboard, is a `card` fill without an outline.
+- The card that waits for an answer is glass with a yellow rim and a faint warm light at its top left, the yellow robot, the title in the text color, and Allow as the main action.
+- A question of the thread's own agent sits on the top edge of the message box, because the box takes the answer. The options are quiet rows with a key hint, and the picked ones are a stronger fill.
+- A note that is due for review is a card that waits for an answer. A note that is not due is a quiet card that says when it comes back.
 
 ### Navigation
-- The title bar lies on the Ground and has the open projects as tabs with their logo or letter tile. The selected tab is Paper with an outline. A yellow count says how many threads wait. At its right end, in line with the button that maximizes the side panel, is the one that hides and shows the panel. Only the screen of a project has it. Each of the two is a pressed toggle while it is on. Before it, in line with the right end of the title line of the thread, is the toggle of the thread details, a square with three lines.
-- The navigation rail is a panel like the others, so its outline sets it apart from the status bar. At its top are the app icon in an outlined Paper tile and the name of the app, over a line that meets the ones of the other headers. Every screen has a plain icon in Ink. Settings opens a dialog and sits below a hairline with the button that folds the rail. Open, the rail names its groups in Quiet Ink and shows a yellow count of what is unread, or of the notes to review; folded, it shows only the icons, with hairlines between the groups and a yellow dot. The active screen is Here Grey with an outline.
-- Settings are a large dialog, and the screen on view stays blurred behind a lighter scrim. On the left are the sections, like the rows of the rail; the header says Settings / the section, so the content has no title of its own.
-- The sidebar lists the threads of the project: a robot, the title and the time, and below them the branch and the engine. The selected row is Here Grey with an outline. While workers of a thread run or wait, a third line has a small robot for each in the color of its state, lying over each other with one that waits on top, and says how many there are and how many wait. The robots spread on hover, and more than four lie closer. A thread that only waits for a background task says "Waiting" at the end of its second line. Settled threads are quiet: one line without a robot, with the engine, the title in Quiet Ink and the time.
-- The side panel has only the tabs that the user opened, with an icon, the name and a cross. The one on view is Here Grey with an outline, a file that the next one replaces is in italics, and a dot in place of the cross says that edits are not saved. The "+" after them and the list in an empty panel offer the same. An entry that cannot be opened yet is dimmed and says what it needs in place of its key. Files and changes lie on Paper below a thin line of controls, with their tree on the right. A worker has the robot of its state in place of the icon. A side chat has it too, and its first question as the name. While it waits out of view, an outlined pill with the yellow robot says so above the message box of its thread. The terminals of the folder come after the other tabs, with the robot of an action that runs or has failed in place of the icon. While one is on view, two buttons at the right end of the bar split it to the right or down. Terminals that share a tab have hairlines between them, and each has a thin line with its name and a cross; the name of the one with the focus is Ink, the others are Quiet Ink.
-- The thread details are a card (280px) at the top right of the thread, below its title line: a panel color with an ink outline, a 10px radius and no shadow, because it lies beside the conversation and moves nothing on top of it. The scroll bar of the conversation is to the right of the card, at the edge of the thread. Where there is no room it floats over the conversation, with the hard shadow. Hairlines set its parts apart: Actions, Git, Plan, Agents, Terminals and Usage, each with a title of a panel section and a count or a name in Quiet Ink at the right. A part without anything to show is left out. A line that leads somewhere gets the tint on hover, and a line that only says something does not. Robots tell the state of actions, workers, subagents and side chats as everywhere else. While the card lies beside the conversation, the action button of the title line and the strips above the message box are not there; what waits for an answer stays above the message box.
-- The status bar lies on the Ground and says as much as it can with icons; the words are in the tooltips. On the left, the dot of hc and a robot with a count for the threads that work, that wait for a background task and that wait for the user. On the right, CPU, memory and disk as an icon in Quiet Ink and a percentage, both yellow from 80% and red from 95%, then the buttons for usage and the terminal, then the version in Quiet Ink, with short hairlines between the three.
+- The title bar (50px) has the open projects as tabs in one capsule of glass, with their logo or letter tile. The selected tab is a fill. A yellow count says how many threads wait. At its right end are two round buttons of glass, for the thread details and the side panel.
+- The navigation rail is a panel of glass with the icon and the name of the app at its top. Settings opens a dialog and sits at the bottom with the button that folds the rail. Open, the rail names its groups and shows a yellow count of what is unread, or of the notes to review; folded, it shows only the icons and a yellow dot. The active screen is a fill with its icon in the accent.
+- Settings are a large dialog of glass. On the left are the sections, like the rows of the rail; the header says Settings / the section, so the content has no title of its own. The content is in groups, like the System Settings of macOS.
+- The sidebar lists the threads of the project: a robot, the title and the time, and below them the branch and the engine. The selected row is a fill. While workers of a thread run or wait, a third line has a small robot for each in the color of its state, lying over each other with one that waits on top, and says how many there are and how many wait. The robots spread on hover, and more than four lie closer. A thread that only waits for a background task says "Waiting" at the end of its second line. Settled threads are quiet: one line without a robot.
+- The side panel is a panel of glass with only the tabs that the user opened. The one on view is a fill, a file that the next one replaces is in italics, and a dot in place of the cross says that edits are not saved. The "+" after them and the list in an empty panel offer the same. An entry that cannot be opened yet is dimmed and says what it needs in place of its key. A worker has the robot of its state in place of the icon, and so has a side chat, with its first question as the name. The terminals of the folder come after the other tabs, with the robot of an action that runs or has failed in place of the icon. Terminals that share a tab have hairlines between them, and each has a thin line with its name and a cross.
+- The thread details are a panel of glass (280px) at the top right of the thread. The conversation passes below it, and its scroll bar is at the edge of the window. Where there is no room it opens over the conversation. Its parts are Actions, Git, Plan, Agents, Terminals and Usage, each with a title and a count or a name in quiet text at the right. A part without anything to show is left out. While it lies beside the conversation, the action button of the title line and the strips above the message box are not there; what waits for an answer stays above the message box.
+- The status bar lies on the window and says as much as it can with icons; the words are in the tooltips.
 
 ### Inputs & Forms
-- White or Well fill, 1.5px ink outline, 8px radius, a leading search icon, a trailing key hint.
-- Switches and checkboxes follow shadcn/ui shapes with Ink for the checked state. The chosen item of a radio group is Here Grey with an outline.
+- A fill without an outline, a leading search icon, a trailing key hint. Search fields are capsules.
+- Switches are those of macOS, with the accent when they are on. The chosen item of a group is a fill inside a capsule.
 
 ### Status
-- **Robots** show the state of a thread or an agent by their color and their eyes: upright eyes on blue work, three dots on blue wait for a background task, round eyes on yellow wait for the user, smiling eyes on green are done, crossed eyes on red have failed, and flat eyes on a hollow, dimmed head rest.
-- **Chips** are flat fills without an outline, so they do not look like buttons.
-- The issues of a repository are one card, and so are its pull requests: a Well band with the icon of its project, the name and the count folds the card, and the issues or pull requests follow as rows. The icon at the start of the band or of a row turns into its checkbox under the pointer, with the focus, and everywhere while something is selected. The actions for the selection are then on the line of the filters.
-- An unread issue or pull request has a bold title and a yellow dot with an outline, the same in every view. In the Inbox its chip says what somebody did last, with who and when. The chip of an unread one has the color of its state, such as yellow for a mention or a requested review and green for an approval, and it is grey once it is read.
-- In the Timeline what people wrote is a quiet card and an event is a line. What the user opened it for, such as the comment that mentions them or what is new in a pull request, is a card with a yellow outline and a yellow chip.
-- **Ear tags** (an outlined label with a hole at its round end) name the branch or the file that something works on, in headers and cards.
-- Usage meters are green on a Well track, yellow from 80% and red from 95%.
-- Charts start with blue, then violet, amber and green.
-- On the Dashboard a provider has one color in the chart, the legend and the list of models: its own, else the one of its logo (orange for Claude, blue for Codex). These colors are deeper steps of the six project colors, the same in every theme, and a project has the step of the color that the user gave it, else grey. The types of tokens have a color each. The colors are in `SERIES` in `src/lib/usageSummary.ts`. The cards of the Dashboard are quiet cards.
+- **Robots** show the state of a thread or an agent: a head of glass in the color of the state, with a dark visor and the eyes. Upright eyes on blue work, three dots on blue wait for a background task, round eyes on yellow wait for the user, smiling eyes on green are done, crossed eyes on red have failed. Flat eyes on clear glass rest, and closed ones sleep. The eyes tell the state without the color.
+- **Chips** are tinted capsules with text of the same hue, so they do not look like buttons.
+- The issues of a repository are one card, and so are its pull requests: a quiet head with the icon of its project, the name and the count folds the card, and the rows follow. The icon at the start of the head or of a row turns into its checkbox under the pointer, with the focus, and everywhere while something is selected. The actions for the selection are then on the line of the filters.
+- An unread issue or pull request has a bold title and a yellow dot. In the Inbox its chip says what somebody did last, with who and when, in the color of its state while it is unread.
+- In the Timeline what people wrote is a quiet fill and an event is a line. What the user opened it for has a yellow rim and a yellow chip.
+- Usage meters are green, yellow from 80% and red from 95%.
+- On the Dashboard a provider has one color in the chart, the legend and the list of models: its own, else the one of its logo. The colors are in `SERIES` in `src/theme/roles.ts`.
 
 ### Motion
 - No state jumps. Colors, dimming and arrows change in 150ms, and what a new state brings in fades in (`appear`, 200ms). Only the highlight that follows the arrow keys in a menu moves at once.
 - A robot blinks into its next state: the old eyes shut, its color changes, the new eyes open.
-- A thread glides to its new place in the sidebar (300ms), also from one group to another. It covers what it passes. A new one fades in, and one that is being settled is dimmed.
+- A thread glides to its new place in the sidebar (300ms), also from one group to another. A new one fades in, and one that is being settled is dimmed.
 - Stop grows out of the resting Send button, and moves aside when a message brings Send back. A project tab opens and closes the place of its robot.
 - What opens under a line, such as the details of a tool call or the thinking, grows to its height and shuts again (200ms), and what is below it moves along. Only the files of the Diff tab open at once.
 - A message in the corner makes room for itself, and the others close up when it goes.
-- While the app starts, its icon stands alone in the middle of the Ground, a fifth of the window high. It fades out (200ms) when the projects and their threads are there.
+- While the app starts, its icon stands alone in the middle of the window, a fifth of it high. It fades out (200ms) when the projects and their threads are there.
 - With reduced motion all of it changes at once.
 
 ### Conversation
-- The user's message is a Here Grey bubble with an outline and one tight corner (3px) at the bottom right. The agent's answer is plain text on the panel. A message that the agent does not have yet, and that the user can still cancel, has a dashed outline, no fill and muted text.
+- It has no panel. It fades out below the title line and passes below the message box, the waiting cards and the strips above it.
+- The user's message is a bubble with one tight corner at the bottom right. The agent's answer is plain text on the window.
 - A compaction is a thin muted line across the conversation with its icon and name in the middle.
-- Tool calls are quiet cards with a chip for their result, in the color of its state.
-- A tool call is named in words, such as "Skill · claude-api" or "codegraph · explore". Its input and an answer in JSON are lists with a field on each line, and an answer in Markdown is drawn. JSON itself shows only deep inside such a list.
-- The message box is a white card with an outline. Its Send button is the main action, and Stop looks the same with a square. While it takes an answer, the main action is Next or Send answers, in words.
-- A question that has ended is a quiet card: the question in Quiet Ink, and the answer below it in medium weight.
+- A tool call is named in words, such as "Skill · claude-api" or "codegraph · explore", with a chip for its result. Its input and an answer in JSON are lists with a field on each line, and an answer in Markdown is drawn. JSON itself shows only deep inside such a list.
+- The message box is glass. Its Send button is the main action, and Stop looks the same with a square. While it takes an answer, the main action is Next or Send answers, in words.
+- A question that has ended is a quiet card: the question in quiet text, and the answer below it in medium weight.
 
 ## 5. Layout Principles
 
-### Grid & Structure
-Full-window desktop shell, no max width. Columns from left to right: navigation
-rail (184px, folded 64px), threads (232px), thread, side panel (600px).
-The thread takes the rest, and its conversation stays centered.
+Full-window desktop shell, no max width. Columns from left to right: navigation rail (184px, folded 61px), threads (232px), thread, side panel (600px). Panels stand 7px from each other and from the edge of the window. The thread takes the rest, and its conversation stays centered.
 
-### Whitespace Strategy
-Base step 3.6px (Tailwind spacing set to 0.225rem). Common paddings are 7px,
-11px and 14px. Dense but even.
+Base step 3.6px (Tailwind spacing set to 0.225rem). Common paddings are 7px, 11px and 14px. Lists and controls are left-aligned; empty states are centered with a title, a short description and one main action, without a box.
 
-### Alignment & Visual Balance
-Lists and controls are left-aligned; empty states are centered with a title, a
-short description and one main action.
-
-### Responsive Behavior & Touch
-Desktop-only (Tauri app, at least 960×600). Side panels collapse rather than
-reflow. Pointer-first sizing: 25 to 32px controls.
+Desktop-only (Tauri app, at least 960×600). Side panels collapse rather than reflow. Pointer-first sizing: 25 to 32px controls.
 
 ## 6. Design System Notes for Stitch Generation
 
-### Language to Use
-"Soft neobrutalism on neutral colors for a dense desktop developer tool; white
-rounded panels with a 1.5px ink outline floating on a grey ground; one small
-hard shadow for the main action; color only for states (blue works, yellow
-waits, green done, red failed, purple merged), grey for all else, also for the selection;
-Barlow 800 titles, Geist 13px UI type."
+"Liquid Glass for a dense desktop developer tool, as in macOS 26: a window that shows the blurred desktop, content without panels on it, and floating panels, capsules and round buttons of glass above; no outlines; see-through neutral fills on the glass; system colors only for states (blue works, yellow waits, green done, red failed, purple merged); SF Pro 13px."
 
-### Color References
-Ground #e5e5e4, Paper #fefefd, Tint #efefee, Fill #e1e1e0, Hairline #dbdbda,
-Ink #1c1c1a, Quiet Ink #5b5b57, Working Blue #b3d1fe, Waiting Yellow #ffe08a,
-Done Green #abe3b5, Failed Red #f8bab3, Here Grey #e3e3e2.
-
-### Component Prompts
-- "A navigation rail in a white outlined panel: plain Lucide icons with their names, in groups with quiet headings; the active one is light grey with an ink outline."
-- "A thread list in a white outlined panel: robot heads in the color of their state, a title and a time, below them a branch and an engine logo; the selected row is light grey with an outline."
-- "A permission card: yellow header band with a robot, a title and an ear tag, a diff on white, an ink Allow button with a 2px hard shadow and an outlined Deny button."
-
-### Incremental Iteration
-Change one panel at a time. Before you add an outline, a shadow or a color,
-check the three rules in section 1.
+Change one panel at a time. Before you add glass, an outline or a color, check the four rules in section 1.
 
 ## 7. Implementing the Look in Herdsman
 
 | To change | Edit |
 | --- | --- |
-| Spacing, type scale, radii, the shadow, the `tile` frame of a panel, bar heights | `src/styles/design-tokens.css` |
-| Palette for Light or another built-in theme | The file in `src/theme/builtin/`. Roles, and how a theme that does not set one gets it, are in `src/theme/roles.ts`. Run `pnpm theme:gen` afterwards. |
-| Buttons, inputs, chips, robots, ear tags, menus, dialogs | The primitives in `src/components/ui/` |
-| Title bar, navigation rail, status bar, panel frames | `src/components/project/ProjectBar.tsx` and `src/components/layout/` |
+| The glass (`glass`, `tile`), the main action (`lit`), spacing, type scale, radii, bar heights | `src/styles/design-tokens.css` |
+| The glass behind the window | `src-tauri/src/glass.rs` |
+| A built-in theme | Its file in `src/theme/builtin/`. Roles, and how a theme that does not set one gets it, are in `src/theme/roles.ts`. Run `pnpm theme:gen` afterwards. |
+| Buttons, inputs, chips, robots, menus, dialogs | The primitives in `src/components/ui/` |
+| Title bar, navigation rail, status bar, panels | `src/components/project/ProjectBar.tsx` and `src/components/layout/` |
 | Thread rows and the thread header | `src/components/session/` |
 
-Use the utilities of the roles, such as `bg-ground`, `border-edge`,
-`border-border`, `bg-attention` and `text-muted-foreground`, so that components
-follow the active theme. Check a change in Light, Dark and one of the other
-themes.
+- The system fills the whole layer of an element with glass, so `glass` puts it on a layer of its own. An element with `glass` must not scroll itself, and must not lie in one with a mask, a filter or a lasting opacity.
+- Use the utilities of the roles, such as `bg-card`, `bg-selected` and `text-muted-foreground`, so that components follow the theme. For what cannot draw a see-through color, such as Mermaid or a chart, take `solidColors`.
+- Chrome cannot show this glass. Check a change in the app or in a see-through window of WebKit (`?mock=clear`), in Dark, Light and one more theme, over a dark and a light wallpaper.
