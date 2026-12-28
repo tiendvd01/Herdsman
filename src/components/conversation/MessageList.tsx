@@ -617,6 +617,7 @@ export function MessageList({ sessionId, panelView = sessionId, visible = true, 
                           <ItemView item={{ kind: 'user', key: String(row.key), source: sending.source ?? 'app', ts: 0,
                             text: sending.text, images: sending.attachments }}
                             sessionId={sessionId} onSelect={selectImage} openFile={openFile} onJumpToCitation={jumpFromCard} sending waits={'waits' in sending && !!sending.waits}
+                            disclosure={{ open: disclosures.get(String(row.key)), onOpenChange: (next) => setOpen(String(row.key), next) }}
                             onCancel={onCancelSending && (() => void onCancelSending(sending.id))} />
                         </MessageContent>
                       </Message>

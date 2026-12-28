@@ -79,3 +79,23 @@ it('cuts off a long message until the user or a search wants all of it', () => {
   fireEvent.change(screen.getByRole('searchbox', { name: 'Find in conversation' }), { target: { value: 'line 29' } });
   expect(screen.getByRole('button', { name: 'Show less' })).toBeTruthy();
 });
+
+it('cuts off a long message while it is sent, and keeps the choice of the user once it has arrived', () => {
+  const lines = Array.from({ length: 30 }, (_, index) => `line ${index}`).join('\n');
+  const arrive = (id: string, seq: number) => act(() => {
+    store.applyEvents(sessionId, [{ type: 'user_message', seq, ts: seq, text: lines, source: 'app', submission_id: id }] as AgentEvent[]);
+  });
+  store.startSendingPrompt(sessionId, { id: 'one', text: lines, attachments: [] });
+  show();
+  expect(screen.getByText('Sending…')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Show full message' })).toBeTruthy();
+  arrive('one', 1);
+  expect(screen.queryByText('Sending…')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Show full message' })).toBeTruthy();
+
+  act(() => store.startSendingPrompt(sessionId, { id: 'two', text: lines, attachments: [] }));
+  fireEvent.click(screen.getAllByRole('button', { name: 'Show full message' })[1]);
+  arrive('two', 2);
+  expect(screen.queryByText('Sending…')).toBeNull();
+  expect(screen.getAllByRole('button', { name: 'Show less' })).toHaveLength(1);
+});
