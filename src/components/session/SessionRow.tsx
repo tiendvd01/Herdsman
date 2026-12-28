@@ -221,7 +221,7 @@ function draftTitle(draft?: { text: string; images: unknown[] }) {
 /** The row of a draft: a new session chat with a message that was not sent. Where it runs is above its message. */
 export function NewSessionRow({ projectId, chat, onView }: { projectId: string; chat: string; onView: boolean }) {
   const { provider: chosen, place, startedAt, error } = useUiStore((s) => s.newSessions[chat]) ?? NEW_SESSION;
-  const provider = chatProvider(useProviderStore((s) => s.providers), chosen);
+  const provider = chatProvider(useProviderStore((s) => s.providers), chosen, useUiStore((s) => s.lastProviders[projectId]));
   const title = useDrafts((drafts) => draftTitle(drafts.get(chat)));
   const { choice, label } = usePlace(projectId, place, false);
   const PlaceIcon = placeIcon(choice);

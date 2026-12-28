@@ -278,6 +278,8 @@ pub async fn session_create(
     st: St<'_>, project_id: String, place: Place, provider: String, permission_mode: Option<String>, title: Option<String>,
     start_id: Option<String>,
 ) -> AppResult<Session> {
+    // Only here, because an agent that starts a session chooses nothing for the project.
+    store::project_keep_preferences(&st.db.lock(), &project_id, &provider)?;
     create_session(st.inner(), &project_id, place, &provider, permission_mode.as_deref(), title.as_deref(), start_id).await
 }
 
@@ -333,7 +335,7 @@ async fn start_session(
     let ready = async {
         agent::spawn_new_sidecar(st, &session).await?;
         agent::wait_for_sidecar(st, &session.id).await?;
-        let saved = store::reasoning_effort_preference(&st.db.lock(), provider)?;
+        let saved = store::preference(&st.db.lock(), &folder.project_id, provider, "reasoning_effort")?;
         apply_effort(st, &session, saved).await?;
         store::session_get(&st.db.lock(), &session.id)
     }.await;
@@ -1093,7 +1095,7 @@ pub async fn switch_agent(st: &AppState, id: &str, provider: &str, model: Option
     let effort = if after.engine == before.engine {
         after.reasoning_effort.clone()
     } else {
-        store::reasoning_effort_preference(&st.db.lock(), provider)?
+        store::preference(&st.db.lock(), &before.project_id, provider, "reasoning_effort")?
     };
     if let Err(error) = apply_effort(st, &after, effort).await {
         eprintln!("Could not set the effort of session {id}: {error}");
@@ -1106,6 +1108,8 @@ pub async fn switch_agent(st: &AppState, id: &str, provider: &str, model: Option
         store::session_set_listed(&db, id, true)?;
     }
     let session = store::session_get(&st.db.lock(), id)?;
+    // The project keeps the effort too, which can have come along from the other provider.
+    store::project_preference_set(&st.db.lock(), &session.project_id, provider, "reasoning_effort", session.reasoning_effort.as_deref())?;
     set_running(st, &session, true)?;
     let session = store::session_get(&st.db.lock(), id)?;
     Ok(with_completion(st, session))

@@ -208,7 +208,8 @@ pub fn project_purge(c: &mut Connection, id: &str) -> AppResult<()> {
     project_require_removed(&tx, id)?;
     tx.execute("DELETE FROM projects WHERE id = ?1", [id])?;
     tx.execute("DELETE FROM message_fts WHERE project_id = ?1", [id])?;
-    tx.execute("DELETE FROM settings WHERE key = ?1", [project_settings_key(id)])?;
+    // What the user set for it, and the choices that it keeps.
+    tx.execute("DELETE FROM settings WHERE key GLOB '*:' || ?1", [id])?;
     tx.commit()?;
     Ok(())
 }
@@ -368,7 +369,7 @@ pub fn session_insert(c: &Connection, folder: &Folder, provider: &str, mode: &st
 
 pub fn new_conversation_insert(c: &Connection, folder: &Folder, provider: &str, mode: Option<&str>, title: Option<&str>) -> AppResult<Session> {
     let preferred_mode = setting_get(c, &format!("{provider}_permission_mode_preference"))?;
-    let model = setting_get(c, &format!("{provider}_model_preference"))?;
+    let model = preference(c, &folder.project_id, provider, "model")?;
     let mode = mode.or(preferred_mode.as_deref()).unwrap_or(DEFAULT_MODE);
     insert_session_with_id(c, &new_id(), folder, provider, mode, title, model.as_deref())
 }
@@ -491,13 +492,31 @@ pub fn session_set_reasoning_effort(
         } else {
             tx.execute("DELETE FROM settings WHERE key = ?1", [&key])?;
         }
+        project_preference_set(&tx, &session.project_id, &session.provider_id, "reasoning_effort", effort)?;
     }
     tx.commit()?;
     Ok(())
 }
 
-pub fn reasoning_effort_preference(c: &Connection, provider: &str) -> AppResult<Option<String>> {
-    setting_get(c, &format!("{provider}_reasoning_effort_preference"))
+/// The model or the effort for a new session of this provider: the one that the project keeps, else what the user last chose anywhere.
+pub fn preference(c: &Connection, project: &str, provider: &str, choice: &str) -> AppResult<Option<String>> {
+    let key = format!("{provider}_{choice}_preference");
+    let kept = setting_get(c, &format!("{key}:{project}"))?;
+    let saved = if kept.is_some() { kept } else { setting_get(c, &key)? };
+    Ok(saved.filter(|value| !value.is_empty()))
+}
+
+/// Without a value the project keeps the default of the agent, whatever the user chooses in others.
+pub fn project_preference_set(c: &Connection, project: &str, provider: &str, choice: &str, value: Option<&str>) -> AppResult<()> {
+    setting_set(c, &format!("{provider}_{choice}_preference:{project}"), value.unwrap_or_default())
+}
+
+/// The project goes on with what its new sessions take now.
+pub fn project_keep_preferences(c: &Connection, project: &str, provider: &str) -> AppResult<()> {
+    for choice in ["model", "reasoning_effort"] {
+        project_preference_set(c, project, provider, choice, preference(c, project, provider, choice)?.as_deref())?;
+    }
+    Ok(())
 }
 
 pub fn session_confirm_permission_mode(c: &Connection, id: &str, mode: &str) -> AppResult<()> {
@@ -510,6 +529,10 @@ fn confirm_session_preference(c: &Connection, id: &str, field: &str, value: &str
     session_set_field(&tx, id, field, Some(value))?;
     if matches!(session.engine.as_str(), "claude" | "codex") {
         setting_set(&tx, &format!("{}_{field}_preference", session.provider_id), value)?;
+        // The permission mode is the same in every project.
+        if field == "model" {
+            project_preference_set(&tx, &session.project_id, &session.provider_id, field, Some(value))?;
+        }
     }
     tx.commit()?;
     Ok(())
@@ -844,15 +867,15 @@ mod tests {
         assert_eq!(session_get(&c, &two.id).unwrap().reasoning_effort.as_deref(), Some("low"));
         let project = project_add(&c, "second", dir.path().to_str().unwrap()).unwrap();
         let new_conversation = new_conversation_insert(&c, &Folder::project(&project), "codex", None, None).unwrap();
-        let preference = reasoning_effort_preference(&c, &new_conversation.provider_id).unwrap();
-        assert_eq!(preference.as_deref(), Some("high"));
-        assert_eq!(reasoning_effort_preference(&c, "claude").unwrap().as_deref(), Some("low"));
-        session_set_reasoning_effort(&c, &new_conversation.id, preference.as_deref(), None, None, false).unwrap();
+        let saved = |provider: &str| preference(&c, &project.id, provider, "reasoning_effort").unwrap();
+        assert_eq!(saved("codex").as_deref(), Some("high"));
+        assert_eq!(saved("claude").as_deref(), Some("low"));
+        session_set_reasoning_effort(&c, &new_conversation.id, saved("codex").as_deref(), None, None, false).unwrap();
         assert_eq!(session_get(&c, &new_conversation.id).unwrap().reasoning_effort.as_deref(), Some("high"));
         session_set_reasoning_effort(&c, &new_conversation.id, None, None, Some("high"), false).unwrap();
-        assert_eq!(reasoning_effort_preference(&c, "codex").unwrap().as_deref(), Some("high"));
+        assert_eq!(saved("codex").as_deref(), Some("high"));
         session_set_reasoning_effort(&c, &new_conversation.id, None, None, None, true).unwrap();
-        assert_eq!(reasoning_effort_preference(&c, "codex").unwrap(), None);
+        assert_eq!(saved("codex"), None);
     }
 
     #[test]
@@ -1150,9 +1173,52 @@ mod tests {
         for (provider, model, mode, effort) in [("claude", "opus", DEFAULT_MODE, None), (&personal, "haiku", "bypass", Some("high"))] {
             let next = new_conversation_insert(&c, &folder, provider, None, None).unwrap();
             assert_eq!((next.model.as_deref(), next.permission_mode.as_str()), (Some(model), mode));
-            assert_eq!(reasoning_effort_preference(&c, provider).unwrap().as_deref(), effort);
+            assert_eq!(preference(&c, &project.id, provider, "reasoning_effort").unwrap().as_deref(), effort);
         }
         assert_eq!(session_insert(&c, &folder, "unknown", "ask", None).unwrap_err().code, "provider_unknown");
+    }
+
+    #[test]
+    fn a_project_keeps_the_model_and_the_effort_that_it_used_last() {
+        let mut c = open_memory().unwrap();
+        let [one, two, three] = ["/one", "/two", "/three"].map(|path| project_add(&c, path, path).unwrap().id);
+        let start = |c: &Connection, project: &str| {
+            let folder = Folder { project_id: project.into(), work_dir: "/".into(), worktree: false, branch: None };
+            new_conversation_insert(c, &folder, "claude", None, None).unwrap()
+        };
+        let choose = |c: &Connection, project: &str, model: &str, effort: Option<&str>| {
+            let id = start(c, project).id;
+            session_confirm_model(c, &id, model).unwrap();
+            session_set_reasoning_effort(c, &id, effort, Some(model), None, true).unwrap();
+        };
+        let taken = |c: &Connection, project: &str| (start(c, project).model, preference(c, project, "claude", "reasoning_effort").unwrap());
+        let both = |model: &str, effort: &str| (Some(model.to_owned()), Some(effort.to_owned()));
+
+        // Nothing was ever chosen, and the project stays with the default of the agent once it has started a session.
+        project_keep_preferences(&c, &three, "claude").unwrap();
+        choose(&c, &one, "opus", Some("max"));
+        assert_eq!(taken(&c, &three), (None, None));
+
+        // Until then a project takes the last choice of all.
+        assert_eq!(taken(&c, &two), both("opus", "max"));
+        choose(&c, &one, "haiku", Some("low"));
+        assert_eq!(taken(&c, &two), both("haiku", "low"));
+        project_keep_preferences(&c, &two, "claude").unwrap();
+        choose(&c, &one, "opus", Some("max"));
+        assert_eq!((taken(&c, &one), taken(&c, &two)), (both("opus", "max"), both("haiku", "low")));
+
+        // The default effort is a choice too, and the permission mode belongs to no project.
+        choose(&c, &two, "sonnet", None);
+        session_confirm_permission_mode(&c, &start(&c, &two).id, "bypass").unwrap();
+        choose(&c, &one, "opus", Some("high"));
+        assert_eq!(taken(&c, &two), (Some("sonnet".into()), None));
+        assert_eq!(start(&c, &one).permission_mode, "bypass");
+
+        project_delete(&c, &two).unwrap();
+        assert_eq!(taken(&c, &two).0.as_deref(), Some("sonnet"), "a closed project keeps them");
+        project_purge(&mut c, &two).unwrap();
+        assert_eq!(preference(&c, &two, "claude", "model").unwrap().as_deref(), Some("opus"));
+        assert_eq!(taken(&c, &one), both("opus", "high"));
     }
 
     #[test]

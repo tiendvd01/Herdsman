@@ -22,13 +22,16 @@ import { NEW_SESSION, useUiStore, type NewSession } from '@/stores/useUiStore';
 import { STARTING } from './StartSteps';
 import { BasePicker, PlaceLabel, PlacePicker, usePlace } from './PlacePicker';
 
-/** What the user last chose in a session of this provider. */
-const useSaved = ({ id, engine }: Provider, choice: 'permission_mode' | 'reasoning_effort') => useQuery({
-  queryKey: ['settings', `${id}_${choice}_preference`],
-  queryFn: () => api.settingsGet(`${id}_${choice}_preference`),
-  enabled: engine !== 'echo',
-  staleTime: 0,
-});
+/** What the user last chose for this provider: in the project when it keeps something, as `preference` in src-tauri/src/store.rs. */
+const useSaved = ({ id, engine }: Provider, choice: 'model' | 'permission_mode' | 'reasoning_effort', projectId?: string) => {
+  const key = `${id}_${choice}_preference`;
+  return useQuery({
+    queryKey: ['settings', key, projectId],
+    queryFn: async () => (projectId ? await api.settingsGet(`${key}:${projectId}`) : null) ?? api.settingsGet(key),
+    enabled: engine !== 'echo',
+    staleTime: 0,
+  });
+};
 
 export function NewSessionChat(props: { project: Project; visible?: boolean }) {
   const { current } = useNewSessionChats(props.project.id);
@@ -41,7 +44,7 @@ function Chat({ chat, project, visible = true }: { chat: string; project: Projec
   const { model, effort, mode, error } = chosen;
   const starting = chosen.startedAt > 0;
   const providers = useProviderStore((s) => s.providers);
-  const provider = chatProvider(providers, chosen.provider);
+  const provider = chatProvider(providers, chosen.provider, useUiStore((s) => s.lastProviders[project.id]));
   const { engine } = provider;
   const usable = isOn(provider);
   const cannotStart = usable ? undefined : !providers.some(isOn) ? TURN_ON
@@ -57,13 +60,15 @@ function Chat({ chat, project, visible = true }: { chat: string; project: Projec
   }, [chat, chosen.provider, provider.id, usable, written]);
   const catalog = useModelCatalog(project.id, provider, usable);
   const savedMode = useSaved(provider, 'permission_mode');
-  const savedEffort = useSaved(provider, 'reasoning_effort').data;
+  const savedEffort = useSaved(provider, 'reasoning_effort', project.id).data;
+  const savedModel = useSaved(provider, 'model', project.id).data;
   // New sessions take the saved mode, else DEFAULT_MODE in src-tauri/src/store.rs.
   const defaultMode = savedMode.isSuccess ? (savedMode.data ?? 'auto') as PermissionMode : null;
   const inUse = mode || defaultMode;
   const models = catalog.data?.models;
-  const preferredModel = catalog.data?.current;
-  const defaultModel = preferredModel ?? catalog.data?.default_model;
+  // The list is kept for a minute, and the user can have chosen another model since.
+  const preferredModel = catalog.data && savedModel;
+  const defaultModel = preferredModel || catalog.data?.default_model;
   const efforts = (!model && !preferredModel && catalog.data?.default_reasoning_efforts)
     || findModel(model || defaultModel, models)?.reasoning_efforts || [];
   const { place } = where;

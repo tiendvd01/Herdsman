@@ -508,10 +508,8 @@ pub async fn remove(st: &AppState, id: &str) -> AppResult<()> {
             "UPDATE providers SET settings = ?2, removed_at = ?3 WHERE id = ?1",
             params![id, serde_json::to_string(&kept)?, store::now_ms()],
         )?;
-        tx.execute(
-            "DELETE FROM settings WHERE key IN (?1 || '_model_preference', ?1 || '_permission_mode_preference', ?1 || '_reasoning_effort_preference')",
-            [id],
-        )?;
+        // Also what projects keep for it.
+        tx.execute("DELETE FROM settings WHERE key GLOB ?1 || '_*_preference*'", [id])?;
         tx.commit()?;
         provider
     };
@@ -685,7 +683,9 @@ mod tests {
         set(&st, &personal.id, json!({
             "env": [{"name": "TOKEN", "value": "s3cr3t", "secret": true}], "args": ["--verbose"], "models": {"hidden": ["opus"]},
         })).await.unwrap();
+        let project = store::project_add(&st.db.lock(), "demo", "/demo").unwrap().id;
         store::setting_set(&st.db.lock(), &format!("{}_permission_mode_preference", personal.id), "bypass").unwrap();
+        store::project_preference_set(&st.db.lock(), &project, &personal.id, "model", Some("haiku")).unwrap();
         st.signed_out.lock().insert(personal.id.clone());
 
         remove(&st, &personal.id).await.unwrap();
@@ -697,6 +697,7 @@ mod tests {
         }));
         assert!(home.is_dir() && secrets.len() == 0 && st.signed_out.lock().is_empty());
         assert_eq!(store::setting_get(&st.db.lock(), &format!("{}_permission_mode_preference", personal.id)).unwrap(), None);
+        assert_eq!(store::preference(&st.db.lock(), &project, &personal.id, "model").unwrap(), None);
         assert_eq!(set(&st, &personal.id, json!({"name": "Again"})).await.err().unwrap().code, "provider_removed");
         assert_eq!(remove(&st, &personal.id).await.unwrap_err().code, "provider_removed");
         assert_eq!(engine_of(&st.db.lock(), &personal.id).unwrap(), "claude");

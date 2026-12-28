@@ -157,7 +157,7 @@ A switch SHALL put the new agent in the closest mode to the one the session had.
 - **THEN** it is still in Edit
 
 ### Requirement: Effort and speed start from the choices for the new agent
-After a switch to another agent the session SHALL have the reasoning effort that the user last chose for the new provider when the picked model has it, else the default of the model. Between two providers of the same agent it SHALL keep its effort when the picked model has it. It SHALL run at standard speed.
+After a switch to another agent the session SHALL have the reasoning effort that a new session of the new provider would take in the project when the picked model has it, else the default of the model. Between two providers of the same agent it SHALL keep its effort when the picked model has it. It SHALL run at standard speed.
 
 #### Scenario: Effort of the other agent
 - **WHEN** the user last chose high effort for Codex and switches a Claude session in low effort to a Codex model that has high effort

@@ -26,6 +26,7 @@ import { pressInChat } from '@/lib/keyboardShortcuts';
 import type { Session } from '@/lib/types';
 import { useProviderStore } from '@/stores/useProviderStore';
 import { useSessionStore } from '@/stores/useSessionStore';
+import { useUiStore } from '@/stores/useUiStore';
 import { testProvider, testProviders, testSession } from './testSession';
 
 beforeAll(() => {
@@ -74,6 +75,7 @@ beforeEach(() => {
   vi.mocked(api.sessionSetReasoningEffort).mockClear();
   useSessionStore.getState().release('s1');
   useProviderStore.setState(useProviderStore.getInitialState(), true);
+  useUiStore.setState({ lastProviders: {} });
 });
 
 describe('ModelSwitcher', () => {
@@ -177,6 +179,8 @@ describe('ModelSwitcher', () => {
       expect(screen.queryByRole('dialog')).toBeNull();
       await waitFor(() => expect(api.sessionListModels).toHaveBeenCalledTimes(2));
       expect(api.sessionSetModel).not.toHaveBeenCalled();
+      // The next new thread of the project starts with it.
+      expect(useUiStore.getState().lastProviders).toEqual({ p1: 'codex' });
     });
 
     it('says why the change failed and stays with the agent', async () => {
@@ -186,6 +190,7 @@ describe('ModelSwitcher', () => {
       await waitFor(() => expect(toast).toHaveBeenCalledWith('Sign in to Codex.', 'error'));
       expect(button('Opus 5.5')).toBeTruthy();
       expect(api.sessionListModels).toHaveBeenCalledTimes(1);
+      expect(useUiStore.getState().lastProviders).toEqual({});
     });
 
     it('waits for the turn to end', async () => {

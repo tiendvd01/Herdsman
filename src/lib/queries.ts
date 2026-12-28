@@ -101,6 +101,9 @@ export const useProjectSettings = (projectId: string) =>
 export const useProjectActions = (projectId: string) =>
   useQuery({ queryKey: qk.projectActions(projectId), queryFn: () => api.projectActionList(projectId) });
 
+/** After the user chose a model or an effort, so that the next new session chat names it from its first frame. */
+export const refreshChoices = (qc: QueryClient) => void qc.invalidateQueries({ queryKey: ['settings'], refetchType: 'all' });
+
 /** After the user saved a file of the project, or one of a skill. */
 export function refreshSaved(qc: QueryClient, { skill, memory }: { skill?: string; memory?: boolean }) {
   void qc.invalidateQueries({ queryKey: ['files'] });

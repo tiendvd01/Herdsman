@@ -998,7 +998,10 @@ async fn a_session_goes_between_two_accounts_of_one_agent() {
 
     // There and back: the record moves, and each account goes on in its own thread.
     let seq = last_seq(&data_dir, id);
+    store::setting_set(&st.db.lock(), &format!("{b}_reasoning_effort_preference"), "high").unwrap();
     let there = commands::switch_agent(&st, id, &b, None).await.unwrap();
+    let kept = store::preference(&st.db.lock(), &project.id, &b, "reasoning_effort").unwrap();
+    assert_eq!((there.reasoning_effort, kept), (None, None), "the effort goes along, and the project keeps it");
     assert_eq!((there.provider_id.as_str(), there.engine.as_str(), there.status.as_str()), (b.as_str(), "codex", "idle"));
     assert_eq!(there.permission_mode, "auto", "the mode is mapped only between kinds");
     assert_eq!(json!(there.earlier_threads), json!([{"engine": "codex", "provider_id": a, "engine_session_id": first}]));

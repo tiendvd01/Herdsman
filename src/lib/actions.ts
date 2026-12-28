@@ -5,7 +5,7 @@ import { api, errCode, errMsg, type PromptQueueAction, type TerminalRef, type Te
 import type { Citation } from './citations';
 import { withoutImageMarks } from './imageMarks';
 import { startOfDay } from './noteSchedule';
-import { qk, sessionListQuery, sideChatsQuery, workersQuery } from './queries';
+import { qk, refreshChoices, sessionListQuery, sideChatsQuery, workersQuery } from './queries';
 import { isLastInWorktree, sessionShelves } from './sessions';
 import { focusMessageBox, toggleSidebar } from './sidebarShortcuts';
 import type { BranchInfo, ClaudeHit, Folder, FolderRef, Place, Project, Session } from './types';
@@ -106,6 +106,7 @@ export async function listSession(qc: QueryClient, session: Session) {
 
 export async function createSession(qc: QueryClient, values: Parameters<typeof api.sessionCreate>[0]) {
   const session = await api.sessionCreate(values);
+  useUiStore.getState().setLastProvider(values.projectId, values.provider);
   await listSession(qc, session);
   return session;
 }
@@ -195,6 +196,7 @@ export async function startSession(qc: QueryClient, projectId: string, chat: str
   if (onView) ui.setSessionOnView(projectId, id);
   finishSendingPrompt(chat, prompt.message_id);
   void qc.invalidateQueries({ queryKey: qk.allSessions });
+  refreshChoices(qc);
 }
 
 export async function reopenSavedProject(qc: QueryClient, id: string) {

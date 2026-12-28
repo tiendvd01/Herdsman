@@ -5,10 +5,11 @@ import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tan
 import { listSession } from '@/lib/actions';
 import { api, errCode, errMsg } from '@/lib/api';
 import { findModel } from '@/lib/model';
-import { qk } from '@/lib/queries';
+import { qk, refreshChoices } from '@/lib/queries';
 import type { ModelList, PermissionMode, Session } from '@/lib/types';
 import { useProvider } from '@/stores/useProviderStore';
 import { agentView, useSessionStore } from '@/stores/useSessionStore';
+import { useUiStore } from '@/stores/useUiStore';
 import { toast } from '@/components/ui/toast';
 import { ModelPicker, offeredModels, useModelCatalog } from './ModelPicker';
 import { ModeSwitcher } from './ModeSwitcher';
@@ -53,6 +54,7 @@ export function ModelSwitcher({ session, mode, disabled, busy, ended, onSwitched
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: qk.allSessions });
       void qc.invalidateQueries({ queryKey: modelsKey(session.id) });
+      refreshChoices(qc);
     },
     onError: (e) => toast(errMsg(e), 'error'),
   });
@@ -70,7 +72,9 @@ export function ModelSwitcher({ session, mode, disabled, busy, ended, onSwitched
     mutationKey: qk.switchAgent(session.id),
     // `reopen` goes along, because the session has no ended agent any more when this is done.
     mutationFn: ({ to, model }: { to: string; model: string; reopen?: () => void }) => api.sessionSwitchAgent(session.id, to, model),
-    onSuccess: async (switched, { reopen }) => {
+    onSuccess: async (switched, { to, reopen }) => {
+      useUiStore.getState().setLastProvider(session.project_id, to);
+      refreshChoices(qc);
       // These come from the agent, so nothing of the earlier one may stay on view.
       void qc.resetQueries({ queryKey: modelsKey(session.id) });
       void qc.resetQueries({ queryKey: qk.sessionCommands(session.id) });
@@ -101,6 +105,7 @@ export function ModelSwitcher({ session, mode, disabled, busy, ended, onSwitched
         sessions?.map((entry) => entry.id === session.id ? { ...entry, reasoning_effort: next } : entry));
       void qc.invalidateQueries({ queryKey: qk.allSessions });
       if (session.engine === 'claude') void qc.invalidateQueries({ queryKey: modelsKey(session.id) });
+      refreshChoices(qc);
       if (automatic) toast('Reasoning level reset to Default because the current model does not support the previous level.');
     },
     onError: (error) => toast(errMsg(error), 'error'),

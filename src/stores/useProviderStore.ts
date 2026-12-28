@@ -44,9 +44,9 @@ export const isOn = ({ enabled, removed }: Provider) => enabled && !removed;
 /** Where nothing can start, because no provider is on. */
 export const TURN_ON = 'Turn on a provider under Settings → Providers.';
 
-/** The provider of a new session chat: the one that is stored in it, else the first one that is on. */
-export const chatProvider = (providers: Provider[], id: string) =>
-  findProvider(providers, id || (providers.find(isOn)?.id ?? 'claude'));
+/** The provider of a new session chat: the one that is stored in it, else the `last` one of its project, else the first one that is on. */
+export const chatProvider = (providers: Provider[], id: string, last?: string) =>
+  findProvider(providers, id || ((providers.find((provider) => provider.id === last && isOn(provider)) ?? providers.find(isOn))?.id ?? 'claude'));
 
 /** Whether the name of the agent does not say which provider it is. */
 export const needsName = (providers: Provider[], { engine, name }: Provider) =>
