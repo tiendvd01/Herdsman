@@ -44,7 +44,7 @@ export function WorkerStrip({ sessionId, workers }: { sessionId: string; workers
   return (
     <section aria-label="Active workers" className={`${COLUMN} pb-2 appear`}>
       {/* In a thread that is not on view the system would still draw the glass. */}
-      <div className="glass in-[.invisible]:before:hidden overflow-clip rounded-2xl">
+      <div className="glass overflow-clip rounded-2xl">
         <div className="flex h-9 items-center justify-between px-3">
           <span className="text-sm font-semibold">Workers</span>
           <span className="text-xs text-muted-foreground">{active.length} / {WORKER_LIMIT} active</span>

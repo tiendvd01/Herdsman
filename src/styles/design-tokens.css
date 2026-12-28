@@ -95,6 +95,10 @@
   .tile .glass::after {
     box-shadow: none;
   }
+  /* System glass still shows in a part that is invisible or has no opacity. */
+  :is(.invisible, #start-screen:not([data-leaves]) ~ #root) :is(.glass, .tile)::before {
+    display: none;
+  }
   @media (prefers-reduced-transparency: reduce) {
     :is(.glass, .tile, .tile .glass)::before {
       background: var(--background);

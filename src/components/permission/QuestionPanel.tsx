@@ -12,7 +12,7 @@ import type { AnswersInProgress } from './useAnswers';
 
 /** The glass of a card that waits for the user, with a rim and a faint light in the colour for that. It needs a radius.
  * In a thread that is not on view the system would still draw the glass, so it goes there. */
-export const waitingGlass = 'glass in-[.invisible]:before:hidden before:bg-radial-[420px_130px_at_2rem_1.5rem] before:from-attention/15 before:to-transparent after:inset-ring after:inset-ring-attention/45';
+export const waitingGlass = 'glass before:bg-radial-[420px_130px_at_2rem_1.5rem] before:from-attention/15 before:to-transparent after:inset-ring after:inset-ring-attention/45';
 
 /** For a quiet button on a yellow band. */
 export const onBand = 'text-current hover:bg-current/10 hover:text-current active:bg-current/20 focus-visible:ring-current focus-visible:ring-offset-0';

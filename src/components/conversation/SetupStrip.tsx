@@ -28,7 +28,7 @@ export function SetupStrip({ session, visible }: { session: Session; visible: bo
   return (
     <section aria-label="Worktree setup" className={`${COLUMN} pb-2 appear`}>
       {/* In a thread that is not on view the system would still draw the glass. */}
-      <ul className="glass in-[.invisible]:before:hidden divide-y divide-border rounded-2xl">
+      <ul className="glass divide-y divide-border rounded-2xl">
         {setups.map((terminal) => {
           const code = terminal.labels?.['herdsman.exit'];
           return (
