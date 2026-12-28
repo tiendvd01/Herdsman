@@ -21,9 +21,9 @@ colors:
   surface-tint: '#0061d3'
   primary: '#0061d3'
   on-primary: '#ffffff'
-  primary-container: '#1f86f5'
+  primary-container: '#1a7de8'
   on-primary-container: '#ffffff'
-  inverse-primary: '#6bbcff'
+  inverse-primary: '#85c9ff'
   secondary: '#565658'
   on-secondary: '#ffffff'
   secondary-container: '#e3e3e5'
@@ -131,10 +131,10 @@ The colors are the system colors of macOS 26, read with `NSColor`:
 
 | State | Fill, dark / light | Text, dark / light |
 | --- | --- | --- |
-| Works | #0091ff / #0088ff | #6bbcff / #0060c2 |
+| Works | #0091ff / #0088ff | #85c9ff / #0060c2 |
 | Waits for the user | #ffd600 / #ffcc00 | #ffd600 / #7a5600 |
-| Done, passed, connected | #30d158 / #34c759 | #4fdc72 / #0f6428 |
-| Failed, deletes | #ff4245 / #ff383c | #ff8587 / #b01016 |
+| Done, passed, connected | #30d158 / #34c759 | #6be38a / #0f6428 |
+| Failed, deletes | #ff4245 / #ff383c | #ffa0a2 / #b01016 |
 | Merged | purple | #e26bf5 / #9b1fb8 |
 
 ### Fills

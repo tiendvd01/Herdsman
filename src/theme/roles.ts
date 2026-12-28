@@ -68,7 +68,7 @@ export const ROLES: Role[] = [
   { key: 'secondary_foreground', cssVar: '--secondary-foreground', tailwind: true, derive: (_b, c) => c('foreground') },
   // Where the user is: the selected row, tab or view.
   { key: 'selected', cssVar: '--selected', tailwind: true, derive: ink(0.14, 0.12) },
-  { key: 'muted_foreground', cssVar: '--muted-foreground', tailwind: true, derive: (b) => mix(b.background, b.foreground, b.dark ? 72 : 74) },
+  { key: 'muted_foreground', cssVar: '--muted-foreground', tailwind: true, derive: (b) => mix(b.background, b.foreground, 76) },
   { key: 'border', cssVar: '--border', tailwind: true, derive: ink(0.1, 0.1) },
   // A recess in the glass, for code and logs.
   { key: 'code', cssVar: '--code', tailwind: true, derive: (b) => withAlpha('#000000', b.dark ? 0.2 : 0.045) },
@@ -91,10 +91,10 @@ export const ROLES: Role[] = [
   { key: 'attention_foreground', cssVar: '--attention-foreground', tailwind: true, derive: (_b, c) => readable(c('attention')) },
   { key: 'failed', cssVar: '--failed', tailwind: true, derive: system(1, '#ff4245', '#ff383c') },
   { key: 'failed_foreground', cssVar: '--failed-foreground', tailwind: true, derive: (_b, c) => readable(c('failed')) },
-  { key: 'working', cssVar: '--st-working', tailwind: true, derive: system(4, '#6bbcff', '#0060c2') },
+  { key: 'working', cssVar: '--st-working', tailwind: true, derive: system(4, '#85c9ff', '#0060c2') },
   { key: 'blocked', cssVar: '--st-blocked', tailwind: true, derive: system(3, '#ffd600', '#7a5600') },
-  { key: 'error', cssVar: '--st-error', tailwind: true, derive: system(1, '#ff8587', '#b01016') },
-  { key: 'done', cssVar: '--st-done', tailwind: true, derive: system(2, '#4fdc72', '#0f6428') },
+  { key: 'error', cssVar: '--st-error', tailwind: true, derive: system(1, '#ffa0a2', '#b01016') },
+  { key: 'done', cssVar: '--st-done', tailwind: true, derive: system(2, '#6be38a', '#0f6428') },
   { key: 'idle', cssVar: '--st-idle', tailwind: true, derive: ink(0.2, 0.22) },
   { key: 'warn_icon', cssVar: '--warn-icon', tailwind: true, derive: (_b, c) => c('blocked') },
   { key: 'chart_1', cssVar: '--chart-1', tailwind: true, derive: (b) => b.dark ? '#3ba7ff' : '#0088ff' },
