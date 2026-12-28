@@ -17,6 +17,14 @@ The screen of a project SHALL show one session at a time in its centre, without 
 - **WHEN** the user reads an earlier part of a session, opens another session of the project and returns
 - **THEN** the same part of the conversation is on view
 
+#### Scenario: Back from another project
+- **WHEN** the user reads an earlier part of a session, selects another project and returns
+- **THEN** the same part of the conversation is on view at once, without loading again
+
+#### Scenario: Long conversation opened
+- **WHEN** the user opens a session whose log takes a moment to read
+- **THEN** the conversation shows once it is read to its end, and not its earlier states before
+
 ### Requirement: Terminals belong to a folder
 Terminals SHALL open in the side panel only, and all sessions that work in the same folder SHALL share them. The terminals of a worktree SHALL end when the user closes the last session of the worktree, and the app SHALL say so before. Those of the project folder SHALL keep running when a session is closed.
 

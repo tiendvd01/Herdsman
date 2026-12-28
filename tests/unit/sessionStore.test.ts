@@ -392,9 +392,16 @@ it('acknowledges only the applied prefix, then fills a gap once per session', ()
   expect(store.applyEvents('reconnect', [message(1), message(3)], { sequenced: true })).toBe(1);
   expect(store.applyEvents('other', [message(1)], { sequenced: true })).toBe(1);
   expect(store.applyEvents('reconnect', [message(1), message(2), message(3)], { sequenced: true })).toBe(3);
+  // Nothing shows before the log is read to its end.
+  expect(useSessionStore.getState().sessions.reconnect).toMatchObject({ items: [], loaded: false });
+  store.applyEvents('reconnect', [], { synced: true });
+  store.applyEvents('other', [], { syncError: 'Reconnecting' });
   const views = useSessionStore.getState().sessions;
   expect(views.reconnect.items.map((item) => item.key)).toEqual(['1-user_message', '2-user_message', '3-user_message']);
   expect(views.other.items).toHaveLength(1);
+  // From then on each batch shows at once.
+  store.applyEvents('reconnect', [message(4)], { sequenced: true });
+  expect(useSessionStore.getState().sessions.reconnect.items).toHaveLength(4);
   store.release('reconnect');
   store.release('other');
 });

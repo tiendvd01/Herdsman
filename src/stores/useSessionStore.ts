@@ -551,6 +551,9 @@ export function transcriptFromEvents(events: AgentEvent[]) {
   return transcript;
 }
 
+/** Logs that are still read. Shown in parts, a conversation would run through all its old states before the present one. */
+const replays = new Map<string, SessionView>();
+
 export const useSessionStore = create<State>()(
   subscribeWithSelector(
     immer((set) => ({
@@ -569,7 +572,16 @@ export const useSessionStore = create<State>()(
       applyEvents: (sid, events, meta) => {
         let appliedSeq = 0;
         set((s) => {
-          const v = (s.sessions[sid] ??= empty());
+          const shown = (s.sessions[sid] ??= empty());
+          let replay = replays.get(sid);
+          if (meta?.synced || meta?.closed || meta?.error || meta?.syncError) {
+            if (replay) s.sessions[sid] = replay;
+            replays.delete(sid);
+            replay = undefined;
+          } else if (!replay && meta?.sequenced && !shown.loaded && !s.sendingPrompts[sid]) {
+            replays.set(sid, replay = empty());
+          }
+          const v = replay ?? s.sessions[sid];
           if (meta?.clearStreaming) {
             v.streaming = null;
             for (const child of Object.values(v.subagents ?? {})) child.streaming = null;
@@ -591,6 +603,7 @@ export const useSessionStore = create<State>()(
             )) delete s.sendingPrompts[sid];
           }
           appliedSeq = v.lastSeq;
+          if (replay) return;
           if (meta?.syncError) v.syncError = meta.syncError;
           if (meta?.synced || meta?.closed) v.synced = true;
           if (meta?.synced) {
@@ -608,14 +621,18 @@ export const useSessionStore = create<State>()(
         });
         return appliedSeq;
       },
-      reset: (sid) =>
+      reset: (sid) => {
+        replays.delete(sid);
         set((s) => {
           s.sessions[sid] = empty();
-        }),
-      release: (sid) =>
+        });
+      },
+      release: (sid) => {
+        replays.delete(sid);
         set((s) => {
           delete s.sessions[sid];
-        }),
+        });
+      },
     })),
   ),
 );

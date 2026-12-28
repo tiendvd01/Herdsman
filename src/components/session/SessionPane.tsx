@@ -10,7 +10,7 @@ import { ShortcutHint, Tooltip } from '@/components/ui/tooltip';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { withoutImageMarks } from '@/lib/imageMarks';
 import { effectiveShortcut, shortcutLabel, useShortcutBindings } from '@/lib/keyboardShortcuts';
-import { useSessionList, useWorktrees } from '@/lib/queries';
+import { useProjects, useSessionList, useWorktrees } from '@/lib/queries';
 import { sessionPlace, sessionTitle, useNewSessionChats, useSeen, useView } from '@/lib/sessions';
 import { toggleSidebar } from '@/lib/sidebarShortcuts';
 import type { Session } from '@/lib/types';
@@ -51,7 +51,7 @@ export function SessionPane({ visible = true }: { visible?: boolean }) {
       </header>
       <div className="flex min-h-0 flex-1 [--above:var(--spacing-panel-bar)]">
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-          {project && <Sessions key={project.id} onView={session ?? undefined} visible={visible} />}
+          {project && <Sessions projectId={project.id} onView={session ?? undefined} visible={visible} />}
           {project && session === null && <NewSessionChat project={project} visible={visible} />}
           {view === '' && (
             <div className="flex flex-1 flex-col items-center justify-center gap-1 p-8 text-center">
@@ -77,16 +77,22 @@ export function SessionPane({ visible = true }: { visible?: boolean }) {
   );
 }
 
-/** Sessions that were on view stay mounted while their project is selected, so that they keep their place in the conversation. */
-function Sessions({ onView, visible }: { onView?: Session; visible: boolean }) {
+/**
+ * Sessions that were on view stay mounted while their project is selected, so that they keep their place in the conversation.
+ * Of another open project only the one that the user returns to stays, and the others free their memory.
+ */
+function Sessions({ projectId, onView, visible }: { projectId: string; onView?: Session; visible: boolean }) {
   const { data: listed = [] } = useSessionList();
+  const { data: projects = [] } = useProjects();
+  const lastOnView = useUiStore((s) => s.sessionByProject);
   const [visited, setVisited] = useState<string[]>([]);
-  if (onView && !visited.includes(onView.id)) setVisited([...visited, onView.id]);
-  return visited.map((id) => {
+  const stays = ({ id, project_id, coordinator_id }: Session) =>
     // A worker can come on view in the side panel meanwhile, and a session has one view at a time.
-    const session = id === onView?.id ? onView : listed.find((session) => session.id === id && !session.coordinator_id);
-    return session && <SessionPanel key={id} session={session} onView={visible && session === onView} />;
-  });
+    !coordinator_id && (project_id === projectId || (lastOnView[project_id] === id && projects.some((project) => project.id === project_id)));
+  const mounted = visited.flatMap((id) => id === onView?.id ? onView : listed.filter((session) => session.id === id && stays(session)));
+  if (onView && !visited.includes(onView.id)) setVisited([...visited, onView.id]);
+  else if (mounted.length < visited.length) setVisited(mounted.map(({ id }) => id));
+  return mounted.map((session) => <SessionPanel key={session.id} session={session} onView={visible && session === onView} />);
 }
 
 function SessionPanel({ session, onView }: { session: Session; onView: boolean }) {

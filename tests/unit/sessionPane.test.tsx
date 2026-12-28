@@ -135,8 +135,14 @@ it('keeps the sessions that were on view mounted, but out of reach', async () =>
   expect(sent('session_open').map(({ args }) => args.id)).toEqual(['s1', 's2']);
   expect(sent('session_close_view')).toEqual([]);
 
+  // Another project: the session that the user returns to stays, the other one is freed.
   showSession('p2', null);
-  await waitFor(() => expect(sent('session_close_view').map(({ args }) => args.id)).toEqual(['s1', 's2']));
+  await waitFor(() => expect(sent('session_close_view').map(({ args }) => args.id)).toEqual(['s2']));
+  expect(first.closest('[inert]')).toBeTruthy();
+  showSession('p1', 's1');
+  expect(chat('Answer in s1')).toBe(first);
+  expect(first.closest('[inert]')).toBeNull();
+  expect(sent('session_open')).toHaveLength(2);
 });
 
 it('has seen a result once its session is on view in a window with the focus', async () => {
