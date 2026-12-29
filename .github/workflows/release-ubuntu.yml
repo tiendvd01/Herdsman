@@ -1,0 +1,77 @@
+name: Build Ubuntu release
+
+on:
+  push:
+    tags: ['v*']
+  # Builds, installs and starts the package, without a release.
+  pull_request:
+    paths:
+      - .github/workflows/release-ubuntu.yml
+      - scripts/install.sh
+      - scripts/prepare-sidecar.mjs
+      - src-tauri/**
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ubuntu-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bundle:
+    # The package runs on this Ubuntu and later ones, not on earlier ones.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '12.18.0'
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install the system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev xvfb imagemagick
+      - name: Take the version from the tag
+        if: github.event_name == 'push'
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::The tag must look like v1.2.3, not $GITHUB_REF_NAME"; exit 1; }
+          jq --arg version "${GITHUB_REF_NAME#v}" '.version = $version' src-tauri/tauri.conf.json > "$RUNNER_TEMP/tauri.conf.json"
+          mv "$RUNNER_TEMP/tauri.conf.json" src-tauri/tauri.conf.json
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm tauri build --bundles deb
+      - name: Install the package with the script
+        run: |
+          version=$(jq -r .version src-tauri/tauri.conf.json)
+          mkdir -p "$RUNNER_TEMP/releases/download/v$version"
+          cp src-tauri/target/release/bundle/deb/*.deb "$RUNNER_TEMP/releases/download/v$version/"
+          # Without the Node.js of this workflow, so that the script has to bring one.
+          env -i HOME="$HOME" PATH=/usr/bin:/bin HERDSMAN_VERSION="$version" HERDSMAN_RELEASES_URL="file://$RUNNER_TEMP/releases" sh scripts/install.sh
+      - name: Start the installed app
+        run: |
+          data=$HOME/.local/share/app.herdsman
+          "$data/runtimes/node/bin/node" -e 'import("/usr/lib/Herdsman/sidecar/src/providers/claude/engine.mjs")'
+          "$data/runtimes/hc/hc" --version
+          # GTK waits 25 seconds for a desktop on the bus of the runner. kill fails when the app has already ended.
+          env -i HOME="$HOME" PATH=/usr/bin:/bin SHOT="$RUNNER_TEMP/start.png" dbus-run-session -- xvfb-run -a -s '-screen 0 1440x900x24' \
+            sh -ec 'herdsman & sleep 20; import -window root "$SHOT"; kill $!'
+          test -f "$data/herdsman.db"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: herdsman-ubuntu
+          path: |
+            src-tauri/target/release/bundle/deb/*.deb
+            ${{ runner.temp }}/start.png
+      # The macOS workflow of the same tag makes the draft. Two workflows that make it could make two.
+      - name: Add the package to the draft release
+        if: github.event_name == 'push'
+        timeout-minutes: 40
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          until gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; do sleep 30; done
+          gh release upload "$GITHUB_REF_NAME" src-tauri/target/release/bundle/deb/*.deb --clobber

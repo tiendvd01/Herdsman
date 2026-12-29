@@ -3,13 +3,13 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
-if (process.platform !== 'darwin') process.exit(0);
+if (!['darwin', 'linux'].includes(process.platform)) process.exit(0);
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const target = path.join(root, 'src-tauri/target');
 const arch = process.env.TAURI_ENV_ARCH ?? process.arch;
 const nodeArch = { aarch64: 'arm64', arm64: 'arm64', x86_64: 'x64', x64: 'x64' }[arch];
-if (!nodeArch) throw new Error(`Unsupported macOS installer architecture: ${arch}`);
+if (!nodeArch) throw new Error(`Unsupported installer architecture: ${arch}`);
 
 mkdirSync(target, { recursive: true });
 const staging = mkdtempSync(path.join(target, 'installer-'));

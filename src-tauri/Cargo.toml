@@ -30,10 +30,12 @@ thiserror = "2"
 parking_lot = "0.12"
 
 tempfile = "3"
+# The same crate that Tauri finds its data folder with.
+dirs = "7"
 portable-pty = "0.9"
 shell-words = "1"
-# MCP secrets in Keychain
-keyring = { version = "3", features = ["apple-native"] }
+# Secrets in the Keychain, on Linux in the Secret Service: without a store keyring keeps them in memory only.
+keyring = { version = "3", features = ["apple-native", "sync-secret-service", "crypto-rust"] }
 sysinfo = { version = "0.39", default-features = false, features = ["system", "disk"] }
 
 # list installed font families for Settings → Appearance.
