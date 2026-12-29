@@ -86,7 +86,7 @@ test('Claude uses the inherited model before submitting the first prompt', { tim
   assert.equal(s.events.find((event) => event.type === 'turn_end').model, 'claude-sonnet');
 });
 
-test('Claude gets the instructions of Herdsman, and may use every tool of it but those that make a worktree', async (t) => {
+test('Claude gets the instructions of Herdsman, and may use every tool of it but those that make a worktree or give work to a worker', async (t) => {
   const herdsmanMcp = { command: 'node', args: [] };
   const tools = ['worker_list', 'worker_progress', 'worker_done', 'show_message', 'show_page'].map((name) => `mcp__herdsman__${name}`);
   for (const resumeId of [undefined, 'saved-session']) {

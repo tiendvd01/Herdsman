@@ -129,6 +129,39 @@ The system SHALL tell each worker to end its task with a report in every case, a
 - **WHEN** the sandbox of a worker blocks a command that its task needs, such as a Git commit
 - **THEN** its instructions tell it to ask for approval of that command before it reports a failure
 
+### Requirement: The agent can send a follow-up to a worker
+The system SHALL let the agent of a coordinator send a message to a worker of its own session, also after the worker has reported. A worker that has ended SHALL go on in its own session and worktree, count as active again, and end with a new report that takes the place of the earlier one. When the message cannot be delivered, the worker SHALL stay as it was, and the agent SHALL be told the reason. Whether the user is asked first SHALL follow the permission mode, as for starting a worker.
+
+#### Scenario: Worker is in a turn
+- **WHEN** the agent sends a message to a worker that is in a turn
+- **THEN** the worker gets it when that turn ends
+- **AND** a report that the worker makes before it is refused, with the reason that a message waits for it
+
+#### Scenario: Worker has reported
+- **WHEN** the agent has read the outcome of a worker and sends it a message
+- **THEN** the worker goes on with its conversation, and an agent that went to sleep is woken for it
+- **AND** the coordinator is woken again when the worker ends again
+
+#### Scenario: Outcome was not read
+- **WHEN** the agent sends a message to a worker that has ended and whose outcome it has not read
+- **THEN** the message is refused, and the agent is told to read the outcome first
+
+#### Scenario: Ten workers are active
+- **WHEN** ten workers of a session are active and its agent sends a message to one that has ended
+- **THEN** the message is refused with the reason
+
+#### Scenario: User ended the worker
+- **WHEN** the user stopped the worker, ended its agent, settled its session or deleted its worktree
+- **THEN** the message is refused with the reason, and no agent is started
+
+#### Scenario: Worker of another session
+- **WHEN** an agent sends a message to a worker that its session did not start
+- **THEN** the message is refused
+
+#### Scenario: User reads the conversation of the worker
+- **WHEN** the user views a worker that got a message from its coordinator
+- **THEN** the message is labelled as sent by Herdsman, and does not offer to edit it
+
 ### Requirement: Coordinator is woken when a worker ends
 The system SHALL send a message to the coordinator's agent when one of its workers reports a result, fails or is stopped, so that the agent continues without the user prompting it. A worker that only waits for the user MUST NOT cause such a message.
 
@@ -158,7 +191,7 @@ The system SHALL send a message to the coordinator's agent when one of its worke
 - **THEN** its coordinator is not woken
 
 ### Requirement: Each outcome wakes the coordinator at most once
-The system SHALL wake a coordinator at most once for each worker, and MUST NOT wake it for an outcome that its agent has already read.
+The system SHALL wake a coordinator at most once for each outcome of a worker, and MUST NOT wake it for an outcome that its agent has already read. The outcome after a follow-up SHALL count as a new one.
 
 #### Scenario: Agent has already read the outcome
 - **WHEN** the coordinator's agent reads a worker's outcome during the turn in which the worker ended

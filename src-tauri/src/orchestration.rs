@@ -1,6 +1,6 @@
 //! Supervised local workers. The coordinator session owns the run and its durable reports.
 use crate::commands::{
-    sessions::{create_session, stop_runtime, Place},
+    sessions::{self, create_session, stop_runtime, Place},
     St,
 };
 use crate::error::{AppError, AppResult};
@@ -37,6 +37,8 @@ const COLUMNS: &str = "id, worker_session_id, title, spec, engine, branch,
     result, created_at, started_at, finished_at";
 
 const EXITED: &str = "Worker exited before reporting a result.";
+const UNCONFIRMED: &str = "Prompt delivery is unconfirmed. Open the worker to check its chat.";
+const MAX_ACTIVE: i64 = 10;
 
 fn worker_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Worker> {
     Ok(Worker {
@@ -361,8 +363,9 @@ async fn wake_coordinators(st: &AppState) -> AppResult<()> {
             unreachable.push(coordinator);
             continue;
         }
+        // A message to the worker can have taken this outcome back meanwhile, and the next one is new.
         let queued = st.db.lock().execute(
-            "UPDATE worker_dispatches SET wake = 'queued' WHERE id = ?1 AND wake IS NOT 'read'",
+            "UPDATE worker_dispatches SET wake = 'queued' WHERE id = ?1 AND wake IS NOT 'read' AND finished_at IS NOT NULL",
             [&id],
         )?;
         if queued == 0 {
@@ -405,7 +408,7 @@ async fn next_wake(
             continue;
         }
         let command = json!({
-            "cmd": "queue_prompt", "id": prompt_id(&id)?, "source": "worker",
+            "cmd": "queue_prompt", "id": wake_id(&db, &id)?, "source": "worker",
             "text": format!("[Herdsman] Worker \"{title}\" has ended. Read its outcome with worker_list, then continue toward the user's goal."),
             "reasoning_effort": row.get::<_, Option<String>>(4)?,
         });
@@ -414,9 +417,20 @@ async fn next_wake(
     Ok(None)
 }
 
+/// The ID of the message about the outcome of this dispatch. The queue of the coordinator takes each ID once, so the outcome after a follow-up has another one.
+fn wake_id(db: &Connection, dispatch_id: &str) -> AppResult<String> {
+    let id: String = db.query_row(
+        "SELECT coalesce(follow_up, id) FROM worker_dispatches WHERE id = ?1",
+        [dispatch_id],
+        |row| row.get(0),
+    )?;
+    prompt_id(&id)
+}
+
 /// Take a message whose outcome is known back out of the queue. It may be delivered already.
 async fn cancel_wake(st: &AppState, coordinator: &str, dispatch_id: &str) {
-    if let Ok(id) = prompt_id(dispatch_id) {
+    let id = wake_id(&st.db.lock(), dispatch_id);
+    if let Ok(id) = id {
         let command = json!({ "cmd": "cancel_queued_prompt", "id": id });
         let _ = agent::command(st, coordinator, command).await;
     }
@@ -460,9 +474,9 @@ fn reserve(db: &Connection, coordinator: &str, input: &StartInput) -> AppResult<
          SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, 'starting', ?8
          WHERE NOT EXISTS (SELECT 1 FROM worker_dispatches WHERE worker_session_id = ?2)
            AND (SELECT count(*) FROM worker_dispatches
-                WHERE coordinator_session_id = ?2 AND state IN ('starting', 'delivering', 'running')) < 10
+                WHERE coordinator_session_id = ?2 AND state IN ('starting', 'delivering', 'running')) < ?9
          ON CONFLICT(coordinator_session_id, request_id) DO NOTHING",
-        params![id, coordinator, input.request_id, input.title, input.spec, input.engine, branch, store::now_ms()],
+        params![id, coordinator, input.request_id, input.title, input.spec, input.engine, branch, store::now_ms(), MAX_ACTIVE],
     )?;
     if inserted == 1 {
         return Ok((get(db, &id)?, true));
@@ -564,23 +578,13 @@ async fn deliver(st: &AppState, worker: &Worker, session_id: &str) -> AppResult<
         worker.id, worker.title, worker.spec,
     );
     let command = json!({ "cmd": "queue_prompt", "id": prompt_id(&worker.id)?, "text": prompt });
-    // The sidecar persists the queue ID before acknowledging, so retrying a lost reply is safe.
-    if let Err(error) = agent::command(st, session_id, command.clone()).await {
-        if !uncertain_delivery(&error) {
-            return Err(error);
-        }
-        if let Err(error) = agent::command(st, session_id, command).await {
-            if !uncertain_delivery(&error) {
-                return Err(error);
-            }
-            st.db.lock().execute(
-                "UPDATE worker_dispatches SET note = 'Prompt delivery is unconfirmed. Open the worker to check its chat.'
-                 WHERE id = ?1 AND state = 'delivering' AND note IS NULL",
-                [&worker.id],
-            )?;
-            changed(st);
-            return Ok(());
-        }
+    if !queue(st, session_id, command).await? {
+        st.db.lock().execute(
+            "UPDATE worker_dispatches SET note = ?2 WHERE id = ?1 AND state = 'delivering' AND note IS NULL",
+            [&worker.id, UNCONFIRMED],
+        )?;
+        changed(st);
+        return Ok(());
     }
     st.db.lock().execute(
         "UPDATE worker_dispatches SET state = 'running', started_at = coalesce(started_at, ?2)
@@ -591,8 +595,110 @@ async fn deliver(st: &AppState, worker: &Worker, session_id: &str) -> AppResult<
     Ok(())
 }
 
-fn uncertain_delivery(error: &AppError) -> bool {
-    matches!(error.code.as_str(), "timeout" | "io" | "sidecar_closed")
+/// Puts a message in the queue of a worker. False when it is not known whether it arrived.
+async fn queue(st: &AppState, session_id: &str, command: Value) -> AppResult<bool> {
+    // The sidecar persists the queue ID before acknowledging, so retrying a lost reply is safe.
+    for _ in 0..2 {
+        match sessions::deliver(st, session_id, command.clone()).await {
+            Ok(_) => return Ok(true),
+            Err(error) if matches!(error.code.as_str(), "timeout" | "io" | "sidecar_closed") => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(false)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FollowUp {
+    dispatch_id: String,
+    message: String,
+}
+
+/// Gives a worker a message of its coordinator. One that has ended goes on in its thread as an active worker, and reports again.
+async fn follow_up(st: &AppState, coordinator: &str, input: &FollowUp) -> AppResult<Worker> {
+    let message = validated_text(&input.message, 4000)?;
+    let refused = |message: &str| Err(AppError::new("worker_unavailable", message));
+    const STOPPED: &str = "The user stopped this worker. Start a new one only if they ask for it.";
+    let (worker, session) = {
+        let db = st.db.lock();
+        let found = db
+            .query_row(
+                &format!("SELECT {COLUMNS}, wake IS 'read' FROM worker_dispatches WHERE id = ?1 AND coordinator_session_id = ?2"),
+                params![input.dispatch_id, coordinator],
+                |row| Ok((worker_row(row)?, row.get::<_, bool>(12)?)),
+            )
+            .optional()?;
+        let Some((worker, read)) = found else {
+            return refused("This thread has no worker with this dispatch ID. The tool worker_list has the IDs.");
+        };
+        let ended = worker.finished_at.is_some();
+        if worker.state == "stopped" {
+            return refused(STOPPED);
+        }
+        // A note says that the task may have arrived.
+        if worker.state == "starting" || (worker.state == "delivering" && worker.note.is_none()) {
+            return refused("This worker is still being set up and does not have its task yet. Send the message once its state is running.");
+        }
+        if ended && !read {
+            return refused("This worker has ended. Read its outcome with worker_list, then send the message again if it still applies.");
+        }
+        let active: i64 = db.query_row(
+            "SELECT count(*) FROM worker_dispatches WHERE coordinator_session_id = ?1 AND state IN ('starting', 'delivering', 'running')",
+            [coordinator],
+            |row| row.get(0),
+        )?;
+        if ended && active >= MAX_ACTIVE {
+            return Err(AppError::new("worker_limit", "Ten workers are active. Send the message once one of them has ended."));
+        }
+        let session = worker.worker_session_id.as_ref().map(|id| store::session_get(&db, id)).transpose()?;
+        // One that failed before it had its task has no start.
+        let Some(session) = session.filter(|session| !session.folder_missing && !(ended && worker.started_at.is_none())) else {
+            return refused("This worker has no thread, worktree or task to go on with. Start a new one.");
+        };
+        (worker, session)
+    };
+    let live = {
+        let terminals = st.terminals.lock();
+        let terminal = session.hc_terminal.as_ref().and_then(|address| terminals.get(address));
+        terminal.is_some_and(|terminal| terminal.state == "live")
+    };
+    if !live {
+        // An agent that the user ended, or whose thread they settled, is not asleep and waits for them.
+        if !session.listed || !agent::asleep_in_log(&st.session_dir(&session.id).join("events.ndjson")) {
+            return refused("The agent of this worker is not running. Ask the user to resume its thread, or start a new worker.");
+        }
+        sessions::resume_session(st, &session.id).await?;
+    }
+    let id = store::new_id();
+    let command = json!({
+        "cmd": "queue_prompt", "id": prompt_id(&id)?, "source": "worker", "reasoning_effort": session.reasoning_effort,
+        "text": format!(
+            "[Herdsman] The agent that gave you your task sends the message below. The rules of your task still apply. When you have done what it asks, \
+             finish by calling worker_done with dispatch_id {:?}, also if you have reported before. Your new report takes the place of the earlier one.\n\n{message}",
+            worker.id,
+        ),
+    });
+    let confirmed = queue(st, &session.id, command).await?;
+    // Only now, so that a message that did not arrive changes nothing. A report that came in just before the message is taken back too.
+    let updated = st.db.lock().execute(
+        "UPDATE worker_dispatches SET state = 'running', follow_up = ?2, started_at = coalesce(started_at, ?3), result = NULL, finished_at = NULL, wake = NULL,
+           note = CASE WHEN ?4 IS NOT NULL THEN ?4 WHEN finished_at IS NULL THEN note END
+         WHERE id = ?1 AND stopped_at IS NULL",
+        params![worker.id, id, store::now_ms(), (!confirmed).then_some(UNCONFIRMED)],
+    )?;
+    if updated == 0 {
+        return refused(STOPPED);
+    }
+    changed(st);
+    get(&st.db.lock(), &worker.id)
+}
+
+/// Whether a message of the coordinator still waits in the queue of this worker. A report would close the dispatch before it.
+fn follow_up_waits(queue: &Path) -> bool {
+    let queue: Value = std::fs::read(queue).ok().and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default();
+    let entries = queue["entries"].as_array();
+    entries.is_some_and(|entries| entries.iter().any(|entry| entry["source"] == "worker" && entry["state"] == "waiting"))
 }
 
 fn fail(st: &AppState, id: &str, error: AppError) {
@@ -697,6 +803,23 @@ struct ListInput {
     wait_for: Option<String>,
 }
 
+/// Whether the agent of this thread may give work to workers.
+fn may_delegate(session: &Session) -> AppResult<()> {
+    if session.side_of.is_some() {
+        return Err(AppError::new(
+            "side_chat",
+            "A side chat cannot start workers. The user can ask for one in the main chat.",
+        ));
+    }
+    if session.engine == "codex" && session.permission_mode == "ask" {
+        return Err(AppError::new(
+            "read_only",
+            "Choose a writable permission mode in Herdsman to delegate work.",
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) async fn call(
     st: &Arc<AppState>,
     session: Session,
@@ -705,18 +828,7 @@ pub(crate) async fn call(
 ) -> AppResult<Value> {
     match method {
         "worker_start" => {
-            if session.side_of.is_some() {
-                return Err(AppError::new(
-                    "side_chat",
-                    "A side chat cannot start workers. The user can ask for one in the main chat.",
-                ));
-            }
-            if session.engine == "codex" && session.permission_mode == "ask" {
-                return Err(AppError::new(
-                    "read_only",
-                    "Choose a writable permission mode in Herdsman to delegate work.",
-                ));
-            }
+            may_delegate(&session)?;
             let mut input: StartInput = serde_json::from_value(args)?;
             input.request_id = validated_text(&input.request_id, 100)?.to_owned();
             input.title = validated_text(&input.title, 100)?.to_owned();
@@ -791,6 +903,11 @@ pub(crate) async fn call(
                 waited = true;
             }
         }
+        "worker_message" => {
+            may_delegate(&session)?;
+            let worker = follow_up(st, &session.id, &serde_json::from_value(args)?).await?;
+            Ok(serde_json::to_value(worker)?)
+        }
         "worker_progress" => {
             let input: Progress = serde_json::from_value(args)?;
             let note = validated_text(&input.note, 500)?;
@@ -810,6 +927,12 @@ pub(crate) async fn call(
         }
         "worker_done" => {
             let input: Report = serde_json::from_value(args)?;
+            if follow_up_waits(&st.session_dir(&session.id).join("prompt-queue.json")) {
+                return Err(AppError::new(
+                    "follow_up_waiting",
+                    "A message from the agent that gave you your task waits for you. End this turn without a report. You get the message next, and report after it.",
+                ));
+            }
             let worker = report(&st.db.lock(), &session.id, &input)?;
             changed(st);
             Ok(serde_json::to_value(worker)?)
@@ -1576,6 +1699,175 @@ mod tests {
                 "{end}"
             );
             assert_eq!(wake(&st, &worker).as_deref(), Some("queued"), "{end}");
+        }
+    }
+
+    async fn message(st: &Arc<AppState>, coordinator: &Session, id: &str) -> AppResult<Value> {
+        let args = json!({ "dispatch_id": id, "message": "Check the links too." });
+        call(st, coordinator.clone(), "worker_message", args).await
+    }
+
+    #[tokio::test]
+    async fn a_worker_that_has_ended_goes_on_and_wakes_its_coordinator_again() {
+        let dir = socket_dir();
+        let (st, coordinator, session, worker, agent) = running_coordinator(dir.path());
+        let commands = accept_all(agent, &coordinator.id);
+        let worker_commands = accept_all(listen(&st, &session.id), &session.id);
+        {
+            let db = st.db.lock();
+            store::session_set_terminal(&db, &session.id, Some("worker")).unwrap();
+            db.execute("UPDATE sessions SET reasoning_effort = 'low' WHERE id = ?1", [&session.id]).unwrap();
+            db.execute("UPDATE worker_dispatches SET note = 'Half done'", []).unwrap();
+        }
+        set_terminal(&st, "worker", json!({ "state": "live" }));
+        finish(&st, &session, &worker);
+        wake_coordinators(&st).await.unwrap();
+        let refused = message(&st, &coordinator, &worker.id).await.unwrap_err();
+        assert!(refused.message.contains("Read its outcome"), "{}", refused.message);
+        assert_eq!(get(&st.db.lock(), &worker.id).unwrap().state, "succeeded");
+
+        read_outcomes(&st, &coordinator).await;
+        let again = message(&st, &coordinator, &worker.id).await.unwrap();
+        assert_eq!(
+            (&again["state"], &again["result"], &again["finished_at"], &again["note"], &again["started_at"]),
+            (&json!("running"), &Value::Null, &Value::Null, &Value::Null, &json!(1))
+        );
+        let sent_to_worker = worker_commands.lock()[0].clone();
+        assert_eq!((&sent_to_worker["source"], &sent_to_worker["reasoning_effort"]), (&json!("worker"), &json!("low")));
+        let text = sent_to_worker["text"].as_str().unwrap();
+        assert!(text.contains(&format!("worker_done with dispatch_id {:?}", worker.id)) && text.ends_with("\n\nCheck the links too."), "{text}");
+        wake_coordinators(&st).await.unwrap();
+        assert_eq!(sent(&commands, "queue_prompt"), [message_id(&worker)], "nothing has ended since");
+
+        finish(&st, &session, &worker);
+        wake_coordinators(&st).await.unwrap();
+        // The queue of the coordinator drops an ID that it had before.
+        assert_eq!(sent(&commands, "queue_prompt"), [message_id(&worker), sent_to_worker["id"].clone()]);
+    }
+
+    #[tokio::test]
+    async fn a_running_worker_reports_after_the_message_that_waits_for_it() {
+        let dir = socket_dir();
+        let (st, _, session, worker) = running_worker(dir.path());
+        let st = Arc::new(st);
+        let coordinator = Session { permission_mode: "auto".into(), ..coordinator(&st.db.lock(), &session.id).unwrap().unwrap() };
+        let commands = accept_all(listen(&st, &session.id), &session.id);
+        store::session_set_terminal(&st.db.lock(), &session.id, Some("worker")).unwrap();
+        set_terminal(&st, "worker", json!({ "state": "live" }));
+        assert_eq!(message(&st, &coordinator, &worker.id).await.unwrap()["state"], "running");
+        assert_eq!(sent(&commands, "queue_prompt").len(), 1);
+
+        let queue = st.session_dir(&session.id).join("prompt-queue.json");
+        std::fs::create_dir_all(queue.parent().unwrap()).unwrap();
+        let done = json!({ "dispatch_id": worker.id, "outcome": "succeeded", "summary": "Done." });
+        for (source, state, refused) in [("worker", "waiting", true), ("app", "waiting", false), ("worker", "dispatching", false)] {
+            st.db.lock().execute("UPDATE worker_dispatches SET state = 'running'", []).unwrap();
+            std::fs::write(&queue, json!({ "entries": [{ "source": source, "state": state }] }).to_string()).unwrap();
+            let report = call(&st, session.clone(), "worker_done", done.clone()).await;
+            assert_eq!(report.is_err_and(|error| error.code == "follow_up_waiting"), refused, "{source} {state}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_message_that_a_worker_cannot_get_changes_nothing() {
+        let dir = socket_dir();
+        let (st, coordinator, session, worker) = running_worker(dir.path());
+        let st = Arc::new(st);
+        let refused = |update: &'static str, reason: &'static str| {
+            let (st, coordinator, id) = (st.clone(), coordinator.clone(), worker.id.clone());
+            async move {
+                st.db.lock().execute(update, []).unwrap();
+                let before = serde_json::to_value(get(&st.db.lock(), &id).unwrap()).unwrap();
+                let error = message(&st, &coordinator, &id).await.unwrap_err();
+                assert!(error.message.contains(reason), "{update}: {}", error.message);
+                assert_eq!(serde_json::to_value(get(&st.db.lock(), &id).unwrap()).unwrap(), before);
+            }
+        };
+        assert!(message(&st, &session, &worker.id).await.unwrap_err().message.contains("no worker with this dispatch ID"));
+        let read_only = Session { permission_mode: "ask".into(), ..coordinator.clone() };
+        assert_eq!(message(&st, &read_only, &worker.id).await.unwrap_err().code, "read_only");
+        // The user ended its agent, or hc has lost it.
+        refused("UPDATE worker_dispatches SET state = 'running'", "is not running").await;
+        refused("UPDATE worker_dispatches SET state = 'starting'", "being set up").await;
+        refused("UPDATE worker_dispatches SET state = 'delivering'", "being set up").await;
+        for key in 0..MAX_ACTIVE {
+            reserve(&st.db.lock(), &coordinator.id, &input(&key.to_string(), "codex")).ok();
+        }
+        reserve(&st.db.lock(), &coordinator.id, &input("eleventh", "codex")).unwrap_err();
+        let end = "UPDATE worker_dispatches SET state = 'succeeded', result = 'Done.', finished_at = 1, wake = 'read' WHERE request_id = 'first'";
+        st.db.lock().execute(end, []).unwrap();
+        reserve(&st.db.lock(), &coordinator.id, &input("last", "codex")).unwrap();
+        refused(end, "Ten workers").await;
+        st.db.lock().execute("DELETE FROM worker_dispatches WHERE request_id != 'first'", []).unwrap();
+        refused("UPDATE worker_dispatches SET started_at = NULL", "Start a new one").await;
+        refused("UPDATE worker_dispatches SET started_at = 1, stopped_at = 1", "The user stopped").await;
+    }
+
+    /// The real agent process: a worker that went to sleep after its report wakes for a message, one that the user ended does not.
+    #[tokio::test]
+    async fn a_sleeping_worker_wakes_for_a_message_and_an_ended_one_does_not() {
+        let node = std::env::var("HERDSMAN_NODE").ok().map(std::path::PathBuf::from).or_else(|| crate::hc::which_in_login_shell("node"));
+        let (Some(hc), Some(node)) = (crate::hc::find_hc(), node) else {
+            eprintln!("skipped: hc or node unavailable");
+            return;
+        };
+        let tmp = socket_dir();
+        let work = tmp.path().join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        let sidecar = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../sidecar/src/index.mjs").canonicalize().unwrap();
+        let st = Arc::new(AppState::new(
+            Box::new(|_, _| {}), store::open_memory().unwrap(), tmp.path().join("data"), Some(crate::hc::Hc { bin: hc }), Some(node), sidecar,
+        ));
+        let project = store::project_add(&st.db.lock(), "demo", work.to_str().unwrap()).unwrap();
+        let coordinator = store::session_insert(&st.db.lock(), &Folder::project(&project), "codex", "auto", Some("Coordinator")).unwrap();
+        let mut workers = Vec::new();
+        for end in ["sleep", "stop", "settle"] {
+            let place = crate::commands::Place::Project;
+            let session = crate::commands::create_session(&st, &project.id, place, "echo", Some("ask"), Some(end), None).await.unwrap();
+            let (worker, _) = reserve(&st.db.lock(), &coordinator.id, &input(end, "codex")).unwrap();
+            st.db.lock().execute(
+                "UPDATE worker_dispatches SET worker_session_id = ?2, state = 'succeeded', result = 'Done.', started_at = 1, finished_at = 2, wake = 'read' WHERE id = ?1",
+                [&worker.id, &session.id],
+            ).unwrap();
+            match end {
+                "sleep" => {}
+                "stop" => crate::commands::stop_session_runtime(&st, &session, None).await.map(|_| ()).unwrap(),
+                _ => crate::commands::close_session(&st, &session.id, Default::default()).await.map(|_| ()).unwrap(),
+            }
+            workers.push((session, worker));
+        }
+        let slept = crate::session_sleep::sleep_idle(&st, Duration::ZERO).await.unwrap();
+        // In the app the hc watcher keeps this map; here the live list stands in for it.
+        let live = st.hc().unwrap().list(&[], false).await.unwrap();
+        *st.terminals.lock() = live.into_iter().map(|terminal| (terminal.address.clone(), terminal)).collect();
+        let mut results = Vec::new();
+        for (_, worker) in &workers {
+            results.push(message(&st, &coordinator, &worker.id).await);
+        }
+        let (session, worker) = &workers[0];
+        let mut answered = false;
+        for _ in 0..50 {
+            let log = std::fs::read_to_string(st.session_dir(&session.id).join("events.ndjson")).unwrap_or_default();
+            answered = log.lines().any(|line| line.contains("Check the links too.") && line.contains("\"assistant_message\""));
+            if answered {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        for (session, _) in &workers {
+            let address = store::session_get(&st.db.lock(), &session.id).unwrap().hc_terminal;
+            if let Some(address) = address {
+                let _ = st.hc().unwrap().kill(&address).await;
+                let _ = st.hc().unwrap().rm(&address).await;
+            }
+        }
+        assert_eq!(slept, [session.id.clone()]);
+        assert_eq!(results[0].as_ref().unwrap()["state"], "running");
+        assert!(answered, "the worker answers the message");
+        assert_eq!(get(&st.db.lock(), &worker.id).unwrap().state, "running");
+        for (result, (_, worker)) in results.iter().zip(&workers).skip(1) {
+            assert!(result.as_ref().unwrap_err().message.contains("is not running"));
+            assert_eq!(get(&st.db.lock(), &worker.id).unwrap().state, "succeeded");
         }
     }
 

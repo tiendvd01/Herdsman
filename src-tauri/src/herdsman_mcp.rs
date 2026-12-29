@@ -129,7 +129,7 @@ async fn dispatch(st: &Arc<AppState>, request: Request) -> AppResult<Value> {
     }
 
     match request.method.as_str() {
-        "worker_start" | "worker_list" | "worker_progress" | "worker_done" => {
+        "worker_start" | "worker_list" | "worker_message" | "worker_progress" | "worker_done" => {
             crate::orchestration::call(st, session, &request.method, request.arguments).await
         }
         "project_context" => Ok(json!({
@@ -265,7 +265,7 @@ mod tests {
           }));
           try {
             const { tools } = await client.listTools();
-            assert.deepEqual(tools.map(({ name }) => name), ['project_context', 'create_worktree', 'worker_start', 'worker_list', 'worker_progress', 'worker_done', 'show_message', 'show_page']);
+            assert.deepEqual(tools.map(({ name }) => name), ['project_context', 'create_worktree', 'worker_start', 'worker_list', 'worker_message', 'worker_progress', 'worker_done', 'show_message', 'show_page']);
             for (const { name, annotations } of tools.filter(({ name }) => name.startsWith('worker_'))) {
               assert.deepEqual(annotations, { readOnlyHint: name === 'worker_list', destructiveHint: false, openWorldHint: false }, name);
             }
