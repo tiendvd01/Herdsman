@@ -38,7 +38,7 @@ The user SHALL be able to change the order of the tabs by dragging them and with
 - **THEN** that project still has the first tab
 
 ### Requirement: A project tab shows that its sessions need attention
-The tab of a project SHALL show how many of its sessions wait for the user. When none waits, it SHALL show that a session is working, when none works, that one waits for a background task, and when none does that either, that a session has finished or failed since the user last viewed it. The tab SHALL say the same in text for assistive technology.
+The tab of a project SHALL show how many of its sessions wait for the user. When none waits, it SHALL show that a session is working, when none works, that one waits for a background task, and when none does that either, that a session has finished or failed since the user last viewed it. The result of a worker SHALL NOT mark the tab while the session that started it is in the list, because it goes to that session. The tab SHALL say the same in text for assistive technology.
 
 #### Scenario: Session of another project waits
 - **WHEN** a session of a project that is not selected asks for approval
@@ -52,6 +52,10 @@ The tab of a project SHALL show how many of its sessions wait for the user. When
 #### Scenario: Result not seen yet
 - **WHEN** a session of another project finishes its turn and no session there works or waits
 - **THEN** the tab of that project is marked until the user has viewed the session
+
+#### Scenario: Worker has finished
+- **WHEN** the user has viewed the result of a session, and a worker that it started has a result that the user has not viewed
+- **THEN** the tab of that project is not marked
 
 ### Requirement: A project opens where the user left it
 Selecting a project SHALL show the session that was last on view in it, or the new session chat when that was on view. When there is neither, it SHALL show the first session of the list, and the new session chat when the list is empty.

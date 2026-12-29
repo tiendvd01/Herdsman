@@ -55,23 +55,24 @@ function terminalTasks(nodes: AgentNode[]): Task[] {
   return nodes.flatMap((node) => [terminalTask(node.terminal, node.title || node.terminal, hcSubagentStatus(node)), ...terminalTasks(node.children)]);
 }
 
-/** The subagents and the commands in the background of a session, while its agent is there. */
+/** The subagents and the commands in the background of a session. Without its agent, which can sleep, only those that have ended. */
 export function useSessionTasks(session: Session) {
   const items = useSessionStore((s) => {
     const view = s.sessions[session.id];
-    return view?.loaded && !view.closed && !view.error && !view.syncError ? view.items : undefined;
+    return view?.loaded && !view.error && !view.syncError ? view.items : undefined;
   });
+  const live = useSessionStore((s) => !!items && !s.sessions[session.id]?.closed);
   const tree = useQuery({
     queryKey: qk.agentTree(session.id),
     queryFn: () => api.agentTree(session.id),
-    enabled: !!items && !!session.hc_terminal,
+    enabled: live && !!session.hc_terminal,
     refetchInterval: 5000,
     retry: false,
   });
   const background = useQuery({
     queryKey: ['background-tasks', session.id],
     queryFn: () => api.sessionBackgroundTasks(session.id),
-    enabled: !!items && session.engine === 'codex',
+    enabled: live && session.engine === 'codex',
     refetchInterval: (query) => query.state.error ? 15_000 : 3000,
     retry: false,
   });
@@ -85,7 +86,7 @@ export function useSessionTasks(session: Session) {
     if (item.kind === 'tool') calls.set(item.tool_use_id, item.input.command);
     if (item.kind !== 'activity_status' || !(item.subagent || item.background)) continue;
     const task = taskOf(item);
-    if (!task.target) continue;
+    if (!task.target || (!live && isActive(task))) continue;
     // Claude names a command after what it says about it.
     const command = !item.subagent && task.toolUseId && calls.get(task.toolUseId);
     if (typeof command === 'string') task.label = command;
@@ -93,7 +94,7 @@ export function useSessionTasks(session: Session) {
     tasks.push(task);
     recent.add(task.key);
   }
-  if (items) {
+  if (live) {
     tasks.push(...terminalTasks(tree.data?.children ?? []));
     // Codex only lists the commands that run.
     for (const { id, item_id, label } of background.data ?? []) {
@@ -101,7 +102,7 @@ export function useSessionTasks(session: Session) {
     }
   }
   return {
-    live: !!items,
+    live,
     tasks,
     /** Those that run or are of the last turn. */
     subagents: tasks.filter((task) => isSubagent(task) && (isActive(task) || recent.has(task.key))),

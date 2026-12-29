@@ -2,7 +2,7 @@
 import { useLayoutEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useShallow } from 'zustand/react/shallow';
-import { newSessionChats, newSessionKey, useUiStore } from '@/stores/useUiStore';
+import { newSessionChats, newSessionKey, rowlessWorkers, useUiStore } from '@/stores/useUiStore';
 import { api } from './api';
 import { qk, useProjects, useSessionList, useSideChats } from './queries';
 import type { Folder, Session, SessionStatus, Worktree } from './types';
@@ -38,9 +38,9 @@ export const sessionTime = ({ completed_at, created_at }: Session) => completed_
 /** Newest first, each with the workers that it started. A worker whose coordinator is not listed stands alone. */
 export function sessionGroups(sessions: Session[]) {
   const newestFirst = [...sessions].sort((a, b) => sessionTime(b) - sessionTime(a));
-  const ids = new Set(sessions.map(({ id }) => id));
+  const rowless = rowlessWorkers(sessions);
   return newestFirst
-    .filter(({ coordinator_id }) => !coordinator_id || !ids.has(coordinator_id))
+    .filter(({ id }) => !rowless.has(id))
     .map((session) => ({ session, workers: newestFirst.filter(({ coordinator_id }) => coordinator_id === session.id) }));
 }
 
