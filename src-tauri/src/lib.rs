@@ -657,6 +657,7 @@ pub fn run() {
             notes::note_remove,
             notes::note_write,
             notes::note_save,
+            mcp::mcp_tools,
             mcp::mcp_server_save,
             mcp::mcp_server_remove,
             mcp::mcp_project_toggle,

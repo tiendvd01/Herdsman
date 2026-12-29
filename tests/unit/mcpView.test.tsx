@@ -8,6 +8,7 @@ import { Provider as TooltipProvider } from '@radix-ui/react-tooltip';
 vi.mock('@/lib/api', () => ({
   api: {
     mcpCatalog: vi.fn(),
+    mcpTools: vi.fn(),
     mcpServerSave: vi.fn(async () => 'new-id'),
     mcpServerRemove: vi.fn(async () => ({ affected_projects: ['alpha', 'beta'] })),
     mcpProjectToggle: vi.fn(async () => undefined),
@@ -26,7 +27,7 @@ const catalog = {
   ],
   native: [
     { name: 'sora-pms', transport: 'stdio', scope: 'user', source: '/home/me/.claude.json', enabled: true },
-    { name: 'codegraph', transport: 'stdio', scope: 'project', source: '/repo/.mcp.json', enabled: false },
+    { name: 'codegraph', transport: 'stdio', scope: 'project', source: '/repo/.mcp.json', target: 'codegraph serve', enabled: false },
   ],
 };
 
@@ -47,6 +48,58 @@ beforeEach(() => {
 });
 
 describe('ProjectMcpSection', () => {
+  it('shows the tools of a server with their inputs until Esc or a press outside', async () => {
+    vi.mocked(api.mcpTools).mockResolvedValue([
+      { name: 'draw', description: 'Draws a shape.', inputSchema: { type: 'object', required: ['shape'], properties: {
+        shape: { enum: ['circle', 'square'], description: 'What to draw.' },
+        layers: { type: 'array', items: { anyOf: [{ type: 'object', properties: { depth: { type: 'number' } } }, { type: 'object', properties: { color: { type: 'string', maxLength: 7 } } }] } },
+      } } },
+      { name: 'clear', inputSchema: { type: 'object' } },
+    ]);
+    renderSection();
+    fireEvent.click(await screen.findByRole('button', { name: 'Show the tools of github-tools' }));
+    const drawer = () => screen.queryByRole('region', { name: 'Tools of github-tools' });
+    const inputs = within((await within(drawer()!).findByText('draw')).closest('details')!);
+    expect(api.mcpTools).toHaveBeenCalledExactlyOnceWith('p1', { name: 'github-tools', id: 'm1' });
+    const input = (name: string) => inputs.getByText(name).closest('li')!.textContent;
+    expect(input('shape')).toBe('shapestringRequiredWhat to draw.One of: circle, square');
+    expect(input('layers')).toContain('layersobject[]');
+    // Both forms of a layer.
+    expect([input('depth'), input('color')]).toEqual(['depthnumber', 'colorstringup to 7 characters']);
+    expect(within(drawer()!).getByText('It takes no inputs.')).toBeTruthy();
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search tools' }), { target: { value: 'shape' } });
+    expect(within(drawer()!).queryByText('clear')).toBeNull();
+    fireEvent.pointerDown(drawer()!);
+    expect(drawer()).toBeTruthy();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(drawer()).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Show the tools of github-tools' }));
+
+    fireEvent.click(document.activeElement!);
+    // Another server takes the place at once.
+    const other = screen.getByRole('button', { name: 'Show the tools of herdsman' });
+    fireEvent.pointerDown(other);
+    expect(drawer()).toBeTruthy();
+    fireEvent.click(other);
+    expect(await screen.findByRole('region', { name: 'Tools of herdsman' })).toBeTruthy();
+    fireEvent.pointerDown(screen.getByText('Loaded by Claude'));
+    expect(screen.queryByRole('region', { name: 'Tools of herdsman' })).toBeNull();
+  });
+
+  it('runs a server of the repository only after the user has seen its command', async () => {
+    vi.mocked(api.mcpTools).mockRejectedValue({ message: 'Could not start codegraph.' });
+    renderSection();
+    fireEvent.click(await screen.findByRole('button', { name: 'Show the tools of codegraph' }));
+    const drawer = within(screen.getByRole('region', { name: 'Tools of codegraph' }));
+    expect(drawer.getByText('codegraph serve')).toBeTruthy();
+    expect(drawer.getByRole<HTMLButtonElement>('button', { name: 'Refresh' }).disabled).toBe(true);
+    expect(api.mcpTools).not.toHaveBeenCalled();
+    fireEvent.click(drawer.getByRole('button', { name: 'Show tools' }));
+    expect(await drawer.findByText('Could not load tools. Could not start codegraph.')).toBeTruthy();
+    expect(api.mcpTools).toHaveBeenCalledExactlyOnceWith('p1', { name: 'codegraph', scope: 'project', target: 'codegraph serve' });
+  });
+
   it('lists the built-in MCP server without management controls and includes it in search', async () => {
     vi.mocked(api.mcpCatalog).mockResolvedValueOnce({ servers: [], native: [] });
     renderSection();
@@ -55,7 +108,7 @@ describe('ProjectMcpSection', () => {
     expect(row.getByText('Built in')).toBeTruthy();
     expect(row.getByText(/Available in Claude and Codex/)).toBeTruthy();
     expect(row.queryByRole('switch')).toBeNull();
-    expect(row.queryByRole('button')).toBeNull();
+    expect(row.getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['Show the tools of herdsman']);
 
     const search = screen.getByRole('textbox', { name: 'Search MCP servers' });
     fireEvent.change(search, { target: { value: 'codex' } });

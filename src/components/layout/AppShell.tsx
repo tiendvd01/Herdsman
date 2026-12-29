@@ -165,13 +165,11 @@ export function AppShell() {
               {mcpVisible && (
                 <section aria-labelledby="mcp-title" className="flex min-h-0 flex-1 flex-col">
                   <ModuleHeader id="mcp-title" title="MCP" />
-                  <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-2 pb-4">
-                    {skillsProjectId ? (
-                      <ProjectMcpSection key={skillsProjectId} projectId={skillsProjectId} />
-                    ) : !projectQuery.isPending && !projectQuery.isError && (
-                      <p className="text-sm text-muted-foreground">{t('Add a project in Projects to manage its MCP servers.')}</p>
-                    )}
-                  </div>
+                  {skillsProjectId ? (
+                    <ProjectMcpSection key={skillsProjectId} projectId={skillsProjectId} />
+                  ) : !projectQuery.isPending && !projectQuery.isError && (
+                    <p className="px-4 pt-2 text-sm text-muted-foreground">{t('Add a project in Projects to manage its MCP servers.')}</p>
+                  )}
                 </section>
               )}
             </div>

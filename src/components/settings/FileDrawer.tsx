@@ -13,7 +13,8 @@ export function FileDrawer({ view, name, row, children }: { view: string; name: 
   const file = tab?.kind === 'file' ? tab : undefined;
   const opened = usePanelStore((s) => s.opened);
   const label = name.toLowerCase();
-  const { area, width, resizeHandle, expandButton } = useDrawerWidth(label, !!file);
+  const close = () => { if (file) usePanelStore.getState().close(view, file.id); };
+  const { area, width, resizeHandle, expandButton } = useDrawerWidth(label, !!file, close);
 
   // The user opened it to write in it.
   const loaded = !!file?.document;
@@ -41,8 +42,7 @@ export function FileDrawer({ view, name, row, children }: { view: string; name: 
         <div className="col-[1/3] row-[1/3] grid min-h-0 min-w-0 grid-cols-subgrid grid-rows-subgrid">
           <FileEditor key={file.id} view={view} file={file} folder={null} controls={<>
             {expandButton}
-            <Button variant="muted" size="icon-sm" aria-label={t('Close {label}', { label })} title={t('Close')}
-              onClick={() => usePanelStore.getState().close(view, file.id)}>
+            <Button variant="muted" size="icon-sm" aria-label={t('Close {label}', { label })} title={t('Close')} onClick={close}>
               <X aria-hidden="true" />
             </Button>
           </>} />

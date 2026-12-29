@@ -23,6 +23,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { closeSideChat, newTerminal, openSideChat, openWorkerThread } from '@/lib/actions';
 import { api, type TerminalSplit } from '@/lib/api';
 import { PANEL_BESIDE_MIN, RIGHT } from '@/lib/layout';
+import { EXPAND_KEY, onExpandKey } from '@/lib/expandKey';
 import { effectiveShortcut, shortcutLabel, useShortcutBindings, type ShortcutId } from '@/lib/keyboardShortcuts';
 import { hasSideChats, useView } from '@/lib/sessions';
 import { focusSidePanel } from '@/lib/sidebarShortcuts';
@@ -181,6 +182,11 @@ function PanelTabs({ view, session, folder, maximized, visible, pullRequestsByPr
     return () => window.removeEventListener('keydown', restore);
   }, [maximized]);
 
+  useEffect(() => {
+    if (!shows) return;
+    return onExpandKey(panel, () => useUiStore.setState((s) => ({ panelMaximized: !s.panelMaximized })));
+  }, [shows]);
+
   function run({ id, needs }: Opener) {
     if (view === undefined || needs) return;
     if (id === 'files') usePanelStore.getState().openFiles(view);
@@ -247,7 +253,7 @@ function PanelTabs({ view, session, folder, maximized, visible, pullRequestsByPr
           </Button>
         )}
         <Button variant={maximized ? 'secondary' : 'muted'} size="icon-sm" className="shrink-0" aria-label={maximized ? t('Restore side panel') : t('Maximize side panel')}
-          title={maximized ? t('Restore side panel (Esc)') : withKey(t('Maximize side panel'), 'maximize-panel')}
+          title={`${maximized ? t('Restore side panel') : t('Maximize side panel')} (${shortcutLabel(EXPAND_KEY)})`} aria-keyshortcuts={shortcutLabel(EXPAND_KEY, true)}
           onClick={() => useUiStore.getState().setPanelMaximized(!maximized)}>
           {maximized ? <Minimize2 /> : <Maximize2 />}
         </Button>

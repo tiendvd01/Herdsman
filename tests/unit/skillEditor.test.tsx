@@ -109,3 +109,32 @@ it('keeps the edits when the file cannot be saved', async () => {
   expect(await screen.findByText('This file changed on disk. Your edits are still here.')).toBeTruthy();
   expect(editor().state.sliceDoc()).toBe('Mine. Old description');
 });
+
+it('expands with Cmd+Enter and closes with Esc or a press outside, but not over unsaved edits', async () => {
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+  const drawer = () => screen.queryByRole('region', { name: 'Skill editor' });
+  const press = (key: string, ctrlKey = false) => fireEvent.keyDown(contents(), { key, ctrlKey });
+  fireEvent.click(row('commit'));
+  await waitFor(contents);
+  expect(drawer()!.style.width).toBe('600px');
+  press('Enter', true);
+  expect(drawer()!.style.width).toBe('1000px');
+  // The editor would add a line with this key.
+  expect(editor().state.sliceDoc()).toBe('Old description');
+  press('Escape');
+  expect(drawer()).toBeNull();
+
+  fireEvent.click(row('commit'));
+  await waitFor(contents);
+  expect(drawer()!.style.width).toBe('600px');
+  press('i');
+  type('Mine. ');
+  press('Escape');
+  expect(question()).toBeNull();
+  press('Escape');
+  fireEvent.click(within(question()!).getByRole('button', { name: 'Cancel' }));
+  expect(drawer()).toBeTruthy();
+  fireEvent.pointerDown(screen.getByRole('textbox', { name: 'Search skills' }));
+  fireEvent.click(within(question()!).getByRole('button', { name: 'Discard' }));
+  expect(drawer()).toBeNull();
+});

@@ -158,12 +158,17 @@ The Diff tab SHALL show the files that are not committed, those that the branch 
 - **THEN** it is folded until the user opens it
 
 ### Requirement: The panel can lie over the session
-The user SHALL be able to maximize the panel over the session. Its button and Esc SHALL restore it, and so SHALL another session that comes on view. While the focus is in the message box, in a terminal or in a file with Vim keys, Esc SHALL keep the meaning that it has there, and what Esc can close inside the panel SHALL close first. In a window without room for both, what the user opens in the panel SHALL lie over the session.
+The user SHALL be able to maximize the panel over the session. Cmd/Ctrl+Enter SHALL maximize an open panel and restore it, except in a message box or a comment, where it sends. Its button and Esc SHALL restore it too, and so SHALL another session that comes on view. While the focus is in the message box, in a terminal or in a file with Vim keys, Esc SHALL keep the meaning that it has there, and what Esc can close inside the panel SHALL close first. In a window without room for both, what the user opens in the panel SHALL lie over the session.
 
 #### Scenario: Smallest window
 - **WHEN** the window is 960×600, Vim keys are off and the user opens a file from the conversation
 - **THEN** the file lies over the session, and the button that closes its tab is in view
 - **AND** Esc shows the conversation again, where it was
+
+#### Scenario: Cmd+Enter
+- **WHEN** the focus is in a file or a terminal of the panel and the user presses Cmd/Ctrl+Enter twice
+- **THEN** the panel lies over the session and then beside it again
+- **AND** neither the file nor the shell gets the key
 
 #### Scenario: Search inside a file
 - **WHEN** the panel is maximized, the search field of the file is open and the user presses Esc in it

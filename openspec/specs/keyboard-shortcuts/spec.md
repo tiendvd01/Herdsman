@@ -99,3 +99,18 @@ On macOS some shortcuts also answer to Ctrl in place of Cmd. They SHALL NOT do s
 #### Scenario: Keys that the user chose
 - **WHEN** the user has set "Toggle Terminal" to Ctrl+` and presses it in a terminal
 - **THEN** the terminal is put away
+
+### Requirement: Drawers close and expand in the same way
+The details of a pull request and of an issue, the editor of a skill and of a memory, and the tools of an MCP server open in a drawer over their list. Esc and a press outside SHALL close the drawer, also when it is expanded, and a press on another row SHALL show that row in it. What Esc can end inside the drawer SHALL come first, and unsaved edits SHALL be asked about. Cmd/Ctrl+Enter SHALL expand the drawer over the list and restore it, except in a comment, where it sends. A drawer that was closed while expanded SHALL open beside the list again.
+
+#### Scenario: Expanded editor
+- **WHEN** the editor of a skill is open and the user presses Cmd/Ctrl+Enter and then Esc
+- **THEN** the editor covers the list, then closes, and the text of the skill is unchanged
+
+#### Scenario: Vim keys
+- **WHEN** the user presses Esc twice in insert mode of a skill with Vim keys
+- **THEN** the first Esc goes to normal mode and the second closes the drawer
+
+#### Scenario: Unsaved edits
+- **WHEN** a skill has unsaved edits and the user presses outside of the drawer
+- **THEN** the app asks what to do with them before the drawer closes

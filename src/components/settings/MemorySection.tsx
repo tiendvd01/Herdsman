@@ -75,7 +75,7 @@ export function MemorySection({ projectId }: { projectId?: string }) {
                     <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                       <span className="flex items-center gap-1.5 text-sm font-semibold">
                         {/* Its button takes the presses of the whole row. */}
-                        <button type="button" data-memory={memory.path} aria-label={t('Edit {name}', { name: memory.name })} aria-current={memory.path === edited || undefined}
+                        <button type="button" data-drawer-trigger data-memory={memory.path} aria-label={t('Edit {name}', { name: memory.name })} aria-current={memory.path === edited || undefined}
                           className="min-w-0 break-words text-left outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring"
                           onClick={() => usePanelStore.getState().openMemory(projectId, memory.path)}>
                           {memory.name}

@@ -22,7 +22,7 @@ export function GitHubDetailDrawer({ kind, itemKey, headingRef, triggerRef, fall
   const [closingContent, setClosingContent] = useState<ReactNode>(null);
   const displayed = itemKey ? children : closingContent;
   const visible = displayed != null;
-  const { area, width, covers, expanded, setExpanded, resizeHandle, expandButton } = useDrawerWidth(t('{kind} details', { kind: kind.toLowerCase() }), visible);
+  const { area, width, covers, resizeHandle, expandButton } = useDrawerWidth(t('{kind} details', { kind: kind.toLowerCase() }), visible);
 
   useLayoutEffect(() => {
     if (!itemKey) return;
@@ -51,12 +51,7 @@ export function GitHubDetailDrawer({ kind, itemKey, headingRef, triggerRef, fall
             style={{ width }}
             onFocusOutside={(event) => event.preventDefault()}
             onPointerDownOutside={(event) => {
-              if (event.target instanceof Element && event.target.closest('[data-github-detail-trigger]')) event.preventDefault();
-            }}
-            onEscapeKeyDown={(event) => {
-              if (!expanded) return;
-              event.preventDefault();
-              setExpanded(false);
+              if (event.target instanceof Element && event.target.closest('[data-drawer-trigger]')) event.preventDefault();
             }}
             onOpenAutoFocus={(event) => {
               event.preventDefault();
@@ -66,7 +61,6 @@ export function GitHubDetailDrawer({ kind, itemKey, headingRef, triggerRef, fall
               event.preventDefault();
               if (headingRef.current?.isConnected) return;
               setClosingContent(null);
-              setExpanded(false);
               const trigger = triggerRef.current;
               triggerRef.current = null;
               if (document.activeElement !== document.body) return;
