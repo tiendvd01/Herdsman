@@ -260,7 +260,9 @@ export function trackClaudeTasks(emit, stopTimeoutMs = 2000) {
     const starting = msg.subtype === 'task_started';
     const finished = msg.subtype === 'task_notification';
     const status = taskStatus[finished ? msg.status : patch.status] ?? (starting && !task.status ? 'running' : undefined);
-    const label = text(patch.description ?? msg.description) ?? (starting && msg.task_type === 'local_agent' ? 'Subagent' : undefined);
+    // The progress of a subagent describes its latest step, not its task.
+    const named = msg.subtype !== 'task_progress' || !task.label;
+    const label = text(patch.description ?? (named ? msg.description : undefined)) ?? (starting && msg.task_type === 'local_agent' ? 'Subagent' : undefined);
     const detail = taskDetail(msg) || text(patch.error);
     const background = patch.is_backgrounded ?? msg.is_backgrounded;
     if (terminal(task.status) && !finished && !terminal(status)) return;
