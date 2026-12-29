@@ -25,6 +25,21 @@ The Skills screen SHALL open the text of a skill for editing when the user press
 - **WHEN** the user gives a skill of Claude a name with a colon and saves
 - **THEN** the skill stays in the list
 
+### Requirement: Files outside the project can be edited
+A file that the user opens by its absolute path, or from a link in a conversation, SHALL be editable also when it is outside the folder of the project or the thread. Only a file that the user may not write SHALL show as read-only. A save SHALL NOT replace a change that was made on disk after the file was read, and SHALL keep a link to the file a link.
+
+#### Scenario: Edit a file in the home folder
+- **WHEN** the user opens a file outside the project with Quick Open, changes it and saves
+- **THEN** the file on disk has the change
+
+#### Scenario: File without write permission
+- **WHEN** the user opens a file outside the project that they may not write
+- **THEN** the editor says that it is read-only and offers no save
+
+#### Scenario: Changed on disk meanwhile
+- **WHEN** a file outside the project changed on disk after the user edited it, and they save
+- **THEN** the app says why it cannot save, and the edits stay
+
 ### Requirement: Vim keys are a choice of the user
 Settings SHALL offer Vim keys for the editor of files, off until the user turns them on. The choice SHALL apply at once, also to a file that is open, and SHALL last after a restart. Unsaved edits SHALL stay.
 

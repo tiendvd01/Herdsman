@@ -79,35 +79,12 @@ describe('Markdown file preview', () => {
     openFile({ ...file, document: undefined, draft: undefined, loadError: 'Unable to read file' });
     expect(screen.getByText('Unable to read file')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Preview' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Download' })).toBeNull();
   });
 
-  it('downloads the exact draft and allows retry without leaving preview', async () => {
-    const download = vi.spyOn(api, 'projectMarkdownDownload')
-      .mockRejectedValueOnce(new Error('Permission denied'))
-      .mockResolvedValueOnce(undefined);
-    openFile(file);
-    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
-    const button = screen.getByRole<HTMLButtonElement>('button', { name: 'Download' });
-    fireEvent.click(button);
-
-    await waitFor(() => expect(button.disabled).toBe(false));
-    expect(screen.getByRole('heading', { name: 'Draft heading' })).toBeTruthy();
-    fireEvent.click(button);
-    await waitFor(() => expect(download).toHaveBeenCalledTimes(2));
-    expect(download).toHaveBeenLastCalledWith(folder, file.path, file.draft);
-    await waitFor(() => expect(button.disabled).toBe(false));
-  });
-
-  it('can download an empty read-only document', async () => {
-    const download = vi.spyOn(api, 'projectMarkdownDownload').mockResolvedValue(undefined);
-    openFile({ ...file, folder: null, path: '/tmp/empty.markdown', document: { text: '', writable: false }, draft: '' });
+  it('says that a file without text is empty', () => {
+    openFile({ ...file, document: { text: '', writable: true }, draft: '' });
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
     expect(screen.getByText('This file is empty.')).toBeTruthy();
-    const button = screen.getByRole<HTMLButtonElement>('button', { name: 'Download' });
-    fireEvent.click(button);
-    expect(download).toHaveBeenCalledWith({ projectId: '' }, '/tmp/empty.markdown', '');
-    await waitFor(() => expect(button.disabled).toBe(false));
   });
 });
 

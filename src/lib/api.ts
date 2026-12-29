@@ -471,12 +471,12 @@ export const api = {
     invoke<void>('session_file_reveal', { sessionId, path }),
   absoluteFileRead: (path: string) =>
     invoke<ProjectFileDocument>('absolute_file_read', { path }),
+  absoluteFileSave: (path: string, baseline: string, text: string) =>
+    invoke<void>('absolute_file_save', { path, baseline, text }),
   absoluteFilesSearch: (path: string, fuzzy?: boolean) =>
     invoke<ProjectFileEntry[]>('absolute_files_search', { path, ...(fuzzy && { fuzzy }) }),
   projectFileSave: ({ projectId, sessionId }: FolderRef, path: string, baseline: string, text: string) =>
     invoke<void>('project_file_save', { projectId, sessionId, path, baseline, text }),
-  projectMarkdownDownload: ({ projectId, sessionId }: FolderRef, path: string, text: string) =>
-    invoke<void>('project_markdown_download', { projectId, sessionId, path, text }),
 
   appInfo: () => invoke<AppInfo>('app_info'),
   binaryIntegrations: () => invoke<BinaryIntegration[]>('binary_integrations'),
