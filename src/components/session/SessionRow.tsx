@@ -224,7 +224,7 @@ export function NewSessionRow({ projectId, chat, onView }: { projectId: string; 
   const { provider: chosen, place, startedAt, error } = useUiStore((s) => s.newSessions[chat]) ?? NEW_SESSION;
   const provider = chatProvider(useProviderStore((s) => s.providers), chosen, useUiStore((s) => s.lastProviders[projectId]));
   const title = useDrafts((drafts) => draftTitle(drafts.get(chat)));
-  const { choice, label } = usePlace(projectId, place, false);
+  const { choice, label, tree } = usePlace(projectId, place, false);
   const PlaceIcon = placeIcon(choice);
   const starting = startedAt > 0;
   const select = () => showNewSession(projectId, chat);
@@ -235,7 +235,8 @@ export function NewSessionRow({ projectId, chat, onView }: { projectId: string; 
       <div className={SECOND_LINE}>
         <SquarePen aria-hidden="true" className={cn(ROBOT, 'p-1.5')} />
         <PlaceIcon aria-hidden="true" className="size-3 shrink-0" />
-        <TruncatedText className="min-w-0 flex-1 truncate">{label}</TruncatedText>
+        {/* The other rows name a worktree by its branch too. */}
+        <TruncatedText className="min-w-0 flex-1 truncate">{tree?.branch ?? label}</TruncatedText>
         <EngineIcon engine={provider.engine} provider={provider.id} className="size-3" />
         <Button variant="muted" size="icon-sm" disabled={starting} aria-label={t('Discard draft {title}', { title })} title={t('Discard draft')}
           className={cn(CLOSE, '-my-0.5')} onClick={() => discardDraft(projectId, chat)}>

@@ -284,7 +284,12 @@ describe('where to run', () => {
   it('offers the project folder, the worktrees and the other branches', async () => {
     openChat();
     const input = await openPlaces();
-    expect(options()).toEqual(['Project folderdevelop', 'New worktreeNew branch', 'feature/loginWorktree', 'bisectWorktree', 'feature/import', 'main']);
+    expect(options()).toEqual(['Project folderdevelop', 'New worktreeNew branch', 'loginfeature/login', 'bisectWorktree', 'feature/import', 'main']);
+    // A worktree is found by its branch and by its folder.
+    for (const value of ['feature/log', 'login']) {
+      fireEvent.change(input, { target: { value } });
+      expect(options()).toEqual(['loginfeature/login']);
+    }
     fireEvent.change(input, { target: { value: 'IMPORT' } });
     expect(options()).toEqual(['feature/import']);
     fireEvent.keyDown(input, { key: 'ArrowDown' });
@@ -354,6 +359,7 @@ describe('where to run', () => {
     openChat();
     writeMessage();
     await pick();
+    await waitFor(() => expect(placeButton().textContent).toBe(`Where to run: ${path.split('/').pop()}`));
     await send();
     await waitFor(() => expect(place()).toEqual({ kind: 'worktree', path }));
   });

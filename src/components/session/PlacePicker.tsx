@@ -102,11 +102,12 @@ export function usePlace(projectId: string, chosen: Choice | undefined, pickingB
     };
   }
 
-  const label = choice.kind === 'project' ? t('Project folder') : choice.kind === 'new' ? t('New worktree')
-    : choice.kind === 'branch' ? branch : tree?.branch ?? folderName(choice.path);
+  // The worktree that is already there, named after its folder as below the message box of a session.
+  const folder = choice.kind === 'worktree' ? choice.path : tree?.path;
+  const label = choice.kind === 'project' ? t('Project folder') : choice.kind === 'new' ? t('New worktree') : folder ? folderName(folder) : branch;
   const retry = () => { void branches.refetch(); void trees.refetch(); };
   return {
-    ...resolve(), choice, label, startsNew, base, info, worktrees, remotes, retry,
+    ...resolve(), choice, label, icon: folder ? FolderGit2 : placeIcon(choice), tree, startsNew, base, info, worktrees, remotes, retry,
     failed: branches.isError || trees.isError,
   };
 }
@@ -124,7 +125,7 @@ interface PickerProps {
 export function PlacePicker({ where, disabled, open, onOpenChange, onChange }: PickerProps) {
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
-      <Trigger label={t('Where to run:')} text={where.label} icon={placeIcon(where.choice)} disabled={disabled} />
+      <Trigger label={t('Where to run:')} text={where.label} icon={where.icon} disabled={disabled} />
       <PopoverContent side="top" align="start" aria-label={t('Where to run')} className="flex w-80 flex-col gap-2 p-3">
         {where.info && !where.info.is_repo
           ? <p className="text-sm">{t('This project is not a Git repository. The agent works in the project folder.')}</p>
@@ -175,7 +176,7 @@ function Places({ where, onChange, onDone }: { where: Where; onChange: PickerPro
   const options: Option<Choice>[] = [
     { key: 'Project folder', label: t('Project folder'), note: info?.current, also: info?.current, icon: Folder, value: PROJECT_FOLDER },
     { key: 'New worktree', label: t('New worktree'), note: t('New branch'), icon: FolderGit2, value: { kind: 'new', base } },
-    ...worktrees.map(({ path, branch }) => ({ key: path, label: branch ?? folderName(path), note: t('Worktree'), icon: GitBranch, value: { kind: 'worktree' as const, path } })),
+    ...worktrees.map(({ path, branch }) => ({ key: path, label: folderName(path), note: branch ?? t('Worktree'), also: branch, icon: FolderGit2, value: { kind: 'worktree' as const, path } })),
     ...(info?.branches ?? []).filter((branch) => !info?.checked_out.includes(branch))
       .map((branch) => ({ key: branch, label: branch, icon: GitBranch, value: { kind: 'branch' as const, branch, base: '', existing: true } })),
   ];
@@ -261,8 +262,8 @@ export function SearchList<T>({ label, listLabel, placeholder, value, invalid, h
       {shown.length > 0 && (
         <ul id={id} role="listbox" aria-label={listLabel}
           className="max-h-40 shrink-0 overflow-y-auto overscroll-contain rounded-xl bg-code p-1">
-          {shown.map(({ key, label, note, icon: Icon, value }, index) => (
-            <li key={key} id={`${id}-${index}`} role="option" aria-selected={index === active} title={label}
+          {shown.map(({ key, label, note, also, icon: Icon, value }, index) => (
+            <li key={key} id={`${id}-${index}`} role="option" aria-selected={index === active} title={[label, also].filter(Boolean).join(' · ')}
               onMouseDown={(event) => event.preventDefault()} onClick={() => onPick(value)}
               className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1 text-sm hover:bg-accent aria-selected:bg-selected">
               <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
