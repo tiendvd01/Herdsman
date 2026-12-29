@@ -348,6 +348,19 @@ it('keeps a suggestion until a turn starts or the conversation is rewound', () =
   expect(v.suggestion).toBeUndefined();
 });
 
+it('knows the turn that Claude started by itself until it ends', () => {
+  const v = view();
+  applyEvent(v, ev({ seq: 1, type: 'user_message', text: 'Build it', source: 'app', agent_turn_id: 'prompted' }));
+  applyEvent(v, ev({ seq: 2, type: 'turn_end', interrupted: false }));
+  expect(v.activeTurnId).toBeUndefined();
+  applyEvent(v, ev({ seq: 3, type: 'turn_started', agent_turn_id: 'own' }));
+  applyEvent(v, ev({ seq: 4, type: 'status', state: 'working', kind: null }));
+  applyEvent(v, ev({ seq: 5, type: 'user_message', text: 'Only once', source: 'steer', agent_turn_id: 'own' }));
+  expect(v.activeTurnId).toBe('own');
+  applyEvent(v, ev({ seq: 6, type: 'turn_end', interrupted: false }));
+  expect(v.activeTurnId).toBeUndefined();
+});
+
 it('knows when the last turn ended, however it ended', () => {
   const v = view();
   applyEvent(v, ev({ seq: 1, ts: 100, type: 'turn_end', interrupted: false }));
