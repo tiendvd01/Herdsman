@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { RefreshCw, Terminal } from 'lucide-react';
+import { ChevronDown, RefreshCw, Terminal } from 'lucide-react';
 import { ProjectIcon } from '@/components/project/ProjectsView';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge, Count } from '@/components/ui/badge';
@@ -10,6 +10,7 @@ import { api, errMsg, type OpenHcTerminal } from '@/lib/api';
 import { useProjects } from '@/lib/queries';
 import { readProjectOrder } from '@/lib/useNavigationOrder';
 import { useUiStore } from '@/stores/useUiStore';
+import { useFolds } from './GitHubListLayout';
 import { ModuleHeader } from './ModuleHeader';
 import { t, type Text } from '@/lib/i18n';
 
@@ -29,6 +30,7 @@ export function HcTerminals() {
   });
   const names = useUiStore((s) => s.terminalNames);
   const rows = terminals.isSuccess ? terminals.data : [];
+  const folds = useFolds();
   const { data: projects = [] } = useProjects();
   const byId = new Map(projects.map((project) => [project.id, project]));
   // The open projects in the order of their tabs, then what belongs to none of them.
@@ -60,33 +62,42 @@ export function HcTerminals() {
             </EmptyHeader>
           </Empty>
         )}
-        {groups.map(({ project, terminals }) => (
-          <section key={project?.id ?? ''} aria-label={project?.name ?? t('Other terminals')} className="rounded-2xl bg-card">
-            <h2 className="flex items-center gap-2 px-4 pt-3 pb-1 text-sm font-semibold">
-              {project ? <ProjectIcon project={project} /> : <Terminal aria-hidden="true" className="size-5 p-0.5 text-muted-foreground" />}
-              <span className="wrap-anywhere">{project?.name ?? t('Other terminals')}</span>
-              <Count>{terminals.length}</Count>
-            </h2>
-            <ul className="divide-y divide-border">
-              {terminals.map((terminal) => {
-                const kind = t(kindLabels[terminal.kind]);
-                const name = names[terminal.address] || terminal.name;
-                return (
-                  <li key={`${terminal.address}:${terminal.created_ms}`} className="flex flex-col gap-0.5 px-4 py-3">
-                    <div className="flex min-w-0 flex-wrap items-center gap-2">
-                      <span className="break-all text-sm font-medium">{name || kind}</span>
-                      {name && <Badge variant="outline">{kind}</Badge>}
-                    </div>
-                    <p className="break-all font-mono text-xs text-muted-foreground">
-                      {terminal.address}{terminal.parent && t(' · Parent {parent}', { parent: terminal.parent })}
-                    </p>
-                    {terminal.cwd && <p className="font-mono text-xs break-all text-muted-foreground">{terminal.cwd}</p>}
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        ))}
+        {groups.map(({ project, terminals }) => {
+          const key = project?.id ?? '';
+          const title = project?.name ?? t('Other terminals');
+          const expanded = !folds.folded.has(key);
+          return (
+            <section key={key} aria-label={title} className="flex flex-col gap-0.5 rounded-2xl bg-card p-1.5">
+              <h2 className="text-sm font-semibold">
+                <button type="button" aria-expanded={expanded} onClick={() => folds.toggle(key)}
+                  className="flex min-h-9 w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2 text-left transition-colors motion-reduce:transition-none hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+                  {project ? <ProjectIcon project={project} /> : <Terminal aria-hidden="true" className="size-5 shrink-0 p-0.5 text-muted-foreground" />}
+                  <span className="wrap-anywhere">{title}</span>
+                  <Count>{terminals.length}</Count>
+                  <ChevronDown aria-hidden="true" className={`ml-auto size-4 shrink-0 text-muted-foreground transition-transform ${expanded ? '' : '-rotate-90'}`} />
+                </button>
+              </h2>
+              {expanded && <ul className="divide-y divide-border">
+                {terminals.map((terminal) => {
+                  const kind = t(kindLabels[terminal.kind]);
+                  const name = names[terminal.address] || terminal.name;
+                  return (
+                    <li key={`${terminal.address}:${terminal.created_ms}`} className="flex flex-col gap-0.5 px-2 py-3">
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
+                        <span className="break-all text-sm font-medium">{name || kind}</span>
+                        {name && <Badge variant="outline">{kind}</Badge>}
+                      </div>
+                      <p className="break-all font-mono text-xs text-muted-foreground">
+                        {terminal.address}{terminal.parent && t(' · Parent {parent}', { parent: terminal.parent })}
+                      </p>
+                      {terminal.cwd && <p className="font-mono text-xs break-all text-muted-foreground">{terminal.cwd}</p>}
+                    </li>
+                  );
+                })}
+              </ul>}
+            </section>
+          );
+        })}
       </div>
     </section>
   );
