@@ -120,6 +120,21 @@ A file SHALL open in a temporary tab, whose name is in italics. The next file SH
 - **WHEN** the user types in a file and opens another one
 - **THEN** both have a tab, and nothing is asked
 
+### Requirement: The tab of a file has a menu
+The context menu of the tab of a file SHALL offer to copy its whole path, on macOS to reveal it in Finder, to close it and to close the other files. For a file in the folder on view, or in that of the worker it belongs to, it SHALL also offer to copy its path in that folder and to open its uncommitted changes. Closing the other files SHALL ask about unsaved edits, and SHALL leave the tabs that are no files, because closing a terminal or a side chat ends it. The menu SHALL also open with the keyboard.
+
+#### Scenario: Copy the path
+- **WHEN** the user chooses "Copy path" on the tab of a file in a worktree
+- **THEN** the clipboard has the absolute path of the file in that worktree
+
+#### Scenario: File outside the folder
+- **WHEN** the user opens the menu of a file that is outside the folder
+- **THEN** it offers neither a relative path nor changes
+
+#### Scenario: Close the other files
+- **WHEN** three files and a terminal are open, one of the files has unsaved edits, and the user closes the others from the menu of another file and cancels the question
+- **THEN** the file with the edits stays open, and so does the terminal
+
 ### Requirement: A file is beside its tree and keeps the place of the reader
 Beside a file the panel SHALL show the tree with the file selected, unless the user hid the tree or the panel is narrow. A file whose tab comes on view again SHALL be where the reader left it. While a file without edits is on view, what an agent changes in it SHALL show within 10 seconds, and the reader SHALL keep their place.
 

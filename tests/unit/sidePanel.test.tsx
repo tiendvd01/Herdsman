@@ -31,6 +31,7 @@ vi.mock('@/lib/api', () => ({
     projectFilesChanged: vi.fn(async () => []),
     projectFileRead: vi.fn(async () => ({ text: 'saved', writable: true })),
     absoluteFileRead: vi.fn(async () => ({ text: 'saved', writable: false })),
+    absoluteFileReveal: vi.fn(async () => {}),
     projectFileSave: vi.fn(async () => {}),
     gitIndexStatus: vi.fn(async () => null),
     gitRemoteStatus: vi.fn(async () => null),
@@ -421,6 +422,69 @@ it('asks about unsaved edits before their tab closes, and not before another one
   answer('Discard');
   expect(tabs()).toEqual(['Log*']);
   expect(api.projectFileSave).toHaveBeenCalledTimes(2);
+});
+
+describe('the menu of a file tab', () => {
+  const menuOf = (name: RegExp) => fireEvent.contextMenu(inPanel().getByRole('tab', { name }), { clientX: 20, clientY: 20 });
+  const choose = (name: string) => fireEvent.click(screen.getByRole('menuitem', { name }));
+  const items = () => screen.getAllByRole('menuitem').map((item) => item.textContent);
+
+  it('copies the path in the folder of the session and in full, and opens the changes', async () => {
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { writeText } }));
+    vi.mocked(api.gitIndexStatus).mockResolvedValue({ conflicts: [], unstaged: [{ path: 'src/app.ts' }], staged: [] } as never);
+    renderPane();
+    await openFile('s1', 'src/app.ts');
+    menuOf(/app\.ts/);
+    choose('Copy path');
+    expect(writeText).toHaveBeenLastCalledWith('/project/src/app.ts');
+    menuOf(/app\.ts/);
+    choose('Copy relative path');
+    expect(writeText).toHaveBeenLastCalledWith('src/app.ts');
+    vi.unstubAllGlobals();
+
+    menuOf(/app\.ts/);
+    choose('Open changes');
+    await waitFor(() => expect(tabs()).toEqual(['app.ts', 'Diff*']));
+  });
+
+  it('offers for a file outside the folder only what it has', async () => {
+    renderPane();
+    await openFile('s1', '/notes/todo.md');
+    menuOf(/todo\.md/);
+    expect(items()).toEqual(['Copy path', ...(IS_MAC ? ['Reveal in Finder'] : []), 'Close', 'Close other files']);
+    expect(screen.getByRole('menuitem', { name: 'Close other files' }).getAttribute('aria-disabled')).toBe('true');
+    if (IS_MAC) {
+      choose('Reveal in Finder');
+      expect(api.absoluteFileReveal).toHaveBeenCalledWith('/notes/todo.md');
+    }
+  });
+
+  it('closes the other files, asks about their edits and leaves what is no file', async () => {
+    renderPane();
+    openLog('s1');
+    for (const path of ['a.ts', 'b.ts', 'c.ts']) {
+      await openFile('s1', path);
+      act(() => store.keep('s1', fileOnView('s1')!.id));
+    }
+    edit('s1', 'unsaved');
+    menuOf(/^a\.ts/);
+    choose('Close other files');
+    await waitFor(() => expect(question(/c\.ts/)).toBeTruthy());
+    answer('Cancel');
+    expect(tabs()).toEqual(['Log', 'a.ts*', 'c.ts, unsaved']);
+
+    menuOf(/^a\.ts/);
+    choose('Close other files');
+    await waitFor(() => expect(question(/c\.ts/)).toBeTruthy());
+    answer('Discard');
+    expect(tabs()).toEqual(['Log', 'a.ts*']);
+
+    menuOf(/^a\.ts/);
+    choose('Close');
+    await waitFor(() => expect(tabs()).toEqual(['Log*']));
+    expect(panel()!.contains(document.activeElement)).toBe(true);
+  });
 });
 
 it('asks about the edits of every file before the session closes', async () => {

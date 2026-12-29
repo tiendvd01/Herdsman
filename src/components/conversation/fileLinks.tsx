@@ -7,7 +7,7 @@ import { api, errMsg } from '@/lib/api';
 import { HomeDirectory, usePathLabel } from '@/lib/homePath';
 import { IS_MAC } from '@/lib/platform';
 import type { Folder } from '@/lib/types';
-import { usePanelStore, type FilePosition } from '@/stores/usePanelStore';
+import { usePanelStore, viewOf, type FilePosition } from '@/stores/usePanelStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { t } from '@/lib/i18n';
 
@@ -20,6 +20,31 @@ export function fileReference(reference: string) {
   const match = /^(.+?):([1-9]\d*)(?::([1-9]\d*))?$/.exec(reference);
   return match ? { path: match[1], position: { line: Number(match[2]), column: match[3] ? Number(match[3]) : undefined } }
     : { path: reference };
+}
+
+/** The whole path of a file, and the one in the folder when it is there. */
+export function pathsIn(folder: Folder | null | undefined, path: string) {
+  const full = path.startsWith('/') || !folder ? path : `${folder.path}/${path.replace(/^\.\//, '')}`;
+  return { full, inFolder: folder && full.startsWith(`${folder.path}/`) ? full.slice(folder.path.length + 1) : undefined };
+}
+
+export function copyPath(path: string) {
+  navigator.clipboard.writeText(path).then(() => toast(t('Path copied')), () => toast(t('Could not copy path. Try again.'), 'error'));
+}
+
+export const revealFailed = (error: unknown) => toast(t('Could not reveal file: {error}', { error: errMsg(error) }), 'error');
+
+export async function openFileChanges(folder: Folder, path: string) {
+  try {
+    const status = await api.gitIndexStatus(folder);
+    const area = (['conflicts', 'unstaged', 'staged'] as const).find((area) => status?.[area].some((change) => change.path === path));
+    if (!area) return toast(t('This file has no uncommitted changes.'));
+    usePanelStore.getState().openDiff(viewOf(folder), { path, area });
+    // The changes of a worker beside its session are in the panel of the worker.
+    if (folder.sessionId) useUiStore.getState().showSession(folder.projectId, folder.sessionId);
+  } catch (error) {
+    toast(errMsg(error), 'error');
+  }
 }
 
 export function useFileLinkTarget(path: string) {
@@ -69,24 +94,7 @@ export function FileLinkButton({ sessionId, path, position, open, className, chi
 }) {
   const folder = useContext(SessionFolder);
   const openInHerdsman = () => position ? open(path, position) : open(path);
-  const full = path.startsWith('/') || !folder ? path : `${folder.path}/${path.replace(/^\.\//, '')}`;
-  const inFolder = folder && full.startsWith(`${folder.path}/`) ? full.slice(folder.path.length + 1) : undefined;
-
-  async function openChanges() {
-    if (!folder?.sessionId || !inFolder) return;
-    try {
-      const status = await api.gitIndexStatus(folder);
-      const area = (['conflicts', 'unstaged', 'staged'] as const).find((area) => status?.[area].some((change) => change.path === inFolder));
-      if (area) {
-        usePanelStore.getState().openDiff(folder.sessionId, { path: inFolder, area });
-        // The changes of a worker beside its session are in the panel of the worker.
-        useUiStore.getState().showSession(folder.projectId, folder.sessionId);
-      }
-      else toast(t('This file has no uncommitted changes.'));
-    } catch (error) {
-      toast(errMsg(error), 'error');
-    }
-  }
+  const { full, inFolder } = pathsIn(folder, path);
   const link = (
     <button type="button" role="link" aria-haspopup="menu" className={className} onClick={openInHerdsman}>
       {children}
@@ -95,19 +103,11 @@ export function FileLinkButton({ sessionId, path, position, open, className, chi
   return (
     <SidebarContextMenu row={link} label={t('File actions')}>
       {IS_MAC && sessionId && (
-        <DropdownMenuItem onSelect={() => {
-          void api.sessionFileReveal(sessionId, path).catch((error) => toast(t('Could not reveal file: {error}', { error: errMsg(error) }), 'error'));
-        }}>
-          {t('Reveal in Finder')}
-        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => void api.sessionFileReveal(sessionId, path).catch(revealFailed)}>{t('Reveal in Finder')}</DropdownMenuItem>
       )}
       <DropdownMenuItem onSelect={openInHerdsman}>{t('Open in Herdsman')}</DropdownMenuItem>
-      {inFolder && <DropdownMenuItem onSelect={() => void openChanges()}>{t('Open changes')}</DropdownMenuItem>}
-      <DropdownMenuItem onSelect={() => {
-        navigator.clipboard.writeText(full).then(() => toast(t('Path copied')), () => toast(t('Could not copy path. Try again.'), 'error'));
-      }}>
-        {t('Copy path')}
-      </DropdownMenuItem>
+      {folder && inFolder && <DropdownMenuItem onSelect={() => void openFileChanges(folder, inFolder)}>{t('Open changes')}</DropdownMenuItem>}
+      <DropdownMenuItem onSelect={() => copyPath(full)}>{t('Copy path')}</DropdownMenuItem>
     </SidebarContextMenu>
   );
 }
