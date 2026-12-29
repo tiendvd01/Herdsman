@@ -1,7 +1,7 @@
 // The chat of a session that does not exist yet: its first message starts it.
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Folder, GitBranch } from 'lucide-react';
+import { GitBranch } from 'lucide-react';
 import { Composer, useDrafts } from '@/components/composer/Composer';
 import { ModelPicker, useModelCatalog } from '@/components/composer/ModelPicker';
 import { ModePicker, modesFor } from '@/components/composer/ModeSwitcher';
@@ -118,7 +118,7 @@ function Chat({ chat, project, visible = true }: { chat: string; project: Projec
             )}
         </div>
         <Composer visible={visible} disabled={starting} agentName={ENGINE_LABEL[engine] ?? t('Agent')}
-          place={starting ? <PlaceLabel icon={inProject ? Folder : GitBranch} label={chosen.steps.worktree?.detail || where.label} /> : <>
+          place={starting ? <PlaceLabel icon={chosen.steps.worktree?.detail ? GitBranch : where.icon} label={chosen.steps.worktree?.detail || where.label} /> : <>
             <PlacePicker where={where} disabled={project.missing} open={picking} onOpenChange={setPicking} onChange={(place) => choose({ place })} />
             <BasePicker where={where} disabled={project.missing} open={pickingBase} onOpenChange={setPickingBase} onChange={(place) => choose({ place })} />
           </>} launch={{

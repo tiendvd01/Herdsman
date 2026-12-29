@@ -335,6 +335,15 @@ describe('drafts', () => {
     expect(draft('Fix the login').getAttribute('aria-current')).toBeNull();
   });
 
+  it('names the worktree of a draft by its branch, as the other rows do', async () => {
+    list({ id: 'a', title: 'First' });
+    renderSidebar();
+    await title('First');
+    const chat = writeDraft('Fix the login');
+    act(() => useUiStore.getState().setNewSession(chat, { place: { kind: 'worktree', path: LOGIN.path } }));
+    expect(await within(draft('Fix the login').closest('li')!).findByText('feature/login')).toBeTruthy();
+  });
+
   it('discards a draft, and brings it back', async () => {
     list({ id: 'a', title: 'First' });
     renderSidebar();
