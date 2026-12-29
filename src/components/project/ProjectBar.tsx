@@ -32,7 +32,7 @@ import type { Project, Session } from '@/lib/types';
 import { useDetailsBeside, useDetailsFit, useLayoutWidths, usePanelShows } from '@/lib/useLayoutWidths';
 import { readProjectOrder, useNavigationOrder } from '@/lib/useNavigationOrder';
 import { cn } from '@/lib/utils';
-import { robotState, useUiStore } from '@/stores/useUiStore';
+import { robotState, rowlessWorkers, useUiStore } from '@/stores/useUiStore';
 import { t } from '@/lib/i18n';
 
 const selectProject = (id: string) => useUiStore.getState().selectProject(id);
@@ -42,6 +42,7 @@ export function ProjectBar() {
   const { data: projects = [], isSuccess } = useProjects();
   const { data: sessions = [] } = useSessionList();
   const { data: sideChats = [] } = useSideChats();
+  const workers = rowlessWorkers(sessions);
   const waitingAside = useUiStore(useShallow((s) => sideChats.filter(({ id, status }) => (s.statuses[id]?.state ?? status) === 'blocked')));
   const closing = useUiStore((s) => s.closing);
   const projectId = useUiStore((s) => s.projectId);
@@ -134,7 +135,7 @@ export function ProjectBar() {
               style={{ minWidth: `calc(var(--spacing) * ${reorder.order.length * 28.5})` }}>
               {reorder.order.map((id) => (
                 <ProjectTab key={id} project={projectsById.get(id)!} selected={id === projectId && !listShown} tabStop={id === projectId} reorder={reorder}
-                  sessions={[...sessions, ...waitingAside].filter((session) => session.project_id === id && !closing[session.id])}
+                  sessions={[...sessions, ...waitingAside].filter((session) => session.project_id === id && !closing[session.id])} workers={workers}
                   closing={requestClose.isPending || close.isPending} onClose={requestClose.mutate} />
               ))}
             </div>
@@ -165,13 +166,15 @@ export function ProjectBar() {
   );
 }
 
-function ProjectTab({ project, selected, tabStop, reorder, sessions, closing, onClose }: {
+function ProjectTab({ project, selected, tabStop, reorder, sessions, workers, closing, onClose }: {
   project: Project;
   selected: boolean;
   /** The tab that the Tab key reaches, also while none is selected. */
   tabStop: boolean;
   reorder: ReturnType<typeof useNavigationOrder>;
   sessions: Session[];
+  /** The IDs of those whose results the user does not have to see. */
+  workers: Set<string>;
   closing: boolean;
   onClose: (project: Project) => void;
 }) {
@@ -180,6 +183,10 @@ function ProjectTab({ project, selected, tabStop, reorder, sessions, closing, on
   const statuses = useUiStore((s) => s.statuses);
   const viewed = useUiStore((s) => s.viewedCompletions);
   const [renaming, setRenaming] = useState(false);
+  const states = sessions.map((session) => {
+    const state = robotState(session, statuses[session.id], viewed[session.id]);
+    return workers.has(session.id) && (state === 'done' || state === 'error') ? 'idle' : state;
+  });
 
   return (
     <>
@@ -200,7 +207,7 @@ function ProjectTab({ project, selected, tabStop, reorder, sessions, closing, on
             )}
             <TruncatedText className="min-w-0 truncate">{project.name}</TruncatedText>
             {' '}
-            <Attention states={sessions.map((session) => robotState(session, statuses[session.id], viewed[session.id]))} />
+            <Attention states={states} />
           </button>
           <Button variant="ghost" size="icon-sm" className="size-6 shrink-0 focus-visible:ring-inset focus-visible:ring-offset-0 [&_svg]:size-3"
             aria-label={t('Close project {name}', { name: project.name })} tabIndex={tabStop ? 0 : -1} disabled={closing} onClick={() => onClose(project)}>

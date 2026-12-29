@@ -544,9 +544,16 @@ export function shownStatus(session: Session, live?: LiveStatus, viewed?: string
   return status === 'idle' && live?.kind === 'turn_complete' ? 'done' : status;
 }
 
+/** The IDs of the workers without a row of their own, as the session that started them is listed. Their results are for that session, not for the user. */
+export function rowlessWorkers(sessions: Session[]) {
+  const ids = new Set(sessions.map(({ id }) => id));
+  return new Set(sessions.filter(({ coordinator_id }) => coordinator_id && ids.has(coordinator_id)).map(({ id }) => id));
+}
+
 /** The sessions and side chats of any project that wait for the user, and after those the sessions with a result that they have not seen. */
 export function waitingSessions(sessions: Session[] = [], sideChats: Session[] = [], { closing, statuses, viewedCompletions }: Pick<UiState, 'closing' | 'statuses' | 'viewedCompletions'>) {
   const inState = (list: Session[], ...states: SessionStatus[]) => list
     .filter((session) => !closing[session.id] && states.includes(shownStatus(session, statuses[session.id], viewedCompletions[session.id])));
-  return [...inState(sessions, 'blocked'), ...inState(sideChats, 'blocked'), ...inState(sessions, 'error', 'done')];
+  const workers = rowlessWorkers(sessions);
+  return [...inState(sessions, 'blocked'), ...inState(sideChats, 'blocked'), ...inState(sessions.filter(({ id }) => !workers.has(id)), 'error', 'done')];
 }

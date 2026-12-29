@@ -21,6 +21,7 @@ function mount(unread: number) {
     testSession({ id: 'failed', status: 'error' }),
     testSession({ id: 'works', status: 'working' }),
     testSession({ id: 'idle' }),
+    testSession({ id: 'worker', coordinator_id: 'idle', completion_seq: 4 }),
   ]);
   client.setQueryData(qk.sideChats, [testSession({ id: 'aside', status: 'blocked', side_of: 'idle' })]);
   return renderHook(({ unread }) => useAppBadge(unread), {

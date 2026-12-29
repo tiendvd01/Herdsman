@@ -183,6 +183,16 @@ it('says that a subagent is done until the next message', async () => {
   expect(screen.queryByRole('region', { name: 'Agents' })).toBeNull();
 });
 
+it('keeps the subagents that have ended while the agent sleeps, without those whose end is not known', async () => {
+  setItems([subagent('one', 'Review', 'completed'), subagent('two', 'Search')]);
+  render(view());
+  const agents = await card();
+  expect(agents.getByText('1 active')).toBeTruthy();
+  act(() => useSessionStore.setState((s) => { s.sessions[session.id].closed = true; }));
+  expect(within(agents.getByRole('list', { name: 'Subagents' })).getAllByRole('button').map(({ textContent }) => textContent)).toEqual(['Review Completed']);
+  expect(agents.queryByText(/active/)).toBeNull();
+});
+
 it('says which side chat waits for the user, and opens it in the side panel', async () => {
   sideChats = [
     testSession({ id: 'side-1', side_of: 's1', title: 'Why a loop?', status: 'blocked' }),

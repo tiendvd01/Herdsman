@@ -343,6 +343,9 @@ it.each<[string, Partial<Session>[], string | RegExp | null]>([
   ['that one has failed', [{ status: 'error' }, { completion_seq: 3 }], 'A thread has failed'],
   ['that one has finished', [{ completion_seq: 3 }, {}], 'A thread has finished'],
   ['that a side chat waits', [{}, { side_of: 's0', status: 'blocked' }], '1 thread waits for an answer'],
+  ['that a worker waits', [{}, { coordinator_id: 's0', status: 'blocked' }], '1 thread waits for an answer'],
+  ['the result of a worker whose session is not listed', [{ coordinator_id: 'gone', completion_seq: 3 }], 'A thread has finished'],
+  ['nothing of the results of workers', [{}, { coordinator_id: 's0', completion_seq: 3 }, { coordinator_id: 's0', status: 'error' }], null],
   ['nothing', [{}, { side_of: 's0', status: 'working' }, { side_of: 's0', completion_seq: 3 }], null],
 ])('says on the tab of another project %s', async (_, values, text) => {
   const all = values.map((value, index) => testSession({ id: `s${index}`, project_id: 'p2', ...value }));
