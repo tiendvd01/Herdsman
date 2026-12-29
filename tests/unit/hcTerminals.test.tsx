@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { HcTerminals } from '@/components/layout/HcTerminals';
 
@@ -22,4 +22,12 @@ it('shows the terminals of each open project in the order of the tabs, then the 
   const groups = screen.getAllByRole('list').map((list) => within(list).getAllByRole('listitem').map((row) => row.querySelector('span')!.textContent));
   expect(groups).toEqual([['t3'], ['t1', 't5'], ['t2', 't4']]);
   expect(screen.getAllByRole('heading', { level: 2 }).map(({ textContent }) => textContent)).toEqual(['WWebsite1', 'SShop2', 'Other terminals2']);
+
+  // A folded card keeps its head with the count.
+  const shop = within(screen.getByRole('region', { name: 'Shop' }));
+  fireEvent.click(shop.getByRole('button', { name: /Shop/, expanded: true }));
+  expect(shop.queryByRole('list')).toBeNull();
+  expect(screen.getAllByRole('list')).toHaveLength(2);
+  fireEvent.click(shop.getByRole('button', { name: /Shop/, expanded: false }));
+  expect(shop.getAllByRole('listitem')).toHaveLength(2);
 });
