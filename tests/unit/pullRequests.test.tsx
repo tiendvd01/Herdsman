@@ -766,7 +766,7 @@ it('shows open HC terminals apart from Resources, which lists the share of each 
     ...agent, address: 'hc:leftover', leftover: true, name: 'Old agent', project: null, pid: 5678,
     usage: [{ pid: 5678, cpu_percent: null, memory_bytes: 1024 ** 3 }],
   };
-  const shell = { address: 'hc:shell', kind: 'floating-terminal', name: 'Dev shell', cwd: '/dev/app', parent: null, created_ms: 43 };
+  const shell = { address: 'hc:shell', kind: 'floating-terminal', project_id: null, name: 'Dev shell', cwd: '/dev/app', parent: null, created_ms: 43 };
   let terminals = [shell, { ...shell, address: agent.address, kind: 'session', name: agent.name }];
   let entries = [agent, leftover];
   native.invoke.mockImplementation(async (command) => {
@@ -786,7 +786,7 @@ it('shows open HC terminals apart from Resources, which lists the share of each 
   fireEvent.click(views.getByRole('button', { name: 'HC Terminals' }));
   expect(screen.getByRole('heading', { name: 'HC Terminals' })).toBeTruthy();
   expect(await screen.findByText('2 open HC terminals')).toBeTruthy();
-  const inventory = within(screen.getByRole('list', { name: 'Open HC terminals' }));
+  const inventory = within(screen.getByRole('region', { name: 'Other terminals' }));
   expect(inventory.getByText('Dev shell')).toBeTruthy();
   expect(inventory.getByText('Build agent')).toBeTruthy();
   expect(screen.queryByRole('region', { name: 'System' })).toBeNull();

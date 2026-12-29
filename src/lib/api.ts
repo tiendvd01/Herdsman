@@ -415,6 +415,8 @@ export interface ManagedProcess {
 export interface OpenHcTerminal {
   address: string;
   kind: 'session' | 'terminal' | 'floating-terminal' | 'child';
+  /** null when it belongs to no project. */
+  project_id: string | null;
   name: string | null;
   cwd: string;
   parent: string | null;

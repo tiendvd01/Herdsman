@@ -92,6 +92,8 @@ pub(crate) async fn system_usage(st: St<'_>) -> AppResult<SystemUsage> {
 pub(crate) struct OpenHcTerminal {
     address: String,
     kind: String,
+    /// None when neither its label nor its folder names a project.
+    project_id: Option<String>,
     name: Option<String>,
     cwd: String,
     parent: Option<String>,
@@ -215,34 +217,42 @@ fn owning_session(db: &Connection, term: &Terminal) -> Option<Session> {
 pub(crate) async fn hc_terminal_list(st: St<'_>) -> AppResult<Vec<OpenHcTerminal>> {
     // Finished parents can still own live children in hc.
     let terms = st.hc()?.list(&[], true).await?;
-    let rows = open_hc_terminals(&st.db.lock(), &terms);
+    let rows = open_hc_terminals(&st.db.lock(), &terms)?;
     Ok(rows)
 }
 
-fn open_hc_terminals(db: &Connection, terms: &[Terminal]) -> Vec<OpenHcTerminal> {
+fn open_hc_terminals(db: &Connection, terms: &[Terminal]) -> AppResult<Vec<OpenHcTerminal>> {
+    let folders = store::folder_projects(db)?;
     let mut children = HashMap::<&str, Vec<&str>>::new();
     let mut pending = Vec::new();
     for term in terms {
-        if let Some(parent) = term.parent.as_deref() {
+        if managed_kind(term).is_some() {
+            // A floating terminal has no label of its project, only the folder in which it started.
+            let project = term.label("herdsman.project").or_else(|| {
+                Path::new(&term.cwd)
+                    .ancestors()
+                    .find_map(|dir| folders.get(dir).map(String::as_str))
+            });
+            pending.push((term.address.as_str(), project));
+        } else if let Some(parent) = term.parent.as_deref() {
             children.entry(parent).or_default().push(&term.address);
         }
-        if managed_kind(term).is_some() {
-            pending.push(term.address.as_str());
-        }
     }
-    let mut owned = HashSet::new();
-    while let Some(address) = pending.pop() {
-        if owned.insert(address) {
+    // The terminals of the app and what they started, which belongs to the same project.
+    let mut owned = HashMap::new();
+    while let Some((address, project)) = pending.pop() {
+        if owned.insert(address, project).is_none() {
             if let Some(children) = children.get(address) {
-                pending.extend(children);
+                pending.extend(children.iter().map(|&child| (child, project)));
             }
         }
     }
 
     let mut open: Vec<_> = terms
         .iter()
-        .filter(|term| term.state == "live" && owned.contains(term.address.as_str()))
-        .map(|term| {
+        .filter(|term| term.state == "live")
+        .filter_map(|term| Some((term, *owned.get(term.address.as_str())?)))
+        .map(|(term, project)| {
             let kind = managed_kind(term).unwrap_or("child");
             let session_title = (kind == "session")
                 .then(|| owning_session(db, term).and_then(|session| session.title))
@@ -257,6 +267,7 @@ fn open_hc_terminals(db: &Connection, terms: &[Terminal]) -> Vec<OpenHcTerminal>
             OpenHcTerminal {
                 address: term.address.clone(),
                 kind: kind.into(),
+                project_id: project.map(str::to_owned),
                 name,
                 cwd: term.cwd.clone(),
                 parent: term.parent.clone(),
@@ -269,7 +280,7 @@ fn open_hc_terminals(db: &Connection, terms: &[Terminal]) -> Vec<OpenHcTerminal>
             .cmp(&a.created_ms)
             .then(a.address.cmp(&b.address))
     });
-    open
+    Ok(open)
 }
 
 #[tauri::command]
@@ -467,7 +478,8 @@ mod tests {
         previous.state = "finished".into();
         let mut terms: Vec<Terminal> = serde_json::from_value(json!([
             {"address": "t2", "state": "live", "labels": {"herdsman.app": "1", "herdsman.kind": "terminal"}},
-            {"address": "t3", "state": "live", "labels": {"herdsman.app": "1", "herdsman.kind": "floating-terminal"}},
+            {"address": "t3", "state": "live", "cwd": "/project/src", "labels": {"herdsman.app": "1", "herdsman.kind": "floating-terminal"}},
+            {"address": "t4", "state": "live", "cwd": "/project-two", "labels": {"herdsman.app": "1", "herdsman.kind": "floating-terminal"}},
             {"address": "t5", "state": "finished", "parent": "t0"},
             {"address": "t6", "state": "live", "parent": "t5"},
             {"address": "t7", "state": "live"},
@@ -476,20 +488,22 @@ mod tests {
         .unwrap();
         terms.extend([root, previous]);
 
-        let open = open_hc_terminals(&db, &terms);
+        let open = open_hc_terminals(&db, &terms).unwrap();
+        let own = Some(project.id.as_str());
         assert_eq!(
             open.iter()
-                .map(|term| (term.address.as_str(), term.kind.as_str()))
+                .map(|term| (term.address.as_str(), term.kind.as_str(), term.project_id.as_deref()))
                 .collect::<Vec<_>>(),
             [
-                ("t1", "session"),
-                ("t2", "terminal"),
-                ("t3", "floating-terminal"),
-                ("t6", "child")
+                ("t1", "session", own),
+                ("t2", "terminal", None),
+                ("t3", "floating-terminal", own),
+                ("t4", "floating-terminal", None),
+                ("t6", "child", own)
             ]
         );
         assert_eq!(open[0].name.as_deref(), Some("Build"));
-        assert_eq!(open[3].parent.as_deref(), Some("t5"));
+        assert_eq!(open[4].parent.as_deref(), Some("t5"));
 
         let rows = managed_rows(&db, terms.clone()).unwrap();
         assert_eq!(rows.len(), 1);

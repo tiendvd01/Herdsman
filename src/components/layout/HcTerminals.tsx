@@ -1,11 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
 import { RefreshCw, Terminal } from 'lucide-react';
+import { ProjectIcon } from '@/components/project/ProjectsView';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
+import { Badge, Count } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from '@/components/ui/empty';
 import { Spinner } from '@/components/ui/spinner';
 import { api, errMsg, type OpenHcTerminal } from '@/lib/api';
+import { useProjects } from '@/lib/queries';
+import { readProjectOrder } from '@/lib/useNavigationOrder';
 import { useUiStore } from '@/stores/useUiStore';
 import { ModuleHeader } from './ModuleHeader';
 import { t, type Text } from '@/lib/i18n';
@@ -26,6 +29,13 @@ export function HcTerminals() {
   });
   const names = useUiStore((s) => s.terminalNames);
   const rows = terminals.isSuccess ? terminals.data : [];
+  const { data: projects = [] } = useProjects();
+  const byId = new Map(projects.map((project) => [project.id, project]));
+  // The open projects in the order of their tabs, then what belongs to none of them.
+  const groups = [
+    ...readProjectOrder([...byId.keys()]).map((id) => ({ project: byId.get(id), terminals: rows.filter(({ project_id }) => project_id === id) })),
+    { project: undefined, terminals: rows.filter(({ project_id }) => !project_id || !byId.has(project_id)) },
+  ].filter(({ terminals }) => terminals.length > 0);
 
   return (
     <section aria-labelledby="hc-terminals-title" className="flex min-h-0 flex-1 flex-col">
@@ -39,7 +49,7 @@ export function HcTerminals() {
           <RefreshCw aria-hidden="true" />
         </Button>
       </div>
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-1 pb-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-1 pb-4">
         {terminals.isPending && <Spinner label={t('Loading HC terminals')} className="m-auto text-muted-foreground" />}
         {terminals.isError && <Alert variant="destructive"><AlertDescription>{errMsg(terminals.error)}</AlertDescription></Alert>}
         {terminals.isSuccess && rows.length === 0 && (
@@ -50,26 +60,33 @@ export function HcTerminals() {
             </EmptyHeader>
           </Empty>
         )}
-        {rows.length > 0 && (
-          <ul aria-label={t('Open HC terminals')} className="divide-y divide-border rounded-2xl bg-card">
-            {rows.map((terminal) => {
-              const kind = t(kindLabels[terminal.kind]);
-              const name = names[terminal.address] || terminal.name;
-              return (
-                <li key={`${terminal.address}:${terminal.created_ms}`} className="flex flex-col gap-0.5 px-4 py-3">
-                  <div className="flex min-w-0 flex-wrap items-center gap-2">
-                    <span className="break-all text-sm font-semibold">{name || kind}</span>
-                    {name && <Badge variant="outline">{kind}</Badge>}
-                  </div>
-                  <p className="break-all font-mono text-xs text-muted-foreground">
-                    {terminal.address}{terminal.parent && t(' · Parent {parent}', { parent: terminal.parent })}
-                  </p>
-                  {terminal.cwd && <p className="font-mono text-xs break-all text-muted-foreground">{terminal.cwd}</p>}
-                </li>
-              );
-            })}
-          </ul>
-        )}
+        {groups.map(({ project, terminals }) => (
+          <section key={project?.id ?? ''} aria-label={project?.name ?? t('Other terminals')} className="rounded-2xl bg-card">
+            <h2 className="flex items-center gap-2 px-4 pt-3 pb-1 text-sm font-semibold">
+              {project ? <ProjectIcon project={project} /> : <Terminal aria-hidden="true" className="size-5 p-0.5 text-muted-foreground" />}
+              <span className="wrap-anywhere">{project?.name ?? t('Other terminals')}</span>
+              <Count>{terminals.length}</Count>
+            </h2>
+            <ul className="divide-y divide-border">
+              {terminals.map((terminal) => {
+                const kind = t(kindLabels[terminal.kind]);
+                const name = names[terminal.address] || terminal.name;
+                return (
+                  <li key={`${terminal.address}:${terminal.created_ms}`} className="flex flex-col gap-0.5 px-4 py-3">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <span className="break-all text-sm font-medium">{name || kind}</span>
+                      {name && <Badge variant="outline">{kind}</Badge>}
+                    </div>
+                    <p className="break-all font-mono text-xs text-muted-foreground">
+                      {terminal.address}{terminal.parent && t(' · Parent {parent}', { parent: terminal.parent })}
+                    </p>
+                    {terminal.cwd && <p className="font-mono text-xs break-all text-muted-foreground">{terminal.cwd}</p>}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ))}
       </div>
     </section>
   );
