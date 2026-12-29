@@ -85,7 +85,7 @@ export function SessionList({ project, pulls }: { project: Project; pulls?: Proj
         aria-current={withoutRow ? 'page' : undefined} onClick={() => showNewSession(project.id)}>
         <Plus aria-hidden="true" /> {t('New thread')}
       </Button>
-      <motion.nav layoutScroll aria-label={t('Threads')} className="-mx-2 flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-2 [--robot:--spacing(7)]">
+      <motion.nav layoutScroll aria-label={t('Threads')} className="-mx-2 flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-3 [--robot:--spacing(7)]">
         {list.isPending ? <p role="status" className="p-2 text-xs text-muted-foreground">{t('Loading threads…')}</p>
           : !list.data ? (
             <div role="alert" className="flex flex-col items-start gap-2 p-2 text-xs text-destructive">

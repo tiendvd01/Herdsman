@@ -51,7 +51,7 @@ function PanelColumn({ width, side, cover, splitter, children, reduced }: PanelR
       style={{ width: `calc(var(--panel-reveal, 1) * ${width}px)` }}
       {...reveal(reduced)}
     >
-      <div className="flex h-full overflow-clip" style={{ justifyContent: side === 'right' ? 'flex-end' : 'flex-start' }}>
+      <div className="flex h-full overflow-x-clip" style={{ justifyContent: side === 'right' ? 'flex-end' : 'flex-start' }}>
         {/* The width includes the ground between the panel and the next one, where the splitter is. */}
         <div className={cn('flex h-full shrink-0', cover ? 'absolute inset-0 z-30' : side === 'left' ? 'pr-2' : 'pl-2')}
           style={cover ? undefined : { width }}>{children}</div>
