@@ -705,7 +705,7 @@ test('Claude projects streaming thinking, tool progress, and parallel task lifec
     { type: 'tool_progress', tool_use_id: 'read', elapsed_time_seconds: 31 },
     system('task_started', { task_id: 'a', run_id: '1', task_type: 'local_agent', description: 'Inspect files', is_backgrounded: true }),
     system('task_started', { task_id: 'b', task_type: 'local_agent', description: 'Summarize files' }),
-    system('task_progress', { task_id: 'b', summary: 'Reviewing', usage: { tool_uses: 3 } }),
+    system('task_progress', { task_id: 'b', description: 'Running Show the diff', summary: 'Reviewing', usage: { tool_uses: 3 } }),
     system('task_started', { task_id: 'hidden', task_type: 'local_agent', description: 'Internal', ambient: true }),
     system('task_progress', { task_id: 'hidden', summary: 'Internal' }),
     result(),
@@ -725,6 +725,7 @@ test('Claude projects streaming thinking, tool progress, and parallel task lifec
   await s.waitForTurns(2);
   const updates = s.events.filter((e) => e.type === 'activity_status');
   assert.deepEqual(updates.map((e) => e.status), ['running', 'running', undefined, 'completed', 'failed']);
+  assert.deepEqual(updates.map((e) => e.label), ['Inspect files', 'Summarize files', undefined, undefined, undefined]);
   assert.equal(updates[1].activity_id, updates[2].activity_id);
   assert.equal(updates[0].activity_id, updates[3].activity_id);
   assert.match(updates[2].detail, /Reviewing.*3 tool calls/s);
