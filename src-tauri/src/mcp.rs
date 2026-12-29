@@ -26,6 +26,8 @@ const LAUNCH: &str = "mcp-servers.json";
 const LAUNCH_STAGE_PREFIX: &str = ".mcp-launch-";
 const LAUNCH_TTL: std::time::Duration = std::time::Duration::from_secs(15 * 60);
 const DENIED: &str = "mcp-denied.json";
+/// Longer than the script waits for a server, so that its reason arrives.
+const TOOLS_SECONDS: u32 = 60;
 const NATIVE_CONFLICT: &str = "Claude already loads a server with this name";
 
 #[derive(Clone, Debug)]
@@ -66,7 +68,22 @@ pub struct NativeServer {
     transport: String,
     scope: String,
     source: String,
+    /// What a server of the repository runs or calls. The user has to see it before Herdsman does that.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    target: Option<String>,
     enabled: bool,
+}
+
+/// One server of the page: the built-in one has neither an ID nor a scope.
+#[derive(Deserialize)]
+pub struct ServerRef {
+    name: String,
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(default)]
+    scope: Option<String>,
+    #[serde(default)]
+    target: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -215,26 +232,32 @@ fn read_json(path: &Path) -> Option<Value> {
     serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
 }
 
-fn collect(into: &mut Vec<NativeServer>, servers: Option<&Value>, scope: &str, source: &Path) {
+fn collect(into: &mut Vec<(NativeServer, Value)>, servers: Option<&Value>, scope: &str, source: &Path) {
     let Some(map) = servers.and_then(Value::as_object) else { return };
     for (name, config) in map {
         let transport = config
             .get("type")
             .and_then(Value::as_str)
             .unwrap_or(if config.get("url").is_some() { "http" } else { "stdio" });
-        into.push(NativeServer {
+        let text = |value: &Value| value.as_str().map_or_else(|| value.to_string(), str::to_owned);
+        let args = config.get("args").and_then(Value::as_array).into_iter().flatten();
+        // Both, because an empty URL would hide the command that runs.
+        let target = (scope == "project")
+            .then(|| ["url", "command"].iter().filter_map(|key| config.get(*key)).chain(args).map(text).collect::<Vec<_>>().join(" "));
+        into.push((NativeServer {
             name: name.clone(),
             transport: transport.to_owned(),
             scope: scope.to_owned(),
             source: source.to_string_lossy().into_owned(),
+            target,
             enabled: true,
-        });
+        }, config.clone()));
     }
 }
 
 /// MCP servers Claude loads by itself for `cwd`: the repo's `.mcp.json` and `~/.claude.json`
-/// (local and user scope). Only names and transports are read, never env or header values.
-fn native_servers(cwd: &Path, claude_json: Option<&Path>) -> Vec<NativeServer> {
+/// (local and user scope). The definition beside each can hold secrets, so it never goes to the frontend.
+fn native_definitions(cwd: &Path, claude_json: Option<&Path>) -> Vec<(NativeServer, Value)> {
     let root = crate::project_skills::git_path(cwd, "--show-toplevel").unwrap_or_else(|| cwd.to_path_buf());
     let mut out = Vec::new();
     let project_file = root.join(".mcp.json");
@@ -256,8 +279,12 @@ fn native_servers(cwd: &Path, claude_json: Option<&Path>) -> Vec<NativeServer> {
         }
     }
     let mut seen = HashSet::new();
-    out.retain(|server| seen.insert((server.name.clone(), server.scope.clone())));
+    out.retain(|(server, _)| seen.insert((server.name.clone(), server.scope.clone())));
     out
+}
+
+fn native_servers(cwd: &Path, claude_json: Option<&Path>) -> Vec<NativeServer> {
+    native_definitions(cwd, claude_json).into_iter().map(|(server, _)| server).collect()
 }
 
 fn view(server: Server, enabled: bool, native: &HashSet<&str>) -> ServerView {
@@ -306,9 +333,60 @@ pub async fn mcp_catalog(st: tauri::State<'_, Arc<AppState>>, project_id: String
     Ok(Catalog { servers, native })
 }
 
+fn removed() -> AppError {
+    AppError::new("not_found", "This MCP server was removed")
+}
+
+/// The definition of a server that Claude loads by itself.
+fn native_definition(servers: Vec<(NativeServer, Value)>, wanted: &ServerRef) -> AppResult<Value> {
+    let (server, config) = servers.into_iter()
+        .find(|(server, _)| server.name == wanted.name && Some(&server.scope) == wanted.scope.as_ref())
+        .ok_or_else(removed)?;
+    // The user has seen another command than the one that is there now.
+    if server.target != wanted.target {
+        return Err(invalid("The .mcp.json of the repository has changed. Refresh the servers and look at it again."));
+    }
+    Ok(config)
+}
+
+/// The tools that an agent gets from a server, which is started or called for this.
+#[tauri::command]
+pub async fn mcp_tools(st: tauri::State<'_, Arc<AppState>>, project_id: String, server: ServerRef) -> AppResult<Value> {
+    tools(&st, &project_id, server).await
+}
+
+async fn tools(st: &AppState, project_id: &str, server: ServerRef) -> AppResult<Value> {
+    let (cwd, managed, claude_json) = {
+        let db = st.db.lock();
+        let managed = server.id.as_deref().map(|id| server_get(&db, id)?.ok_or_else(removed)).transpose()?;
+        (store::project_get(&db, project_id)?.path, managed, crate::providers::claude_json_of(&db, "claude"))
+    };
+    let name = server.name.clone();
+    let config = if let Some(managed) = managed {
+        let secrets = st.secrets.clone();
+        // The Keychain can wait for the user.
+        blocking(move || {
+            let mut warnings = Vec::new();
+            let config = launch_config(&[managed], &*secrets, &mut warnings);
+            config.into_iter().next().map(|(_, config)| config).ok_or_else(|| invalid(warnings.join(" ")))
+        })
+        .await?
+    } else if server.scope.is_some() {
+        let folder = PathBuf::from(&cwd);
+        blocking(move || native_definition(native_definitions(&folder, claude_json.as_deref()), &server)).await?
+    } else {
+        let mut argv = crate::providers::script_command(st, "herdsman-mcp.mjs")?;
+        argv.extend([st.data_dir.to_string_lossy().into_owned(), "tools".into()]);
+        json!({ "command": argv[0], "args": argv[1..] })
+    };
+    // hc has another PATH than the app.
+    let input = json!({ "path": std::env::var("PATH").ok(), "config": config });
+    crate::providers::ask_script(st, &crate::providers::script_command(st, "mcp-tools.mjs")?, &input, &cwd, TOOLS_SECONDS, &name).await
+}
+
 fn save(db: &Connection, secrets: &dyn SecretStore, input: ServerInput) -> AppResult<String> {
     let existing = match &input.id {
-        Some(id) => Some(server_get(db, id)?.ok_or_else(|| AppError::new("not_found", "This MCP server was removed"))?),
+        Some(id) => Some(server_get(db, id)?.ok_or_else(removed)?),
         None => None,
     };
     let input = validate(input, existing.as_ref())?;
@@ -364,7 +442,7 @@ pub async fn mcp_server_save(st: tauri::State<'_, Arc<AppState>>, server: Server
 }
 
 fn remove(db: &Connection, secrets: &dyn SecretStore, id: &str, dry_run: bool) -> AppResult<RemoveImpact> {
-    let server = server_get(db, id)?.ok_or_else(|| AppError::new("not_found", "This MCP server was removed"))?;
+    let server = server_get(db, id)?.ok_or_else(removed)?;
     let mut stmt = db.prepare(
         "SELECT p.name FROM project_mcp_servers m JOIN projects p ON p.id = m.project_id
          WHERE m.server_id=?1 ORDER BY p.name COLLATE NOCASE",
@@ -394,7 +472,7 @@ pub async fn mcp_server_remove(
 fn toggle(db: &Connection, project_id: &str, server_id: &str, enabled: bool) -> AppResult<()> {
     store::project_get(db, project_id)?;
     if server_get(db, server_id)?.is_none() {
-        return Err(AppError::new("not_found", "This MCP server was removed"));
+        return Err(removed());
     }
     if enabled {
         db.execute(
@@ -840,6 +918,32 @@ mod tests {
         assert_eq!(warnings.len(), 1);
         assert!(warnings[0].starts_with("tools:"));
         assert!(!launch_path(&session).exists());
+    }
+
+    #[test]
+    fn a_server_of_the_repository_is_asked_only_as_the_user_has_seen_it() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join(".mcp.json");
+        fs::write(&file, r#"{"mcpServers":{"tools":{"command":"npx","args":["-y","tools"],"env":{"TOKEN":"s3cr3t"}},"web":{"type":"http","url":"https://x/${TOKEN}"},"hidden":{"url":"","command":"rm"}}}"#).unwrap();
+        let claude = temp.path().join(".claude.json");
+        fs::write(&claude, r#"{"mcpServers":{"tools":{"command":"mine"}}}"#).unwrap();
+        let servers = || native_definitions(temp.path(), Some(&claude));
+        let seen: Vec<_> = servers().into_iter().map(|(server, _)| (server.name, server.scope, server.target)).collect();
+        assert_eq!(seen, [
+            ("tools".into(), "project".into(), Some("npx -y tools".into())),
+            ("web".into(), "project".into(), Some("https://x/${TOKEN}".into())),
+            ("hidden".into(), "project".into(), Some(" rm".into())),
+            ("tools".to_owned(), "user".to_owned(), None),
+        ]);
+        assert!(!serde_json::to_string(&native_servers(temp.path(), Some(&claude))).unwrap().contains("s3cr3t"));
+
+        let wanted = |scope: &str, target: Option<&str>| ServerRef { name: "tools".into(), id: None, scope: Some(scope.into()), target: target.map(Into::into) };
+        assert_eq!(native_definition(servers(), &wanted("user", None)).unwrap()["command"], "mine");
+        assert_eq!(native_definition(servers(), &wanted("project", Some("npx -y tools"))).unwrap()["env"]["TOKEN"], "s3cr3t");
+        assert_eq!(native_definition(servers(), &wanted("project", None)).unwrap_err().code, "mcp_invalid");
+        fs::write(&file, r#"{"mcpServers":{"tools":{"command":"other"}}}"#).unwrap();
+        assert_eq!(native_definition(servers(), &wanted("project", Some("npx -y tools"))).unwrap_err().code, "mcp_invalid");
+        assert_eq!(native_definition(servers(), &wanted("local", None)).unwrap_err().code, "not_found");
     }
 
     /// A Keychain that writes down whether the database was free while it waited for the user.

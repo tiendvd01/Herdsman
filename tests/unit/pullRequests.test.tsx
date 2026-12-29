@@ -542,9 +542,14 @@ it('resizes and expands the PR detail drawer while keeping the list available', 
 
   fireEvent.click(within(drawer).getByRole('button', { name: 'Expand pull request details' }));
   expect(drawer.style.width).toBe('1000px');
-  fireEvent.keyDown(drawer, { key: 'Escape' });
+  fireEvent.keyDown(drawer, { key: 'Enter', ctrlKey: true });
   expect(drawer.style.width).toBe('600px');
-  expect(pull.isConnected).toBe(true);
+  // In the comment the same key sends.
+  fireEvent.keyDown(within(drawer).getByPlaceholderText(/^Comment as/), { key: 'Enter', ctrlKey: true });
+  expect(drawer.style.width).toBe('600px');
+  fireEvent.keyDown(drawer, { key: 'Enter', ctrlKey: true });
+  fireEvent.keyDown(drawer, { key: 'Escape' });
+  expect(pull.getAttribute('aria-expanded')).toBe('false');
 });
 
 it('filters every project by PR state and opens a historical PR', async () => {

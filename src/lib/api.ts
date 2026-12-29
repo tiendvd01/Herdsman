@@ -99,6 +99,8 @@ export interface NativeMcpServer {
   transport: string;
   scope: 'project' | 'local' | 'user';
   source: string;
+  /** What a server of the repository runs or calls. The user has to see it before Herdsman does that. */
+  target?: string;
   /** false when this project turned the server off for new Claude sessions. */
   enabled: boolean;
 }
@@ -106,6 +108,35 @@ export interface NativeMcpServer {
 export interface McpCatalog {
   servers: McpServerView[];
   native: NativeMcpServer[];
+}
+
+/** A server that Herdsman manages has an ID, and one of Claude a scope. The built-in one has neither. */
+export interface McpServerRef {
+  name: string;
+  id?: string;
+  scope?: NativeMcpServer['scope'];
+  target?: string;
+}
+
+/** The part of JSON Schema that the app shows. */
+export interface McpInput {
+  type?: string | string[];
+  description?: string;
+  enum?: unknown[];
+  const?: unknown;
+  maxLength?: number;
+  properties?: Record<string, McpInput>;
+  required?: string[];
+  items?: McpInput;
+  anyOf?: McpInput[];
+  oneOf?: McpInput[];
+  allOf?: McpInput[];
+}
+
+export interface McpTool {
+  name: string;
+  description?: string;
+  inputSchema: McpInput;
 }
 
 export interface McpServerInput {
@@ -511,6 +542,8 @@ export const api = {
   /** Returns the path of the new file, which Claude reads from now on. */
   memoryAdd: (projectId: string | undefined, title: string, text: string) => invoke<string>('memory_add', { projectId, title, text }),
   mcpCatalog: (projectId: string) => invoke<McpCatalog>('mcp_catalog', { projectId }),
+  /** The tools that an agent gets. The server is started or called for this. */
+  mcpTools: (projectId: string, server: McpServerRef) => invoke<McpTool[]>('mcp_tools', { projectId, server }),
   mcpServerSave: (server: McpServerInput) => invoke<string>('mcp_server_save', { server }),
   mcpServerRemove: (id: string, dryRun: boolean) =>
     invoke<{ affected_projects: string[] }>('mcp_server_remove', { id, dryRun }),

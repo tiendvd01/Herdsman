@@ -220,10 +220,15 @@ pub async fn command(st: &AppState, id: &str) -> AppResult<tokio::process::Comma
     Ok(command)
 }
 
-fn probe_command(st: &AppState, runtime: Runtime, question: &[&str]) -> AppResult<Vec<String>> {
+/// The start of the command for a script that is beside the sidecar.
+pub(crate) fn script_command(st: &AppState, name: &str) -> AppResult<Vec<String>> {
     let node = st.node.as_ref().ok_or_else(|| AppError::new("node_missing", "Install Node.js to run Claude and Codex in Herdsman."))?;
-    let script = st.sidecar.with_file_name("probe.mjs");
-    let mut argv = vec![node.to_string_lossy().into_owned(), script.to_string_lossy().into_owned(), runtime.name().to_owned()];
+    Ok(vec![node.to_string_lossy().into_owned(), st.sidecar.with_file_name(name).to_string_lossy().into_owned()])
+}
+
+fn probe_command(st: &AppState, runtime: Runtime, question: &[&str]) -> AppResult<Vec<String>> {
+    let mut argv = script_command(st, "probe.mjs")?;
+    argv.push(runtime.name().to_owned());
     argv.extend(question.iter().map(|part| part.to_string()));
     Ok(argv)
 }
@@ -231,8 +236,12 @@ fn probe_command(st: &AppState, runtime: Runtime, question: &[&str]) -> AppResul
 /// Asks a question in hc, where the answer is the one for sessions.
 async fn ask(st: &AppState, provider: &Provider, launch: &Launch, cwd: &str, question: &[&str], seconds: u32) -> AppResult<Value> {
     let argv = probe_command(st, provider.runtime, question)?;
-    let output = st.hc()?.exec(cwd, &argv, &launch.for_probe().to_string(), seconds).await?;
-    let label = provider.runtime.label();
+    ask_script(st, &argv, &launch.for_probe(), cwd, seconds, provider.runtime.label()).await
+}
+
+/// Runs a script of the sidecar in hc that answers with one JSON value. `label` names what it asks.
+pub(crate) async fn ask_script(st: &AppState, argv: &[String], input: &Value, cwd: &str, seconds: u32, label: &str) -> AppResult<Value> {
+    let output = st.hc()?.exec(cwd, argv, &input.to_string(), seconds).await?;
     let failed = |message: String| AppError::new("provider_failed", message);
     if output.status.success() {
         return serde_json::from_slice(&output.stdout).map_err(|_| failed(format!("Could not read the answer of {label}.")));

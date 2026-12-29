@@ -482,6 +482,18 @@ it('lies over the session when maximized, until Esc that nothing else takes', as
   expect(maximized()).toBe(false);
 });
 
+it('is maximized and restored with Cmd+Enter, which sends in the message box', async () => {
+  renderPane();
+  await openFile('s1', 'src/app.ts');
+  const text = fileContents().textContent;
+  const pressed = (element: Element) => {
+    fireEvent.keyDown(element, { key: 'Enter', ctrlKey: true });
+    return useUiStore.getState().panelMaximized;
+  };
+  expect([pressed(messageBox()), pressed(fileContents()), pressed(screen.getByTestId('terminal')), pressed(document.body)]).toEqual([false, true, false, true]);
+  expect(fileContents().textContent).toBe(text);
+});
+
 it('lies over the session in a window without room for both, until another session is on view', async () => {
   window.innerWidth = 1100;
   renderPane();

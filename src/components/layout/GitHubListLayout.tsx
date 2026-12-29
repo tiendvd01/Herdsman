@@ -271,7 +271,7 @@ const readableChips = '[&_.rounded-full]:bg-[image:linear-gradient(var(--layer),
 export function GitHubRow({ rowKey, name, label, icon, title, unread, open, selection, titleNote, metadata, summary, actions, onOpen }: GitHubRowProps) {
   return (
     <li className={cn('group relative flex min-w-0 items-center gap-3 rounded-lg p-2 transition-colors motion-reduce:transition-none hover:bg-accent has-checked:bg-selected has-aria-expanded:bg-selected forced-colors:has-aria-expanded:outline-2', readable)}>
-      <button type="button" aria-label={label} aria-haspopup="dialog" aria-expanded={open} data-github-detail-trigger data-row=""
+      <button type="button" aria-label={label} aria-haspopup="dialog" aria-expanded={open} data-drawer-trigger data-row=""
         className="absolute inset-0 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         onClick={(event) => onOpen(event.currentTarget)} />
       <SelectIcon icon={icon} label={t('Select {name}', { name })} keys={[rowKey]} selection={selection} className="self-start" />

@@ -9,6 +9,8 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 const [dataDir, session] = process.argv.slice(2);
 const PAGE_BYTES = 8 * 1024 * 1024;
 
+const DISPATCH = { type: 'string', description: 'The ID that came with the task.' };
+
 function tool(name, description, properties, required, readOnlyHint = false) {
   return {
     name, description,
@@ -43,23 +45,23 @@ const tools = [
   tool('worker_start',
     'Start one supervised agent (a worker) in a new worktree from the committed tip of the current branch. Up to ten can be active. Provide a self-contained task and a stable request ID. Reuse the same request ID if a response is lost. Returns the dispatch immediately. Herdsman wakes this thread when the worker finishes, so end the turn instead of waiting.',
     {
-      request_id: { type: 'string', maxLength: 100 },
-      title: { type: 'string', maxLength: 100 },
-      spec: { type: 'string', maxLength: 4000 },
-      engine: { enum: ['claude', 'codex'] },
+      request_id: { type: 'string', maxLength: 100, description: 'An ID of your own for this start, such as review-login. The same ID never starts a second worker.' },
+      title: { type: 'string', maxLength: 100, description: 'Title of the thread of the worker.' },
+      spec: { type: 'string', maxLength: 4000, description: 'The task. The worker knows nothing of this conversation.' },
+      engine: { enum: ['claude', 'codex'], description: 'The agent that does the task.' },
     }, ['request_id', 'title', 'spec', 'engine']),
   tool('worker_list',
     'List the workers of this thread with their state and, once finished, their report. Herdsman wakes this thread when a worker finishes, so do not poll. Set wait_for to a dispatch ID only for a result expected within 20 seconds.',
-    { wait_for: { type: 'string' } }, [], true),
+    { wait_for: { type: 'string', description: 'The dispatch ID of the worker to wait for.' } }, [], true),
   tool('worker_progress',
     'Report a progress milestone for the dispatch assigned to this worker.',
-    { dispatch_id: { type: 'string' }, note: { type: 'string', maxLength: 500 } }, ['dispatch_id', 'note']),
+    { dispatch_id: DISPATCH, note: { type: 'string', maxLength: 500, description: 'What is done now.' } }, ['dispatch_id', 'note']),
   tool('worker_done',
     'Finish the dispatch assigned to this worker and send the result to the coordinator. Include changes, checks, and blockers in the summary.',
     {
-      dispatch_id: { type: 'string' },
-      outcome: { enum: ['succeeded', 'failed'] },
-      summary: { type: 'string', maxLength: 3000 },
+      dispatch_id: DISPATCH,
+      outcome: { enum: ['succeeded', 'failed'], description: 'Whether the task is done.' },
+      summary: { type: 'string', maxLength: 3000, description: 'The report for the coordinator.' },
     }, ['dispatch_id', 'outcome', 'summary']),
   tool('show_message',
     'Show the user a Markdown message at once. It stays in view when the work of your turn is folded away, unlike what you write between tool calls. Use it only for what the user must read and your reply at the end will not hold, such as a draft that you go on to use. Do not repeat it in your reply.',
@@ -70,7 +72,7 @@ const tools = [
       + 'Its frame is as wide as your reply, about 400 to 1300 px, and has a border and the title below it. So use fluid widths, and leave out a heading with the title, an outer card and a page background. The content sets the height: do not use vh units. '
       + 'Use the colors and fonts of the app, which follow its light and dark themes. They are CSS variables: --background, --foreground, --surface, --muted, --muted-foreground, --border, --primary, --primary-foreground, --accent, --destructive, --code, --chart-1 to --chart-5, --info, --success, --attention and --failed for states (each with a -foreground for text on it), --radius, --font-sans and --font-mono.',
     {
-      title: { type: 'string', maxLength: 200 },
+      title: { type: 'string', maxLength: 200, description: 'Shown below the page.' },
       html: { type: 'string', description: 'The HTML of the page.' },
       path: { type: 'string', description: 'Absolute path of an .html file, for a page that you wrote or generated on disk. Later changes of the file do not change the page.' },
     }, ['title'], true),

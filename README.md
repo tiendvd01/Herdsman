@@ -89,7 +89,7 @@ When you start a thread, the React frontend sends a Tauri command to the Rust ba
 | --- | --- |
 | **Pull Requests**, **Issues** | Read, comment on, and review what is on GitHub, merge a pull request, or add an item to a thread. They need the [GitHub CLI](#optional-tools). |
 | **Notes** | Questions and answers that Claude writes about a passage, an answer, or your own text. They come back for review when you are about to forget them. |
-| **Skills**, **MCP** | Choose the skills and the MCP servers for new Claude threads of a project, and edit the skills. |
+| **Skills**, **MCP** | Choose the skills and the MCP servers for new Claude threads of a project, edit the skills, and see the tools of a server with their inputs. |
 | **Memory** | Read, search, change, add, and delete what the agents remember: `CLAUDE.md`, `AGENTS.md`, rules, and the notes that Claude keeps, for one project or for all of them. |
 | **Dashboard** | The tokens that your threads used, by model and project, and the limits of your accounts. |
 | **HC Terminals**, **Resources** | The open terminals of `hc`, and the agent sessions with the processor time and the memory that they use, where you can stop them. |
@@ -111,7 +111,7 @@ When you start a thread, the React frontend sends a Tauri command to the Rust ba
 | `Cmd+Shift+G`, `Cmd+Shift+E` | Open the diff or the files. |
 | `Cmd+T` | Open a terminal. While the focus is in the side panel, choose what to open there by its letter. |
 | `Cmd+D`, `Cmd+Shift+D` | Split the terminal with the focus to the right or down. |
-| `Cmd+Shift+Return` | Maximize the side panel. |
+| `Cmd+Return` | Expand the side panel or the details over a list, and restore them. In a message or a comment it sends. |
 | `Cmd+Shift+I` | Show or hide the thread details. |
 | `Cmd+Option+Left`, `Cmd+Option+Right` | Move the focus between the threads, the message box, the side panel and its terminals. |
 | `Cmd+Option+/` | Choose the model and the permissions. |

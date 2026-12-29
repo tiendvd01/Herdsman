@@ -544,11 +544,23 @@ export function installDevMock() {
             ],
             native: [
               { name: 'sora-pms', transport: 'stdio', scope: 'user', source: '~/.claude.json' },
-              { name: 'codegraph', transport: 'stdio', scope: 'project', source: '/Users/dev/herdsman/.mcp.json' },
+              { name: 'codegraph', transport: 'stdio', scope: 'project', source: '/Users/dev/herdsman/.mcp.json', target: 'codegraph serve --mcp' },
               { name: 'codegraph', transport: 'stdio', scope: 'user', source: '~/.claude.json' },
               { name: 'docs-index', transport: 'http', scope: 'local', source: '~/.claude.json' },
             ].map((server) => ({ ...server, enabled: !mockMcpDisabled.has(server.name) })),
           };
+        case 'mcp_tools':
+          if ((a.server as unknown as { name: string }).name === 'docs-index') throw new Error('This server needs a sign-in that only the agent has.');
+          return [
+            { name: 'search', description: 'Search the pages by their words. The best match comes first.', inputSchema: {
+              type: 'object', required: ['query'], properties: {
+                query: { type: 'string', maxLength: 200, description: 'Two to four words.' },
+                sort: { enum: ['rank', 'newest'] },
+                filters: { type: 'array', items: { type: 'object', required: ['field'], properties: { field: { type: 'string' }, value: { type: ['string', 'null'] } } } },
+              },
+            } },
+            { name: 'list_projects', description: 'List the projects.', inputSchema: { type: 'object' } },
+          ];
         case 'mcp_native_toggle':
           if (a.enabled) mockMcpDisabled.delete(String(a.name));
           else mockMcpDisabled.add(String(a.name));
