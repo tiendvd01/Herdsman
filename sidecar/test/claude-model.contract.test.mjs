@@ -1209,6 +1209,56 @@ for (const read of [false, true]) {
   });
 }
 
+test('Claude ends the turn of a message that it took into a turn of its own', { timeout: 3000 }, async (t) => {
+  const notified = { ...result(), origin: { kind: 'task-notification' } };
+  const other = deferred();
+  const finish = deferred();
+  const s = fixture(t, undefined, async function* (model, n, message) {
+    if (n === 1) return yield { ...result(), uuid: 'prompted', user_message_uuids: [message.uuid] };
+    // This one ended before Claude got to the message.
+    yield { ...notified, uuid: 'before' };
+    yield { ...assistant(model), user_message_uuids: [message.uuid] };
+    other.resolve();
+    await finish.promise;
+    yield { ...notified, uuid: 'with-message', user_message_uuids: [message.uuid] };
+  });
+  s.engine.prompt('Run it in the background', [], { id: 'first', accept() {} });
+  await s.waitForTurns(1);
+  s.engine.prompt('And this', [], { id: 'second', accept() {} });
+  await other.promise;
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(s.events.filter(({ type }) => type === 'turn_end').length, 1);
+  finish.resolve();
+  await s.waitForTurns(2);
+  assert.deepEqual(s.states.at(-1), { state: 'idle', kind: 'turn_complete' });
+});
+
+test('Claude reports a turn that it starts before the first message', { timeout: 3000 }, async (t) => {
+  const events = [];
+  const due = deferred();
+  const ended = deferred();
+  const engine = createClaudeEngine({
+    cwd: '/tmp', mode: 'ask', resumeId: 'saved', onEngineSession() {}, onInitialModelSettled() {}, onModelFallback() {},
+    onTurnState: (state) => { events.push(state); if (state === 'idle') ended.resolve(); },
+    emit: (type) => events.push(type),
+  }, () => ({
+    async supportedCommands() { return []; },
+    async *[Symbol.asyncIterator]() {
+      await due.promise;
+      yield { type: 'system', subtype: 'init', session_id: 'saved', model: 'claude-default' };
+      yield { type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_start', message: { id: 'm1' } } };
+      yield { ...result(), uuid: 'scheduled' };
+    },
+  }));
+  t.after(() => engine.shutdown());
+  await engine.listCommands();
+  // Nothing runs yet, so there is nothing to stop.
+  await engine.interrupt();
+  due.resolve();
+  await ended.promise;
+  assert.deepEqual(events.filter((event) => ['turn_started', 'working', 'turn_end', 'idle'].includes(event)), ['turn_started', 'working', 'turn_end', 'idle']);
+});
+
 for (const outcome of ['read', 'taken back', 'stopped']) {
   test(`Claude is steered in a turn that it started by itself, and the message is ${outcome}`, { timeout: 3000 }, async (t) => {
     const notified = { origin: { kind: 'task-notification' } };

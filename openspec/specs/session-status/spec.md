@@ -37,6 +37,10 @@ While a session waits for the user to answer a request, its empty message box SH
 - **THEN** the empty message box says that the agent is waiting for the user's answer and that a message will be queued
 - **AND** it does not say that the agent is working
 
+#### Scenario: Request of a subagent after the turn
+- **WHEN** the turn is over, a subagent in the background asks for approval, and the user answers
+- **THEN** the app does not say that the agent works, and a new message starts a turn right away
+
 #### Scenario: Working
 - **WHEN** the agent works and nothing waits for the user
 - **THEN** the empty message box says that the agent is working and that a message will steer it

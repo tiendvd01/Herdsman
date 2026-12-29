@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { Client, startSidecar, tmpDataDir } from './helpers.mjs';
+import { Client, fakeCli, startSidecar, tmpDataDir } from './helpers.mjs';
 
 async function connect(sidecar) {
   const client = await Client.connect(sidecar.sock);
@@ -368,5 +368,27 @@ test('a failed queue write returns a storage error and leaves the same ID availa
   } finally {
     client.close();
     await sidecar.stop();
+  }
+});
+
+test('a message that comes in through the terminal names the turn that it starts, unless it compacts', { timeout: 15000 }, async (t) => {
+  const dataDir = fs.realpathSync(tmpDataDir());
+  const sidecar = await startSidecar({
+    dataDir, engine: 'claude', binary: fakeCli(dataDir, 'claude'), stdin: 'pipe',
+    // The agent reads its input only in a terminal.
+    env: { ...process.env, NODE_OPTIONS: '--import=data:text/javascript,process.stdin.isTTY=true;process.stdin.setRawMode=()=>{}' },
+  });
+  const client = await connect(sidecar);
+  t.after(async () => {
+    client.close();
+    await sidecar.stop();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+  for (const [text, named] of [['hello', true], ['/compact', false]]) {
+    sidecar.child.stdin.write(`${text}\r`);
+    const message = await client.waitFor((event) => event.type === 'user_message' && event.text === text);
+    assert.equal(message.source, 'hc_send');
+    assert.equal(typeof message.agent_turn_id, named ? 'string' : 'undefined');
+    await client.waitFor((event) => event.type === 'status' && event.state === 'idle' && event.seq > message.seq);
   }
 });

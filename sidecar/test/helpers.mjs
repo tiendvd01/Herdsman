@@ -31,7 +31,7 @@ export function launchFile(dir, launch, mode = 0o600) {
   return file;
 }
 
-export async function startSidecar({ dataDir, sid = 's1', mode = 'ask', engine = 'echo', inheritedModel, binary, providerId, providerFile, cwd = os.tmpdir(), projectSkillsPlugin, projectSkillsWarning, mcpServersFile, mcpDeniedFile, herdsmanMcp, conductor, sideChat, compactAhead, model, pathEnv, env } = {}) {
+export async function startSidecar({ dataDir, sid = 's1', mode = 'ask', engine = 'echo', inheritedModel, binary, providerId, providerFile, cwd = os.tmpdir(), projectSkillsPlugin, projectSkillsWarning, mcpServersFile, mcpDeniedFile, herdsmanMcp, conductor, sideChat, compactAhead, model, pathEnv, env, stdin = 'ignore' } = {}) {
   fs.rmSync(path.join(dataDir, 'sock', `${sid}.sock`), { force: true }); // socket cũ của tiến trình đã chết
   const args = [ENTRY, '--session', sid, '--cwd', cwd, '--engine', engine, '--permission-mode', mode, '--data-dir', dataDir];
   if (projectSkillsPlugin) args.push('--project-skills-plugin', projectSkillsPlugin);
@@ -50,7 +50,7 @@ export async function startSidecar({ dataDir, sid = 's1', mode = 'ask', engine =
   if (pathEnv) args.push('--path', pathEnv);
   const child = spawn(process.execPath, args, {
     env: env ?? process.env,
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: [stdin, 'pipe', 'pipe'],
   });
   let stderr = '';
   child.stderr.on('data', (d) => (stderr += d));
