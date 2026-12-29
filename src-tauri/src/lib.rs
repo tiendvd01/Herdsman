@@ -40,7 +40,7 @@ mod usage;
 use parking_lot::Mutex;
 use state::AppState;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use tauri::{Emitter, Manager};
@@ -60,9 +60,22 @@ fn sidecar_entry(app: &tauri::AppHandle) -> PathBuf {
     dev.canonicalize().unwrap_or(dev)
 }
 
-fn find_node() -> Option<PathBuf> {
+fn data_dir(identifier: &str) -> Option<PathBuf> {
+    std::env::var_os("HERDSMAN_DATA_DIR").map(PathBuf::from).or_else(|| Some(dirs::data_dir()?.join(identifier)))
+}
+
+/// The Node.js and the hc that scripts/install.sh adds when the user has none, below the data folder.
+const OWN_NODE: &str = "runtimes/node/bin/node";
+const OWN_HC: &str = "runtimes/hc/hc";
+
+fn find_node(data_dir: &Path) -> Option<PathBuf> {
     if let Ok(p) = std::env::var("HERDSMAN_NODE") {
         return Some(PathBuf::from(p));
+    }
+    // It is there only when the user had none or an old one.
+    let own = data_dir.join(OWN_NODE);
+    if own.is_file() {
+        return Some(own);
     }
     if let Some(p) = &shell_env::probe().node {
         return Some(PathBuf::from(p));
@@ -455,6 +468,17 @@ fn restrict_webview_commands<R: tauri::Runtime>(
     }
 }
 
+#[cfg(test)]
+#[test]
+fn the_node_of_the_data_folder_wins() {
+    let folder = tempfile::tempdir().unwrap();
+    let own = folder.path().join(OWN_NODE);
+    assert_ne!(find_node(folder.path()).as_ref(), Some(&own));
+    std::fs::create_dir_all(own.parent().unwrap()).unwrap();
+    std::fs::write(&own, "").unwrap();
+    assert_eq!(find_node(folder.path()), Some(own));
+}
+
 #[cfg(all(test, target_os = "macos"))]
 #[test]
 fn a_program_runs_only_after_the_process_has_ended() {
@@ -493,7 +517,10 @@ fn terminal_webviews_only_have_terminal_commands() {
 
 pub fn run() {
     // Before any thread starts: every program Herdsman spawns inherits the login shell PATH.
-    shell_env::apply_to_process();
+    let context = tauri::generate_context!();
+    let data_dir = data_dir(&context.config().identifier);
+    let own_tools = [OWN_NODE, OWN_HC].iter().filter_map(|tool| Some(data_dir.as_ref()?.join(tool).parent()?.to_owned()));
+    shell_env::apply_to_process(own_tools.collect());
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
@@ -503,7 +530,7 @@ pub fn run() {
         .register_uri_scheme_protocol(pages::SCHEME, |context, request| {
             pages::respond(&context.app_handle().state::<Arc<AppState>>().data_dir, request.uri().path())
         })
-        .setup(|app| {
+        .setup(move |app| {
             #[cfg(target_os = "macos")]
             set_dock_icon();
             #[cfg(target_os = "macos")]
@@ -522,10 +549,7 @@ pub fn run() {
                     );
                 }
             }
-            let data_dir = match std::env::var_os("HERDSMAN_DATA_DIR") {
-                Some(path) => PathBuf::from(path),
-                None => app.path().app_data_dir()?,
-            };
+            let data_dir = data_dir.ok_or(tauri::Error::UnknownPath)?;
             let sock_dir = data_dir.join("sock");
             let mut data_dirs = std::fs::DirBuilder::new();
             data_dirs.recursive(true);
@@ -553,8 +577,10 @@ pub fn run() {
                     })
                 },
                 db: Mutex::new(db),
-                hc: hc::find_hc().map(|bin| hc::Hc { bin }),
-                node: find_node(),
+                hc: hc::find_hc()
+                    .or_else(|| Some(data_dir.join(OWN_HC)).filter(|hc| hc.is_file()))
+                    .map(|bin| hc::Hc { bin }),
+                node: find_node(&data_dir),
                 sidecar: sidecar_entry(&handle),
                 data_dir,
                 views: Mutex::new(HashMap::new()),
@@ -794,7 +820,7 @@ pub fn run() {
                 }
             }
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("failed to start Herdsman")
         .run(|app, event| {
             #[cfg(target_os = "macos")]

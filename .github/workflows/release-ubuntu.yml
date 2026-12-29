@@ -48,15 +48,17 @@ jobs:
           version=$(jq -r .version src-tauri/tauri.conf.json)
           mkdir -p "$RUNNER_TEMP/releases/download/v$version"
           cp src-tauri/target/release/bundle/deb/*.deb "$RUNNER_TEMP/releases/download/v$version/"
-          HERDSMAN_VERSION=$version HERDSMAN_RELEASES_URL=file://$RUNNER_TEMP/releases sh scripts/install.sh
+          # Without the Node.js of this workflow, so that the script has to bring one.
+          env -i HOME="$HOME" PATH=/usr/bin:/bin HERDSMAN_VERSION="$version" HERDSMAN_RELEASES_URL="file://$RUNNER_TEMP/releases" sh scripts/install.sh
       - name: Start the installed app
-        env:
-          HERDSMAN_DATA_DIR: ${{ runner.temp }}/data
         run: |
-          node -e 'import("/usr/lib/Herdsman/sidecar/src/providers/claude/engine.mjs")'
-          # kill fails when the app has already ended.
-          xvfb-run -a -s '-screen 0 1440x900x24' sh -ec 'herdsman & sleep 20; import -window root "$RUNNER_TEMP/start.png"; kill $!'
-          test -f "$HERDSMAN_DATA_DIR/herdsman.db"
+          data=$HOME/.local/share/app.herdsman
+          "$data/runtimes/node/bin/node" -e 'import("/usr/lib/Herdsman/sidecar/src/providers/claude/engine.mjs")'
+          "$data/runtimes/hc/hc" --version
+          # GTK waits 25 seconds for a desktop on the bus of the runner. kill fails when the app has already ended.
+          env -i HOME="$HOME" PATH=/usr/bin:/bin SHOT="$RUNNER_TEMP/start.png" dbus-run-session -- xvfb-run -a -s '-screen 0 1440x900x24' \
+            sh -ec 'herdsman & sleep 20; import -window root "$SHOT"; kill $!'
+          test -f "$data/herdsman.db"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

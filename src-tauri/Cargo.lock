@@ -1688,6 +1688,7 @@ dependencies = [
  "block2",
  "chrono",
  "core-text",
+ "dirs",
  "keyring",
  "objc2",
  "objc2-app-kit",

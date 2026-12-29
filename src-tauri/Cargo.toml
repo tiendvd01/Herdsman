@@ -30,6 +30,8 @@ thiserror = "2"
 parking_lot = "0.12"
 
 tempfile = "3"
+# The same crate that Tauri finds its data folder with.
+dirs = "7"
 portable-pty = "0.9"
 shell-words = "1"
 # Secrets in the Keychain, on Linux in the Secret Service: without a store keyring keeps them in memory only.

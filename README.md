@@ -20,7 +20,7 @@ You need macOS 13.5 or later, on Apple Silicon or Intel, and an account for Clau
 
 You do not need to install the Claude or Codex CLI first. On macOS, Herdsman downloads a missing one when you first use it.
 
-Check the tools in a new terminal window:
+The [install script](#install-on-macos) brings Node.js 24 and `hc` when you have none. They go into `runtimes/` in the data folder of the app: `~/Library/Application Support/app.herdsman/` on macOS and `~/.local/share/app.herdsman/` on Ubuntu. If you install the tools yourself, check them in a new terminal window:
 
 ```sh
 git --version
@@ -51,22 +51,21 @@ Install these as well as the tools that run the app:
 
 ## Install on macOS
 
-1. Install the [tools that run the app](#to-run-the-app).
-2. On Apple Silicon, run the install script. It puts the latest release into **Applications**, and running it again updates the app:
+1. On Apple Silicon, run the install script. It puts the latest release into **Applications** and brings Node.js and `hc` when they are missing. Running it again updates the app:
 
    ```sh
    curl -fsSL https://raw.githubusercontent.com/tiendvd01/herdsman/master/scripts/install.sh | sh
    ```
 
-   Or download the DMG from [GitHub Releases](https://github.com/tiendvd01/herdsman/releases) and drag Herdsman into **Applications**. Apple has not checked the app, so macOS blocks the first start of an app from the DMG: choose **Open Anyway** under **System Settings → Privacy & Security**.
+   Or install the [tools that run the app](#to-run-the-app), download the DMG from [GitHub Releases](https://github.com/tiendvd01/herdsman/releases) and drag Herdsman into **Applications**. Apple has not checked the app, so macOS blocks the first start of an app from the DMG: choose **Open Anyway** under **System Settings → Privacy & Security**.
 
    On an Intel Mac, follow [Run from source on macOS](#run-from-source-on-macos) and run `pnpm build:installer` to create a DMG in `release/`.
-3. Open Herdsman, add a local Git repository, and start a thread with Claude or Codex. Herdsman uses an installed CLI when available. On first use, it downloads and verifies any missing CLI and saves it in `~/Library/Application Support/app.herdsman/runtimes/` for reuse. If the CLI is not signed in yet, sign in under **Settings → Providers**.
+2. Open Herdsman, add a local Git repository, and start a thread with Claude or Codex. Herdsman uses an installed CLI when available. On first use, it downloads and verifies any missing CLI and saves it in `~/Library/Application Support/app.herdsman/runtimes/` for reuse. If the CLI is not signed in yet, sign in under **Settings → Providers**.
 
 ## Install on Ubuntu
 
-1. Install Node.js 24 and `hc` from the [tools that run the app](#to-run-the-app), and the CLI of Claude or Codex that you want to use. Herdsman downloads a missing CLI only on macOS.
-2. Run the install script. It downloads the `.deb` package of the latest release and installs it with `apt`, which asks for your password. Herdsman does not update itself on Linux: run the script again for a new release.
+1. Install the CLI of Claude or Codex that you want to use. Herdsman downloads a missing CLI only on macOS.
+2. Run the install script. It downloads the `.deb` package of the latest release and installs it with `apt`, which asks for your password, and brings Node.js and `hc` when they are missing. Herdsman does not update itself on Linux: run the script again for a new release.
 
    ```sh
    curl -fsSL https://raw.githubusercontent.com/tiendvd01/herdsman/master/scripts/install.sh | sh

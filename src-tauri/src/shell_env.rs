@@ -7,6 +7,7 @@
 //! `process.execPath`. Markers bracket each value, which ignores rc-file noise.
 
 use std::io::Read;
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -107,18 +108,22 @@ fn merge(env: &ShellEnv, current: &str) -> String {
     parts.join(":")
 }
 
-/// Put the login shell PATH on this process, so every child inherits it.
+/// Put the login shell PATH on this process, so every child inherits it. `own_tools` are the folders of
+/// the tools that came with Herdsman. They go last, so that what the user installed wins.
 /// Runs at startup, before any other thread reads the environment.
-pub fn apply_to_process() {
+pub fn apply_to_process(own_tools: Vec<PathBuf>) {
     if cfg!(windows) {
         return;
     }
     let env = probe();
     if env.node.is_none() && env.path.is_none() {
         eprintln!("herdsman: could not read PATH from the login shell; node tools may be missing");
-        return;
     }
-    let current = std::env::var("PATH").unwrap_or_default();
+    let mut current = std::env::var("PATH").unwrap_or_default();
+    for dir in own_tools.iter().filter(|dir| dir.is_dir()) {
+        current.push(':');
+        current.push_str(&dir.to_string_lossy());
+    }
     std::env::set_var("PATH", merge(env, &current));
 }
 
