@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Terminal, type ITheme } from '@xterm/xterm';
+import { Terminal, type ITerminalAddon, type ITheme } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
 import { WebLinksAddon } from '@xterm/addon-web-links';
@@ -40,6 +40,31 @@ function loadLocalFont(family: string) {
     .finally(() => loadingFonts.delete(family));
   loadingFonts.set(family, loading);
   return loading;
+}
+
+/**
+ * hc replays a wrapped line as separate ones after a reattach, so for links a row that is full to its last cell goes on in the next.
+ * shortcut: an address that ends exactly at the edge takes in the first word below it, until hc replays the wraps.
+ */
+export function webLinks(links: { activate: (event: MouseEvent, url: string) => void; hover?: () => void; leave?: () => void }): ITerminalAddon {
+  const addon = new WebLinksAddon(links.activate, links);
+  return {
+    activate(terminal) {
+      const getLine = (y: number) => {
+        const { active } = terminal.buffer;
+        const line = active.getLine(y);
+        const above = active.getLine(y - 1);
+        return line && Object.create(line, {
+          isWrapped: { value: line.isWrapped || !!above?.getCell(terminal.cols - 1)?.getChars().trim() },
+        });
+      };
+      addon.activate({
+        registerLinkProvider: (provider) => terminal.registerLinkProvider(provider),
+        buffer: { active: { getLine, getNullCell: () => terminal.buffer.active.getNullCell() } },
+      } as Terminal);
+    },
+    dispose: () => addon.dispose(),
+  };
 }
 
 export default function TerminalView({ folder, address, live, focused = true, onCloseWindow }: {
@@ -145,8 +170,7 @@ export default function TerminalView({ folder, address, live, focused = true, on
     try {
       terminal.loadAddon(fit);
       terminal.loadAddon(search);
-      // shortcut: hc replays a wrapped line as separate ones, so after a reattach a long address ends with its row; join full rows if that gets in the way
-      terminal.loadAddon(new WebLinksAddon(links.activate, links));
+      terminal.loadAddon(webLinks(links));
       // xterm changes its styles and then measures, several times while it opens. Outside of a shadow root each time
       // costs the styles of the whole page, half a second in all beside a long conversation.
       const root = element.shadowRoot ?? element.attachShadow({ mode: 'open', delegatesFocus: true });
