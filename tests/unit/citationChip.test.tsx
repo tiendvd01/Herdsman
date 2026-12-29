@@ -50,6 +50,8 @@ const type = (box: HTMLElement, value: string) => fireEvent.change(box, { target
 const press = (target: Element, key: string, init: KeyboardEventInit = {}) => act(async () => { fireEvent.keyDown(target, { key, ...init }); });
 // Radix listens for a click outside only from the task after the field opens.
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+// The message box takes the focus in the frame after it shows, also from a button.
+const boxFocused = () => act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
 
 beforeAll(() => {
   globalThis.ResizeObserver ??= class {
@@ -103,6 +105,7 @@ it('closes without a change on Esc and Cancel, and reopens from the chip', async
 
 it('keeps what was typed when the user clicks elsewhere, and leaves the focus there', async () => {
   show();
+  await boxFocused();
   cite('All done', {}, true);
   await settle();
   type(field()!, 'Keep this');
