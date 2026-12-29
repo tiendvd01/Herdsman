@@ -7,7 +7,7 @@
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
     "beforeBuildCommand": "pnpm build",
-    "beforeBundleCommand": "node scripts/prepare-macos-sidecar.mjs",
+    "beforeBundleCommand": "node scripts/prepare-sidecar.mjs",
     "frontendDist": "../dist"
   },
   "app": {
@@ -47,6 +47,7 @@
   },
   "bundle": {
     "active": true,
+    "shortDescription": "Work with Claude and Codex across Git projects",
     "targets": [
       "app"
     ],
@@ -63,6 +64,15 @@
         "Resources/Codex-LICENSE": "../scripts/Codex-LICENSE",
         "Resources/sidecar/node_modules": "target/installer-sidecar/node_modules",
         "Resources/sidecar/src": "target/installer-sidecar/src"
+      }
+    },
+    "linux": {
+      "deb": {
+        "depends": ["git"],
+        "files": {
+          "/usr/lib/Herdsman/sidecar/node_modules": "target/installer-sidecar/node_modules",
+          "/usr/lib/Herdsman/sidecar/src": "target/installer-sidecar/src"
+        }
       }
     },
     "resources": {

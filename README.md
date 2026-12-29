@@ -8,17 +8,17 @@ Herdsman is a desktop app for developers who use Claude or Codex across Git proj
 
 ## Requirements
 
-You need macOS 13.5 or later, on Apple Silicon or Intel, and an account for Claude or Codex. For Linux, see [Linux](#linux). The Liquid Glass look needs macOS 26; on older versions the window is blurred instead.
+You need macOS 13.5 or later, on Apple Silicon or Intel, and an account for Claude or Codex. On Linux, you need Ubuntu 24.04 or later on x86_64, see [Install on Ubuntu](#install-on-ubuntu). The Liquid Glass look needs macOS 26; on older versions the window is blurred instead.
 
 ### To run the app
 
 | Tool | Used for | Install |
 | --- | --- | --- |
-| Git | Projects, worktrees, and diffs | `xcode-select --install` |
+| Git | Projects, worktrees, and diffs | `xcode-select --install`; the Ubuntu package brings it |
 | Node.js 24 | The process that runs agent sessions | [Node.js downloads](https://nodejs.org/en/download), or `nvm install 24` |
 | herdr-core (`hc`) | Agent and project terminals | `curl -fsSL https://releases.herdr.dev/core/install.sh \| sh` ([about herdr-core](https://herdr.dev/core/)) |
 
-You do not need to install the Claude or Codex CLI first. Herdsman downloads a missing one when you first use it.
+You do not need to install the Claude or Codex CLI first. On macOS, Herdsman downloads a missing one when you first use it.
 
 Check the tools in a new terminal window:
 
@@ -52,13 +52,29 @@ Install these as well as the tools that run the app:
 ## Install on macOS
 
 1. Install the [tools that run the app](#to-run-the-app).
-2. Download the DMG for Apple Silicon from [GitHub Releases](https://github.com/tiendvd01/herdsman/releases). On an Intel Mac, or if there is no DMG, follow [Run from source on macOS](#run-from-source-on-macos) and run `pnpm build:installer` to create one in `release/`.
-3. Open the DMG and drag Herdsman into **Applications**. Apple has not checked the app, so macOS blocks its first start: choose **Open Anyway** under **System Settings → Privacy & Security**.
-4. Open Herdsman, add a local Git repository, and start a thread with Claude or Codex. Herdsman uses an installed CLI when available. On first use, it downloads and verifies any missing CLI and saves it in `~/Library/Application Support/app.herdsman/runtimes/` for reuse. If the CLI is not signed in yet, sign in under **Settings → Providers**.
+2. On Apple Silicon, run the install script. It puts the latest release into **Applications**, and running it again updates the app:
 
-### Linux
+   ```sh
+   curl -fsSL https://raw.githubusercontent.com/tiendvd01/herdsman/master/scripts/install.sh | sh
+   ```
 
-The release workflow currently builds macOS packages. Linux has no prebuilt installer, and running Herdsman from source there is unverified. To try it, install Git, Node.js 24, pnpm, Rust, `hc`, and the Linux dependencies for your distribution. Put the Claude or Codex CLI you want to use on your `PATH`, then run `pnpm install` and `pnpm tauri dev` from the repository root. Automatic CLI downloads are available on macOS. [Tauri’s Linux prerequisites](https://v2.tauri.app/start/prerequisites/#linux)
+   Or download the DMG from [GitHub Releases](https://github.com/tiendvd01/herdsman/releases) and drag Herdsman into **Applications**. Apple has not checked the app, so macOS blocks the first start of an app from the DMG: choose **Open Anyway** under **System Settings → Privacy & Security**.
+
+   On an Intel Mac, follow [Run from source on macOS](#run-from-source-on-macos) and run `pnpm build:installer` to create a DMG in `release/`.
+3. Open Herdsman, add a local Git repository, and start a thread with Claude or Codex. Herdsman uses an installed CLI when available. On first use, it downloads and verifies any missing CLI and saves it in `~/Library/Application Support/app.herdsman/runtimes/` for reuse. If the CLI is not signed in yet, sign in under **Settings → Providers**.
+
+## Install on Ubuntu
+
+1. Install Node.js 24 and `hc` from the [tools that run the app](#to-run-the-app), and the CLI of Claude or Codex that you want to use. Herdsman downloads a missing CLI only on macOS.
+2. Run the install script. It downloads the `.deb` package of the latest release and installs it with `apt`, which asks for your password. Herdsman does not update itself on Linux: run the script again for a new release.
+
+   ```sh
+   curl -fsSL https://raw.githubusercontent.com/tiendvd01/herdsman/master/scripts/install.sh | sh
+   ```
+
+3. Open Herdsman, add a local Git repository, and start a thread.
+
+Secret values of providers and MCP servers are stored in the keyring of the desktop (Secret Service). `sudo apt remove herdsman` removes the app and keeps its data. On another distribution, install [Tauri’s Linux prerequisites](https://v2.tauri.app/start/prerequisites/#linux) and run Herdsman from source, which is untested.
 
 ## Tech stack
 
@@ -168,7 +184,7 @@ The bundle and installer commands reuse Cargo's build cache and remove the previ
 
 `pnpm tauri build --bundles app` creates a standalone app in `src-tauri/target/release/bundle/macos/`. Install the first updater-enabled build in Applications. The app looks for a new release when it starts and then each hour, and tells you about it. With **Update automatically** under **Settings → About** it also downloads the release, and **Restart to Update** there or in the status bar installs it. Without it, you start the download yourself. **Check for Updates** looks for one at once.
 
-To publish an update, set the repository secret `TAURI_SIGNING_PRIVATE_KEY` to the key matching the updater public key in `src-tauri/tauri.conf.json`. Set `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` if the key is password-protected. Then push a `vX.Y.Z` tag that is higher than the last one. The release takes its version from the tag, so `tauri.conf.json` does not have to change. The macOS release workflow creates a draft GitHub release for Apple Silicon with a DMG for new users, and the signed app archive and `latest.json` for updates. Publish the draft after the build finishes successfully.
+To publish an update, set the repository secret `TAURI_SIGNING_PRIVATE_KEY` to the key matching the updater public key in `src-tauri/tauri.conf.json`. Set `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` if the key is password-protected. Then push a `vX.Y.Z` tag that is higher than the last one. The release takes its version from the tag, so `tauri.conf.json` does not have to change. The macOS release workflow creates a draft GitHub release for Apple Silicon with a DMG for new users, and the signed app archive and `latest.json` for updates. The Ubuntu release workflow adds the `.deb` package to the same draft. Publish the draft after both builds finish successfully.
 
 ## Repository structure
 
