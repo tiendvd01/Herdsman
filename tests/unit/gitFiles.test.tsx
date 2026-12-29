@@ -87,7 +87,7 @@ it('says below the message box where the agent works', () => {
   const { rerender } = render(view(s1));
   expect(below()?.textContent).toBe('Project folder');
   rerender(view(s2));
-  expect(below()?.textContent).toBe('feature/login');
+  expect(below()?.textContent).toBe('login');
   expect(screen.queryByRole('button', { name: /^Switch branch/ })).toBeNull();
 });
 

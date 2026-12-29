@@ -2,11 +2,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { motion } from 'motion/react';
-import { Folder as FolderIcon, GitBranch, RotateCcw } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
 import { askAside, listSession, noteDown, openTerminal } from '@/lib/actions';
 import { api, errMsg } from '@/lib/api';
 import { interfaceTransition, useReduceInterfaceMotion } from '@/lib/interfaceMotion';
-import { changedAgent, hasSideChats, sessionPlace, useLiveStatus } from '@/lib/sessions';
+import { changedAgent, hasSideChats, useLiveStatus } from '@/lib/sessions';
 import type { Folder, Session, UserQuestion } from '@/lib/types';
 import { useDetailsBeside } from '@/lib/useLayoutWidths';
 import { cn } from '@/lib/utils';
@@ -14,12 +14,12 @@ import { ENGINE_LABEL, isOn, TURN_ON, useProvider, useProviderStore } from '@/st
 import { agentView, selectSendingPrompt, useSessionStore, type PermissionReq } from '@/stores/useSessionStore';
 import { isAsleep, useUiStore } from '@/stores/useUiStore';
 import { useIsMutating, useQuery, useQueryClient } from '@tanstack/react-query';
-import { qk, useProjects, useWorktrees, workersQuery } from '@/lib/queries';
+import { qk, useProjects, workersQuery } from '@/lib/queries';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader } from '@/components/ui/dialog';
 import { StatusDot } from '@/components/ui/status-dot';
 import { toast } from '@/components/ui/toast';
-import { PlaceLabel } from '@/components/session/PlacePicker';
+import { SessionPlace } from '@/components/session/SessionPlace';
 import { engineStart, STARTING, WakeSteps } from '@/components/session/StartSteps';
 import { COLUMN, MessageList, type CiteMessage } from './MessageList';
 import { OverMessages } from './MessageScroller';
@@ -87,7 +87,6 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
   const folderGone = session.folder_missing;
   const projectGone = useProjects().data?.find(({ id }) => id === session.project_id)?.missing;
   const cannotContinue = folderGone && !!projectGone;
-  const { data: worktrees } = useWorktrees(session.worktree ? session.project_id : null);
   const restores = useQuery({
     // Below the sessions, so that it is read again when the window gets the focus.
     queryKey: [...qk.allSessions, 'restores-worktree', session.id],
@@ -379,7 +378,7 @@ export function SessionView({ session, visible = true, beside, first, onFirst }:
           resending={resending}
           askedBeside={askedBeside}
           agentName={agentName}
-          place={!sideOf && !folderGone && <PlaceLabel icon={session.worktree ? GitBranch : FolderIcon} label={sessionPlace(session, worktrees)} />}
+          place={!sideOf && !folderGone && <SessionPlace session={session} />}
         />
       </OverMessages>
       <Dialog open={visible && !!edited && !resending} onOpenChange={(open) => { if (!open) setEdited(undefined); }}>
