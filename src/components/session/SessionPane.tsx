@@ -43,7 +43,7 @@ export function SessionPane({ visible = true }: { visible?: boolean }) {
           </h1>
         )}
         {session && <>
-          {/* A worker has its branch below the message box too, and its title needs the room more. */}
+          {/* A worker has its folder below the message box, with the branch on hover, and its title needs the room more. */}
           <EarTag className={cn('max-w-[40%] shrink-0 bg-card appear', session.coordinator_id && '@max-[40rem]/title:hidden')}>{sessionPlace(session, worktrees)}</EarTag>
           <SessionMenu key={session.id} session={session} onView />
         </>}
