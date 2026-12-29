@@ -126,21 +126,6 @@ fn notes_folder(home: &Path, cwd: &Path) -> PathBuf {
     home.join("projects").join(claude_history::directory_name(&root.to_string_lossy())).join("memory")
 }
 
-/// The folder and the name of the file behind the links, so that a change goes there and the links stay.
-fn place(path: &Path) -> AppResult<(PathBuf, String)> {
-    let real = path.canonicalize()?;
-    let name = real.file_name().and_then(|name| name.to_str());
-    let (Some(folder), Some(name)) = (real.parent(), name) else {
-        return Err(AppError::new("invalid_path", "Choose a UTF-8 file path."));
-    };
-    Ok((folder.to_owned(), name.to_owned()))
-}
-
-fn save(path: &Path, baseline: &str, text: &str) -> AppResult<()> {
-    let (folder, name) = place(path)?;
-    project_files::save(&folder, &name, baseline, text)
-}
-
 /// Whose memory it is.
 struct Scope {
     /// The folder of the project, None for what all projects share.
@@ -200,8 +185,7 @@ impl Scope {
 
     fn read(&self, path: &Path) -> AppResult<project_files::Document> {
         self.check(path)?;
-        let (folder, name) = place(path)?;
-        project_files::read(&folder, &name)
+        project_files::read_absolute(path)
     }
 
     /// Takes the lines away that are there only for this file.
@@ -218,7 +202,7 @@ impl Scope {
             .collect();
         remove(path)?;
         for (path, text, rest) in changes {
-            save(&path, &text, &rest)
+            project_files::save_absolute(&path, &text, &rest)
                 .map_err(|error| AppError::new("memory_named", format!("The file is deleted, but {} still names it: {}", path.display(), error.message)))?;
         }
         Ok(())
@@ -321,7 +305,7 @@ pub async fn memory_read(st: St<'_>, project_id: Option<String>, path: PathBuf) 
 pub async fn memory_save(st: St<'_>, project_id: Option<String>, path: PathBuf, baseline: String, text: String) -> AppResult<()> {
     within(st, project_id, move |scope| {
         scope.check(&path)?;
-        save(&path, &baseline, &text)
+        project_files::save_absolute(&path, &baseline, &text)
     }).await
 }
 
@@ -394,7 +378,7 @@ mod tests {
         let scope = Scope { cwd: Some(root.join("project")), ..global(&root) };
         assert_eq!(names(&scope), [("CLAUDE.md".into(), false)]);
         assert!(scope.read(&link).unwrap().writable);
-        save(&link, "OLD", "NEW").unwrap();
+        project_files::save_absolute(&link, "OLD", "NEW").unwrap();
         assert_eq!(fs::read_to_string(agents).unwrap(), "NEW");
         assert!(link.is_symlink());
     }

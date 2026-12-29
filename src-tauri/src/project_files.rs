@@ -345,8 +345,7 @@ pub fn read_reference(
     allow_external: bool,
 ) -> AppResult<(String, Document)> {
     let (path, shown) = resolve_reference(root, path, allow_external)?;
-    let document = if Path::new(&shown).is_absolute() { read_absolute(&path)? } else { read_document(&path)? };
-    Ok((shown, document))
+    Ok((shown, read_document(&path)?))
 }
 
 /// The bytes of a picture that a message names, also outside the folder.
@@ -371,10 +370,19 @@ pub fn read_absolute(path: &Path) -> AppResult<Document> {
             "Enter an absolute file path.",
         ));
     }
-    Ok(Document {
-        text: read_text(&open_file(path)?)?,
-        writable: false,
-    })
+    read_document(path)
+}
+
+/// Changes the file behind the links, so that the links stay.
+pub fn save_absolute(path: &Path, baseline: &str, text: &str) -> AppResult<()> {
+    if !path.is_absolute() {
+        return Err(AppError::new("invalid_path", "Enter an absolute file path."));
+    }
+    let real = path.canonicalize()?;
+    let (Some(folder), Some(name)) = (real.parent(), real.file_name().and_then(|name| name.to_str())) else {
+        return Err(AppError::new("invalid_path", "Choose a UTF-8 file path."));
+    };
+    save(folder, name, baseline, text)
 }
 
 pub fn save(root: &Path, relative: &str, baseline: &str, text: &str) -> AppResult<()> {
@@ -408,67 +416,6 @@ pub fn save(root: &Path, relative: &str, baseline: &str, text: &str) -> AppResul
     staged
         .persist(path)
         .map_err(|error| AppError::from(error.error))?;
-    Ok(())
-}
-
-pub fn write_markdown_copy(source: &Path, destination: &Path, text: &str) -> AppResult<()> {
-    let (Some(parent), Some(name)) = (destination.parent(), destination.file_name()) else {
-        return Err(AppError::new(
-            "invalid_path",
-            "Choose a file to download to.",
-        ));
-    };
-    let parent = parent.canonicalize()?;
-    let destination = parent.join(name);
-    let source_path = source.canonicalize().or_else(|error| {
-        if error.kind() != std::io::ErrorKind::NotFound {
-            return Err(error);
-        }
-        // A source deleted while its tab is open can still be exported.
-        Ok::<_, std::io::Error>(source.to_path_buf())
-    })?;
-    let existing = match destination.symlink_metadata() {
-        Ok(metadata) => Some(metadata),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-        Err(error) => return Err(error.into()),
-    };
-    #[cfg(unix)]
-    if let (Some(destination_meta), Ok(source_meta)) = (&existing, source_path.metadata()) {
-        use std::os::unix::fs::MetadataExt;
-        if (destination_meta.dev(), destination_meta.ino())
-            == (source_meta.dev(), source_meta.ino())
-        {
-            return Err(AppError::new(
-                "source_file",
-                "Choose a destination other than the source file.",
-            ));
-        }
-    }
-    if source_path == destination {
-        return Err(AppError::new(
-            "source_file",
-            "Choose a destination other than the source file.",
-        ));
-    }
-    let mut staged = tempfile::NamedTempFile::new_in(parent)?;
-    staged.write_all(text.as_bytes())?;
-    if let Some(metadata) = existing {
-        if !metadata.is_file() {
-            return Err(AppError::new(
-                "unsupported_file",
-                "Choose a regular destination file.",
-            ));
-        }
-        fs::OpenOptions::new().write(true).open(&destination)?;
-        staged.as_file().set_permissions(metadata.permissions())?;
-        staged.as_file().sync_all()?;
-        staged.persist(destination).map_err(|error| error.error)?;
-    } else {
-        staged.as_file().sync_all()?;
-        staged
-            .persist_noclobber(destination)
-            .map_err(|error| error.error)?;
-    }
     Ok(())
 }
 
@@ -605,7 +552,7 @@ mod tests {
         let (path, document) = read_reference(&root, &draft, true).unwrap();
         assert_eq!(Path::new(&path), draft.canonicalize().unwrap());
         assert_eq!(document.text, "# External draft");
-        assert!(!document.writable);
+        assert!(document.writable);
 
         let escape = Path::new("../issue 292/solution-v4-draft.md");
         assert!(!reference_exists(&root, escape, false));
@@ -629,39 +576,27 @@ mod tests {
     }
 
     #[test]
-    fn downloads_exact_markdown_without_replacing_source() {
-        let dir = tempfile::tempdir().unwrap();
-        let source = dir.path().join("README.md");
-        let copy = dir.path().join("copy.md");
-        fs::write(&source, "original").unwrap();
-
-        write_markdown_copy(&source, &copy, "# Draft\r\n").unwrap();
-        assert_eq!(fs::read(&copy).unwrap(), b"# Draft\r\n");
-        write_markdown_copy(&source, &copy, "").unwrap();
-        assert_eq!(fs::read(&copy).unwrap(), b"");
-        assert!(write_markdown_copy(&source, &source, "changed").is_err());
-        #[cfg(unix)]
-        {
-            let alias = dir.path().join("alias.md");
-            fs::hard_link(&source, &alias).unwrap();
-            assert!(write_markdown_copy(&source, &alias, "changed").is_err());
-            fs::remove_file(&alias).unwrap();
-            std::os::unix::fs::symlink(&source, &alias).unwrap();
-            assert!(write_markdown_copy(&source, &alias, "changed").is_err());
-        }
-        assert_eq!(fs::read_to_string(&source).unwrap(), "original");
-    }
-
-    #[test]
-    fn reads_explicit_absolute_files_without_enabling_writes() {
+    fn reads_and_saves_explicit_absolute_files() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("external file.txt");
         fs::write(&path, "external content").unwrap();
         let document = read_absolute(&path).unwrap();
         assert_eq!(document.text, "external content");
-        assert!(!document.writable);
+        assert!(document.writable);
         assert!(read_absolute(Path::new("external file.txt")).is_err());
         assert!(read_absolute(dir.path()).is_err());
+
+        save_absolute(&path, "external content", "edited").unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "edited");
+        assert_eq!(save_absolute(&path, "external content", "late").unwrap_err().code, "file_conflict");
+        assert!(save_absolute(Path::new("external file.txt"), "edited", "relative").is_err());
+
+        let mut permissions = path.metadata().unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&path, permissions).unwrap();
+        assert!(!read_absolute(&path).unwrap().writable);
+        assert_eq!(save_absolute(&path, "edited", "locked").unwrap_err().code, "read_only");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "edited");
     }
 
     #[test]

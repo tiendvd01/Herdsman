@@ -226,57 +226,16 @@ pub async fn absolute_file_read(path: String) -> AppResult<crate::project_files:
 }
 
 #[tauri::command]
-pub async fn project_file_save(st: St<'_>, project_id: String, session_id: Option<String>, path: String, baseline: String, text: String) -> AppResult<()> {
-    let root = file_root(&st.db.lock(), &project_id, session_id.as_deref())?;
-    tokio::task::spawn_blocking(move || crate::project_files::save(Path::new(&root.work_dir), &path, &baseline, &text))
+pub async fn absolute_file_save(path: String, baseline: String, text: String) -> AppResult<()> {
+    tokio::task::spawn_blocking(move || crate::project_files::save_absolute(Path::new(&path), &baseline, &text))
         .await.map_err(|error| AppError::new("file_task", error.to_string()))?
 }
 
 #[tauri::command]
-pub async fn project_markdown_download(
-    window: tauri::WebviewWindow,
-    st: St<'_>,
-    project_id: String,
-    session_id: Option<String>,
-    path: String,
-    text: String,
-) -> AppResult<()> {
-    use tauri_plugin_dialog::DialogExt;
-
-    let source = if Path::new(&path).is_absolute() {
-        Path::new(&path).to_path_buf()
-    } else {
-        let root = file_root(&st.db.lock(), &project_id, session_id.as_deref())?;
-        Path::new(&root.work_dir).join(&path)
-    };
-    let name = source
-        .file_name()
-        .and_then(|name| name.to_str())
-        .filter(|name| {
-            let name = name.to_ascii_lowercase();
-            name.ends_with(".md") || name.ends_with(".markdown")
-        })
-        .ok_or_else(|| AppError::new("unsupported_file", "Choose a Markdown file."))?
-        .to_owned();
-
-    tokio::task::spawn_blocking(move || {
-        let Some(destination) = window
-            .dialog()
-            .file()
-            .set_parent(&window)
-            .set_title("Download Markdown")
-            .set_file_name(name)
-            .blocking_save_file()
-        else {
-            return Ok(());
-        };
-        let destination = destination
-            .into_path()
-            .map_err(|error| AppError::new("invalid_path", error.to_string()))?;
-        crate::project_files::write_markdown_copy(&source, &destination, &text)
-    })
-    .await
-    .map_err(|error| AppError::new("file_task", error.to_string()))?
+pub async fn project_file_save(st: St<'_>, project_id: String, session_id: Option<String>, path: String, baseline: String, text: String) -> AppResult<()> {
+    let root = file_root(&st.db.lock(), &project_id, session_id.as_deref())?;
+    tokio::task::spawn_blocking(move || crate::project_files::save(Path::new(&root.work_dir), &path, &baseline, &text))
+        .await.map_err(|error| AppError::new("file_task", error.to_string()))?
 }
 
 #[cfg(test)]

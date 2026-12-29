@@ -329,12 +329,12 @@ export const usePanelStore = create<PanelState>()(persist((set, get) => {
       const file = fileOf(view, (tab) => tab.id === id);
       if (!file?.document?.writable || !isDirty(file) || file.saving || file.draft === undefined) return;
       const { folder, path, draft, document } = file;
-      if (!folder && !file.memory) return;
       patch(view, id, { saving: true });
       try {
         if (file.memory) await api.memorySave(folder?.projectId, path, document.text, draft);
         else if (file.skill) await api.skillFileSave(folder!.projectId, path, document.text, draft);
-        else await api.projectFileSave(folder!, path, document.text, draft);
+        else if (!folder || path.startsWith('/')) await api.absoluteFileSave(path, document.text, draft);
+        else await api.projectFileSave(folder, path, document.text, draft);
         patch(view, id, { document: { ...document, text: draft } });
       } finally {
         patch(view, id, { saving: false });

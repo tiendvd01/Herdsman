@@ -486,7 +486,7 @@ fn terminal_webviews_only_have_terminal_commands() {
         assert!(allows_webview_command("terminal-window", command));
         assert!(!allows_webview_command("unregistered", command));
     }
-    for command in ["absolute_file_read", "session_file_read", "open_terminal_window"] {
+    for command in ["absolute_file_read", "absolute_file_save", "session_file_read", "open_terminal_window"] {
         assert!(!allows_webview_command("terminal-window", command));
     }
 }
@@ -765,9 +765,9 @@ pub fn run() {
             commands::files::session_file_image,
             commands::files::session_file_reveal,
             commands::files::absolute_file_read,
+            commands::files::absolute_file_save,
             commands::files::absolute_files_search,
             commands::files::project_file_save,
-            commands::files::project_markdown_download,
             notifications_request_permission,
             notify,
             exit_after_file_review,

@@ -4,7 +4,7 @@ import { isDirty, usePanelStore } from '@/stores/usePanelStore';
 import { fileOnView, resetPanels } from './testPanel';
 
 vi.mock('@/lib/api', () => ({
-  api: { projectFileRead: vi.fn(), projectFileSave: vi.fn(), sessionFileRead: vi.fn() },
+  api: { absoluteFileRead: vi.fn(), absoluteFileSave: vi.fn(), projectFileRead: vi.fn(), projectFileSave: vi.fn(), sessionFileRead: vi.fn() },
   errMsg: (error: Error) => error.message,
 }));
 
@@ -103,6 +103,17 @@ describe('the files of a session', () => {
     expect(api.projectFileSave).toHaveBeenLastCalledWith(inSession('s2'), 'test.txt', 'saved', 'changes');
     expect(isDirty(file('s2'))).toBe(false);
     expect(file('s1').document?.text).toBe('saved');
+  });
+
+  it.each([null, inSession('s1')])('saves a file outside the folder by its path, with the folder %o', async (folder) => {
+    vi.mocked(api.absoluteFileRead).mockResolvedValue({ text: 'saved', writable: true });
+    await store.openFile('s1', folder, '/notes/todo.md');
+    const { id } = file('s1');
+    store.edit('s1', id, 'changes');
+    await store.save('s1', id);
+    expect(api.absoluteFileSave).toHaveBeenCalledExactlyOnceWith('/notes/todo.md', 'saved', 'changes');
+    expect(api.projectFileSave).not.toHaveBeenCalled();
+    expect(isDirty(file('s1'))).toBe(false);
   });
 });
 

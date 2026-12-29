@@ -345,6 +345,7 @@ export function installDevMock() {
     [`${path}/SKILL.md`, `---\nname: ${directory}\ndescription: ${files.description}\n---\n\n# ${directory}\n\nRead the changed files first.\n`],
     ...files.others.map((name) => [`${path}/${name}`, `# ${name}\n`]),
   ] as [string, string][]));
+  fileContents.set(EXTERNAL_DRAFT, '# External draft\n');
   const actions: Record<string, ProjectAction[]> = { p1: [
     { id: 'setup', name: 'Worktree setup', command: 'cp "$HERDSMAN_PROJECT_ROOT/.env" .env\npnpm install', on_worktree_create: true },
     { id: 'dev', name: 'Dev server', command: 'pnpm dev', on_worktree_create: false },
@@ -889,7 +890,7 @@ export function installDevMock() {
             const external = !!a.allowExternal && target === EXTERNAL_DRAFT;
             if (cmd === 'session_file_exists') return external;
             if (!external) throw new Error('The file is outside the folder of this thread.');
-            return { projectId, path: EXTERNAL_DRAFT, document: { text: '# External draft\n', writable: false } };
+            return { projectId, path: EXTERNAL_DRAFT, document: { text: fileContents.get(EXTERNAL_DRAFT), writable: true } };
           }
           const relative = target.slice(folder.length + 1);
           const exists = SAMPLE_FILES.some(({ path, directory }) => path === relative && !directory);
@@ -900,7 +901,7 @@ export function installDevMock() {
           return { projectId, path: relative, document: { text: fileContents.get(target) ?? sampleFile(relative), writable: true } };
         }
         case 'absolute_file_read':
-          return { text: sampleFile(a.path), writable: false };
+          return { text: fileContents.get(a.path) ?? sampleFile(a.path), writable: true };
         case 'absolute_files_search': {
           const folder = '/tmp/example';
           const path = `${folder}/notes.txt`;
@@ -912,8 +913,9 @@ export function installDevMock() {
         }
         case 'codex_threads':
           return [];
+        case 'absolute_file_save':
         case 'project_file_save': {
-          const key = `${folderOf(a)}/${a.path}`;
+          const key = cmd === 'absolute_file_save' ? a.path : `${folderOf(a)}/${a.path}`;
           if ((fileContents.get(key) ?? sampleFile(a.path)) !== a.baseline) {
             throw new Error('This file changed on disk.');
           }

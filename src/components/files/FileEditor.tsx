@@ -10,14 +10,14 @@ import { syntaxHighlighting } from '@codemirror/language';
 import { codeHighlightStyle, languageForFile } from '@/lib/highlightCode';
 import { Compartment, EditorState, Transaction } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter } from '@codemirror/view';
-import { AlertCircle, Download, Save } from 'lucide-react';
+import { AlertCircle, Save } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Spinner } from '@/components/ui/spinner';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription } from '@/components/ui/empty';
 import { Markdown } from '@/components/conversation/Markdown';
 import { toast } from '@/components/ui/toast';
-import { api, errMsg } from '@/lib/api';
+import { errMsg } from '@/lib/api';
 import type { FolderRef } from '@/lib/types';
 import { refreshSaved } from '@/lib/queries';
 import { cn } from '@/lib/utils';
@@ -61,7 +61,6 @@ const REFRESH_MS = 5000;
  */
 export function FileEditor({ view, file, folder, controls }: { view: string; file: FileTab; folder: FolderRef | null; controls: ReactNode }) {
   const pathLabel = usePathLabel();
-  const [downloading, setDownloading] = useState(false);
   const [hoverStatus, setHoverStatus] = useState<string | null>(null);
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<EditorView | null>(null);
@@ -142,18 +141,6 @@ export function FileEditor({ view, file, folder, controls }: { view: string; fil
   }, [view, file.id]);
 
   const lineEnding = diskText.includes('\r\n') && !diskText.replaceAll('\r\n', '').includes('\n') ? '\r\n' : '\n';
-
-  async function download() {
-    setDownloading(true);
-    try {
-      // An absolute path needs no folder.
-      await api.projectMarkdownDownload(file.folder ?? { projectId: '' }, file.path, text);
-    } catch (error) {
-      toast(errMsg(error), 'error');
-    } finally {
-      setDownloading(false);
-    }
-  }
 
   // An agent can change the file while it is on view beside the conversation.
   useEffect(() => {
@@ -272,12 +259,6 @@ export function FileEditor({ view, file, folder, controls }: { view: string; fil
             usePanelStore.getState().setPreview(view, file.id, !file.preview);
           }}>
             {showingPreview ? t('Source') : t('Preview')}
-          </Button>
-        ) : null}
-        {showingPreview ? (
-          <Button size="xs" variant="outline" disabled={downloading} onClick={() => void download()}>
-            {downloading ? <Spinner label={t('Downloading')} /> : <Download data-icon="inline-start" />}
-            {t('Download')}
           </Button>
         ) : null}
         {writable ? (
