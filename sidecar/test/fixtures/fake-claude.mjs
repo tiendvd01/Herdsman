@@ -1,7 +1,7 @@
 // A Claude CLI for tests, which calls no model. It writes its arguments and its account variables next to its copy.
 // Files in CLAUDE_CONFIG_DIR control it: `auth.json` is what `auth status` says, `update-fails` makes `update` fail.
 // It answers "hold" once there is a file `release`, and ends at "die". At "serve" it starts a background command, which ends
-// with the file `release`: then it starts a turn by itself.
+// with the file `release`: then it starts a turn by itself. After "ask" a subagent in the background asks to run a command.
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
@@ -58,6 +58,7 @@ else if (args[0] === 'update') {
     if (text === 'serve') send({ ...task, subtype: 'task_started', task_type: 'local_bash', is_backgrounded: true, description: 'Serve' });
     send({ type: 'assistant', ...frame, message: { id: `msg-${uuid}`, model: 'claude-big', content: [{ type: 'text', text: `GOT ${text}` }] } });
     send({ type: 'result', subtype: 'success', is_error: false, uuid: `result-${uuid}`, ...frame });
+    if (text === 'ask') send({ type: 'control_request', request_id: 'ask', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'ls' }, tool_use_id: 'ask', agent_id: 'subagent' } });
     if (text !== 'serve') return;
     while (!has('release')) await new Promise((resolve) => setTimeout(resolve, 20));
     send({ ...task, subtype: 'task_notification', status: 'completed' });

@@ -245,6 +245,8 @@ function requestPermission(tool, input, extra = {}, signal) {
     });
     try {
       emit('permission_request', { id, tool, input, cwd: args.cwd, ...extra });
+      // A subagent in the background can ask while no turn runs.
+      if (status !== 'working' && status !== 'blocked') heldTurnState = [status];
       setStatus('blocked', tool === 'UserQuestion' ? 'question' : 'permission');
     } catch (error) {
       cancelPermission(id, 'storage');
@@ -267,7 +269,7 @@ function cancelPermission(id, by) {
   leavePermissionWait(by === 'engine');
 }
 
-// What the engine reported while a permission was open: `blocked` only covers it until the last one closes.
+// The state without the open permission, when the turn does not just go on: `blocked` only covers it until the last one closes.
 let heldTurnState;
 /** Whether the running turn only compacts the conversation. */
 let compacting = false;
@@ -513,7 +515,8 @@ function submitPrompt(text, images = [], source = 'app', reasoning, queued, exis
   const engineText = engineMessage(text, files, reasoning?.before);
   if (reasoning || (queued && provider.delivery !== 'direct')) {
     const { id, effort } = reasoning ?? queued;
-    if (!pending.size) setStatus('working');
+    if (pending.size) heldTurnState = ['working'];
+    else setStatus('working');
     engine.prompt(engineText, images, {
       id, effort, model: currentModel,
       ...(queued && provider.delivery === 'deferred' && { canStart: () => beginQueueHandoff(queued) }),
@@ -722,7 +725,8 @@ async function drainQueue() {
 }
 
 async function interrupt() {
-  interruptRequested = status === 'working' || status === 'blocked' || dispatchingPrompt;
+  const turnState = status === 'blocked' ? heldTurnState?.[0] ?? 'working' : status;
+  interruptRequested = turnState === 'working' || dispatchingPrompt;
   for (const id of pending.keys()) cancelPermission(id, 'interrupt');
   try {
     pauseQueue('Stopped by you.');
@@ -1291,9 +1295,17 @@ reportStatus('idle');
 void drainQueue();
 
 listenStdin({
-  onSubmit: (text) => !shuttingDown && !metadataFailure && (shouldQueuePrompt()
-    ? enqueuePrompt({ id: randomUUID(), text, source: 'hc_send' })
-    : submitPrompt(text, [], 'hc_send')),
+  onSubmit(text) {
+    if (shuttingDown || metadataFailure) return;
+    if (shouldQueuePrompt()) return enqueuePrompt({ id: randomUUID(), text, source: 'hc_send' });
+    // The ID lets the user steer the turn. A compaction cannot be steered.
+    // shortcut: a turn of Codex gets none, because a message with an ID resets its reasoning level. Pass the level here to change that.
+    submitPrompt(text, [], 'hc_send', provider.delivery === 'confirmed' && text !== '/compact' ? {
+      id: randomUUID(),
+      // Nobody can send it again, so the conversation keeps the text.
+      onRejected: () => emit('user_message', { text, source: 'hc_send' }),
+    } : undefined);
+  },
   onInterrupt: interrupt,
 });
 

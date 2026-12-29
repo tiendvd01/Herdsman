@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { Client, startSidecar, tmpDataDir } from './helpers.mjs';
+import { Client, fakeCli, startSidecar, tmpDataDir } from './helpers.mjs';
 
 test('permission_request chờ khi không có app, nối lại vẫn nhận và allow cho agent chạy tiếp', async () => {
   const sc = await startSidecar({ dataDir: tmpDataDir() });
@@ -253,5 +253,34 @@ for (const [name, command] of [
     } finally {
       await sc.stop();
     }
+  });
+}
+
+for (const [name, answer] of [
+  ['answered', { cmd: 'permission_response', id: 'perm', decision: 'allow' }],
+  ['stopped', { cmd: 'interrupt' }],
+]) {
+  test(`an agent stays idle when the request of a subagent in the background is ${name}`, { timeout: 15000 }, async (t) => {
+    const dataDir = fs.realpathSync(tmpDataDir());
+    const sc = await startSidecar({ dataDir, engine: 'claude', binary: fakeCli(dataDir, 'claude') });
+    const c = await Client.connect(sc.sock);
+    t.after(async () => {
+      c.close();
+      await sc.stop();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    });
+    await c.hello();
+    await c.subscribe();
+    const queue = (id, text) => c.send({ cmd: 'queue_prompt', id: `00000000-0000-4000-8000-00000000000${id}`, text });
+    queue(1, 'ask');
+    const request = await c.waitFor((e) => e.type === 'permission_request');
+    assert.ok(c.events.some((e) => e.type === 'turn_end' && e.seq < request.seq));
+    await c.waitFor((e) => e.type === 'status' && e.state === 'blocked');
+    c.send({ ...answer, ...(answer.id && { id: request.id }) });
+    const { seq } = await c.waitFor((e) => e.type === 'permission_resolved');
+    assert.equal((await c.waitFor((e) => e.type === 'status' && e.seq > seq)).state, 'idle');
+    // No turn runs, so the next message does not have to wait for one.
+    queue(2, 'next');
+    await c.waitFor((e) => e.type === 'assistant_message' && e.blocks[0].text === 'GOT next', 3000);
   });
 }

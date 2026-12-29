@@ -29,6 +29,14 @@ While a turn that can take a message runs, the main button SHALL be "Steer" when
 - **WHEN** Claude works on the result of a background command after its turn had ended, and the user sends a message with Enter
 - **THEN** that turn gets the message
 
+#### Scenario: Message as Claude starts by itself
+- **WHEN** the user sends a message just as Claude starts a turn by itself, and Claude answers it in that turn
+- **THEN** the agent is ready for the next message once that turn ends
+
+#### Scenario: Scheduled task of a resumed thread
+- **WHEN** Claude starts a scheduled task in a resumed thread before the user has sent anything
+- **THEN** the app says that the agent works, and a message steers that turn
+
 #### Scenario: Empty box while working
 - **WHEN** the agent works and the message box is empty
 - **THEN** the main button is Stop

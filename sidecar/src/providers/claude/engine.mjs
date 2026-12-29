@@ -282,6 +282,8 @@ export function createClaudeEngine(ctx, runQuery = query) {
 
   function start(effort) {
     input = new InputQueue();
+    // Claude can start a turn by itself before the first message, such as for a scheduled task of a resumed conversation.
+    betweenTurns = true;
     appliedEffort = effort ?? null;
     forgetWindow();
     lastContextUsed = undefined;
@@ -716,7 +718,8 @@ export function createClaudeEngine(ctx, runQuery = query) {
             stopEndedTurn = false;
             break;
           }
-          if (msg.origin?.kind && msg.origin.kind !== 'human' && !selfStartedTurn) break;
+          // Claude can take a message into a turn that it had just started by itself, and then that turn answers it.
+          if (msg.origin?.kind && msg.origin.kind !== 'human' && !selfStartedTurn && !(stepInputId && namesInput(msg, stepInputId))) break;
           if (msg.uuid && msg.uuid === lastResultId) break;
           const hasStepReceipt = msg.user_message_uuids?.length ||
             ((pendingSteer || stepInputId !== turnId) && msg.user_message_uuid);
@@ -750,13 +753,13 @@ export function createClaudeEngine(ctx, runQuery = query) {
       return resumeId;
     },
     prompt(text, images = [], submission) {
+      if (!running) start(rewindSourceId ? submission?.effort : undefined);
       stopEndedTurn = false;
       betweenTurns = false;
       selfStartedTurn = false;
       unconfirmedSteer = false;
       tookBack = false;
       compacting = false;
-      if (!running) start(rewindSourceId ? submission?.effort : undefined);
       lastStep = `the message of the user ${JSON.stringify(text.slice(0, 200))}`;
       const message = claudeUserMessage(text, images, resumeId);
       if (submission?.id) {
