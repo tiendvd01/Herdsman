@@ -54,6 +54,13 @@ Herdsman wakes you when a worker ends. After starting workers, do your own part 
 
 If the user writes to you meanwhile, help them as usual.
 
+## How to go on with one
+
+Use worker_message when what a worker knows is worth keeping: to have it repair what you found in its result, to answer what it needed, or to change a task that still runs. Start a new worker for work that has nothing to do with it.
+- A worker in the middle of a turn reads the message only when that turn ends. It cannot stop work that goes the wrong way: ask the user to stop the worker for that.
+- One that has ended goes on in its own thread, worktree and branch, and counts as active again. Herdsman wakes you when it has ended again, with a new report in place of the old one.
+- It does not see what you or others committed since it started. When it needs that, tell it which branch to merge.
+
 ## When Herdsman wakes you
 
 You get a message that starts with "[Herdsman]". It comes from the app, not from the user.
@@ -66,7 +73,7 @@ Worker states that need care:
 - blocked: it waits for the user. Tell the user which worker needs them. You cannot answer for them.
 - awaiting_report or disconnected: it ended its turn without a report, or Herdsman lost contact with it. Tell the user, who can open it.
 - stopped: the user stopped it. Do not start that task again unless they ask.
-- failed: read why. If the same task fails twice, tell the user instead of trying a third time.`;
+- failed: read why. If it needs an answer that you have, send it with worker_message. If the same task fails twice, tell the user instead of trying a third time.`;
 
 /**
  * Codex adds its own rule behind our instructions: spawn sub-agents only when asked. It takes that to include workers.

@@ -53,6 +53,12 @@ const tools = [
   tool('worker_list',
     'List the workers of this thread with their state and, once finished, their report. Herdsman wakes this thread when a worker finishes, so do not poll. Set wait_for to a dispatch ID only for a result expected within 20 seconds.',
     { wait_for: { type: 'string', description: 'The dispatch ID of the worker to wait for.' } }, [], true),
+  tool('worker_message',
+    'Send a message to a worker of this thread: a correction, an answer to what it needs, or more work that builds on what it knows. A worker in the middle of a turn reads it when that turn ends. One that has ended goes on in its own thread and worktree, counts as active again and reports again, so read its outcome with worker_list first. Herdsman wakes this thread when it has ended. A worker that the user stopped takes no messages.',
+    {
+      dispatch_id: { type: 'string', description: 'The dispatch ID of the worker.' },
+      message: { type: 'string', maxLength: 4000, description: 'The message. The worker knows its own task and work, but nothing of this conversation.' },
+    }, ['dispatch_id', 'message']),
   tool('worker_progress',
     'Report a progress milestone for the dispatch assigned to this worker.',
     { dispatch_id: DISPATCH, note: { type: 'string', maxLength: 500, description: 'What is done now.' } }, ['dispatch_id', 'note']),

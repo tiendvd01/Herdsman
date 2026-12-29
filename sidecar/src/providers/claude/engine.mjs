@@ -335,7 +335,7 @@ export function createClaudeEngine(ctx, runQuery = query) {
     if (ctx.mcpDenied?.length) options.settings = { deniedMcpServers: ctx.mcpDenied.map((serverName) => ({ serverName })) };
     if (fastMode) options.settings = { ...options.settings, fastMode };
     if (ctx.instructions) options.systemPrompt = ctx.instructions;
-    // worker_start is left out, so the permission mode decides whether the user is asked.
+    // worker_start and worker_message are left out, so the permission mode decides whether the user is asked.
     if (ctx.herdsmanMcp) {
       options.allowedTools = [
         'mcp__herdsman__worker_list',
