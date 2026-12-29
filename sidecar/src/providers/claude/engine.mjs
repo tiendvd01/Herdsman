@@ -181,7 +181,8 @@ export function createClaudeEngine(ctx, runQuery = query) {
   let commands = null; // cache supportedCommands(), thay khi engine báo commands_changed
   let lastTurnModel = null;
   let fallbackChange;
-  let queuedPromptId;
+  /** The ID of the message that started the running turn, or one of its own for a turn that Claude started by itself. */
+  let turnId;
   let stepInputId;
   let pendingSteer;
   /** A steered message before Claude is given it. */
@@ -369,7 +370,7 @@ export function createClaudeEngine(ctx, runQuery = query) {
       submission?.unknown?.(false);
       if (pendingSteer) pendingSteer.onFailure = undefined;
       settleSteer(steerUnconfirmed());
-      queuedPromptId = undefined;
+      turnId = undefined;
       stepInputId = undefined;
       q = null;
     });
@@ -380,7 +381,7 @@ export function createClaudeEngine(ctx, runQuery = query) {
     if (pendingSteer) pendingSteer.onFailure = undefined;
     settleSteer(steerUnconfirmed());
     activity.endTurn();
-    queuedPromptId = undefined;
+    turnId = undefined;
     stepInputId = undefined;
     selfStartedTurn = false;
     interrupted = false;
@@ -446,6 +447,8 @@ export function createClaudeEngine(ctx, runQuery = query) {
       stopEndedTurn = false;
       betweenTurns = false;
       selfStartedTurn = true;
+      turnId = randomUUID();
+      ctx.emit('turn_started', { agent_turn_id: turnId });
       ctx.onTurnState('working');
     }
     function updateContext(usage) {
@@ -494,7 +497,7 @@ export function createClaudeEngine(ctx, runQuery = query) {
       mainMessageId = null;
       if (initial?.prompt && msg.is_error && await retryInitialTurn(stream)) return;
       if (initial?.prompt) finishInitialTurn();
-      queuedPromptId = undefined;
+      turnId = undefined;
       stepInputId = undefined;
       compacting = false;
       const submission = pendingSubmission;
@@ -545,7 +548,7 @@ export function createClaudeEngine(ctx, runQuery = query) {
         resumeAt = undefined;
         freshSessionId = undefined;
         rewindSourceId = undefined;
-        submission.accept(queuedPromptId);
+        submission.accept(turnId);
       }
       if (pendingSteer && !msg.parent_tool_use_id && namesInput(msg, pendingSteer.id)) {
         settleSteer();
@@ -716,7 +719,7 @@ export function createClaudeEngine(ctx, runQuery = query) {
           if (msg.origin?.kind && msg.origin.kind !== 'human' && !selfStartedTurn) break;
           if (msg.uuid && msg.uuid === lastResultId) break;
           const hasStepReceipt = msg.user_message_uuids?.length ||
-            ((pendingSteer || stepInputId !== queuedPromptId) && msg.user_message_uuid);
+            ((pendingSteer || stepInputId !== turnId) && msg.user_message_uuid);
           const namesOtherStep = stepInputId && hasStepReceipt && !namesInput(msg, stepInputId);
           if (pendingSteer && !interrupted) {
             if (namesOtherStep) break;
@@ -757,7 +760,7 @@ export function createClaudeEngine(ctx, runQuery = query) {
       lastStep = `the message of the user ${JSON.stringify(text.slice(0, 200))}`;
       const message = claudeUserMessage(text, images, resumeId);
       if (submission?.id) {
-        queuedPromptId = submission.id;
+        turnId = submission.id;
         stepInputId = submission.id;
         message.uuid = submission.id;
         if (submission.accept) pendingSubmission = submission;
@@ -771,8 +774,8 @@ export function createClaudeEngine(ctx, runQuery = query) {
     },
     async steer(text, images, { id, expectedTurnId, accept }) {
       const checkSteerable = () => {
-        if (!q || input.closed || betweenTurns || interrupted || selfStartedTurn ||
-            !queuedPromptId || expectedTurnId !== queuedPromptId || pendingSubmission ||
+        if (!q || input.closed || betweenTurns || interrupted ||
+            !turnId || expectedTurnId !== turnId || pendingSubmission ||
             (initial?.prompt && !initial.hasOutput)) {
           throw new Error('Claude no longer has the active turn this message was meant for.');
         }

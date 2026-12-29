@@ -1209,6 +1209,54 @@ for (const read of [false, true]) {
   });
 }
 
+for (const outcome of ['read', 'taken back', 'stopped']) {
+  test(`Claude is steered in a turn that it started by itself, and the message is ${outcome}`, { timeout: 3000 }, async (t) => {
+    const notified = { origin: { kind: 'task-notification' } };
+    const started = deferred();
+    const cut = deferred();
+    const texts = [];
+    const s = fixture(t, undefined, async function* (model, n, message) {
+      texts.push(message.message.content.at(-1).text);
+      if (n === 1) {
+        yield { ...result(), uuid: 'prompted', user_message_uuids: [message.uuid] };
+        yield { type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_start', message: { id: 'm2' } } };
+        started.resolve();
+        await cut.promise;
+        // Claude names no message in the turn that it started, also not when a message cuts it off.
+        yield { ...result(), ...notified, uuid: 'cut-off', terminal_reason: 'aborted_tools' };
+      } else if (outcome === 'read' || message.uuid !== 'steer') {
+        yield { ...assistant(model, [{ type: 'text', text: 'Reply' }]), user_message_uuid: message.uuid };
+        yield { ...result(), origin: { kind: 'human' }, uuid: `done-${n}`, user_message_uuids: [message.uuid] };
+      }
+    }, { ...steerControls, request: async () => ({ response: { cancelled: true } }) });
+    s.engine.prompt('Start', [], { id: 'original', accept() {} });
+    await started.promise;
+    await s.waitForTurns(1);
+    const turns = s.events.filter(({ type }) => type === 'turn_started');
+    assert.equal(turns.length, 1);
+    const expectedTurnId = turns[0].agent_turn_id;
+    await assert.rejects(s.engine.steer('Too late', [], { id: 'late', expectedTurnId: 'original' }), /active turn/);
+    const accepted = [];
+    const steer = s.engine.steer('Change direction', [], { id: 'steer', expectedTurnId, accept: () => accepted.push('steer') })
+      .then(() => 'read', (error) => error.code);
+    await new Promise((resolve) => setImmediate(resolve));
+    if (outcome === 'taken back') assert.equal(await s.engine.cancelSteer('steer'), true);
+    if (outcome === 'stopped') await s.engine.interrupt();
+    cut.resolve();
+    assert.equal(await steer, { read: 'read', 'taken back': 'steer_cancelled', stopped: 'steer_unconfirmed' }[outcome]);
+    await s.waitForTurns(2);
+    assert.deepEqual(accepted, outcome === 'read' ? ['steer'] : []);
+    if (outcome === 'taken back') assert.match(texts.at(-1), /^The user took back the message/);
+    assert.deepEqual(s.states, [
+      { state: 'idle', kind: 'turn_complete' },
+      { state: 'working', kind: undefined },
+      { state: 'idle', kind: outcome === 'stopped' ? undefined : 'turn_complete' },
+    ]);
+    assert.equal(s.events.filter(({ type }) => type === 'turn_end').length, 2);
+    await assert.rejects(s.engine.steer('Too late', [], { id: 'late', expectedTurnId }), /active turn/);
+  });
+}
+
 test('Claude goes on when the message that cut off its step is taken back', { timeout: 3000 }, async (t) => {
   const started = deferred();
   const cut = deferred();

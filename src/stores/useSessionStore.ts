@@ -468,6 +468,9 @@ export function applyEvent(v: SessionView, ev: AgentEvent) {
         delete v.turnOutputTokens;
       }
       break;
+    case 'turn_started':
+      v.activeTurnId = ev.agent_turn_id;
+      break;
     case 'turn_usage':
       if (v.turnStartedAt != null) v.turnOutputTokens = ev.output_tokens;
       break;

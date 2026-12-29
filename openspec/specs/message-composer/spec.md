@@ -25,6 +25,10 @@ While a turn that can take a message runs, the main button SHALL be "Steer" when
 - **WHEN** Claude waits for a subagent or a command and the user steers
 - **THEN** the subagent or the command goes on in the background, and Claude reads the message
 
+#### Scenario: Turn that Claude started by itself
+- **WHEN** Claude works on the result of a background command after its turn had ended, and the user sends a message with Enter
+- **THEN** that turn gets the message
+
 #### Scenario: Empty box while working
 - **WHEN** the agent works and the message box is empty
 - **THEN** the main button is Stop
