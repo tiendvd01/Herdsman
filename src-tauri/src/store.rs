@@ -3,7 +3,8 @@ use crate::error::{AppError, AppResult};
 use crate::providers::engine_of;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 pub const DEFAULT_MODE: &str = "auto";
 
@@ -357,6 +358,13 @@ fn canonical(work_dir: &str) -> String {
 pub fn work_dir_set_branch(c: &Connection, work_dir: &str, branch: &str) -> AppResult<()> {
     c.execute("UPDATE sessions SET branch = ?2 WHERE work_dir = ?1", [work_dir, branch])?;
     Ok(())
+}
+
+/// The project of each folder in which one of its sessions worked, and of its own folder.
+pub fn folder_projects(c: &Connection) -> AppResult<HashMap<PathBuf, String>> {
+    let mut st = c.prepare("SELECT work_dir, project_id, 0 AS own FROM sessions UNION SELECT path, id, 1 FROM projects ORDER BY own")?;
+    let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?.into(), r.get(1)?)))?.collect::<Result<_, _>>()?;
+    Ok(rows)
 }
 
 /// Whether a session worked in this folder, which can be gone by now.
