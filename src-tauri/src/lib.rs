@@ -765,6 +765,7 @@ pub fn run() {
             commands::files::session_file_image,
             commands::files::session_file_reveal,
             commands::files::absolute_file_read,
+            commands::files::absolute_file_reveal,
             commands::files::absolute_file_save,
             commands::files::absolute_files_search,
             commands::files::project_file_save,

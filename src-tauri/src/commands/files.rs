@@ -226,6 +226,12 @@ pub async fn absolute_file_read(path: String) -> AppResult<crate::project_files:
 }
 
 #[tauri::command]
+pub async fn absolute_file_reveal(path: String) -> AppResult<()> {
+    tokio::task::spawn_blocking(move || crate::project_files::reveal_absolute(Path::new(&path)))
+        .await.map_err(|error| AppError::new("file_task", error.to_string()))?
+}
+
+#[tauri::command]
 pub async fn absolute_file_save(path: String, baseline: String, text: String) -> AppResult<()> {
     tokio::task::spawn_blocking(move || crate::project_files::save_absolute(Path::new(&path), &baseline, &text))
         .await.map_err(|error| AppError::new("file_task", error.to_string()))?

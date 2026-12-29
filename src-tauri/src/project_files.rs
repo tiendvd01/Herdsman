@@ -326,11 +326,14 @@ pub fn reference_exists(root: &Path, path: &Path, allow_external: bool) -> bool 
 }
 
 pub fn reveal_reference(root: &Path, reference: &Path) -> AppResult<()> {
+    reveal_absolute(&resolve_reference(root, reference, true)?.0)
+}
+
+pub fn reveal_absolute(path: &Path) -> AppResult<()> {
     if !cfg!(target_os = "macos") {
         return Err(AppError::new("unavailable", "Finder is available on macOS."));
     }
-    let (path, _) = resolve_reference(root, reference, true)?;
-    if !path.is_file() {
+    if !path.is_absolute() || !path.is_file() {
         return Err(AppError::new("invalid_path", "Choose a regular file."));
     }
     if !Command::new("/usr/bin/open").arg("-R").arg(path).status()?.success() {

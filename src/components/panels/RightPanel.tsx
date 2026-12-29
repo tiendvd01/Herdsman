@@ -1,7 +1,8 @@
 // The side panel: the tabs that the user opened for the session on view, and those with the terminals of its folder.
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowUpRight, FileDiff, FileText, FolderTree, Maximize2, MessagesSquare, Minimize2, Pencil, Plus, SquareSplitHorizontal, SquareSplitVertical, SquareTerminal, X } from 'lucide-react';
+import { copyPath, openFileChanges, pathsIn, revealFailed } from '@/components/conversation/fileLinks';
 import { SessionLog } from '@/components/conversation/SessionLog';
 import { FileEditor } from '@/components/files/FileEditor';
 import { FileTree } from '@/components/files/FileTree';
@@ -14,7 +15,7 @@ import { SidebarContextMenu } from '@/components/layout/SidebarContextMenu';
 import { RenameDialog } from '@/components/project/RenameDialog';
 import { ActionState, TerminalPanel, useCloseTerminal, useTerminals, type NamedTerminal, type TerminalTab } from '@/components/terminal/TerminalPanel';
 import { Button, Kbd } from '@/components/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Empty, EmptyDescription, EmptyHeader } from '@/components/ui/empty';
 import { OverlayScrollbarX } from '@/components/ui/overlay-scrollbar';
 import { Spinner } from '@/components/ui/spinner';
@@ -25,12 +26,13 @@ import { api, type TerminalSplit } from '@/lib/api';
 import { PANEL_BESIDE_MIN, RIGHT } from '@/lib/layout';
 import { EXPAND_KEY, onExpandKey } from '@/lib/expandKey';
 import { effectiveShortcut, shortcutLabel, useShortcutBindings, type ShortcutId } from '@/lib/keyboardShortcuts';
+import { IS_MAC } from '@/lib/platform';
 import { hasSideChats, useView } from '@/lib/sessions';
 import { focusSidePanel } from '@/lib/sidebarShortcuts';
 import type { Folder, Session } from '@/lib/types';
 import { useLayoutWidths, usePanelShows } from '@/lib/useLayoutWidths';
 import { cn } from '@/lib/utils';
-import { isUnsaved, usePanelStore, type DiffTab, type Panel, type PanelTab, type SideTab, type TaskTab, type WorkerTab } from '@/stores/usePanelStore';
+import { closeTabs, isUnsaved, usePanelStore, type DiffTab, type FileTab, type Panel, type PanelTab, type SideTab, type TaskTab, type WorkerTab } from '@/stores/usePanelStore';
 import { robotState, useUiStore } from '@/stores/useUiStore';
 import { DiffPanel } from './DiffPanel';
 import type { WorktreePullsByProject } from './GitRemoteControls';
@@ -370,7 +372,7 @@ function TabStrip({ view, session, folder, tabs, active }: { view: string; sessi
               : tab.kind === 'worker' ? <WorkerChip key={tab.id} view={view} tab={tab} />
               : tab.kind === 'task' ? <TaskChip key={tab.id} view={view} tab={tab} />
               : tab.kind === 'terminal' ? <TerminalChip key={tab.id} folder={folder!} tab={tab} />
-              : <TabChip key={tab.id} view={view} tab={tab} selected={tab === active} />)}
+              : <TabChip key={tab.id} view={view} folder={folder} tab={tab} tabs={tabs} active={active} />)}
           </div>
         </TabsList>
       </div>
@@ -490,17 +492,58 @@ function TerminalChip({ folder, tab: { id, terminals } }: { folder: Folder; tab:
 const TAB_ICON = { files: FolderTree, diff: FileDiff, log: FileText };
 const TAB_NAME = { files: 'Files', diff: 'Diff', log: 'Log' } as const;
 
-function TabChip({ view, tab, selected }: { view: string; tab: Exclude<PanelTab, SideTab | WorkerTab | TaskTab>; selected: boolean }) {
+function FileMenu({ view, folder, tab, tabs, active, row }: { view: string; folder: Folder | null; tab: FileTab; tabs: Tab[]; active?: Tab; row: ReactElement }) {
+  // A file of a worker is in the folder of the worker.
+  const { data: worker } = useSideChat({ id: tab.worker ?? '', starting: !tab.worker });
+  const place = tab.worker ? worker && { projectId: worker.project_id, sessionId: worker.id, path: worker.work_dir } : folder;
+  const { full, inFolder } = pathsIn(place, tab.path);
+  const unknown = !full.startsWith('/');
+  const others = tabs.flatMap(({ kind, id }) => kind === 'file' && id !== tab.id ? [id] : []);
+  /** The tabs close after the menu has given the focus back, so that it goes on from there. */
+  const closing = useRef<string[]>([]);
+  return (
+    <SidebarContextMenu row={row} label={t('Options for {name}', { name: tab.name })} onClosed={() => {
+      const ids = closing.current;
+      closing.current = [];
+      closeTabs(view, ids);
+    }}>
+      <DropdownMenuGroup>
+        <DropdownMenuItem disabled={unknown} onSelect={() => copyPath(full)}>{t('Copy path')}</DropdownMenuItem>
+        {inFolder && <DropdownMenuItem onSelect={() => copyPath(inFolder)}>{t('Copy relative path')}</DropdownMenuItem>}
+        {place && inFolder && <DropdownMenuItem onSelect={() => void openFileChanges(place, inFolder)}>{t('Open changes')}</DropdownMenuItem>}
+        {IS_MAC && <DropdownMenuItem disabled={unknown} onSelect={() => void api.absoluteFileReveal(full).catch(revealFailed)}>{t('Reveal in Finder')}</DropdownMenuItem>}
+      </DropdownMenuGroup>
+      <DropdownMenuSeparator />
+      <DropdownMenuGroup>
+        <DropdownMenuItem onSelect={() => { closing.current = [tab.id]; }}>{t('Close')}</DropdownMenuItem>
+        <DropdownMenuItem disabled={!others.length} onSelect={() => {
+          closing.current = others;
+          if (active && others.includes(active.id)) usePanelStore.getState().select(view, tab.id);
+        }}>
+          {t('Close other files')}
+        </DropdownMenuItem>
+      </DropdownMenuGroup>
+    </SidebarContextMenu>
+  );
+}
+
+function TabChip({ view, folder, tab, tabs, active }: {
+  view: string;
+  folder: Folder | null;
+  tab: Exclude<PanelTab, SideTab | WorkerTab | TaskTab>;
+  tabs: Tab[];
+  active?: Tab;
+}) {
   const file = tab.kind === 'file' ? tab : undefined;
   const Icon = tab.kind === 'file' ? undefined : TAB_ICON[tab.kind];
   const name = tab.kind === 'file' ? tab.name : t(TAB_NAME[tab.kind]);
   const unsaved = isUnsaved(tab);
   const keep = () => { if (file?.temporary) usePanelStore.getState().keep(view, tab.id); };
-  return (
+  const chip = (
     <div className={CHIP}>
       <TabsTrigger value={tab.id} className={CHIP_NAME}
         title={file && (file.temporary ? t('{path}\nDouble-click to keep this tab', { path: file.path }) : file.path)}
-        onDoubleClick={keep} onKeyDown={(event: KeyboardEvent) => { if (event.key === 'Enter' && selected) keep(); }}>
+        onDoubleClick={keep} onKeyDown={(event: KeyboardEvent) => { if (event.key === 'Enter' && tab === active) keep(); }}>
         {Icon ? <Icon aria-hidden="true" className="shrink-0" /> : <img src={materialFileIcon(name, false)} alt="" className={fileIcon} />}
         <span className={cn('truncate', file?.temporary && 'italic')}>{name}</span>
         {file?.worker && <>{' '}<span className="font-normal text-muted-foreground">{t('worker')}</span></>}
@@ -514,4 +557,5 @@ function TabChip({ view, tab, selected }: { view: string; tab: Exclude<PanelTab,
       </Button>
     </div>
   );
+  return file ? <FileMenu view={view} folder={folder} tab={file} tabs={tabs} active={active} row={chip} /> : chip;
 }

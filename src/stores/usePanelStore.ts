@@ -125,6 +125,16 @@ export function reviewFiles(then: () => void) {
   else leave(unsaved, () => reviewFiles(then));
 }
 
+/** Closes these tabs one after the other, until the user cancels a question about unsaved edits. */
+export function closeTabs(view: string, [id, ...rest]: string[]) {
+  if (id === undefined) return;
+  const { close, leave } = usePanelStore.getState();
+  leave(view, () => {
+    close(view, id);
+    closeTabs(view, rest);
+  }, id);
+}
+
 interface PanelState {
   panels: Record<string, Panel | undefined>;
   /** The open folders in the tree of each folder, by its path. */

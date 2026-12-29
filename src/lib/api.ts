@@ -471,6 +471,8 @@ export const api = {
     invoke<void>('session_file_reveal', { sessionId, path }),
   absoluteFileRead: (path: string) =>
     invoke<ProjectFileDocument>('absolute_file_read', { path }),
+  absoluteFileReveal: (path: string) =>
+    invoke<void>('absolute_file_reveal', { path }),
   absoluteFileSave: (path: string, baseline: string, text: string) =>
     invoke<void>('absolute_file_save', { path, baseline, text }),
   absoluteFilesSearch: (path: string, fuzzy?: boolean) =>
